@@ -4431,3 +4431,12 @@
 "The GPX track could not be created." = "The GPX track could not be created.";
 "Selected Session Samples" = "Selected Session Samples";
 "Selected session" = "Selected session";
+
+"Database Backup" = "Database Backup";
+"Export Database Backup" = "Export Database Backup";
+"Restore from Backup…" = "Restore from Backup…";
+"Restore this database backup?" = "Restore this database backup?";
+"This replaces local vehicle history, including saved locations. Accounts and credentials stay on this Mac." = "This replaces local vehicle history, including saved locations. Accounts and credentials stay on this Mac.";
+"Database backup exported." = "Database backup exported.";
+"Database restored. Reopen Hisingen to reload cached vehicle readings." = "Database restored. Reopen Hisingen to reload cached vehicle readings.";
+"The backup could not be restored." = "The backup could not be restored.";

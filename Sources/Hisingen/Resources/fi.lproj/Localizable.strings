@@ -4415,3 +4415,12 @@
 // English fallback values pending translation
 "Vehicle %@" = "Ajoneuvo %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ merkintää poistetaan. Uudet pyynnöt kirjataan taas, kun ne tapahtuvat.";
+
+"Database Backup" = "Tietokannan varmuuskopio";
+"Export Database Backup" = "Vie tietokannan varmuuskopio";
+"Restore from Backup…" = "Palauta varmuuskopiosta…";
+"Restore this database backup?" = "Palautetaanko tämä tietokannan varmuuskopio?";
+"This replaces local vehicle history, including saved locations. Accounts and credentials stay on this Mac." = "Tämä korvaa ajoneuvojen paikallisen historian ja tallennetut sijainnit. Tilit ja tunnukset säilyvät tässä Macissa.";
+"Database backup exported." = "Tietokannan varmuuskopio vietiin.";
+"Database restored. Reopen Hisingen to reload cached vehicle readings." = "Tietokanta palautettiin. Avaa Hisingen uudelleen ladataksesi tallennetut ajoneuvotiedot.";
+"The backup could not be restored." = "Varmuuskopiota ei voitu palauttaa.";

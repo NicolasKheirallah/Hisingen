@@ -4423,3 +4423,12 @@
 // English fallback values pending translation
 "Vehicle %@" = "Kjøretøy %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ oppføringer slettes. Nye forespørsler registreres igjen etter hvert som de skjer.";
+
+"Database Backup" = "Sikkerhetskopi av database";
+"Export Database Backup" = "Eksporter databasesikkerhetskopi";
+"Restore from Backup…" = "Gjenopprett fra sikkerhetskopi…";
+"Restore this database backup?" = "Gjenopprette denne databasesikkerhetskopien?";
+"This replaces local vehicle history, including saved locations. Accounts and credentials stay on this Mac." = "Dette erstatter lokal kjøretøyhistorikk og lagrede steder. Kontoer og påloggingsopplysninger forblir på denne Macen.";
+"Database backup exported." = "Databasesikkerhetskopien er eksportert.";
+"Database restored. Reopen Hisingen to reload cached vehicle readings." = "Databasen er gjenopprettet. Åpne Hisingen på nytt for å laste inn lagrede kjøretøydata.";
+"The backup could not be restored." = "Sikkerhetskopien kunne ikke gjenopprettes.";
