@@ -4423,3 +4423,6 @@
 // English fallback values pending translation
 "Vehicle %@" = "Voertuig %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ items worden verwijderd. Nieuwe verzoeken worden opnieuw vastgelegd zodra ze plaatsvinden.";
+"Estimated session cost %@" = "Geschatte kosten van de laadsessie %@";
+"Estimated cost of priced energy %@" = "Geschatte kosten van energie met een bekend tarief %@";
+"Estimated savings vs. charging immediately %@" = "Geschatte besparing vergeleken met meteen laden %@";

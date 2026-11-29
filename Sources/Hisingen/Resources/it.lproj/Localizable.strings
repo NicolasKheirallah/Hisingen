@@ -4415,3 +4415,6 @@
 // English fallback values pending translation
 "Vehicle %@" = "Veicolo %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ voci verranno eliminate. Le nuove richieste verranno registrate di nuovo man mano che avvengono.";
+"Estimated session cost %@" = "Costo stimato della sessione %@";
+"Estimated cost of priced energy %@" = "Costo stimato dell’energia con prezzo noto %@";
+"Estimated savings vs. charging immediately %@" = "Risparmio stimato rispetto alla ricarica immediata %@";

@@ -4432,3 +4432,6 @@
 // English fallback values pending translation
 "Vehicle %@" = "Fordon %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ poster tas bort. Nya förfrågningar sparas igen när de sker.";
+"Estimated session cost %@" = "Uppskattad kostnad för laddningen %@";
+"Estimated cost of priced energy %@" = "Uppskattad kostnad för energi med känt pris %@";
+"Estimated savings vs. charging immediately %@" = "Uppskattad besparing jämfört med att ladda direkt %@";
