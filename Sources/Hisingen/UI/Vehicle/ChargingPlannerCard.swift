@@ -34,10 +34,25 @@ struct ChargingPlannerCard: View {
     /// Bumped when the reader picks another place, so the task below runs again for it.
     @State private var solarPlaceChange = 0
     @State private var gridCarbon: GridCarbonReading?
+    @State private var demandPeaks: MonthlyDemandPeaks?
 
     private let provider = PlannerPriceProvider.shared
 
     private var zone: ElspotZone { preferences.electricityPriceZone }
+
+    private var demandCapKw: Double? {
+        guard preferences.marketCountry == .sweden, let homeCharging, homeCharging.shouldShow(for: state),
+              let pairing = homeCharging.chargingPairing(for: state), pairing.isAtPairedLocation(state.chargeLocationPresence),
+              state.hasFreshReading(.location, now: .now) else { return nil }
+        let cap = preferences.demandPlanCapKw
+        return cap > 0 ? cap : nil
+    }
+
+    private var demandTaskID: String? {
+        guard let cap = demandCapKw, let homeCharging else { return nil }
+        let hour = Int(state.freshness.fetchedAt.timeIntervalSince1970 / 3_600)
+        return "\(state.identity.vin)|\(cap)|\(hour)|\(homeCharging.tibberHome?.id ?? "")|\(homeCharging.houseMeter.meter?.id ?? "")"
+    }
 
     /// One localized sentence, not three concatenated fragments, so translators can reorder
     /// it. The zone code and the source name are data, not copy, and stay unlocalized.
@@ -98,6 +113,13 @@ struct ChargingPlannerCard: View {
             // Crossing the charge threshold in either direction must animate
             // the card's own insertion/removal, not snap it.
             .animation(cardChangeAnimation, value: neededEnergyKwh > 0.5)
+            .task(id: demandTaskID) {
+                demandPeaks = nil
+                guard demandCapKw != nil, let homeCharging else { return }
+                let peaks = await homeCharging.demandPeaks(rule: preferences.demandPeakRule, now: .now)
+                guard !Task.isCancelled else { return }
+                demandPeaks = peaks
+            }
             .task(id: plannerTaskID) {
                 async let solar = Self.solarOutcome(for: state, preferences: preferences)
                 async let carbon = Self.gridCarbon(preferences: preferences, zone: zone)
@@ -217,6 +239,10 @@ struct ChargingPlannerCard: View {
                 CardHeader(symbol: "chart.bar", title: L10n.text("Charging Planner"), color: HisingenTheme.semanticWarning)
 
                 if basis != .fixed, let resolved, !points.isEmpty { sourceRow(resolved) }
+                if let cap = demandCapKw {
+                    Text(L10n.format("Estimated household cap: %@", Format.powerKw(cap)))
+                        .hisCaptionLeading()
+                }
 
                 if let model {
                     Group {
@@ -386,7 +412,11 @@ struct ChargingPlannerCard: View {
             now: Date(),
             energyKwh: neededEnergyKwh,
             chargerPowerKw: plannerPowerKw,
-            granularity: basis.granularity
+            granularity: basis.granularity,
+            canSchedule: { window in
+                guard let cap = demandCapKw else { return true }
+                return demandPeaks?.fits(window, chargerKw: plannerPowerKw, capKw: cap) == true
+            }
         )
     }
 
@@ -398,6 +428,9 @@ struct ChargingPlannerCard: View {
     }
 
     private var statusMessage: String {
+        if demandCapKw != nil, !priceSeries.isEmpty {
+            return L10n.text("No window fits the cap with available meter data.")
+        }
         guard let horizon = ChargingPlanner.dataHorizonEnd(prices: points) else {
             return L10n.text("Prices unavailable right now")
         }

@@ -4415,3 +4415,14 @@
 // English fallback values pending translation
 "Vehicle %@" = "Pojazd %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ wpisów zostanie usuniętych. Nowe żądania będą zapisywane na bieżąco.";
+
+"Any hour" = "Dowolna godzina";
+"One peak per day" = "Jeden szczyt dziennie";
+"One peak per day, half weight at night" = "Jeden szczyt dziennie, z połową wagi w nocy";
+"Monthly Demand Peaks" = "Miesięczne szczyty poboru mocy";
+"Demand rule" = "Zasada wyznaczania szczytów";
+"No completed meter hours available." = "Brak pełnych godzin pomiaru.";
+"Estimated household cap" = "Szacowany limit mocy gospodarstwa domowego";
+"Estimated household cap: %@" = "Szacowany limit mocy gospodarstwa domowego: %@";
+"No window fits the cap with available meter data." = "Przy dostępnych danych z licznika żaden przedział nie mieści się w limicie.";
+"The cap filters suggested charging windows using past household demand. It does not control the charger." = "Limit filtruje proponowane godziny ładowania na podstawie wcześniejszego zużycia w domu. Nie steruje ładowarką.";

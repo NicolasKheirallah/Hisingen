@@ -4415,3 +4415,14 @@
 // English fallback values pending translation
 "Vehicle %@" = "차량 %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@개의 기록이 삭제됩니다. 이후 요청은 발생하는 대로 다시 기록됩니다.";
+
+"Any hour" = "모든 시간대";
+"One peak per day" = "하루에 최대치 하나";
+"One peak per day, half weight at night" = "하루에 최대치 하나, 야간은 절반만 반영";
+"Monthly Demand Peaks" = "월간 최대 수요 전력";
+"Demand rule" = "최대 수요 전력 산정 방식";
+"No completed meter hours available." = "완료된 시간 단위 계량 데이터가 없습니다.";
+"Estimated household cap" = "가정의 예상 전력 상한";
+"Estimated household cap: %@" = "가정의 예상 전력 상한: %@";
+"No window fits the cap with available meter data." = "현재 계량 데이터로는 상한을 충족하는 시간대가 없습니다.";
+"The cap filters suggested charging windows using past household demand. It does not control the charger." = "가정의 과거 전력 사용량으로 추천 충전 시간대를 제한합니다. 충전기를 제어하지는 않습니다.";

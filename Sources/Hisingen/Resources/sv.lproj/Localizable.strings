@@ -4432,3 +4432,14 @@
 // English fallback values pending translation
 "Vehicle %@" = "Fordon %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ poster tas bort. Nya förfrågningar sparas igen när de sker.";
+
+"Any hour" = "Valfri timme";
+"One peak per day" = "En topp per dygn";
+"One peak per day, half weight at night" = "En topp per dygn, halv vikt på natten";
+"Monthly Demand Peaks" = "Månadens effekttoppar";
+"Demand rule" = "Regel för effekttoppar";
+"No completed meter hours available." = "Det finns inga avslutade mättimmar.";
+"Estimated household cap" = "Beräknad effektgräns för hushållet";
+"Estimated household cap: %@" = "Beräknad effektgräns för hushållet: %@";
+"No window fits the cap with available meter data." = "Inget tidsfönster klarar gränsen med tillgängliga mätvärden.";
+"The cap filters suggested charging windows using past household demand. It does not control the charger." = "Gränsen filtrerar laddförslag utifrån hushållets tidigare effektuttag. Den styr inte laddaren.";

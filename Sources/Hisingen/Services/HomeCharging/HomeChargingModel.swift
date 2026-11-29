@@ -883,6 +883,18 @@ final class HomeChargingModel: ObservableObject {
         return hours.filter { $0.end > from && $0.start < to }
     }
 
+    func demandPeaks(rule: MonthlyDemandPeaks.Rule, now: Date) async -> MonthlyDemandPeaks? {
+        let calendar = ElectricityPriceService.stockholmCalendar
+        guard let month = calendar.dateInterval(of: .month, for: now),
+              let fortnight = calendar.date(byAdding: .day, value: -14, to: now) else { return nil }
+        let from = min(month.start, fortnight)
+        if let hours = await houseConsumption(from: from, to: now), !hours.isEmpty {
+            return MonthlyDemandPeaks(hours: hours, rule: rule, now: now, calendar: calendar)
+        }
+        guard let hours = await houseMeter.hourlyImport(from: from, to: now), !hours.isEmpty else { return nil }
+        return MonthlyDemandPeaks(hours: hours, rule: rule, now: now, calendar: calendar)
+    }
+
     static let consumptionCacheLifetime: TimeInterval = 30 * 60
 
     /// Hourly production from the connected Tibber home's production metering point for `[from,

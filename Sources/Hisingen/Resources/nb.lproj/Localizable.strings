@@ -4423,3 +4423,14 @@
 // English fallback values pending translation
 "Vehicle %@" = "Kjøretøy %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ oppføringer slettes. Nye forespørsler registreres igjen etter hvert som de skjer.";
+
+"Any hour" = "Alle timer";
+"One peak per day" = "Én topp per dag";
+"One peak per day, half weight at night" = "Én topp per dag, halv vekt om natten";
+"Monthly Demand Peaks" = "Månedens effekttopper";
+"Demand rule" = "Regel for effekttopper";
+"No completed meter hours available." = "Ingen fullførte måletimer tilgjengelig.";
+"Estimated household cap" = "Anslått effektgrense for boligen";
+"Estimated household cap: %@" = "Anslått effektgrense for boligen: %@";
+"No window fits the cap with available meter data." = "Ingen tidsvinduer holder seg under grensen med tilgjengelige måledata.";
+"The cap filters suggested charging windows using past household demand. It does not control the charger." = "Grensen filtrerer ladeforslag ut fra tidligere forbruk i boligen. Den styrer ikke laderen.";

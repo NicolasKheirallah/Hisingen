@@ -4415,3 +4415,14 @@
 // English fallback values pending translation
 "Vehicle %@" = "Ajoneuvo %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ merkintää poistetaan. Uudet pyynnöt kirjataan taas, kun ne tapahtuvat.";
+
+"Any hour" = "Mikä tahansa tunti";
+"One peak per day" = "Yksi huippu päivässä";
+"One peak per day, half weight at night" = "Yksi huippu päivässä, yöllä puolet painosta";
+"Monthly Demand Peaks" = "Kuukauden tehohuiput";
+"Demand rule" = "Tehohuippujen sääntö";
+"No completed meter hours available." = "Mittarista ei ole saatavilla täysiä tunteja.";
+"Estimated household cap" = "Kodin arvioitu tehoraja";
+"Estimated household cap: %@" = "Kodin arvioitu tehoraja: %@";
+"No window fits the cap with available meter data." = "Mittaritietojen perusteella mikään aikaväli ei alita rajaa.";
+"The cap filters suggested charging windows using past household demand. It does not control the charger." = "Raja suodattaa latausehdotuksia kodin aiemman kulutuksen perusteella. Se ei ohjaa laturia.";

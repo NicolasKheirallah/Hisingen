@@ -4415,3 +4415,14 @@
 // English fallback values pending translation
 "Vehicle %@" = "车辆 %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "将删除 %@ 条记录。之后的新请求会照常记录。";
+
+"Any hour" = "任意小时";
+"One peak per day" = "每天一个峰值";
+"One peak per day, half weight at night" = "每天一个峰值，夜间按一半计算";
+"Monthly Demand Peaks" = "月度用电功率峰值";
+"Demand rule" = "峰值计算规则";
+"No completed meter hours available." = "暂无完整的小时电表数据。";
+"Estimated household cap" = "家庭用电功率估算上限";
+"Estimated household cap: %@" = "家庭用电功率估算上限：%@";
+"No window fits the cap with available meter data." = "根据现有电表数据，没有时段符合上限。";
+"The cap filters suggested charging windows using past household demand. It does not control the charger." = "此上限按家庭以往用电情况筛选建议的充电时段，不会控制充电器。";
