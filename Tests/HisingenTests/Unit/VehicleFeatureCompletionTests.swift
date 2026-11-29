@@ -147,13 +147,13 @@ struct VehicleFeatureCompletionTests {
         let scoped = ScopedPreferences(label: "StatusItemClimate")
         let preferences = scoped.store
         preferences.remoteClimateTemperature = 21.5
-        preferences.remoteDriverSeatHeating = .high
-        preferences.remoteFrontRightSeatHeating = .low
+        preferences.remoteDriverSeatHeating = .level3
+        preferences.remoteFrontRightSeatHeating = .level1
         preferences.remoteRearLeftSeatHeating = .off
-        preferences.remoteSteeringWheelHeating = .medium
+        preferences.remoteSteeringWheelHeating = .level2
         #expect(StatusItemController.climateCommand(for: state, preferences: preferences) == .startClimate(
-            temperatureCelsius: 21.5, frontLeftSeat: .high, frontRightSeat: .low,
-            rearLeftSeat: .off, rearRightSeat: .unspecified, steeringWheel: .medium
+            temperatureCelsius: 21.5, frontLeftSeat: .level3, frontRightSeat: .level1,
+            rearLeftSeat: .off, rearRightSeat: .unspecified, steeringWheel: .level2
         ))
         state.climateStatus = VehicleClimateStatus(
             activity: .heating, timeRemainingMinutes: 20, timerTriggered: false
