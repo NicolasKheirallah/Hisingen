@@ -4432,3 +4432,5 @@
 // English fallback values pending translation
 "Vehicle %@" = "Fordon %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ poster tas bort. Nya förfrågningar sparas igen när de sker.";
+"Estimated AC Efficiency" = "Uppskattad verkningsgrad vid AC-laddning";
+"The range allows for the battery percentage to round to whole points. The estimated loss of %@ can include battery heating and power used by other vehicle systems." = "Intervallet tar hänsyn till att batterinivån avrundas till hela procentenheter. I den uppskattade förlusten på %@ kan energi till batterivärme och bilens övriga system ingå.";

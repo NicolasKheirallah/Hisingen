@@ -357,17 +357,26 @@ extension HistoryDashboardView {
 
     // MARK: - Session detail
 
-    /// What the charger itself measured for this session, kept apart from what the car's battery
-    /// gained. The two answer different questions, and the difference is the loss. The price leads
-    /// the stats row above; this row says how it was reached.
+    /// Keeps the charger's measured energy separate from the estimate of what reached the battery.
     @ViewBuilder
-    func wallboxRows(_ session: HistoricalChargingSession, cheapest: CheapestOption? = nil) -> some View {
+    func wallboxRows(_ session: HistoricalChargingSession,
+                     acEfficiency: ChargingSessionLedger.WallboxACEfficiency?,
+                     estimatedLoss: (share: Double, kwh: Double)?,
+                     cheapest: CheapestOption?) -> some View {
         if let wallbox = session.wallbox {
             VStack(alignment: .leading, spacing: 4) {
                 KVRow(L10n.text("Battery-side energy"), Format.energyKwh(session.energyDeliveredKwh))
                 KVRow(L10n.text("Energy delivered by charger"), Format.energyKwh(wallbox.energyKwh))
-                if let loss = chargingLoss(session, wallbox: wallbox) {
-                    KVRow(L10n.text("Charging Loss"), "\(Format.number(loss.share * 100, decimals: 1)) % · \(Format.energyKwh(loss.kwh))",
+                if let efficiency = acEfficiency {
+                    let range = L10n.format("%@ – %@",
+                                           Format.percent(efficiency.roundingRangePct.lowerBound, decimals: 1),
+                                           Format.percent(efficiency.roundingRangePct.upperBound, decimals: 1))
+                    KVRow(L10n.text("Estimated AC Efficiency"),
+                          L10n.format("%@ (%@)", Format.percent(efficiency.efficiencyPct, decimals: 1), range),
+                          info: L10n.format("The range allows for the battery percentage to round to whole points. The estimated loss of %@ can include battery heating and power used by other vehicle systems.",
+                                            Format.energyKwh(efficiency.lossKwh)))
+                } else if let loss = estimatedLoss {
+                    KVRow(L10n.text("Estimated Loss"), "\(Format.number(loss.share * 100, decimals: 1)) % · \(Format.energyKwh(loss.kwh))",
                           info: L10n.text("The charger's energy minus the battery-side energy, as a share of what the charger delivered. The battery side is itself an estimate, so a figure far from the usual one points at the estimate as often as at the charger."))
                 }
                 if wallbox.cost != nil || wallbox.partialCost != nil {

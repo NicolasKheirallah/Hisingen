@@ -4415,3 +4415,5 @@
 // English fallback values pending translation
 "Vehicle %@" = "차량 %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@개의 기록이 삭제됩니다. 이후 요청은 발생하는 대로 다시 기록됩니다.";
+"Estimated AC Efficiency" = "예상 AC 충전 효율";
+"The range allows for the battery percentage to round to whole points. The estimated loss of %@ can include battery heating and power used by other vehicle systems." = "범위는 배터리 잔량이 정수 퍼센트로 반올림되는 오차를 반영합니다. 예상 손실 %@에는 배터리 가열과 기타 차량 시스템에 사용된 전력이 포함될 수 있습니다.";

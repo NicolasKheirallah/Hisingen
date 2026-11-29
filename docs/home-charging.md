@@ -293,6 +293,12 @@ coordinate-only sessions appear together in **Charging by Location**. Each charg
 its own currency. The location cost table shows known currencies on separate rows, and Log
 leaves a total blank when its prices use different currencies or a charger did not report one.
 
+In **Log**, a finished session with reported AC charging, a charger energy reading and a gain
+of at least 15 battery percentage points shows **Estimated AC Efficiency**. Hisingen compares
+the charger's energy with the battery gain using the configured usable pack capacity. The range
+reflects rounding at both battery readings. The estimated difference can include energy used
+for battery heating and other vehicle systems.
+
 Imports respect the privacy setting: with local charging history off, the app records nothing and
 the pairing shows that. A charger session that cannot be tied to a vehicle is kept unassigned and
 reported, rather than dropped or guessed onto the wrong car.

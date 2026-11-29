@@ -4415,3 +4415,5 @@
 // English fallback values pending translation
 "Vehicle %@" = "Véhicule %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ entrées seront supprimées. Les nouvelles requêtes seront à nouveau enregistrées au fur et à mesure.";
+"Estimated AC Efficiency" = "Rendement estimé en courant alternatif";
+"The range allows for the battery percentage to round to whole points. The estimated loss of %@ can include battery heating and power used by other vehicle systems." = "La plage tient compte de l’arrondi du niveau de batterie au point de pourcentage près. La perte estimée de %@ peut inclure l’énergie consacrée au chauffage de la batterie et aux autres systèmes du véhicule.";
