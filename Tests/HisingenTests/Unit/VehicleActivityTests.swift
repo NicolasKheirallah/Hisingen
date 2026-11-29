@@ -546,6 +546,37 @@ struct VehicleActivityTests {
         #expect(detector.ingest(sample(90, battery: 55, odometer: 1001)) == nil)
     }
 
+    @Test func conditioningAndColdSoakStaySeparateFromStandbyLoss() throws {
+        let start = Date(timeIntervalSince1970: 1_780_000_000)
+        func sample(_ minute: Int, battery: Double, heating: Bool = false, ambient: Double? = nil) -> VehicleState {
+            let date = start.addingTimeInterval(Double(minute * 60))
+            var sample = state(at: date, odometer: 1_000)
+            sample.energy.batteryPercentage = battery
+            sample.freshness.readingDates = [.battery: date, .charging: date, .odometer: date, .climateStatus: date]
+            if heating {
+                sample.climateStatus = .init(activity: .heating, timeRemainingMinutes: 15, timerTriggered: false)
+            }
+            if let ambient { sample.weather = .init(temperatureCelsius: ambient, timestamp: date) }
+            return sample
+        }
+
+        var detector = ParkedChargeLossDetector()
+        #expect(detector.ingest(sample(0, battery: 70)) == nil)
+        #expect(detector.ingest(sample(15, battery: 69, heating: true)) == nil)
+        let conditioned = detector.ingest(sample(25, battery: 68, heating: true))
+        let cabin = try #require(conditioned)
+        #expect(cabin.subject == "cabinPreconditioning")
+        #expect(cabin.title == L10n.text("Cabin Preconditioning"))
+        #expect(cabin.intervalStart == start.addingTimeInterval(15 * 60))
+
+        #expect(detector.ingest(sample(30, battery: 67, ambient: 8)) == nil)
+        #expect(detector.ingest(sample(45, battery: 67, ambient: 5)) == nil)
+        let cooled = detector.ingest(sample(60, battery: 65, ambient: 3))
+        let cold = try #require(cooled)
+        #expect(cold.subject == "coldSoak")
+        #expect(cold.summary.contains(L10n.text("Some apparent loss may reverse as the battery warms.")))
+    }
+
     @Test func fleetTotalsExcludeStaleAndUnknownReadings() {
         let now = Date()
         var fresh = state(at: now)

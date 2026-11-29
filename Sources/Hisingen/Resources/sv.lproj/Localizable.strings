@@ -4432,3 +4432,6 @@
 // English fallback values pending translation
 "Vehicle %@" = "Fordon %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ poster tas bort. Nya förfrågningar sparas igen när de sker.";
+
+"%@ to %@ over %@ while conditioning was reported active." = "Från %@ till %@ på %@ medan förkonditionering rapporterades vara aktiv.";
+"Some apparent loss may reverse as the battery warms." = "En del av den upplevda förlusten kan återgå när batteriet värms upp.";

@@ -4415,3 +4415,6 @@
 // English fallback values pending translation
 "Vehicle %@" = "Ajoneuvo %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ merkintää poistetaan. Uudet pyynnöt kirjataan taas, kun ne tapahtuvat.";
+
+"%@ to %@ over %@ while conditioning was reported active." = "Varaus laski tasolta %@ tasolle %@ ajassa %@, kun esilämmitys ilmoitettiin aktiiviseksi.";
+"Some apparent loss may reverse as the battery warms." = "Osa näennäisestä häviöstä voi palautua akun lämmetessä.";

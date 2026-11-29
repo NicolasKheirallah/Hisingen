@@ -4415,3 +4415,6 @@
 // English fallback values pending translation
 "Vehicle %@" = "车辆 %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "将删除 %@ 条记录。之后的新请求会照常记录。";
+
+"%@ to %@ over %@ while conditioning was reported active." = "电量从 %@ 降至 %@，用时 %@，期间车辆报告预调节处于活动状态。";
+"Some apparent loss may reverse as the battery warms." = "电池升温后，部分表观电量损失可能恢复。";
