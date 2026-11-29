@@ -14,8 +14,23 @@ struct TibberLivePresentation: Equatable {
     var productionLine: String?
     /// Set when the frame is last known.
     var freshnessLine: String?
+    var phases: [Phase] = []
+    var details: [HouseMeterPresentation.Detail] = []
 
-    static func make(reading: TibberLiveMeasurement?, carKw: Double?, now: Date) -> TibberLivePresentation {
+    struct Phase: Equatable, Identifiable {
+        let id: Int
+        let amps: Double?
+        let volts: Double?
+        let fuseAmps: Double?
+
+        var headroomAmps: Double? {
+            guard let fuseAmps, let amps else { return nil }
+            return max(0, fuseAmps - abs(amps))
+        }
+    }
+
+    static func make(reading: TibberLiveMeasurement?, carKw: Double?, now: Date,
+                     home: TibberHome? = nil) -> TibberLivePresentation {
         guard let reading else { return TibberLivePresentation(houseLine: nil, splitLine: nil, productionLine: nil, freshnessLine: nil) }
         let current = reading.isCurrent(now: now)
         // The split rules are the Perific ones: both readings current, the car drawing, and the
@@ -34,9 +49,33 @@ struct TibberLivePresentation: Equatable {
         if !current {
             freshness = L10n.format("Pulse last read %@ ago", Format.shortDuration(minutes: max(1, Int(reading.age(now: now) / 60))))
         }
+        let mainFuse = (home?.mainFuseSize).flatMap { $0 > 0 ? $0 : nil }
+        let phases: [Phase] = current ? (1...3).compactMap { phase in
+            let amps = reading.phaseCurrentsAmps[phase]
+            let volts = reading.phaseVoltages[phase]
+            guard amps != nil || volts != nil else { return nil }
+            return Phase(id: phase, amps: amps, volts: volts, fuseAmps: mainFuse.map(Double.init))
+        } : []
+        var details: [HouseMeterPresentation.Detail] = []
+        if let mainFuse, phases.contains(where: { $0.headroomAmps != nil }) {
+            details.append(.init(label: L10n.text("Main fuse"), value: Format.amps(mainFuse)))
+        }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = (home?.timeZone).flatMap(TimeZone.init(identifier:)) ?? .current
+        if current, calendar.isDate(reading.observedAt, inSameDayAs: now) {
+            if let energy = reading.accumulatedConsumptionKwh {
+                details.append(.init(label: L10n.text("Imported Today"), value: Format.energyKwh(energy)))
+            }
+            let reportedCurrency = reading.currency?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            if let cost = reading.accumulatedCost,
+               let currency = reportedCurrency.flatMap({ $0.isEmpty ? nil : $0 }) ?? home?.priceCurrency {
+                let label = L10n.format("%@ · %@", L10n.text("House Cost"), L10n.text("Today"))
+                details.append(.init(label: label, value: Format.currency(cost, symbol: currency)))
+            }
+        }
         return TibberLivePresentation(houseLine: L10n.format("House %@", Format.powerKw(reading.importKw)),
                                       isLive: current, splitLine: split, productionLine: production,
-                                      freshnessLine: freshness)
+                                      freshnessLine: freshness, phases: phases, details: details)
     }
 }
 
@@ -78,7 +117,8 @@ final class TibberLiveModel: ObservableObject {
 
     /// What the charging card shows right now.
     func presentation(carKw: Double?) -> TibberLivePresentation {
-        TibberLivePresentation.make(reading: reading, carKw: carKw, now: max(clock, dependencies.now()))
+        TibberLivePresentation.make(reading: reading, carKw: carKw, now: max(clock, dependencies.now()),
+                                    home: store.tibberHome)
     }
 
     // MARK: Lifecycle
