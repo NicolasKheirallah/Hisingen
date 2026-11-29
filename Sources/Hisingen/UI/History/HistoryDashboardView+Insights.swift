@@ -368,9 +368,9 @@ extension HistoryDashboardView {
                 KVRow(L10n.text("Battery-side energy"), Format.energyKwh(session.energyDeliveredKwh))
                 KVRow(L10n.text("Energy delivered by charger"), Format.energyKwh(wallbox.energyKwh))
                 if let efficiency = acEfficiency {
-                    let range = L10n.format("%@ – %@",
-                                           Format.percent(efficiency.roundingRangePct.lowerBound, decimals: 1),
-                                           Format.percent(efficiency.roundingRangePct.upperBound, decimals: 1))
+                    let lower = Format.percent(efficiency.roundingRangePct.lowerBound, decimals: 1)
+                    let upper = Format.percent(efficiency.roundingRangePct.upperBound, decimals: 1)
+                    let range = "\(lower)–\(upper)"
                     KVRow(L10n.text("Estimated AC Efficiency"),
                           L10n.format("%@ (%@)", Format.percent(efficiency.efficiencyPct, decimals: 1), range),
                           info: L10n.format("The range allows for the battery percentage to round to whole points. The estimated loss of %@ can include battery heating and power used by other vehicle systems.",
