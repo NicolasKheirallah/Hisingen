@@ -1,4 +1,4 @@
-user-version 11
+user-version 12
 table air_quality_history
   column air_quality_index real notnull=0 default=- pk=0
   column filter_remaining_percent real notnull=0 default=- pk=0
@@ -128,6 +128,14 @@ table maintenance_entries
   column odometer_km integer notnull=0 default=- pk=0
   column title text notnull=1 default=- pk=0
   column vin text notnull=1 default=- pk=0
+table monthly_odometer_anchors
+  column archived_before real notnull=1 default=- pk=0
+  column odometer_km real notnull=1 default=- pk=0
+  column vin text notnull=1 default=- pk=1
+table monthly_vehicle_rollups
+  column month text notnull=1 default=- pk=2
+  column payload blob notnull=1 default=- pk=0
+  column vin text notnull=1 default=- pk=1
 table provider_backoff
   column blocked_until real notnull=1 default=- pk=0
   column reason text notnull=0 default=- pk=0

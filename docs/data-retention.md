@@ -50,9 +50,10 @@ These files should all be treated as parts of the same local database.
 | Cached vehicle snapshot | SQLite + `UserDefaults` fallback | Maximum useful age of 7 days; expired snapshot is removed when read |
 | Charging transition baseline | `UserDefaults` | 7 days; expired baseline is removed when read |
 | Command receipts | `UserDefaults` | All awaiting plus five recent terminal receipts per vehicle; until individually dismissed, cleared with the vehicle/session, or local vehicle data is erased |
-| Charging-session header | SQLite | Retained until local history is explicitly cleared (kept across sign-out unless "Erase local history on sign out" is enabled) |
+| Charging-session header | SQLite | Pruned after 730 days through maintenance (kept across sign-out unless "Erase local history on sign out" is enabled) |
 | Charging samples | SQLite | Can be pruned after the selected 30, 90, 180, or 365-day period through maintenance |
 | Historical telemetry | SQLite | Can be pruned after the selected 30, 90, 180, or 365-day period through maintenance |
+| Monthly vehicle history | SQLite | Compact totals kept after sample and charging-session pruning, until local history is cleared |
 | Precise coordinates in historical telemetry/charging sessions | SQLite | Disabled by default; only written after explicit user opt-in, then follows the parent history retention |
 | Battery-health milestones | SQLite | Long-term; retained until local history is cleared |
 | Remote-command audit records | SQLite | Retained until local history is cleared |
@@ -231,6 +232,17 @@ separated without retaining every parked poll.
 
 The History dashboard derives grouped journeys from these rows at read time;
 those derived trips do not add another database table or retention category.
+
+Before pruning, Hisingen preserves per-vehicle monthly totals for odometer distance, recorded
+battery charging energy, average ambient temperature, and charging cost. Month boundaries use
+UTC. The database also keeps a single odometer baseline per vehicle to join the next reading
+to the archived data. The summaries keep no coordinates, charging locations, or individual
+trip or charging times. Erasing a vehicle's local history also erases its summaries.
+
+In Log, choose **Month Comparison** from the full-history CSV or XLSX export menu to see both
+archived and recent months. Costs stay separate by their saved currency code or symbol. The
+export counts sessions without a price in the selected rate mode or a known currency and
+leaves missing readings blank. The JSON history backup includes archived monthly summaries.
 
 ### Location
 

@@ -211,10 +211,10 @@ final class SQLiteDatabase: @unchecked Sendable {
     ///
     /// Holds `lock` (NSRecursiveLock) across BEGIN…COMMIT. `execute` re-enters the same
     /// lock by design; do not replace with a non-recursive lock without restructuring.
-    func withTransaction<T>(_ block: () throws -> T) throws -> T {
+    func withTransaction<T>(writing: Bool = true, _ block: () throws -> T) throws -> T {
         lock.lock()
         defer { lock.unlock() }
-        try execute(sql: "BEGIN IMMEDIATE TRANSACTION;")
+        try execute(sql: writing ? "BEGIN IMMEDIATE TRANSACTION;" : "BEGIN DEFERRED TRANSACTION;")
         do {
             let result = try block()
             try execute(sql: "COMMIT TRANSACTION;")

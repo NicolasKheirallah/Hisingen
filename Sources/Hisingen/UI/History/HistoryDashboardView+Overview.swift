@@ -220,6 +220,7 @@ extension HistoryDashboardView {
         case .batteryHealth: return L10n.text("Battery Health")
         case .airQuality: return L10n.text("Air Quality")
         case .telemetry: return L10n.text("Telemetry")
+        case .monthlyHistory: return L10n.text("Month Comparison")
         case .commandAudits: return L10n.text("Automation Log")
         case .fuelEntries: return L10n.text("Fuel Fill-Ups")
         case .cabinClimate: return L10n.text("Cabin Climate")
@@ -299,6 +300,7 @@ extension HistoryDashboardView {
                 Button(L10n.text("Battery Health")) { exportThroughWorkspace(.batteryHealth, name: "Battery-Health") }
                 Button(L10n.text("Air Quality")) { exportThroughWorkspace(.airQuality, name: "Air-Quality") }
                 Button(L10n.text("Telemetry")) { exportThroughWorkspace(.telemetry, name: "Telemetry") }
+                Button(L10n.text("Month Comparison")) { exportThroughWorkspace(.monthlyHistory, name: "Monthly-History") }
                 Button(L10n.text("Automation Log")) {
                     exportThroughWorkspace(.commandAudits, name: "Automation-Log")
                 }
@@ -339,6 +341,9 @@ extension HistoryDashboardView {
                     }
                     Button(L10n.text("Telemetry")) {
                         exportThroughWorkspace(.telemetry, name: "Telemetry", format: .xlsx)
+                    }
+                    Button(L10n.text("Month Comparison")) {
+                        exportThroughWorkspace(.monthlyHistory, name: "Monthly-History", format: .xlsx)
                     }
                     Button(L10n.text("Automation Log")) {
                         exportThroughWorkspace(.commandAudits, name: "Automation-Log", format: .xlsx)

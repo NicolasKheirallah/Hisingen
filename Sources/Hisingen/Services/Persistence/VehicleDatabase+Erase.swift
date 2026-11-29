@@ -39,6 +39,8 @@ extension VehicleDatabase {
             "DELETE FROM charging_sessions WHERE vin = ?;",
             "DELETE FROM battery_health_history WHERE vin = ?;",
             "DELETE FROM telemetry_logs WHERE vin = ?;",
+            "DELETE FROM monthly_vehicle_rollups WHERE vin = ?;",
+            "DELETE FROM monthly_odometer_anchors WHERE vin = ?;",
             "DELETE FROM trip_tags WHERE vin = ?;",
             "DELETE FROM charging_samples WHERE vin = ?;",
             "DELETE FROM remote_commands_log WHERE vin = ?;",
@@ -78,6 +80,8 @@ extension VehicleDatabase {
             DELETE FROM charging_samples;
             DELETE FROM battery_health_history;
             DELETE FROM telemetry_logs;
+            DELETE FROM monthly_vehicle_rollups;
+            DELETE FROM monthly_odometer_anchors;
             DELETE FROM trip_tags;
             DELETE FROM remote_commands_log;
             DELETE FROM air_quality_history;

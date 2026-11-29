@@ -96,7 +96,7 @@ final class VehicleDatabase: @unchecked Sendable {
 
     /// The highest `PRAGMA user_version` this build knows how to migrate to. Bump it in
     /// lockstep with a new block in `runMigrations(from:)`.
-    static let latestSchemaVersion = 11
+    static let latestSchemaVersion = 12
 
     /// A store on disk whose `PRAGMA user_version` is past this build's ceiling. It was written
     /// by a newer Hisingen, so its tables and columns are not what this build's SQL assumes.
@@ -129,6 +129,7 @@ final class VehicleDatabase: @unchecked Sendable {
     /// remaining history tables (battery health, air quality, telemetry, trips, audits,
     /// connectivity, cabin climate, fuel, activities).
     let history: VehicleHistoryLedger
+    let monthlyHistory: MonthlyHistoryLedger
     let snapshots: VehicleSnapshotLedger
     let baselines: ChargingBaselineLedger
     let images: VehicleImageLedger
@@ -176,6 +177,7 @@ final class VehicleDatabase: @unchecked Sendable {
         let chargingLedger = ChargingSessionLedger(sql: handle)
         self.charging = chargingLedger
         self.history = VehicleHistoryLedger(sql: handle, charging: chargingLedger)
+        self.monthlyHistory = MonthlyHistoryLedger(sql: handle)
         self.electricityPrices = ElectricityPriceStore(sql: handle)
         self.snapshots = VehicleSnapshotLedger(sql: handle)
         self.baselines = ChargingBaselineLedger(sql: handle)

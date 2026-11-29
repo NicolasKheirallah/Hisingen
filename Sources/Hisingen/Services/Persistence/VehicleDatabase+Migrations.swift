@@ -410,5 +410,16 @@ extension VehicleDatabase {
                 logger.error("Manual-cost schema migration remains incomplete; it will retry next launch")
             }
         }
+
+        if version == 11 {
+            do {
+                try db.withTransaction {
+                    try db.execute(sql: MonthlyHistoryLedger.schema)
+                    try db.execute(sql: "PRAGMA user_version = 12;")
+                }
+            } catch {
+                logger.error("Monthly history migration failed; it will retry next launch: \(error, privacy: .public)")
+            }
+        }
     }
 }

@@ -279,14 +279,17 @@ enum HistoryInsights {
     static func odometerTrend(from records: [HistoricalTelemetryRecord]) -> [OdometerPoint] {
         var points: [OdometerPoint] = []
         for record in records.sorted(by: { $0.timestamp < $1.timestamp }) {
-            guard let value = record.odometerKm, value > 0 else { continue }
-            if let previous = points.last?.odometerKm,
-               value < previous * 0.5 || abs(value - previous) > 1_000_000 {
-                continue
-            }
+            guard let value = record.odometerKm,
+                  plausibleOdometer(value, following: points.last?.odometerKm) else { continue }
             points.append(OdometerPoint(id: record.id, timestamp: record.timestamp, odometerKm: value))
         }
         return points
+    }
+
+    static func plausibleOdometer(_ value: Double, following previous: Double?) -> Bool {
+        guard value.isFinite, value > 0 else { return false }
+        guard let previous else { return true }
+        return value >= previous * 0.5 && abs(value - previous) <= 1_000_000
     }
 
     /// Distance driven between the first and last odometer observation, when both exist.

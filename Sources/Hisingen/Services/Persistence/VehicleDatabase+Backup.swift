@@ -7,6 +7,12 @@ extension VehicleDatabase {
     /// Note: this is a snapshot for humans/backup tooling; there is deliberately no import,
     /// to keep a tampered file from injecting fake telemetry.
     func exportBackupJSON(includeCoordinates: Bool) throws -> Data {
+        try db.withTransaction(writing: false) {
+            try encodeBackupJSON(includeCoordinates: includeCoordinates)
+        }
+    }
+
+    private func encodeBackupJSON(includeCoordinates: Bool) throws -> Data {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
 
@@ -20,6 +26,8 @@ extension VehicleDatabase {
             with: encoder.encode(backupChargingSessions(includeCoordinates: includeCoordinates)))
         payload["telemetry"] = try JSONSerialization.jsonObject(
             with: encoder.encode(backupTelemetry(includeCoordinates: includeCoordinates)))
+        payload["monthlyVehicleRollups"] = try JSONSerialization.jsonObject(
+            with: encoder.encode(monthlyHistory.archivedMonths()))
         payload["chargingSamples"] = try JSONSerialization.jsonObject(
             with: encoder.encode(chargingSamplesAll()))
         payload["batteryHealth"] = try JSONSerialization.jsonObject(

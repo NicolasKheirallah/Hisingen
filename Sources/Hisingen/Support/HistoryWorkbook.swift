@@ -29,6 +29,7 @@ enum HistoryWorkbook {
         "Duration (ms)",
         "Litres", "Price per Litre", "Total",
         "Interior (C)", "Requested Setpoint (C)",
+        "Battery Charging Energy (kWh)", "Average Ambient Temperature (°C)", "Charging Cost", "Unpriced Sessions",
         "SOC (%)", "Power (kW)", "Voltage (V)", "Current (A)"
     ]
 

@@ -192,6 +192,7 @@ final class HistoryWorkspace {
         case batteryHealth
         case airQuality
         case telemetry
+        case monthlyHistory
         case commandAudits
         case fuelEntries
         case cabinClimate
@@ -203,12 +204,13 @@ final class HistoryWorkspace {
     func exportCSV(_ kind: ExportKind, scope: ExportScope, vin: String, selectedSessionID: String?,
                    periodTrips: [TripHistoryEntry], periodSessions: [HistoricalChargingSession]) async -> String {
         let database = database
+        let ratePolicy = preferences.electricityRatePolicy
         switch scope {
         case .selectedPeriod:
             switch kind {
             case .trips: return HistoryExport.tripsCSV(periodTrips)
             case .chargingSessions: return HistoryExport.chargingSessionsCSV(periodSessions)
-            case .sessionSamples, .batteryHealth, .airQuality, .telemetry,
+            case .sessionSamples, .batteryHealth, .airQuality, .telemetry, .monthlyHistory,
                  .commandAudits, .fuelEntries, .cabinClimate:
                 break // no period-scoped variant; falls through to the full-history build
             }
@@ -225,6 +227,9 @@ final class HistoryWorkspace {
             case .batteryHealth: return database.history.exportBatteryHealthCSV(for: vin)
             case .airQuality: return database.history.exportAirQualityCSV(for: vin)
             case .telemetry: return database.history.exportTelemetryCSV(for: vin)
+            case .monthlyHistory:
+                guard let months = try? database.monthlyHistory.months(for: vin) else { return "" }
+                return MonthlyVehicleRollup.csv(months, policy: ratePolicy)
             case .commandAudits: return database.history.exportCommandAuditsCSV(for: vin)
             case .fuelEntries: return database.history.exportFuelEntriesCSV(for: vin)
             case .cabinClimate: return database.history.exportCabinClimateCSV(for: vin)

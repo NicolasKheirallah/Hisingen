@@ -300,6 +300,6 @@ struct TyreAndWarningHistoryTests {
         #expect(version == VehicleDatabase.latestSchemaVersion)
         // A canary, so a schema change is reviewed rather than silently absorbed by the equality
         // above. 11 records whether a charging price came from a manual override.
-        #expect(VehicleDatabase.latestSchemaVersion == 11)
+        #expect(VehicleDatabase.latestSchemaVersion == 12)
     }
 }

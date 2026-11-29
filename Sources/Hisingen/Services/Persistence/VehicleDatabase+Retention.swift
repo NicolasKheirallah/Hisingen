@@ -3,9 +3,10 @@ import Foundation
 extension VehicleDatabase {
     /// Error-reporting variant used by Settings so success is only shown after the
     /// transaction and compaction both finish.
-    func pruneHistoricalSamplesOrThrow(olderThanDays: Int = 90) throws {
-        let cutoff = Date().addingTimeInterval(-Double(olderThanDays * 86400))
+    func pruneHistoricalSamplesOrThrow(olderThanDays: Int = 90, now: Date = Date()) throws {
+        let cutoff = now.addingTimeInterval(-Double(olderThanDays * 86400))
         try db.withTransaction {
+            try monthlyHistory.archive(telemetryBefore: cutoff, chargingBefore: nil)
             try db.query(sql: "DELETE FROM charging_samples WHERE timestamp < ?;") { stmt in
                 try stmt.bindDate(cutoff, at: 1)
                 try stmt.executeUpdate()
@@ -47,7 +48,8 @@ extension VehicleDatabase {
         cabinClimateOlderThanDays: Int = 180,
         vehicleImagesOlderThanDays: Int = 120,
         vehicleImagesHardCap: Int = 24,
-        sampleRetentionDays: Int? = nil
+        sampleRetentionDays: Int? = nil,
+        now: Date = Date()
     ) throws {
         var cutoffs: [(sql: String, column: String, days: Int)] = [
             ("DELETE FROM charging_sessions WHERE started_at < ?;", "started_at", chargingSessionsOlderThanDays),
@@ -78,8 +80,12 @@ extension VehicleDatabase {
             ]
         }
         try db.withTransaction {
+            try monthlyHistory.archive(
+                telemetryBefore: sampleRetentionDays.map { now.addingTimeInterval(-Double($0 * 86400)) },
+                chargingBefore: now.addingTimeInterval(-Double(chargingSessionsOlderThanDays * 86400))
+            )
             for (sql, _, days) in cutoffs {
-                let cutoff = Date().addingTimeInterval(-Double(days * 86400))
+                let cutoff = now.addingTimeInterval(-Double(days * 86400))
                 try db.query(sql: sql) { stmt in
                     try stmt.bindDate(cutoff, at: 1)
                     try stmt.executeUpdate()

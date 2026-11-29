@@ -3,6 +3,8 @@ import Foundation
 extension ChargingSessionLedger {
     // MARK: - Session and sample reads
 
+    static let finishedHistoryPredicate = "ended_at IS NOT NULL AND lifecycle_state IN ('completed', 'interrupted')"
+
     func activeChargingSession(for vin: String) -> HistoricalChargingSession? {
         let query = """
         SELECT \(Self.chargingSessionColumns)
@@ -28,9 +30,8 @@ extension ChargingSessionLedger {
         let query = """
         SELECT \(Self.chargingSessionColumns)
         FROM charging_sessions
-        WHERE vin = ? AND ended_at IS NOT NULL
+        WHERE vin = ? AND \(Self.finishedHistoryPredicate)
           \(dateClause)
-          AND lifecycle_state IN ('completed', 'interrupted')
           AND (
             end_soc > start_soc OR energy_delivered_kwh > 0 OR wallbox_energy_kwh > 0 OR EXISTS (
               SELECT 1 FROM charging_samples
