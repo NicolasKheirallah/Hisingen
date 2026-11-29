@@ -4416,3 +4416,12 @@
 // English fallback values pending translation
 "Vehicle %@" = "Pojazd %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ wpisów zostanie usuniętych. Nowe żądania będą zapisywane na bieżąco.";
+
+"Database Backup" = "Kopia zapasowa bazy danych";
+"Export Database Backup" = "Eksportuj kopię bazy danych";
+"Restore from Backup…" = "Przywróć z kopii zapasowej…";
+"Restore this database backup?" = "Przywrócić tę kopię bazy danych?";
+"This replaces local vehicle history, including saved locations. Accounts and credentials stay on this Mac." = "Lokalna historia pojazdów i zapisane lokalizacje zostaną zastąpione. Konta i dane logowania pozostaną na tym Macu.";
+"Database backup exported." = "Wyeksportowano kopię bazy danych.";
+"Database restored. Reopen Hisingen to reload cached vehicle readings." = "Przywrócono bazę danych. Otwórz ponownie Hisingen, aby wczytać zapisane dane pojazdów.";
+"The backup could not be restored." = "Nie udało się przywrócić kopii zapasowej.";

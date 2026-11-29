@@ -309,7 +309,10 @@ struct SettingsView: View {
                 onOpenHistory: onOpenHistory
             )
         case .backup:
-            SettingsActionsCard(binder: binder)
+            VStack(spacing: HisingenTheme.sectionSpacing) {
+                SettingsActionsCard(binder: binder)
+                SettingsSQLiteBackupCard(database: database, onRestore: { onSettingsChanged(.presentation) })
+            }
         case .updates:
             VStack(spacing: HisingenTheme.sectionSpacing) {
                 SettingsUpdatesCard(binder: binder)

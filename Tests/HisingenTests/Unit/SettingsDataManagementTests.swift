@@ -36,6 +36,35 @@ struct SettingsDataManagementTests {
     }
 
     @Test
+    func sqliteBackupRestoresHistoryAndRejectsAFutureSchema() throws {
+        let manager = FileManager.default
+        let directory = manager.temporaryDirectory.appendingPathComponent("Hisingen-backup-test-\(UUID())")
+        try manager.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? manager.removeItem(at: directory) }
+
+        let exported = directory.appendingPathComponent("history.sqlite")
+        let source = VehicleDatabase.inMemory()
+        let destination = VehicleDatabase.inMemory()
+        #expect(source.history.addFuelEntry(vin: "BACKUP", date: Date(), liters: 12, pricePerLiter: 2, odometerKm: 922))
+        #expect(destination.history.addFuelEntry(vin: "CURRENT", date: Date(), liters: 22, pricePerLiter: 2, odometerKm: 888))
+        try source.exportSQLiteBackup(to: exported)
+        let contents = try Data(contentsOf: exported)
+        try destination.restoreSQLiteBackup(from: exported)
+        #expect(destination.history.recentFuelEntries(for: "BACKUP").first?.liters == 12)
+        #expect(destination.history.recentFuelEntries(for: "CURRENT").isEmpty)
+        #expect(try Data(contentsOf: exported) == contents)
+
+        let future = try SQLiteDatabase(path: exported.path)
+        try future.execute(sql: "PRAGMA user_version = \(VehicleDatabase.latestSchemaVersion + 1);")
+        try future.execute(sql: "PRAGMA wal_checkpoint(TRUNCATE);")
+        future.close()
+        #expect(throws: VehicleDatabase.DatabaseBackupError.unsupportedVersion) {
+            try destination.restoreSQLiteBackup(from: exported)
+        }
+        #expect(destination.history.recentFuelEntries(for: "BACKUP").first?.liters == 12)
+    }
+
+    @Test
     func historyBackupHasAnExplicitReadOnlySchema() throws {
         let database = VehicleDatabase.inMemory()
         let vin = "SETTINGS_BACKUP_TEST"

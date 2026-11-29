@@ -1,6 +1,105 @@
 import Foundation
 
 extension VehicleDatabase {
+    private static let backupApplicationID: Int64 = 0x4853_474E
+
+    enum DatabaseBackupError: Error, Equatable, Sendable {
+        case invalidBackup
+        case unsupportedVersion
+    }
+
+    func exportSQLiteBackup(to destination: URL) throws {
+        let manager = FileManager.default
+        let target = destination.resolvingSymlinksInPath().standardizedFileURL.path
+        let livePath = URL(fileURLWithPath: db.path).resolvingSymlinksInPath().standardizedFileURL.path
+        guard db.path == ":memory:" || ![livePath, livePath + "-wal", livePath + "-shm"].contains(target) else {
+            throw DatabaseBackupError.invalidBackup
+        }
+        let directory = try manager.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                        appropriateFor: destination, create: true)
+        defer { try? manager.removeItem(at: directory) }
+        let staging = directory.appendingPathComponent("history.sqlite")
+        try db.query(sql: "VACUUM INTO ?;") { statement in
+            try statement.bindText(staging.path, at: 1)
+            try statement.executeUpdate()
+        } process: { _ in }
+        let copy = try SQLiteDatabase(path: staging.path)
+        try copy.execute(sql: "PRAGMA application_id = \(Self.backupApplicationID);")
+        try copy.execute(sql: "PRAGMA wal_checkpoint(TRUNCATE);")
+        copy.close()
+        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staging.path)
+        if manager.fileExists(atPath: destination.path) {
+            _ = try manager.replaceItemAt(destination, withItemAt: staging, backupItemName: nil)
+        } else {
+            try manager.moveItem(at: staging, to: destination)
+        }
+    }
+
+    func restoreSQLiteBackup(from source: URL) throws {
+        let manager = FileManager.default
+        let directory = manager.temporaryDirectory.appendingPathComponent("hisingen-restore-\(UUID())")
+        try manager.createDirectory(at: directory, withIntermediateDirectories: false,
+                                    attributes: [.posixPermissions: 0o700])
+        defer { try? manager.removeItem(at: directory) }
+        let staging = directory.appendingPathComponent("history.sqlite")
+        let sourceFile = source.resolvingSymlinksInPath()
+        guard try sourceFile.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+            throw DatabaseBackupError.invalidBackup
+        }
+        try manager.copyItem(at: sourceFile, to: staging)
+        let copy = try SQLiteDatabase(path: staging.path)
+        defer { copy.close() }
+        try copy.execute(sql: "PRAGMA trusted_schema = OFF;")
+        guard copy.passesQuickCheck(), try Self.backupPragma("application_id", in: copy) == Self.backupApplicationID else {
+            throw DatabaseBackupError.invalidBackup
+        }
+        let version = try Self.backupPragma("user_version", in: copy)
+        guard (1...Int64(Self.latestSchemaVersion)).contains(version) else {
+            throw DatabaseBackupError.unsupportedVersion
+        }
+        let unexpectedObjects = try copy.query(
+            sql: "SELECT 1 FROM sqlite_schema WHERE type IN ('trigger', 'view') OR sql LIKE 'CREATE VIRTUAL TABLE%' LIMIT 1;"
+        ) { statement in
+            try statement.stepOrThrow()
+        }
+        let brokenReferences = try copy.query(sql: "PRAGMA foreign_key_check;") { statement in
+            try statement.stepOrThrow()
+        }
+        guard !unexpectedObjects, !brokenReferences else { throw DatabaseBackupError.invalidBackup }
+        let restored = VehicleDatabase(database: copy)
+        guard restored.storageAvailable,
+              try Self.backupPragma("user_version", in: copy) == Int64(Self.latestSchemaVersion),
+              try Self.backupTables(in: copy) == Self.backupTables(in: db) else {
+            throw DatabaseBackupError.invalidBackup
+        }
+
+        let blocked = beginHistoryErase(scope: .everything(.all))
+        defer { endHistoryErase(blocked) }
+        try eraseWithHistoryBarrier { try db.restorePages(from: copy) }
+    }
+
+    private static func backupPragma(_ name: String, in database: SQLiteDatabase) throws -> Int64 {
+        try database.query(sql: "PRAGMA \(name);") { statement in
+            try statement.stepOrThrow() ? statement.columnInt64(at: 0) ?? 0 : 0
+        }
+    }
+
+    private static func backupTables(in database: SQLiteDatabase) throws -> [String: [String]] {
+        try database.query(sql: """
+        SELECT s.name, p.name || ':' || p.type || ':' || p.pk || ':' || p."notnull"
+        FROM sqlite_schema AS s, pragma_table_info(s.name) AS p
+        WHERE s.type = 'table' AND s.name NOT LIKE 'sqlite_%' ORDER BY s.name, p.name;
+        """) { statement in
+            var tables: [String: [String]] = [:]
+            while try statement.stepOrThrow() {
+                if let table = statement.columnText(at: 0), let column = statement.columnText(at: 1) {
+                    tables[table, default: []].append(column)
+                }
+            }
+            return tables
+        }
+    }
+
     /// Complete local-history export as one JSON document – every table for every vehicle.
     /// Intended for backup/migration between Macs. Coordinates are included only when the
     /// caller explicitly opts in, mirroring the location-history preference elsewhere.
