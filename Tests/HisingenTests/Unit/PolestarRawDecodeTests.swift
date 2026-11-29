@@ -43,6 +43,33 @@ struct PolestarRawDecodeTests {
         #expect(extras.rangeKm == 100)
     }
 
+    @Test func additionalReadingsRetainUnknownFieldsWithoutReplacingKnownReadings() throws {
+        let future = Protobuf.intField(90, 12)
+        let exterior = try #require(PolestarGRPC.parseExterior(Protobuf.intField(2, 2) + future))
+        #expect(exterior.isLocked == true)
+        let health = PolestarGRPC.parseHealth(Protobuf.intField(38, 2) + future)
+        #expect(health.details.warnings.contains(.lowVoltageBattery))
+        let odometer = PolestarGRPC.parseOdometer(Protobuf.intField(2, 2_250) + future)
+        #expect(odometer.odometerKmPrecise == 2.25)
+        let connectivity = PolestarGRPC.parseConnectivity(Protobuf.intField(1, 3) + future)
+        #expect(connectivity.state == .connected)
+        let software = PolestarGRPC.parseSoftware(Protobuf.intField(4, 9) + future)
+        #expect(software.state == .completed)
+        let air = try #require(PolestarGRPC.parseAirQuality(future))
+        #expect(air.cleaningState == .unknown)
+        #expect(PolestarGRPC.parseAirQuality(future, includesRawOnly: false) == nil)
+
+        let expected = [VehicleRawWireField(field: 90, wire: 0, value: "12", isBinary: false)]
+        for fields in [exterior.unknownWireFields, health.details.unknownWireFields, odometer.unknownWireFields,
+                       connectivity.unknownWireFields, software.unknownWireFields, air.unknownWireFields] {
+            #expect(fields == expected)
+        }
+        let encoded = try JSONEncoder().encode(exterior)
+        #expect(try JSONDecoder().decode(ExteriorSnapshot.self, from: encoded) == exterior)
+        let old = Data(#"{"openings":[],"isLocked":true}"#.utf8)
+        #expect(try JSONDecoder().decode(ExteriorSnapshot.self, from: old).unknownWireFields == nil)
+    }
+
     // MARK: - OTA software info
 
     @Test func softwareDecodesDescriptionsQbAndOriginator() throws {

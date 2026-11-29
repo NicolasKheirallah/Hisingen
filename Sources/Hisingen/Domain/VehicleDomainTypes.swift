@@ -228,23 +228,26 @@ struct ExteriorSnapshot: Codable, Equatable, Sendable {
     /// Only meaningful on the digital-twin response shape; `nil` otherwise and for
     /// older persisted snapshots.
     var reportedAt: Date? = nil
+    var unknownWireFields: [VehicleRawWireField]?
 
     init(
         openings: [OpeningReading],
         isLocked: Bool?,
         alarmTriggered: Bool?,
         isTailgateLocked: Bool? = nil,
-        reportedAt: Date? = nil
+        reportedAt: Date? = nil,
+        unknownWireFields: [VehicleRawWireField]? = nil
     ) {
         self.openings = openings
         self.isLocked = isLocked
         self.alarmTriggered = alarmTriggered
         self.isTailgateLocked = isTailgateLocked
         self.reportedAt = reportedAt
+        self.unknownWireFields = unknownWireFields
     }
 
     private enum CodingKeys: String, CodingKey {
-        case openings, isLocked, alarmTriggered, isTailgateLocked, reportedAt
+        case openings, isLocked, alarmTriggered, isTailgateLocked, reportedAt, unknownWireFields
     }
 
     init(from decoder: Decoder) throws {
@@ -254,6 +257,7 @@ struct ExteriorSnapshot: Codable, Equatable, Sendable {
         alarmTriggered = try c.decodeIfPresent(Bool.self, forKey: .alarmTriggered)
         isTailgateLocked = try c.decodeIfPresent(Bool.self, forKey: .isTailgateLocked)
         reportedAt = try c.decodeIfPresent(Date.self, forKey: .reportedAt)
+        unknownWireFields = try c.decodeIfPresent([VehicleRawWireField].self, forKey: .unknownWireFields)
     }
 
     /// Whether the tailgate is currently open (or ajar).
@@ -403,23 +407,26 @@ struct VehicleHealthDetails: Codable, Equatable, Sendable {
     /// counts toward the reported warning, and never renders through the lamp-name
     /// mapping as if the bulb were named.
     var unnamedLightFailureIds: [Int] = []
+    var unknownWireFields: [VehicleRawWireField]?
 
     init(
         tyres: [TyrePressure],
         warnings: [VehicleWarning],
         reportedWarnings: [VehicleWarning] = [],
         lightFailures: [String] = [],
-        unnamedLightFailureIds: [Int] = []
+        unnamedLightFailureIds: [Int] = [],
+        unknownWireFields: [VehicleRawWireField]? = nil
     ) {
         self.tyres = tyres
         self.warnings = warnings
         self.reportedWarnings = reportedWarnings
         self.lightFailures = lightFailures
         self.unnamedLightFailureIds = unnamedLightFailureIds
+        self.unknownWireFields = unknownWireFields
     }
 
     private enum CodingKeys: String, CodingKey {
-        case tyres, warnings, reportedWarnings, lightFailures, unnamedLightFailureIds
+        case tyres, warnings, reportedWarnings, lightFailures, unnamedLightFailureIds, unknownWireFields
     }
 
     init(from decoder: Decoder) throws {
@@ -429,6 +436,7 @@ struct VehicleHealthDetails: Codable, Equatable, Sendable {
         reportedWarnings = try c.decodeIfPresent([VehicleWarning].self, forKey: .reportedWarnings) ?? []
         lightFailures = try c.decodeIfPresent([String].self, forKey: .lightFailures) ?? []
         unnamedLightFailureIds = try c.decodeIfPresent([Int].self, forKey: .unnamedLightFailureIds) ?? []
+        unknownWireFields = try c.decodeIfPresent([VehicleRawWireField].self, forKey: .unknownWireFields)
     }
 }
 
@@ -566,6 +574,7 @@ struct VehicleSoftwareInfo: Codable, Equatable, Sendable {
     /// Minutes-until-installation from `SchedulerService/GetSchedule` field 2
     /// (`relative_time`). The backend encodes "idle/no schedule" as -2 on this field.
     var scheduleRelativeMinutes: Int? = nil
+    var unknownWireFields: [VehicleRawWireField]? = nil
 
     var statusDisplayName: String {
         if statusNotReported == true { return L10n.text("Update status not reported") }
@@ -864,6 +873,7 @@ struct VehicleConnectivity: Codable, Equatable, Sendable {
     let updatedAt: Date?
     let signalBars: Int?
     let wakeReason: String?
+    let unknownWireFields: [VehicleRawWireField]?
 
     init(
         state: ConnectivityState,
@@ -871,7 +881,8 @@ struct VehicleConnectivity: Codable, Equatable, Sendable {
         signalStrength: String? = nil,
         updatedAt: Date? = nil,
         signalBars: Int? = nil,
-        wakeReason: String? = nil
+        wakeReason: String? = nil,
+        unknownWireFields: [VehicleRawWireField]? = nil
     ) {
         self.state = state
         self.networkType = networkType
@@ -879,6 +890,7 @@ struct VehicleConnectivity: Codable, Equatable, Sendable {
         self.updatedAt = updatedAt
         self.signalBars = signalBars
         self.wakeReason = wakeReason
+        self.unknownWireFields = unknownWireFields
     }
 }
 
