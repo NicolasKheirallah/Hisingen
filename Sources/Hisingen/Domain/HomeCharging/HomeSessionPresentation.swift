@@ -29,9 +29,6 @@ struct WallboxSessionPresentation: Equatable {
         if let cost = wallbox.cost {
             costValue = Format.currency(cost, symbol: currency)
             costLabel = wallbox.isEstimatedCost ? L10n.text("Estimated Electricity Cost") : L10n.text("Electricity Cost")
-        } else if let partial = wallbox.partialCost {
-            costValue = Format.currency(partial, symbol: currency)
-            costLabel = L10n.text("Priced So Far")
         } else if let missing = wallbox.missingKwh, missing > 0.005 {
             costValue = L10n.format("Missing prices for %@", Format.energyKwh(missing, decimals: 2))
             costLabel = L10n.text("Electricity Cost")
