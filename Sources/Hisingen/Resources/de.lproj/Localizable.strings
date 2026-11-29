@@ -3231,6 +3231,7 @@
 "Vehicle Calculation. Share of the period's energy used for driving, climate, the battery and other systems." = "Fahrzeugberechnung. Anteil der Energie im Zeitraum, der für Fahren, Klima, Batterie und andere Systeme verwendet wurde.";
 "Cold Battery" = "Kalter Akku";
 "Charging power may be limited while the battery is cold." = "Die Ladeleistung kann begrenzt sein, solange der Akku kalt ist.";
+"Possible DC taper" = "DC-Ladeleistung kann sinken";
 "Other" = "Sonstiges";
 "Bulb failure" = "Lampenausfall";
 "Include VIN and registration" = "VIN und Zulassung einschließen";

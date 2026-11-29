@@ -3268,6 +3268,7 @@
 "Vehicle Calculation. Share of the period's energy used for driving, climate, the battery and other systems." = "Vehicle Calculation. Share of the period's energy used for driving, climate, the battery and other systems.";
 "Cold Battery" = "Cold Battery";
 "Charging power may be limited while the battery is cold." = "Charging power may be limited while the battery is cold.";
+"Possible DC taper" = "Possible DC taper";
 "Other" = "Other";
 "Bulb failure" = "Bulb failure";
 "Include VIN and registration" = "Include VIN and registration";

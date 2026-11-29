@@ -3221,6 +3221,7 @@
 "Vehicle Calculation. Share of the period's energy used for driving, climate, the battery and other systems." = "车辆计算。该时段内能耗在驾驶、空调、电池及其他系统上的占比。";
 "Cold Battery" = "低温电池";
 "Charging power may be limited while the battery is cold." = "电池低温时，充电功率可能受限。";
+"Possible DC taper" = "直流充电功率可能下降";
 "Other" = "其他";
 "Bulb failure" = "灯泡故障";
 "Include VIN and registration" = "包含 VIN 和登记信息";

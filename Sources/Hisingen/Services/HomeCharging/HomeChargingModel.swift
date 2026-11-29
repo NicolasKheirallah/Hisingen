@@ -1119,6 +1119,44 @@ final class HomeChargingModel: ObservableObject {
         )
     }
 
+    func chargingBottlenecks(for state: VehicleState, now: Date) -> [ChargingBottleneck.Reason] {
+        let allowsDiagnostics = preferences.features.contains(.batteryDiagnostics)
+        guard let target = chargingPairing(for: state), !target.isSharedCharger,
+              let snapshot = snapshot(for: target), snapshot.link == .live else {
+            return ChargingBottleneck.evaluate(state: state, allowsBatteryDiagnostics: allowsDiagnostics, now: now)
+        }
+        let charger = snapshot.telemetry
+        let atPairedLocation = target.isAtPairedLocation(state.chargeLocationPresence)
+            && state.hasFreshReading(.location, now: now)
+        let matchingPower: Bool = {
+            guard target.locationID == nil, let watts = state.energy.powerWatts, watts > 0,
+                  case .charging(let chargerKw) = charger.activity(now: now) else { return false }
+            let carKw = Double(watts) / 1_000
+            return abs(carKw - chargerKw) <= max(0.5, carKw * 0.25)
+        }()
+        guard atPairedLocation || matchingPower else {
+            return ChargingBottleneck.evaluate(state: state, allowsBatteryDiagnostics: allowsDiagnostics, now: now)
+        }
+
+        // The house meter is installation-wide. Keep its readings off ambiguous multi-site pairings.
+        var house: ChargingBottleneck.HouseSupply?
+        if atPairedLocation, pairings.allSatisfy({ $0.locationID == target.locationID }) {
+            if houseMeter.isConnected {
+                if let reading = houseMeter.reading, let rating = tibberHome?.mainFuseSize ?? gridTariff.fuseAmps {
+                    house = .init(meter: .perific, observedAt: reading.observedAt, mainFuseAmps: rating,
+                                  phaseCurrentsAmps: reading.phases.filter {
+                                      $0.volts >= HomeChargerPhase.energisedVolts
+                                  }.map(\.amps))
+                }
+            } else if let reading = tibberLive.reading, let rating = tibberHome?.mainFuseSize {
+                house = .init(meter: .tibber, observedAt: reading.observedAt, mainFuseAmps: rating,
+                              phaseCurrentsAmps: Array(reading.phaseCurrentsAmps.values))
+            }
+        }
+        return ChargingBottleneck.evaluate(state: state, charger: charger, house: house,
+                                           allowsBatteryDiagnostics: allowsDiagnostics, now: now)
+    }
+
     /// Read by the vehicle-side scheduler: while Home Assistant owns a plan for this vehicle – on
     /// any of the paired chargers – it must not send commands.
     func ownsPlan(for vin: String) -> Bool {
