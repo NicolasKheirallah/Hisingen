@@ -1348,6 +1348,8 @@
 "Battery Health" = "Santé de la batterie";
 "Battery Health Logs" = "Journaux de santé de la batterie";
 "Battery Health Trend" = "Tendance de santé de la batterie";
+"Full-charge range estimates" = "Estimations d’autonomie à pleine charge";
+"Needs three full-charge readings at similar temperatures over at least 30 days." = "Trois relevés à pleine charge à des températures similaires sur au moins 30 jours sont nécessaires.";
 "Battery health trend chart" = "Graphique de tendance de santé de la batterie";
 "Best Day" = "Meilleur jour";
 "Blurs VIN, plate and coordinates across the app for safe sharing." = "Floute le VIN, la plaque et les coordonnées dans toute l'app pour un partage sûr.";

@@ -151,6 +151,13 @@ The history dashboard shows detected trips five at a time with navigation to old
 curves preserve the real observation timeline: rounded SoC is drawn as steps, missing intervals
 are visibly broken, and the source/confidence badge explains how the energy total was derived.
 
+**Log → Battery Health → Full-charge range estimates** compares the car's reported range at 100%
+charge in one 5 °C band of outside temperature. With charging history enabled, Hisingen keeps
+one reading per recorded charge when the range and temperature were both current. The chart
+starts with three charges in the same band spanning at least 30 days and uses the band with the
+most readings. Range appears in your distance units, separately from the state-of-health
+estimate. Older entries without both readings are skipped.
+
 Energy is integrated from observed charging power when coverage is sufficiently complete;
 otherwise Hisingen falls back to the change in battery percentage and configured usable
 capacity. The session shows which method was used. Costs retain the session's day/night tariff

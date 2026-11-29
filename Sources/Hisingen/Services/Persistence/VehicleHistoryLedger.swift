@@ -75,6 +75,8 @@ final class VehicleHistoryLedger: Sendable {
     /// loaded on their own cadence so changing the period selector doesn't re-run them.
     struct LifetimeSnapshot: Sendable {
         var batteryHealthRecords: [BatteryHealthRecord] = []
+        var temperatureMatchedRange: TemperatureMatchedRange?
+        var hasFullChargeRanges = false
         var allTimeTelemetryRecords: [HistoricalTelemetryRecord] = []
         var fuelEntries: [VehicleDatabase.FuelEntry] = []
         var cabinClimateRecords: [VehicleDatabase.CabinClimateRecord] = []
@@ -203,6 +205,9 @@ final class VehicleHistoryLedger: Sendable {
     func lifetime(vin: String, hasCombustionEngine: Bool) -> LifetimeSnapshot {
         var snap = LifetimeSnapshot()
         snap.batteryHealthRecords = batteryHealthHistory(for: vin, limit: 500)
+        let ranges = fullChargeRanges(for: vin)
+        snap.hasFullChargeRanges = !ranges.isEmpty
+        snap.temperatureMatchedRange = TemperatureMatchedRange.make(from: ranges)
         snap.allTimeTelemetryRecords = recentTelemetry(for: vin, limit: 10_000)
         snap.fuelEntries = hasCombustionEngine ? recentFuelEntries(for: vin, limit: 500) : []
         snap.cabinClimateRecords = recentCabinClimate(for: vin, limit: 2_000)
@@ -956,6 +961,8 @@ enum VehicleMetric: String, Sendable {
     case sessionNote = "session_note"
     /// Power the home charger itself reported while a session ran, in kW.
     case chargerPower = "charger_power"
+    /// Vehicle range in km at 100%; `text` is ambient °C and `ref` is the charging session ID.
+    case fullChargeRange = "full_charge_range"
 }
 
 struct VehicleMetricRecord: Identifiable, Equatable, Sendable {

@@ -261,7 +261,7 @@ struct HistoryDashboardView: View {
 
     var hasAnyDataAtAll: Bool {
         hasAnyDataInRange || snapshot.hasHistoryOutsideRange
-            || !batteryHealthRecords.isEmpty || !fuelEntries.isEmpty
+            || !batteryHealthRecords.isEmpty || lifetime.hasFullChargeRanges || !fuelEntries.isEmpty
             || cabinClimateRecords.count >= 2 || !allTimeTelemetryRecords.isEmpty
     }
 
@@ -408,7 +408,8 @@ struct HistoryDashboardView: View {
             HistorySection(id: "odometer", title: L10n.text("Odometer"),
                            isVisible: odometerPoints.count >= 3),
             HistorySection(id: "battery-health", title: L10n.text("Battery Health"),
-                           isVisible: !batteryHealthRecords.isEmpty || snapshot.batteryLevels.count >= 3),
+                           isVisible: !batteryHealthRecords.isEmpty || snapshot.batteryLevels.count >= 3
+                               || lifetime.hasFullChargeRanges),
             HistorySection(id: "tyre-pressure", title: L10n.text("Tyre Pressure"),
                            isVisible: tyreRecords.count >= 2),
             HistorySection(id: "air-quality", title: L10n.text("Air Quality"),

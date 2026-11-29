@@ -1356,6 +1356,8 @@
 "Battery Health" = "Accuconditie";
 "Battery Health Logs" = "Logboek accuconditie";
 "Battery Health Trend" = "Trend accuconditie";
+"Full-charge range estimates" = "Geschatte actieradius bij volle accu";
+"Needs three full-charge readings at similar temperatures over at least 30 days." = "Er zijn drie metingen bij een volle accu en vergelijkbare temperaturen nodig, verspreid over minstens 30 dagen.";
 "Battery health trend chart" = "Trendgrafiek accuconditie";
 "Best Day" = "Beste dag";
 "Blurs VIN, plate and coordinates across the app for safe sharing." = "Vervagt VIN, kenteken en coördinaten in de hele app voor veilig delen.";

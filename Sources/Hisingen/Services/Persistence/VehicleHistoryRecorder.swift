@@ -351,12 +351,28 @@ final class VehicleHistoryRecorder {
                 vin: vin, percentage: percentage,
                 plugged: state.energy.connection == .connected, timestamp: at)
         }
+        recordFullChargeRange(state, database: database)
         if let split = state.energy.diagnostics?.energyBreakdownByPeriod?.sinceCharge, split.hasData {
             let sample = EnergyBreakdownSample(
                 driving: split.driving?.wattHours ?? 0, climate: split.climate?.wattHours ?? 0,
                 battery: split.battery?.wattHours ?? 0, other: split.other?.wattHours ?? 0)
             database.history.recordEnergyBreakdown(vin: vin, sample: sample, timestamp: at)
         }
+    }
+
+    private nonisolated static func recordFullChargeRange(_ state: VehicleState, database: VehicleDatabase) {
+        guard state.energy.batteryPercentage == 100, state.weather?.temperatureCelsius != nil else { return }
+        let vin = state.identity.vin
+        let active = database.charging.activeChargingSession(for: vin)
+        let completed = active == nil
+            ? database.charging.recentChargingSessions(for: vin, limit: 1).first : nil
+        guard let session = active ?? completed,
+              let sample = FullChargeRangeObservation(state: state, sessionID: session.id),
+              sample.timestamp.timeIntervalSince(session.startedAt) >= -60 else { return }
+        if let endedAt = session.endedAt {
+            guard session.endSoc == 100, abs(sample.timestamp.timeIntervalSince(endedAt)) <= 30 * 60 else { return }
+        }
+        database.history.recordFullChargeRange(vin: vin, observation: sample)
     }
 
     private nonisolated static func chargingLocationName(for state: VehicleState, persistLocationHistory: Bool) -> String? {

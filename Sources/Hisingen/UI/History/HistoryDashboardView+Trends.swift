@@ -362,6 +362,12 @@ extension HistoryDashboardView {
                           info: L10n.text("New SoH values are calculated only from vehicle-reported range at 100% charge divided by the configured WLTP range. Previous methods remain visible only for trend continuity."))
                 }
                 dataConfidenceNote(for: batteryHealthRecords.map(\.timestamp))
+                if state.powertrain.hasElectricRange, (preferences.storeChargingHistory || lifetime.hasFullChargeRanges) {
+                    TemperatureMatchedRangeSection(
+                        trend: lifetime.temperatureMatchedRange, distanceUnit: preferences.distanceUnit,
+                        temperatureUnit: preferences.temperatureUnit, chartHeight: chartHeight
+                    )
+                }
             }
         }
     }

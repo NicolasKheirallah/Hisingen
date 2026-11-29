@@ -1348,6 +1348,8 @@
 "Battery Health" = "배터리 상태";
 "Battery Health Logs" = "배터리 상태 기록";
 "Battery Health Trend" = "배터리 상태 추세";
+"Full-charge range estimates" = "완전 충전 시 예상 주행 거리";
+"Needs three full-charge readings at similar temperatures over at least 30 days." = "최소 30일에 걸쳐 비슷한 온도에서 측정한 완전 충전 기록이 세 개 필요합니다.";
 "Battery health trend chart" = "배터리 상태 추세 차트";
 "Best Day" = "최고 기록일";
 "Blurs VIN, plate and coordinates across the app for safe sharing." = "안전한 공유를 위해 앱 전체에서 VIN, 번호판, 좌표를 흐립니다.";

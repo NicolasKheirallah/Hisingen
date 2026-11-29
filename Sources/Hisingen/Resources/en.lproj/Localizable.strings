@@ -1523,6 +1523,8 @@
 "Battery Health" = "Battery Health";
 "Battery Health Logs" = "Battery Health Logs";
 "Battery Health Trend" = "Battery Health Trend";
+"Full-charge range estimates" = "Full-charge range estimates";
+"Needs three full-charge readings at similar temperatures over at least 30 days." = "Needs three full-charge readings at similar temperatures over at least 30 days.";
 "Battery health trend chart" = "Battery health trend chart";
 "Best Day" = "Best Day";
 "Blurs VIN, plate and coordinates across the app for safe sharing." = "Blurs VIN, plate and coordinates across the app for safe sharing.";

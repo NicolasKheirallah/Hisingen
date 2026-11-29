@@ -1354,6 +1354,8 @@
 "Battery Health" = "Batterihelse";
 "Battery Health Logs" = "Loggføring av batterihelse";
 "Battery Health Trend" = "Batterihelsetrend";
+"Full-charge range estimates" = "Anslått rekkevidde ved full lading";
+"Needs three full-charge readings at similar temperatures over at least 30 days." = "Krever tre avlesninger ved full lading og lignende temperaturer over minst 30 dager.";
 "Battery health trend chart" = "Trendgrafikk for batterihelse";
 "Best Day" = "Beste dag";
 "Blurs VIN, plate and coordinates across the app for safe sharing." = "Slører VIN, skilt og koordinater i hele appen for trygg deling.";
