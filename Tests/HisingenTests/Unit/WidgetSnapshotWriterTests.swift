@@ -183,11 +183,16 @@ struct WidgetSnapshotWriterTests {
             from: fixtureState(fetchedAt: later), preferences: preferences, now: later)
         let changed = WidgetSnapshotWriter.snapshot(
             from: fixtureState(battery: 75, fetchedAt: later), preferences: preferences, now: later)
-        #expect(gate.shouldReload(cars: [first], now: fixedNow))
-        #expect(!gate.shouldReload(cars: [unchanged], now: later))
-        #expect(gate.shouldReload(cars: [changed], now: later))
-        #expect(!gate.shouldReload(cars: [changed], now: later.addingTimeInterval(299)))
-        #expect(gate.shouldReload(cars: [changed], now: later.addingTimeInterval(300)))
+        let firstReload = gate.shouldReload(cars: [first], now: fixedNow)
+        let identicalReload = gate.shouldReload(cars: [unchanged], now: later)
+        let changedReload = gate.shouldReload(cars: [changed], now: later)
+        let earlyReload = gate.shouldReload(cars: [changed], now: later.addingTimeInterval(299))
+        let periodicReload = gate.shouldReload(cars: [changed], now: later.addingTimeInterval(300))
+        #expect(firstReload)
+        #expect(!identicalReload)
+        #expect(changedReload)
+        #expect(!earlyReload)
+        #expect(periodicReload)
     }
 
     @Test("the writer disables itself outside the real app bundle")
