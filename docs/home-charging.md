@@ -288,6 +288,11 @@ stable session id derived from its start, so importing twice cannot duplicate it
 show **Charger Energy** and, when it differs from the car's estimate, **Charger Cost**. The CSV
 exports and the handover pack include the charger columns.
 
+With location history enabled, sessions at a saved charge location use its name. Nearby
+coordinate-only sessions appear together in **Charging by Location**. Each charger price keeps
+its own currency. The location cost table shows known currencies on separate rows, and Log
+leaves a total blank when its prices use different currencies or a charger did not report one.
+
 Imports respect the privacy setting: with local charging history off, the app records nothing and
 the pairing shows that. A charger session that cannot be tied to a vehicle is kept unassigned and
 reported, rather than dropped or guessed onto the wrong car.
