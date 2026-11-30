@@ -111,6 +111,22 @@ It works with every charger connection, Home Assistant included: with Tibber con
 
 Live checks: confirm that the home list shows your home, that a recent session's cost matches the Tibber app within the network fee, and that the first import after connecting prices sessions older than a day (Hisingen reads up to about 40 days of prices; against a real account the cursor paging reached back to the start of the subscription). With a Pulse paired, confirm the charging card's House line tracks the Tibber app within a few seconds and that Settings says **Reading live**; without one, that Settings says **No Pulse paired**. With a production meter, confirm the **House Production** row against the Tibber app's production total for the same days. The live stream has not been checked against a real Pulse here: the frame shapes follow Tibber's .NET SDK and the schema reference on developer.tibber.com.
 
+## Solar charging advice
+
+In the full Charging Planner, configure your solar array and enable Vehicle Weather. Pair the
+charger with a saved charge location and select that location in the solar forecast. Connect
+Tibber Pulse or Perific for the same home. Advice appears when the paired car is there and
+Hisingen has a recent battery reading, a charge limit, live export and a current panel forecast.
+
+The planner compares the configured charging rate with both readings. Tibber supplies net active
+export from the grid meter. Perific's phase readings give an approximate export figure. The
+forecast estimates panel output for each hour. A stronger forecast later is a time to check the
+meter again, since household demand can change. The advice sends no commands or schedules.
+
+[Tibber live measurements](https://developer.tibber.com/docs/reference#livemeasurement)
+· [Perific solar measurement](https://en.perific.com/solar)
+· [Open-Meteo radiation forecast](https://open-meteo.com/en/docs#solar-radiation-variables)
+
 ## Connect a Perific house meter
 
 A Perific (formerly Enegic) monitor on the electricity meter's HAN port can show what the whole house draws, next to the charger. This is optional and read only: Hisingen never writes to Perific, never touches its load balancer, and needs no Home Assistant and no paired charger.

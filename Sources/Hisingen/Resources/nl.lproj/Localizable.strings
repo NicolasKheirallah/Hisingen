@@ -4423,3 +4423,16 @@
 // English fallback values pending translation
 "Vehicle %@" = "Voertuig %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ items worden verwijderd. Nieuwe verzoeken worden opnieuw vastgelegd zodra ze plaatsvinden.";
+
+// Solar charging advice.
+"Solar charging advice" = "Advies voor laden op zonne-energie";
+"Solar advice is available at the paired charger." = "Het zonneadvies is beschikbaar bij de gekoppelde lader.";
+"Link a charger to a saved charge location to see solar advice." = "Koppel een lader aan een opgeslagen laadlocatie om zonneadvies te zien.";
+"Choose the paired charge location for this forecast." = "Kies de gekoppelde laadlocatie voor deze prognose.";
+"Solar advice needs a current battery reading and charge limit." = "Voor zonneadvies zijn een recente accustand en een laadlimiet nodig.";
+"Waiting for a live grid reading with export data." = "Wachten op een actuele meting van teruglevering aan het stroomnet.";
+"Grid export" = "Teruglevering aan het net";
+"Estimated panel output" = "Geschat zonnevermogen";
+"Grid export and forecast output cover the planned charging rate." = "De teruglevering en het verwachte zonnevermogen dekken het geplande laadvermogen.";
+"Grid export or forecast output is below the planned charging rate." = "De teruglevering of het verwachte zonnevermogen ligt onder het geplande laadvermogen.";
+"Stronger sun forecast at %@." = "Meer zon verwacht om %@.";

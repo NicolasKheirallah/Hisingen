@@ -4415,3 +4415,16 @@
 // English fallback values pending translation
 "Vehicle %@" = "Pojazd %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ wpisów zostanie usuniętych. Nowe żądania będą zapisywane na bieżąco.";
+
+// Solar charging advice.
+"Solar charging advice" = "Wskazówka dotycząca ładowania z fotowoltaiki";
+"Solar advice is available at the paired charger." = "Wskazówka jest dostępna przy sparowanej ładowarce.";
+"Link a charger to a saved charge location to see solar advice." = "Przypisz ładowarkę do zapisanego miejsca ładowania, aby zobaczyć wskazówkę.";
+"Choose the paired charge location for this forecast." = "Wybierz sparowane miejsce ładowania dla tej prognozy.";
+"Solar advice needs a current battery reading and charge limit." = "Wskazówka wymaga aktualnego poziomu baterii i limitu ładowania.";
+"Waiting for a live grid reading with export data." = "Oczekiwanie na bieżący pomiar mocy oddawanej do sieci.";
+"Grid export" = "Oddawanie energii do sieci";
+"Estimated panel output" = "Szacowana moc paneli";
+"Grid export and forecast output cover the planned charging rate." = "Moc oddawana do sieci i prognozowana moc paneli pokrywają planowaną moc ładowania.";
+"Grid export or forecast output is below the planned charging rate." = "Moc oddawana do sieci lub prognozowana moc paneli jest mniejsza od planowanej mocy ładowania.";
+"Stronger sun forecast at %@." = "Prognoza silniejszego nasłonecznienia: %@.";

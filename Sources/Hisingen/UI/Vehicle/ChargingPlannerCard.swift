@@ -31,6 +31,7 @@ struct ChargingPlannerCard: View {
     @State private var fetchedAt: Date?
     @State private var resolved: PlannerPrices?
     @State private var solarOutcome: SolarForecastOutcome?
+    @State private var forecastArray: SolarArray?
     /// Bumped when the reader picks another place, so the task below runs again for it.
     @State private var solarPlaceChange = 0
     @State private var gridCarbon: GridCarbonReading?
@@ -89,7 +90,9 @@ struct ChargingPlannerCard: View {
     }
 
     private var plannerTaskID: String {
-        "\(zone.rawValue)|\(state.identity.vin)|\(state.freshness.fetchedAt.timeIntervalSince1970)|\(solarPlaceChange)|\(solarArrayKey)"
+        let place = preferences.solarForecastLocationID ?? ""
+        let weather = preferences.features.contains(.vehicleWeather)
+        return "\(zone.rawValue)|\(state.identity.vin)|\(state.freshness.fetchedAt.timeIntervalSince1970)|\(solarPlaceChange)|\(solarArrayKey)|\(place)|\(weather)"
     }
 
     var body: some View {
@@ -99,7 +102,8 @@ struct ChargingPlannerCard: View {
             // the card's own insertion/removal, not snap it.
             .animation(cardChangeAnimation, value: neededEnergyKwh > 0.5)
             .task(id: plannerTaskID) {
-                async let solar = Self.solarOutcome(for: state, preferences: preferences)
+                let array = preferences.solarArray
+                async let solar = Self.solarOutcome(for: state, preferences: preferences, array: array)
                 async let carbon = Self.gridCarbon(preferences: preferences, zone: zone)
                 let answer = await provider.resolve(zone: zone)
                 let outcome = await solar
@@ -109,6 +113,7 @@ struct ChargingPlannerCard: View {
                 fetchedAt = answer.fetchedAt
                 resolved = answer
                 solarOutcome = outcome
+                forecastArray = array
                 gridCarbon = reading
                 hasLoaded = true
             }
@@ -118,7 +123,7 @@ struct ChargingPlannerCard: View {
     /// Open-Meteo radiation at the chosen saved charge location, or at the car's coordinates. The
     /// forecast adds a line only; every way it can be missing is an outcome that says why. It
     /// sends a position to Open-Meteo, so it follows the Vehicle Weather setting.
-    private static func solarOutcome(for state: VehicleState, preferences: PreferencesStore) async -> SolarForecastOutcome {
+    private static func solarOutcome(for state: VehicleState, preferences: PreferencesStore, array: SolarArray?) async -> SolarForecastOutcome {
         let place = SolarForecastLoader.place(
             vehicleLocation: state.location,
             savedLocations: state.savedChargeLocations,
@@ -127,7 +132,7 @@ struct ChargingPlannerCard: View {
         return await SolarForecastLoader.load(
             vehicleWeatherEnabled: preferences.features.contains(.vehicleWeather),
             place: place,
-            array: preferences.solarArray,
+            array: array,
             provider: SolarForecastClient()
         )
     }
@@ -178,16 +183,42 @@ struct ChargingPlannerCard: View {
         if neededEnergyKwh > 0.5 {
             plannerBody
                 .transition(plannerTransition)
-        } else if showsHome, let homeCharging {
+        } else if let homeCharging, showsHome || showsSolarAdvice {
             // At the charge limit there is nothing for this Mac to plan, but a plan Home Assistant
             // already runs, or one the reader wants to set, stays reachable.
             Card {
                 VStack(alignment: .leading, spacing: 10) {
                     CardHeader(symbol: "chart.bar", title: L10n.text("Charging Planner"), color: HisingenTheme.semanticWarning)
-                    HomePlannerSection(state: state, model: homeCharging)
+                    if showsHome { HomePlannerSection(state: state, model: homeCharging) }
+                    solarAdvice
                 }
             }
         }
+    }
+
+    private var showsSolarAdvice: Bool {
+        onOpenPlanner == nil && preferences.features.contains(.vehicleWeather)
+            && preferences.solarArray != nil && homeCharging?.hasHouseMeterSource == true
+    }
+
+    @ViewBuilder
+    private var solarAdvice: some View {
+        if showsSolarAdvice, let array = preferences.solarArray, let homeCharging {
+            SolarSurplusAdviceLine(
+                state: state, array: array, forecast: advisorForecast(for: array),
+                drawKw: plannerPowerKw, homeCharging: homeCharging
+            )
+        }
+    }
+
+    private func advisorForecast(for array: SolarArray) -> SolarForecastOutcome? {
+        guard forecastArray == array, case .forecast(_, let place) = solarOutcome else { return nil }
+        let currentPlace = SolarForecastLoader.place(
+            vehicleLocation: state.location,
+            savedLocations: state.savedChargeLocations,
+            chosenID: preferences.solarForecastLocationID
+        )
+        return currentPlace == place ? solarOutcome : nil
     }
 
     /// Grid-side energy still missing to reach the charge limit (losses included). At or
@@ -279,6 +310,7 @@ struct ChargingPlannerCard: View {
                         SolarForecastStatusLine(outcome: solarOutcome)
                             .transition(plannerTransition)
                     }
+                    solarAdvice
                     if let gridCarbon {
                         KVRow(
                             L10n.text("Grid carbon now"),
