@@ -22,9 +22,9 @@ private func iso(_ date: Date) -> String {
 }
 
 /// One `next` frame as Tibber's stream sends it.
-private func frame(at: Date, power: Double, production: Double?) -> String {
+private func frame(at: Date, power: Double, production: Double?, fields: String = "") -> String {
     let productionValue = production.map { String($0) } ?? "null"
-    return #"{"type":"next","id":"1","payload":{"data":{"liveMeasurement":{"timestamp":"\#(iso(at))","power":\#(power),"powerProduction":\#(productionValue)}}}}"#
+    return #"{"type":"next","id":"1","payload":{"data":{"liveMeasurement":{"timestamp":"\#(iso(at))","power":\#(power),"powerProduction":\#(productionValue)\#(fields)}}}}"#
 }
 
 private func sentFrames(_ connection: ScriptedSocketConnection) -> [[String: Any]] {
@@ -39,8 +39,8 @@ private func liveBody(enabled: Bool, url: String? = nil) -> String {
 
 // MARK: - Socket
 
-@Suite("Tibber live socket")
-struct TibberLiveSocketTests {
+@Suite("Tibber Pulse socket")
+struct TibberPulseSocketTests {
     private func open(_ connection: ScriptedSocketConnection) async throws -> TibberLiveSocket {
         let opened = Task {
             try await TibberLiveSocket.open(url: URL(string: "wss://api.tibber.com/v1-beta/gql/subscriptions")!,
@@ -78,9 +78,44 @@ struct TibberLiveSocketTests {
         #expect(received.count == 2)
         #expect(received[0].observedAt == t0 && received[0].importKw == 2.3405)
         #expect(received[0].productionW == nil)
+        #expect(received[0].phaseCurrentsAmps.isEmpty)
+        #expect(received[0].accumulatedCost == nil)
         #expect(received[1].productionKw == 2.1)
         // The stream completed on its own, which is not a failure.
         #expect(await socket.streamFailure == nil)
+    }
+
+    @Test
+    func readsPhasesAndDailyTotalsFromTheSubscription() async throws {
+        let connection = ScriptedSocketConnection()
+        let socket = try await open(connection)
+        connection.push(frame(at: t0, power: 2_340, production: nil, fields: #"""
+            ,"currentL1":8.5,"currentL2":12.2,"currentL3":14,"voltagePhase1":230,"voltagePhase2":231,"voltagePhase3":229,
+            "accumulatedConsumption":17.5,"accumulatedCost":4.63,"currency":"EUR"
+            """#))
+        connection.push(frame(at: t0.addingTimeInterval(5), power: 1_900, production: nil, fields: #"""
+            ,"currentL1":null,"currentL2":8,"currentL3":"unavailable","voltagePhase1":null,"voltagePhase2":230
+            """#))
+        connection.push(#"{"type":"complete","id":"1"}"#)
+
+        var received: [TibberLiveMeasurement] = []
+        for await measurement in await socket.measurements() { received.append(measurement) }
+
+        let sent = sentFrames(connection)
+        let query = ((sent[1]["payload"] as? [String: Any])?["query"] as? String) ?? ""
+        for field in ["currentL1", "currentL2", "currentL3", "voltagePhase1", "voltagePhase2", "voltagePhase3",
+                      "accumulatedConsumption", "accumulatedCost", "currency"] {
+            #expect(query.contains(field))
+        }
+        try #require(received.count == 2)
+        #expect(received[0].phaseCurrentsAmps == [1: 8.5, 2: 12.2, 3: 14])
+        #expect(received[0].phaseVoltages == [1: 230, 2: 231, 3: 229])
+        #expect(received[0].accumulatedConsumptionKwh == 17.5)
+        #expect(received[0].accumulatedCost == 4.63)
+        #expect(received[0].currency == "EUR")
+        #expect(received[1].phaseCurrentsAmps == [2: 8])
+        #expect(received[1].phaseVoltages == [2: 230])
+        #expect(received[1].accumulatedCost == nil)
     }
 
     @Test("A refused stream names its reason, which is what the model's reconnect rules read")
@@ -113,8 +148,8 @@ struct TibberLiveSocketTests {
 
 // MARK: - Presentation
 
-@Suite("Tibber live presentation")
-struct TibberLivePresentationTests {
+@Suite("Tibber Pulse presentation")
+struct TibberPulsePresentationTests {
     private func reading(age: TimeInterval = 10, power: Double = 3_400, production: Double? = nil) -> TibberLiveMeasurement {
         TibberLiveMeasurement(observedAt: t0.addingTimeInterval(-age), powerW: power, productionW: production)
     }
@@ -151,6 +186,56 @@ struct TibberLivePresentationTests {
         #expect(lines.splitLine == nil)
         #expect(lines.productionLine == nil)
         #expect(lines.freshnessLine?.contains("10") == true)
+    }
+
+    @Test
+    func computesHeadroomForEachReportedPhaseAndClampsAtTheFuse() {
+        let home = TibberHome(id: "home-1", name: "Home", timeZone: "Europe/Stockholm", mainFuseSize: 16)
+        var sample = reading(age: 0)
+        sample.phaseCurrentsAmps = [1: 7.5, 2: 18, 3: -6]
+        sample.phaseVoltages = [1: 230, 2: 232, 3: 229]
+        sample.accumulatedConsumptionKwh = 12.5
+        sample.accumulatedCost = 4.5
+        sample.currency = "EUR"
+
+        let presentation = TibberLivePresentation.make(reading: sample, carKw: nil, now: t0, home: home)
+        #expect(presentation.phases.map(\.id) == [1, 2, 3])
+        #expect(presentation.phases.map(\.headroomAmps) == [8.5, 0, 10])
+        #expect(presentation.details.contains { $0.value == Format.amps(16) })
+        #expect(presentation.details.contains { $0.value == Format.energyKwh(12.5) })
+        #expect(presentation.details.contains { $0.value == Format.currency(4.5, symbol: "EUR") })
+    }
+
+    @Test
+    func aSingleReportedPhaseKeepsItsNumberAndNeedsAFuseRatingForHeadroom() {
+        let home = TibberHome(id: "home-1", name: "Home", mainFuseSize: 20)
+        var sample = reading()
+        sample.phaseCurrentsAmps = [3: 8]
+        sample.phaseVoltages = [3: 228]
+
+        let withFuse = TibberLivePresentation.make(reading: sample, carKw: nil, now: t0, home: home)
+        #expect(withFuse.phases.map(\.id) == [3])
+        #expect(withFuse.phases.first?.headroomAmps == 12)
+        let withoutFuse = TibberLivePresentation.make(reading: sample, carKw: nil, now: t0)
+        #expect(withoutFuse.phases.first?.volts == 228)
+        #expect(withoutFuse.phases.first?.headroomAmps == nil)
+
+        let stale = TibberLivePresentation.make(reading: sample, carKw: nil, now: t0.addingTimeInterval(180), home: home)
+        #expect(stale.phases.isEmpty)
+    }
+
+    @Test
+    func todaysTotalsFollowTheHomesMidnight() throws {
+        let home = TibberHome(id: "home-1", name: "Home", timeZone: "Europe/Stockholm", currency: "SEK")
+        let now = try #require(ISO8601DateFormatter().date(from: "2026-11-18T00:01:00+01:00"))
+        var sample = reading()
+        sample.observedAt = now.addingTimeInterval(-120)
+        sample.accumulatedConsumptionKwh = 12
+        sample.accumulatedCost = 7.9
+
+        let presentation = TibberLivePresentation.make(reading: sample, carKw: nil, now: now, home: home)
+        #expect(presentation.isLive)
+        #expect(presentation.details.isEmpty)
     }
 
     @Test("No frame says nothing")
@@ -200,7 +285,7 @@ private final class LiveHarness {
         }
         let store = HomeChargingStore(defaults: scoped.defaults, keychain: scoped.keychain)
         try? store.saveTibberToken("tibber-token")
-        store.tibberHome = TibberHome(id: "home-1", name: "Villa", timeZone: "Europe/Stockholm", currency: "SEK")
+        store.tibberHome = TibberHome(id: "home-1", name: "Villa", timeZone: "Europe/Stockholm", currency: "SEK", mainFuseSize: 16)
         let clock = clock
         let connection = connection
         model = TibberLiveModel(
@@ -216,9 +301,9 @@ private final class LiveHarness {
     }
 }
 
-@Suite("Tibber live model", .serialized)
+@Suite("Tibber Pulse model", .serialized)
 @MainActor
-struct TibberLiveModelTests {
+struct TibberPulseModelTests {
     @Test("A home without a Pulse is reported as such, and no stream is ever opened")
     func noPulse() async throws {
         let harness = LiveHarness(liveEnabled: false)
@@ -234,13 +319,15 @@ struct TibberLiveModelTests {
         let harness = LiveHarness(liveEnabled: true)
         harness.clock.now = t0
         harness.startStreaming()
-        harness.connection.push(frame(at: t0.addingTimeInterval(-10), power: 3_400, production: 2_100))
+        harness.connection.push(frame(at: t0.addingTimeInterval(-10), power: 3_400, production: 2_100,
+                                      fields: #","currentL1":9,"voltagePhase1":230"#))
         await eventually { harness.model.link == .live && harness.model.reading != nil }
         let lines = harness.model.presentation(carKw: 2.3)
         #expect(lines.isLive)
         #expect(lines.houseLine?.contains("3.4") == true)
         #expect(lines.splitLine?.contains("1.1") == true)
         #expect(lines.productionLine?.contains("2.1") == true)
+        #expect(lines.phases.first?.headroomAmps == 7)
         #expect(lines.freshnessLine == nil)
         harness.model.reset()
     }

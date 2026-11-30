@@ -527,6 +527,19 @@ struct ChargingPlannerDecisionsTests {
 
     // MARK: - Price curve
 
+    @Test @MainActor
+    func priceCurveUsesTheSuppliedCurrencyForVisibleAndAccessibleLabels() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let hour = PriceHour(start: start, end: start.addingTimeInterval(3_600), price: 0.18)
+        for symbol in ["€", "NOK"] {
+            let curve = PriceCurveView(points: [], plan: nil, currencySymbol: symbol)
+            for label in [curve.rateUnit, curve.readout(for: hour), curve.accessibilitySummary(minimum: 0.18, maximum: 0.52)] {
+                #expect(label.contains(symbol))
+                #expect(!label.contains("kr"))
+            }
+        }
+    }
+
     private func slot(_ start: TimeInterval, minutes: Double, price: Double) -> ElectricityPricePoint {
         ElectricityPricePoint(
             startDate: Date(timeIntervalSince1970: start),
