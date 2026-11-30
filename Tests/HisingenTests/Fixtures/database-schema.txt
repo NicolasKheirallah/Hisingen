@@ -44,6 +44,7 @@ table charging_sessions
   column confidence text notnull=1 default='low' pk=0
   column cost_manually_edited integer notnull=1 default=0 pk=0
   column created_at real notnull=1 default=- pk=0
+  column currency_code text notnull=0 default=- pk=0
   column currency_symbol text notnull=0 default=- pk=0
   column end_soc real notnull=0 default=- pk=0
   column ended_at real notnull=0 default=- pk=0
