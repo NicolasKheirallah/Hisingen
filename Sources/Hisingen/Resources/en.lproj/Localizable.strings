@@ -1524,6 +1524,7 @@
 "Battery Health Logs" = "Battery Health Logs";
 "Battery Health Trend" = "Battery Health Trend";
 "Full-charge range estimates" = "Full-charge range estimates";
+"Estimated battery health at similar temperatures" = "Estimated battery health at similar temperatures";
 "Needs three full-charge readings at similar temperatures over at least 30 days." = "Needs three full-charge readings at similar temperatures over at least 30 days.";
 "Battery health trend chart" = "Battery health trend chart";
 "Best Day" = "Best Day";

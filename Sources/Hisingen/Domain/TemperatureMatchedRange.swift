@@ -32,6 +32,12 @@ struct FullChargeRangeObservation: Equatable, Identifiable, Sendable {
 }
 
 struct TemperatureMatchedRange: Equatable, Sendable {
+    struct HealthPoint: Equatable, Identifiable, Sendable {
+        let observation: FullChargeRangeObservation
+        let percent: Double
+        var id: String { observation.id }
+    }
+
     private static let bandWidthCelsius = 5.0
     private static let minimumObservations = 3
     private static let minimumSpan: TimeInterval = 30 * 86_400
@@ -39,6 +45,13 @@ struct TemperatureMatchedRange: Equatable, Sendable {
     let lowerCelsius: Double
     let observations: [FullChargeRangeObservation]
     var upperCelsius: Double { lowerCelsius + Self.bandWidthCelsius }
+
+    func estimatedStateOfHealth(referenceRangeKm: Double) -> [HealthPoint] {
+        observations.compactMap { reading in
+            BatteryHealthEstimator.rangeSoH(rangeKm: reading.rangeKm, referenceKm: referenceRangeKm)
+                .map { HealthPoint(observation: reading, percent: $0.capped) }
+        }
+    }
 
     static func make(from observations: [FullChargeRangeObservation]) -> Self? {
         let ordered = observations.sorted {

@@ -21,6 +21,12 @@ struct TemperatureMatchedRangeTests {
         #expect(trend.lowerCelsius == 10)
         #expect(trend.upperCelsius == 15)
         #expect(trend.observations.map(\.rangeKm) == [420, 418, 419, 417])
+        let health = trend.estimatedStateOfHealth(referenceRangeKm: 500)
+        #expect(health.map(\.id) == ["warm-1", "warm-2", "warm-4", "warm-3"])
+        #expect(health.map(\.percent) == [84, 83.6, 83.8, 83.4])
+        #expect(trend.estimatedStateOfHealth(referenceRangeKm: 400).map(\.percent) == [100, 100, 100, 100])
+        #expect(trend.estimatedStateOfHealth(referenceRangeKm: 0).isEmpty)
+        #expect(trend.estimatedStateOfHealth(referenceRangeKm: .infinity).isEmpty)
     }
 
     @Test

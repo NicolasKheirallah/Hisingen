@@ -1355,6 +1355,7 @@
 "Battery Health Logs" = "Loggføring av batterihelse";
 "Battery Health Trend" = "Batterihelsetrend";
 "Full-charge range estimates" = "Anslått rekkevidde ved full lading";
+"Estimated battery health at similar temperatures" = "Anslått batteritilstand ved lignende temperaturer";
 "Needs three full-charge readings at similar temperatures over at least 30 days." = "Krever tre avlesninger ved full lading og lignende temperaturer over minst 30 dager.";
 "Battery health trend chart" = "Trendgrafikk for batterihelse";
 "Best Day" = "Beste dag";

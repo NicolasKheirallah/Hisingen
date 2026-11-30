@@ -1349,6 +1349,7 @@
 "Battery Health Logs" = "Akun kuntolokit";
 "Battery Health Trend" = "Akun kuntotrendi";
 "Full-charge range estimates" = "Toimintamatka-arviot täydellä akulla";
+"Estimated battery health at similar temperatures" = "Akun arvioitu kunto samankaltaisissa lämpötiloissa";
 "Needs three full-charge readings at similar temperatures over at least 30 days." = "Tarvitaan kolme täyden akun lukemaa samankaltaisissa lämpötiloissa vähintään 30 päivän ajalta.";
 "Battery health trend chart" = "Akun kunnon trendikaavio";
 "Best Day" = "Paras päivä";

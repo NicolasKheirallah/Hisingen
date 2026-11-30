@@ -364,7 +364,9 @@ extension HistoryDashboardView {
                 dataConfidenceNote(for: batteryHealthRecords.map(\.timestamp))
                 if state.powertrain.hasElectricRange, (preferences.storeChargingHistory || lifetime.hasFullChargeRanges) {
                     TemperatureMatchedRangeSection(
-                        trend: lifetime.temperatureMatchedRange, distanceUnit: preferences.distanceUnit,
+                        trend: lifetime.temperatureMatchedRange, referenceRangeKm: BatteryHealthEstimator.wltpReference(
+                            state: state, specification: preferences.vehicleSpecificationOverride(for: state.identity.vin)
+                        ), distanceUnit: preferences.distanceUnit,
                         temperatureUnit: preferences.temperatureUnit, chartHeight: chartHeight
                     )
                 }

@@ -1,3 +1,3 @@
-- **Full-charge range estimates can be compared at similar outside temperatures.** The Battery
-  Health card shows a separate range chart once at least three recorded charges in one 5 °C
-  band span 30 days.
+- **Battery Health compares full-charge estimates at similar outside temperatures.** The trend
+  uses at least three charges in one 5 °C band spanning 30 days. It shows estimated state of
+  health with a WLTP reference, and full-charge range when the reference is unavailable.

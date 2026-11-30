@@ -49,7 +49,7 @@ enum BatteryHealthEstimator {
         state: VehicleState,
         specification: VehicleSpecificationOverride? = nil
     ) -> Double? {
-        if let override = specification?.wltpRangeKm, override > 0 { return override }
+        if let override = specification?.wltpRangeKm.flatMap(positive) { return override }
         return state.referenceElectricWltpRangeKm.flatMap(positive)
     }
 
@@ -67,16 +67,14 @@ enum BatteryHealthEstimator {
         // so a VIN-specific reference rescues trims the table never learned.
         let wltpRange = wltpReference(state: state, specification: specification)
         let referenceCapacity = state.measuredCapacityReference(specification: specification)?.kwh
-        guard let wltpRange, wltpRange > 0,
+        guard let wltpRange, let percentages = rangeSoH(rangeKm: fullChargeRange, referenceKm: wltpRange),
               let referenceCapacity, referenceCapacity >= 5 else { return nil }
 
-        let raw = fullChargeRange / wltpRange * 100
-        let capped = rounded(min(100, raw))
         return BatteryHealthEstimate(
-            stateOfHealthPercent: capped,
-            rawStateOfHealthPercent: rounded(raw),
-            degradationPercent: rounded(100 - capped),
-            estimatedUsableCapacityKwh: rounded(referenceCapacity * capped / 100),
+            stateOfHealthPercent: percentages.capped,
+            rawStateOfHealthPercent: percentages.raw,
+            degradationPercent: rounded(100 - percentages.capped),
+            estimatedUsableCapacityKwh: rounded(referenceCapacity * percentages.capped / 100),
             referenceUsableCapacityKwh: referenceCapacity,
             fullChargeRangeKm: fullChargeRange,
             wltpReferenceRangeKm: wltpRange,
@@ -84,6 +82,13 @@ enum BatteryHealthEstimator {
             isRemembered: false,
             method: fullChargeRangeMethod
         )
+    }
+
+    static func rangeSoH(rangeKm: Double, referenceKm: Double) -> (raw: Double, capped: Double)? {
+        guard positive(rangeKm) != nil, positive(referenceKm) != nil else { return nil }
+        let raw = rangeKm / referenceKm * 100
+        guard raw.isFinite else { return nil }
+        return (rounded(raw), rounded(min(100, raw)))
     }
 
     /// Independent capacity estimate from one completed charging session.
@@ -170,6 +175,6 @@ enum BatteryHealthEstimator {
         )
     }
 
-    private static func positive(_ value: Double) -> Double? { value > 0 ? value : nil }
+    private static func positive(_ value: Double) -> Double? { value.isFinite && value > 0 ? value : nil }
     private static func rounded(_ value: Double) -> Double { (value * 10).rounded() / 10 }
 }

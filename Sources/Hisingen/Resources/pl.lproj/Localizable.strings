@@ -1349,6 +1349,7 @@
 "Battery Health Logs" = "Dzienniki kondycji baterii";
 "Battery Health Trend" = "Trend kondycji baterii";
 "Full-charge range estimates" = "Szacowany zasięg przy pełnym naładowaniu";
+"Estimated battery health at similar temperatures" = "Szacowana kondycja akumulatora w zbliżonych temperaturach";
 "Needs three full-charge readings at similar temperatures over at least 30 days." = "Potrzebne są trzy odczyty przy pełnym naładowaniu i podobnych temperaturach w okresie co najmniej 30 dni.";
 "Battery health trend chart" = "Wykres trendu kondycji baterii";
 "Best Day" = "Najlepszy dzień";

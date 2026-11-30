@@ -1349,6 +1349,7 @@
 "Battery Health Logs" = "电池健康度日志";
 "Battery Health Trend" = "电池健康度趋势";
 "Full-charge range estimates" = "充满电时的预计续航里程";
+"Estimated battery health at similar temperatures" = "相近温度下的估算电池健康度";
 "Needs three full-charge readings at similar temperatures over at least 30 days." = "需要至少 30 天内在相近温度下获取三次充满电时的读数。";
 "Battery health trend chart" = "电池健康度趋势图表";
 "Best Day" = "最佳记录日";

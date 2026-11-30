@@ -1349,6 +1349,7 @@
 "Battery Health Logs" = "Log dello stato della batteria";
 "Battery Health Trend" = "Andamento dello stato della batteria";
 "Full-charge range estimates" = "Stime dell’autonomia a carica completa";
+"Estimated battery health at similar temperatures" = "Stato di salute stimato della batteria a temperature simili";
 "Needs three full-charge readings at similar temperatures over at least 30 days." = "Servono tre letture a carica completa a temperature simili nell’arco di almeno 30 giorni.";
 "Battery health trend chart" = "Grafico dell'andamento dello stato della batteria";
 "Best Day" = "Giorno migliore";

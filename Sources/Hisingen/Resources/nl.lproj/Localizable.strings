@@ -1357,6 +1357,7 @@
 "Battery Health Logs" = "Logboek accuconditie";
 "Battery Health Trend" = "Trend accuconditie";
 "Full-charge range estimates" = "Geschatte actieradius bij volle accu";
+"Estimated battery health at similar temperatures" = "Geschatte batterijconditie bij vergelijkbare temperaturen";
 "Needs three full-charge readings at similar temperatures over at least 30 days." = "Er zijn drie metingen bij een volle accu en vergelijkbare temperaturen nodig, verspreid over minstens 30 dagen.";
 "Battery health trend chart" = "Trendgrafiek accuconditie";
 "Best Day" = "Beste dag";
