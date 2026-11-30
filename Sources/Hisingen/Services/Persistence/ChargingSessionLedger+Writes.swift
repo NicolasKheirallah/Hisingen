@@ -15,7 +15,8 @@ extension ChargingSessionLedger {
                               nightTariffEndHour: Int? = nil,
                               currencySymbol: String? = nil,
                               targetSoc: Double? = nil,
-                              lifecycleState: ChargingSessionLifecycleState = .active) -> String {
+                              lifecycleState: ChargingSessionLifecycleState = .active,
+                              currencyCode: String? = nil) -> String {
         let statement = """
         INSERT INTO charging_sessions (
             id, vin, started_at, start_soc, energy_delivered_kwh, peak_power_kw,
@@ -23,9 +24,9 @@ extension ChargingSessionLedger {
             energy_source, confidence, usable_capacity_kwh, tariff_price_per_kwh,
             currency_symbol, night_tariff_enabled, night_tariff_price_per_kwh,
             night_tariff_start_hour, night_tariff_end_hour, target_soc,
-            last_observed_at, summary_version, pending_stop_count
+            last_observed_at, summary_version, pending_stop_count, currency_code
         ) VALUES (?, ?, ?, ?, 0.0, 0.0, 0.0, ?, ?, ?, ?, 'soc_capacity_estimate',
-                  'low', ?, ?, ?, ?, ?, ?, ?, ?, ?, 2, 0);
+                  'low', ?, ?, ?, ?, ?, ?, ?, ?, ?, 2, 0, ?);
         """
         logOnFailure("session start") {
             try sql.query(sql: statement) { stmt in
@@ -46,6 +47,7 @@ extension ChargingSessionLedger {
                 try stmt.bindInt64(nightTariffEndHour.map(Int64.init), at: 15)
                 try stmt.bindDouble(targetSoc, at: 16)
                 try stmt.bindDate(startedAt, at: 17)
+                try stmt.bindText(currencyCode, at: 18)
                 try stmt.executeUpdate()
             } process: { _ in }
         }

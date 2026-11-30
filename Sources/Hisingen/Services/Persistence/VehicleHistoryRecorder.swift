@@ -47,6 +47,7 @@ final class VehicleHistoryRecorder {
         var nightTariffStartHour: Int
         var nightTariffEndHour: Int
         var currencySymbol: String
+        var currencyCode: String?
         var chargingPlace: ChargingSessionPlace
     }
 
@@ -183,6 +184,7 @@ final class VehicleHistoryRecorder {
             nightTariffStartHour: preferences.nightTariffStartHour,
             nightTariffEndHour: preferences.nightTariffEndHour,
             currencySymbol: preferences.currencySymbol,
+            currencyCode: storeChargingHistory ? preferences.reportingCurrencyCode : nil,
             chargingPlace: storeChargingHistory && state.energy.chargingState.isActivelyCharging
                 ? chargingPlace(for: state) : .home
         )
@@ -331,7 +333,8 @@ final class VehicleHistoryRecorder {
                 nightTariffEndHour: inputs.nightTariffEndHour,
                 currencySymbol: inputs.currencySymbol,
                 locationName: chargingLocationName(for: state, persistLocationHistory: inputs.persistLocationHistory),
-                place: inputs.chargingPlace
+                place: inputs.chargingPlace,
+                currencyCode: inputs.currencyCode
             ),
             recordingEnabled: inputs.storeChargingHistory
         )

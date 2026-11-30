@@ -43,7 +43,7 @@ struct MonthlyVehicleRollup: Codable, Equatable, Sendable {
         }
         let cost = session.resolvedCost(policy: .fixed, fallbackPricePerKwh: 0)
         let currency = Self.currencyKey(session.manualCost == nil && session.wallbox?.cost != nil
-            ? session.wallbox?.currency : session.currencySymbol)
+            ? session.wallbox?.currency : session.currencyCode ?? session.currencySymbol)
         let hasRecordedPrice = !cost.usedFallback && cost.amount.isFinite && currency != nil
         if hasRecordedPrice, let currency {
             recordedCharges[currency, default: 0] += cost.amount

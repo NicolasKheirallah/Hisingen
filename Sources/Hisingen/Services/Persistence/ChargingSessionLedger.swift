@@ -37,6 +37,7 @@ struct ChargingSessionLedgerConfiguration: Equatable, Sendable {
     let nightTariffStartHour: Int
     let nightTariffEndHour: Int
     let currencySymbol: String?
+    let currencyCode: String?
     let locationName: String?
     let place: ChargingSessionPlace
 
@@ -45,7 +46,7 @@ struct ChargingSessionLedgerConfiguration: Equatable, Sendable {
         nightTariffEnabled: Bool = false, nightTariffPricePerKwh: Double? = nil,
         nightTariffStartHour: Int = 22, nightTariffEndHour: Int = 6,
         currencySymbol: String?, locationName: String?,
-        place: ChargingSessionPlace = .home
+        place: ChargingSessionPlace = .home, currencyCode: String? = nil
     ) {
         self.usableCapacityKwh = usableCapacityKwh
         self.tariffPricePerKwh = tariffPricePerKwh
@@ -54,6 +55,7 @@ struct ChargingSessionLedgerConfiguration: Equatable, Sendable {
         self.nightTariffStartHour = nightTariffStartHour
         self.nightTariffEndHour = nightTariffEndHour
         self.currencySymbol = currencySymbol
+        self.currencyCode = currencyCode
         self.locationName = locationName
         self.place = place
     }

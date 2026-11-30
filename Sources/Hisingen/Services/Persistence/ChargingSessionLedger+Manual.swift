@@ -18,7 +18,8 @@ extension ChargingSessionLedger {
         energyKwh: Double,
         totalCost: Double?,
         pricePerKwh: Double?,
-        currencySymbol: String?
+        currencySymbol: String?,
+        currencyCode: String? = nil
     ) -> String {
         let id = UUID().uuidString
         let perKwh = pricePerKwh ?? (energyKwh > 0 ? totalCost.map { $0 / energyKwh } : nil)
@@ -30,9 +31,9 @@ extension ChargingSessionLedger {
             peak_power_kw, average_power_kw, location_name, charging_place, created_at,
             lifecycle_state, completion_reason, energy_source, confidence,
             tariff_price_per_kwh, currency_symbol, estimated_cost, cost_manually_edited,
-            last_observed_at, summary_version, pending_stop_count
+            last_observed_at, summary_version, pending_stop_count, currency_code
         ) VALUES (?, ?, ?, ?, -1, NULL, ?, 0, 0, ?, ?, ?, 'completed', 'manual_entry',
-                  'manual_entry', 'high', ?, ?, ?, ?, ?, 2, 0);
+                  'manual_entry', 'high', ?, ?, ?, ?, ?, 2, 0, ?);
         """
         logOnFailure("manual session insert") {
             try sql.query(sql: statement) { stmt in
@@ -49,6 +50,7 @@ extension ChargingSessionLedger {
                 try stmt.bindDouble(total, at: 11)
                 try stmt.bindInt64(manuallyEdited, at: 12)
                 try stmt.bindDate(endedAt, at: 13)
+                try stmt.bindText(currencyCode, at: 14)
                 try stmt.executeUpdate()
             } process: { _ in }
         }

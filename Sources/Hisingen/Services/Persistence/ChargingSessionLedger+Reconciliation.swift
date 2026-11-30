@@ -130,7 +130,8 @@ extension ChargingSessionLedger {
             lastObservedAt: record.lastObservedAt, summaryVersion: record.summaryVersion,
             pendingStopCount: record.pendingStopCount, estimatedCost: record.estimatedCost,
             spotEstimatedCost: record.spotEstimatedCost, wallbox: record.wallbox,
-            place: record.place, costManuallyEdited: record.costManuallyEdited
+            place: record.place, costManuallyEdited: record.costManuallyEdited,
+            currencyCode: record.currencyCode
         )
     }
 

@@ -426,7 +426,7 @@ extension VehicleDatabase {
         if version == 12 {
             do {
                 try db.withTransaction {
-                    let tables = ["fuel_entries", "maintenance_entries", "vehicle_ownership"]
+                    let tables = ["charging_sessions", "fuel_entries", "maintenance_entries", "vehicle_ownership"]
                     for table in tables where !columnExists(table: table, column: "currency_code") {
                         try db.execute(sql: "ALTER TABLE \(table) ADD COLUMN currency_code TEXT;")
                     }

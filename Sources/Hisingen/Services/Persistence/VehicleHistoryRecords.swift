@@ -136,6 +136,7 @@ struct HistoricalChargingSession: Codable, Equatable, Identifiable, Sendable {
     let summaryVersion: Int
     let pendingStopCount: Int
     let estimatedCost: Double?
+    let currencyCode: String?
     /// Market-price cost of the session, computed from recorded samples against hourly
     /// spot prices. `nil` until a covered backfill pass prices it.
     var spotEstimatedCost: Double? = nil
@@ -165,7 +166,8 @@ struct HistoricalChargingSession: Codable, Equatable, Identifiable, Sendable {
         spotEstimatedCost: Double? = nil,
         wallbox: WallboxMeasurement? = nil,
         place: ChargingSessionPlace = .home,
-        costManuallyEdited: Bool = false
+        costManuallyEdited: Bool = false,
+        currencyCode: String? = nil
     ) {
         self.id = id
         self.vin = vin
@@ -199,6 +201,7 @@ struct HistoricalChargingSession: Codable, Equatable, Identifiable, Sendable {
         self.wallbox = wallbox
         self.place = place
         self.costManuallyEdited = costManuallyEdited
+        self.currencyCode = currencyCode
     }
 }
 

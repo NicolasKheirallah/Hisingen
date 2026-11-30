@@ -21,6 +21,13 @@ extension PreferencesStore {
 
     var electricityPricePerKwh: Double { get { let value = d.double(forKey: "electricity_price_per_kwh"); return value > 0 ? value : 2.0 } set { d.set(newValue, forKey: "electricity_price_per_kwh") } }
     var currencySymbol: String { get { let value = d.string(forKey: "electricity_currency_symbol") ?? ""; return value.isEmpty ? (Locale.current.currencySymbol ?? "kr") : value } set { d.set(newValue, forKey: "electricity_currency_symbol") } }
+    var reportingCurrencyCode: String? {
+        guard let configured = d.string(forKey: "electricity_currency_symbol")?.nilIfEmpty else {
+            return Locale.current.currency?.identifier
+        }
+        return configured == "kr" && marketCountry == .sweden ? "SEK" : AnnualOwnershipCost.currencyCode(configured)
+    }
+
     /// Off-peak/night tariff, disabled by default so charging-cost estimates match
     /// `electricityPricePerKwh` unchanged unless the user opts in to a two-rate schedule.
     var nightTariffEnabled: Bool { get { d.bool(forKey: "night_tariff_enabled") } set { d.set(newValue, forKey: "night_tariff_enabled") } }

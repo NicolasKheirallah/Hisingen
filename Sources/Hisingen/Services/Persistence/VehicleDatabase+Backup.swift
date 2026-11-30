@@ -78,6 +78,7 @@ extension VehicleDatabase {
         let nightTariffEndHour: Int?
         let estimatedCost: Double?
         let currency: String?
+        let currencyCode: String?
         let targetSoc: Double?
         let summaryVersion: Int
         let wallboxChargerID: String?
@@ -100,7 +101,7 @@ extension VehicleDatabase {
                night_tariff_end_hour, estimated_cost, currency_symbol, target_soc,
                summary_version, wallbox_charger_id, wallbox_energy_kwh, wallbox_energy_source,
                wallbox_measured_at, wallbox_cost, wallbox_cost_method, wallbox_price_source,
-               charging_place
+               charging_place, currency_code
         FROM charging_sessions ORDER BY started_at DESC;
         """
         let df = Format.iso8601
@@ -132,6 +133,7 @@ extension VehicleDatabase {
                     nightTariffEndHour: stmt.columnInt64(at: 19).map(Int.init),
                     estimatedCost: stmt.columnDouble(at: 20),
                     currency: stmt.columnText(at: 21),
+                    currencyCode: stmt.columnText(at: 32),
                     targetSoc: stmt.columnDouble(at: 22),
                     summaryVersion: Int(stmt.columnInt64(at: 23) ?? 1),
                     wallboxChargerID: stmt.columnText(at: 24),

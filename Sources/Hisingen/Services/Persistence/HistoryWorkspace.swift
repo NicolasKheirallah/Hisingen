@@ -136,7 +136,7 @@ final class HistoryWorkspace {
                       pricePerLiter: Double, odometerKm: Double?) -> Bool {
         database.history.addFuelEntry(vin: vin, date: date, liters: liters,
                                       pricePerLiter: pricePerLiter, odometerKm: odometerKm,
-                                      currency: reportingCurrency)
+                                      currency: preferences.reportingCurrencyCode)
     }
 
     /// Adds a session the reader typed in. The ledger owns the insert; the view only passes
@@ -150,7 +150,8 @@ final class HistoryWorkspace {
         database.charging.addManualChargingSession(
             vin: vin, startedAt: startedAt, endedAt: endedAt, locationName: locationName,
             place: place, energyKwh: energyKwh, totalCost: totalCost,
-            pricePerKwh: pricePerKwh, currencySymbol: preferences.currencySymbol
+            pricePerKwh: pricePerKwh, currencySymbol: preferences.currencySymbol,
+            currencyCode: preferences.reportingCurrencyCode
         )
     }
 
@@ -323,7 +324,7 @@ extension HistoryWorkspace {
 
     @discardableResult
     func addMaintenanceEntry(_ entry: MaintenanceEntry) -> MaintenanceEntry? {
-        database.addMaintenanceEntry(entry, currency: reportingCurrency)
+        database.addMaintenanceEntry(entry, currency: preferences.reportingCurrencyCode)
     }
 
     func deleteMaintenanceEntry(id: String, vin: String) {
@@ -338,15 +339,7 @@ extension HistoryWorkspace {
 
     @discardableResult
     func saveOwnership(_ ownership: VehicleOwnership) -> Bool {
-        database.saveOwnership(ownership, currency: reportingCurrency)
-    }
-
-    private var reportingCurrency: String? {
-        guard let configured = preferences.d.string(forKey: "electricity_currency_symbol")?.nilIfEmpty else {
-            return Locale.current.currency?.identifier
-        }
-        if configured == "kr", preferences.marketCountry == .sweden { return "SEK" }
-        return AnnualOwnershipCost.currencyCode(configured)
+        database.saveOwnership(ownership, currency: preferences.reportingCurrencyCode)
     }
 
     func annualOwnershipCosts(vin: String, now: Date = .now) async throws -> [AnnualOwnershipCost] {

@@ -109,7 +109,8 @@ extension ChargingSessionLedger {
                 nightTariffStartHour: configuration.nightTariffStartHour,
                 nightTariffEndHour: configuration.nightTariffEndHour,
                 currencySymbol: configuration.currencySymbol,
-                targetSoc: observation.targetSoc
+                targetSoc: observation.targetSoc,
+                currencyCode: configuration.currencyCode
             )
         }
         appendSample(observation, to: sessionId)
