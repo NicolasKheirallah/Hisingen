@@ -33,12 +33,15 @@ extension PreferencesStore {
         get { ElspotZone(rawValue: d.string(forKey: "electricity_price_zone") ?? "") ?? .se3 }
         set { d.set(newValue.rawValue, forKey: "electricity_price_zone") }
     }
-    /// Country for electricity pricing. Unset installs infer it once: anyone already using the
-    /// planner or automatic pricing is in Sweden by construction, otherwise the Mac's region
-    /// decides. An explicit pick always wins and is never overwritten.
+    /// Country for electricity pricing. A saved ENTSO-E zone identifies a non-Swedish
+    /// market. Older planner and automatic-rate settings infer Sweden. An explicit pick wins.
     var marketCountry: MarketCountry {
         get {
             if let stored = MarketCountry(rawValue: d.string(forKey: "electricity_market_country") ?? "") { return stored }
+            if europeanSpotZone != nil {
+                d.set(MarketCountry.other.rawValue, forKey: "electricity_market_country")
+                return .other
+            }
             if features.contains(.smartChargingPlanner) || d.string(forKey: "electricity_rate_mode") == ElectricityRateMode.automatic.rawValue {
                 // Pinned the first time it is inferred, so turning the planner off later
                 // cannot move an existing Swedish install to "Other country".
@@ -55,11 +58,8 @@ extension PreferencesStore {
         d.data(forKey: HomeChargingStore.tibberHomeKey) != nil
     }
 
-    /// Whether any price series can be read at all. The selected supplier decides it: Tibber when
-    /// the reader connected a home, otherwise the Swedish spot series. A supplier that publishes
-    /// no series leaves this false, and the planner and price UI stay off rather than showing a
-    /// number the app cannot source. This replaces the old "country is Sweden" question, which
-    /// hid the planner from a Tibber home in Norway even though Tibber already returned its prices.
+    /// A price source for automatic rates, price alerts and planner automation.
+    /// The selected Tibber home or Swedish spot series can supply one.
     var hasPriceSource: Bool {
         if electricityProvider == .tibber, hasConnectedTibberHome { return true }
         return marketCountry.offersMarketPricing
@@ -75,8 +75,10 @@ extension PreferencesStore {
         hasPriceSource ? nil : europeanSpotZone
     }
 
+    var canConfigureChargingPlanner: Bool { hasPriceSource || europeanSpotZone != nil }
+
     var chargingPlannerReadoutAvailable: Bool {
-        (hasPriceSource || advisorySpotZone != nil) && features.contains(.smartChargingPlanner)
+        canConfigureChargingPlanner && features.contains(.smartChargingPlanner)
     }
 
     var smartChargingPlannerAvailable: Bool {

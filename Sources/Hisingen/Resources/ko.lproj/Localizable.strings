@@ -2415,7 +2415,7 @@
 "The target vehicle could not be loaded." = "대상 차량을 불러올 수 없습니다.";
 "Charging Planner" = "충전 계획";
 "Smart Charging Planner" = "스마트 충전 계획";
-"Show the cheapest charging window to your charge limit, from Swedish spot prices" = "스웨덴 현물 가격을 기준으로 충전 한도까지 가장 저렴한 충전 시간대를 표시합니다";
+"Show the cheapest charging window to your charge limit" = "충전 한도까지 가장 저렴한 충전 시간대를 표시합니다";
 "Price Zone" = "전력 가격 구역";
 "Spot-price area you live in" = "거주 지역의 현물 가격 구역";
 "Charging Power" = "충전 출력";

@@ -2423,7 +2423,7 @@
 "The target vehicle could not be loaded." = "Målkjøretøyet kunne ikke lastes.";
 "Charging Planner" = "Ladeplanlegger";
 "Smart Charging Planner" = "Smart ladeplanlegging";
-"Show the cheapest charging window to your charge limit, from Swedish spot prices" = "Viser det billigste ladevinduet opp til ladegrensen din, basert på svenske spotpriser";
+"Show the cheapest charging window to your charge limit" = "Viser det billigste ladevinduet opp til ladegrensen din";
 "Price Zone" = "Prisområde";
 "Spot-price area you live in" = "Strømprisområdet du bor i";
 "Charging Power" = "Ladeeffekt";

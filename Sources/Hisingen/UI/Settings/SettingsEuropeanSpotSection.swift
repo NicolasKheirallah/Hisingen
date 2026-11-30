@@ -23,6 +23,7 @@ struct SettingsEuropeanSpotSection: View {
                 guard preferences.europeanSpotZone != nil else { return }
                 preferences.europeanSpotZone = selected
                 binder.bump()
+                binder.notify(.features)
             }
 
             if preferences.europeanSpotZone != nil {
@@ -52,6 +53,7 @@ struct SettingsEuropeanSpotSection: View {
             token = ""
             error = nil
             binder.bump()
+            binder.notify(.features)
         } catch {
             self.error = error.localizedDescription
         }
@@ -63,6 +65,7 @@ struct SettingsEuropeanSpotSection: View {
             preferences.europeanSpotZone = nil
             error = nil
             binder.bump()
+            binder.notify(.features)
             Task { await ENTSOEDayAheadClient.shared.reset() }
         } catch {
             self.error = error.localizedDescription

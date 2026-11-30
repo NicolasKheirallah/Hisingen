@@ -2415,7 +2415,7 @@
 "The target vehicle could not be loaded." = "无法加载目标车辆。";
 "Charging Planner" = "充电规划";
 "Smart Charging Planner" = "智能充电规划器";
-"Show the cheapest charging window to your charge limit, from Swedish spot prices" = "根据瑞典现货电价，显示充至充电上限的最便宜充电时段";
+"Show the cheapest charging window to your charge limit" = "显示充至充电上限的最便宜充电时段";
 "Price Zone" = "电价区";
 "Spot-price area you live in" = "您所在的现货电价区域";
 "Charging Power" = "充电功率";

@@ -2415,7 +2415,7 @@
 "The target vehicle could not be loaded." = "Kohdeajoneuvoa ei voitu ladata.";
 "Charging Planner" = "Lataussuunnittelija";
 "Smart Charging Planner" = "Älykäs lataussuunnittelu";
-"Show the cheapest charging window to your charge limit, from Swedish spot prices" = "Näyttää halvimman latausikkunan latausrajaasi asti Ruotsin spot-hintojen perusteella";
+"Show the cheapest charging window to your charge limit" = "Näyttää halvimman latausikkunan latausrajaasi asti";
 "Price Zone" = "Hinta-alue";
 "Spot-price area you live in" = "Sähkönhinta-alue, jossa asut";
 "Charging Power" = "Latausteho";

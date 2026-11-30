@@ -103,7 +103,8 @@ struct SettingsView: View {
     private var availableDestinations: [SettingsDestination] {
         SettingsDestination.allCases.filter {
             switch $0 {
-            case .plannerSettings, .plannerAlerts: preferences.hasPriceSource
+            case .plannerSettings: preferences.canConfigureChargingPlanner
+            case .plannerAlerts: preferences.hasPriceSource
             case .homeCharging, .electricitySupplier, .gridTariff, .houseMeter: homeCharging != nil
             default: true
             }
