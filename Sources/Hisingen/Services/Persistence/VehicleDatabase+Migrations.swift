@@ -417,8 +417,24 @@ extension VehicleDatabase {
                     try db.execute(sql: MonthlyHistoryLedger.schema)
                     try db.execute(sql: "PRAGMA user_version = 12;")
                 }
+                version = 12
             } catch {
                 logger.error("Monthly history migration failed; it will retry next launch: \(error, privacy: .public)")
+            }
+        }
+
+        if version == 12 {
+            do {
+                try db.withTransaction {
+                    try db.execute(sql: """
+                        ALTER TABLE fuel_entries ADD COLUMN currency_code TEXT;
+                        ALTER TABLE maintenance_entries ADD COLUMN currency_code TEXT;
+                        ALTER TABLE vehicle_ownership ADD COLUMN currency_code TEXT;
+                        PRAGMA user_version = 13;
+                        """)
+                }
+            } catch {
+                logger.error("Ownership currency migration failed; it will retry next launch: \(error, privacy: .public)")
             }
         }
     }

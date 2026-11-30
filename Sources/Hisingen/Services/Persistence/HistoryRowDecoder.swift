@@ -60,7 +60,7 @@ enum HistoryRowDecoder {
             id, vin, timestamp, interior_c, requested_c
             """
         static let fuelEntry = """
-            id, vin, date, liters, price_per_liter, odometer_km
+            id, vin, date, liters, price_per_liter, odometer_km, currency_code
             """
         static let chargingSample = """
             id, session_id, vin, timestamp, soc, power_kw, voltage_volts, current_amps,
@@ -217,7 +217,7 @@ enum HistoryRowDecoder {
               let pricePerLiter = stmt.columnDouble(at: 4) else { return nil }
         return VehicleDatabase.FuelEntry(
             id: id, vin: vin, date: date, liters: liters, pricePerLiter: pricePerLiter,
-            odometerKm: stmt.columnDouble(at: 5)
+            odometerKm: stmt.columnDouble(at: 5), currencyCode: stmt.columnText(at: 6)
         )
     }
 

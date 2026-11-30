@@ -245,7 +245,7 @@ extension VehicleDatabase {
 
     private func maintenanceEntriesAll() throws -> [BackupMaintenanceEntry] {
         let sql = """
-        SELECT vin, date, odometer_km, kind, title, notes, cost
+        SELECT vin, date, odometer_km, kind, title, notes, cost, currency_code
         FROM maintenance_entries ORDER BY date DESC;
         """
         return try db.query(sql: sql) { _ in } process: { stmt in
@@ -258,7 +258,7 @@ extension VehicleDatabase {
                     kind: stmt.columnText(at: 3) ?? "",
                     title: stmt.columnText(at: 4) ?? "",
                     notes: stmt.columnText(at: 5),
-                    cost: stmt.columnDouble(at: 6)))
+                    cost: stmt.columnDouble(at: 6), currencyCode: stmt.columnText(at: 7)))
             }
             return rows
         }
@@ -266,7 +266,7 @@ extension VehicleDatabase {
 
     private func ownershipAll() throws -> [BackupOwnership] {
         let sql = """
-        SELECT vin, purchase_price, purchase_date, annual_decline_percent FROM vehicle_ownership;
+        SELECT vin, purchase_price, purchase_date, annual_decline_percent, currency_code FROM vehicle_ownership;
         """
         return try db.query(sql: sql) { _ in } process: { stmt in
             var rows: [BackupOwnership] = []
@@ -275,7 +275,7 @@ extension VehicleDatabase {
                     vin: stmt.columnText(at: 0) ?? "",
                     purchasePrice: stmt.columnDouble(at: 1) ?? 0,
                     purchaseDate: stmt.columnDate(at: 2).map { Format.iso8601.string(from: $0) } ?? "",
-                    annualDeclinePercent: stmt.columnDouble(at: 3) ?? 0))
+                    annualDeclinePercent: stmt.columnDouble(at: 3) ?? 0, currencyCode: stmt.columnText(at: 4)))
             }
             return rows
         }
@@ -289,6 +289,7 @@ extension VehicleDatabase {
         let title: String
         let notes: String?
         let cost: Double?
+        let currencyCode: String?
     }
 
     private struct BackupOwnership: Encodable {
@@ -296,6 +297,7 @@ extension VehicleDatabase {
         let purchasePrice: Double
         let purchaseDate: String
         let annualDeclinePercent: Double
+        let currencyCode: String?
     }
 
     private struct BackupBatteryHealth: Encodable {

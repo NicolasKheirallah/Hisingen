@@ -96,7 +96,7 @@ final class VehicleDatabase: @unchecked Sendable {
 
     /// The highest `PRAGMA user_version` this build knows how to migrate to. Bump it in
     /// lockstep with a new block in `runMigrations(from:)`.
-    static let latestSchemaVersion = 12
+    static let latestSchemaVersion = 13
 
     /// A store on disk whose `PRAGMA user_version` is past this build's ceiling. It was written
     /// by a newer Hisingen, so its tables and columns are not what this build's SQL assumes.

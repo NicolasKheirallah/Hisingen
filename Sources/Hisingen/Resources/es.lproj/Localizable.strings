@@ -4415,3 +4415,6 @@
 // English fallback values pending translation
 "Vehicle %@" = "Vehículo %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "Se descartarán %@ entradas. Las nuevas solicitudes se registrarán a medida que ocurran.";
+
+"Annual Ownership Cost" = "Coste anual de propiedad";
+"Some amounts are missing a price or currency." = "Algunos importes no tienen precio o moneda.";

@@ -4423,3 +4423,6 @@
 // English fallback values pending translation
 "Vehicle %@" = "Kjøretøy %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ oppføringer slettes. Nye forespørsler registreres igjen etter hvert som de skjer.";
+
+"Annual Ownership Cost" = "Årlige eierkostnader";
+"Some amounts are missing a price or currency." = "Noen beløp mangler pris eller valuta.";

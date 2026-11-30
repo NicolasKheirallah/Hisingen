@@ -4415,3 +4415,6 @@
 // English fallback values pending translation
 "Vehicle %@" = "车辆 %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "将删除 %@ 条记录。之后的新请求会照常记录。";
+
+"Annual Ownership Cost" = "年度车辆持有成本";
+"Some amounts are missing a price or currency." = "部分金额缺少价格或币种。";

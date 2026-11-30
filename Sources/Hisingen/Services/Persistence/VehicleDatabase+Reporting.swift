@@ -36,10 +36,10 @@ extension VehicleDatabase {
     /// Adds one entry and hands it back with the id it was stored under. A writer that failed is
     /// reported as `nil` so the sheet can say the entry was not saved rather than clear its fields.
     @discardableResult
-    func addMaintenanceEntry(_ entry: MaintenanceEntry) -> MaintenanceEntry? {
+    func addMaintenanceEntry(_ entry: MaintenanceEntry, currency: String? = nil) -> MaintenanceEntry? {
         let sql = """
-        INSERT INTO maintenance_entries (id, vin, date, odometer_km, kind, title, notes, cost)
-        VALUES (?,?,?,?,?,?,?,?);
+        INSERT INTO maintenance_entries (id, vin, date, odometer_km, kind, title, notes, cost, currency_code)
+        VALUES (?,?,?,?,?,?,?,?,?);
         """
         do {
             try db.query(sql: sql) { stmt in
@@ -51,6 +51,7 @@ extension VehicleDatabase {
                 try stmt.bindText(entry.title, at: 6)
                 try stmt.bindText(entry.notes, at: 7)
                 try stmt.bindDouble(entry.cost, at: 8)
+                try stmt.bindText(AnnualOwnershipCost.currencyCode(currency), at: 9)
                 try stmt.executeUpdate()
             } process: { _ in }
             return entry
@@ -94,7 +95,7 @@ extension VehicleDatabase {
     }
 
     @discardableResult
-    func saveOwnership(_ ownership: VehicleOwnership) -> Bool {
+    func saveOwnership(_ ownership: VehicleOwnership, currency: String? = nil) -> Bool {
         let clean = ownership.assumption.sanitized
         guard clean.purchasePrice > 0 else {
             // A cleared assumption is a delete: keeping a zero row would read as "this car is worth
@@ -103,12 +104,13 @@ extension VehicleDatabase {
             return true
         }
         let sql = """
-        INSERT INTO vehicle_ownership (vin, purchase_price, purchase_date, annual_decline_percent)
-        VALUES (?,?,?,?)
+        INSERT INTO vehicle_ownership (vin, purchase_price, purchase_date, annual_decline_percent, currency_code)
+        VALUES (?,?,?,?,?)
         ON CONFLICT(vin) DO UPDATE SET
             purchase_price = excluded.purchase_price,
             purchase_date = excluded.purchase_date,
-            annual_decline_percent = excluded.annual_decline_percent;
+            annual_decline_percent = excluded.annual_decline_percent,
+            currency_code = excluded.currency_code;
         """
         do {
             try db.query(sql: sql) { stmt in
@@ -116,6 +118,7 @@ extension VehicleDatabase {
                 try stmt.bindDouble(clean.purchasePrice, at: 2)
                 try stmt.bindDate(clean.purchaseDate, at: 3)
                 try stmt.bindDouble(clean.annualDeclinePercent, at: 4)
+                try stmt.bindText(AnnualOwnershipCost.currencyCode(currency), at: 5)
                 try stmt.executeUpdate()
             } process: { _ in }
             return true

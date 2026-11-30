@@ -135,7 +135,8 @@ final class HistoryWorkspace {
     func addFuelEntry(vin: String, date: Date, liters: Double,
                       pricePerLiter: Double, odometerKm: Double?) -> Bool {
         database.history.addFuelEntry(vin: vin, date: date, liters: liters,
-                                      pricePerLiter: pricePerLiter, odometerKm: odometerKm)
+                                      pricePerLiter: pricePerLiter, odometerKm: odometerKm,
+                                      currency: reportingCurrency)
     }
 
     /// Adds a session the reader typed in. The ledger owns the insert; the view only passes
@@ -322,7 +323,7 @@ extension HistoryWorkspace {
 
     @discardableResult
     func addMaintenanceEntry(_ entry: MaintenanceEntry) -> MaintenanceEntry? {
-        database.addMaintenanceEntry(entry)
+        database.addMaintenanceEntry(entry, currency: reportingCurrency)
     }
 
     func deleteMaintenanceEntry(id: String, vin: String) {
@@ -337,7 +338,23 @@ extension HistoryWorkspace {
 
     @discardableResult
     func saveOwnership(_ ownership: VehicleOwnership) -> Bool {
-        database.saveOwnership(ownership)
+        database.saveOwnership(ownership, currency: reportingCurrency)
+    }
+
+    private var reportingCurrency: String? {
+        guard let configured = preferences.d.string(forKey: "electricity_currency_symbol")?.nilIfEmpty else {
+            return Locale.current.currency?.identifier
+        }
+        if configured == "kr", preferences.marketCountry == .sweden { return "SEK" }
+        return AnnualOwnershipCost.currencyCode(configured)
+    }
+
+    func annualOwnershipCosts(vin: String, now: Date = .now) async throws -> [AnnualOwnershipCost] {
+        let database = self.database
+        let policy = preferences.electricityRatePolicy
+        return try await Task.detached(priority: .utility) {
+            try database.annualOwnershipCosts(vin: vin, policy: policy, now: now)
+        }.value
     }
 
     // MARK: Period report

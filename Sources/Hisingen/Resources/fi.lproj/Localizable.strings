@@ -4415,3 +4415,6 @@
 // English fallback values pending translation
 "Vehicle %@" = "Ajoneuvo %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ merkintää poistetaan. Uudet pyynnöt kirjataan taas, kun ne tapahtuvat.";
+
+"Annual Ownership Cost" = "Vuotuiset omistuskustannukset";
+"Some amounts are missing a price or currency." = "Joistakin summista puuttuu hinta tai valuutta.";

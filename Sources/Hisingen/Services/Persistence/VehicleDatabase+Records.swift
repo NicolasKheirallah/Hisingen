@@ -67,5 +67,6 @@ extension VehicleDatabase {
         let liters: Double
         let pricePerLiter: Double
         let odometerKm: Double?
+        var currencyCode: String? = nil
     }
 }

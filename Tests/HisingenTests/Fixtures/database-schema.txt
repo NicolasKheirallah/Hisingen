@@ -1,4 +1,4 @@
-user-version 12
+user-version 13
 table air_quality_history
   column air_quality_index real notnull=0 default=- pk=0
   column filter_remaining_percent real notnull=0 default=- pk=0
@@ -113,6 +113,7 @@ table electricity_prices
   column start_at real notnull=1 default=- pk=2
   column zone text notnull=1 default=- pk=1
 table fuel_entries
+  column currency_code text notnull=0 default=- pk=0
   column date real notnull=1 default=- pk=0
   column id integer notnull=0 default=- pk=1
   column liters real notnull=1 default=- pk=0
@@ -121,6 +122,7 @@ table fuel_entries
   column vin text notnull=1 default=- pk=0
 table maintenance_entries
   column cost real notnull=0 default=- pk=0
+  column currency_code text notnull=0 default=- pk=0
   column date real notnull=1 default=- pk=0
   column id text notnull=1 default=- pk=1
   column kind text notnull=1 default=- pk=0
@@ -195,6 +197,7 @@ table vehicle_metric_log
   column vin text notnull=1 default=- pk=0
 table vehicle_ownership
   column annual_decline_percent real notnull=1 default=- pk=0
+  column currency_code text notnull=0 default=- pk=0
   column purchase_date real notnull=1 default=- pk=0
   column purchase_price real notnull=1 default=- pk=0
   column vin text notnull=1 default=- pk=1

@@ -51,6 +51,8 @@ struct PeriodReportCard: View {
                         message: L10n.text("Pick another week or month, or drive the car so there is something to report."),
                         actions: { EmptyView() })
                 }
+                Divider().opacity(HisingenTheme.dividerOpacity)
+                AnnualOwnershipCostSection(history: history, vin: state.identity.vin, refresh: loadGeneration)
             }
         }
         .task(id: loadKey) { await load() }

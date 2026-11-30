@@ -29,12 +29,14 @@ struct MonthlyHistoryLedger: Sendable {
 
     func months(for vin: String) throws -> [MonthlyVehicleRollup] {
         guard !vin.normalizedVIN.isEmpty else { return [] }
-        return try sql.withTransaction(writing: false) {
-            var months = try storedMonths(vin: vin)
-            try accumulateTelemetry(vin: vin, before: nil, into: &months)
-            try accumulateCharging(vin: vin, before: nil, into: &months)
-            return months.values.sorted { $0.month < $1.month }
-        }
+        return try sql.withTransaction(writing: false) { try readMonths(vin: vin) }
+    }
+
+    func readMonths(vin: String) throws -> [MonthlyVehicleRollup] {
+        var months = try storedMonths(vin: vin)
+        try accumulateTelemetry(vin: vin, before: nil, into: &months)
+        try accumulateCharging(vin: vin, before: nil, into: &months)
+        return months.values.sorted { $0.month < $1.month }
     }
 
     func archivedMonths() throws -> [MonthlyVehicleRollup] {

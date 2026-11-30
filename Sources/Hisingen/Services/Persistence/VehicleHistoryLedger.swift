@@ -898,16 +898,17 @@ extension VehicleHistoryLedger {
 
     @discardableResult
     func addFuelEntry(vin: String, date: Date, liters: Double,
-                      pricePerLiter: Double, odometerKm: Double?) -> Bool {
+                      pricePerLiter: Double, odometerKm: Double?, currency: String? = nil) -> Bool {
         guard liters > 0, pricePerLiter >= 0 else { return false }
         return executeInsert(
-            "INSERT INTO fuel_entries (vin, date, liters, price_per_liter, odometer_km) VALUES (?,?,?,?,?);"
+            "INSERT INTO fuel_entries (vin, date, liters, price_per_liter, odometer_km, currency_code) VALUES (?,?,?,?,?,?);"
         ) { stmt in
             try stmt.bindText(vin, at: 1)
             try stmt.bindDate(date, at: 2)
             try stmt.bindDouble(liters, at: 3)
             try stmt.bindDouble(pricePerLiter, at: 4)
             try stmt.bindDouble(odometerKm, at: 5)
+            try stmt.bindText(AnnualOwnershipCost.currencyCode(currency), at: 6)
         }
     }
 

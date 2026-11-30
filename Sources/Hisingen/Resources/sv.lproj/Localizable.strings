@@ -4432,3 +4432,6 @@
 // English fallback values pending translation
 "Vehicle %@" = "Fordon %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ poster tas bort. Nya förfrågningar sparas igen när de sker.";
+
+"Annual Ownership Cost" = "Årlig ägandekostnad";
+"Some amounts are missing a price or currency." = "Vissa belopp saknar pris eller valuta.";

@@ -4431,3 +4431,6 @@
 "The GPX track could not be created." = "The GPX track could not be created.";
 "Selected Session Samples" = "Selected Session Samples";
 "Selected session" = "Selected session";
+
+"Annual Ownership Cost" = "Annual Ownership Cost";
+"Some amounts are missing a price or currency." = "Some amounts are missing a price or currency.";
