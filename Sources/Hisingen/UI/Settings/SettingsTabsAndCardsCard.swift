@@ -529,7 +529,7 @@ struct SettingsTabsAndCardsCard: View {
         if item == .vehicleHero, selectedTab == .vehicle { return .drawable }
         return TabItemAvailability.of(item, state: state,
                                       enabledFeatures: prefs.features.enabled,
-                                      plannerAvailable: prefs.smartChargingPlannerAvailable,
+                                      plannerAvailable: prefs.chargingPlannerReadoutAvailable,
                                       homeChargerSignedIn: homeCharging?.isSignedIn == true)
     }
 

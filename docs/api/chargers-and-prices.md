@@ -52,3 +52,15 @@ A direct charger's failures map to `DirectChargerError`: `unauthorized`, `forbid
 `rateLimited` (with the vendor's retry delay when it gives one), `rejected`, `unreachable`,
 `chargerOffline` and `malformedResponse`. The messages never carry an account, a password, a token
 or a request header.
+
+### ENTSO-E Transparency Platform
+
+Outside Sweden, households without Tibber can configure a personal ENTSO-E token under
+Settings → Electricity → Other country. The optional planner source covers NO1–NO5,
+DK1–DK2, FI, DE-LU, FR, NL, BE and AT. [Request a Transparency Platform token.](https://transparencyplatform.zendesk.com/hc/en-us/articles/12845911031188-How-to-get-security-token)
+
+The app requests A44 day-ahead prices directly, using local delivery-day boundaries
+and the selected bidding zone. It converts the quoted currency per MWh to the same
+currency per kWh, preserving negative prices. The planner displays indicative market
+prices before taxes and grid fees. Charging automation and stored electricity rates
+use their existing settings. The Keychain holds the token.

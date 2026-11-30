@@ -48,6 +48,8 @@ struct SettingsElectricityCard: View {
 
                 if preferences.marketCountry.offersMarketPricing {
                     priceZoneSection
+                } else if tibberZone == nil {
+                    SettingsEuropeanSpotSection(binder: binder)
                 }
 
                 Divider().opacity(HisingenTheme.dividerOpacity)
