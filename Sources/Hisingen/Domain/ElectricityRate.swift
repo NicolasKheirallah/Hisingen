@@ -221,6 +221,18 @@ private func ownSessionCost(
     return tariffPricePerKwh.map { $0 * energyKwh }
 }
 
+struct ResolvedChargingCost: Equatable, Sendable {
+    let amount: Double
+    let currency: String?
+    var usedFallback = false
+}
+
+func chargingCurrency(_ currency: String?) -> String? {
+    guard let cleaned = currency?.trimmingCharacters(in: .whitespacesAndNewlines),
+          !cleaned.isEmpty else { return nil }
+    return cleaned.uppercased() == "EUR" ? "€" : cleaned
+}
+
 extension HistoricalChargingSession {
     var manualCost: Double? {
         guard costManuallyEdited else { return nil }
@@ -232,19 +244,37 @@ extension HistoricalChargingSession {
     /// covered keeps the fixed-rate figure, which `usedFallback` reports so totals can say how
     /// many sessions were not market-priced.
     func resolvedCost(policy: ElectricityRatePolicy, fallbackPricePerKwh: Double) -> (amount: Double, usedFallback: Bool) {
+        let resolved = resolvedCostAndCurrency(
+            policy: policy, fallbackPricePerKwh: fallbackPricePerKwh, fallbackCurrency: nil)
+        return (resolved.amount, resolved.usedFallback)
+    }
+
+    func recordedCostAndCurrency(policy: ElectricityRatePolicy, fallbackCurrency: String?) -> ResolvedChargingCost? {
+        let ownCurrency = chargingCurrency(currencySymbol) ?? chargingCurrency(fallbackCurrency)
         if let manual = manualCost {
-            return (manual, false)
+            return ResolvedChargingCost(amount: manual, currency: ownCurrency)
         }
         // The charger's metered cost is the wall-side figure the bill sees, so it outranks every
         // battery-side estimate unless the user explicitly overrode the session cost.
-        if let measured = wallbox?.cost { return (measured, false) }
-        if wallbox != nil, energyDeliveredKwh <= 0 { return (0, true) }
+        if let measured = wallbox?.cost {
+            return ResolvedChargingCost(amount: measured, currency: chargingCurrency(wallbox?.currency))
+        }
+        if wallbox != nil, energyDeliveredKwh <= 0 { return nil }
         if let own = ownSessionCost(policy: policy, place: place, isManuallyEdited: costManuallyEdited,
                                     spotCost: spotEstimatedCost, energyKwh: energyDeliveredKwh,
                                     storedCost: estimatedCost, tariffPricePerKwh: tariffPricePerKwh) {
-            return (own, false)
+            return ResolvedChargingCost(amount: own, currency: ownCurrency)
         }
-        return (fallbackPricePerKwh * energyDeliveredKwh, true)
+        return nil
+    }
+
+    func resolvedCostAndCurrency(policy: ElectricityRatePolicy, fallbackPricePerKwh: Double,
+                                 fallbackCurrency: String?) -> ResolvedChargingCost {
+        if let recorded = recordedCostAndCurrency(policy: policy, fallbackCurrency: fallbackCurrency) {
+            return recorded
+        }
+        let amount = wallbox != nil && energyDeliveredKwh <= 0 ? 0 : fallbackPricePerKwh * energyDeliveredKwh
+        return ResolvedChargingCost(amount: amount, currency: chargingCurrency(fallbackCurrency), usedFallback: true)
     }
 }
 
@@ -257,16 +287,26 @@ extension ChargingSession {
     /// Same contract as `HistoricalChargingSession.resolvedCost`, for the in-memory session
     /// the charging card and CSV export read. Returns nil only when no price is known at all.
     func resolvedCost(policy: ElectricityRatePolicy, fallbackPricePerKwh: Double?) -> Double? {
-        if let manual = manualCost { return manual }
-        if let measured = wallbox?.cost { return measured }
+        resolvedCostAndCurrency(policy: policy, fallbackPricePerKwh: fallbackPricePerKwh, fallbackCurrency: nil)?.amount
+    }
+
+    func resolvedCostAndCurrency(policy: ElectricityRatePolicy, fallbackPricePerKwh: Double?,
+                                 fallbackCurrency: String?) -> ResolvedChargingCost? {
+        let ownCurrency = chargingCurrency(currencySymbol) ?? chargingCurrency(fallbackCurrency)
+        if let manual = manualCost { return ResolvedChargingCost(amount: manual, currency: ownCurrency) }
+        if let measured = wallbox?.cost {
+            return ResolvedChargingCost(amount: measured, currency: chargingCurrency(wallbox?.currency))
+        }
         // Charger-only session whose cost could not be completed: no price rather than a zero.
         if wallbox != nil, !hasBatteryReading { return nil }
         if let own = ownSessionCost(policy: policy, place: place, isManuallyEdited: costManuallyEdited,
                                     spotCost: spotCost, energyKwh: kwhDelivered,
                                     storedCost: cost, tariffPricePerKwh: tariffPricePerKwh) {
-            return own
+            return ResolvedChargingCost(amount: own, currency: ownCurrency)
         }
-        return fallbackPricePerKwh.map { $0 * kwhDelivered }
+        return fallbackPricePerKwh.map {
+            ResolvedChargingCost(amount: $0 * kwhDelivered, currency: chargingCurrency(fallbackCurrency), usedFallback: true)
+        }
     }
 }
 
