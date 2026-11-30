@@ -583,9 +583,13 @@ struct VehicleActivityTests {
             let date = start.addingTimeInterval(Double(minute * 60))
             var current = state(at: date)
             current.energy.batteryPercentage = battery
-            current.energy.diagnostics = .init(batteryPreconditioningStatus: "MANUAL_PRECONDITIONING_STATUS_ON")
+            current.energy.diagnostics = BatteryDiagnostics(
+                timeToTargetMinutes: nil, timeToMinimumSOCMinutes: nil, chargerPowerState: .noPower,
+                averageConsumption: nil, averageConsumptionSinceCharge: nil, energyUsedSinceChargeWh: nil,
+                batteryPreconditioningStatus: "MANUAL_PRECONDITIONING_STATUS_ON"
+            )
             current.freshness.readingDates = [.battery: date, .charging: date, .odometer: date]
-            if retained { current.freshness.retainedDataCategories.insert(.batteryDiagnostics) }
+            if retained { current.freshness.retainedDataCategories.append(.batteryDiagnostics) }
             return current
         }
 
@@ -593,7 +597,8 @@ struct VehicleActivityTests {
         #expect(detector.ingest(sample(0, battery: 70)) == nil)
         #expect(detector.ingest(sample(10, battery: 68, retained: true)) == nil)
         #expect(detector.ingest(sample(15, battery: 68)) == nil)
-        let loss = try #require(detector.ingest(sample(25, battery: 67)))
+        let detected = detector.ingest(sample(25, battery: 67))
+        let loss = try #require(detected)
         #expect(loss.subject == "batteryPreconditioning")
         #expect(loss.intervalStart == start.addingTimeInterval(15 * 60))
     }
