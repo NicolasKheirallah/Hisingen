@@ -27,6 +27,35 @@ struct ENTSOEDayAheadTests {
                                        matching: EuropeanSpotZone.no2.eic) == nil)
     }
 
+    @Test @MainActor
+    func configuringEuropeanSpotEnablesThePlannerReadoutWithoutArmingAutomation() {
+        let scoped = ScopedPreferences(label: "entsoe-planner")
+        let preferences = scoped.store
+        #expect(!preferences.features.contains(.smartChargingPlanner))
+        preferences.europeanSpotZone = .no2
+        #expect(preferences.canConfigureChargingPlanner)
+        #expect(!preferences.chargingPlannerReadoutAvailable)
+
+        var selection = preferences.features
+        selection.set(.smartChargingPlanner, enabled: true)
+        preferences.features = selection
+        #expect(preferences.marketCountry == .other)
+        #expect(preferences.advisorySpotZone == .no2)
+        #expect(preferences.chargingPlannerReadoutAvailable)
+        #expect(!preferences.smartChargingPlannerAvailable)
+        #expect(!preferences.hasPriceSource)
+
+        preferences.europeanSpotZone = nil
+        #expect(preferences.marketCountry == .other)
+        #expect(!preferences.canConfigureChargingPlanner)
+        #expect(!preferences.chargingPlannerReadoutAvailable)
+
+        preferences.marketCountry = .sweden
+        preferences.europeanSpotZone = .no2
+        #expect(preferences.advisorySpotZone == nil)
+        #expect(preferences.smartChargingPlannerAvailable)
+    }
+
     private func xml(curve: String = "A03", currency: String = "EUR") -> Data {
         Data("""
             <Publication_MarketDocument xmlns="urn:iec62325.351:tc57wg16:451-3:publicationdocument:7:3">

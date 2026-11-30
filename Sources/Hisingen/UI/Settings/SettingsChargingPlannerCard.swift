@@ -22,7 +22,7 @@ struct SettingsChargingPlannerCard: View {
                     feature: .smartChargingPlanner,
                     symbol: "bolt",
                     title: "Smart Charging Planner",
-                    detail: "Show the cheapest charging window to your charge limit, from Swedish spot prices"
+                    detail: "Show the cheapest charging window to your charge limit"
                 )
                 if prefs.features.contains(.smartChargingPlanner) {
                     Divider().opacity(HisingenTheme.dividerOpacity)
@@ -47,7 +47,7 @@ struct SettingsChargingPlannerCard: View {
                     }
                     Divider().opacity(HisingenTheme.dividerOpacity)
                     SettingsSolarArrayRows(binder: binder)
-                    if let onOpenAutomation {
+                    if prefs.hasPriceSource, let onOpenAutomation {
                         NavigationRow(title: L10n.text("Open Plan Automations"), action: onOpenAutomation)
                     }
                 }

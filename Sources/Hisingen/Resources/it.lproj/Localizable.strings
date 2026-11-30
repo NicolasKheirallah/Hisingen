@@ -2415,7 +2415,7 @@
 "The target vehicle could not be loaded." = "Impossibile caricare il veicolo di destinazione.";
 "Charging Planner" = "Pianificatore di ricarica";
 "Smart Charging Planner" = "Pianificatore di ricarica intelligente";
-"Show the cheapest charging window to your charge limit, from Swedish spot prices" = "Mostra la finestra di ricarica più economica fino al limite di carica, in base ai prezzi spot svedesi";
+"Show the cheapest charging window to your charge limit" = "Mostra la finestra di ricarica più economica fino al limite di carica";
 "Price Zone" = "Zona di prezzo";
 "Spot-price area you live in" = "Zona di prezzo spot in cui vivi";
 "Charging Power" = "Potenza di ricarica";
