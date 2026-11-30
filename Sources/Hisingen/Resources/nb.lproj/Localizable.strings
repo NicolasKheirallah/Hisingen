@@ -2455,7 +2455,7 @@
 "Spot Cost" = "Spotkostnad";
 "Electricity price outlook" = "Strømprisprognose";
 "Planned window from %@" = "Planlagt vindu fra %@";
-"Between %@ and %@ kr per kWh. %@" = "Mellom %@ og %@ kr per kWh. %@";
+"Between %@ and %@ %@ per kWh. %@" = "Mellom %@ og %@ %@ per kWh. %@";
 "The car has its own charging schedules. The planner does not use them" = "Bilen har egne ladeplaner: planleggeren bruker dem ikke";
 "fetched %@" = "hentet %@";
 "The vehicle's location suggests %@" = "Kjøretøyets posisjon antyder %@";
@@ -2570,7 +2570,7 @@
 "Window State Not Reported" = "Vindusstatus ikke rapportert";
 "Windows Closed" = "Vinduer lukket";
 "Windows Open" = "Vinduer åpne";
-"kr per kWh" = "kr/kWh";
+"%@ per kWh" = "%@/kWh";
 "≈%@ to target at your %@/kWh setting" = "≈%@ til målet ved innstillingen din på %@/kWh";
 
 "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept." = "Øyeblikksbilder, lagrede bilder, lade- og drivstoffhistorikk, telemetri, helselogger, luftkvalitet, kommandorevisjoner, samt navnet og temaet til dette kjøretøyet, fjernes permanent. Påloggingsopplysninger for kontoen beholdes.";
@@ -3255,8 +3255,8 @@
 "Left in convenience mode" = "Igjen i komfortmodus";
 "Convenience mode keeps systems on and can drain the 12 V battery." = "Komfortmodus holder systemene på og kan tømme 12 V-batteriet.";
 "Mute This Vehicle" = "Demp dette kjøretøyet";
-"%@ · %@ kr per kWh" = "%@ · %@ kr pr. kWh";
-"%@ · %@ kr per kWh · planned charging" = "%@ · %@ kr pr. kWh · planlagt lading";
+"%@ · %@ %@ per kWh" = "%@ · %@ %@ pr. kWh";
+"%@ · %@ %@ per kWh · planned charging" = "%@ · %@ %@ pr. kWh · planlagt lading";
 "Routines" = "Rutiner";
 "New Routine" = "Ny rutine";
 "Save a sequence of commands to send in order, such as starting climate, setting a charge target and locking." = "Lagre en rekke kommandoer som sendes i rekkefølge, for eksempel starte klimaanlegget, sette et lademål og låse.";

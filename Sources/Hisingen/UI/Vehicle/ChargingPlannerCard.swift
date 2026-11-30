@@ -244,7 +244,7 @@ struct ChargingPlannerCard: View {
                             .hisType(.label, weight: .semibold)
                             .foregroundStyle(model.savings > 0 ? HisingenTheme.ink : HisingenTheme.inkMuted)
                             .hisTelemetryValue(model.savingsLine, reduceMotion: reduceMotion)
-                        PriceCurveView(points: priceSeries, plan: plan,
+                        PriceCurveView(points: priceSeries, plan: plan, currencySymbol: resolvedCurrencySymbol,
                                        granularity: basis.granularity,
                                        caption: basis.chartCaption,
                                        expectedEnd: ElectricityPriceService.requiredCoverageEnd(after: Date()))

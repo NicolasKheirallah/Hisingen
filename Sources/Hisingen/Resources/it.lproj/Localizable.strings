@@ -2447,7 +2447,7 @@
 "Spot Cost" = "Costo spot";
 "Electricity price outlook" = "Previsione del prezzo dell'elettricità";
 "Planned window from %@" = "Finestra pianificata dal %@";
-"Between %@ and %@ kr per kWh. %@" = "Tra %@ e %@ kr per kWh. %@";
+"Between %@ and %@ %@ per kWh. %@" = "Tra %@ e %@ %@ per kWh. %@";
 "The car has its own charging schedules. The planner does not use them" = "The car has its own charging schedules: the planner does not use them";
 "fetched %@" = "recuperati %@";
 "The vehicle's location suggests %@" = "La posizione del veicolo suggerisce %@";
@@ -2562,7 +2562,7 @@
 "Window State Not Reported" = "Stato dei finestrini non segnalato";
 "Windows Closed" = "Finestrini chiusi";
 "Windows Open" = "Finestrini aperti";
-"kr per kWh" = "kr/kWh";
+"%@ per kWh" = "%@/kWh";
 "≈%@ to target at your %@/kWh setting" = "≈%@ all'obiettivo con l'impostazione di %@/kWh";
 
 "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept." = "Snapshot, immagini in cache, cronologia di ricarica e carburante, telemetria, log di salute, qualità dell'aria, registri dei comandi e nome e tema di questo veicolo verranno eliminati in modo permanente. Le credenziali dell'account vengono mantenute.";
@@ -3247,8 +3247,8 @@
 "Left in convenience mode" = "Lasciato in modalità comfort";
 "Convenience mode keeps systems on and can drain the 12 V battery." = "La modalità comfort tiene accesi i sistemi e può scaricare la batteria a 12 V.";
 "Mute This Vehicle" = "Silenzia questo veicolo";
-"%@ · %@ kr per kWh" = "%@ · %@ kr al kWh";
-"%@ · %@ kr per kWh · planned charging" = "%@ · %@ kr al kWh · ricarica pianificata";
+"%@ · %@ %@ per kWh" = "%@ · %@ %@ al kWh";
+"%@ · %@ %@ per kWh · planned charging" = "%@ · %@ %@ al kWh · ricarica pianificata";
 "Routines" = "Routine";
 "New Routine" = "Nuova routine";
 "Save a sequence of commands to send in order, such as starting climate, setting a charge target and locking." = "Salva una sequenza di comandi da inviare in ordine, ad esempio avviare la climatizzazione, impostare un obiettivo di ricarica e bloccare.";

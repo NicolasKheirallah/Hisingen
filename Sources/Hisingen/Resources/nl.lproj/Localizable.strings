@@ -2455,7 +2455,7 @@
 "Spot Cost" = "Spotkosten";
 "Electricity price outlook" = "Prijsverwachting elektriciteit";
 "Planned window from %@" = "Gepland venster vanaf %@";
-"Between %@ and %@ kr per kWh. %@" = "Tussen %@ en %@ kr per kWh. %@";
+"Between %@ and %@ %@ per kWh. %@" = "Tussen %@ en %@ %@ per kWh. %@";
 "The car has its own charging schedules. The planner does not use them" = "The car has its own charging schedules: the planner does not use them";
 "fetched %@" = "opgehaald %@";
 "The vehicle's location suggests %@" = "De locatie van het voertuig suggereert %@";
@@ -2570,7 +2570,7 @@
 "Window State Not Reported" = "Raamstatus niet gemeld";
 "Windows Closed" = "Ramen gesloten";
 "Windows Open" = "Ramen open";
-"kr per kWh" = "kr/kWh";
+"%@ per kWh" = "%@/kWh";
 "≈%@ to target at your %@/kWh setting" = "≈%@ tot het doel bij je instelling van %@/kWh";
 
 "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept." = "Snapshots, opgeslagen afbeeldingen, laad- en brandstofgeschiedenis, telemetrie, gezondheidslogboeken, luchtkwaliteit, opdrachtlogboeken, en de naam en het thema van dit voertuig worden permanent verwijderd. Accountgegevens blijven bewaard.";
@@ -3255,8 +3255,8 @@
 "Left in convenience mode" = "Achtergelaten in comfortmodus";
 "Convenience mode keeps systems on and can drain the 12 V battery." = "Comfortmodus houdt systemen aan en kan de 12 V-accu leegtrekken.";
 "Mute This Vehicle" = "Dit voertuig dempen";
-"%@ · %@ kr per kWh" = "%@ · %@ kr per kilowattuur";
-"%@ · %@ kr per kWh · planned charging" = "%@ · %@ kr per kilowattuur · geplande lading";
+"%@ · %@ %@ per kWh" = "%@ · %@ %@ per kilowattuur";
+"%@ · %@ %@ per kWh · planned charging" = "%@ · %@ %@ per kilowattuur · geplande lading";
 "Routines" = "Routinereeksen";
 "New Routine" = "Nieuwe routinereeks";
 "Save a sequence of commands to send in order, such as starting climate, setting a charge target and locking." = "Sla een reeks opdrachten op die in volgorde worden verzonden, zoals het starten van de klimaatregeling, een laadlimiet instellen en vergrendelen.";
