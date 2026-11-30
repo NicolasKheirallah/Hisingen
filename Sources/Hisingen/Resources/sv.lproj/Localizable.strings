@@ -2464,7 +2464,7 @@
 "Spot Cost" = "Spotkostnad";
 "Electricity price outlook" = "Elprisprognos";
 "Planned window from %@" = "Planerat fönster från %@";
-"Between %@ and %@ kr per kWh. %@" = "Mellan %@ och %@ kr per kWh. %@";
+"Between %@ and %@ %@ per kWh. %@" = "Mellan %@ och %@ %@ per kWh. %@";
 "The car has its own charging schedules. The planner does not use them" = "Bilen har egna laddningsscheman: planeraren använder inte dem";
 "fetched %@" = "hämtade %@";
 "The vehicle's location suggests %@" = "Fordonets position föreslår %@";
@@ -2579,7 +2579,7 @@
 "Window State Not Reported" = "Fönsterstatus rapporteras inte";
 "Windows Closed" = "Fönster stängda";
 "Windows Open" = "Fönster öppna";
-"kr per kWh" = "kr/kWh";
+"%@ per kWh" = "%@/kWh";
 "≈%@ to target at your %@/kWh setting" = "≈%@ till mål vid din inställning %@/kWh";
 
 "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept." = "Ögonblicksbilder, cachade bilder, ladd- och bränslehistorik, telemetri, hälsologgar, luftkvalitet, kommandorevisioner samt det här fordonets namn och tema tas bort permanent. Kontoinloggningarna behålls.";
@@ -3281,8 +3281,8 @@
 "Left in convenience mode" = "Kvar i bekvämlighetsläge";
 "Convenience mode keeps systems on and can drain the 12 V battery." = "Bekvämlighetsläget håller systemen igång och kan tömma 12 V-batteriet.";
 "Mute This Vehicle" = "Tysta det här fordonet";
-"%@ · %@ kr per kWh" = "%@ · %@ kr per kilowattimme";
-"%@ · %@ kr per kWh · planned charging" = "%@ · %@ kr per kilowattimme · planerad laddning";
+"%@ · %@ %@ per kWh" = "%@ · %@ %@ per kilowattimme";
+"%@ · %@ %@ per kWh · planned charging" = "%@ · %@ %@ per kilowattimme · planerad laddning";
 "Routines" = "Rutiner";
 "New Routine" = "Ny rutin";
 "Save a sequence of commands to send in order, such as starting climate, setting a charge target and locking." = "Spara en sekvens av kommandon som skickas i ordning, till exempel att starta klimatet, ställa in ett laddmål och låsa.";

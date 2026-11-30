@@ -2447,7 +2447,7 @@
 "Spot Cost" = "现货电价费用";
 "Electricity price outlook" = "电价走势";
 "Planned window from %@" = "计划时段始于 %@";
-"Between %@ and %@ kr per kWh. %@" = "每千瓦时 %@ 至 %@ 克朗。%@";
+"Between %@ and %@ %@ per kWh. %@" = "每千瓦时 %@ 至 %@ %@。%@";
 "The car has its own charging schedules. The planner does not use them" = "The car has its own charging schedules：the planner does not use them";
 "fetched %@" = "获取于 %@";
 "The vehicle's location suggests %@" = "车辆位置提示：%@";
@@ -2562,7 +2562,7 @@
 "Window State Not Reported" = "未报告车窗状态";
 "Windows Closed" = "车窗已关闭";
 "Windows Open" = "车窗已打开";
-"kr per kWh" = "kr/kWh";
+"%@ per kWh" = "%@/kWh";
 "≈%@ to target at your %@/kWh setting" = "距离目标约 %@（按您设置的 %@/kWh 计）";
 
 "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept." = "快照、缓存图片、充电与加油历史、遥测数据、健康日志、空气质量、指令审计记录，以及此车辆的名称和主题将被永久删除。账户凭据将保留。";
@@ -3247,8 +3247,8 @@
 "Left in convenience mode" = "停留在便利模式";
 "Convenience mode keeps systems on and can drain the 12 V battery." = "便利模式会保持系统开启，并可能耗尽 12 V 电池。";
 "Mute This Vehicle" = "静音此车辆";
-"%@ · %@ kr per kWh" = "%@ · %@ kr 每千瓦时";
-"%@ · %@ kr per kWh · planned charging" = "%@ · %@ kr 每千瓦时 · 计划充电";
+"%@ · %@ %@ per kWh" = "%@ · %@ %@ 每千瓦时";
+"%@ · %@ %@ per kWh · planned charging" = "%@ · %@ %@ 每千瓦时 · 计划充电";
 "Routines" = "例程";
 "New Routine" = "新建例程";
 "Save a sequence of commands to send in order, such as starting climate, setting a charge target and locking." = "保存一组按顺序发送的命令，例如启动空调、设置充电目标并锁车。";
