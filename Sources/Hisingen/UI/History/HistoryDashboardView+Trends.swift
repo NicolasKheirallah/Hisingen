@@ -360,8 +360,8 @@ extension HistoryDashboardView {
                     KVRow(L10n.text("Estimates recorded"),
                           Format.count(batteryHealthRecords.count), symbol: "questionmark.circle",
                           info: L10n.text("New SoH values are calculated only from vehicle-reported range at 100% charge divided by the configured WLTP range. Previous methods remain visible only for trend continuity."))
+                    dataConfidenceNote(for: records.map(\.timestamp))
                 }
-                dataConfidenceNote(for: batteryHealthRecords.map(\.timestamp))
                 if state.powertrain.hasElectricRange, (preferences.storeChargingHistory || lifetime.hasFullChargeRanges) {
                     TemperatureMatchedRangeSection(
                         trend: lifetime.temperatureMatchedRange, referenceRangeKm: BatteryHealthEstimator.wltpReference(
