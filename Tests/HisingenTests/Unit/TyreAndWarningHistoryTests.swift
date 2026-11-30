@@ -298,8 +298,7 @@ struct TyreAndWarningHistoryTests {
             return Int(stmt.columnInt64(at: 0) ?? 0)
         }
         #expect(version == VehicleDatabase.latestSchemaVersion)
-        // A canary, so a schema change is reviewed rather than silently absorbed by the equality
-        // above. 11 records whether a charging price came from a manual override.
-        #expect(VehicleDatabase.latestSchemaVersion == 12)
+        // Version 13 adds currency provenance to fuel, maintenance and ownership entries.
+        #expect(VehicleDatabase.latestSchemaVersion == 13)
     }
 }

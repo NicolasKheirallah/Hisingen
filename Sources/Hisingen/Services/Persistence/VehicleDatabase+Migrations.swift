@@ -426,12 +426,11 @@ extension VehicleDatabase {
         if version == 12 {
             do {
                 try db.withTransaction {
-                    try db.execute(sql: """
-                        ALTER TABLE fuel_entries ADD COLUMN currency_code TEXT;
-                        ALTER TABLE maintenance_entries ADD COLUMN currency_code TEXT;
-                        ALTER TABLE vehicle_ownership ADD COLUMN currency_code TEXT;
-                        PRAGMA user_version = 13;
-                        """)
+                    let tables = ["fuel_entries", "maintenance_entries", "vehicle_ownership"]
+                    for table in tables where !columnExists(table: table, column: "currency_code") {
+                        try db.execute(sql: "ALTER TABLE \(table) ADD COLUMN currency_code TEXT;")
+                    }
+                    try db.execute(sql: "PRAGMA user_version = 13;")
                 }
             } catch {
                 logger.error("Ownership currency migration failed; it will retry next launch: \(error, privacy: .public)")
