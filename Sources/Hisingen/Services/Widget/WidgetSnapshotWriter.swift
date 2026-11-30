@@ -42,8 +42,7 @@ enum WidgetSnapshotWriter {
             let preferences = PreferencesStore()
             let now = Date()
             let activeVIN = state.identity.vin.normalizedVIN
-            let others = Array(Set(VehicleBrand.allCases.flatMap { preferences.knownVINs(for: $0) })
-                .subtracting([activeVIN])).sorted()
+            let others = garageVINs(active: activeVIN, preferences: preferences).filter { $0 != activeVIN }
             publication = Task {
                 let cachedStates: [VehicleState] = await withCheckedContinuation { continuation in
                     ioQueue.async {
@@ -121,17 +120,7 @@ enum WidgetSnapshotWriter {
         stateStore: VehicleStateStore,
         now: Date = Date()
     ) -> [VehicleWidgetSnapshot] {
-        var seen = Set<String>()
-        var vins: [String] = []
-        func push(_ vin: String) {
-            let normalized = vin.normalizedVIN
-            guard !normalized.isEmpty, seen.insert(normalized).inserted else { return }
-            vins.append(normalized)
-        }
-        push(activeState.identity.vin)
-        for brand in VehicleBrand.allCases {
-            preferences.knownVINs(for: brand).forEach(push)
-        }
+        let vins = garageVINs(active: activeState.identity.vin, preferences: preferences)
         return vins.compactMap { vin -> VehicleWidgetSnapshot? in
             guard let state = vin == activeState.identity.vin.normalizedVIN
                 ? activeState
@@ -139,6 +128,14 @@ enum WidgetSnapshotWriter {
             else { return nil }
             return snapshot(from: state, preferences: preferences, now: now)
         }
+    }
+
+    @MainActor
+    private static func garageVINs(active: String, preferences: PreferencesStore) -> [String] {
+        let known = VehicleBrand.allCases.flatMap { preferences.knownVINs(for: $0) }
+        var seen = Set<String>()
+        return ([active.normalizedVIN] + known)
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 
     static func remove(directory: URL? = nil) {
