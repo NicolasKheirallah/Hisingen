@@ -1,3 +1,3 @@
-- **The home charger card estimates the cost of an ongoing session.** It updates as the charger's
-  energy meter increases. When prices cover both the actual charge and an immediate start, it
-  also estimates the savings from the later timing.
+- **See the estimated cost of an ongoing home charge.** Now and the charging mini panel update
+  as the charger's energy meter increases. The home charger card also compares the cost with
+  charging immediately when both periods have price data.
