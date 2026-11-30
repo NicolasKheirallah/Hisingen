@@ -148,10 +148,20 @@ struct SettingsView: View {
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 LazyVStack(spacing: HisingenTheme.sectionSpacing) {
-                    ForEach(visibleDestinations) { target in
-                        destinationView(target)
-                            .id(target)
-                            .transition(Self.sectionSwapTransition)
+                    if selectedSettingsSection == .all, !isSearching {
+                        let groups = Dictionary(grouping: visibleDestinations, by: \.section)
+                        ForEach(SettingsSection.allCases.filter { groups[$0] != nil }) { section in
+                            Section {
+                                destinations(groups[section] ?? [])
+                            } header: {
+                                Text(section.title)
+                                    .hisType(.heading)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .accessibilityAddTraits(.isHeader)
+                            }
+                        }
+                    } else {
+                        destinations(visibleDestinations)
                     }
 
                     if visibleDestinations.isEmpty {
@@ -189,6 +199,14 @@ struct SettingsView: View {
         }
         // The destination cards are the last focus section, in `SettingsDestination` order.
         .focusSection()
+    }
+
+    private func destinations(_ targets: [SettingsDestination]) -> some View {
+        ForEach(targets) { target in
+            destinationView(target)
+                .id(target)
+                .transition(Self.sectionSwapTransition)
+        }
     }
 
     @ViewBuilder

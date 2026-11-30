@@ -330,7 +330,7 @@ struct HistoryDashboardView: View {
     }
 
     private enum HistoryCollection: String {
-        case sessions, chargingSummary, driving, energy, cabin, activity, status
+        case sessions, chargingSummary, monthly, driving, energy, cabin, activity, status
 
         static func forSection(_ id: String) -> Self? {
             switch id {
@@ -348,7 +348,7 @@ struct HistoryDashboardView: View {
         var group: HistorySectionGroup {
             switch self {
             case .sessions, .chargingSummary: return .charging
-            case .driving: return .driving
+            case .monthly, .driving: return .driving
             case .energy: return .energy
             case .cabin: return .climate
             case .activity: return .activity
@@ -357,7 +357,11 @@ struct HistoryDashboardView: View {
         }
 
         var title: String {
-            self == .chargingSummary ? L10n.text("Charging Summary") : group.title
+            switch self {
+            case .chargingSummary: L10n.text("Charging Summary")
+            case .monthly: L10n.text("Monthly")
+            default: group.title
+            }
         }
     }
 
@@ -452,10 +456,19 @@ struct HistoryDashboardView: View {
         layout.includesNewItems && draws(.historyChargingSessions) && draws(.historyChargingCurve)
     }
 
+    private static let monthlySections: Set<String> = ["month", "charging-history", "monthly-charging", "monthly-mileage"]
+
     private var historyRuns: [HistoryRun] {
-        visibleHistorySections.reduce(into: []) { runs, section in
+        var sections = visibleHistorySections
+        if layout.isDefault, let first = sections.firstIndex(where: { Self.monthlySections.contains($0.id) }) {
+            let monthly = sections.filter { Self.monthlySections.contains($0.id) }
+            sections.removeAll { Self.monthlySections.contains($0.id) }
+            sections.insert(contentsOf: monthly, at: first)
+        }
+        return sections.reduce(into: []) { runs, section in
             if embedsChargingCurve && section.id == "charging-curve" { return }
-            let collection = layout.includesNewItems ? HistoryCollection.forSection(section.id) : nil
+            let collection = layout.isDefault && Self.monthlySections.contains(section.id)
+                ? .monthly : layout.includesNewItems ? HistoryCollection.forSection(section.id) : nil
             if let collection, runs.last?.collection == collection {
                 runs[runs.count - 1].sections.append(section)
             } else {
