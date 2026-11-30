@@ -104,10 +104,16 @@ extension HistoryDashboardView {
         let chargingType = HistoryInsights.chargingType(from: samples, peakPowerKw: peak)
         let tenToEighty = HistoryInsights.tenToEightyDuration(from: curve)
         let idleTail = HistoryInsights.idleTailDuration(from: curve)
-        let lossPct: Double? = state.powertrain.hasElectricRange
-            ? ChargingSessionLedger.estimatedChargingLossPct(
-                from: samples,
-                packCapacityKwh: history.usableCapacityKwh(vin: state.identity.vin, state: state))
+        let usableCapacityKwh = history.usableCapacityKwh(vin: state.identity.vin, state: state)
+        let acEfficiency = session.flatMap {
+            ChargingSessionLedger.wallboxACEfficiency(for: $0, samples: samples,
+                                                       fallbackUsableCapacityKwh: usableCapacityKwh)
+        }
+        let wallboxLoss = session.flatMap { stored in
+            stored.wallbox.flatMap { chargingLoss(stored, wallbox: $0) }
+        }
+        let lossPct: Double? = state.powertrain.hasElectricRange && acEfficiency == nil && wallboxLoss == nil
+            ? ChargingSessionLedger.estimatedChargingLossPct(from: samples, packCapacityKwh: usableCapacityKwh)
             : nil
         let ratePolicy = preferences.electricityRatePolicy
         let estimatedCost = session.flatMap { stored -> Double? in
@@ -229,7 +235,9 @@ extension HistoryDashboardView {
                         .hisCaptionLeading()
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if let session { wallboxRows(session, cheapest: cheapest) }
+                if let session {
+                    wallboxRows(session, acEfficiency: acEfficiency, estimatedLoss: wallboxLoss, cheapest: cheapest)
+                }
                 if let session, let fee = overstayFee(for: session) {
                     KVRow(L10n.text("Idle and Overstay Fee"),
                           Format.currency(fee.amount, symbol: fee.rule.currencySymbol),

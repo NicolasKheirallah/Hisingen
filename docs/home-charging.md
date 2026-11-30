@@ -295,6 +295,12 @@ stable session id derived from its start, so importing twice cannot duplicate it
 show **Charger Energy** and, when it differs from the car's estimate, **Charger Cost**. The CSV
 exports and the handover pack include the charger columns.
 
+In **Log**, a finished session with reported AC charging, a charger energy reading and a gain
+of at least 15 battery percentage points shows **Estimated AC Efficiency**. Hisingen compares
+the charger's energy with the battery gain using the configured usable pack capacity. The range
+reflects rounding at both battery readings. The estimated difference can include energy used
+for battery heating and other vehicle systems.
+
 Imports respect the privacy setting: with local charging history off, the app records nothing and
 the pairing shows that. A charger session that cannot be tied to a vehicle is kept unassigned and
 reported, rather than dropped or guessed onto the wrong car.

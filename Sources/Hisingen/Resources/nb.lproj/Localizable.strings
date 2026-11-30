@@ -4424,3 +4424,5 @@
 // English fallback values pending translation
 "Vehicle %@" = "Kjøretøy %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ oppføringer slettes. Nye forespørsler registreres igjen etter hvert som de skjer.";
+"Estimated AC Efficiency" = "Anslått virkningsgrad ved AC-lading";
+"The range allows for the battery percentage to round to whole points. The estimated loss of %@ can include battery heating and power used by other vehicle systems." = "Intervallet tar høyde for at batterinivået rundes av til hele prosentpoeng. Det anslåtte tapet på %@ kan omfatte batterioppvarming og strøm til andre systemer i bilen.";
