@@ -35,9 +35,17 @@ struct MonthlyDemandPeaks: Sendable {
         let valid = Self.completedHours(hours, now: now, calendar: calendar)
         let month = calendar.dateInterval(of: .month, for: now)
         var usedDays: Set<Date> = []
-        let ranked = valid.filter { month?.contains($0.start) == true }.map { reading in
-            Hour(start: reading.start, kw: reading.kw * rule.weight(hour: calendar.component(.hour, from: reading.start)))
-        }.sorted { $0.kw == $1.kw ? $0.start < $1.start : $0.kw > $1.kw }
+        let monthHours = valid.filter { reading in
+            month?.contains(reading.start) == true
+        }
+        let weighted: [Hour] = monthHours.map { reading in
+            let hour = calendar.component(.hour, from: reading.start)
+            return Hour(start: reading.start, kw: reading.kw * rule.weight(hour: hour))
+        }
+        let ranked = weighted.sorted { left, right in
+            if left.kw == right.kw { return left.start < right.start }
+            return left.kw > right.kw
+        }
         topThree = Array(ranked.filter {
             rule == .allHours || usedDays.insert(calendar.startOfDay(for: $0.start)).inserted
         }.prefix(3))
