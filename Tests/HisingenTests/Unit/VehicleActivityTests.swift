@@ -577,6 +577,27 @@ struct VehicleActivityTests {
         #expect(cold.summary.contains(L10n.text("Some apparent loss may reverse as the battery warms.")))
     }
 
+    @Test func retainedBatteryConditioningCannotConfirmAChargeLossInterval() throws {
+        let start = Date(timeIntervalSince1970: 1_780_000_000)
+        func sample(_ minute: Int, battery: Double, retained: Bool = false) -> VehicleState {
+            let date = start.addingTimeInterval(Double(minute * 60))
+            var current = state(at: date)
+            current.energy.batteryPercentage = battery
+            current.energy.diagnostics = .init(batteryPreconditioningStatus: "MANUAL_PRECONDITIONING_STATUS_ON")
+            current.freshness.readingDates = [.battery: date, .charging: date, .odometer: date]
+            if retained { current.freshness.retainedDataCategories.insert(.batteryDiagnostics) }
+            return current
+        }
+
+        var detector = ParkedChargeLossDetector()
+        #expect(detector.ingest(sample(0, battery: 70)) == nil)
+        #expect(detector.ingest(sample(10, battery: 68, retained: true)) == nil)
+        #expect(detector.ingest(sample(15, battery: 68)) == nil)
+        let loss = try #require(detector.ingest(sample(25, battery: 67)))
+        #expect(loss.subject == "batteryPreconditioning")
+        #expect(loss.intervalStart == start.addingTimeInterval(15 * 60))
+    }
+
     @Test func fleetTotalsExcludeStaleAndUnknownReadings() {
         let now = Date()
         var fresh = state(at: now)

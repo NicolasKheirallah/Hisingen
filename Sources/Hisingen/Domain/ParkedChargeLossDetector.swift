@@ -37,12 +37,12 @@ struct ParkedChargeLossDetector {
             reset(vin: state.identity.vin)
             return nil
         }
-        if state.isClimateActive, !state.hasFreshReading(.climateStatus, now: state.freshness.fetchedAt) {
+        guard let activity = activity(in: state) else {
             reset(vin: state.identity.vin)
             return nil
         }
         let observation = Observation(date: date, battery: battery, odometer: odometer,
-                                      activity: activity(in: state), outdoorCelsius: weatherTemperature(in: state))
+                                      activity: activity, outdoorCelsius: weatherTemperature(in: state))
         guard var window = windows[state.identity.vin] else {
             windows[state.identity.vin] = Window(start: observation, last: observation)
             return nil
@@ -71,11 +71,13 @@ struct ParkedChargeLossDetector {
                                intervalStart: window.start.date)
     }
 
-    private func activity(in state: VehicleState) -> Activity {
+    private func activity(in state: VehicleState) -> Activity? {
         let diagnostics = state.energy.diagnostics
         let status = diagnostics?.batteryPreconditioningStatus?.uppercased()
         let isConditioning = status == "MANUAL_PRECONDITIONING_STATUS_ON"
             && (diagnostics?.batteryPreconditioningEndsAt.map { $0 > state.freshness.fetchedAt } ?? true)
+        if state.isClimateActive, !state.hasFreshReading(.climateStatus, now: state.freshness.fetchedAt) { return nil }
+        if isConditioning, state.freshness.retainedDataCategories.contains(.batteryDiagnostics) { return nil }
         switch (state.isClimateActive, isConditioning) {
         case (true, true): return .cabinAndBattery
         case (true, false): return .cabinClimate
