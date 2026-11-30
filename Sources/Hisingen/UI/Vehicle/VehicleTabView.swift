@@ -52,7 +52,7 @@ struct VehicleTabView: View {
     /// Inputs of the smart-charging-planner presence guard, so the declared
     /// card transition actually fires when a threshold is crossed.
     private var plannerSignature: String {
-        "\(preferences.smartChargingPlannerAvailable)|\(state.powertrain.hasElectricRange)|\(String(describing: state.energy.batteryPercentage))|\(String(describing: state.energy.targetPercentage))"
+        "\(preferences.chargingPlannerReadoutAvailable)|\(state.powertrain.hasElectricRange)|\(String(describing: state.energy.batteryPercentage))|\(String(describing: state.energy.targetPercentage))"
     }
     private var displayedStateSummary: VehicleStateSummary {
         if let software = state.softwareInfo, software.hasActionableFailure(),
@@ -142,7 +142,7 @@ struct VehicleTabView: View {
             return homeCharging?.cardInput(for: state) != nil
         default:
             return TabItemAvailability.of(item, state: state, enabledFeatures: features.enabled,
-                                          plannerAvailable: preferences.smartChargingPlannerAvailable) == .drawable
+                                          plannerAvailable: preferences.chargingPlannerReadoutAvailable) == .drawable
         }
     }
 

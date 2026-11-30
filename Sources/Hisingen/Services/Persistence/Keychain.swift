@@ -372,6 +372,18 @@ struct KeychainStore: Sendable {
         UserDefaults.standard.set(false, forKey: "has_electricity_maps_key")
     }
 
+    func saveENTSOEToken(_ token: String) throws {
+        try save(token, account: "entsoe-transparency-token")
+    }
+
+    func readENTSOEToken() throws -> String? {
+        try read(account: "entsoe-transparency-token")
+    }
+
+    func deleteENTSOEToken() throws {
+        try delete(account: "entsoe-transparency-token")
+    }
+
     /// One Keychain item per direct charger vendor. Easee and Zaptec use a login JSON payload,
     /// while NexBlue stores a refresh token.
     func hasStoredChargerCredentials(vendor: String) -> Bool {

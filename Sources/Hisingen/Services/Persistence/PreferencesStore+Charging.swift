@@ -66,6 +66,19 @@ extension PreferencesStore {
     }
 
     /// The planner needs a price series, so the feature switch alone is not enough.
+    var europeanSpotZone: EuropeanSpotZone? {
+        get { d.string(forKey: "european_spot_zone").flatMap(EuropeanSpotZone.init(rawValue:)) }
+        set { d.set(newValue?.rawValue, forKey: "european_spot_zone") }
+    }
+
+    var advisorySpotZone: EuropeanSpotZone? {
+        hasPriceSource ? nil : europeanSpotZone
+    }
+
+    var chargingPlannerReadoutAvailable: Bool {
+        (hasPriceSource || advisorySpotZone != nil) && features.contains(.smartChargingPlanner)
+    }
+
     var smartChargingPlannerAvailable: Bool {
         hasPriceSource && features.contains(.smartChargingPlanner)
     }
