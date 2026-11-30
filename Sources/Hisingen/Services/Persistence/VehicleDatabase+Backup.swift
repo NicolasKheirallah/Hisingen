@@ -29,7 +29,7 @@ extension VehicleDatabase {
         copy.close()
         try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staging.path)
         if manager.fileExists(atPath: destination.path) {
-            _ = try manager.replaceItemAt(destination, withItemAt: staging, backupItemName: nil)
+            _ = try manager.replaceItemAt(destination, withItemAt: staging, options: .usingNewMetadataOnly)
         } else {
             try manager.moveItem(at: staging, to: destination)
         }

@@ -48,6 +48,10 @@ struct SettingsDataManagementTests {
         #expect(source.history.addFuelEntry(vin: "BACKUP", date: Date(), liters: 12, pricePerLiter: 2, odometerKm: 922))
         #expect(destination.history.addFuelEntry(vin: "CURRENT", date: Date(), liters: 22, pricePerLiter: 2, odometerKm: 888))
         try source.exportSQLiteBackup(to: exported)
+        try manager.setAttributes([.posixPermissions: 0o644], ofItemAtPath: exported.path)
+        try source.exportSQLiteBackup(to: exported)
+        let permissions = try manager.attributesOfItem(atPath: exported.path)[.posixPermissions] as? Int
+        #expect(permissions == 0o600)
         let contents = try Data(contentsOf: exported)
         try destination.restoreSQLiteBackup(from: exported)
         #expect(destination.history.recentFuelEntries(for: "BACKUP").first?.liters == 12)
