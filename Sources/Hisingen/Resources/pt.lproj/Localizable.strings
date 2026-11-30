@@ -4416,3 +4416,5 @@
 // English fallback values pending translation
 "Vehicle %@" = "Veículo %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ entradas serão eliminadas. Os novos pedidos voltam a ser registados à medida que acontecem.";
+
+"The command outcome is unknown. Check the vehicle before retrying." = "O resultado do comando é desconhecido. Verifique o veículo antes de tentar novamente.";

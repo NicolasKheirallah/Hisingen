@@ -4416,3 +4416,5 @@
 // English fallback values pending translation
 "Vehicle %@" = "차량 %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@개의 기록이 삭제됩니다. 이후 요청은 발생하는 대로 다시 기록됩니다.";
+
+"The command outcome is unknown. Check the vehicle before retrying." = "명령 결과를 알 수 없습니다. 다시 시도하기 전에 차량을 확인하세요.";

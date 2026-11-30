@@ -4424,3 +4424,5 @@
 // English fallback values pending translation
 "Vehicle %@" = "Voertuig %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ items worden verwijderd. Nieuwe verzoeken worden opnieuw vastgelegd zodra ze plaatsvinden.";
+
+"The command outcome is unknown. Check the vehicle before retrying." = "Het resultaat van de opdracht is onbekend. Controleer het voertuig voordat je het opnieuw probeert.";
