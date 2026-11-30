@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Hisingen
 
-struct LiveChargingCostTests {
+struct HomeChargerSessionCostTests {
     private let start = Date(timeIntervalSince1970: 1_700_000_000)
 
     private func at(_ minutes: Double) -> Date { start.addingTimeInterval(minutes * 60) }
