@@ -4423,3 +4423,5 @@
 // English fallback values pending translation
 "Vehicle %@" = "Kjøretøy %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ oppføringer slettes. Nye forespørsler registreres igjen etter hvert som de skjer.";
+
+"The command outcome is unknown. Check the vehicle before retrying." = "Resultatet av kommandoen er ukjent. Kontroller bilen før du prøver igjen.";

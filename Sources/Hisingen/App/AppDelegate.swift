@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
     private lazy var providerRegistry = ProviderRegistry(
         polestar: polestarAPI, polestarDataPortal: polestarDataPortalAPI, volvo: volvoAPI, preferences: preferences)
     private let sessionManager = SessionManager()
+    private var commandLineHost: CommandLineLocalHost?
     let resultPresenter = RemoteResultPresenter()
     lazy var dockWarningBadge = DockWarningBadge(preferences: preferences)
     lazy var connectionTester = ConnectionTester(
@@ -294,6 +295,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
         applyDockIconPolicy()
         if !preferences.isDemoMode { updateController.applyConfiguration() }
         vehicleSession.resume()
+        startCommandLineHost()
         urlRouter.startHandlingAppleEvents()
         if !preferences.isDemoMode {
             // Demo mode is a local sample: no provider session, no garage scan, no price or
@@ -325,7 +327,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
         statusController.openPopover()
     }
 
+    private func startCommandLineHost() {
+        guard let directory = CommandLineLocalSocket.directory else { return }
+        let session = CommandLineSession(preferences: preferences, database: vehicleDatabase,
+                                         liveProviders: providerRegistry, sessionManager: sessionManager)
+        commandLineHost = CommandLineLocalHost(directory: directory) { arguments in
+            let capture = CommandLineOutputCapture()
+            let result = await CommandLineEntryPoint.execute(arguments, output: capture.output, liveSession: session)
+            return capture.reply(exitCode: result)
+        }
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        commandLineHost = nil
         calendarPreconditioning.stop()
         scheduledCommands.stop()
         recurringReports.stop()

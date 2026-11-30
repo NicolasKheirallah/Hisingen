@@ -4431,3 +4431,5 @@
 "The GPX track could not be created." = "The GPX track could not be created.";
 "Selected Session Samples" = "Selected Session Samples";
 "Selected session" = "Selected session";
+
+"The command outcome is unknown. Check the vehicle before retrying." = "The command outcome is unknown. Check the vehicle before retrying.";
