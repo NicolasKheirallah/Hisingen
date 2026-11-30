@@ -28,11 +28,11 @@ struct SettingsElectricityCard: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(L10n.text("Country"))
                             .hisType(.body, weight: .medium)
-                        Text(preferences.hasPriceSource
-                             ? L10n.text("Market prices, providers and the charging planner are available")
-                             : L10n.text("Connect Tibber or choose Sweden to use market prices and the charging planner. Without a price source, a typed-in rate is used."))
-                            .hisType(.caption)
-                            .foregroundStyle(.secondary)
+                        if preferences.hasPriceSource {
+                            Text(L10n.text("Market prices, providers and the charging planner are available"))
+                                .hisType(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     Spacer()
                     Picker("", selection: binder(\.marketCountry, .features)) {
@@ -48,7 +48,7 @@ struct SettingsElectricityCard: View {
 
                 if preferences.marketCountry.offersMarketPricing {
                     priceZoneSection
-                } else if tibberZone == nil {
+                } else if !preferences.hasPriceSource || preferences.europeanSpotZone != nil {
                     SettingsEuropeanSpotSection(binder: binder)
                 }
 
