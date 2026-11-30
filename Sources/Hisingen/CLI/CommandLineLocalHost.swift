@@ -18,7 +18,7 @@ final class CommandLineLocalHost: @unchecked Sendable {
         let lock = Darwin.open(directory.appendingPathComponent("host.lock").path,
                                O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard lock >= 0 else { return nil }
-        guard Darwin.flock(lock, LOCK_EX | LOCK_NB) == 0 else { Darwin.close(lock); return nil }
+        guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { Darwin.close(lock); return nil }
 
         let path = directory.appendingPathComponent("rpc").path
         guard Self.removeSocket(at: path), let listener = CommandLineLocalSocket.newSocket() else {
