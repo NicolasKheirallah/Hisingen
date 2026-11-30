@@ -303,7 +303,8 @@ struct ExteriorSnapshot: Codable, Equatable, Sendable {
             isLocked: isLocked ?? previous.isLocked,
             alarmTriggered: alarmTriggered ?? previous.alarmTriggered,
             isTailgateLocked: isTailgateLocked ?? previous.isTailgateLocked,
-            reportedAt: reportedAt ?? previous.reportedAt
+            reportedAt: reportedAt ?? previous.reportedAt,
+            unknownWireFields: unknownWireFields ?? previous.unknownWireFields
         )
     }
 }

@@ -64,6 +64,9 @@ struct PolestarRawDecodeTests {
                        connectivity.unknownWireFields, software.unknownWireFields, air.unknownWireFields] {
             #expect(fields == expected)
         }
+        let partial = ExteriorSnapshot(openings: [], isLocked: nil, alarmTriggered: false)
+        #expect(partial.merging(previous: exterior).unknownWireFields == expected)
+        #expect(exterior.merging(previous: partial).unknownWireFields == expected)
         let encoded = try JSONEncoder().encode(exterior)
         #expect(try JSONDecoder().decode(ExteriorSnapshot.self, from: encoded) == exterior)
         let old = Data(#"{"openings":[],"isLocked":true}"#.utf8)
