@@ -159,7 +159,9 @@ based on vehicle telemetry rather than utility-grade metering.
 
 Detected trips can be tagged **Business** or **Private**, and a Monthly Mileage Report totals
 the business/private distance split per month with CSV export. Tags are stored locally per
-vehicle.
+vehicle. When readings are more than 45 minutes apart, Hisingen can recover distance from the
+odometer and use the two reading times as the trip bounds. The car's long-term consumption
+average is excluded from individual trips.
 
 Public charging can be logged by hand from the **Charging Sessions** card: **Add Session**
 records the charging place (home or public), a location, the start and end time, the energy, and
@@ -324,13 +326,14 @@ A parked or sleeping vehicle may report an older position.
 
 ### Weather at the car
 
-Vehicle weather is optional.
-
-When enabled, Hisingen can use the vehicle's reported location to show local weather around the car.
+Vehicle Weather is available for Polestar and Volvo when the car reports its location. Volvo
+also requires the connected account to grant location access. With Vehicle Location off, Hisingen
+can still display the forecast without showing or saving the car's coordinates in history.
 
 Weather data comes from [Open-Meteo](https://open-meteo.com/).
 
-Because coordinates are needed to retrieve local weather, the vehicle's latitude and longitude are sent to Open-Meteo while this feature is enabled.
+Hisingen sends the vehicle's latitude and longitude rounded to two decimal places while
+Vehicle Weather is enabled.
 
 The hourly forecast that drives the pre-departure hints is fetched in the same request as the
 current weather. Both carry wind speed, gusts and precipitation, which the weather readout shows
