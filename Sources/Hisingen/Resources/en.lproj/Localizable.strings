@@ -3115,6 +3115,7 @@
 "Unknown Command" = "Unknown Command";
 "Hisingen does not recognize that link." = "Hisingen does not recognize that link.";
 "No vehicle in Hisingen matches that name or VIN." = "No vehicle in Hisingen matches that name or VIN.";
+"More than one vehicle in Hisingen matches that name. Use the full VIN instead." = "More than one vehicle in Hisingen matches that name. Use the full VIN instead.";
 "Tab icon: Grid" = "Grid icon";
 "Tab icon: Electric car" = "Electric car icon";
 "Tab icon: Car" = "Car icon";

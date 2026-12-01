@@ -3069,6 +3069,7 @@
 "Unknown Command" = "알 수 없는 명령";
 "Hisingen does not recognize that link." = "Hisingen이 이 링크를 인식하지 못합니다.";
 "No vehicle in Hisingen matches that name or VIN." = "Hisingen에 해당 이름이나 VIN과 일치하는 차량이 없습니다.";
+"More than one vehicle in Hisingen matches that name. Use the full VIN instead." = "Hisingen에 해당 이름과 일치하는 차량이 여러 대 있습니다. 대신 전체 VIN을 사용하세요.";
 "Tab icon: Grid" = "탭 아이콘: 격자";
 "Tab icon: Electric car" = "탭 아이콘: 전기차";
 "Tab icon: Car" = "탭 아이콘: 자동차";

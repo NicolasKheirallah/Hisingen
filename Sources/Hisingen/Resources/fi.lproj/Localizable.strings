@@ -3069,6 +3069,7 @@
 "Unknown Command" = "Tuntematon komento";
 "Hisingen does not recognize that link." = "Hisingen ei tunnista tätä linkkiä.";
 "No vehicle in Hisingen matches that name or VIN." = "Mikään Hisingenin ajoneuvo ei vastaa tätä nimeä tai VIN-tunnusta.";
+"More than one vehicle in Hisingen matches that name. Use the full VIN instead." = "Useampi kuin yksi Hisingenin ajoneuvo vastaa tätä nimeä. Käytä sen sijaan täyttä VIN-tunnusta.";
 "Tab icon: Grid" = "Välilehden kuvake: Ruudukko";
 "Tab icon: Electric car" = "Välilehden kuvake: Sähköauto";
 "Tab icon: Car" = "Välilehden kuvake: Auto";

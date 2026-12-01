@@ -3069,6 +3069,7 @@
 "Unknown Command" = "Comando sconosciuto";
 "Hisingen does not recognize that link." = "Hisingen non riconosce quel link.";
 "No vehicle in Hisingen matches that name or VIN." = "Nessun veicolo in Hisingen corrisponde a quel nome o VIN.";
+"More than one vehicle in Hisingen matches that name. Use the full VIN instead." = "Più di un veicolo in Hisingen corrisponde a quel nome. Usa invece il VIN completo.";
 "Tab icon: Grid" = "Icona scheda: Griglia";
 "Tab icon: Electric car" = "Icona scheda: Auto elettrica";
 "Tab icon: Car" = "Icona scheda: Auto";

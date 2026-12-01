@@ -200,8 +200,13 @@ struct ListSavedChargeLocationsIntent: AppIntent {
     @MainActor
     func perform() async throws -> some ProvidesDialog & ReturnsValue<String> {
         let preferences = PreferencesStore.shared
-        guard let vin = AutomationHandoff.resolveVIN(from: vehicle) else {
-            let message = L10n.text("No vehicle in Hisingen matches that name or VIN.")
+        let resolution = AutomationHandoff.resolveVehicle(from: vehicle)
+        let vin: String
+        switch resolution {
+        case .success(let resolved):
+            vin = resolved
+        case .failure(let failure):
+            let message = failure.message
             return .result(value: message, dialog: IntentDialog(stringLiteral: message))
         }
         guard let state = AutomationHandoff.sharedStateStore.snapshot(for: vin) else {

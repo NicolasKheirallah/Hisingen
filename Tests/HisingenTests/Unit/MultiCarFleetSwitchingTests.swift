@@ -205,22 +205,70 @@ struct MultiCarFleetSwitchingTests {
         )
         preferences.setVin(Self.volvoVin1, for: .volvo)
         preferences.setVehicleNickname("My Swedish Wagon", for: Self.volvoVin1)
+        // The whole test reads nicknames and model names through one store, so nothing here
+        // touches the developer's real database behind `AutomationHandoff.sharedStateStore`.
+        let stateStore = VehicleStateStore(database: .inMemory())
 
-        let resolvedDirect = AutomationHandoff.resolveVIN(from: Self.volvoVin1, preferences: preferences)
+        let resolvedDirect = AutomationHandoff.resolveVIN(from: Self.volvoVin1, preferences: preferences,
+                                                          stateStore: stateStore)
         #expect(resolvedDirect == Self.volvoVin1)
 
-        let resolvedNickname = AutomationHandoff.resolveVIN(from: "Swedish Wagon", preferences: preferences)
+        let resolvedNickname = AutomationHandoff.resolveVIN(from: "Swedish Wagon", preferences: preferences,
+                                                            stateStore: stateStore)
         #expect(resolvedNickname == Self.volvoVin1)
 
         preferences.rememberKnownVINs([Self.volvoVin1, Self.volvoVin2], for: .volvo)
         preferences.setVehicleNickname("My Swedish Saloon", for: Self.volvoVin2)
-        let stateStore = VehicleStateStore(database: .inMemory())
         #expect(AutomationHandoff.resolveVIN(from: Self.volvoVin2, preferences: preferences,
                                              stateStore: stateStore) == Self.volvoVin2)
         #expect(AutomationHandoff.resolveVIN(from: "Saloon", preferences: preferences,
                                              stateStore: stateStore) == Self.volvoVin2)
         #expect(AutomationHandoff.resolveVIN(from: "Swedish", preferences: preferences,
                                              stateStore: stateStore) == nil)
+    }
+
+    @Test
+    func ambiguousVehicleNameIsRefusedAsAmbiguousNotUnknown() throws {
+        let (defaults, suite) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = PreferencesStore(
+            defaults: defaults,
+            keychain: KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID().uuidString)")
+        )
+        preferences.setVin(Self.volvoVin1, for: .volvo)
+        preferences.rememberKnownVINs([Self.volvoVin1, Self.volvoVin2], for: .volvo)
+        preferences.setVehicleNickname("Blue Volvo", for: Self.volvoVin1)
+        preferences.setVehicleNickname("Red Volvo", for: Self.volvoVin2)
+        let stateStore = VehicleStateStore(database: .inMemory())
+
+        let sharedWord = AutomationHandoff.resolveVehicle(
+            from: "Volvo", preferences: preferences, stateStore: stateStore)
+        let unknown = AutomationHandoff.resolveVehicle(
+            from: "Skoda", preferences: preferences, stateStore: stateStore)
+
+        #expect(sharedWord == Result<String, VehicleLookupFailure>.failure(.ambiguous))
+        #expect(unknown == Result<String, VehicleLookupFailure>.failure(.noMatch))
+        #expect(VehicleLookupFailure.ambiguous.message != VehicleLookupFailure.noMatch.message)
+    }
+
+    @Test
+    func detachedStoredVINIsNotTheDefaultVehicle() throws {
+        let (defaults, suite) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = PreferencesStore(
+            defaults: defaults,
+            keychain: KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID().uuidString)")
+        )
+        preferences.setVin(Self.volvoVin1, for: .volvo)
+        let stateStore = VehicleStateStore(database: .inMemory())
+        #expect(AutomationHandoff.resolveVehicle(from: nil, preferences: preferences,
+                                                 stateStore: stateStore)
+            == Result<String, VehicleLookupFailure>.success(Self.volvoVin1))
+
+        preferences.detachVehicle(vin: Self.volvoVin1, brand: .volvo, title: "Sold")
+        #expect(AutomationHandoff.resolveVehicle(from: nil, preferences: preferences,
+                                                 stateStore: stateStore)
+            == Result<String, VehicleLookupFailure>.failure(.noMatch))
     }
 
     @Test

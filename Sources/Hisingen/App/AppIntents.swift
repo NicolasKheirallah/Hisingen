@@ -2,6 +2,25 @@ import AppIntents
 import AppKit
 import Foundation
 
+/// Why a vehicle argument did not name one car. A shared word is not a name Hisingen has never
+/// seen, so the two refusals carry different copy instead of both claiming no vehicle matches.
+enum VehicleLookupFailure: Error, Equatable {
+    /// Nothing matched the argument, or this Mac has no default vehicle to fall back on.
+    case noMatch
+    /// More than one car in the garage answered to the argument.
+    case ambiguous
+
+    /// What the surface tells the user.
+    var message: String {
+        switch self {
+        case .noMatch:
+            return L10n.text("No vehicle in Hisingen matches that name or VIN.")
+        case .ambiguous:
+            return L10n.text("More than one vehicle in Hisingen matches that name. Use the full VIN instead.")
+        }
+    }
+}
+
 @MainActor
 enum AutomationHandoff {
     /// Installed by `AppDelegate` once composition is complete. Shortcuts intents await
@@ -56,11 +75,12 @@ enum AutomationHandoff {
         let context = await waitForContext()
         let targetVin: String?
         if vehicle?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false {
-            // A named vehicle that matches nothing is refused here, before any provider call.
-            guard let resolved = resolveVIN(from: vehicle, preferences: preferences) else {
-                return L10n.text("No vehicle in Hisingen matches that name or VIN.")
+            // A named vehicle that matches no car, or more than one, is refused here, before any
+            // provider call. The two refusals do not read the same.
+            switch resolveVehicle(from: vehicle, preferences: preferences) {
+            case .success(let resolved): targetVin = resolved
+            case .failure(let failure): return failure.message
             }
-            targetVin = resolved
         } else {
             targetVin = resolveVIN(from: nil, preferences: preferences)
         }
@@ -80,42 +100,66 @@ enum AutomationHandoff {
         resolveVIN(from: input, preferences: .shared)
     }
 
-    /// Maps a Shortcuts vehicle argument to a configured VIN. No argument means the default
-    /// vehicle, as before. A named argument resolves to a configured VIN or a nickname or model
-    /// match, and returns nil when the name is ambiguous or unknown. A typed VIN must have the valid VIN shape and
-    /// belong to a configured or known vehicle, so an unknown VIN never reaches the provider.
+    /// Maps a Shortcuts vehicle argument to one car. No argument means the default vehicle, as
+    /// before. A named argument resolves to a configured VIN, an exact nickname, or a nickname or
+    /// model substring match, and fails as `.ambiguous` when more than one car answers to it.
+    ///
+    /// A typed VIN is used directly only when it has the valid VIN shape and belongs to a
+    /// configured or known car, so an unknown VIN never reaches the provider. Configured VINs are
+    /// trusted as stored: `PreferencesStore.setVin` is a raw setter and its callers validate, so a
+    /// stored VIN is not proof of shape and the direct match re-checks it.
     ///
     /// `stateStore` is where the nickname and model matches are read from. The command-line
     /// surface passes the store it opened, so a VIN it resolves is one it can also read; Shortcuts
     /// keeps the process-wide store.
-    static func resolveVIN(from input: String?, preferences: PreferencesStore,
-                           stateStore: VehicleStateStore = AutomationHandoff.sharedStateStore) -> String? {
+    static func resolveVehicle(
+        from input: String?, preferences: PreferencesStore,
+        stateStore: VehicleStateStore = AutomationHandoff.sharedStateStore
+    ) -> Result<String, VehicleLookupFailure> {
         guard let input = input?.trimmingCharacters(in: .whitespacesAndNewlines), !input.isEmpty else {
-            let defaultVIN = preferences.vin
-            return defaultVIN.isEmpty ? nil : defaultVIN
+            // A detached car is not a vehicle this Mac can act on, so it is not the default
+            // either. The session controller primes its display through the same guard.
+            let storedVIN = preferences.vin
+            let defaultVIN = preferences.isVehicleDetached(storedVIN) ? "" : storedVIN
+            return defaultVIN.isEmpty ? .failure(.noMatch) : .success(defaultVIN)
         }
         let upper = input.normalizedVIN
         let knownVINs = Set(VehicleBrand.allCases.flatMap { brand in
             [preferences.vin(for: brand)] + preferences.knownVINs(for: brand)
         }.map(\.normalizedVIN)).filter { !$0.isEmpty && !preferences.isVehicleDetached($0) }
 
-        if knownVINs.contains(upper) { return upper }
+        if SettingsValidation.isValidVIN(upper), knownVINs.contains(upper) { return .success(upper) }
         if SettingsValidation.isValidVIN(upper), !preferences.isVehicleDetached(upper),
            stateStore.snapshot(for: upper) != nil {
-            return upper
+            return .success(upper)
         }
 
         let exactNicknames = knownVINs.filter {
             preferences.vehicleNickname(for: $0).localizedCaseInsensitiveCompare(input) == .orderedSame
         }
-        if !exactNicknames.isEmpty { return exactNicknames.count == 1 ? exactNicknames.first : nil }
+        if exactNicknames.count > 1 { return .failure(.ambiguous) }
+        if let exact = exactNicknames.first { return .success(exact) }
 
         let matches = knownVINs.filter { vin in
             preferences.vehicleNickname(for: vin).localizedCaseInsensitiveContains(input)
                 || vin.localizedCaseInsensitiveContains(input)
                 || stateStore.snapshot(for: vin)?.identity.modelName?.localizedCaseInsensitiveContains(input) == true
         }
-        return matches.count == 1 ? matches.first : nil
+        guard matches.count == 1, let match = matches.first else {
+            return matches.isEmpty ? .failure(.noMatch) : .failure(.ambiguous)
+        }
+        return .success(match)
+    }
+
+    /// The VIN a Shortcuts argument names, or nil when it does not name exactly one car. Surfaces
+    /// that show the user a message use `resolveVehicle` instead, which keeps an ambiguous name
+    /// apart from an unknown one.
+    static func resolveVIN(from input: String?, preferences: PreferencesStore,
+                           stateStore: VehicleStateStore = AutomationHandoff.sharedStateStore) -> String? {
+        switch resolveVehicle(from: input, preferences: preferences, stateStore: stateStore) {
+        case .success(let vin): return vin
+        case .failure: return nil
+        }
     }
 
     static func snapshot(for input: String? = nil) -> (VehicleState, PreferencesStore)? {
