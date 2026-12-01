@@ -297,6 +297,16 @@ actor PolestarAPI {
             return (code, verifier)
         }
         let html = String(decoding: data, as: UTF8.self)
+        if let loginAction = PolestarSignInPage.keycloakLoginAction(in: html, relativeTo: response.url) {
+            let code = try await performKeycloakLogin(
+                loginAction: loginAction,
+                email: email,
+                password: password,
+                expectedState: state,
+                callbackURL: callbackURL
+            )
+            return (code, verifier)
+        }
         guard let resumePath = Self.extractResumePath(from: html) else {
             throw PolestarError.incompatibleAPI(operation: "Polestar sign-in form")
         }
@@ -351,6 +361,37 @@ actor PolestarAPI {
         let html = String(decoding: data, as: UTF8.self)
         if PolestarSignInPage.rejectsCredentials(html) {
             throw PolestarError.authenticationRequired(.invalidCredentials)
+        }
+        throw PolestarError.authenticationRequired(.callbackRejected)
+    }
+
+    private func performKeycloakLogin(
+        loginAction: URL,
+        email: String,
+        password: String,
+        expectedState: String,
+        callbackURL: URL?
+    ) async throws -> String {
+        let (data, response) = try await postForm(
+            to: loginAction,
+            fields: ["username": email, "password": password, "credentialId": ""],
+            scope: .account
+        )
+        logger.info("Polestar Keycloak sign-in returned status \(response.statusCode, privacy: .public)")
+        let callback = redirectDelegate.takeCallback() ?? response.url
+        if let code = try extractValidatedCode(
+            from: callback,
+            expectedState: expectedState,
+            callbackURL: callbackURL
+        ) {
+            return code
+        }
+        let html = String(decoding: data, as: UTF8.self)
+        if PolestarSignInPage.rejectsCredentials(html) {
+            throw PolestarError.authenticationRequired(.invalidCredentials)
+        }
+        if PolestarSignInPage.keycloakPageID(in: html) != nil {
+            throw PolestarError.authenticationRequired(.callbackRejected)
         }
         throw PolestarError.authenticationRequired(.callbackRejected)
     }
