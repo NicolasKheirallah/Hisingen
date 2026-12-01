@@ -43,8 +43,8 @@ enum ChargingSessionEnergySource: String, Codable, Equatable, Sendable {
     }
 }
 
-/// Where a charging session happened. Recorded sessions count as home until the reader
-/// changes them; a session entered by hand carries the place the reader picked.
+/// Where a charging session happened. DC and charges away from a known home location
+/// count as public. The reader can correct the place or pick it when entering a session.
 enum ChargingSessionPlace: String, Codable, Equatable, Hashable, CaseIterable, Sendable, Identifiable {
     case home
     case publicCharging = "public"
@@ -144,6 +144,8 @@ struct HistoricalChargingSession: Codable, Equatable, Identifiable, Sendable {
     /// Home or public. Recorded sessions count as home until the reader changes them; a
     /// session entered by hand carries the place picked in the sheet.
     var place: ChargingSessionPlace = .home
+    /// True when the reader entered or edited the session's cost/tariff by hand.
+    var costManuallyEdited: Bool = false
 
     init(
         id: String, vin: String, startedAt: Date, endedAt: Date?, startSoc: Double,
@@ -162,7 +164,8 @@ struct HistoricalChargingSession: Codable, Equatable, Identifiable, Sendable {
         pendingStopCount: Int = 0, estimatedCost: Double? = nil,
         spotEstimatedCost: Double? = nil,
         wallbox: WallboxMeasurement? = nil,
-        place: ChargingSessionPlace = .home
+        place: ChargingSessionPlace = .home,
+        costManuallyEdited: Bool = false
     ) {
         self.id = id
         self.vin = vin
@@ -195,6 +198,7 @@ struct HistoricalChargingSession: Codable, Equatable, Identifiable, Sendable {
         self.spotEstimatedCost = spotEstimatedCost
         self.wallbox = wallbox
         self.place = place
+        self.costManuallyEdited = costManuallyEdited
     }
 }
 
@@ -289,6 +293,53 @@ struct TripHistoryEntry: Codable, Equatable, Identifiable, Sendable {
     let startLongitude: Double?
     let endLatitude: Double?
     let endLongitude: Double?
+    var isReconciledGap: Bool = false
+
+    init(
+        id: String,
+        vin: String,
+        startedAt: Date,
+        endedAt: Date,
+        distanceKm: Double,
+        averageConsumption: Double?,
+        ambientTemperatureCelsius: Double?,
+        startLatitude: Double?,
+        startLongitude: Double?,
+        endLatitude: Double?,
+        endLongitude: Double?,
+        isReconciledGap: Bool = false
+    ) {
+        self.id = id
+        self.vin = vin
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.distanceKm = distanceKm
+        self.averageConsumption = averageConsumption
+        self.ambientTemperatureCelsius = ambientTemperatureCelsius
+        self.startLatitude = startLatitude
+        self.startLongitude = startLongitude
+        self.endLatitude = endLatitude
+        self.endLongitude = endLongitude
+        self.isReconciledGap = isReconciledGap
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try c.decode(String.self, forKey: .id),
+            vin: try c.decode(String.self, forKey: .vin),
+            startedAt: try c.decode(Date.self, forKey: .startedAt),
+            endedAt: try c.decode(Date.self, forKey: .endedAt),
+            distanceKm: try c.decode(Double.self, forKey: .distanceKm),
+            averageConsumption: try c.decodeIfPresent(Double.self, forKey: .averageConsumption),
+            ambientTemperatureCelsius: try c.decodeIfPresent(Double.self, forKey: .ambientTemperatureCelsius),
+            startLatitude: try c.decodeIfPresent(Double.self, forKey: .startLatitude),
+            startLongitude: try c.decodeIfPresent(Double.self, forKey: .startLongitude),
+            endLatitude: try c.decodeIfPresent(Double.self, forKey: .endLatitude),
+            endLongitude: try c.decodeIfPresent(Double.self, forKey: .endLongitude),
+            isReconciledGap: try c.decodeIfPresent(Bool.self, forKey: .isReconciledGap) ?? false
+        )
+    }
 
     var duration: TimeInterval { endedAt.timeIntervalSince(startedAt) }
 }
