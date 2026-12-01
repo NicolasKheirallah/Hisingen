@@ -13,6 +13,13 @@ struct SettingsElectricityCard: View {
 
     private var preferences: PreferencesStore { binder.preferences }
 
+    /// A saved ENTSO-E connection stays reachable in every market, including Sweden, so its
+    /// token can be removed or its zone changed without Erase All Data. Outside Sweden the
+    /// section is always drawn, which is also the only way to add the first token.
+    static func showsEuropeanSpotSection(_ preferences: PreferencesStore) -> Bool {
+        preferences.europeanSpotZone != nil || !preferences.hasPriceSource
+    }
+
     private var suggestedZone: ElspotZone? {
         guard let latitude = state?.location?.latitude else { return nil }
         let zone = ChargingPlannerSupport.suggestedZone(latitude: latitude)
@@ -48,7 +55,8 @@ struct SettingsElectricityCard: View {
 
                 if preferences.marketCountry.offersMarketPricing {
                     priceZoneSection
-                } else if !preferences.hasPriceSource || preferences.europeanSpotZone != nil {
+                }
+                if Self.showsEuropeanSpotSection(preferences) {
                     SettingsEuropeanSpotSection(binder: binder)
                 }
 

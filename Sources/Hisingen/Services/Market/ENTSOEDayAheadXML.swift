@@ -1,17 +1,25 @@
 import Foundation
 
 final class ENTSOEDayAheadXML: NSObject, XMLParserDelegate {
+    /// The client asks for two local delivery days in one A44 call, and a delivery day runs 23
+    /// to 25 hours across a clock change, so a single Period may span 49 hours. A longer Period
+    /// is not the requested window and is rejected rather than expanded.
+    static let maxPeriodDuration: TimeInterval = 50 * 3_600
+
     private struct Period {
         var start: Date?
         var end: Date?
         var step: TimeInterval?
         var prices: [Int: Double] = [:]
 
-        func points(repeating: Bool) -> [ElectricityPricePoint] {
-            guard let start, let end, let step,
-                  (step...93_600).contains(end.timeIntervalSince(start)),
-                  end.timeIntervalSince(start).truncatingRemainder(dividingBy: step) == 0 else { return [] }
-            let count = Int(end.timeIntervalSince(start) / step)
+        /// Expands one Period into slots. `nil` means the Period header cannot be read, and a
+        /// dropped Period would leave a hole the planner could plan straight through.
+        func points(repeating: Bool) -> [ElectricityPricePoint]? {
+            guard let start, let end, let step else { return nil }
+            let duration = end.timeIntervalSince(start)
+            guard duration > 0, duration <= ENTSOEDayAheadXML.maxPeriodDuration,
+                  duration.truncatingRemainder(dividingBy: step) == 0 else { return nil }
+            let count = Int(duration / step)
             var previous: Double?
             return (1...count).compactMap { position in
                 previous = prices[position] ?? (repeating ? previous : nil)
@@ -60,9 +68,12 @@ final class ENTSOEDayAheadXML: NSObject, XMLParserDelegate {
               Locale.Currency.isoCurrencies.contains(where: { $0.identifier == currency }) else { return nil }
         var byStart: [Date: ElectricityPricePoint] = [:]
         for series in matching {
-            for point in series.periods.flatMap({ $0.points(repeating: series.curve == "A03") }) {
-                if let prior = byStart[point.startDate], prior != point { return nil }
-                byStart[point.startDate] = point
+            for period in series.periods {
+                guard let expanded = period.points(repeating: series.curve == "A03") else { return nil }
+                for point in expanded {
+                    if let prior = byStart[point.startDate], prior != point { return nil }
+                    byStart[point.startDate] = point
+                }
             }
         }
         let points = byStart.values.sorted { $0.startDate < $1.startDate }

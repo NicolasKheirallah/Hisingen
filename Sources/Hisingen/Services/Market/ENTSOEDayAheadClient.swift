@@ -46,6 +46,14 @@ struct EuropeanSpotPrices: Sendable {
     let currency: String
 }
 
+/// What one A44 request produced. `rejected` is the token's own failure, so a save can tell a
+/// mistyped or revoked token from a service that is not answering.
+enum ENTSOEDayAheadOutcome: Sendable {
+    case prices(EuropeanSpotPrices)
+    case rejected
+    case unavailable
+}
+
 actor ENTSOEDayAheadClient {
     static let shared = ENTSOEDayAheadClient()
     private let host = "web-api.tp.entsoe.eu"
@@ -73,24 +81,37 @@ actor ENTSOEDayAheadClient {
         }
         guard let url = requestURL(zone: zone, token: token, now: now) else { return nil }
         let requestRevision = revision
+        let outcome = await fetch(url: url, zone: zone)
+        guard !Task.isCancelled, requestRevision == revision else { return nil }
         let result: EuropeanSpotPrices?
-        do {
-            let (data, response) = try await session.data(from: url, delegate: RejectRedirects())
-            guard !Task.isCancelled else { return nil }
-            result = (response as? HTTPURLResponse)?.statusCode == 200
-                ? ENTSOEDayAheadXML.parse(data, matching: zone.eic) : nil
-        } catch {
-            guard !Task.isCancelled else { return nil }
-            result = nil
-        }
-        guard requestRevision == revision else { return nil }
+        if case .prices(let prices) = outcome { result = prices } else { result = nil }
         cache[zone] = Cache(loadedAt: now, prices: result)
         return result
+    }
+
+    /// One request for a token the reader is about to save. It bypasses the cache on purpose:
+    /// a cached answer belongs to the token that produced it, so it cannot confirm a new one.
+    func verify(zone: EuropeanSpotZone, token: String, now: Date = .now) async -> ENTSOEDayAheadOutcome {
+        guard !token.isEmpty, let url = requestURL(zone: zone, token: token, now: now) else { return .unavailable }
+        return await fetch(url: url, zone: zone)
     }
 
     func reset() {
         revision &+= 1
         cache.removeAll()
+    }
+
+    private func fetch(url: URL, zone: EuropeanSpotZone) async -> ENTSOEDayAheadOutcome {
+        do {
+            let (data, response) = try await session.data(from: url, delegate: RejectRedirects())
+            guard !Task.isCancelled, let http = response as? HTTPURLResponse else { return .unavailable }
+            if http.statusCode == 401 || http.statusCode == 403 { return .rejected }
+            guard http.statusCode == 200,
+                  let prices = ENTSOEDayAheadXML.parse(data, matching: zone.eic) else { return .unavailable }
+            return .prices(prices)
+        } catch {
+            return .unavailable
+        }
     }
 
     private func requestURL(zone: EuropeanSpotZone, token: String, now: Date) -> URL? {

@@ -33,24 +33,40 @@ extension PreferencesStore {
         get { ElspotZone(rawValue: d.string(forKey: "electricity_price_zone") ?? "") ?? .se3 }
         set { d.set(newValue.rawValue, forKey: "electricity_price_zone") }
     }
-    /// Country for electricity pricing. A saved ENTSO-E zone identifies a non-Swedish
-    /// market. Older planner and automatic-rate settings infer Sweden. An explicit pick wins.
+    /// Country for electricity pricing. An explicit pick wins; otherwise the saved ENTSO-E
+    /// zone, older planner and automatic-rate settings, then the Mac's region decide. The
+    /// getter never writes: it runs during SwiftUI body evaluation, and pinning a guess there
+    /// kept a removed zone from restoring the inferred market.
     var marketCountry: MarketCountry {
         get {
-            if let stored = MarketCountry(rawValue: d.string(forKey: "electricity_market_country") ?? "") { return stored }
-            if europeanSpotZone != nil {
-                d.set(MarketCountry.other.rawValue, forKey: "electricity_market_country")
-                return .other
-            }
-            if features.contains(.smartChargingPlanner) || d.string(forKey: "electricity_rate_mode") == ElectricityRateMode.automatic.rawValue {
-                // Pinned the first time it is inferred, so turning the planner off later
-                // cannot move an existing Swedish install to "Other country".
-                d.set(MarketCountry.sweden.rawValue, forKey: "electricity_market_country")
-                return .sweden
-            }
-            return Locale.current.region?.identifier == "SE" ? .sweden : .other
+            MarketCountry(rawValue: d.string(forKey: "electricity_market_country") ?? "")
+                ?? inferredMarketCountry
         }
         set { d.set(newValue.rawValue, forKey: "electricity_market_country") }
+    }
+
+    /// What an install that has never picked a country gets. A saved ENTSO-E zone is a
+    /// non-Swedish market; the planner and automatic rates imply Sweden; the region decides
+    /// the rest.
+    private var inferredMarketCountry: MarketCountry {
+        if europeanSpotZone != nil { return .other }
+        if features.contains(.smartChargingPlanner) || d.string(forKey: "electricity_rate_mode") == ElectricityRateMode.automatic.rawValue {
+            return .sweden
+        }
+        return Locale.current.region?.identifier == "SE" ? .sweden : .other
+    }
+
+    /// One-time pin of the inferred country for installations that predate the picker, so
+    /// turning the planner off later cannot move an existing Swedish install to "Other
+    /// country". A zone is deliberately not pinned: removing it must restore the inference.
+    func migrateMarketCountryOnce() {
+        let flagKey = "electricity_market_country_inferred_v1"
+        guard !d.bool(forKey: flagKey) else { return }
+        if MarketCountry(rawValue: d.string(forKey: "electricity_market_country") ?? "") == nil,
+           inferredMarketCountry == .sweden {
+            d.set(MarketCountry.sweden.rawValue, forKey: "electricity_market_country")
+        }
+        d.set(true, forKey: flagKey)
     }
     /// True when a Tibber home is connected. The home id is the non-secret marker; the token
     /// lives in the Keychain and `HomeChargingStore.clearTibber()` removes both together.
