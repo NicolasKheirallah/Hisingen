@@ -235,8 +235,9 @@ private final class CommandListScript: @unchecked Sendable {
         if path == "/v1/forecast" {
             weatherFetches += 1
             return (200, """
-            {"current":{"temperature_2m":7},"hourly":{"time":[1795417200],"temperature_2m":[7],"snowfall":[0.4]},
-             "minutely_15":{"time":[1795418100],"precipitation":[0.2]}}
+            {"current":{"temperature_2m":7},"utc_offset_seconds":3600,
+             "hourly":{"time":["2026-11-23T08:00"],"temperature_2m":[7],"snowfall":[0.4]},
+             "minutely_15":{"time":["2026-11-23T08:15"],"precipitation":[0.2]}}
             """)
         }
         if path == "/location/v1/vehicles/\(commandListVIN)/location" {
