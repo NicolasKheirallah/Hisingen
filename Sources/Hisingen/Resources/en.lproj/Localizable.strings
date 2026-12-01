@@ -228,7 +228,7 @@
 "No charging telemetry has been reported for this vehicle yet." = "No charging telemetry has been reported for this vehicle yet.";
 "Try Again" = "Try Again";
 "Usage: hisingen cli vehicles [--json] [--refresh]\n       hisingen cli send <command> [value] [--vin <vin or name>] [--confirm] [--json]\n       hisingen cli help" = "Usage: hisingen cli vehicles [--json] [--refresh]\n       hisingen cli send <command> [value] [--vin <vin or name>] [--confirm] [--json]\n       hisingen cli help";
-"kr per kWh" = "kr per kWh";
+"%@ per kWh" = "%@ per kWh";
 "%@ kr" = "%@ kr";
 "This is the newest page." = "This is the newest page.";
 "This is the oldest page." = "This is the oldest page.";
@@ -2544,7 +2544,7 @@
 "Spot Cost" = "Spot Cost";
 "Electricity price outlook" = "Electricity price outlook";
 "Planned window from %@" = "Planned window from %@";
-"Between %@ and %@ kr per kWh. %@" = "Between %@ and %@ kr per kWh. %@";
+"Between %@ and %@ %@ per kWh. %@" = "Between %@ and %@ %@ per kWh. %@";
 "The car has its own charging schedules. The planner does not use them" = "The car has its own charging schedules. The planner does not use them";
 "fetched %@" = "fetched %@";
 "The vehicle's location suggests %@" = "The vehicle's location suggests %@";
@@ -2985,7 +2985,7 @@
 "Since Last Charge" = "Since Last Charge";
 "Specs" = "Specs";
 "Spot-Price Optimised" = "Spot-Price Optimised";
-"Start climate before timed events in calendars you choose. The command targets the currently active vehicle." = "Start climate before timed events in calendars you choose. The command targets the currently active vehicle.";
+"Start climate before timed events in calendars you choose." = "Start climate before timed events in calendars you choose.";
 "Starts the engine." = "Starts the engine.";
 "Success" = "Success";
 "Successfully connected to your Polestar account! Fetching telemetry…" = "Successfully connected to your Polestar account! Fetching telemetry…";
@@ -3294,8 +3294,8 @@
 "Left in convenience mode" = "Left in convenience mode";
 "Convenience mode keeps systems on and can drain the 12 V battery." = "Convenience mode keeps systems on and can drain the 12 V battery.";
 "Mute This Vehicle" = "Mute This Vehicle";
-"%@ · %@ kr per kWh" = "%@ · %@ kr per kWh";
-"%@ · %@ kr per kWh · planned charging" = "%@ · %@ kr per kWh · planned charging";
+"%@ · %@ %@ per kWh" = "%@ · %@ %@ per kWh";
+"%@ · %@ %@ per kWh · planned charging" = "%@ · %@ %@ per kWh · planned charging";
 "Routines" = "Routines";
 "New Routine" = "New Routine";
 "Save a sequence of commands to send in order, such as starting climate, setting a charge target and locking." = "Save a sequence of commands to send in order, such as starting climate, setting a charge target and locking.";
@@ -4170,7 +4170,8 @@
 "Weekdays" = "Weekdays";
 "Scheduled Actions" = "Scheduled Actions";
 "Add scheduled action" = "Add scheduled action";
-"Runs one action at the time and days you choose, against the vehicle that is active then. Only actions that need no confirmation can be scheduled." = "Runs one action at the time and days you choose, against the vehicle that is active then. Only actions that need no confirmation can be scheduled.";
+"Runs one action at the time and days you choose. Only actions that need no confirmation can be scheduled." = "Runs one action at the time and days you choose. Only actions that need no confirmation can be scheduled.";
+"Choose a vehicle to run this automation." = "Choose a vehicle to run this automation.";
 "No scheduled actions yet." = "No scheduled actions yet.";
 "Enable %@" = "Enable %@";
 "Arrival & Departure" = "Arrival & Departure";
