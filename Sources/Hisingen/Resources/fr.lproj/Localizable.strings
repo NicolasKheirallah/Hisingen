@@ -2447,7 +2447,7 @@
 "Spot Cost" = "Coût spot";
 "Electricity price outlook" = "Prévision du prix de l'électricité";
 "Planned window from %@" = "Plage prévue à partir de %@";
-"Between %@ and %@ kr per kWh. %@" = "Entre %@ et %@ kr par kWh. %@";
+"Between %@ and %@ %@ per kWh. %@" = "Entre %@ et %@ %@ par kWh. %@";
 "The car has its own charging schedules. The planner does not use them" = "The car has its own charging schedules: the planner does not use them";
 "fetched %@" = "récupérés %@";
 "The vehicle's location suggests %@" = "La position du véhicule suggère %@";
@@ -2562,7 +2562,7 @@
 "Window State Not Reported" = "État des vitres non signalé";
 "Windows Closed" = "Vitres fermées";
 "Windows Open" = "Vitres ouvertes";
-"kr per kWh" = "kr par kWh";
+"%@ per kWh" = "%@ par kWh";
 "≈%@ to target at your %@/kWh setting" = "≈%@ jusqu'à l'objectif, selon votre réglage de %@/kWh";
 
 "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept." = "Les instantanés, images en cache, historiques de charge et de carburant, télémétrie, journaux de santé, qualité de l'air, audits des commandes, ainsi que le nom et le thème de ce véhicule seront supprimés définitivement. Les identifiants du compte sont conservés.";
@@ -2954,7 +2954,7 @@
 "Since Last Charge" = "Depuis la dernière charge";
 "Specs" = "Caractéristiques";
 "Spot-Price Optimised" = "Optimisée au prix spot";
-"Start climate before timed events in calendars you choose. The command targets the currently active vehicle." = "Démarre la climatisation avant les événements programmés des calendriers choisis. La commande vise le véhicule actuellement actif.";
+"Start climate before timed events in calendars you choose." = "Démarre la climatisation avant les événements avec une heure définie dans les calendriers sélectionnés.";
 "Starts the engine." = "Démarre le moteur.";
 "Success" = "Succès";
 "Successfully connected to your Polestar account! Fetching telemetry…" = "Connexion réussie à votre compte Polestar ! Récupération de la télémétrie…";
@@ -3247,8 +3247,8 @@
 "Left in convenience mode" = "Laissé en mode confort";
 "Convenience mode keeps systems on and can drain the 12 V battery." = "Le mode confort garde les systèmes allumés et peut décharger la batterie 12 V.";
 "Mute This Vehicle" = "Couper le son de ce véhicule";
-"%@ · %@ kr per kWh" = "%@ · %@ kr par kWh";
-"%@ · %@ kr per kWh · planned charging" = "%@ · %@ kr par kWh · recharge programmée";
+"%@ · %@ %@ per kWh" = "%@ · %@ %@ par kWh";
+"%@ · %@ %@ per kWh · planned charging" = "%@ · %@ %@ par kWh · recharge programmée";
 "Routines" = "Scénarios";
 "New Routine" = "Nouveau scénario";
 "Save a sequence of commands to send in order, such as starting climate, setting a charge target and locking." = "Enregistrez une suite de commandes envoyées dans l'ordre, par exemple lancer la climatisation, définir une cible de charge et verrouiller.";
@@ -4150,7 +4150,8 @@
 "Weekdays" = "Jours de semaine";
 "Scheduled Actions" = "Actions planifiées";
 "Add scheduled action" = "Ajouter une action planifiée";
-"Runs one action at the time and days you choose, against the vehicle that is active then. Only actions that need no confirmation can be scheduled." = "Exécute une action à l'heure et les jours choisis, sur le véhicule actif à ce moment-là. Seules les actions sans confirmation peuvent être planifiées.";
+"Runs one action at the time and days you choose. Only actions that need no confirmation can be scheduled." = "Exécute une action à l’heure et aux jours choisis. Seules les actions sans confirmation peuvent être programmées.";
+"Choose a vehicle to run this automation." = "Choisissez un véhicule pour lancer cette automatisation.";
 "No scheduled actions yet." = "Aucune action planifiée pour l'instant.";
 "Enable %@" = "Activer %@";
 "Arrival & Departure" = "Arrivée et départ";
@@ -4415,3 +4416,6 @@
 // English fallback values pending translation
 "Vehicle %@" = "Véhicule %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ entrées seront supprimées. Les nouvelles requêtes seront à nouveau enregistrées au fur et à mesure.";
+
+"%@ to %@ over %@ while conditioning was reported active." = "De %@ à %@ en %@ pendant que le conditionnement était signalé comme actif.";
+"Some apparent loss may reverse as the battery warms." = "Une partie de la perte apparente peut disparaître lorsque la batterie se réchauffe.";
