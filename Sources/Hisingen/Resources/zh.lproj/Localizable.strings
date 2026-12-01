@@ -1860,6 +1860,7 @@
 "Total Spend" = "总花费";
 "Total Volume" = "总用量";
 "Trending %@ kWh/100km per month" = "每月能耗趋势：%@ kWh/100km";
+"Unknown currency" = "未知货币";
 "Unknown location" = "未知位置";
 "Vehicle-reported litres per 100 km between fill-ups. Short, cold trips raise it." = "车辆报告的两次加油之间每 100 公里耗油量（升）。短途和低温行程会使其升高。";
 "Weekday / day" = "工作日 / 天";
