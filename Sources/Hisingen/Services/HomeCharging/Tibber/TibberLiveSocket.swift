@@ -70,6 +70,12 @@ struct TibberLiveMeasurement: Equatable, Sendable {
     var powerW: Double
     /// Net production at the moment, in watts. `nil` when the frame carried none.
     var productionW: Double?
+    /// A single-phase home can report on L2 or L3. Keep the meter's phase numbers.
+    var phaseCurrentsAmps: [Int: Double] = [:]
+    var phaseVoltages: [Int: Double] = [:]
+    var accumulatedConsumptionKwh: Double?
+    var accumulatedCost: Double?
+    var currency: String?
 
     var importKw: Double { max(0, powerW) / 1_000 }
     var productionKw: Double? { productionW.map { max(0, $0) / 1_000 } }
@@ -88,7 +94,13 @@ actor TibberLiveSocket {
     /// it answers one.
     static let subscriptionURL = URL(string: "wss://api.tibber.com/v1-beta/gql/subscriptions")!
     /// Only the fields the card reads; everything else the schema lists stays on the wire.
-    static let subscriptionQuery = "subscription { liveMeasurement(homeId: \"%@\") { timestamp power powerProduction } }"
+    static let subscriptionQuery = """
+        subscription { liveMeasurement(homeId: "%@") {
+            timestamp power powerProduction
+            currentL1 currentL2 currentL3 voltagePhase1 voltagePhase2 voltagePhase3
+            accumulatedConsumption accumulatedCost currency
+        } }
+        """
 
     private let connection: any TibberSocketConnection
     private var stream: AsyncStream<TibberLiveMeasurement>?
@@ -172,9 +184,22 @@ actor TibberLiveSocket {
             let measurement = (((object["payload"] as? [String: Any])?["data"] as? [String: Any])?["liveMeasurement"]) as? [String: Any]
             guard let frame = measurement, let observedAt = LooseJSON.date(frame["timestamp"]),
                   let watts = LooseJSON.double(frame["power"]), watts.isFinite else { return }
+            func finite(_ key: String) -> Double? {
+                LooseJSON.double(frame[key]).flatMap { $0.isFinite ? $0 : nil }
+            }
+            func phases(prefix: String) -> [Int: Double] {
+                Dictionary(uniqueKeysWithValues: (1...3).compactMap { phase in
+                    finite("\(prefix)\(phase)").map { (phase, $0) }
+                })
+            }
             continuation?.yield(TibberLiveMeasurement(
                 observedAt: observedAt, powerW: watts,
-                productionW: LooseJSON.double(frame["powerProduction"]).flatMap { $0.isFinite ? $0 : nil }))
+                productionW: finite("powerProduction"),
+                phaseCurrentsAmps: phases(prefix: "currentL"),
+                phaseVoltages: phases(prefix: "voltagePhase"),
+                accumulatedConsumptionKwh: finite("accumulatedConsumption"),
+                accumulatedCost: finite("accumulatedCost"),
+                currency: frame["currency"] as? String))
         case "complete":
             streamEnded(nil)
         case "error":
