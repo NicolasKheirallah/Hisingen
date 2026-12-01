@@ -2447,7 +2447,7 @@
 "Spot Cost" = "现货电价费用";
 "Electricity price outlook" = "电价走势";
 "Planned window from %@" = "计划时段始于 %@";
-"Between %@ and %@ kr per kWh. %@" = "每千瓦时 %@ 至 %@ 克朗。%@";
+"Between %@ and %@ %@ per kWh. %@" = "每千瓦时 %@ 至 %@ %@。%@";
 "The car has its own charging schedules. The planner does not use them" = "The car has its own charging schedules：the planner does not use them";
 "fetched %@" = "获取于 %@";
 "The vehicle's location suggests %@" = "车辆位置提示：%@";
@@ -2562,7 +2562,7 @@
 "Window State Not Reported" = "未报告车窗状态";
 "Windows Closed" = "车窗已关闭";
 "Windows Open" = "车窗已打开";
-"kr per kWh" = "kr/kWh";
+"%@ per kWh" = "%@/kWh";
 "≈%@ to target at your %@/kWh setting" = "距离目标约 %@（按您设置的 %@/kWh 计）";
 
 "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept." = "快照、缓存图片、充电与加油历史、遥测数据、健康日志、空气质量、指令审计记录，以及此车辆的名称和主题将被永久删除。账户凭据将保留。";
@@ -2954,7 +2954,7 @@
 "Since Last Charge" = "自上次充电以来";
 "Specs" = "规格";
 "Spot-Price Optimised" = "现货电价优化";
-"Start climate before timed events in calendars you choose. The command targets the currently active vehicle." = "在您所选日历的定时事件前开启空调。该指令针对当前使用的车辆。";
+"Start climate before timed events in calendars you choose." = "在选定日历中的定时日程开始前启动空调。";
 "Starts the engine." = "启动发动机。";
 "Success" = "成功";
 "Successfully connected to your Polestar account! Fetching telemetry…" = "已成功连接到您的 Polestar 账户！正在获取遥测数据…";
@@ -3247,8 +3247,8 @@
 "Left in convenience mode" = "停留在便利模式";
 "Convenience mode keeps systems on and can drain the 12 V battery." = "便利模式会保持系统开启，并可能耗尽 12 V 电池。";
 "Mute This Vehicle" = "静音此车辆";
-"%@ · %@ kr per kWh" = "%@ · %@ kr 每千瓦时";
-"%@ · %@ kr per kWh · planned charging" = "%@ · %@ kr 每千瓦时 · 计划充电";
+"%@ · %@ %@ per kWh" = "%@ · %@ %@ 每千瓦时";
+"%@ · %@ %@ per kWh · planned charging" = "%@ · %@ %@ 每千瓦时 · 计划充电";
 "Routines" = "例程";
 "New Routine" = "新建例程";
 "Save a sequence of commands to send in order, such as starting climate, setting a charge target and locking." = "保存一组按顺序发送的命令，例如启动空调、设置充电目标并锁车。";
@@ -4150,7 +4150,8 @@
 "Weekdays" = "工作日";
 "Scheduled Actions" = "计划操作";
 "Add scheduled action" = "添加计划操作";
-"Runs one action at the time and days you choose, against the vehicle that is active then. Only actions that need no confirmation can be scheduled." = "在你选择的时间和日期，对当时激活的车辆执行一项操作。只有无需确认的操作可以计划。";
+"Runs one action at the time and days you choose. Only actions that need no confirmation can be scheduled." = "在你选择的时间和日期执行一项操作。只有无需确认的操作才能安排执行。";
+"Choose a vehicle to run this automation." = "请选择要运行此自动化的车辆。";
 "No scheduled actions yet." = "尚未有已计划的操作。";
 "Enable %@" = "启用 %@";
 "Arrival & Departure" = "到达与离开";
