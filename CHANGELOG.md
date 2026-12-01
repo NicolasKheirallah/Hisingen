@@ -3,7 +3,28 @@
 All notable changes to Hisingen are documented in this file. The project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [3.0.4]
+
+### Changed
+
+- **Changelog entries are one small file per change.** Every change used to edit the same
+  section of `CHANGELOG.md`, so any two open pull requests conflicted. A change now adds a file
+  under `changelog.d/`, and release preparation moves the fragments into the new version's
+  section and removes them. No change to the app.
+
+- **The release pull request follows main.** When Auto Release updates an open release
+  branch, it adds the new changelog fragments to the release notes before rerunning checks.
+  A merge conflict stops the update and leaves the remote branch intact.
+
+- **A failed main CI run is re-run once, and the release steps are written down.** A flaky job on
+  a main push used to hold Auto Release until someone re-ran it by hand, usually after main had
+  moved on. Retry Main CI now re-runs the failed jobs once and records the first failure in the
+  run summary. The release documentation describes the order that avoids a stale release pull
+  request and how to turn on the merge queue.
+
+- **The shared build lane clears itself.** `Scripts/build-lane.sh run` claims the lane
+  for one command. It records the running processes and uses a lock so two callers
+  cannot claim the lane at once while recovering from a crash.
 
 ### Fixed
 
@@ -12,6 +33,52 @@ All notable changes to Hisingen are documented in this file. The project follows
   started in the same moment, such as the battery stream returning when a command's confirmation
   ended, could connect first and briefly leave two open. The replacement now waits for the stopped
   run to finish before it connects.
+
+- **Public charging sessions stay out of residential spot estimates.** Hisingen records
+  DC fast charging and sessions away from a known paired home location as public.
+  Receipt totals take precedence over automatic estimates and stay fixed if Hisingen
+  recalculates the energy delivered. Renaming a session keeps its existing price.
+
+- **Close redaction gaps and preserve valid JSON in diagnostic exports.** Scrubbed `garageScan.lastError`
+  and `vdmsDiscovery.reason` via `DiagnosticRedaction.redact`, fixed `bearerTokenExpression` to capture
+  and preserve the `"Bearer "` prefix, and omitted over-budget (`>256 KB`) redacted API payloads cleanly
+  with `"payloadOmissionReason": "tooLarge"` instead of byte-slicing JSON mid-syntax.
+
+- **Expired sessions keep cached vehicle readings visible.** Choose Sign In in the notice to open
+  account settings. With no cached readings, Hisingen opens the welcome sign-in screen.
+
+- **Clearing the in-memory Keychain cache no longer hides saved credentials.** Invalidating the
+  cache previously overwrote known keys with negative `nil` entries and missed newer integration
+  items such as Home Assistant, Electricity Maps and direct charger credentials. It now drops all
+  cached entries so the next read queries the backing store cleanly.
+
+- **Choose a vehicle for scheduled actions and calendar preconditioning.** Unassigned rules pause
+  in a multi-car garage. Location triggers act on the car that arrived or left. The planner
+  keeps its window and sends the stop command to the same car even when you switch vehicles.
+
+- **CLI runs and app refreshes share OAuth sessions cleanly.** Valid access tokens and refresh
+  generations are persisted alongside fresh Keychain reads and an advisory file lock so
+  `Hisingen cli` reuses the active grant instead of rotating single-use refresh tokens out from
+  under the running menu bar app.
+
+- **Battery preconditioning stays on the charging card.** The Polestar Developer Portal
+  path now uses cabin climate telemetry for the climate card's activity and cycle times.
+
+- **Polestar Developer Portal climate shows Starting.** The climate card shows this state
+  while the car's cabin climate start is pending.
+
+- **Retrying a Polestar session restore preserves a refresh already in progress.** A retry
+  with the same credential can reuse the pending grant and its rotated token. A restore
+  with a different credential cancels the earlier grant.
+
+- **The Charging Planner and price alerts use the connected Tibber home's currency.** Alert levels
+  are saved by currency, and gaps in the feed stay unpriced. NexBlue timers use the charger's
+  time zone. Grid fees now count toward spot price plans, alerts, and charger session costs.
+  Vattenfall's holiday schedule also includes May 1, Ascension Day, National Day, and Midsummer Eve.
+
+- **Trip history recovers odometer distance after the Mac sleeps.** Trips keep using the same
+  distance counter across brief stops to avoid double counting. Movement between odometer ticks
+  can keep a trip open. The vehicle's long-term consumption average is excluded from individual trips.
 
 ## [3.0.3] - 2026-11-23
 
