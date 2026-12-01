@@ -3229,6 +3229,7 @@
 "Vehicle Calculation. Share of the period's energy used for driving, climate, the battery and other systems." = "Voertuigberekening. Aandeel van de energie in de periode die is gebruikt voor rijden, klimaat, de accu en andere systemen.";
 "Cold Battery" = "Koude accu";
 "Charging power may be limited while the battery is cold." = "Het laadvermogen kan beperkt zijn zolang de accu koud is.";
+"Possible DC taper" = "Mogelijke afname van DC-laadvermogen";
 "Other" = "Overig";
 "Bulb failure" = "Lampdefect";
 "Include VIN and registration" = "VIN en registratie opnemen";

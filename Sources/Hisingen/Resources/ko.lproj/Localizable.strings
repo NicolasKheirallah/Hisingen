@@ -3221,6 +3221,7 @@
 "Vehicle Calculation. Share of the period's energy used for driving, climate, the battery and other systems." = "차량 계산값. 해당 기간 에너지 중 주행, 공조, 배터리 및 기타 시스템에 쓰인 비율입니다.";
 "Cold Battery" = "차가운 배터리";
 "Charging power may be limited while the battery is cold." = "배터리가 차가울 때는 충전 출력이 제한될 수 있습니다.";
+"Possible DC taper" = "DC 충전 속도가 줄어들 수 있음";
 "Other" = "기타";
 "Bulb failure" = "전구 고장";
 "Include VIN and registration" = "VIN 및 등록 정보 포함";

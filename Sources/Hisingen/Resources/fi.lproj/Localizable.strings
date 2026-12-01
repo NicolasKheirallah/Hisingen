@@ -3221,6 +3221,7 @@
 "Vehicle Calculation. Share of the period's energy used for driving, climate, the battery and other systems." = "Ajoneuvon laskenta. Kauden energiasta ajamiseen, ilmastointiin, akkuun ja muihin järjestelmiin käytetty osuus.";
 "Cold Battery" = "Kylmä akku";
 "Charging power may be limited while the battery is cold." = "Latausteho voi olla rajoitettu, kun akku on kylmä.";
+"Possible DC taper" = "DC-latausteho voi laskea";
 "Other" = "Muut";
 "Bulb failure" = "Lampun vika";
 "Include VIN and registration" = "Sisällytä VIN ja rekisteritiedot";

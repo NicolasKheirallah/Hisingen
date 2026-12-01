@@ -3221,6 +3221,7 @@
 "Vehicle Calculation. Share of the period's energy used for driving, climate, the battery and other systems." = "Køyretøyberekning. Del av energien i perioden som gjekk til køyring, klima, batteri og andre system.";
 "Cold Battery" = "Kaldt batteri";
 "Charging power may be limited while the battery is cold." = "Ladeeffekten kan vere avgrensa medan batteriet er kaldt.";
+"Possible DC taper" = "Mogleg reduksjon ved DC-lading";
 "Other" = "Anna";
 "Bulb failure" = "Pæresvikt";
 "Include VIN and registration" = "Ta med VIN og registrering";
