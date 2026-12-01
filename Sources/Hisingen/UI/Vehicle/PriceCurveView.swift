@@ -69,7 +69,7 @@ enum PriceOutlook {
         return (domain, ticks, step)
     }
 
-    /// Decimals that show every gridline value exactly: none for whole kronor, one for tenths.
+    /// Decimals that show every gridline value exactly: none for whole amounts, one for tenths.
     nonisolated static func decimals(forStep step: Double) -> Int {
         if step >= 1 { return 0 }
         return abs(step * 10 - (step * 10).rounded()) < 1e-9 ? 1 : 2
@@ -96,12 +96,13 @@ enum PriceOutlook {
 }
 
 /// The spot-price outlook for the Charging Planner. Height is the only encoding of price, and
-/// the gridlines carry real kronor values, so a bar can be read off the axis. The planned hours
+/// the gridlines show amounts in the selected price currency. The planned hours
 /// take the live colour on a faint band of the same colour; everything else is one grey.
 @MainActor
 struct PriceCurveView: View {
     let points: [ElectricityPricePoint]
     let plan: ChargingPlan?
+    let currencySymbol: String
     /// The width of one bar, and the resolution the reader's contract settles at: a quarter hour
     /// for a 15-minute contract, a whole hour for an hourly one or a flat rate.
     var granularity: TimeInterval = 3_600
@@ -114,6 +115,8 @@ struct PriceCurveView: View {
     var now: Date = Date()
     @State private var scrubDate: Date?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var rateUnit: String { L10n.format("%@ per kWh", currencySymbol) }
 
     /// A gap between neighbouring bars, split across both sides of each. It shrinks with the bar so
     /// a quarter-hour bar keeps most of its width as bar rather than as gap.
@@ -145,7 +148,7 @@ struct PriceCurveView: View {
                         .hisTelemetryValue(text, reduceMotion: reduceMotion)
                         .historyScrubCallout()
                 } else {
-                    Text(L10n.format("%@ · %@", caption, L10n.text("kr per kWh")))
+                    Text(L10n.format("%@ · %@", caption, rateUnit))
                         .hisType(.caption)
                         .foregroundStyle(HisingenTheme.inkMuted)
                 }
@@ -230,7 +233,7 @@ struct PriceCurveView: View {
                 + (missing ? " " + L10n.text("Later prices are not published yet.") : ""))
             .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
                 title: L10n.text("Electricity price outlook"),
-                yLabel: L10n.text("kr per kWh"),
+                yLabel: rateUnit,
                 points: bars.map { ($0.start, $0.price) },
                 valueFormat: { String(format: "%.2f", locale: L10n.displayLocale, $0) }
             ))
@@ -279,19 +282,20 @@ struct PriceCurveView: View {
 
     /// The hour and price of one bar, in the unit the caption already names. Says so when the
     /// bar falls inside the planned window, the same test that colours it.
-    private func readout(for hour: PriceHour) -> String {
+    func readout(for hour: PriceHour) -> String {
         let time = Format.shortTime(date: hour.start)
         let price = Format.number(hour.price, decimals: 2)
         guard inWindow(hour) else {
-            return L10n.format("%@ · %@ kr per kWh", time, price)
+            return L10n.format("%@ · %@ %@ per kWh", time, price, currencySymbol)
         }
-        return L10n.format("%@ · %@ kr per kWh · planned charging", time, price)
+        return L10n.format("%@ · %@ %@ per kWh · planned charging", time, price, currencySymbol)
     }
 
-    private func accessibilitySummary(minimum: Double, maximum: Double) -> String {
+    func accessibilitySummary(minimum: Double, maximum: Double) -> String {
         let range = plan.map { plan in
             L10n.format("Planned window from %@", Format.shortTime(date: plan.start))
         } ?? ""
-        return L10n.format("Between %@ and %@ kr per kWh. %@", Format.number(minimum, decimals: 2), Format.number(maximum, decimals: 2), range)
+        return L10n.format("Between %@ and %@ %@ per kWh. %@",
+                           Format.number(minimum, decimals: 2), Format.number(maximum, decimals: 2), currencySymbol, range)
     }
 }
