@@ -4418,3 +4418,7 @@
 "%@ entries will be discarded. New requests are recorded again as they happen." = "将删除 %@ 条记录。之后的新请求会照常记录。";
 
 "The command outcome is unknown. Check the vehicle before retrying." = "命令结果未知。请查看车辆后再试。";
+"The Hisingen app is still working on another request. Try again in a moment." = "Hisingen 应用仍在处理另一个请求。请稍后重试。";
+"The Hisingen app did not accept the request, so nothing was sent. Try again." = "Hisingen 应用未接受请求，因此未发送任何内容。请重试。";
+"Waiting for the Hisingen app to finish the request." = "正在等待 Hisingen 应用完成请求。";
+"The running Hisingen app did not answer the refresh. Quit Hisingen to refresh from the saved session." = "正在运行的 Hisingen 应用未响应刷新请求。请退出 Hisingen，以便从已保存的会话刷新。";

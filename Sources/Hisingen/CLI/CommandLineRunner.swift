@@ -159,7 +159,7 @@ enum CommandLineEntryPoint {
                             ? CommandLineLocalSocket.authorizationWindow
                             : CommandLineLocalSocket.frameWindow,
                         onPending: sendsCommand ? {
-                            errorOutput(L10n.text("Waiting for the Hisingen app to finish the request."))
+                            errorOutput(L10n.text("Waiting for the Hisingen app to finish the request.") + "\n")
                         } : nil)
                 }.value
                 switch attempt {

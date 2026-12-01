@@ -4426,3 +4426,7 @@
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ items worden verwijderd. Nieuwe verzoeken worden opnieuw vastgelegd zodra ze plaatsvinden.";
 
 "The command outcome is unknown. Check the vehicle before retrying." = "Het resultaat van de opdracht is onbekend. Controleer het voertuig voordat je het opnieuw probeert.";
+"The Hisingen app is still working on another request. Try again in a moment." = "De Hisingen-app verwerkt nog een andere aanvraag. Probeer het zo opnieuw.";
+"The Hisingen app did not accept the request, so nothing was sent. Try again." = "De Hisingen-app heeft de aanvraag niet geaccepteerd, dus er is niets verzonden. Probeer het opnieuw.";
+"Waiting for the Hisingen app to finish the request." = "Wachten tot de Hisingen-app de aanvraag heeft afgerond.";
+"The running Hisingen app did not answer the refresh. Quit Hisingen to refresh from the saved session." = "De actieve Hisingen-app reageerde niet op de vernieuwingsaanvraag. Sluit Hisingen af om te vernieuwen vanuit de opgeslagen sessie.";

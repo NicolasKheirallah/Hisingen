@@ -4418,3 +4418,7 @@
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ voci verranno eliminate. Le nuove richieste verranno registrate di nuovo man mano che avvengono.";
 
 "The command outcome is unknown. Check the vehicle before retrying." = "L’esito del comando è sconosciuto. Controlla il veicolo prima di riprovare.";
+"The Hisingen app is still working on another request. Try again in a moment." = "L’app Hisingen sta ancora elaborando un’altra richiesta. Riprova tra poco.";
+"The Hisingen app did not accept the request, so nothing was sent. Try again." = "L’app Hisingen non ha accettato la richiesta, quindi non è stato inviato nulla. Riprova.";
+"Waiting for the Hisingen app to finish the request." = "In attesa che l’app Hisingen finisca la richiesta.";
+"The running Hisingen app did not answer the refresh. Quit Hisingen to refresh from the saved session." = "L’app Hisingen in esecuzione non ha risposto all’aggiornamento. Esci da Hisingen per aggiornare dalla sessione salvata.";

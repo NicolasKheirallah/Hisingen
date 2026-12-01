@@ -4426,3 +4426,7 @@
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ oppføringer slettes. Nye forespørsler registreres igjen etter hvert som de skjer.";
 
 "The command outcome is unknown. Check the vehicle before retrying." = "Resultatet av kommandoen er ukjent. Kontroller bilen før du prøver igjen.";
+"The Hisingen app is still working on another request. Try again in a moment." = "Hisingen-appen behandler fortsatt en annen forespørsel. Prøv igjen om et øyeblikk.";
+"The Hisingen app did not accept the request, so nothing was sent. Try again." = "Hisingen-appen aksepterte ikke forespørselen, så ingenting ble sendt. Prøv igjen.";
+"Waiting for the Hisingen app to finish the request." = "Venter på at Hisingen-appen skal fullføre forespørselen.";
+"The running Hisingen app did not answer the refresh. Quit Hisingen to refresh from the saved session." = "Den kjørende Hisingen-appen svarte ikke på oppdateringen. Avslutt Hisingen for å oppdatere fra den lagrede økten.";

@@ -4434,3 +4434,7 @@
 "Selected session" = "Selected session";
 
 "The command outcome is unknown. Check the vehicle before retrying." = "The command outcome is unknown. Check the vehicle before retrying.";
+"The Hisingen app is still working on another request. Try again in a moment." = "The Hisingen app is still working on another request. Try again in a moment.";
+"The Hisingen app did not accept the request, so nothing was sent. Try again." = "The Hisingen app did not accept the request, so nothing was sent. Try again.";
+"Waiting for the Hisingen app to finish the request." = "Waiting for the Hisingen app to finish the request.";
+"The running Hisingen app did not answer the refresh. Quit Hisingen to refresh from the saved session." = "The running Hisingen app did not answer the refresh. Quit Hisingen to refresh from the saved session.";

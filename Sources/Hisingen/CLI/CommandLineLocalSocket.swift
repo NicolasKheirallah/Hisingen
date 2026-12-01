@@ -38,6 +38,15 @@ struct CommandLineLocalReply: Codable, Sendable {
         kind = try container.decodeIfPresent(Kind.self, forKey: .kind) ?? .reply
         message = try container.decodeIfPresent(String.self, forKey: .message)
     }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(standardOutput, forKey: .standardOutput)
+        try container.encode(standardError, forKey: .standardError)
+        try container.encode(exitCode, forKey: .exitCode)
+        if kind != .reply { try container.encode(kind, forKey: .kind) }
+        try container.encodeIfPresent(message, forKey: .message)
+    }
 }
 
 enum CommandLineLocalSocket {
