@@ -140,10 +140,11 @@ struct PolestarPortalCoverageSurfacingTests {
         config.protocolClasses = [CoverageSurfacingTransport.self]
         let session = URLSession(configuration: config)
 
-        let api = PolestarDataPortalAPI()
+        let date = Date(timeIntervalSince1970: 1_716_300_100)
+        let api = PolestarDataPortalAPI(preferences: .shared, now: { date })
         await api.setSessionForTesting(session)
         await api.configure(clientID: "client-id", clientSecret: "client-secret")
-        await api.setAccessTokenForTesting("test-token")
+        await api.setAccessTokenForTesting("test-token", expiry: date.addingTimeInterval(3_600))
         // The quota counter backs onto process-global defaults when no store is injected, so
         // every portal test run all day shares one number. Past a few thousand calls the
         // refresh plan starts rotating endpoints out and this suite fails on whichever
