@@ -4426,3 +4426,6 @@
 // English fallback values pending translation
 "Vehicle %@" = "Fahrzeug %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ Einträge werden verworfen. Neue Anfragen werden wieder aufgezeichnet, sobald sie stattfinden.";
+
+"%@ to %@ over %@ while conditioning was reported active." = "Von %@ auf %@ in %@, während die Vorkonditionierung als aktiv gemeldet wurde.";
+"Some apparent loss may reverse as the battery warms." = "Ein Teil des angezeigten Verlusts kann verschwinden, wenn der Akku wärmer wird.";
