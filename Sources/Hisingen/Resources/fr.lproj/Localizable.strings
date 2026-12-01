@@ -4425,3 +4425,7 @@
 "Database backup exported." = "Sauvegarde exportée.";
 "Database restored. Reopen Hisingen to reload cached vehicle readings." = "Base restaurée. Rouvrez Hisingen pour recharger les données des véhicules.";
 "The backup could not be restored." = "La sauvegarde n’a pas pu être restaurée.";
+
+"This file is not a Hisingen database backup." = "Ce fichier n'est pas une sauvegarde de base de données Hisingen.";
+"Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen n'a pas pu enregistrer une copie de sécurité de la base de données actuelle ; rien n'a été restauré.";
+"Choose a different location. Hisingen cannot export over its own database file." = "Choisissez un autre emplacement. Hisingen ne peut pas exporter par-dessus son propre fichier de base de données.";

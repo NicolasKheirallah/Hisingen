@@ -4433,3 +4433,7 @@
 "Database backup exported." = "Databaseback-up geëxporteerd.";
 "Database restored. Reopen Hisingen to reload cached vehicle readings." = "Database hersteld. Open Hisingen opnieuw om opgeslagen voertuiggegevens te laden.";
 "The backup could not be restored." = "De back-up kon niet worden hersteld.";
+
+"This file is not a Hisingen database backup." = "Dit bestand is geen Hisingen-databaseback-up.";
+"Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen kon geen veiligheidskopie van de huidige database opslaan, dus er is niets hersteld.";
+"Choose a different location. Hisingen cannot export over its own database file." = "Kies een andere locatie. Hisingen kan niet over zijn eigen databasebestand exporteren.";

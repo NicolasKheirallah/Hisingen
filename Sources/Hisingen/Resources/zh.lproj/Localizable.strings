@@ -4425,3 +4425,7 @@
 "Database backup exported." = "已导出数据库备份。";
 "Database restored. Reopen Hisingen to reload cached vehicle readings." = "数据库已恢复。请重新打开 Hisingen 以载入已保存的车辆读数。";
 "The backup could not be restored." = "无法恢复备份。";
+
+"This file is not a Hisingen database backup." = "此文件不是 Hisingen 数据库备份。";
+"Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen 无法保存当前数据库的安全副本，因此没有恢复任何内容。";
+"Choose a different location. Hisingen cannot export over its own database file." = "请选择其他位置。Hisingen 无法导出到自己的数据库文件上。";

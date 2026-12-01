@@ -13,6 +13,16 @@ struct SettingsSQLiteBackupCard: View {
     @State private var feedback: (message: String, isError: Bool)?
 
     private static let contentType = UTType(filenameExtension: "sqlite") ?? .data
+    nonisolated private static let logger = AppLog.logger("settings-backup")
+
+    /// Why a transfer stopped, in a form that survives the hop out of the worker task.
+    private enum TransferFailure: Sendable {
+        case invalidBackup
+        case newerSchema(storeVersion: Int, supportedVersion: Int)
+        case preRestoreBackupFailed
+        case destinationIsLiveDatabase
+        case other(String)
+    }
 
     var body: some View {
         Card {
@@ -94,21 +104,61 @@ struct SettingsSQLiteBackupCard: View {
     }
 
     private func runTransfer(success: String, failure: String, url: URL,
-                             operation: @escaping @Sendable () throws -> Void, completed: @escaping @MainActor () -> Void = {}) {
+                             operation: @escaping @Sendable () throws -> Void,
+                             completed: @escaping @MainActor () -> Void = {}) {
         isWorking = true
         feedback = nil
         Task { @MainActor in
-            let succeeded = await Task.detached(priority: .utility) {
+            let refused: TransferFailure? = await Task.detached(priority: .utility) {
                 let accessed = url.startAccessingSecurityScopedResource()
                 defer { if accessed { url.stopAccessingSecurityScopedResource() } }
                 do {
                     try operation()
-                    return true
-                } catch { return false }
+                    return nil
+                } catch let error as VehicleDatabase.DatabaseBackupError {
+                    Self.logger.error("Database transfer refused: \(String(describing: error), privacy: .public)")
+                    return Self.classify(error)
+                } catch {
+                    Self.logger.error("Database transfer failed: \(String(describing: error), privacy: .public)")
+                    return TransferFailure.other(String(describing: error))
+                }
             }.value
             isWorking = false
-            feedback = succeeded ? (success, false) : (failure, true)
-            if succeeded { completed() }
+            if let refused {
+                feedback = (Self.message(for: refused, fallback: failure), true)
+            } else {
+                feedback = (success, false)
+                completed()
+            }
+        }
+    }
+
+    nonisolated private static func classify(_ error: VehicleDatabase.DatabaseBackupError) -> TransferFailure {
+        switch error {
+        case .invalidBackup:
+            return .invalidBackup
+        case .unsupportedVersion(let storeVersion, let supportedVersion):
+            return .newerSchema(storeVersion: storeVersion, supportedVersion: supportedVersion)
+        case .preRestoreBackupFailed:
+            return .preRestoreBackupFailed
+        case .destinationIsLiveDatabase:
+            return .destinationIsLiveDatabase
+        }
+    }
+
+    nonisolated private static func message(for failure: TransferFailure, fallback: String) -> String {
+        switch failure {
+        case .invalidBackup:
+            return L10n.text("This file is not a Hisingen database backup.")
+        case .newerSchema(let storeVersion, let supportedVersion):
+            return VehicleDatabase.SchemaIncompatibility(
+                storeVersion: storeVersion, supportedVersion: supportedVersion).message
+        case .preRestoreBackupFailed:
+            return L10n.text("Hisingen could not save a safety copy of the current database, so nothing was restored.")
+        case .destinationIsLiveDatabase:
+            return L10n.text("Choose a different location. Hisingen cannot export over its own database file.")
+        case .other:
+            return fallback
         }
     }
 }

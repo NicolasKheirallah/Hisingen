@@ -4425,3 +4425,7 @@
 "Database backup exported." = "Tryggleikskopien er eksportert.";
 "Database restored. Reopen Hisingen to reload cached vehicle readings." = "Databasen er gjenoppretta. Opne Hisingen på nytt for å laste inn lagra køyretøydata.";
 "The backup could not be restored." = "Tryggleikskopien kunne ikkje gjenopprettast.";
+
+"This file is not a Hisingen database backup." = "Denne fila er ikkje ein Hisingen-databasesikkerheitskopi.";
+"Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen kunne ikkje lagre ein sikkerheitskopi av gjeldande database, så ingenting vart gjenoppretta.";
+"Choose a different location. Hisingen cannot export over its own database file." = "Vel ein annan stad. Hisingen kan ikkje eksportere over si eiga databasefil.";

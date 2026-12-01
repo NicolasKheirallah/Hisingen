@@ -4425,3 +4425,7 @@
 "Database backup exported." = "Tietokannan varmuuskopio vietiin.";
 "Database restored. Reopen Hisingen to reload cached vehicle readings." = "Tietokanta palautettiin. Avaa Hisingen uudelleen ladataksesi tallennetut ajoneuvotiedot.";
 "The backup could not be restored." = "Varmuuskopiota ei voitu palauttaa.";
+
+"This file is not a Hisingen database backup." = "Tämä tiedosto ei ole Hisingen-tietokannan varmuuskopio.";
+"Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen ei voinut tallentaa nykyisen tietokannan varmuuskopiota, joten mitään ei palautettu.";
+"Choose a different location. Hisingen cannot export over its own database file." = "Valitse toinen sijainti. Hisingen ei voi viedä oman tietokantatiedostonsa päälle.";

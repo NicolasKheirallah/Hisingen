@@ -4435,3 +4435,7 @@
 "Database backup exported." = "Datenbanksicherung exportiert.";
 "Database restored. Reopen Hisingen to reload cached vehicle readings." = "Datenbank wiederhergestellt. Öffne Hisingen erneut, um gespeicherte Fahrzeugdaten neu zu laden.";
 "The backup could not be restored." = "Die Sicherung konnte nicht wiederhergestellt werden.";
+
+"This file is not a Hisingen database backup." = "Diese Datei ist keine Hisingen-Datensicherung.";
+"Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen konnte keine Sicherheitskopie der aktuellen Datenbank anlegen, daher wurde nichts wiederhergestellt.";
+"Choose a different location. Hisingen cannot export over its own database file." = "Wähle einen anderen Ort. Hisingen kann nicht über seine eigene Datenbankdatei exportieren.";
