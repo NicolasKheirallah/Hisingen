@@ -4433,3 +4433,6 @@
 "The GPX track could not be created." = "The GPX track could not be created.";
 "Selected Session Samples" = "Selected Session Samples";
 "Selected session" = "Selected session";
+
+"%@ to %@ over %@ while conditioning was reported active." = "%@ to %@ over %@ while conditioning was reported active.";
+"Some apparent loss may reverse as the battery warms." = "Some apparent loss may reverse as the battery warms.";
