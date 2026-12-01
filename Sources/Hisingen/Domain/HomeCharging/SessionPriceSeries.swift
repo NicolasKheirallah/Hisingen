@@ -43,7 +43,7 @@ struct SessionPriceSeries: Equatable, Sendable {
         }
         let slots = clipped(settled, from: start, to: end)
         return slots.isEmpty ? nil : SessionPriceSeries(slots: slots, basis: policy.isAutomatic ? .spotWithRates : .spot,
-                                                        currency: "SEK", window: start...max(start, end))
+                                                        currency: chargingCurrency("SEK"), window: start...max(start, end))
     }
 
     /// The price in force at `date`, or `nil` outside every slot.
