@@ -120,6 +120,24 @@ struct PolestarKeycloakAuthenticationTests {
         #expect(await KeycloakTransport.fixture.formValue("pf.username") == "driver@example.com")
         #expect(await KeycloakTransport.fixture.formValue("pf.pass") == "secret+value")
     }
+
+    @Test func malformedInterceptedCallbackRemainsAnAuthenticationFailure() async throws {
+        let api = await makeAPI()
+        await KeycloakTransport.fixture.omitCallbackCode()
+
+        do {
+            _ = try await api.obtainAuthorizationCode(
+                email: "driver@example.com",
+                password: "secret+value"
+            )
+            Issue.record("Callback without a code was accepted")
+        } catch let error as PolestarError {
+            guard case .authenticationRequired(.callbackRejected) = error else {
+                Issue.record("Expected callbackRejected, got \(error)")
+                return
+            }
+        }
+    }
 }
 
 private actor KeycloakFixture {
@@ -132,16 +150,22 @@ private actor KeycloakFixture {
     private var additionalStep: String?
     private var state: String?
     private var form: [String: String] = [:]
+    private var shouldOmitCallbackCode = false
 
     func reset(initialPage: InitialPage) {
         self.initialPage = initialPage
         additionalStep = nil
         state = nil
         form = [:]
+        shouldOmitCallbackCode = false
     }
 
     func setAdditionalStep(_ pageID: String) {
         additionalStep = pageID
+    }
+
+    func omitCallbackCode() {
+        shouldOmitCallbackCode = true
     }
 
     func formValue(_ key: String) -> String? {
@@ -197,8 +221,9 @@ private actor KeycloakFixture {
     }
 
     private func authorizationRedirect(code: String) -> KeycloakTransport.Response {
-        redirect(
-            "https://www.polestar.com/sign-in-callback?code=\(code)&state=\(state ?? "missing")"
+        let codeQuery = shouldOmitCallbackCode ? "" : "code=\(code)&"
+        return redirect(
+            "https://www.polestar.com/sign-in-callback?\(codeQuery)state=\(state ?? "missing")"
         )
     }
 
@@ -228,7 +253,7 @@ private actor KeycloakFixture {
     }
 }
 
-private final class KeycloakTransport: URLProtocol, @unchecked Sendable {
+private final class KeycloakTransport: URLProtocol {
     struct Request: Sendable {
         let url: URL?
         let method: String
@@ -262,6 +287,19 @@ private final class KeycloakTransport: URLProtocol, @unchecked Sendable {
                 httpVersion: nil,
                 headerFields: result.headers
             )!
+            if (300...399).contains(result.statusCode),
+               let location = result.headers.first(where: {
+                   $0.key.caseInsensitiveCompare("Location") == .orderedSame
+               })?.value,
+               let target = URL(string: location, relativeTo: loader.request.url)?.absoluteURL {
+                loader.client?.urlProtocol(
+                    loader,
+                    wasRedirectedTo: URLRequest(url: target),
+                    redirectResponse: response
+                )
+                loader.client?.urlProtocolDidFinishLoading(loader)
+                return
+            }
             loader.client?.urlProtocol(loader, didReceive: response, cacheStoragePolicy: .notAllowed)
             loader.client?.urlProtocol(loader, didLoad: result.body)
             loader.client?.urlProtocolDidFinishLoading(loader)

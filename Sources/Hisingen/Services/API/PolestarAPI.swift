@@ -288,7 +288,18 @@ actor PolestarAPI {
         }
         var request = URLRequest(url: url)
         request.setValue("Hisingen/\(Self.appVersion)", forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await perform(request, scope: .account)
+        let exchange: (Data, HTTPURLResponse)
+        do {
+            exchange = try await perform(request, scope: .account)
+        } catch {
+            let code = try recoverAuthorizationCode(
+                after: error,
+                expectedState: state,
+                callbackURL: callbackURL
+            )
+            return (code, verifier)
+        }
+        let (data, response) = exchange
         logger.info("Authorization page returned status \(response.statusCode, privacy: .public)")
 
         let authorizationCallback = redirectDelegate.takeCallback() ?? response.url
@@ -335,22 +346,41 @@ actor PolestarAPI {
             throw PolestarError.authenticationRequired(.callbackRejected)
         }
 
-        let (data, response) = try await postForm(
-            to: loginURL,
-            fields: ["pf.username": email, "pf.pass": password],
-            scope: .account
-        )
+        let exchange: (Data, HTTPURLResponse)
+        do {
+            exchange = try await postForm(
+                to: loginURL,
+                fields: ["pf.username": email, "pf.pass": password],
+                scope: .account
+            )
+        } catch {
+            return try recoverAuthorizationCode(
+                after: error,
+                expectedState: expectedState,
+                callbackURL: callbackURL
+            )
+        }
+        let (data, response) = exchange
         logger.info("Polestar sign-in returned status \(response.statusCode, privacy: .public)")
         let loginCallback = redirectDelegate.takeCallback() ?? response.url
         if let code = try extractValidatedCode(from: loginCallback, expectedState: expectedState,
                                               callbackURL: callbackURL) { return code }
 
         if let uid = Self.queryValue("uid", from: response.url) {
-            let (_, confirmation) = try await postForm(
-                to: loginURL,
-                fields: ["pf.submit": "true", "subject": uid],
-                scope: .account
-            )
+            let confirmation: HTTPURLResponse
+            do {
+                (_, confirmation) = try await postForm(
+                    to: loginURL,
+                    fields: ["pf.submit": "true", "subject": uid],
+                    scope: .account
+                )
+            } catch {
+                return try recoverAuthorizationCode(
+                    after: error,
+                    expectedState: expectedState,
+                    callbackURL: callbackURL
+                )
+            }
             let confirmationCallback = redirectDelegate.takeCallback() ?? confirmation.url
             if let code = try extractValidatedCode(from: confirmationCallback, expectedState: expectedState,
                                                   callbackURL: callbackURL) {
@@ -372,11 +402,21 @@ actor PolestarAPI {
         expectedState: String,
         callbackURL: URL?
     ) async throws -> String {
-        let (data, response) = try await postForm(
-            to: loginAction,
-            fields: ["username": email, "password": password, "credentialId": ""],
-            scope: .account
-        )
+        let exchange: (Data, HTTPURLResponse)
+        do {
+            exchange = try await postForm(
+                to: loginAction,
+                fields: ["username": email, "password": password, "credentialId": ""],
+                scope: .account
+            )
+        } catch {
+            return try recoverAuthorizationCode(
+                after: error,
+                expectedState: expectedState,
+                callbackURL: callbackURL
+            )
+        }
+        let (data, response) = exchange
         logger.info("Polestar Keycloak sign-in returned status \(response.statusCode, privacy: .public)")
         let callback = redirectDelegate.takeCallback() ?? response.url
         if let code = try extractValidatedCode(
@@ -390,10 +430,26 @@ actor PolestarAPI {
         if PolestarSignInPage.rejectsCredentials(html) {
             throw PolestarError.authenticationRequired(.invalidCredentials)
         }
-        if PolestarSignInPage.keycloakPageID(in: html) != nil {
-            throw PolestarError.authenticationRequired(.callbackRejected)
+        if let pageID = PolestarSignInPage.keycloakPageID(in: html), pageID != "login" {
+            logger.info("Polestar Keycloak requested additional sign-in step \(pageID, privacy: .public)")
         }
         throw PolestarError.authenticationRequired(.callbackRejected)
+    }
+
+    private func recoverAuthorizationCode(
+        after error: Error,
+        expectedState: String,
+        callbackURL: URL?
+    ) throws -> String {
+        guard let callback = redirectDelegate.takeCallback() else { throw error }
+        guard let code = try extractValidatedCode(
+            from: callback,
+            expectedState: expectedState,
+            callbackURL: callbackURL
+        ) else {
+            throw PolestarError.authenticationRequired(.callbackRejected)
+        }
+        return code
     }
 
     private func extractValidatedCode(from url: URL?, expectedState: String,
