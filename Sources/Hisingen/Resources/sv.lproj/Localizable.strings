@@ -2464,7 +2464,7 @@
 "Spot Cost" = "Spotkostnad";
 "Electricity price outlook" = "Elprisprognos";
 "Planned window from %@" = "Planerat fönster från %@";
-"Between %@ and %@ kr per kWh. %@" = "Mellan %@ och %@ kr per kWh. %@";
+"Between %@ and %@ %@ per kWh. %@" = "Mellan %@ och %@ %@ per kWh. %@";
 "The car has its own charging schedules. The planner does not use them" = "Bilen har egna laddningsscheman: planeraren använder inte dem";
 "fetched %@" = "hämtade %@";
 "The vehicle's location suggests %@" = "Fordonets position föreslår %@";
@@ -2579,7 +2579,7 @@
 "Window State Not Reported" = "Fönsterstatus rapporteras inte";
 "Windows Closed" = "Fönster stängda";
 "Windows Open" = "Fönster öppna";
-"kr per kWh" = "kr/kWh";
+"%@ per kWh" = "%@/kWh";
 "≈%@ to target at your %@/kWh setting" = "≈%@ till mål vid din inställning %@/kWh";
 
 "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept." = "Ögonblicksbilder, cachade bilder, ladd- och bränslehistorik, telemetri, hälsologgar, luftkvalitet, kommandorevisioner samt det här fordonets namn och tema tas bort permanent. Kontoinloggningarna behålls.";
@@ -2971,7 +2971,7 @@
 "Since Last Charge" = "Sedan senaste laddning";
 "Specs" = "Specifikationer";
 "Spot-Price Optimised" = "Optimerad efter spotpris";
-"Start climate before timed events in calendars you choose. The command targets the currently active vehicle." = "Starta klimatet före tidsstyrda händelser i kalendrar du väljer. Kommandot gäller det fordon som är aktivt just nu.";
+"Start climate before timed events in calendars you choose." = "Starta klimatanläggningen före händelser med klockslag i dina valda kalendrar.";
 "Starts the engine." = "Startar motorn.";
 "Success" = "Klart";
 "Successfully connected to your Polestar account! Fetching telemetry…" = "Anslutningen till ditt Polestar-konto lyckades! Hämtar telemetri…";
@@ -3281,8 +3281,8 @@
 "Left in convenience mode" = "Kvar i bekvämlighetsläge";
 "Convenience mode keeps systems on and can drain the 12 V battery." = "Bekvämlighetsläget håller systemen igång och kan tömma 12 V-batteriet.";
 "Mute This Vehicle" = "Tysta det här fordonet";
-"%@ · %@ kr per kWh" = "%@ · %@ kr per kilowattimme";
-"%@ · %@ kr per kWh · planned charging" = "%@ · %@ kr per kilowattimme · planerad laddning";
+"%@ · %@ %@ per kWh" = "%@ · %@ %@ per kilowattimme";
+"%@ · %@ %@ per kWh · planned charging" = "%@ · %@ %@ per kilowattimme · planerad laddning";
 "Routines" = "Rutiner";
 "New Routine" = "Ny rutin";
 "Save a sequence of commands to send in order, such as starting climate, setting a charge target and locking." = "Spara en sekvens av kommandon som skickas i ordning, till exempel att starta klimatet, ställa in ett laddmål och låsa.";
@@ -4167,7 +4167,8 @@
 "Weekdays" = "Vardagar";
 "Scheduled Actions" = "Schemalagda åtgärder";
 "Add scheduled action" = "Lägg till schemalagd åtgärd";
-"Runs one action at the time and days you choose, against the vehicle that is active then. Only actions that need no confirmation can be scheduled." = "Kör en åtgärd vid den tid och de dagar du väljer, mot den bil som är aktiv då. Bara åtgärder som inte kräver bekräftelse kan schemaläggas.";
+"Runs one action at the time and days you choose. Only actions that need no confirmation can be scheduled." = "Kör en åtgärd vid den tid och de dagar du väljer. Bara åtgärder som inte kräver bekräftelse kan schemaläggas.";
+"Choose a vehicle to run this automation." = "Välj ett fordon för att köra automatiseringen.";
 "No scheduled actions yet." = "Inga schemalagda åtgärder ännu.";
 "Enable %@" = "Aktivera %@";
 "Arrival & Departure" = "Ankomst och avresa";
