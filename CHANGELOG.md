@@ -5,6 +5,12 @@ All notable changes to Hisingen are documented in this file. The project follows
 
 ## [3.0.4]
 
+### Added
+
+- **The Tibber Pulse house meter shows main-fuse headroom.** Open House Meter on the charging
+  card to see the reported phase currents and voltages, available amps against the main fuse,
+  and today's imported energy and Tibber cost when reported.
+
 ### Changed
 
 - **Changelog entries are one small file per change.** Every change used to edit the same
