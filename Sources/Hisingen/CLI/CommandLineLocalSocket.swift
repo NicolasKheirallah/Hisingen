@@ -3,9 +3,41 @@ import Dispatch
 import Foundation
 
 struct CommandLineLocalReply: Codable, Sendable {
+    /// What one frame means. A host that predates this field sends only replies, so a missing
+    /// value reads as `.reply`.
+    enum Kind: String, Codable, Sendable {
+        /// The request finished; the reply carries the command's output and exit code.
+        case reply
+        /// The request is still running. The client keeps waiting instead of calling it lost.
+        case pending
+        /// The host refused before dispatching anything: a request was already in flight.
+        case busy
+    }
+
     let standardOutput: String
     let standardError: String
     let exitCode: Int32
+    let kind: Kind
+    /// The sentence to show for a `.busy` frame, where there is no captured output.
+    let message: String?
+
+    init(standardOutput: String, standardError: String, exitCode: Int32,
+         kind: Kind = .reply, message: String? = nil) {
+        self.standardOutput = standardOutput
+        self.standardError = standardError
+        self.exitCode = exitCode
+        self.kind = kind
+        self.message = message
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        standardOutput = try container.decode(String.self, forKey: .standardOutput)
+        standardError = try container.decode(String.self, forKey: .standardError)
+        exitCode = try container.decode(Int32.self, forKey: .exitCode)
+        kind = try container.decodeIfPresent(Kind.self, forKey: .kind) ?? .reply
+        message = try container.decodeIfPresent(String.self, forKey: .message)
+    }
 }
 
 enum CommandLineLocalSocket {
@@ -16,19 +48,40 @@ enum CommandLineLocalSocket {
     }
 
     enum Attempt: Sendable {
+        /// No app is listening, so the caller keeps its own provider path.
         case standalone
+        /// The app refused before dispatching: another request was still running.
+        case busy(String)
+        /// The request never reached the app in one piece, so nothing can have been dispatched.
+        case notSent(String)
         case replied(CommandLineLocalReply)
+        /// The app accepted the request and the answer did not arrive. The command may have run.
         case interrupted
     }
 
     struct Request: Codable {
         let version: Int
         let arguments: [String]
+        /// A command may wait on the device-owner prompt, which is paced by a person. A host
+        /// that understands this sends `.pending` frames so the client can keep waiting.
+        let awaitsPending: Bool?
     }
 
-    static func request(_ arguments: [String], directory: URL) -> Attempt {
+    /// How long one frame may take before the app counts as gone. A slow request arrives as
+    /// `.pending` frames, so this only expires when the app stops answering at all.
+    static let frameWindow: TimeInterval = 45
+    /// The longest a `send` waits: the app's answer may depend on a person completing the
+    /// device-owner prompt, which has no timeout of its own.
+    static let authorizationWindow: TimeInterval = 300
+
+    static func request(
+        _ arguments: [String], directory: URL,
+        window: TimeInterval = frameWindow,
+        onPending: (@Sendable () -> Void)? = nil
+    ) -> Attempt {
         guard privateDirectory(directory),
-              let request = try? JSONEncoder().encode(Request(version: 1, arguments: arguments)),
+              let request = try? JSONEncoder().encode(
+                Request(version: 1, arguments: arguments, awaitsPending: onPending != nil)),
               request.count <= 32_768,
               let fd = newSocket() else { return .standalone }
         defer { Darwin.close(fd) }
@@ -37,13 +90,31 @@ enum CommandLineLocalSocket {
         let connected = withAddress(path) { address, length in Darwin.connect(fd, address, length) == 0 }
         guard connected == true, sameUser(fd) else { return .standalone }
 
-        let deadline = deadline(after: 45)
-        guard writeFrame(request, to: fd, deadline: deadline),
-              let bytes = readFrame(from: fd, limit: 1_048_576, deadline: deadline),
-              let reply = try? JSONDecoder().decode(CommandLineLocalReply.self, from: bytes) else {
-            return .interrupted
+        guard writeFrame(request, to: fd, deadline: deadline(after: 5)) else {
+            // A frame the app never finished reading cannot have been dispatched.
+            return .notSent(L10n.text(
+                "The Hisingen app did not accept the request, so nothing was sent. Try again."))
         }
-        return .replied(reply)
+
+        let limit = deadline(after: window)
+        var frameDeadline = deadline(after: window)
+        while DispatchTime.now() < limit {
+            guard let bytes = readFrame(from: fd, limit: 1_048_576,
+                                        deadline: min(frameDeadline, limit)),
+                  let reply = try? JSONDecoder().decode(CommandLineLocalReply.self, from: bytes) else {
+                return .interrupted
+            }
+            switch reply.kind {
+            case .reply:
+                return .replied(reply)
+            case .busy:
+                return .busy(reply.message ?? reply.standardError)
+            case .pending:
+                onPending?()
+                frameDeadline = deadline(after: window)
+            }
+        }
+        return .interrupted
     }
 
     static func privateDirectory(_ url: URL) -> Bool {
@@ -71,6 +142,9 @@ enum CommandLineLocalSocket {
         var gid: gid_t = 0
         return getpeereid(fd, &uid, &gid) == 0 && uid == geteuid()
     }
+
+    /// The bytes a unix socket path can hold, terminator included.
+    static var pathLimit: Int { MemoryLayout.size(ofValue: sockaddr_un().sun_path) }
 
     static func withAddress<T>(_ path: String, _ body: (UnsafePointer<sockaddr>, socklen_t) -> T) -> T? {
         var address = sockaddr_un()
