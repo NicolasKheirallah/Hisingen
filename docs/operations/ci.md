@@ -28,6 +28,12 @@ renamed or added without touching repository settings. Inspect or re-apply the r
 `python3 Scripts/configure-ci-protection.py --aggregate` (add `--apply` to change it). See
 [releases.md](releases.md) for production restrictions.
 
+The required check is not strict against the latest `main` tip. A green pull request can merge
+when its own CI passed and GitHub can merge it without conflicts, even if another pull request
+advanced `main` afterward. This avoids forcing every open branch to update and rerun CI in a
+loop. The merged commit still receives a complete `main` CI run; any conflict or failed merged
+integration remains visible on `main` and blocks release reuse.
+
 A failed CI run on a main push is re-run once by Retry Main CI (`retry-main-ci.yml`), failed
 jobs only. Auto Release needs a green run on the exact main commit, so a flaky job would
 otherwise hold a release until someone re-ran it by hand, usually after main had moved on. The
