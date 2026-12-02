@@ -2455,7 +2455,7 @@
 "Spot Cost" = "Spotkostnad";
 "Electricity price outlook" = "Strømprisprognose";
 "Planned window from %@" = "Planlagt vindu fra %@";
-"Between %@ and %@ kr per kWh. %@" = "Mellom %@ og %@ kr per kWh. %@";
+"Between %@ and %@ %@ per kWh. %@" = "Mellom %@ og %@ %@ per kWh. %@";
 "The car has its own charging schedules. The planner does not use them" = "Bilen har egne ladeplaner: planleggeren bruker dem ikke";
 "fetched %@" = "hentet %@";
 "The vehicle's location suggests %@" = "Kjøretøyets posisjon antyder %@";
@@ -2570,7 +2570,7 @@
 "Window State Not Reported" = "Vindusstatus ikke rapportert";
 "Windows Closed" = "Vinduer lukket";
 "Windows Open" = "Vinduer åpne";
-"kr per kWh" = "kr/kWh";
+"%@ per kWh" = "%@/kWh";
 "≈%@ to target at your %@/kWh setting" = "≈%@ til målet ved innstillingen din på %@/kWh";
 
 "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept." = "Øyeblikksbilder, lagrede bilder, lade- og drivstoffhistorikk, telemetri, helselogger, luftkvalitet, kommandorevisjoner, samt navnet og temaet til dette kjøretøyet, fjernes permanent. Påloggingsopplysninger for kontoen beholdes.";
@@ -2962,7 +2962,7 @@
 "Since Last Charge" = "Siden siste lading";
 "Specs" = "Spesifikasjoner";
 "Spot-Price Optimised" = "Optimalisert etter spotpris";
-"Start climate before timed events in calendars you choose. The command targets the currently active vehicle." = "Start klima før tidsstyrte hendelser i kalendere du velger. Kommandoen gjelder kjøretøyet som er aktivt nå.";
+"Start climate before timed events in calendars you choose." = "Start klimaanlegget før hendelser med klokkeslett i kalenderne du velger.";
 "Starts the engine." = "Starter motoren.";
 "Success" = "Fullført";
 "Successfully connected to your Polestar account! Fetching telemetry…" = "Koblet til Polestar-kontoen din. Henter telemetri…";
@@ -3255,8 +3255,8 @@
 "Left in convenience mode" = "Igjen i komfortmodus";
 "Convenience mode keeps systems on and can drain the 12 V battery." = "Komfortmodus holder systemene på og kan tømme 12 V-batteriet.";
 "Mute This Vehicle" = "Demp dette kjøretøyet";
-"%@ · %@ kr per kWh" = "%@ · %@ kr pr. kWh";
-"%@ · %@ kr per kWh · planned charging" = "%@ · %@ kr pr. kWh · planlagt lading";
+"%@ · %@ %@ per kWh" = "%@ · %@ %@ pr. kWh";
+"%@ · %@ %@ per kWh · planned charging" = "%@ · %@ %@ pr. kWh · planlagt lading";
 "Routines" = "Rutiner";
 "New Routine" = "Ny rutine";
 "Save a sequence of commands to send in order, such as starting climate, setting a charge target and locking." = "Lagre en rekke kommandoer som sendes i rekkefølge, for eksempel starte klimaanlegget, sette et lademål og låse.";
@@ -4158,7 +4158,8 @@
 "Weekdays" = "Ukedager";
 "Scheduled Actions" = "Planlagte handlinger";
 "Add scheduled action" = "Legg til planlagt handling";
-"Runs one action at the time and days you choose, against the vehicle that is active then. Only actions that need no confirmation can be scheduled." = "Kjører én handling på tidspunktet og dagene du velger, mot bilen som er aktiv da. Bare handlinger som ikke krever bekreftelse kan planlegges.";
+"Runs one action at the time and days you choose. Only actions that need no confirmation can be scheduled." = "Kjører én handling på tidspunktet og dagene du velger. Bare handlinger som ikke krever bekreftelse, kan planlegges.";
+"Choose a vehicle to run this automation." = "Velg et kjøretøy for å kjøre denne automatiseringen.";
 "No scheduled actions yet." = "Ingen planlagte handlinger ennå.";
 "Enable %@" = "Aktivér %@";
 "Arrival & Departure" = "Ankomst og avreise";
@@ -4426,3 +4427,6 @@
 "Estimated session cost %@" = "Anslått kostnad for økten %@";
 "Estimated cost of priced energy %@" = "Anslått kostnad for priset energi %@";
 "Estimated savings vs. charging immediately %@" = "Anslått besparelse sammenlignet med å lade med en gang %@";
+
+"%@ to %@ over %@ while conditioning was reported active." = "Fra %@ til %@ på %@ mens forvarming ble meldt aktiv.";
+"Some apparent loss may reverse as the battery warms." = "Noe av det tilsynelatende tapet kan forsvinne når batteriet blir varmere.";

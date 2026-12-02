@@ -2447,7 +2447,7 @@
 "Spot Cost" = "Costo spot";
 "Electricity price outlook" = "Previsione del prezzo dell'elettricità";
 "Planned window from %@" = "Finestra pianificata dal %@";
-"Between %@ and %@ kr per kWh. %@" = "Tra %@ e %@ kr per kWh. %@";
+"Between %@ and %@ %@ per kWh. %@" = "Tra %@ e %@ %@ per kWh. %@";
 "The car has its own charging schedules. The planner does not use them" = "The car has its own charging schedules: the planner does not use them";
 "fetched %@" = "recuperati %@";
 "The vehicle's location suggests %@" = "La posizione del veicolo suggerisce %@";
@@ -2562,7 +2562,7 @@
 "Window State Not Reported" = "Stato dei finestrini non segnalato";
 "Windows Closed" = "Finestrini chiusi";
 "Windows Open" = "Finestrini aperti";
-"kr per kWh" = "kr/kWh";
+"%@ per kWh" = "%@/kWh";
 "≈%@ to target at your %@/kWh setting" = "≈%@ all'obiettivo con l'impostazione di %@/kWh";
 
 "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept." = "Snapshot, immagini in cache, cronologia di ricarica e carburante, telemetria, log di salute, qualità dell'aria, registri dei comandi e nome e tema di questo veicolo verranno eliminati in modo permanente. Le credenziali dell'account vengono mantenute.";
@@ -2954,7 +2954,7 @@
 "Since Last Charge" = "Dall'ultima ricarica";
 "Specs" = "Specifiche";
 "Spot-Price Optimised" = "Ottimizzata sul prezzo spot";
-"Start climate before timed events in calendars you choose. The command targets the currently active vehicle." = "Avvia la climatizzazione prima degli eventi a orario nei calendari che scegli. Il comando si rivolge al veicolo attualmente attivo.";
+"Start climate before timed events in calendars you choose." = "Avvia la climatizzazione prima degli eventi con orario nei calendari che scegli.";
 "Starts the engine." = "Avvia il motore.";
 "Success" = "Operazione riuscita";
 "Successfully connected to your Polestar account! Fetching telemetry…" = "Connessione al tuo account Polestar riuscita! Recupero della telemetria…";
@@ -3247,8 +3247,8 @@
 "Left in convenience mode" = "Lasciato in modalità comfort";
 "Convenience mode keeps systems on and can drain the 12 V battery." = "La modalità comfort tiene accesi i sistemi e può scaricare la batteria a 12 V.";
 "Mute This Vehicle" = "Silenzia questo veicolo";
-"%@ · %@ kr per kWh" = "%@ · %@ kr al kWh";
-"%@ · %@ kr per kWh · planned charging" = "%@ · %@ kr al kWh · ricarica pianificata";
+"%@ · %@ %@ per kWh" = "%@ · %@ %@ al kWh";
+"%@ · %@ %@ per kWh · planned charging" = "%@ · %@ %@ al kWh · ricarica pianificata";
 "Routines" = "Routine";
 "New Routine" = "Nuova routine";
 "Save a sequence of commands to send in order, such as starting climate, setting a charge target and locking." = "Salva una sequenza di comandi da inviare in ordine, ad esempio avviare la climatizzazione, impostare un obiettivo di ricarica e bloccare.";
@@ -4150,7 +4150,8 @@
 "Weekdays" = "Giorni feriali";
 "Scheduled Actions" = "Azioni pianificate";
 "Add scheduled action" = "Aggiungi azione pianificata";
-"Runs one action at the time and days you choose, against the vehicle that is active then. Only actions that need no confirmation can be scheduled." = "Esegue un'azione all'ora e nei giorni scelti, sul veicolo attivo in quel momento. Solo le azioni che non richiedono conferma possono essere pianificate.";
+"Runs one action at the time and days you choose. Only actions that need no confirmation can be scheduled." = "Esegue un’azione all’ora e nei giorni che scegli. Puoi programmare solo le azioni che non richiedono conferma.";
+"Choose a vehicle to run this automation." = "Scegli un veicolo per eseguire questa automazione.";
 "No scheduled actions yet." = "Nessuna azione pianificata.";
 "Enable %@" = "Attiva %@";
 "Arrival & Departure" = "Arrivo e partenza";
@@ -4418,3 +4419,6 @@
 "Estimated session cost %@" = "Costo stimato della sessione %@";
 "Estimated cost of priced energy %@" = "Costo stimato dell’energia con prezzo noto %@";
 "Estimated savings vs. charging immediately %@" = "Risparmio stimato rispetto alla ricarica immediata %@";
+
+"%@ to %@ over %@ while conditioning was reported active." = "Da %@ a %@ in %@ mentre il condizionamento risultava attivo.";
+"Some apparent loss may reverse as the battery warms." = "Parte della perdita apparente può essere recuperata quando la batteria si scalda.";
