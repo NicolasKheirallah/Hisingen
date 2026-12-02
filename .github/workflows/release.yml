@@ -416,13 +416,15 @@ jobs:
             -Publisher $env:WINDOWS_SIGNING_PUBLISHER `
             -AppInstallerUri $env:WINDOWS_APPINSTALLER_URL
       - name: Bind pre-sign Windows artifact bytes to the exact tag
+        env:
+          WINDOWS_RELEASE_SIGNING_MODE: ${{ steps.mode.outputs.mode }}
         run: |
           $version = $env:TAG.Substring(1)
           $files = @(
             (Resolve-Path "artifacts/Hisingen-win-x64.exe").Path
             (Resolve-Path "artifacts/Hisingen-windows-$version-sbom.spdx.json").Path
           )
-          if ('${{ steps.mode.outputs.mode }}' -eq 'required') {
+          if ($env:WINDOWS_RELEASE_SIGNING_MODE -eq 'required') {
             $files += (Resolve-Path "artifacts/Hisingen-win-x64-$version.0.msix").Path
             $files += (Resolve-Path "artifacts/Hisingen-win-x64.appinstaller").Path
           }
@@ -472,13 +474,15 @@ jobs:
           name: release-windows-build-${{ env.TAG }}
           path: Windows/artifacts
       - name: Verify pre-sign checkpoint before importing a private key
+        env:
+          WINDOWS_RELEASE_SIGNING_MODE: ${{ needs.windows-build.outputs.signing }}
         run: |
           $version = $env:TAG.Substring(1)
           $files = @(
             (Resolve-Path "artifacts/Hisingen-win-x64.exe").Path
             (Resolve-Path "artifacts/Hisingen-windows-$version-sbom.spdx.json").Path
           )
-          if ('${{ needs.windows-build.outputs.signing }}' -eq 'required') {
+          if ($env:WINDOWS_RELEASE_SIGNING_MODE -eq 'required') {
             $files += (Resolve-Path "artifacts/Hisingen-win-x64-$version.0.msix").Path
             $files += (Resolve-Path "artifacts/Hisingen-win-x64.appinstaller").Path
           }
@@ -528,6 +532,7 @@ jobs:
           WINDOWS_SIGNING_PUBLISHER: ${{ vars.WINDOWS_SIGNING_PUBLISHER }}
           WINDOWS_SIGNING_TIMESTAMP_URL: ${{ vars.WINDOWS_SIGNING_TIMESTAMP_URL }}
           WINDOWS_APPINSTALLER_URL: ${{ vars.WINDOWS_APPINSTALLER_URL }}
+          WINDOWS_SIGNING_CERTIFICATE_THUMBPRINT: ${{ steps.signing.outputs.thumbprint }}
         run: |
           $version = $env:TAG.Substring(1)
           ./scripts/sign-release-artifacts.ps1 -Tag $env:TAG `
@@ -535,7 +540,7 @@ jobs:
             -Package "artifacts/Hisingen-win-x64-$version.0.msix" `
             -AppInstaller artifacts/Hisingen-win-x64.appinstaller `
             -Sbom "artifacts/Hisingen-windows-$version-sbom.spdx.json" `
-            -SigningCertificateThumbprint '${{ steps.signing.outputs.thumbprint }}' `
+            -SigningCertificateThumbprint $env:WINDOWS_SIGNING_CERTIFICATE_THUMBPRINT `
             -Publisher $env:WINDOWS_SIGNING_PUBLISHER `
             -TimestampUri $env:WINDOWS_SIGNING_TIMESTAMP_URL `
             -AppInstallerUri $env:WINDOWS_APPINSTALLER_URL `
@@ -555,7 +560,9 @@ jobs:
           overwrite: true
       - name: Remove imported signing identity and private key
         if: ${{ always() && steps.signing.outcome == 'success' }}
-        run: ./scripts/remove-signing-certificate.ps1 -Thumbprint '${{ steps.signing.outputs.thumbprint }}'
+        env:
+          WINDOWS_SIGNING_CERTIFICATE_THUMBPRINT: ${{ steps.signing.outputs.thumbprint }}
+        run: ./scripts/remove-signing-certificate.ps1 -Thumbprint $env:WINDOWS_SIGNING_CERTIFICATE_THUMBPRINT
 
   publication-ci-proof:
     needs: [validate, notarize, windows-sign]

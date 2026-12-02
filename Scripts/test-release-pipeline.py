@@ -1312,6 +1312,18 @@ class WindowsPackagingStructureTests(unittest.TestCase):
             signing.index("Remove imported signing identity and private key"))
         self.assertIn("if: ${{ always() && steps.signing.outcome == 'success' }}",
                       signing)
+        self.assertIn("WINDOWS_RELEASE_SIGNING_MODE: ${{ steps.mode.outputs.mode }}",
+                      workflow.split("  windows-build:\n", 1)[1].split(
+                          "\n  windows-sign:\n", 1)[0])
+        self.assertIn(
+            "WINDOWS_RELEASE_SIGNING_MODE: ${{ needs.windows-build.outputs.signing }}",
+            signing)
+        self.assertIn(
+            "WINDOWS_SIGNING_CERTIFICATE_THUMBPRINT: ${{ steps.signing.outputs.thumbprint }}",
+            signing)
+        self.assertNotIn("'${{ steps.mode.outputs.mode }}'", workflow)
+        self.assertNotIn("'${{ needs.windows-build.outputs.signing }}'", workflow)
+        self.assertNotIn("'${{ steps.signing.outputs.thumbprint }}'", workflow)
 
     def test_signing_job_checkpoints_and_attests_only_final_exact_bytes(self):
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
