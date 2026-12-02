@@ -4429,6 +4429,19 @@
 "Estimated cost of priced energy %@" = "Anslått kostnad for priset energi %@";
 "Estimated savings vs. charging immediately %@" = "Anslått besparelse sammenlignet med å lade med en gang %@";
 
+"Database Backup" = "Sikkerhetskopi av database";
+"Export Database Backup" = "Eksporter databasesikkerhetskopi";
+"Restore from Backup…" = "Gjenopprett fra sikkerhetskopi…";
+"Restore this database backup?" = "Gjenopprette denne databasesikkerhetskopien?";
+"This replaces local vehicle history, including saved locations. Accounts and credentials stay on this Mac." = "Dette erstatter lokal kjøretøyhistorikk og lagrede steder. Kontoer og påloggingsopplysninger forblir på denne Macen.";
+"Database backup exported." = "Databasesikkerhetskopien er eksportert.";
+"Database restored. Reopen Hisingen to reload cached vehicle readings." = "Databasen er gjenopprettet. Åpne Hisingen på nytt for å laste inn lagrede kjøretøydata.";
+"The backup could not be restored." = "Sikkerhetskopien kunne ikke gjenopprettes.";
+
+"This file is not a Hisingen database backup." = "Denne filen er ikke en Hisingen-databasesikkerhetskopi.";
+"Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen kunne ikke lagre en sikkerhetskopi av gjeldende database, så ingenting ble gjenopprettet.";
+"Choose a different location. Hisingen cannot export over its own database file." = "Velg en annen plassering. Hisingen kan ikke eksportere over sin egen databasefil.";
+
 // Solar charging advice.
 "Solar charging advice" = "Råd om solcellelading";
 "Solar advice is available at the paired charger." = "Solråd er tilgjengelige ved den tilknyttede laderen.";

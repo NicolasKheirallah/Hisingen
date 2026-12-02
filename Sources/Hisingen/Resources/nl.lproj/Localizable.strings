@@ -4429,6 +4429,19 @@
 "Estimated cost of priced energy %@" = "Geschatte kosten van energie met een bekend tarief %@";
 "Estimated savings vs. charging immediately %@" = "Geschatte besparing vergeleken met meteen laden %@";
 
+"Database Backup" = "Databaseback-up";
+"Export Database Backup" = "Databaseback-up exporteren";
+"Restore from Backup…" = "Herstellen uit back-up…";
+"Restore this database backup?" = "Deze databaseback-up herstellen?";
+"This replaces local vehicle history, including saved locations. Accounts and credentials stay on this Mac." = "Hiermee worden de lokale voertuiggeschiedenis en opgeslagen locaties vervangen. Accounts en inloggegevens blijven op deze Mac.";
+"Database backup exported." = "Databaseback-up geëxporteerd.";
+"Database restored. Reopen Hisingen to reload cached vehicle readings." = "Database hersteld. Open Hisingen opnieuw om opgeslagen voertuiggegevens te laden.";
+"The backup could not be restored." = "De back-up kon niet worden hersteld.";
+
+"This file is not a Hisingen database backup." = "Dit bestand is geen Hisingen-databaseback-up.";
+"Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen kon geen veiligheidskopie van de huidige database opslaan, dus er is niets hersteld.";
+"Choose a different location. Hisingen cannot export over its own database file." = "Kies een andere locatie. Hisingen kan niet over zijn eigen databasebestand exporteren.";
+
 // Solar charging advice.
 "Solar charging advice" = "Advies voor laden op zonne-energie";
 "Solar advice is available at the paired charger." = "Het zonneadvies is beschikbaar bij de gekoppelde lader.";

@@ -4437,6 +4437,19 @@
 "Estimated cost of priced energy %@" = "Estimated cost of priced energy %@";
 "Estimated savings vs. charging immediately %@" = "Estimated savings vs. charging immediately %@";
 
+"Database Backup" = "Database Backup";
+"Export Database Backup" = "Export Database Backup";
+"Restore from Backup…" = "Restore from Backup…";
+"Restore this database backup?" = "Restore this database backup?";
+"This replaces local vehicle history, including saved locations. Accounts and credentials stay on this Mac." = "This replaces local vehicle history, including saved locations. Accounts and credentials stay on this Mac.";
+"Database backup exported." = "Database backup exported.";
+"Database restored. Reopen Hisingen to reload cached vehicle readings." = "Database restored. Reopen Hisingen to reload cached vehicle readings.";
+"The backup could not be restored." = "The backup could not be restored.";
+
+"This file is not a Hisingen database backup." = "This file is not a Hisingen database backup.";
+"Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen could not save a safety copy of the current database, so nothing was restored.";
+"Choose a different location. Hisingen cannot export over its own database file." = "Choose a different location. Hisingen cannot export over its own database file.";
+
 // Solar charging advice.
 "Solar charging advice" = "Solar charging advice";
 "Solar advice is available at the paired charger." = "Solar advice is available at the paired charger.";

@@ -207,6 +207,26 @@ final class SQLiteDatabase: @unchecked Sendable {
         }
     }
 
+    func restorePages(from source: SQLiteDatabase) throws {
+        guard self !== source, path != source.path else { throw SQLiteError.busy }
+        source.lock.lock()
+        defer { source.lock.unlock() }
+        lock.lock()
+        defer { lock.unlock() }
+        readLock.lock()
+        defer { readLock.unlock() }
+
+        guard let db, let sourceDB = source.db else { throw SQLiteError.closed }
+        guard let backup = sqlite3_backup_init(db, "main", sourceDB, "main") else {
+            throw SQLiteError.stepExecution(String(cString: sqlite3_errmsg(db)))
+        }
+        let step = sqlite3_backup_step(backup, -1)
+        let finish = sqlite3_backup_finish(backup)
+        guard step == SQLITE_DONE, finish == SQLITE_OK else {
+            throw SQLiteError.stepExecution(String(cString: sqlite3_errmsg(db)))
+        }
+    }
+
     /// Runs multiple statements inside an ACID transaction.
     ///
     /// Holds `lock` (NSRecursiveLock) across BEGIN…COMMIT. `execute` re-enters the same

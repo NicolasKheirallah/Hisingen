@@ -4421,6 +4421,19 @@
 "Estimated cost of priced energy %@" = "가격을 확인한 전력의 예상 비용 %@";
 "Estimated savings vs. charging immediately %@" = "즉시 충전 대비 예상 절감액 %@";
 
+"Database Backup" = "데이터베이스 백업";
+"Export Database Backup" = "데이터베이스 백업 내보내기";
+"Restore from Backup…" = "백업에서 복원…";
+"Restore this database backup?" = "이 데이터베이스 백업을 복원할까요?";
+"This replaces local vehicle history, including saved locations. Accounts and credentials stay on this Mac." = "저장된 위치를 포함한 로컬 차량 기록이 대체됩니다. 계정과 자격 증명은 이 Mac에 유지됩니다.";
+"Database backup exported." = "데이터베이스 백업을 내보냈습니다.";
+"Database restored. Reopen Hisingen to reload cached vehicle readings." = "데이터베이스를 복원했습니다. 차량 데이터를 다시 불러오려면 Hisingen을 다시 여세요.";
+"The backup could not be restored." = "백업을 복원하지 못했습니다.";
+
+"This file is not a Hisingen database backup." = "이 파일은 Hisingen 데이터베이스 백업이 아닙니다.";
+"Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen이 현재 데이터베이스의 안전 사본을 저장하지 못해 아무것도 복원되지 않았습니다.";
+"Choose a different location. Hisingen cannot export over its own database file." = "다른 위치를 선택하십시오. Hisingen은 자체 데이터베이스 파일 위로 내보낼 수 없습니다.";
+
 // Solar charging advice.
 "Solar charging advice" = "태양광 충전 안내";
 "Solar advice is available at the paired charger." = "연결된 충전기에서 태양광 충전 안내를 볼 수 있습니다.";

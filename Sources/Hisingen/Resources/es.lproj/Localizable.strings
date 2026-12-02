@@ -4421,6 +4421,19 @@
 "Estimated cost of priced energy %@" = "Coste estimado de la energía con precio %@";
 "Estimated savings vs. charging immediately %@" = "Ahorro estimado frente a cargar de inmediato %@";
 
+"Database Backup" = "Copia de seguridad de la base de datos";
+"Export Database Backup" = "Exportar copia de la base de datos";
+"Restore from Backup…" = "Restaurar desde una copia…";
+"Restore this database backup?" = "¿Restaurar esta copia de la base de datos?";
+"This replaces local vehicle history, including saved locations. Accounts and credentials stay on this Mac." = "Se reemplazará el historial local del vehículo, incluidas las ubicaciones guardadas. Las cuentas y credenciales permanecen en este Mac.";
+"Database backup exported." = "Copia de la base de datos exportada.";
+"Database restored. Reopen Hisingen to reload cached vehicle readings." = "Base de datos restaurada. Vuelve a abrir Hisingen para cargar los datos guardados del vehículo.";
+"The backup could not be restored." = "No se pudo restaurar la copia de seguridad.";
+
+"This file is not a Hisingen database backup." = "Este archivo no es una copia de seguridad de base de datos de Hisingen.";
+"Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen no pudo guardar una copia de seguridad de la base de datos actual, así que no se restauró nada.";
+"Choose a different location. Hisingen cannot export over its own database file." = "Elige otra ubicación. Hisingen no puede exportar sobre su propio archivo de base de datos.";
+
 // Solar charging advice.
 "Solar charging advice" = "Consejo de carga solar";
 "Solar advice is available at the paired charger." = "El consejo solar está disponible en el cargador vinculado.";

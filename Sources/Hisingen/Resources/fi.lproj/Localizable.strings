@@ -4421,6 +4421,19 @@
 "Estimated cost of priced energy %@" = "Hinnoitellun energian arvioitu hinta %@";
 "Estimated savings vs. charging immediately %@" = "Arvioitu säästö välittömään lataukseen verrattuna %@";
 
+"Database Backup" = "Tietokannan varmuuskopio";
+"Export Database Backup" = "Vie tietokannan varmuuskopio";
+"Restore from Backup…" = "Palauta varmuuskopiosta…";
+"Restore this database backup?" = "Palautetaanko tämä tietokannan varmuuskopio?";
+"This replaces local vehicle history, including saved locations. Accounts and credentials stay on this Mac." = "Tämä korvaa ajoneuvojen paikallisen historian ja tallennetut sijainnit. Tilit ja tunnukset säilyvät tässä Macissa.";
+"Database backup exported." = "Tietokannan varmuuskopio vietiin.";
+"Database restored. Reopen Hisingen to reload cached vehicle readings." = "Tietokanta palautettiin. Avaa Hisingen uudelleen ladataksesi tallennetut ajoneuvotiedot.";
+"The backup could not be restored." = "Varmuuskopiota ei voitu palauttaa.";
+
+"This file is not a Hisingen database backup." = "Tämä tiedosto ei ole Hisingen-tietokannan varmuuskopio.";
+"Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen ei voinut tallentaa nykyisen tietokannan varmuuskopiota, joten mitään ei palautettu.";
+"Choose a different location. Hisingen cannot export over its own database file." = "Valitse toinen sijainti. Hisingen ei voi viedä oman tietokantatiedostonsa päälle.";
+
 // Solar charging advice.
 "Solar charging advice" = "Aurinkolatauksen neuvonta";
 "Solar advice is available at the paired charger." = "Aurinkolatauksen neuvonta on käytettävissä yhdistetyllä laturilla.";

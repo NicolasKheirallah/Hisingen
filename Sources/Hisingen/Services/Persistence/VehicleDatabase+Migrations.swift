@@ -56,7 +56,9 @@ extension VehicleDatabase {
         }
     }
 
-    private func isSafeBackupPath(_ backupPath: String, basePath: String) -> Bool {
+    /// Rejects a path that could escape the database's own directory or break the `VACUUM INTO`
+    /// literal it is interpolated into. Shared with the restore snapshot in `VehicleDatabase+Backup`.
+    func isSafeBackupPath(_ backupPath: String, basePath: String) -> Bool {
         guard !backupPath.isEmpty, !backupPath.contains("\0"),
               !backupPath.contains(";"), !backupPath.contains("--") else { return false }
         let baseDir = (basePath as NSString).deletingLastPathComponent
