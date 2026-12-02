@@ -33,6 +33,16 @@ class SourceValidationTests(unittest.TestCase):
 
 
 class ProtectionPolicyTests(unittest.TestCase):
+    def test_release_environment_accepts_main_workflow_only(self):
+        spec = importlib.util.spec_from_file_location("protection", ROOT / "Scripts/configure-ci-protection.py")
+        protection = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(protection)
+        self.assertEqual(protection.environment_ref_policies("production-release"), {("main", "branch")})
+        self.assertEqual(
+            protection.environment_ref_policies("github-pages"),
+            {("main", "branch"), ("gh-pages", "branch"), ("v*", "tag")},
+        )
+
     def test_rollout_removes_obsolete_context_and_keeps_app_binding(self):
         spec = importlib.util.spec_from_file_location("protection", ROOT / "Scripts/configure-ci-protection.py")
         protection = importlib.util.module_from_spec(spec)

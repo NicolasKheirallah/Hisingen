@@ -34,6 +34,13 @@ def main_rule(current, aggregate):
     return {"name": "protect-main", "target": "branch", "enforcement": "active", "bypass_actors": current.get("bypass_actors", []), "conditions": {"ref_name": {"include": ["refs/heads/main"], "exclude": []}}, "rules": rules}
 
 
+def environment_ref_policies(name):
+    allowed = {("main", "branch")}
+    if name == "github-pages":
+        allowed.update({("gh-pages", "branch"), ("v*", "tag")})
+    return allowed
+
+
 def read_environment_credentials(filename):
     allowed = RELEASE_SECRETS | {"POLESTAR_IMAGE_API_KEY"}
     values = {}
@@ -121,9 +128,7 @@ def main():
                     body["wait_timer"] = rule["wait_timer"]
             api(args.repo, f"environments/{name}", "PUT", body)
             policies = api(args.repo, f"environments/{name}/deployment-branch-policies?per_page=100")["branch_policies"]
-            allowed = {("main", "branch")} | ({("v*", "tag")} if name != "live-integration" else set())
-            if name == "github-pages":
-                allowed.add(("gh-pages", "branch"))
+            allowed = environment_ref_policies(name)
             for policy in policies:
                 if (policy["name"], policy.get("type", "branch")) not in allowed:
                     api(args.repo, f"environments/{name}/deployment-branch-policies/{policy['id']}", "DELETE")
@@ -149,7 +154,7 @@ def main():
         if not (env.get("deployment_branch_policy") or {}).get("custom_branch_policies"):
             raise RuntimeError(f"{name} has no custom ref restriction")
         actual = {(p["name"], p.get("type", "branch")) for p in api(args.repo, f"environments/{name}/deployment-branch-policies?per_page=100")["branch_policies"]}
-        expected = {("main", "branch")} | ({("v*", "tag")} if name != "live-integration" else set()) | ({("gh-pages", "branch")} if name == "github-pages" else set())
+        expected = environment_ref_policies(name)
         if actual != expected:
             raise RuntimeError(f"Unexpected {name} ref policies: {actual}")
     if args.enable_immutable and not api(args.repo, "immutable-releases")["enabled"]:
