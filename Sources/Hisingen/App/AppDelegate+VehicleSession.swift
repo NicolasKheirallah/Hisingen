@@ -14,7 +14,7 @@ extension AppDelegate: VehicleSessionControllerContext {
     }
 
     func didReceiveVehicleState(_ state: VehicleState) {
-        miniPanel.update(state: state)
+        miniPanel.update(state: state, homeCharging: homeCharging)
         notifier.notifyChargingAnomalyIfNeeded(for: state)
         notifier.vehicleStateDidUpdate(state)
         chargingPlannerController.vehicleStateDidUpdate()
