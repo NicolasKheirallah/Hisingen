@@ -2447,7 +2447,7 @@
 "Spot Cost" = "현물 가격 비용";
 "Electricity price outlook" = "전기 가격 전망";
 "Planned window from %@" = "%@부터 예정된 충전 시간대";
-"Between %@ and %@ kr per kWh. %@" = "kWh당 %@~%@ kr. %@";
+"Between %@ and %@ %@ per kWh. %@" = "kWh당 %@~%@ %@. %@";
 "The car has its own charging schedules. The planner does not use them" = "The car has its own charging schedules: the planner does not use them";
 "fetched %@" = "%@에 가져옴";
 "The vehicle's location suggests %@" = "차량 위치 추정: %@";
@@ -2562,7 +2562,7 @@
 "Window State Not Reported" = "창문 상태가 보고되지 않음";
 "Windows Closed" = "창문 닫힘";
 "Windows Open" = "창문 열림";
-"kr per kWh" = "kWh당 kr";
+"%@ per kWh" = "kWh당 %@";
 "≈%@ to target at your %@/kWh setting" = "목표까지 약 %@ (설정한 %@/kWh 기준)";
 
 "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept." = "스냅샷, 캐시된 이미지, 충전 및 주유 기록, 텔레메트리, 상태 로그, 공기 질, 명령 감사 기록, 이 차량의 이름과 테마가 영구 삭제됩니다. 계정 자격 증명은 유지됩니다.";
@@ -2954,7 +2954,7 @@
 "Since Last Charge" = "마지막 충전 이후";
 "Specs" = "사양";
 "Spot-Price Optimised" = "현물 가격 기준 최적화";
-"Start climate before timed events in calendars you choose. The command targets the currently active vehicle." = "선택한 캘린더의 예정된 일정 전에 공조를 시작합니다. 이 명령은 현재 활성 차량을 대상으로 합니다.";
+"Start climate before timed events in calendars you choose." = "선택한 캘린더에서 시간이 지정된 일정 전에 공조를 시작합니다.";
 "Starts the engine." = "엔진을 시동합니다.";
 "Success" = "성공";
 "Successfully connected to your Polestar account! Fetching telemetry…" = "Polestar 계정에 성공적으로 연결되었습니다! 텔레메트리를 가져오는 중…";
@@ -3247,8 +3247,8 @@
 "Left in convenience mode" = "편의 모드 상태로 남음";
 "Convenience mode keeps systems on and can drain the 12 V battery." = "편의 모드는 시스템을 켜 둬서 12 V 배터리를 방전시킬 수 있습니다.";
 "Mute This Vehicle" = "이 차량 알림 끄기";
-"%@ · %@ kr per kWh" = "%@ · kWh당 %@ kr";
-"%@ · %@ kr per kWh · planned charging" = "%@ · kWh당 %@ kr · 예약 충전";
+"%@ · %@ %@ per kWh" = "%@ · kWh당 %@ %@";
+"%@ · %@ %@ per kWh · planned charging" = "%@ · kWh당 %@ %@ · 예약 충전";
 "Routines" = "루틴";
 "New Routine" = "새 루틴";
 "Save a sequence of commands to send in order, such as starting climate, setting a charge target and locking." = "순서대로 보낼 명령 목록을 저장합니다. 예: 공조 시작, 충전 목표 설정, 잠금.";
@@ -4150,7 +4150,8 @@
 "Weekdays" = "평일";
 "Scheduled Actions" = "예약된 작업";
 "Add scheduled action" = "예약된 작업 추가";
-"Runs one action at the time and days you choose, against the vehicle that is active then. Only actions that need no confirmation can be scheduled." = "선택한 시간과 요일에, 그때 활성화된 차량에 대해 작업 하나를 실행합니다. 확인이 필요 없는 작업만 예약할 수 있습니다.";
+"Runs one action at the time and days you choose. Only actions that need no confirmation can be scheduled." = "선택한 요일과 시간에 동작 하나를 실행합니다. 확인이 필요 없는 동작만 예약할 수 있습니다.";
+"Choose a vehicle to run this automation." = "이 자동화를 실행할 차량을 선택하세요.";
 "No scheduled actions yet." = "아직 예약된 작업이 없습니다.";
 "Enable %@" = "%@ 활성화";
 "Arrival & Departure" = "도착 및 출발";
@@ -4415,3 +4416,6 @@
 // English fallback values pending translation
 "Vehicle %@" = "차량 %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@개의 기록이 삭제됩니다. 이후 요청은 발생하는 대로 다시 기록됩니다.";
+
+"%@ to %@ over %@ while conditioning was reported active." = "컨디셔닝이 활성 상태로 보고된 %@에서 %@까지의 변화에 %@이 걸렸습니다.";
+"Some apparent loss may reverse as the battery warms." = "배터리가 따뜻해지면 표시된 감소량 중 일부가 회복될 수 있습니다.";

@@ -18,15 +18,31 @@ struct VehicleActivity: Codable, Equatable, Identifiable, Sendable {
         case .charging: return L10n.text("Charging")
         case .locks: return L10n.text("Locks")
         case .airCleaning: return L10n.text("Air Cleaning")
-        case .parkedChargeLoss: return L10n.text("Observed Parked Charge Loss")
+        case .parkedChargeLoss:
+            switch subject {
+            case "cabinPreconditioning": return L10n.text("Cabin Preconditioning")
+            case "batteryPreconditioning": return L10n.text("Battery Conditioning")
+            case "cabinAndBatteryPreconditioning": return L10n.text("Climate & Conditioning")
+            default: return L10n.text("Observed Parked Charge Loss")
+            }
         }
     }
     var summary: String {
         if kind == .parkedChargeLoss, let start = intervalStart,
            let old = Double(before), let new = Double(after) {
-            return L10n.format("%@ to %@ over %@ with unchanged reported odometer. Estimated parked loss; short trips, auxiliary use and battery recalibration cannot be ruled out.",
-                               Format.percent(old), Format.percent(new),
-                               Format.shortDuration(minutes: Int(timestamp.timeIntervalSince(start) / 60)))
+            let before = Format.percent(old)
+            let after = Format.percent(new)
+            let duration = Format.shortDuration(minutes: Int(timestamp.timeIntervalSince(start) / 60))
+            switch subject {
+            case "cabinPreconditioning", "batteryPreconditioning", "cabinAndBatteryPreconditioning":
+                return L10n.format("%@ to %@ over %@ while conditioning was reported active.", before, after, duration)
+            default:
+                let summary = L10n.format("%@ to %@ over %@ with unchanged reported odometer. Estimated parked loss; short trips, auxiliary use and battery recalibration cannot be ruled out.",
+                                          before, after, duration)
+                return subject == "coldSoak"
+                    ? summary + " " + L10n.text("Some apparent loss may reverse as the battery warms.")
+                    : summary
+            }
         }
         return "\(displayValue(before)) → \(displayValue(after))"
     }

@@ -154,7 +154,7 @@ extension HistoryDashboardView {
                             "creditcard"
                         )
                     }
-                    if estimatedCost == nil, !chargingSessions.isEmpty {
+                    if estimatedCost == nil, !chargingSessions.isEmpty, !hasChargingCostWithUnknownCurrency {
                         footnote("exclamationmark.triangle",
                                  L10n.text("Charging cost spans multiple currencies, so it is not totalled here. See the per-location breakdown below."))
                     }
@@ -369,8 +369,7 @@ extension HistoryDashboardView {
             }
             Button(L10n.text("Selected Session Prices (CSV)")) {
                 guard let series = selectedSessionPrices else { return }
-                let symbol = selectedSession?.wallbox?.currency ?? selectedSession?.currencySymbol ?? preferences.currencySymbol
-                exportCSV(series.csv(currency: symbol), name: "Charging-Prices")
+                exportCSV(series.csv(currency: series.currency ?? ""), name: "Charging-Prices")
             }
             .disabled(selectedSession == nil || selectedSessionPrices == nil || loadedSessionPricesID != selectedSession?.id)
             Button(L10n.text("Recent Completed Charging Sessions (JSON)")) {
