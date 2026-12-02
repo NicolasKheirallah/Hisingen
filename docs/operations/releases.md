@@ -15,7 +15,7 @@ must increase. Stable version baselines exclude malformed and unrelated tags.
 After successful CI for an upstream main push, Auto Release compares the tested
 SHA with current main and ignores stale runs. `[skip release]` on the triggering
 commit skips automation. If main already contains a new release version, it tags
-that tested commit and dispatches Release on that tag. Otherwise it prepares the
+that tested commit and dispatches Release from main with that tag. Otherwise it prepares the
 version/changelog pull request. After that PR passes checks and merges, the next
 successful main run tags the tested version.
 
@@ -40,9 +40,10 @@ Only the intended release tag is pushed; unrelated local tags are not published.
 
 ## Release window
 
-The release pull request starts from the main commit that passed CI. Since `main` requires
-an up-to-date branch, each subsequent merge to main can cost another full CI run for the
-release branch. Follow this order to avoid those reruns.
+The release pull request starts from the main commit that passed CI. `main` no longer
+requires a pull request to be on its latest tip, so unrelated merges do not force another
+release-branch run. Auto Release still merges a newer tested `main` when that changes
+the release contents or notes, and conflicts remain explicit.
 
 1. Merge every change that belongs in the release, and wait for CI to pass on the last main
    commit. Auto Release then opens the release pull request.
@@ -76,7 +77,7 @@ version guard also rejects distribution rollback, including reversed completion
 order. `queue: max` retains up to 100 pending runs rather than replacing the
 previous pending release. The monotonic guard remains necessary because queue
 arrival order can differ from dispatch order. An existing tag can be dispatched
-again on its own ref.
+again from main.
 
 1. **Validate:** require workflow ref, tag, checkout, plist version, changelog,
    increasing build number and main ancestry to agree. Run portable checks.
@@ -173,8 +174,9 @@ in ignored local task state before applying them. Its transitional check set
 matches existing main CI and omits the retired macOS 14 context. Once the new
 workflow succeeds on main, `--aggregate` switches to `ci-required`.
 
-The production environment permits main dispatches and `v*` tag refs; Release
-itself requires dispatch on the requested tag. Pages permits main, gh-pages and
+The production environment permits only `main` workflow refs. The release workflow
+must be dispatched from trusted `main` code with a validated tag input; it then checks
+out that exact tag before production work begins. Pages permits main, gh-pages and
 `v*` tag refs so it can serve the reusable release job. Release tags cannot be
 updated or deleted. New immutable releases protect uploaded assets as well.
 

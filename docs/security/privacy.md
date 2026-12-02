@@ -416,6 +416,10 @@ Depending on enabled features and available telemetry, it may also contain preci
 
 The database must therefore be treated as sensitive local application data.
 
+Settings can copy this database to a user-chosen file and restore one, which writes a
+`.pre-restore` copy back beside the live database first. Both surfaces are described under
+[2026-12-01 additions](#2026-12-01-additions).
+
 It must not be:
 
 - bundled into application releases;
@@ -605,8 +609,11 @@ Stored locally in SQLite; never sent anywhere.
 
 ### Full JSON backup export
 User-initiated file export of all local history tables. Coordinates are included **only**
-when the location-history preference is on; there is no import path by design (a tampered
-file must not be able to inject telemetry).
+when the location-history preference is on. There is deliberately no JSON import path: a
+tampered document must not be able to inject telemetry. The separate SQLite database restore
+described under [2026-12-01 additions](#2026-12-01-additions) does accept a whole database
+file, and replaces the store wholesale rather than merging rows; read that section before
+treating a restore as anything more than a file replacement.
 
 ### Settings transfer
 
@@ -617,3 +624,57 @@ requires confirmation before replacing current preferences. Keychain items and S
 history are never part of this archive. Active-account selection, precise-location retention,
 device-owner-authentication policy, and remote-command feature grants are also excluded so
 an imported convenience profile cannot grant sensitive access.
+
+---
+
+## 2026-12-01 additions
+
+### SQLite database backup export and restore
+
+Settings → Privacy & Data can export the whole SQLite database and restore one.
+
+The exported file is a `VACUUM INTO` copy of `hisingen.sqlite3`, so it holds everything the
+live database holds: VINs, charging sessions and samples, historical telemetry, saved charging
+places, historical coordinates when the location-history preference is on, battery-health,
+air-quality and tyre-pressure history, fuel and maintenance entries, remote-command audit
+rows, cached vehicle images, custom themes, and the electricity-price and provider-backoff
+caches. It is created owner-read/write only (`0600`), because it is the same sensitive data
+the live database is. It is **not** encrypted.
+
+It also carries no authenticity guarantee. The only thing that identifies it as ours is a
+four-byte `application_id` pragma that this app writes, and anyone can write the same four
+bytes into any SQLite file. There is no signature, no digest manifest, and no key.
+
+Restore validates the selected file structurally, and nothing further:
+
+- the staged copy opens and `PRAGMA quick_check` returns `ok`;
+- `application_id` and `user_version` are values this build understands;
+- it declares no triggers, views, or virtual tables;
+- `PRAGMA foreign_key_check` is clean; and
+- every table and column it contains also exists in the current schema with the same declared
+  type, primary-key position, and nullability, and the core history tables are present.
+
+That is exactly what it is: a shape check. It cannot tell a Hisingen export from a file
+someone assembled to satisfy those conditions, so a crafted backup can inject telemetry,
+location history, or audit rows, and can replace or delete any history row for any VIN. A
+restored file is trusted exactly as much as a database file copied into
+`~/Library/Application Support/Hisingen` by hand. The confirmation dialog states that local
+vehicle history is replaced before the copy starts, and the file never leaves the user's
+control without that deliberate choice.
+
+Before the restore replaces any page, the current database is copied to
+`hisingen.sqlite3.pre-restore-<version>.bak` beside the live database (`0600`, written with
+`VACUUM INTO`). Only the snapshot for the running schema version is kept; the rest are
+rotated. A failed snapshot aborts the restore, so Hisingen never destroys a database it could
+not first copy.
+
+Tables that hold settings or cache state rather than history (`custom_themes`,
+`vehicle_images`, `electricity_prices`, `electricity_price_fetches`, `provider_backoff`) are
+copied back from that snapshot, so restoring history does not replace the reader's themes,
+cached images, price cache, or provider backoff state. Keychain items, `UserDefaults`
+preferences, and account sessions are never part of the file and are never touched.
+
+A backup written by an older build is restored into the current schema: the staged copy's
+`user_version` may be below `latestSchemaVersion`, and the migrator that runs at launch also
+runs after the pages are replaced. A backup written by a newer build is refused with a message
+asking the user to update Hisingen, and nothing is replaced.

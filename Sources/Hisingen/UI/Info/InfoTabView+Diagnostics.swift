@@ -457,28 +457,26 @@ extension InfoTabView {
     // MARK: - Fluids & lighting
 
     var fluidsAndLightingCard: some View {
-        var rows: [KVRow] = []
+        let health = state.maintenance.details
+        let hasBrake = health?.warnings.contains(.brakeFluid) == true
+        let brakeReported = health?.reportedWarnings.contains(.brakeFluid) == true
+        var rows = [KVRow(
+            L10n.text("Brake Fluid"),
+            hasBrake ? L10n.text("Low / Check Required") : (brakeReported ? L10n.text("No warning reported") : L10n.text("Unavailable")),
+            symbol: "circle.circle",
+            valueWarning: hasBrake,
+            info: health == nil ? nil : L10n.text("Warning status only. The provider does not report a measured brake-fluid level.")
+        )]
+        let brakePads = [
+            (L10n.text("Front Brake Pads"), state.maintenance.frontBrakePadStatus),
+            (L10n.text("Rear Brake Pads"), state.maintenance.rearBrakePadStatus),
+        ]
+        for (label, rawStatus) in brakePads {
+            guard let status = BrakePadStatus(reportedValue: rawStatus) else { continue }
+            rows.append(KVRow(label, status.title, symbol: "circle.circle", valueWarning: status.needsAttention))
+        }
 
-        if let health = state.maintenance.details {
-            let hasBrake = health.warnings.contains(.brakeFluid)
-            let brakeReported = health.reportedWarnings.contains(.brakeFluid)
-            rows.append(KVRow(
-                L10n.text("Brake Fluid"),
-                hasBrake ? L10n.text("Low / Check Required") : (brakeReported ? L10n.text("No warning reported") : L10n.text("Unavailable")),
-                symbol: "circle.circle",
-                valueWarning: hasBrake,
-                info: L10n.text("Warning status only. The provider does not report a measured brake-fluid level.")
-            ))
-
-            if let frontPads = state.maintenance.frontBrakePadStatus, !frontPads.isEmpty {
-                let warn = frontPads.uppercased() != "NORMAL" && !frontPads.uppercased().contains("NO_WARNING")
-                rows.append(KVRow(L10n.text("Front Brake Pads"), frontPads.capitalized, symbol: "circle.circle", valueWarning: warn))
-            }
-            if let rearPads = state.maintenance.rearBrakePadStatus, !rearPads.isEmpty {
-                let warn = rearPads.uppercased() != "NORMAL" && !rearPads.uppercased().contains("NO_WARNING")
-                rows.append(KVRow(L10n.text("Rear Brake Pads"), rearPads.capitalized, symbol: "circle.circle", valueWarning: warn))
-            }
-
+        if let health {
             let hasWasher = health.warnings.contains(.washerFluid)
             let washerReported = health.reportedWarnings.contains(.washerFluid)
             rows.append(KVRow(L10n.text("Washer Fluid"), hasWasher ? L10n.text("Low Level") : (washerReported ? L10n.text("No warning reported") : L10n.text("Unavailable")), symbol: "drop.triangle", valueWarning: hasWasher, info: L10n.text("Warning status only. The provider does not report a measured washer-fluid level.")))
@@ -518,13 +516,6 @@ extension InfoTabView {
                 rows.append(KVRow(L10n.text("Tyre Pressure Status"), tyreStatus, symbol: "circle.dashed", valueWarning: hasTyreWarning, info: tyreInfo))
             }
         } else {
-            rows.append(KVRow(L10n.text("Brake Fluid"), L10n.text("Unavailable"), symbol: "circle.circle"))
-            if let frontPads = state.maintenance.frontBrakePadStatus, !frontPads.isEmpty {
-                rows.append(KVRow(L10n.text("Front Brake Pads"), frontPads.capitalized, symbol: "circle.circle"))
-            }
-            if let rearPads = state.maintenance.rearBrakePadStatus, !rearPads.isEmpty {
-                rows.append(KVRow(L10n.text("Rear Brake Pads"), rearPads.capitalized, symbol: "circle.circle"))
-            }
             rows.append(KVRow(L10n.text("Washer Fluid"), L10n.text("Unavailable"), symbol: "drop.triangle"))
             rows.append(KVRow(L10n.text("Coolant System"), L10n.text("Unavailable"), symbol: "thermometer.sun"))
             rows.append(KVRow(L10n.text("Exterior Lighting"), L10n.text("Unavailable"), symbol: "lightbulb"))

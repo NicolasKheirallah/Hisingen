@@ -31,7 +31,8 @@ enum SignInFailureKind: Equatable, Sendable {
         switch VehicleServiceError.map(error, provider: provider) {
         case .authenticationRequired(_, .invalidCredentials):
             return .invalidCredentials
-        case .authenticationRequired(_, .callbackRejected):
+        case .authenticationRequired(_, .callbackRejected),
+             .authenticationRequired(_, .additionalStepRequired):
             return .interactiveChallenge
         case .authenticationRequired:
             return .sessionExpired

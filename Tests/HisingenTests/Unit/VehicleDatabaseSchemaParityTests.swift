@@ -225,6 +225,29 @@ struct VehicleDatabaseSchemaParityTests {
 
     // MARK: - Source scan
 
+    @Test func writeScanRecognizesQualifiedTablesAndIgnoresInterpolatedTables() throws {
+        let cases: [(String, String, Set<String>)] = [
+            ("INSERT INTO vehicles (id, name) VALUES (?, ?);", "vehicles", ["id", "name"]),
+            ("INSERT OR REPLACE INTO main.vehicles (id, name) VALUES (?, ?);", "vehicles", ["id", "name"]),
+            ("UPDATE vehicles SET name = ? WHERE id = ?;", "vehicles", ["name"]),
+            ("UPDATE main . vehicles SET name = ? WHERE id = ?;", "vehicles", ["name"]),
+            ("DELETE FROM vehicles;", "vehicles", []),
+            ("DELETE FROM main.vehicles;", "vehicles", []),
+            ("DELETE FROM main;", "main", []),
+        ]
+        for (sql, table, columns) in cases {
+            let writes = Self.writes(in: sql)
+            #expect(writes.count == 1)
+            let write = try #require(writes.first)
+            #expect(write.0 == table)
+            #expect(write.1 == columns)
+        }
+
+        #expect(Self.writes(in: #"DELETE FROM main.\(table);"#).isEmpty)
+        #expect(Self.writes(in: #"INSERT INTO main.\(table) (\(list)) VALUES (?);"#).isEmpty)
+        #expect(Self.writes(in: #"UPDATE main.\(table) SET name = ?;"#).isEmpty)
+    }
+
     /// Table → columns named by `INSERT INTO`, `UPDATE … SET` and `DELETE FROM` statements in
     /// the app's string literals. Parsing the literals instead of a maintained list means a
     /// new writer is covered the moment it is added.
@@ -269,9 +292,10 @@ struct VehicleDatabaseSchemaParityTests {
         var writes: [(String, Set<String>)] = []
         let nsSQL = sql as NSString
         let whole = NSRange(location: 0, length: nsSQL.length)
+        let table = "(?:[a-z_][a-z0-9_]*\\s*\\.\\s*)?([a-z_][a-z0-9_]*)(?![a-z0-9_]|\\s*\\.)"
 
         if let insert = try? NSRegularExpression(
-            pattern: "(?i)\\bINSERT\\s+(?:OR\\s+(?:REPLACE|IGNORE|ABORT|FAIL|ROLLBACK)\\s+)?INTO\\s+([a-z_][a-z0-9_]*)\\s*\\(([^)]*)\\)") {
+            pattern: "(?i)\\bINSERT\\s+(?:OR\\s+(?:REPLACE|IGNORE|ABORT|FAIL|ROLLBACK)\\s+)?INTO\\s+\(table)\\s*\\(([^)]*)\\)") {
             for match in insert.matches(in: sql, range: whole) {
                 let table = nsSQL.substring(with: match.range(at: 1)).lowercased()
                 let columns = identifiers(in: nsSQL.substring(with: match.range(at: 2)))
@@ -280,7 +304,7 @@ struct VehicleDatabaseSchemaParityTests {
         }
 
         if let update = try? NSRegularExpression(
-            pattern: "(?is)\\bUPDATE\\s+([a-z_][a-z0-9_]*)\\s+SET\\s+(.*?)(?=\\s+WHERE\\b|;)") {
+            pattern: "(?is)\\bUPDATE\\s+\(table)\\s+SET\\s+(.*?)(?=\\s+WHERE\\b|;)") {
             for match in update.matches(in: sql, range: whole) {
                 let table = nsSQL.substring(with: match.range(at: 1)).lowercased()
                 let assignments = nsSQL.substring(with: match.range(at: 2))
@@ -296,7 +320,7 @@ struct VehicleDatabaseSchemaParityTests {
         }
 
         if let delete = try? NSRegularExpression(
-            pattern: "(?i)\\bDELETE\\s+FROM\\s+([a-z_][a-z0-9_]*)") {
+            pattern: "(?i)\\bDELETE\\s+FROM\\s+\(table)") {
             for match in delete.matches(in: sql, range: whole) {
                 writes.append((nsSQL.substring(with: match.range(at: 1)).lowercased(), []))
             }

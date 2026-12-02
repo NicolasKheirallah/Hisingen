@@ -151,6 +151,17 @@ struct VolvoDecodingTests {
     }
 
     @Test
+    func brakePadFixtureSeparatesNormalAndLowReadings() throws {
+        let brakes = try loadFixture("volvo-brakes", as: VolvoBrakesDTO.self)
+        let front = try #require(BrakePadStatus(reportedValue: brakes.frontBrakePadStatus?.value))
+        let rear = try #require(BrakePadStatus(reportedValue: brakes.rearBrakePadStatus?.value))
+        #expect(front == .normal)
+        #expect(!front.needsAttention)
+        #expect(rear == .low)
+        #expect(rear.needsAttention)
+    }
+
+    @Test
     func testDiagnosticsFixtureOnlyReportsActualWarnings() throws {
         let diagnostics = try loadFixture("volvo-diagnostics", as: VolvoDiagnosticsDTO.self)
         #expect(!(diagnostics.hasServiceWarning))
@@ -347,6 +358,10 @@ struct VolvoDecodingTests {
         let envelope = try JSONDecoder.volvo.decode(VolvoEnvelope<VolvoBrakesDTO>.self, from: Data(json.utf8))
         let dto = try #require(envelope.data)
         #expect(dto.brakeFluidLevelWarning?.value == "WARNING")
+        #expect(BrakePadStatus(reportedValue: dto.frontBrakePadStatus?.value) == nil)
+        #expect(BrakePadStatus(reportedValue: " ") == nil)
+        #expect(BrakePadStatus(reportedValue: "UNSPECIFIED") == .unknown)
+        #expect(BrakePadStatus(reportedValue: "UNSPECIFIED")?.needsAttention == false)
     }
 
     @Test

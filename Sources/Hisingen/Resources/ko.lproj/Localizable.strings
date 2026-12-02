@@ -3069,6 +3069,7 @@
 "Unknown Command" = "알 수 없는 명령";
 "Hisingen does not recognize that link." = "Hisingen이 이 링크를 인식하지 못합니다.";
 "No vehicle in Hisingen matches that name or VIN." = "Hisingen에 해당 이름이나 VIN과 일치하는 차량이 없습니다.";
+"More than one vehicle in Hisingen matches that name. Use the full VIN instead." = "Hisingen에 해당 이름과 일치하는 차량이 여러 대 있습니다. 대신 전체 VIN을 사용하세요.";
 "Tab icon: Grid" = "탭 아이콘: 격자";
 "Tab icon: Electric car" = "탭 아이콘: 전기차";
 "Tab icon: Car" = "탭 아이콘: 자동차";
@@ -4417,9 +4418,30 @@
 // English fallback values pending translation
 "Vehicle %@" = "차량 %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@개의 기록이 삭제됩니다. 이후 요청은 발생하는 대로 다시 기록됩니다.";
+"Estimated AC Efficiency" = "예상 AC 충전 효율";
+"The range allows for the battery percentage to round to whole points. The estimated loss of %@ can include battery heating and power used by other vehicle systems." = "범위는 배터리 잔량이 정수 퍼센트로 반올림되는 오차를 반영합니다. 예상 손실 %@에는 배터리 가열과 기타 차량 시스템에 사용된 전력이 포함될 수 있습니다.";
 "Estimated session cost %@" = "예상 충전 비용 %@";
 "Estimated cost of priced energy %@" = "가격을 확인한 전력의 예상 비용 %@";
 "Estimated savings vs. charging immediately %@" = "즉시 충전 대비 예상 절감액 %@";
+
+"Database Backup" = "데이터베이스 백업";
+"Export Database Backup" = "데이터베이스 백업 내보내기";
+"Restore from Backup…" = "백업에서 복원…";
+"Restore this database backup?" = "이 데이터베이스 백업을 복원할까요?";
+"This replaces local vehicle history, including saved locations. Accounts and credentials stay on this Mac." = "저장된 위치를 포함한 로컬 차량 기록이 대체됩니다. 계정과 자격 증명은 이 Mac에 유지됩니다.";
+"Database backup exported." = "데이터베이스 백업을 내보냈습니다.";
+"Database restored. Reopen Hisingen to reload cached vehicle readings." = "데이터베이스를 복원했습니다. 차량 데이터를 다시 불러오려면 Hisingen을 다시 여세요.";
+"The backup could not be restored." = "백업을 복원하지 못했습니다.";
+
+"This file is not a Hisingen database backup." = "이 파일은 Hisingen 데이터베이스 백업이 아닙니다.";
+"Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen이 현재 데이터베이스의 안전 사본을 저장하지 못해 아무것도 복원되지 않았습니다.";
+"Choose a different location. Hisingen cannot export over its own database file." = "다른 위치를 선택하십시오. Hisingen은 자체 데이터베이스 파일 위로 내보낼 수 없습니다.";
+
+"The command outcome is unknown. Check the vehicle before retrying." = "명령 결과를 알 수 없습니다. 다시 시도하기 전에 차량을 확인하세요.";
+"The Hisingen app is still working on another request. Try again in a moment." = "Hisingen 앱이 아직 다른 요청을 처리 중입니다. 잠시 후 다시 시도하세요.";
+"The Hisingen app did not accept the request, so nothing was sent. Try again." = "Hisingen 앱이 요청을 수락하지 않아 아무것도 전송되지 않았습니다. 다시 시도하세요.";
+"Waiting for the Hisingen app to finish the request." = "Hisingen 앱이 요청을 완료할 때까지 기다리는 중입니다.";
+"The running Hisingen app did not answer the refresh. Quit Hisingen to refresh from the saved session." = "실행 중인 Hisingen 앱이 새로 고침 요청에 응답하지 않았습니다. 저장된 세션에서 새로 고치려면 Hisingen을 종료하세요.";
 
 // Solar charging advice.
 "Solar charging advice" = "태양광 충전 안내";

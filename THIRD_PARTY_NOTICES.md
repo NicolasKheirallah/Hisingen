@@ -143,7 +143,7 @@ under the Apache License 2.0 (checked against each package's `LICENSE` file on 2
 | Package | Pinned version |
 |---|---|
 | [grpc/grpc-swift-2](https://github.com/grpc/grpc-swift-2) | 2.4.4 |
-| [grpc/grpc-swift-nio-transport](https://github.com/grpc/grpc-swift-nio-transport) | 2.13.0 |
+| [grpc/grpc-swift-nio-transport](https://github.com/grpc/grpc-swift-nio-transport) | 2.13.1 |
 | [apple/swift-nio](https://github.com/apple/swift-nio) | 2.105.0 |
 | [apple/swift-nio-extras](https://github.com/apple/swift-nio-extras) | 1.35.2 |
 | [apple/swift-nio-http2](https://github.com/apple/swift-nio-http2) | 1.46.0 |

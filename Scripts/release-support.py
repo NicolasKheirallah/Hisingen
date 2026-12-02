@@ -236,7 +236,7 @@ def auto():
             validate(tag)
             run("git", "push", "origin", f"refs/tags/{tag}")
         validate(tag)
-        run("gh", "workflow", "run", "release.yml", "--ref", tag, "-f", f"tag={tag}")
+        run("gh", "workflow", "run", "release.yml", "--ref", "main", "-f", f"tag={tag}")
         print(f"Release dispatched for tested commit {head}: {tag}")
         return
     existing = run("git", "rev-parse", f"refs/tags/{tag}^{{commit}}").stdout.strip()
@@ -250,7 +250,7 @@ def auto():
             if head != expected or head != current_main:
                 print("Release skipped: main advanced while exact-SHA CI proof was pending")
                 return
-            run("gh", "workflow", "run", "release.yml", "--ref", tag, "-f", f"tag={tag}")
+            run("gh", "workflow", "run", "release.yml", "--ref", "main", "-f", f"tag={tag}")
             print(f"Release dispatch resumed: {tag}")
         else:
             print("Release already published")

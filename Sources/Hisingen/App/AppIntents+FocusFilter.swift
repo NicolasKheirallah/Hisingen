@@ -28,18 +28,26 @@ enum FocusFilterMapping {
         let muted: Bool
         /// What the vehicle is called in the Focus filter's own summary.
         let vehicleName: String?
+        /// Why the vehicle argument did not name one car; nil when it did.
+        let lookupFailure: VehicleLookupFailure?
     }
 
     /// A blank or missing vehicle argument means the default vehicle, exactly as the
-    /// Shortcuts vehicle argument behaves. A name that matches nothing resolves to no
-    /// vehicle, so nothing is applied and the summary says so.
+    /// Shortcuts vehicle argument behaves. A name that matches nothing, or more than one car,
+    /// resolves to no vehicle, so nothing is applied and the summary says which it was.
     static func resolve(
         vehicle: String?, policy: FocusNotificationPolicy, preferences: PreferencesStore
     ) -> Applied {
-        let vin = AutomationHandoff.resolveVIN(from: vehicle, preferences: preferences)
+        var vin: String?
+        var failure: VehicleLookupFailure?
+        switch AutomationHandoff.resolveVehicle(from: vehicle, preferences: preferences) {
+        case .success(let resolved): vin = resolved
+        case .failure(let why): failure = why
+        }
         let brand = vin.map { Self.brand(of: $0, preferences: preferences) }
         let name = vin.map { Self.displayName(for: $0, preferences: preferences) }
-        return Applied(vin: vin, brand: brand, muted: policy == .muted, vehicleName: name)
+        return Applied(vin: vin, brand: brand, muted: policy == .muted, vehicleName: name,
+                       lookupFailure: failure)
     }
 
     /// Writes what the Focus chose: the active vehicle, and the mute the Notifier already
@@ -53,7 +61,9 @@ enum FocusFilterMapping {
     /// The summary Focus settings shows for this filter once it has run.
     static func displaySummary(_ applied: Applied) -> String {
         guard applied.vin != nil else {
-            return L10n.text("No vehicle in Hisingen matches that name or VIN.")
+            // `resolve` reports why it found no car, so an ambiguous name never falls back to the
+            // unknown-name copy.
+            return applied.lookupFailure?.message ?? VehicleLookupFailure.noMatch.message
         }
         let name = applied.vehicleName ?? L10n.text("Vehicle")
         return applied.muted

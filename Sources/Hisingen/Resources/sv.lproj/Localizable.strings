@@ -3103,6 +3103,7 @@
 "Unknown Command" = "Okänt kommando";
 "Hisingen does not recognize that link." = "Hisingen känner inte igen den länken.";
 "No vehicle in Hisingen matches that name or VIN." = "Inget fordon i Hisingen matchar det namnet eller VIN-numret.";
+"More than one vehicle in Hisingen matches that name. Use the full VIN instead." = "Mer än ett fordon i Hisingen matchar det namnet. Använd hela VIN-numret i stället.";
 "Tab icon: Grid" = "Flikikon: Rutnät";
 "Tab icon: Electric car" = "Flikikon: Elbil";
 "Tab icon: Car" = "Flikikon: Bil";
@@ -4434,9 +4435,30 @@
 // English fallback values pending translation
 "Vehicle %@" = "Fordon %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ poster tas bort. Nya förfrågningar sparas igen när de sker.";
+"Estimated AC Efficiency" = "Uppskattad verkningsgrad vid AC-laddning";
+"The range allows for the battery percentage to round to whole points. The estimated loss of %@ can include battery heating and power used by other vehicle systems." = "Intervallet tar hänsyn till att batterinivån avrundas till hela procentenheter. I den uppskattade förlusten på %@ kan energi till batterivärme och bilens övriga system ingå.";
 "Estimated session cost %@" = "Uppskattad kostnad för laddningen %@";
 "Estimated cost of priced energy %@" = "Uppskattad kostnad för energi med känt pris %@";
 "Estimated savings vs. charging immediately %@" = "Uppskattad besparing jämfört med att ladda direkt %@";
+
+"Database Backup" = "Säkerhetskopia av databasen";
+"Export Database Backup" = "Exportera databasens säkerhetskopia";
+"Restore from Backup…" = "Återställ från säkerhetskopia…";
+"Restore this database backup?" = "Återställa denna säkerhetskopia av databasen?";
+"This replaces local vehicle history, including saved locations. Accounts and credentials stay on this Mac." = "Detta ersätter lokal fordonshistorik och sparade platser. Konton och inloggningsuppgifter stannar på denna Mac.";
+"Database backup exported." = "Databasens säkerhetskopia exporterades.";
+"Database restored. Reopen Hisingen to reload cached vehicle readings." = "Databasen återställdes. Öppna Hisingen igen för att läsa in sparade fordonsdata.";
+"The backup could not be restored." = "Det gick inte att återställa säkerhetskopian.";
+
+"This file is not a Hisingen database backup." = "Den här filen är inte en Hisingen-säkerhetskopia av databasen.";
+"Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen kunde inte spara en säkerhetskopia av den aktuella databasen, så ingenting återställdes.";
+"Choose a different location. Hisingen cannot export over its own database file." = "Välj en annan plats. Hisingen kan inte exportera över sin egen databasfil.";
+
+"The command outcome is unknown. Check the vehicle before retrying." = "Kommandots resultat är okänt. Kontrollera bilen innan du försöker igen.";
+"The Hisingen app is still working on another request. Try again in a moment." = "Hisingen-appen arbetar fortfarande med en annan begäran. Försök igen om en stund.";
+"The Hisingen app did not accept the request, so nothing was sent. Try again." = "Hisingen-appen tog inte emot begäran, så inget skickades. Försök igen.";
+"Waiting for the Hisingen app to finish the request." = "Väntar på att Hisingen-appen ska slutföra begäran.";
+"The running Hisingen app did not answer the refresh. Quit Hisingen to refresh from the saved session." = "Den aktiva Hisingen-appen svarade inte på uppdateringen. Avsluta Hisingen för att uppdatera från den sparade sessionen.";
 
 // Solar charging advice.
 "Solar charging advice" = "Råd om solcellsladdning";
