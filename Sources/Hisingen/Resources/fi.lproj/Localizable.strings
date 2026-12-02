@@ -3222,6 +3222,7 @@
 "Vehicle Calculation. Share of the period's energy used for driving, climate, the battery and other systems." = "Ajoneuvon laskenta. Kauden energiasta ajamiseen, ilmastointiin, akkuun ja muihin järjestelmiin käytetty osuus.";
 "Cold Battery" = "Kylmä akku";
 "Charging power may be limited while the battery is cold." = "Latausteho voi olla rajoitettu, kun akku on kylmä.";
+"Possible DC taper" = "DC-latausteho voi laskea";
 "Other" = "Muut";
 "Bulb failure" = "Lampun vika";
 "Include VIN and registration" = "Sisällytä VIN ja rekisteritiedot";
@@ -4418,5 +4419,27 @@
 "Vehicle %@" = "Ajoneuvo %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ merkintää poistetaan. Uudet pyynnöt kirjataan taas, kun ne tapahtuvat.";
 
+// Solar charging advice.
+"Solar charging advice" = "Aurinkolatauksen neuvonta";
+"Solar advice is available at the paired charger." = "Aurinkolatauksen neuvonta on käytettävissä yhdistetyllä laturilla.";
+"Link a charger to a saved charge location to see solar advice." = "Yhdistä laturi tallennettuun latauspaikkaan nähdäksesi aurinkolatausneuvot.";
+"Choose the paired charge location for this forecast." = "Valitse ennusteelle yhdistetty latauspaikka.";
+"Solar advice needs a current battery reading and charge limit." = "Aurinkolatausneuvot vaativat ajantasaisen varaustason ja latausrajan.";
+"Waiting for a live grid reading with export data." = "Odotetaan ajantasaista mittausta verkkoon syötetystä tehosta.";
+"Grid export" = "Syöttö sähköverkkoon";
+"Estimated panel output" = "Arvioitu paneeliteho";
+"Grid export and forecast output cover the planned charging rate." = "Verkkoon syötetty teho ja ennustettu paneeliteho kattavat suunnitellun lataustehon.";
+"Grid export or forecast output is below the planned charging rate." = "Verkkoon syötetty tai ennustettu paneeliteho jää alle suunnitellun lataustehon.";
+"Stronger sun forecast at %@." = "Ennusteessa voimakkaampaa auringonpaistetta: %@.";
+"Any hour" = "Mikä tahansa tunti";
+"One peak per day" = "Yksi huippu päivässä";
+"One peak per day, half weight at night" = "Yksi huippu päivässä, yöllä puolet painosta";
+"Monthly Demand Peaks" = "Kuukauden tehohuiput";
+"Demand rule" = "Tehohuippujen sääntö";
+"No completed meter hours available." = "Mittarista ei ole saatavilla täysiä tunteja.";
+"Estimated household cap" = "Kodin arvioitu tehoraja";
+"Estimated household cap: %@" = "Kodin arvioitu tehoraja: %@";
+"No window fits the cap with available meter data." = "Mittaritietojen perusteella mikään aikaväli ei alita rajaa.";
+"The cap filters suggested charging windows using past household demand. It does not control the charger." = "Raja suodattaa latausehdotuksia kodin aiemman kulutuksen perusteella. Se ei ohjaa laturia.";
 "%@ to %@ over %@ while conditioning was reported active." = "Varaus laski tasolta %@ tasolle %@ ajassa %@, kun esilämmitys ilmoitettiin aktiiviseksi.";
 "Some apparent loss may reverse as the battery warms." = "Osa näennäisestä häviöstä voi palautua akun lämmetessä.";
