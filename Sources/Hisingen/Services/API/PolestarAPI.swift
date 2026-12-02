@@ -432,6 +432,7 @@ actor PolestarAPI {
         }
         if let pageID = PolestarSignInPage.keycloakPageID(in: html), pageID != "login" {
             logger.info("Polestar Keycloak requested additional sign-in step \(pageID, privacy: .public)")
+            throw PolestarError.authenticationRequired(.additionalStepRequired)
         }
         throw PolestarError.authenticationRequired(.callbackRejected)
     }

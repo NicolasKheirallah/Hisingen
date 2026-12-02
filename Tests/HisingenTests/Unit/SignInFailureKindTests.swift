@@ -16,6 +16,15 @@ struct SignInFailureKindTests {
     }
 
     @Test
+    func additionalSignInStepMapsToTheInteractiveChallengeKind() {
+        let error = VehicleServiceError.authenticationRequired(
+            provider: .polestar,
+            reason: .additionalStepRequired
+        )
+        #expect(SignInFailureKind.classify(error, provider: .polestar) == .interactiveChallenge)
+    }
+
+    @Test
     func expiredSessionMapsToTheSessionExpiredKind() {
         let error = VehicleServiceError.authenticationRequired(provider: .polestar, reason: .expiredSession)
         #expect(SignInFailureKind.classify(error, provider: .polestar) == .sessionExpired)

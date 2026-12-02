@@ -35,6 +35,12 @@ struct PolestarKeycloakSignInPageTests {
             #"<span>Invalid username or password.</span>"#
         ))
     }
+
+    @Test func javascriptURLHexAndUnicodeEscapesAreUnwrapped() {
+        #expect(PolestarSignInPage.unescapeKeycloakURL(
+            #"https:\x2f\/auth.polestar.com\u002fpath\u0026x=1"#
+        ) == "https://auth.polestar.com/path&x=1")
+    }
 }
 
 @Suite(.serialized)
@@ -90,9 +96,13 @@ struct PolestarKeycloakAuthenticationTests {
         }
     }
 
-    @Test func keycloakAdditionalStepUsesInteractiveFallback() async throws {
+    @Test(arguments: [
+        "login-otp", "login-config-totp", "login-update-password",
+        "login-verify-email", "select-authenticator"
+    ])
+    func keycloakAdditionalStepUsesInteractiveFallback(_ pageID: String) async throws {
         let api = await makeAPI()
-        await KeycloakTransport.fixture.setAdditionalStep("login-otp")
+        await KeycloakTransport.fixture.setAdditionalStep(pageID)
 
         do {
             _ = try await api.obtainAuthorizationCode(
@@ -101,8 +111,8 @@ struct PolestarKeycloakAuthenticationTests {
             )
             Issue.record("Additional Keycloak step completed without user interaction")
         } catch let error as PolestarError {
-            guard case .authenticationRequired(.callbackRejected) = error else {
-                Issue.record("Expected callbackRejected, got \(error)")
+            guard case .authenticationRequired(.additionalStepRequired) = error else {
+                Issue.record("Expected additionalStepRequired, got \(error)")
                 return
             }
         }
@@ -138,6 +148,24 @@ struct PolestarKeycloakAuthenticationTests {
             }
         }
     }
+
+    @Test func wrongStateDoesNotReturnAKeycloakAuthorizationCode() async throws {
+        let api = await makeAPI()
+        await KeycloakTransport.fixture.useWrongCallbackState()
+
+        do {
+            _ = try await api.obtainAuthorizationCode(
+                email: "driver@example.com",
+                password: "secret+value"
+            )
+            Issue.record("Callback with the wrong state was accepted")
+        } catch let error as PolestarError {
+            guard case .authenticationRequired(.callbackRejected) = error else {
+                Issue.record("Expected callbackRejected, got \(error)")
+                return
+            }
+        }
+    }
 }
 
 private actor KeycloakFixture {
@@ -151,6 +179,7 @@ private actor KeycloakFixture {
     private var state: String?
     private var form: [String: String] = [:]
     private var shouldOmitCallbackCode = false
+    private var shouldUseWrongCallbackState = false
 
     func reset(initialPage: InitialPage) {
         self.initialPage = initialPage
@@ -158,6 +187,7 @@ private actor KeycloakFixture {
         state = nil
         form = [:]
         shouldOmitCallbackCode = false
+        shouldUseWrongCallbackState = false
     }
 
     func setAdditionalStep(_ pageID: String) {
@@ -166,6 +196,10 @@ private actor KeycloakFixture {
 
     func omitCallbackCode() {
         shouldOmitCallbackCode = true
+    }
+
+    func useWrongCallbackState() {
+        shouldUseWrongCallbackState = true
     }
 
     func formValue(_ key: String) -> String? {
@@ -222,8 +256,9 @@ private actor KeycloakFixture {
 
     private func authorizationRedirect(code: String) -> KeycloakTransport.Response {
         let codeQuery = shouldOmitCallbackCode ? "" : "code=\(code)&"
+        let callbackState = shouldUseWrongCallbackState ? "wrong" : state ?? "missing"
         return redirect(
-            "https://www.polestar.com/sign-in-callback?\(codeQuery)state=\(state ?? "missing")"
+            "https://www.polestar.com/sign-in-callback?\(codeQuery)state=\(callbackState)"
         )
     }
 

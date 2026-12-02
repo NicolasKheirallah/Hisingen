@@ -77,10 +77,20 @@ enum PolestarSignInPage {
     }
 
     static func unescapeKeycloakURL(_ value: String) -> String {
-        value.replacingOccurrences(of: #"\/"#, with: "/")
+        var result = value.replacingOccurrences(of: #"\/"#, with: "/")
             .replacingOccurrences(of: "&amp;", with: "&", options: [.caseInsensitive])
             .replacingOccurrences(of: "&#38;", with: "&")
             .replacingOccurrences(of: "&#x26;", with: "&", options: [.caseInsensitive])
+        let escapes = [
+            (#"\u0026"#, "&"), (#"\u002f"#, "/"), (#"\u003a"#, ":"),
+            (#"\x26"#, "&"), (#"\x2f"#, "/"), (#"\x3a"#, ":")
+        ]
+        for (escaped, replacement) in escapes {
+            result = result.replacingOccurrences(
+                of: escaped, with: replacement, options: [.caseInsensitive]
+            )
+        }
+        return result
     }
 
     /// Whether a PingFederate or Keycloak response page reports rejected credentials.
