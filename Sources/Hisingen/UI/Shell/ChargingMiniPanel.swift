@@ -218,6 +218,9 @@ private struct ChargingMiniPanelView: View {
             .foregroundStyle(HisingenTheme.inkMuted)
             EnergyLine(level: readout.batteryPercentage, target: nil, isCharging: readout.isLiveCharging)
                 .accessibilityHidden(true)
+            if let homeCharging {
+                LiveChargingCostGlance(state: state, model: homeCharging)
+            }
             ChargingBottleneckView(state: state, homeCharging: homeCharging)
         }
         .padding(12)
@@ -232,5 +235,21 @@ private struct ChargingMiniPanelView: View {
                                           lineWidth: 1))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.text("Charging status"))
+    }
+}
+
+@MainActor
+private struct LiveChargingCostGlance: View {
+    let state: VehicleState
+    @ObservedObject var model: HomeChargingModel
+
+    var body: some View {
+        if let input = model.cardInput(for: state), let cost = HomeChargingCardModel.make(input).sessionCostLine {
+            Text(cost)
+                .hisType(.caption)
+                .monospacedDigit()
+                .foregroundStyle(HisingenTheme.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }

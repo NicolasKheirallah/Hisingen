@@ -4433,6 +4433,9 @@
 "The GPX track could not be created." = "The GPX track could not be created.";
 "Selected Session Samples" = "Selected Session Samples";
 "Selected session" = "Selected session";
+"Estimated session cost %@" = "Estimated session cost %@";
+"Estimated cost of priced energy %@" = "Estimated cost of priced energy %@";
+"Estimated savings vs. charging immediately %@" = "Estimated savings vs. charging immediately %@";
 
 // Solar charging advice.
 "Solar charging advice" = "Solar charging advice";
