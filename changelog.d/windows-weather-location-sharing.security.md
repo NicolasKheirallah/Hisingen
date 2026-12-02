@@ -1,0 +1,1 @@
+- **Windows asks for permission before sharing vehicle coordinates for weather.** The option starts off in Privacy settings. Weather from Open-Meteo stays associated with the rounded location and the service’s own observation time.

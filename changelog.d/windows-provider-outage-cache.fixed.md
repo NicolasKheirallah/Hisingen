@@ -1,0 +1,1 @@
+- **Windows retains the last usable vehicle readings during an unavailable refresh.** A rate-limited Volvo endpoint also leaves readings from the other successful endpoint available.

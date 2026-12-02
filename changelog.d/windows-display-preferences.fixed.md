@@ -1,0 +1,1 @@
+- **Saved clock and distance preferences now update Windows readouts.** The clock choice applies to Plan, Car and Log; distance units apply to Now range and Log trip distances.

@@ -1,0 +1,1 @@
+- **Plan saves driver-seat and steering-wheel heating for the next Polestar climate start.** Hisingen offers these choices when the selected car reports support.

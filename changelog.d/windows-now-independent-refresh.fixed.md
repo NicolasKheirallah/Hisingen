@@ -1,0 +1,1 @@
+- **Windows shows vehicle readings while optional services refresh.** Charger, price, weather and command capability results update the page as they arrive, and late results from a previous vehicle selection cannot replace the current page.

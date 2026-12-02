@@ -1,0 +1,1 @@
+- **Redesigned the charging card on Windows Now.** Charging now reads as a live visual summary with power, time to target, battery progress and responsive reported specifications instead of one raw line per value, and the estimated range is shown as a whole number.

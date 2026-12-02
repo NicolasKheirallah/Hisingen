@@ -1,0 +1,1 @@
+- **Windows records vehicle charging sessions from dated telemetry.** The recorder keeps each car’s active session across restarts and writes completed sessions to Log. Energy remains unknown when the power reports cannot support an estimate.

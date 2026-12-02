@@ -1,0 +1,23 @@
+{
+  "CompactFlyoutRefresh.Text": "Refresh",
+  "CompactFlyoutChecked.Text": "Checked {0}",
+  "CompactFlyoutLastKnownAt.Text": "Last known readings · {0}",
+  "CompactFlyoutLastKnown.Text": "Last known readings",
+  "CompactFlyoutDepartureLabel.Text": "Departure",
+  "CompactFlyoutFinishLabel.Text": "Estimated finish",
+  "CompactFlyoutLocked.Text": "Locked",
+  "CompactFlyoutUnlocked.Text": "Unlocked",
+  "CompactFlyoutClimateRunning.Text": "Running",
+  "CompactFlyoutClimateOff.Text": "Off",
+  "CompactFlyoutReady.Text": "Ready",
+  "CompactFlyoutUnavailable.Text": "Unavailable",
+  "CompactFlyoutOpenNow.Text": "Open Now",
+  "CompactFlyoutOpenHisingen.Text": "Open Hisingen",
+  "CompactFlyoutOpenHisingenDetail.Text": "Now, Plan, Log and Car · Ctrl+Alt+P",
+  "CompactFlyoutOfflineNotice.Text": "Hisingen can't reach the car service. Controls return when it answers.",
+  "CompactFlyoutTryAgain.Text": "Try Again",
+  "CompactFlyoutNoCar.Text": "No car yet",
+  "CompactFlyoutNoCarDetail.Text": "Sign in to your car account to see battery, range and controls here.",
+  "CompactFlyoutSignIn.Text": "Sign in",
+  "CompactFlyoutSignInDetail.Text": "Opens Hisingen"
+}

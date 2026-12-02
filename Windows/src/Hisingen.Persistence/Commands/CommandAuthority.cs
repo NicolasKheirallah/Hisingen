@@ -1,0 +1,1189 @@
+using System.Globalization;
+using Hisingen.Domain;
+using Hisingen.Persistence.Security;
+using Hisingen.Persistence.Trips;
+using Microsoft.Data.Sqlite;
+
+namespace Hisingen.Persistence.Commands;
+
+/// <summary>All 33 vehicle command cases from the source command catalog.</summary>
+public enum CommandCase
+{
+    StartClimate, StopClimate, StartPreCleaning, StopPreCleaning,
+    Lock, LockReducedGuard, Unlock, UnlockTrunk, OpenTailgate, CloseTailgate,
+    OpenWindows, CloseWindows, FlashLights, HonkAndFlash, HonkHorn,
+    SetChargeTarget, SetAmpLimit, StartChargingOverride, StopChargingOverride,
+    SetGlobalChargeTimer, SetClimateTimer, DeleteClimateTimer,
+    ScheduleOta, InstallOtaNow, CancelOta,
+    CreateChargeLocationAtCar, UpdateChargeLocationAlias, UpdateChargeLocationAmpLimit,
+    UpdateChargeLocationMinimumSoc, SetChargeLocationOptimisedCharging, DeleteChargeLocation,
+    StartEngine, StopEngine
+}
+
+public enum CommandStatus
+{
+    DeniedOptIn, DeniedCapability, DeniedScope, DeniedParameters, DeniedCooldown,
+    DeniedConfirmation, Cancelled, TimedOut, TransportFailed, Delivered, Observed,
+    // Appended so existing numeric values keep their meaning. The transport was entered and its
+    // wait ran out, so the vehicle may already have the command: never shown as not sent.
+    UnknownOutcome,
+    // Appended. An undo offered only inside the thirty-second window after delivery.
+    UndoExpired
+}
+
+public readonly record struct CommandRequest(
+    CommandCase Case,
+    TripHistoryScope Scope,
+    IReadOnlyDictionary<string, string> Parameters,
+    string Feature,
+    string Capability,
+    bool RequiresConfirmation);
+
+public readonly record struct CommandResult(
+    CommandStatus Status,
+    string ReceiptId,
+    DateTimeOffset At,
+    TimeSpan? RetryAfter = null);
+
+public interface IOwnerVerifier
+{
+    /// <summary>True when the owner asked to be verified for routine commands too.</summary>
+    bool RequiredForEveryCommand => false;
+
+    Task<bool> VerifyAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Verifies the owner for one concrete command. The default keeps existing verifiers working;
+    /// scoped implementations can name the command and the masked vehicle in their prompt.
+    /// </summary>
+    Task<bool> VerifyAsync(CommandRequest request, CancellationToken cancellationToken) =>
+        VerifyAsync(cancellationToken);
+}
+
+public interface ICommandTransport
+{
+    Task<bool> SendAsync(CommandRequest request, string receiptId, CancellationToken cancellationToken);
+}
+
+/// <summary>The source risk tiers. Only the non-routine tiers prompt and offer an undo.</summary>
+public enum CommandRiskLevel
+{
+    Routine,
+    SecuritySensitive,
+    Destructive
+}
+
+public enum CommandParameterKind
+{
+    Integer,
+    Boolean,
+    Text,
+    TimeOfDay,
+    Weekdays,
+    ClimateTemperature
+}
+
+/// <summary>
+/// One input a case accepts. The same specification drives the UI query and the pre-send
+/// validation, so a control can never advertise a shape the authority would refuse.
+/// </summary>
+public sealed record CommandParameterSpec(
+    string Name,
+    CommandParameterKind Kind,
+    bool Required,
+    int? Minimum = null,
+    int? Maximum = null,
+    int? MaxLength = null,
+    string? Example = null)
+{
+    public string Description => Kind switch
+    {
+        CommandParameterKind.Integer =>
+            $"{Name} (whole number {Minimum}-{Maximum}{(Required ? ", required" : ", optional")})",
+        CommandParameterKind.ClimateTemperature =>
+            $"{Name} (16-30 in half-degree steps{(Required ? ", required" : ", optional")})",
+        CommandParameterKind.Boolean =>
+            $"{Name} (true or false{(Required ? ", required" : ", optional")})",
+        CommandParameterKind.Text =>
+            $"{Name} (text, at most {MaxLength} characters{(Required ? ", required" : ", optional")})",
+        CommandParameterKind.TimeOfDay =>
+            $"{Name} (HH:MM{(Required ? ", required" : ", optional")})",
+        _ => $"{Name} (comma-separated weekdays{(Required ? ", required" : ", optional")})"
+    };
+}
+
+/// <summary>
+/// A read-only answer to "can this case run, and if not, why?". Identity is deliberately absent:
+/// reasons never carry a VIN, account, token or credential value.
+/// </summary>
+public sealed record CommandCaseAvailability(
+    CommandCase Case,
+    string CommandName,
+    string RequiredFeature,
+    bool Enabled,
+    bool CapabilityEnabled,
+    bool GrantAvailable,
+    CredentialGrant RequiredGrant,
+    IReadOnlyList<CommandParameterSpec> Parameters,
+    CommandRiskLevel Risk,
+    bool RequiresConfirmation,
+    string ConfirmationReason,
+    TimeSpan Cooldown,
+    TimeSpan CooldownRemaining,
+    TimeSpan UndoRemaining,
+    bool Blocked,
+    CommandStatus? BlockingStatus,
+    string Reason)
+{
+    public bool Available => !Blocked;
+}
+
+/// <summary>
+/// What a shell needs to show a real consent dialog. The vehicle is identified by a masked
+/// suffix only; the full VIN and the account never leave the authority.
+/// </summary>
+public sealed record CommandConfirmationRequest(
+    CommandCase Case,
+    string CommandName,
+    string CliName,
+    string VehicleDisplay,
+    string VinSuffix,
+    string RiskReason,
+    bool RequiresOwner)
+{
+    // Shared wording for the shell dialog and the Windows Hello prompt. Localized templates are
+    // passed in by the app; these defaults keep the composition testable without WinUI resources.
+    public const string PromptTemplate = "Confirm {0} for {1}.";
+    public const string VehicleSuffixTemplate = "vehicle ending in {0}";
+
+    /// <summary>The named prompt for this command, with the VIN reduced to its suffix.</summary>
+    public string PromptText => ComposePrompt(CommandName, DescribeVehicle(VinSuffix));
+
+    public static string ComposePrompt(string action, string vehicle, string? template = null) =>
+        string.Format(CultureInfo.CurrentUICulture, template ?? PromptTemplate, action, vehicle);
+
+    public static string DescribeVehicle(string vin, string? template = null) =>
+        string.Format(CultureInfo.CurrentUICulture, template ?? VehicleSuffixTemplate, SuffixOf(vin));
+
+    public static string SuffixOf(string vin)
+    {
+        ArgumentNullException.ThrowIfNull(vin);
+        var trimmed = vin.Trim().ToUpperInvariant();
+        return trimmed.Length <= 4 ? trimmed : trimmed[^4..];
+    }
+
+    public static CommandConfirmationRequest Create(
+        CommandRequest request, CommandRiskLevel risk, bool requiresOwner)
+    {
+        ArgumentNullException.ThrowIfNull(request.Scope);
+        var suffix = SuffixOf(request.Scope.Vin);
+        var riskReason = risk switch
+        {
+            CommandRiskLevel.SecuritySensitive =>
+                "This unlocks, opens or sounds the car outside your view. Confirm before it is sent.",
+            CommandRiskLevel.Destructive =>
+                "This removes saved settings or starts a software install now and cannot be taken back. Confirm before it is sent.",
+            _ => "This is a routine command. Confirm before the car receives it."
+        };
+        var cliName = CliCommandTable.Find(request.Case.ToString())?.Name
+            ?? request.Case.ToString().ToLowerInvariant();
+        return new CommandConfirmationRequest(
+            request.Case, request.Case.ToString(), cliName,
+            $"{request.Scope.Provider} vehicle ending {suffix}", suffix, riskReason, requiresOwner);
+    }
+}
+
+/// <summary>Risk and timing policy derived from the command, never from the caller's flags.</summary>
+public static class CommandRisk
+{
+    public static CommandRiskLevel LevelFor(CommandCase command) => command switch
+    {
+        CommandCase.Unlock or CommandCase.UnlockTrunk or CommandCase.OpenTailgate
+            or CommandCase.OpenWindows or CommandCase.StartEngine
+            or CommandCase.HonkHorn or CommandCase.HonkAndFlash => CommandRiskLevel.SecuritySensitive,
+        CommandCase.InstallOtaNow or CommandCase.DeleteClimateTimer
+            or CommandCase.DeleteChargeLocation => CommandRiskLevel.Destructive,
+        _ => CommandRiskLevel.Routine
+    };
+
+    // Source RemoteCommand.risk: security-sensitive and destructive commands prompt; routine
+    // commands do not. Honk and flash were deliberately promoted to security-sensitive.
+    public static bool RequiresConfirmation(CommandCase command) =>
+        LevelFor(command) != CommandRiskLevel.Routine;
+
+    // Source CommandCooldown.interval: unlisted commands have no interval, never a refusal.
+    public static TimeSpan CooldownFor(CommandCase command) => command switch
+    {
+        CommandCase.Lock or CommandCase.LockReducedGuard => TimeSpan.FromSeconds(30),
+        CommandCase.OpenWindows or CommandCase.CloseWindows
+            or CommandCase.StartEngine or CommandCase.StopEngine => TimeSpan.FromSeconds(60),
+        CommandCase.StartClimate or CommandCase.StopClimate
+            or CommandCase.StartPreCleaning or CommandCase.StopPreCleaning
+            or CommandCase.StartChargingOverride or CommandCase.StopChargingOverride => TimeSpan.FromSeconds(120),
+        _ => TimeSpan.Zero
+    };
+}
+
+/// <summary>
+/// The parameter table for all 33 cases. A case with no inputs has an explicit empty schema:
+/// supplying an argument to it is a rejected, not silently ignored, request.
+/// </summary>
+public static class CommandParameters
+{
+    private static readonly IReadOnlyDictionary<string, string> Empty =
+        new Dictionary<string, string>(StringComparer.Ordinal);
+
+    private static readonly HashSet<string> WeekdayNames =
+        new(["mon", "tue", "wed", "thu", "fri", "sat", "sun"], StringComparer.Ordinal);
+
+    private static readonly Dictionary<CommandCase, CommandParameterSpec[]> Schemas = BuildSchemas();
+
+    static CommandParameters()
+    {
+        var missing = Enum.GetValues<CommandCase>()
+            .Where(command => !Schemas.ContainsKey(command)).ToArray();
+        if (missing.Length > 0)
+        {
+            throw new InvalidOperationException(
+                $"Command parameter schemas are missing for: {string.Join(", ", missing)}.");
+        }
+    }
+
+    public static int Count => Schemas.Count;
+
+    public static IReadOnlyList<CommandParameterSpec> For(CommandCase command) =>
+        Schemas.TryGetValue(command, out var specs) ? specs : Array.Empty<CommandParameterSpec>();
+
+    /// <summary>Canonical values for the required inputs, used by previews and deterministic tests.</summary>
+    public static IReadOnlyDictionary<string, string> DefaultsFor(CommandCase command)
+    {
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var spec in For(command))
+        {
+            if (spec.Required && spec.Example is not null)
+            {
+                values[spec.Name] = spec.Example;
+            }
+        }
+
+        return values;
+    }
+
+    /// <summary>
+    /// Validates against the case's schema. The reason contains only parameter and command names,
+    /// never a supplied value, so it is safe to render in a disabled control or a banner.
+    /// </summary>
+    public static bool Validate(CommandRequest request, out string reason) =>
+        Validate(request.Case, request.Parameters, out reason);
+
+    public static bool Validate(
+        CommandCase command,
+        IReadOnlyDictionary<string, string>? parameters,
+        out string reason)
+    {
+        parameters ??= Empty;
+        var specs = For(command);
+        var known = new HashSet<string>(specs.Select(spec => spec.Name), StringComparer.Ordinal);
+        foreach (var key in parameters.Keys)
+        {
+            if (!known.Contains(key))
+            {
+                reason = $"Unexpected parameter for {command}.";
+                return false;
+            }
+        }
+
+        foreach (var spec in specs)
+        {
+            if (!parameters.TryGetValue(spec.Name, out var raw))
+            {
+                if (spec.Required)
+                {
+                    reason = $"Missing required parameter: {spec.Description}.";
+                    return false;
+                }
+
+                continue;
+            }
+
+            if (!Valid(spec, raw))
+            {
+                reason = $"Invalid value for {spec.Description}.";
+                return false;
+            }
+        }
+
+        reason = string.Empty;
+        return true;
+    }
+
+    private static bool Valid(CommandParameterSpec spec, string raw) => spec.Kind switch
+    {
+        CommandParameterKind.Integer =>
+            int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
+            && spec.Minimum is int minimum && value >= minimum
+            && spec.Maximum is int maximum && value <= maximum,
+        CommandParameterKind.ClimateTemperature => IsClimateTemperature(raw),
+        CommandParameterKind.Boolean => raw is "true" or "false",
+        CommandParameterKind.Text => !string.IsNullOrWhiteSpace(raw) && raw.Length <= spec.MaxLength,
+        CommandParameterKind.TimeOfDay => IsTimeOfDay(raw),
+        CommandParameterKind.Weekdays => IsWeekdays(raw, spec.MaxLength ?? 64),
+        _ => false
+    };
+
+    public static bool IsClimateTemperature(string raw) =>
+        decimal.TryParse(raw, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value)
+        && value is >= 16 and <= 30 && value * 2 == decimal.Truncate(value * 2);
+
+    private static bool IsTimeOfDay(string raw)
+    {
+        var parts = raw.Split(':');
+        return parts.Length == 2
+            && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var hour)
+            && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var minute)
+            && hour is >= 0 and <= 23 && minute is >= 0 and <= 59;
+    }
+
+    private static bool IsWeekdays(string raw, int maxLength)
+    {
+        if (string.IsNullOrWhiteSpace(raw) || raw.Length > maxLength)
+        {
+            return false;
+        }
+
+        var days = raw.Split(',');
+        return days.Length > 0 && days.All(day => WeekdayNames.Contains(day.Trim().ToLowerInvariant()));
+    }
+
+    private static Dictionary<CommandCase, CommandParameterSpec[]> BuildSchemas()
+    {
+        CommandParameterSpec Text(string name, bool required = true) =>
+            new(name, CommandParameterKind.Text, required, MaxLength: 64, Example: "loc-1");
+        CommandParameterSpec Integer(string name, int min, int max, string example, bool required = true) =>
+            new(name, CommandParameterKind.Integer, required, min, max, Example: example);
+        CommandParameterSpec Switch(string name, bool required = true) =>
+            new(name, CommandParameterKind.Boolean, required, Example: "true");
+
+        CommandParameterSpec[] Timer() =>
+        [
+            Integer("hour", 0, 23, "7"),
+            Integer("minute", 0, 59, "30"),
+            Switch("active", required: false),
+            new("start", CommandParameterKind.TimeOfDay, false, Example: "07:30"),
+            new("stop", CommandParameterKind.TimeOfDay, false, Example: "17:00"),
+            new("weekdays", CommandParameterKind.Weekdays, false, MaxLength: 64, Example: "mon,tue")
+        ];
+
+        return new Dictionary<CommandCase, CommandParameterSpec[]>
+        {
+            [CommandCase.StartClimate] = [
+                new("temperature", CommandParameterKind.ClimateTemperature, false, Example: "22"),
+                Integer("frontLeftSeat", 0, 3, "0", required: false),
+                Integer("frontRightSeat", 0, 3, "0", required: false),
+                Integer("rearLeftSeat", 0, 3, "0", required: false),
+                Integer("rearRightSeat", 0, 3, "0", required: false),
+                Integer("steeringWheel", 0, 3, "0", required: false)],
+            [CommandCase.StopClimate] = [],
+            [CommandCase.StartPreCleaning] = [],
+            [CommandCase.StopPreCleaning] = [],
+            [CommandCase.Lock] = [],
+            [CommandCase.LockReducedGuard] = [],
+            [CommandCase.Unlock] = [],
+            [CommandCase.UnlockTrunk] = [],
+            [CommandCase.OpenTailgate] = [],
+            [CommandCase.CloseTailgate] = [],
+            [CommandCase.OpenWindows] = [],
+            [CommandCase.CloseWindows] = [],
+            [CommandCase.FlashLights] = [],
+            [CommandCase.HonkAndFlash] = [],
+            [CommandCase.HonkHorn] = [],
+            [CommandCase.SetChargeTarget] = [Integer("percent", 0, 100, "50")],
+            [CommandCase.SetAmpLimit] = [Integer("amps", 6, 32, "16")],
+            [CommandCase.StartChargingOverride] = [],
+            [CommandCase.StopChargingOverride] = [],
+            [CommandCase.SetGlobalChargeTimer] = Timer(),
+            [CommandCase.SetClimateTimer] =
+                [.. Timer(), Text("id", required: false), Integer("index", 0, 31, "0", required: false)],
+            [CommandCase.DeleteClimateTimer] = [Text("id")],
+            [CommandCase.ScheduleOta] = [Integer("minutes", 1, 720, "120")],
+            [CommandCase.InstallOtaNow] = [],
+            [CommandCase.CancelOta] = [],
+            [CommandCase.CreateChargeLocationAtCar] =
+            [
+                new("alias", CommandParameterKind.Text, true, MaxLength: 64, Example: "Home"),
+                Integer("amps", 6, 32, "16", required: false),
+                Integer("soc", 0, 100, "40", required: false),
+                Switch("optimisedCharging", required: false)
+            ],
+            [CommandCase.UpdateChargeLocationAlias] = [Text("id"), new("alias", CommandParameterKind.Text, true, MaxLength: 64, Example: "Work")],
+            [CommandCase.UpdateChargeLocationAmpLimit] = [Text("id"), Integer("amps", 6, 32, "16")],
+            [CommandCase.UpdateChargeLocationMinimumSoc] = [Text("id"), Integer("percent", 0, 100, "40")],
+            [CommandCase.SetChargeLocationOptimisedCharging] = [Text("id"), Switch("enabled")],
+            [CommandCase.DeleteChargeLocation] = [Text("id")],
+            [CommandCase.StartEngine] = [Integer("minutes", 1, 60, "30")],
+            [CommandCase.StopEngine] = []
+        };
+    }
+}
+
+/// <summary>
+/// The single command authority shared by UI, automation and CLI entry points. Every write is
+/// denied by default. A per-vehicle/per-command-family slot is claimed atomically and held across
+/// confirmation and transport, so two entry points cannot dispatch the same command twice.
+/// </summary>
+public sealed class CommandAuthority
+{
+    /// <summary>The opt-in key used by the shell, CLI, automation and this authority's undo path.</summary>
+    public const string RemoteCommandsFeature = "remoteCommands";
+
+    /// <summary>The owner has two minutes to answer a confirmation before the command is refused.</summary>
+    public static readonly TimeSpan DefaultConfirmationTimeout = TimeSpan.FromSeconds(120);
+
+    private readonly object gate = new();
+    private readonly Dictionary<string, bool> optIns = new(StringComparer.Ordinal);
+    private readonly HashSet<(string Provider, string Account, string Vin, string Capability)> capabilities = [];
+    private readonly Dictionary<(string Provider, string Account, string Vin, CommandCase Family), DateTimeOffset> cooldowns = [];
+    private readonly HashSet<(string Provider, string Account, string Vin, CommandCase Family)> activeFamilies = [];
+    private readonly HashSet<string> delivered = new(StringComparer.Ordinal);
+    private readonly HashSet<string> observed = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, DateTimeOffset> deliveredAt = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (CommandCase Case, TripHistoryScope Scope)> undoTargets = new();
+    private readonly Dictionary<(string Provider, string Account, string Vin, CommandCase Family), DateTimeOffset> unknownHolds = [];
+    private readonly Func<DateTimeOffset> now;
+    private readonly TimeSpan timeout;
+    private readonly TimeSpan confirmationTimeout;
+    private readonly CommandReceiptStore? receiptStore;
+    private string provider = string.Empty;
+    private string account = string.Empty;
+    private string vin = string.Empty;
+
+    public CommandAuthority(
+        Func<DateTimeOffset>? now = null, TimeSpan? timeout = null, TimeSpan? confirmationTimeout = null,
+        CommandReceiptStore? receiptStore = null)
+    {
+        this.now = now ?? (() => DateTimeOffset.UtcNow);
+        this.timeout = timeout ?? TimeSpan.FromSeconds(30);
+        this.confirmationTimeout = confirmationTimeout ?? DefaultConfirmationTimeout;
+        this.receiptStore = receiptStore;
+    }
+
+    /// <summary>The selected vehicle, without exposing any credential. Null before selection.</summary>
+    public TripHistoryScope? SelectedScope
+    {
+        get
+        {
+            lock (gate)
+            {
+                return provider.Length == 0 ? null : new TripHistoryScope(provider, account, vin);
+            }
+        }
+    }
+
+    public void Select(string provider, string account, string vin)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(provider);
+        ArgumentException.ThrowIfNullOrWhiteSpace(account);
+        ArgumentException.ThrowIfNullOrWhiteSpace(vin);
+        lock (gate)
+        {
+            var normalizedVin = vin.Trim().ToUpperInvariant();
+            if (receiptStore is not null
+                && (this.provider != provider || this.account != account || this.vin != normalizedVin))
+            {
+                var scope = new TripHistoryScope(provider, account, normalizedVin);
+                foreach (var receipt in receiptStore.ReadPending(scope).Where(record => record.OutcomeUncertain))
+                {
+                    var key = (scope.Provider, scope.AccountId, scope.Vin, receipt.Command);
+                    if (receipt.ConfirmationDeadline > unknownHolds.GetValueOrDefault(key))
+                    {
+                        unknownHolds[key] = receipt.ConfirmationDeadline;
+                    }
+                }
+            }
+
+            this.provider = provider;
+            this.account = account;
+            this.vin = normalizedVin;
+        }
+    }
+
+    public void ClearSelection()
+    {
+        lock (gate) provider = account = vin = string.Empty;
+    }
+
+    public void SetOptIn(string feature, bool enabled)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(feature);
+        lock (gate)
+        {
+            optIns[feature] = enabled;
+        }
+    }
+
+    public void SetCapability(TripHistoryScope scope, string capability, bool enabled)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentException.ThrowIfNullOrWhiteSpace(capability);
+        var key = (scope.Provider, scope.AccountId, scope.Vin, capability);
+        lock (gate)
+        {
+            if (enabled)
+            {
+                capabilities.Add(key);
+            }
+            else
+            {
+                capabilities.Remove(key);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- activation
+    // These are the shell-facing entry points for preference and capability changes. They are
+    // additive: SetOptIn/SetCapability keep their existing meaning and validation.
+
+    /// <summary>True when the named opt-in is on. Defaults to the shell's remote-controls key.</summary>
+    public bool IsOptedIn(string feature = RemoteCommandsFeature)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(feature);
+        lock (gate)
+        {
+            return optIns.GetValueOrDefault(feature);
+        }
+    }
+
+    /// <summary>Applies several preference switches at once, or changes nothing if any key is invalid.</summary>
+    public void ApplyOptIns(IReadOnlyDictionary<string, bool> values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        if (values.Any(item => string.IsNullOrWhiteSpace(item.Key)))
+        {
+            throw new ArgumentException("An opt-in key is blank.", nameof(values));
+        }
+
+        lock (gate)
+        {
+            foreach (var (feature, enabled) in values)
+            {
+                optIns[feature] = enabled;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Replaces (or augments) the capability set reported for one vehicle. Capability keys are
+    /// command case names, the same keys the automation context and the CLI already use.
+    /// </summary>
+    public void SetCapabilities(TripHistoryScope scope, IEnumerable<string> capabilityNames, bool replace = true)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(capabilityNames);
+        var names = capabilityNames.Select(name =>
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(name, nameof(capabilityNames));
+            return name;
+        }).ToArray();
+
+        lock (gate)
+        {
+            if (replace)
+            {
+                capabilities.RemoveWhere(item => item.Provider == scope.Provider
+                    && item.Account == scope.AccountId && item.Vin == scope.Vin);
+            }
+
+            foreach (var name in names)
+            {
+                capabilities.Add((scope.Provider, scope.AccountId, scope.Vin, name));
+            }
+        }
+    }
+
+    /// <summary>
+    /// One call for a shell that just learned both the remote-control consent and the vehicle's
+    /// capabilities. Both changes are applied under one lock, so a UI refresh never observes a
+    /// half-updated authority.
+    /// </summary>
+    public void ApplyActivation(
+        TripHistoryScope scope, bool optedIn, IEnumerable<string> capabilityNames, bool replaceCapabilities = true)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(capabilityNames);
+        var names = capabilityNames.Select(name =>
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(name, nameof(capabilityNames));
+            return name;
+        }).ToArray();
+        lock (gate)
+        {
+            optIns[RemoteCommandsFeature] = optedIn;
+            if (replaceCapabilities)
+            {
+                capabilities.RemoveWhere(item => item.Provider == scope.Provider
+                    && item.Account == scope.AccountId && item.Vin == scope.Vin);
+            }
+
+            foreach (var name in names)
+            {
+                capabilities.Add((scope.Provider, scope.AccountId, scope.Vin, name));
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- queries
+    // Read-only. Nothing here claims a family slot, starts a timer or performs owner verification.
+
+    public CommandCaseAvailability Describe(CommandCase command)
+    {
+        lock (gate)
+        {
+            return DescribeLocked(command);
+        }
+    }
+
+    /// <summary>One availability record for every case, in catalog order.</summary>
+    public IReadOnlyList<CommandCaseAvailability> DescribeAll()
+    {
+        lock (gate)
+        {
+            return Enum.GetValues<CommandCase>().Select(DescribeLocked).ToArray();
+        }
+    }
+
+    /// <summary>
+    /// The same query for a concrete request, including its parameters and scope. Used by a
+    /// control that is about to build a request and wants the exact reason it would be refused.
+    /// </summary>
+    public CommandCaseAvailability Describe(CommandRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request.Scope);
+        var stamp = now();
+        lock (gate)
+        {
+            var availability = DescribeLocked(request.Case);
+            var reason = BlockReason(request, stamp, checkParameters: true, out var status, out var retryAfter);
+            return availability with
+            {
+                Enabled = optIns.GetValueOrDefault(request.Feature),
+                CapabilityEnabled = capabilities.Contains((request.Scope.Provider, request.Scope.AccountId,
+                    request.Scope.Vin, request.Capability)),
+                RequiredFeature = request.Feature,
+                CooldownRemaining = retryAfter ?? availability.CooldownRemaining,
+                Blocked = reason is not null,
+                BlockingStatus = reason is null ? null : status,
+                Reason = reason ?? string.Empty
+            };
+        }
+    }
+
+    /// <summary>
+    /// Pure confirmation prompt for a case, available before dispatch so a shell can show the
+    /// dialog text in its own flow. It never asks the owner and never sends anything.
+    /// </summary>
+    public CommandConfirmationRequest ConfirmationFor(CommandRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request.Scope);
+        var risk = CommandRisk.LevelFor(request.Case);
+        var needsOwner = CommandRisk.RequiresConfirmation(request.Case) || request.RequiresConfirmation;
+        return CommandConfirmationRequest.Create(request, risk, needsOwner);
+    }
+
+    /// <summary>Whether an undo is still offered for a delivered receipt at the current time.</summary>
+    public bool CanUndo(string receiptId) => UndoRemaining(receiptId) > TimeSpan.Zero;
+
+    /// <summary>Time left in the half-open undo window; zero when there is no such offer.</summary>
+    public TimeSpan UndoRemaining(string receiptId)
+    {
+        ArgumentNullException.ThrowIfNull(receiptId);
+        lock (gate)
+        {
+            if (!undoTargets.ContainsKey(receiptId)
+                || !deliveredAt.TryGetValue(receiptId, out var sentAt))
+            {
+                return TimeSpan.Zero;
+            }
+
+            var left = CommandReceiptStore.UndoWindow - (now() - sentAt);
+            return left > TimeSpan.Zero ? left : TimeSpan.Zero;
+        }
+    }
+
+    /// <summary>Time left in the five-minute observation window; zero for unknown receipts.</summary>
+    public TimeSpan ReceiptRemaining(string receiptId)
+    {
+        ArgumentNullException.ThrowIfNull(receiptId);
+        lock (gate)
+        {
+            if (!deliveredAt.TryGetValue(receiptId, out var sentAt))
+            {
+                return TimeSpan.Zero;
+            }
+
+            var left = CommandReceiptStore.ReceiptWindow - (now() - sentAt);
+            return left > TimeSpan.Zero ? left : TimeSpan.Zero;
+        }
+    }
+
+    private CommandCaseAvailability DescribeLocked(CommandCase command)
+    {
+        var capability = ProviderCommandCatalog.Binding(command)?.Capability ?? command.ToString();
+        var risk = CommandRisk.LevelFor(command);
+        var cooldown = CommandRisk.CooldownFor(command);
+        var enabled = optIns.GetValueOrDefault(RemoteCommandsFeature);
+        var selected = provider.Length != 0;
+        var capabilityEnabled = selected && capabilities.Contains((provider, account, vin, capability));
+        var stamp = now();
+        var key = selected ? (provider, account, vin, command) : (string.Empty, string.Empty, string.Empty, command);
+        var remaining = RemainingCooldown(key, cooldown, stamp);
+        var undo = TimeSpan.Zero;
+        var blocked = false;
+        CommandStatus? status = null;
+        var reason = string.Empty;
+
+        if (!enabled)
+        {
+            blocked = true;
+            status = CommandStatus.DeniedOptIn;
+            reason = "Remote controls are switched off. Turn them on in Settings.";
+        }
+        else if (!selected)
+        {
+            blocked = true;
+            status = CommandStatus.DeniedScope;
+            reason = "No car is selected for remote commands.";
+        }
+        else if (!capabilityEnabled)
+        {
+            blocked = true;
+            status = CommandStatus.DeniedCapability;
+            reason = $"This car does not support {command}.";
+        }
+        else if (cooldown > TimeSpan.Zero && remaining > TimeSpan.Zero)
+        {
+            blocked = true;
+            status = CommandStatus.DeniedCooldown;
+            reason = $"Wait {remaining.TotalSeconds:0} seconds before sending {command} again.";
+        }
+        else
+        {
+            var hold = HoldRemaining(key, stamp);
+            if (hold > TimeSpan.Zero)
+            {
+                blocked = true;
+                status = CommandStatus.DeniedCooldown;
+                reason = $"The last {command} has an unconfirmed outcome. Wait {hold.TotalSeconds:0} seconds before trying again.";
+                remaining = hold;
+            }
+            else if (activeFamilies.Contains(key))
+            {
+                blocked = true;
+                status = CommandStatus.DeniedCooldown;
+                reason = $"{command} is already in progress.";
+            }
+        }
+
+        foreach (var receipt in undoTargets.Keys)
+        {
+            if (undoTargets[receipt].Case == command)
+            {
+                undo = UndoRemaining(receipt);
+                break;
+            }
+        }
+
+        return new CommandCaseAvailability(
+            command, command.ToString(), RemoteCommandsFeature, enabled, capabilityEnabled,
+            GrantAvailable: true, CredentialGrant.Write, CommandParameters.For(command), risk,
+            CommandRisk.RequiresConfirmation(command), ConfirmationReasonFor(risk),
+            cooldown, remaining, undo, blocked, status, reason);
+    }
+
+    private static string ConfirmationReasonFor(CommandRiskLevel risk) => risk switch
+    {
+        CommandRiskLevel.SecuritySensitive => "Unlocks, opens or sounds the car outside your view.",
+        CommandRiskLevel.Destructive => "Removes saved settings or installs software now.",
+        _ => "Routine command; no owner prompt is required by its risk."
+    };
+
+    private TimeSpan RemainingCooldown(
+        (string Provider, string Account, string Vin, CommandCase Family) key,
+        TimeSpan cooldown, DateTimeOffset stamp) =>
+        cooldown > TimeSpan.Zero && cooldowns.TryGetValue(key, out var last)
+            ? cooldown - (stamp - last)
+            : TimeSpan.Zero;
+
+    private TimeSpan HoldRemaining(
+        (string Provider, string Account, string Vin, CommandCase Family) key, DateTimeOffset stamp) =>
+        unknownHolds.TryGetValue(key, out var holdUntil) && stamp < holdUntil
+            ? holdUntil - stamp
+            : TimeSpan.Zero;
+
+    /// <summary>
+    /// The gates in dispatch order. The query reuses this method, so a reason can never disagree
+    /// with the status an execution would return.
+    /// </summary>
+    private string? BlockReason(
+        CommandRequest request, DateTimeOffset stamp, bool checkParameters,
+        out CommandStatus status, out TimeSpan? retryAfter, bool ownsFamily = false)
+    {
+        status = default;
+        retryAfter = null;
+
+        if (!optIns.GetValueOrDefault(request.Feature))
+        {
+            status = CommandStatus.DeniedOptIn;
+            return "Remote controls are switched off. Turn them on in Settings.";
+        }
+
+        if (!capabilities.Contains((request.Scope.Provider, request.Scope.AccountId,
+                request.Scope.Vin, request.Capability)))
+        {
+            status = CommandStatus.DeniedCapability;
+            return $"This car does not support {request.Case}.";
+        }
+
+        if (request.Scope.Provider != provider || request.Scope.AccountId != account
+            || request.Scope.Vin != vin)
+        {
+            status = CommandStatus.DeniedScope;
+            return "The command targets a different car than the one selected.";
+        }
+
+        if (checkParameters && !CommandParameters.Validate(request, out var parameterReason))
+        {
+            status = CommandStatus.DeniedParameters;
+            return parameterReason;
+        }
+
+        var key = FamilyKey(request);
+        var cooldown = CommandRisk.CooldownFor(request.Case);
+        var remaining = RemainingCooldown(key, cooldown, stamp);
+        if (remaining > TimeSpan.Zero)
+        {
+            status = CommandStatus.DeniedCooldown;
+            retryAfter = remaining;
+            return $"Wait {remaining.TotalSeconds:0} seconds before sending {request.Case} again.";
+        }
+
+        var hold = HoldRemaining(key, stamp);
+        if (hold > TimeSpan.Zero)
+        {
+            status = CommandStatus.DeniedCooldown;
+            retryAfter = hold;
+            return $"The last {request.Case} has an unconfirmed outcome. Wait {hold.TotalSeconds:0} seconds before trying again.";
+        }
+
+        if (!ownsFamily && activeFamilies.Contains(key))
+        {
+            status = CommandStatus.DeniedCooldown;
+            return $"{request.Case} is already in progress.";
+        }
+
+        return null;
+    }
+
+    // ---------------------------------------------------------------- execution
+
+    /// <summary>
+    /// Compatibility entry point for callers that already own an <see cref="IOwnerVerifier"/>.
+    /// The authority never prompts itself: it asks the supplied callback, which is the shell's
+    /// owner challenge. New callers should use the confirmation-callback overload below.
+    /// </summary>
+    public async Task<CommandResult> ExecuteAsync(
+        CommandRequest request, IOwnerVerifier verifier, ICommandTransport transport,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(verifier);
+        ArgumentNullException.ThrowIfNull(transport);
+        // Read before a family slot is claimed, so a throwing preference read leaves none held.
+        var needsOwner = CommandRisk.RequiresConfirmation(request.Case) || request.RequiresConfirmation
+            || verifier.RequiredForEveryCommand;
+        return await ExecuteCoreAsync(request, (_, token) => verifier.VerifyAsync(request, token), transport,
+            needsOwner, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Executes a command after asking <paramref name="confirmation"/> to show the real consent
+    /// dialog. The authority supplies the case, masked vehicle identity and risk reason; it does
+    /// not perform owner verification, hold a window or know any credential value.
+    /// </summary>
+    public async Task<CommandResult> ExecuteAsync(
+        CommandRequest request,
+        Func<CommandConfirmationRequest, CancellationToken, Task<bool>> confirmation,
+        ICommandTransport transport,
+        Func<bool>? requireConfirmationForEveryCommand = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(confirmation);
+        var needsOwner = CommandRisk.RequiresConfirmation(request.Case) || request.RequiresConfirmation
+            || (requireConfirmationForEveryCommand?.Invoke() ?? false);
+        return await ExecuteCoreAsync(request, confirmation, transport, needsOwner,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<CommandResult> ExecuteCoreAsync(
+        CommandRequest request,
+        Func<CommandConfirmationRequest, CancellationToken, Task<bool>> confirmationCallback,
+        ICommandTransport transport,
+        bool needsOwner,
+        CancellationToken cancellationToken)
+    {
+        var stamp = now();
+        string receipt;
+        var familyKey = FamilyKey(request);
+        lock (gate)
+        {
+            var reason = BlockReason(request, stamp, checkParameters: true, out var status, out var retryAfter);
+            if (reason is not null)
+            {
+                return new CommandResult(status, string.Empty, stamp, retryAfter);
+            }
+
+            // Claim the slot atomically: a second entry point cannot pass this gate while the
+            // first is waiting for owner confirmation or transport.
+            if (!activeFamilies.Add(familyKey))
+            {
+                return new CommandResult(CommandStatus.DeniedCooldown, string.Empty, stamp);
+            }
+
+            receipt = Guid.NewGuid().ToString("N");
+        }
+
+        if (needsOwner)
+        {
+            bool confirmed;
+            using var confirmation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            confirmation.CancelAfter(confirmationTimeout);
+            try
+            {
+                confirmed = await confirmationCallback(ConfirmationFor(request), confirmation.Token)
+                    .WaitAsync(confirmation.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return Finish(familyKey, CommandStatus.Cancelled, stamp);
+            }
+            catch (OperationCanceledException)
+            {
+                return Finish(familyKey, CommandStatus.TimedOut, stamp);
+            }
+            catch
+            {
+                return Finish(familyKey, CommandStatus.DeniedConfirmation, stamp);
+            }
+
+            // Re-check the account, VIN and deadline after any consent wait. A late yes cannot
+            // become delivery once the confirmation window has closed.
+            lock (gate)
+            {
+                if (confirmation.IsCancellationRequested)
+                {
+                    return Finish(familyKey, cancellationToken.IsCancellationRequested
+                        ? CommandStatus.Cancelled : CommandStatus.TimedOut, stamp);
+                }
+
+                if (!confirmed || request.Scope.Provider != provider || request.Scope.AccountId != account
+                    || request.Scope.Vin != vin)
+                {
+                    return Finish(familyKey, CommandStatus.DeniedConfirmation, stamp);
+                }
+            }
+        }
+
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        DateTimeOffset dispatchedAt;
+        lock (gate)
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return Finish(familyKey, CommandStatus.Cancelled, stamp);
+            }
+
+            dispatchedAt = now();
+            if (BlockReason(request, dispatchedAt, checkParameters: true, out var status,
+                    out var retryAfter, ownsFamily: true) is not null)
+            {
+                activeFamilies.Remove(familyKey);
+                return new CommandResult(status, string.Empty, dispatchedAt, retryAfter);
+            }
+        }
+
+        cancellation.CancelAfter(timeout);
+        try
+        {
+            var deliveredNow = await transport.SendAsync(request, receipt, cancellation.Token).ConfigureAwait(false);
+            if (!deliveredNow)
+            {
+                return Finish(familyKey, CommandStatus.TransportFailed, dispatchedAt);
+            }
+
+            lock (gate)
+            {
+                activeFamilies.Remove(familyKey);
+                delivered.Add(receipt);
+                deliveredAt[receipt] = dispatchedAt;
+                var cooldown = CommandRisk.CooldownFor(request.Case);
+                if (cooldown > TimeSpan.Zero)
+                {
+                    cooldowns[familyKey] = dispatchedAt;
+                }
+
+                if (Reversal(request, out var inverse))
+                {
+                    undoTargets[receipt] = (inverse, request.Scope);
+                }
+            }
+
+            return new CommandResult(CommandStatus.Delivered, receipt, dispatchedAt);
+        }
+        catch (OperationCanceledException)
+        {
+            return Unknown(request, familyKey, receipt, dispatchedAt);
+        }
+        catch
+        {
+            return Finish(familyKey, CommandStatus.TransportFailed, dispatchedAt);
+        }
+    }
+
+    /// <summary>
+    /// A fresh, post-dispatch observation may move a delivered receipt to Observed exactly once.
+    /// An in-flight or failed command can never be observed.
+    /// </summary>
+    public CommandStatus ConfirmObserved(
+        string receiptId, DateTimeOffset? observedAt = null, bool fresh = true)
+    {
+        ArgumentNullException.ThrowIfNull(receiptId);
+        lock (gate)
+        {
+            if (observed.Contains(receiptId))
+            {
+                return CommandStatus.Observed;
+            }
+
+            if (!fresh || !delivered.Contains(receiptId)
+                || (observedAt.HasValue && deliveredAt.TryGetValue(receiptId, out var sent)
+                    && observedAt.Value < sent))
+            {
+                return CommandStatus.TransportFailed;
+            }
+
+            delivered.Remove(receiptId);
+            observed.Add(receiptId);
+            return CommandStatus.Observed;
+        }
+    }
+
+    /// <summary>A reversal is a new, independently authorized command pinned to the original vehicle.</summary>
+    public async Task<CommandResult> UndoAsync(
+        string receiptId, IOwnerVerifier verifier, ICommandTransport transport,
+        CancellationToken cancellationToken = default)
+    {
+        (CommandCase Case, TripHistoryScope Scope) target;
+        lock (gate)
+        {
+            if (!undoTargets.TryGetValue(receiptId, out target))
+            {
+                return new CommandResult(CommandStatus.DeniedParameters, string.Empty, now());
+            }
+
+            // Half-open window: undo is offered at delivery and closed at exactly thirty seconds.
+            var at = now();
+            if (!deliveredAt.TryGetValue(receiptId, out var sentAt) || at - sentAt >= CommandReceiptStore.UndoWindow)
+            {
+                undoTargets.Remove(receiptId);
+                return new CommandResult(CommandStatus.UndoExpired, string.Empty, at);
+            }
+        }
+
+        var original = new CommandRequest(target.Case, target.Scope,
+            CommandParameters.DefaultsFor(target.Case), RemoteCommandsFeature,
+            target.Case.ToString(), true);
+        var result = await ExecuteAsync(original, verifier, transport, cancellationToken).ConfigureAwait(false);
+        if (result.Status == CommandStatus.Delivered)
+        {
+            lock (gate)
+            {
+                // The reversal consumes the original receipt: no undo-of-undo replay.
+                undoTargets.Remove(receiptId);
+            }
+        }
+
+        return result;
+    }
+
+    private static (string Provider, string Account, string Vin, CommandCase Family) FamilyKey(
+        CommandRequest request) =>
+        (request.Scope.Provider, request.Scope.AccountId, request.Scope.Vin, request.Case);
+
+    private CommandResult Finish(
+        (string Provider, string Account, string Vin, CommandCase Family) familyKey,
+        CommandStatus status, DateTimeOffset stamp)
+    {
+        lock (gate)
+        {
+            activeFamilies.Remove(familyKey);
+        }
+
+        return new CommandResult(status, string.Empty, stamp);
+    }
+
+    /// <summary>
+    /// Ends a send whose outcome is unknown. The receipt stays in the delivered ledger so a fresh
+    /// observation can still confirm it, but it is never offered as an undo target and the family
+    /// stays held for the receipt window.
+    /// </summary>
+    private CommandResult Unknown(
+        CommandRequest request,
+        (string Provider, string Account, string Vin, CommandCase Family) familyKey,
+        string receipt, DateTimeOffset stamp)
+    {
+        lock (gate)
+        {
+            activeFamilies.Remove(familyKey);
+            delivered.Add(receipt);
+            deliveredAt[receipt] = stamp;
+            unknownHolds[familyKey] = stamp + CommandReceiptStore.ReceiptWindow;
+        }
+
+        var result = new CommandResult(CommandStatus.UnknownOutcome, receipt, stamp);
+        if (receiptStore is not null)
+        {
+            try
+            {
+                new CommandReceiptLifecycle(receiptStore, now).File(request.Scope, result, request.Case,
+                    CommandObservation.RequestedValue(request.Case, request.Parameters));
+            }
+            catch (Exception error) when (error is SqliteException or IOException)
+            {
+                // The in-memory hold and uncertainty still apply if local storage is unavailable.
+            }
+        }
+
+        return result;
+    }
+
+    private static bool Reversal(CommandRequest request, out CommandCase inverse)
+    {
+        inverse = request.Case switch
+        {
+            CommandCase.Lock => CommandCase.Unlock,
+            CommandCase.Unlock => CommandCase.Lock,
+            CommandCase.OpenWindows => CommandCase.CloseWindows,
+            CommandCase.CloseWindows => CommandCase.OpenWindows,
+            CommandCase.OpenTailgate => CommandCase.CloseTailgate,
+            CommandCase.CloseTailgate => CommandCase.OpenTailgate,
+            CommandCase.StartPreCleaning => CommandCase.StopPreCleaning,
+            CommandCase.StopPreCleaning => CommandCase.StartPreCleaning,
+            CommandCase.StartClimate => CommandCase.StopClimate,
+            CommandCase.StopClimate => CommandCase.StartClimate,
+            _ => default
+        };
+        return request.Case is CommandCase.Lock or CommandCase.Unlock
+            or CommandCase.OpenWindows or CommandCase.CloseWindows
+            or CommandCase.OpenTailgate or CommandCase.CloseTailgate
+            or CommandCase.StartPreCleaning or CommandCase.StopPreCleaning
+            or CommandCase.StartClimate or CommandCase.StopClimate;
+    }
+}

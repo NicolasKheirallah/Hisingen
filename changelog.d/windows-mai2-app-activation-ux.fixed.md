@@ -1,0 +1,1 @@
+- **Hardened Windows activation.** Sign-in links and notifications now route safely, commands have bounded cancellation, and each CLI launch gets an isolated reply channel with explicit uncertain outcomes.

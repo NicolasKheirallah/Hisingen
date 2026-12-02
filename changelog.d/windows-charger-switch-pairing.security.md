@@ -1,0 +1,1 @@
+- **Windows verifies the Home Assistant switch before offering charger controls.** An action requires the discovered charger sensor and a switch on the same registered device, or the matching discovered switch for integrations that use a device-specific prefix. Confirmation requires fresh switch evidence, and the retry hold survives restart.

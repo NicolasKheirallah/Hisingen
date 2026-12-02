@@ -1,0 +1,1 @@
+- **Windows publishes shell state on the UI thread.** Log refreshes discard results for superseded readings, and Settings and Now keep presentation decisions outside their page files.

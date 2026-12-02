@@ -1,0 +1,20 @@
+{
+  "TrayMenuOpenHisingen": "Open Hisingen",
+  "TrayMenuQuickControls": "Quick Controls",
+  "TrayMenuSwitchCar": "Switch Vehicle",
+  "TrayMenuSettings": "Settings…",
+  "TrayMenuCheckForUpdates": "Check for Updates…",
+  "TrayMenuLocked": "Locked",
+  "TrayMenuUnlocked": "Unlocked",
+  "TrayMenuLastKnownReadings": "Last known readings",
+  "TrayMenuJustNow": "just now",
+  "TrayMenuCheckedFormat": "Checked {0}",
+  "TrayMenuMinutesAgoFormat": "{0} min ago",
+  "TrayMenuHoursAgoFormat": "{0} hr ago",
+  "TrayMenuDaysAgoFormat": "{0} d ago",
+  "TrayMenuChargingFinishFormat": "Charging, finish {0}",
+  "TraySaveCurrentLocation": "Save Current Location…",
+  "TrayLocationName": "Location name",
+  "TrayDisableTimer": "Disable Timer",
+  "TrayEnableTimer": "Enable Timer"
+}

@@ -1,0 +1,1 @@
+- **Windows connects to Tibber and Perific from Electricity settings.** Select a verified Tibber home for charging prices or a Perific meter for reported household energy. Credentials are kept in protected local storage.

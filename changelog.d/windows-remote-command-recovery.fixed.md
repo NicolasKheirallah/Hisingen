@@ -1,0 +1,1 @@
+- **Windows remote controls work from the tray without opening the app.** Commands recover after provider and response-format failures, keep valid controls usable after timestamp-less legacy readings, and no longer expand the main window when launched from the tray or compact tray panel.

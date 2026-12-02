@@ -1,0 +1,1 @@
+- **Windows keeps applicable Now cards visible when a reading is missing.** Charging, fuel, weather, doors, tyres and location can show their unavailable state without presenting a zero or hiding the card.

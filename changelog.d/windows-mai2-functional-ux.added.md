@@ -1,0 +1,1 @@
+- **Functional gaps close on Windows.** Capability-aware Now, Plan, Log, Car, and Settings states distinguish real readings and supported actions from unavailable provider data.

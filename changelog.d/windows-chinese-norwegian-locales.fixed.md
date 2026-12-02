@@ -1,0 +1,1 @@
+- **Traditional Chinese no longer shows Simplified Chinese.** Traditional-script tags keep a distinct `zh-Hant` identity while Simplified tags still resolve to Simplified Chinese; the bare Norwegian tag `no` resolves to Bokmål.

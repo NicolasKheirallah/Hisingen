@@ -1,0 +1,1 @@
+- **The Windows shell follows the flat Hisingen design.** The header carries the wordmark, text tabs with a 2px ink underline on the header rule, and a 40px Settings button; pages use square control cards, 36px outlined buttons, and hairline-ruled rows in light, dark and high-contrast themes.

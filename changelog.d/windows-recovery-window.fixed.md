@@ -1,0 +1,1 @@
+- **Windows shows a recovery window if its main window cannot open.** Retry opening the window or quit from the recovery screen.

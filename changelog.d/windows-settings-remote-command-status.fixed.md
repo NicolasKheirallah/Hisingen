@@ -1,0 +1,1 @@
+- **Settings shows what is blocking remote commands for the selected car.** The status distinguishes local consent, account authorization, and vehicle command discovery. Volvo permissions display the granted scopes stored for the selected account.

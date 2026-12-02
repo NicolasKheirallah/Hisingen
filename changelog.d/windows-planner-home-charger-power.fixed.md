@@ -1,0 +1,1 @@
+- **The Windows charging planner uses fresh measured wall power when available.** The selected car and its paired Home Assistant charger must both report active charging. The planner also honors the saved battery-capacity override and shows the power source used for its estimate.

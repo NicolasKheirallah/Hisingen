@@ -1,0 +1,1 @@
+- **Vehicle refresh continues while Windows is locked.** Charging and other vehicle notifications can still be evaluated until the system actually sleeps.

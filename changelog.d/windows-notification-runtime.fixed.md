@@ -1,0 +1,1 @@
+- **Deliver Windows notices after quiet hours.** Keep deferred banners queued for a bounded retry, and guard activation routing against concurrent delivery.

@@ -1,0 +1,1 @@
+- **Preserved Windows automation claims across restarts.** An action with an unknown outcome keeps its claim, and a scheduled action keeps the same claim if its retry window crosses midnight.

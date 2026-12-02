@@ -1,0 +1,1 @@
+- **Added Windows settings controls.** Appearance, language and units, electricity price, VAT and currency, quiet hours, privacy, location history, history retention, automations, launch at sign-in, and settings export and import have controls on Windows. Each control says whether Windows uses its value yet.

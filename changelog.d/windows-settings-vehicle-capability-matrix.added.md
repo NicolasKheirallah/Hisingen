@@ -1,0 +1,1 @@
+- **Settings shows the selected car’s capability matrix.** Filter readings and discovered commands by status, or export the full table as CSV without vehicle or account identifiers.

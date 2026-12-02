@@ -1,0 +1,1 @@
+- **Windows Volvo sign-in sessions now restore safely and distinguish discovery failures.** Cancelled or superseded browser flows cannot store late grants, stored grants refresh on restore, VINs can come from account discovery, Volvo ID tokens are revoked after local sign-out, and failed discovery is reported separately from a confirmed empty account.

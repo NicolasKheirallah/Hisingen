@@ -1,0 +1,1 @@
+- **Clearing location history now covers both local history databases.** Durable erase markers block recorder writes until both stores have scrubbed or removed their location data, and startup retries unfinished work.

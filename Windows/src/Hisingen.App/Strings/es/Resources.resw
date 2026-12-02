@@ -1,0 +1,4248 @@
+<?xml version='1.0' encoding='utf-8'?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <data name="NoVehicleSelected.Text" xml:space="preserve">
+    <value>Ningún vehículo seleccionado</value>
+  </data>
+  <data name="OpenMainWindow" xml:space="preserve">
+    <value>Abrir ventana principal</value>
+  </data>
+  <data name="QuitHisingen" xml:space="preserve">
+    <value>Salir de Hisingen</value>
+  </data>
+  <data name="TrayTooltipFallback" xml:space="preserve">
+    <value>Hisingen</value>
+  </data>
+  <data name="SettingsTitle.Text" xml:space="preserve">
+    <value>Ajustes</value>
+  </data>
+  <data name="SettingsSearchBox.Header" xml:space="preserve">
+    <value>Buscar en ajustes</value>
+  </data>
+  <data name="SettingsSearchBox.PlaceholderText" xml:space="preserve">
+    <value>Type to search</value>
+  </data>
+  <data name="SettingsSearchBox.AutomationProperties.Name" xml:space="preserve">
+    <value>Buscar en ajustes</value>
+  </data>
+  <data name="SettingsDestinationList.AutomationProperties.Name" xml:space="preserve">
+    <value>Settings destinations</value>
+  </data>
+  <data name="SettingsNoResults.Text" xml:space="preserve">
+    <value>No matching settings</value>
+  </data>
+  <data name="SettingsDetailPlaceholder.Text" xml:space="preserve">
+    <value>Select a setting to see its details.</value>
+  </data>
+  <data name="SettingsResetButton.Content" xml:space="preserve">
+    <value>Reset preferences</value>
+  </data>
+  <data name="SettingsResetNote.Text" xml:space="preserve">
+    <value>Only transferable preferences are reset. Accounts and consent are kept.</value>
+  </data>
+  <data name="CarEmpty.Text" xml:space="preserve">
+    <value>No specifications reported</value>
+  </data>
+  <data name="CarEmptyPanel.AutomationProperties.Name" xml:space="preserve">
+    <value>No specifications reported</value>
+  </data>
+  <data name="CarLoading.Text" xml:space="preserve">
+    <value>Loading specifications</value>
+  </data>
+  <data name="CarLoadingPanel.AutomationProperties.Name" xml:space="preserve">
+    <value>Loading specifications</value>
+  </data>
+  <data name="CarOpenLog.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Move to the Log page</value>
+  </data>
+  <data name="CarOpenLog.AutomationProperties.Name" xml:space="preserve">
+    <value>Open Log page</value>
+  </data>
+  <data name="CarOpenLog.Content" xml:space="preserve">
+    <value>Open Log</value>
+  </data>
+  <data name="CarOpenNow.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Move to the Now page</value>
+  </data>
+  <data name="CarOpenNow.AutomationProperties.Name" xml:space="preserve">
+    <value>Open Now page</value>
+  </data>
+  <data name="CarOpenNow.Content" xml:space="preserve">
+    <value>Open Now</value>
+  </data>
+  <data name="CarProvenance.AutomationProperties.Name" xml:space="preserve">
+    <value>Reading provenance</value>
+  </data>
+  <data name="CarSectionJump.AutomationProperties.Name" xml:space="preserve">
+    <value>Jump to a specification section</value>
+  </data>
+  <data name="CarSectionJump.Header" xml:space="preserve">
+    <value>Ir a la sección</value>
+  </data>
+  <data name="CarSectionsList.AutomationProperties.Name" xml:space="preserve">
+    <value>Specification sections</value>
+  </data>
+  <data name="CarSelectedSection.AutomationProperties.Name" xml:space="preserve">
+    <value>Selected specification section</value>
+  </data>
+  <data name="CarStatus.AutomationProperties.Name" xml:space="preserve">
+    <value>Specification status</value>
+  </data>
+  <data name="CarTitle.AutomationProperties.Name" xml:space="preserve">
+    <value>Coche</value>
+  </data>
+  <data name="CarTitle.Text" xml:space="preserve">
+    <value>Coche</value>
+  </data>
+  <data name="ChargingCurrentPriceLabel.Text" xml:space="preserve">
+    <value>Ahora</value>
+  </data>
+  <data name="ChargingCurrentPriceUnit.Text" xml:space="preserve">
+    <value>kr/kWh</value>
+  </data>
+  <data name="ChargingMiniPanelBatteryLabel.Text" xml:space="preserve">
+    <value>Batería</value>
+  </data>
+  <data name="ChargingMiniPanelChargeLine.AutomationProperties.Name" xml:space="preserve">
+    <value>Charging progress</value>
+  </data>
+  <data name="ChargingMiniPanelCloseButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Dismiss the charging panel</value>
+  </data>
+  <data name="ChargingMiniPanelCloseButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Close charging panel</value>
+  </data>
+  <data name="ChargingMiniPanelCloseButton.Content" xml:space="preserve">
+    <value>×</value>
+  </data>
+  <data name="ChargingMiniPanelPowerLabel.Text" xml:space="preserve">
+    <value>Potencia</value>
+  </data>
+  <data name="ChargingMiniPanelTimeLabel.Text" xml:space="preserve">
+    <value>Hora</value>
+  </data>
+  <data name="ChargingMiniPanelTitle.Text" xml:space="preserve">
+    <value>Carga</value>
+  </data>
+  <data name="ChargingPlannedAverageLabel.Text" xml:space="preserve">
+    <value>Media prevista</value>
+  </data>
+  <data name="ChargingPlannerCardRoot.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Cheapest charging window from the saved electricity prices</value>
+  </data>
+  <data name="ChargingPlannerCardRoot.AutomationProperties.Name" xml:space="preserve">
+    <value>Planificador de carga</value>
+  </data>
+  <data name="ChargingPlannerEmpty.AutomationProperties.Name" xml:space="preserve">
+    <value>Nothing to plan</value>
+  </data>
+  <data name="ChargingPlannerEmpty.Text" xml:space="preserve">
+    <value>Nothing to plan right now</value>
+  </data>
+  <data name="ChargingPlannerFallbackMark.Text" xml:space="preserve">
+    <value>Tibber unavailable</value>
+  </data>
+  <data name="ChargingPlannerLoading.Text" xml:space="preserve">
+    <value>Cargando precios…</value>
+  </data>
+  <data name="ChargingPlannerLoadingPanel.AutomationProperties.Name" xml:space="preserve">
+    <value>Loading prices</value>
+  </data>
+  <data name="ChargingPlannerOwnSchedules.Text" xml:space="preserve">
+    <value>The car has its own charging schedules: the planner does not use them</value>
+  </data>
+  <data name="ChargingPlannerPlanPanel.AutomationProperties.Name" xml:space="preserve">
+    <value>Planned charging window</value>
+  </data>
+  <data name="ChargingPlannerPriceFigures.AutomationProperties.Name" xml:space="preserve">
+    <value>Chosen price and price now</value>
+  </data>
+  <data name="ChargingPlannerPriceSourcePanel.AutomationProperties.Name" xml:space="preserve">
+    <value>Price source</value>
+  </data>
+  <data name="ChargingPlannerPricesLabel.Text" xml:space="preserve">
+    <value>Precios</value>
+  </data>
+  <data name="ChargingPlannerStatusNoPrices.Text" xml:space="preserve">
+    <value>Precios no disponibles en este momento</value>
+  </data>
+  <data name="ChargingPlannerStatusPanel.AutomationProperties.Name" xml:space="preserve">
+    <value>Price status</value>
+  </data>
+  <data name="ChargingPlannerStatusTomorrow.Text" xml:space="preserve">
+    <value>Tomorrow's prices arrive after 14:15</value>
+  </data>
+  <data name="ChargingPlannerStatusTooLong.Text" xml:space="preserve">
+    <value>A charge this long is outside the price outlook</value>
+  </data>
+  <data name="ChargingPlannerTitle.AutomationProperties.Name" xml:space="preserve">
+    <value>Planificador de carga</value>
+  </data>
+  <data name="ChargingPlannerTitle.Text" xml:space="preserve">
+    <value>Planificador de carga</value>
+  </data>
+  <data name="ChargingPlannerWindowCaption.Text" xml:space="preserve">
+    <value>Cheapest window</value>
+  </data>
+  <data name="ChargingPriceUnit.Text" xml:space="preserve">
+    <value>kr/kWh</value>
+  </data>
+  <data name="CommandReceiptAuthorizeButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Run the authorization the refused command asked for</value>
+  </data>
+  <data name="CommandReceiptAuthorizeButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Authorize remote commands</value>
+  </data>
+  <data name="CommandReceiptAuthorizeLabel.Text" xml:space="preserve">
+    <value>Autorizar…</value>
+  </data>
+  <data name="CommandReceiptCardRoot.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Evidence for the last remote command</value>
+  </data>
+  <data name="CommandReceiptCardRoot.AutomationProperties.Name" xml:space="preserve">
+    <value>Command status</value>
+  </data>
+  <data name="CommandReceiptConfirmed.Text" xml:space="preserve">
+    <value>Lectura coincidente del vehículo observada</value>
+  </data>
+  <data name="CommandReceiptCooldownNotice.Text" xml:space="preserve">
+    <value>Try again after</value>
+  </data>
+  <data name="CommandReceiptCooldownPanel.AutomationProperties.Name" xml:space="preserve">
+    <value>Command in cooldown</value>
+  </data>
+  <data name="CommandReceiptDelivered.Text" xml:space="preserve">
+    <value>Comando confirmado por el servicio del vehículo</value>
+  </data>
+  <data name="CommandReceiptDismissButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Hide this command status</value>
+  </data>
+  <data name="CommandReceiptDismissButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Descartar estado del comando</value>
+  </data>
+  <data name="CommandReceiptDismissFeedbackButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Hide this feedback</value>
+  </data>
+  <data name="CommandReceiptDismissFeedbackButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Dismiss command feedback</value>
+  </data>
+  <data name="CommandReceiptDismissFeedbackLabel.Text" xml:space="preserve">
+    <value>Cerrar</value>
+  </data>
+  <data name="CommandReceiptDismissLabel.Text" xml:space="preserve">
+    <value>Cerrar</value>
+  </data>
+  <data name="CommandReceiptFailed.Text" xml:space="preserve">
+    <value>Resultado del comando no confirmado</value>
+  </data>
+  <data name="CommandReceiptFeedbackPanel.AutomationProperties.Name" xml:space="preserve">
+    <value>Command feedback</value>
+  </data>
+  <data name="CommandReceiptFeedbackRetryButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Send the offered follow-up again</value>
+  </data>
+  <data name="CommandReceiptFeedbackRetryButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Retry command from feedback</value>
+  </data>
+  <data name="CommandReceiptFeedbackRetryLabel.Text" xml:space="preserve">
+    <value>Reintentar</value>
+  </data>
+  <data name="CommandReceiptRetryButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Ask again through the host's command gate</value>
+  </data>
+  <data name="CommandReceiptRetryButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Retry command</value>
+  </data>
+  <data name="CommandReceiptRetryLabel.Text" xml:space="preserve">
+    <value>Reintentar</value>
+  </data>
+  <data name="CommandReceiptSent.Text" xml:space="preserve">
+    <value>Orden enviada: esperando al vehículo</value>
+  </data>
+  <data name="CommandReceiptUndoButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Send the offered reversal</value>
+  </data>
+  <data name="CommandReceiptUndoButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Undo command</value>
+  </data>
+  <data name="CommandReceiptUndoLabel.Text" xml:space="preserve">
+    <value>Deshacer</value>
+  </data>
+  <data name="CommandReceiptVerifyButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Request a fresh reading to confirm this command</value>
+  </data>
+  <data name="CommandReceiptVerifyButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Verificar ahora</value>
+  </data>
+  <data name="CommandReceiptVerifyLabel.Text" xml:space="preserve">
+    <value>Verificar ahora</value>
+  </data>
+  <data name="HomeChargerActionsPanel.AutomationProperties.Name" xml:space="preserve">
+    <value>Charger actions</value>
+  </data>
+  <data name="HomeChargerCardRoot.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Charger readings and plan, separate from the vehicle's own charging</value>
+  </data>
+  <data name="HomeChargerCardRoot.AutomationProperties.Name" xml:space="preserve">
+    <value>Cargador doméstico</value>
+  </data>
+  <data name="HomeChargerChargeNowButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Ask this charger to start charging</value>
+  </data>
+  <data name="HomeChargerChargeNowButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Charge now</value>
+  </data>
+  <data name="HomeChargerChargeNowLabel.Text" xml:space="preserve">
+    <value>Cargar ahora</value>
+  </data>
+  <data name="HomeChargerEditPlanButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Open the plan editor for this charger</value>
+  </data>
+  <data name="HomeChargerEditPlanButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Edit the charger plan</value>
+  </data>
+  <data name="HomeChargerEditPlanLabel.Text" xml:space="preserve">
+    <value>Editar plan</value>
+  </data>
+  <data name="HomeChargerEnergyEstimated.Text" xml:space="preserve">
+    <value>Estimated</value>
+  </data>
+  <data name="HomeChargerEnergyMeasured.Text" xml:space="preserve">
+    <value>Measured</value>
+  </data>
+  <data name="HomeChargerLastKnown.Text" xml:space="preserve">
+    <value>Últimas lecturas conocidas</value>
+  </data>
+  <data name="HomeChargerLoginRejected.Text" xml:space="preserve">
+    <value>The saved login was rejected. Sign in again in Settings.</value>
+  </data>
+  <data name="HomeChargerNoticePanel.AutomationProperties.Name" xml:space="preserve">
+    <value>Charger notice</value>
+  </data>
+  <data name="HomeChargerPauseButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Ask this charger to pause charging</value>
+  </data>
+  <data name="HomeChargerPauseButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Pause charging</value>
+  </data>
+  <data name="HomeChargerPauseLabel.Text" xml:space="preserve">
+    <value>Pausar</value>
+  </data>
+  <data name="HomeChargerPausing.Text" xml:space="preserve">
+    <value>Pausando…</value>
+  </data>
+  <data name="HomeChargerPlanLabel.Text" xml:space="preserve">
+    <value>Planificar</value>
+  </data>
+  <data name="HomeChargerResumeButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Resume the plan this charger is holding</value>
+  </data>
+  <data name="HomeChargerResumeButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Resume the held plan</value>
+  </data>
+  <data name="HomeChargerResumeLabel.Text" xml:space="preserve">
+    <value>Reanudar</value>
+  </data>
+  <data name="HomeChargerSessionEnergyLabel.Text" xml:space="preserve">
+    <value>Energía de la sesión</value>
+  </data>
+  <data name="HomeChargerSignInButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Open the settings where the charger service is signed in</value>
+  </data>
+  <data name="HomeChargerSignInButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Open sign-in settings</value>
+  </data>
+  <data name="HomeChargerSignInButtonLabel.Text" xml:space="preserve">
+    <value>Open sign-in settings</value>
+  </data>
+  <data name="HomeChargerSignInHint.Text" xml:space="preserve">
+    <value>Sign in to the charger's service in Settings to show this card.</value>
+  </data>
+  <data name="HomeChargerSignInPanel.AutomationProperties.Name" xml:space="preserve">
+    <value>Se requiere iniciar sesión</value>
+  </data>
+  <data name="HomeChargerSignInRequired.Text" xml:space="preserve">
+    <value>Se requiere iniciar sesión</value>
+  </data>
+  <data name="HomeChargerStarting.Text" xml:space="preserve">
+    <value>Iniciando…</value>
+  </data>
+  <data name="HomeChargerStateLabel.Text" xml:space="preserve">
+    <value>Cargador</value>
+  </data>
+  <data name="HomeChargerVehicleLabel.Text" xml:space="preserve">
+    <value>Vehículo</value>
+  </data>
+  <data name="HomeChargerWallEstimated.Text" xml:space="preserve">
+    <value>Estimated</value>
+  </data>
+  <data name="HomeChargerWallMeasured.Text" xml:space="preserve">
+    <value>Measured</value>
+  </data>
+  <data name="HomeChargerWallPowerLabel.Text" xml:space="preserve">
+    <value>Wall power</value>
+  </data>
+  <data name="LogChargingSessionsHeading.AutomationProperties.Name" xml:space="preserve">
+    <value>Charging sessions</value>
+  </data>
+  <data name="LogChargingSessionsHeading.Text" xml:space="preserve">
+    <value>Sesiones de carga</value>
+  </data>
+  <data name="LogCustomApplyButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Apply custom range</value>
+  </data>
+  <data name="LogCustomApplyButton.Content" xml:space="preserve">
+    <value>Aplicar</value>
+  </data>
+  <data name="LogCustomFrom.Header" xml:space="preserve">
+    <value>Desde</value>
+  </data>
+  <data name="LogCustomRangeTitle.AutomationProperties.Name" xml:space="preserve">
+    <value>Custom range</value>
+  </data>
+  <data name="LogCustomRangeTitle.Text" xml:space="preserve">
+    <value>Custom range</value>
+  </data>
+  <data name="LogCustomTo.Header" xml:space="preserve">
+    <value>Hasta</value>
+  </data>
+  <data name="LogGroupActivity.Text" xml:space="preserve">
+    <value>Actividad</value>
+  </data>
+  <data name="LogGroupAll.Text" xml:space="preserve">
+    <value>Todo</value>
+  </data>
+  <data name="LogGroupCabin.Text" xml:space="preserve">
+    <value>Habitáculo</value>
+  </data>
+  <data name="LogGroupCharging.Text" xml:space="preserve">
+    <value>Carga</value>
+  </data>
+  <data name="LogGroupDriving.Text" xml:space="preserve">
+    <value>Conducción</value>
+  </data>
+  <data name="LogGroupEnergyAndFuel.Text" xml:space="preserve">
+    <value>Energía y combustible</value>
+  </data>
+  <data name="LogGroupFilterLabel.AutomationProperties.Name" xml:space="preserve">
+    <value>Section group filter label</value>
+  </data>
+  <data name="LogGroupFilterLabel.Text" xml:space="preserve">
+    <value>Group</value>
+  </data>
+  <data name="LogGroupStatus.Text" xml:space="preserve">
+    <value>Estado</value>
+  </data>
+  <data name="LogLoading.Text" xml:space="preserve">
+    <value>Cargando historial</value>
+  </data>
+  <data name="LogNeverRecordedReason.AutomationProperties.Name" xml:space="preserve">
+    <value>Why history is empty</value>
+  </data>
+  <data name="LogNeverRecordedReason.Text" xml:space="preserve">
+    <value>Hisingen guarda localmente los cambios relevantes del cuentakilómetros, las sesiones de carga y los resultados de comandos remotos a medida que llega nueva telemetría.</value>
+  </data>
+  <data name="LogNeverRecordedTitle.AutomationProperties.Name" xml:space="preserve">
+    <value>Aún no hay historial registrado</value>
+  </data>
+  <data name="LogNeverRecordedTitle.Text" xml:space="preserve">
+    <value>Aún no hay historial registrado</value>
+  </data>
+  <data name="LogNothingInRangeReason.AutomationProperties.Name" xml:space="preserve">
+    <value>Why the period is empty</value>
+  </data>
+  <data name="LogNothingInRangeReason.Text" xml:space="preserve">
+    <value>There is history outside the selected dates. Widen the period or choose All.</value>
+  </data>
+  <data name="LogNothingInRangeTitle.AutomationProperties.Name" xml:space="preserve">
+    <value>Nada registrado en este intervalo</value>
+  </data>
+  <data name="LogNothingInRangeTitle.Text" xml:space="preserve">
+    <value>Nada registrado en este intervalo</value>
+  </data>
+  <data name="LogPageTitle.AutomationProperties.Name" xml:space="preserve">
+    <value>Registro</value>
+  </data>
+  <data name="LogPageTitle.Text" xml:space="preserve">
+    <value>Registro</value>
+  </data>
+  <data name="LogPeriodAll.Text" xml:space="preserve">
+    <value>Todo</value>
+  </data>
+  <data name="LogPeriodCustom.Text" xml:space="preserve">
+    <value>Custom…</value>
+  </data>
+  <data name="LogPeriodFilterLabel.AutomationProperties.Name" xml:space="preserve">
+    <value>Period filter label</value>
+  </data>
+  <data name="LogPeriodFilterLabel.Text" xml:space="preserve">
+    <value>Periodo</value>
+  </data>
+  <data name="LogPeriodNinetyDays.Text" xml:space="preserve">
+    <value>90 Days</value>
+  </data>
+  <data name="LogPeriodOneYear.Text" xml:space="preserve">
+    <value>1 Year</value>
+  </data>
+  <data name="LogPeriodSevenDays.Text" xml:space="preserve">
+    <value>7 Days</value>
+  </data>
+  <data name="LogPeriodThirtyDays.Text" xml:space="preserve">
+    <value>30 Days</value>
+  </data>
+  <data name="LogRefreshHistoryButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Try reading the local history again</value>
+  </data>
+  <data name="LogRefreshHistoryButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Actualizar historial</value>
+  </data>
+  <data name="LogRefreshHistoryButton.Content" xml:space="preserve">
+    <value>Actualizar historial</value>
+  </data>
+  <data name="LogSectionsLabel.AutomationProperties.Name" xml:space="preserve">
+    <value>Sections in this group</value>
+  </data>
+  <data name="LogSectionsLabel.Text" xml:space="preserve">
+    <value>Sections</value>
+  </data>
+  <data name="LogSelectedGroupLabel.AutomationProperties.Name" xml:space="preserve">
+    <value>Selected group</value>
+  </data>
+  <data name="LogSelectedGroupLabel.Text" xml:space="preserve">
+    <value>Selected group</value>
+  </data>
+  <data name="LogSelectedPeriodLabel.AutomationProperties.Name" xml:space="preserve">
+    <value>Periodo seleccionado</value>
+  </data>
+  <data name="LogSelectedPeriodLabel.Text" xml:space="preserve">
+    <value>Periodo seleccionado</value>
+  </data>
+  <data name="LogSessionsNextButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Show next charging sessions</value>
+  </data>
+  <data name="LogSessionsNextButton.Content" xml:space="preserve">
+    <value>Next sessions</value>
+  </data>
+  <data name="LogSessionsPreviousButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Show previous charging sessions</value>
+  </data>
+  <data name="LogSessionsPreviousButton.Content" xml:space="preserve">
+    <value>Previous sessions</value>
+  </data>
+  <data name="LogShowAllHistoryButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Select the All period</value>
+  </data>
+  <data name="LogShowAllHistoryButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Mostrar todo el historial</value>
+  </data>
+  <data name="LogShowAllHistoryButton.Content" xml:space="preserve">
+    <value>Mostrar todo el historial</value>
+  </data>
+  <data name="LogTripsHeading.AutomationProperties.Name" xml:space="preserve">
+    <value>Detected trips</value>
+  </data>
+  <data name="LogTripsHeading.Text" xml:space="preserve">
+    <value>Viajes</value>
+  </data>
+  <data name="LogTripsInferredNote.AutomationProperties.Name" xml:space="preserve">
+    <value>How trips are inferred</value>
+  </data>
+  <data name="LogTripsInferredNote.Text" xml:space="preserve">
+    <value>Los viajes se deducen de cambios consecutivos del cuentakilómetros o del cuentakilómetros parcial. No son un registro de viajes del proveedor y pueden combinar trayectos cuando la telemetría es escasa.</value>
+  </data>
+  <data name="LogTripsNextButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Show next trips</value>
+  </data>
+  <data name="LogTripsNextButton.Content" xml:space="preserve">
+    <value>Next trips</value>
+  </data>
+  <data name="LogTripsPreviousButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Show previous trips</value>
+  </data>
+  <data name="LogTripsPreviousButton.Content" xml:space="preserve">
+    <value>Previous trips</value>
+  </data>
+  <data name="LogUnreadableReason.AutomationProperties.Name" xml:space="preserve">
+    <value>Why history could not be read</value>
+  </data>
+  <data name="LogUnreadableReason.Text" xml:space="preserve">
+    <value>Hisingen no pudo leer la base de datos del historial local. No se ha borrado nada; ha sido un error de lectura, no un historial vacío.</value>
+  </data>
+  <data name="LogUnreadableTitle.AutomationProperties.Name" xml:space="preserve">
+    <value>No se pudo leer el historial</value>
+  </data>
+  <data name="LogUnreadableTitle.Text" xml:space="preserve">
+    <value>No se pudo leer el historial</value>
+  </data>
+  <data name="NowAttentionOpenCarLabel.Text" xml:space="preserve">
+    <value>Open in Car</value>
+  </data>
+  <data name="NowBatteryLabel.AutomationProperties.Name" xml:space="preserve">
+    <value>Batería</value>
+  </data>
+  <data name="NowChargeNowAvailable.Text" xml:space="preserve">
+    <value>Charge now available</value>
+  </data>
+  <data name="NowChargeNowScheduled.Text" xml:space="preserve">
+    <value>Charging scheduled</value>
+  </data>
+  <data name="NowChargeNowUnavailable.Text" xml:space="preserve">
+    <value>Charge now unavailable</value>
+  </data>
+  <data name="NowChargeNowUnplugged.Text" xml:space="preserve">
+    <value>Vehicle unplugged</value>
+  </data>
+  <data name="NowChargingLabel.AutomationProperties.Name" xml:space="preserve">
+    <value>Carga</value>
+  </data>
+  <data name="NowControlAirCleaning.Text" xml:space="preserve">
+    <value>Air cleaning</value>
+  </data>
+  <data name="NowControlChargeLimit.Text" xml:space="preserve">
+    <value>Charge limit</value>
+  </data>
+  <data name="NowControlCharging.Text" xml:space="preserve">
+    <value>Carga</value>
+  </data>
+  <data name="NowControlClimate.Text" xml:space="preserve">
+    <value>Climatización</value>
+  </data>
+  <data name="NowControlCurrentLimit.Text" xml:space="preserve">
+    <value>Límite de corriente</value>
+  </data>
+  <data name="NowControlHonkFlash.Text" xml:space="preserve">
+    <value>Claxon y destello</value>
+  </data>
+  <data name="NowControlLocks.Text" xml:space="preserve">
+    <value>Cierres</value>
+  </data>
+  <data name="NowControlTailgate.Text" xml:space="preserve">
+    <value>Portón trasero</value>
+  </data>
+  <data name="NowControlWindows.Text" xml:space="preserve">
+    <value>Ventanillas</value>
+  </data>
+  <data name="NowControlsHeading.AutomationProperties.Name" xml:space="preserve">
+    <value>Controles</value>
+  </data>
+  <data name="NowEmpty.Text" xml:space="preserve">
+    <value>No readings reported</value>
+  </data>
+  <data name="NowLoading.Text" xml:space="preserve">
+    <value>Loading readings</value>
+  </data>
+  <data name="NowOpenLogLabel.Text" xml:space="preserve">
+    <value>Open Log</value>
+  </data>
+  <data name="NowOpenPlanLabel.Text" xml:space="preserve">
+    <value>Open Plan</value>
+  </data>
+  <data name="NowOpenSettingsLabel.Text" xml:space="preserve">
+    <value>Abrir Ajustes</value>
+  </data>
+  <data name="NowPowerLabel.AutomationProperties.Name" xml:space="preserve">
+    <value>Potencia</value>
+  </data>
+  <data name="NowRangeLabel.AutomationProperties.Name" xml:space="preserve">
+    <value>Autonomía estimada</value>
+  </data>
+  <data name="NowReadinessLabel.AutomationProperties.Name" xml:space="preserve">
+    <value>Readiness</value>
+  </data>
+  <data name="NowReadyAtLabel.AutomationProperties.Name" xml:space="preserve">
+    <value>Listo a las</value>
+  </data>
+  <data name="NowStatusCached.Text" xml:space="preserve">
+    <value>Offline copy</value>
+  </data>
+  <data name="NowStatusLoading.Text" xml:space="preserve">
+    <value>Loading readings</value>
+  </data>
+  <data name="NowStatusNotReported.Text" xml:space="preserve">
+    <value>No informado</value>
+  </data>
+  <data name="NowStatusNotSignedIn.Text" xml:space="preserve">
+    <value>Not signed in</value>
+  </data>
+  <data name="NowStatusOffline.Text" xml:space="preserve">
+    <value>Offline</value>
+  </data>
+  <data name="NowStatusReported.Text" xml:space="preserve">
+    <value>Reported</value>
+  </data>
+  <data name="NowStatusSwitchedOff.Text" xml:space="preserve">
+    <value>Switched off</value>
+  </data>
+  <data name="NowTitle.AutomationProperties.Name" xml:space="preserve">
+    <value>Ahora</value>
+  </data>
+  <data name="NowWeatherButtonLabel.Text" xml:space="preserve">
+    <value>Tiempo</value>
+  </data>
+  <data name="NowWeatherConditionLabel.Text" xml:space="preserve">
+    <value>Estado</value>
+  </data>
+  <data name="NowWeatherHeading.AutomationProperties.Name" xml:space="preserve">
+    <value>Ambient conditions</value>
+  </data>
+  <data name="NowWeatherObservedLabel.Text" xml:space="preserve">
+    <value>Observado</value>
+  </data>
+  <data name="NowWeatherTemperatureLabel.Text" xml:space="preserve">
+    <value>Temperatura</value>
+  </data>
+  <data name="OpenInPlanButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Open the Charging Planner on the Plan page</value>
+  </data>
+  <data name="OpenInPlanButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Abrir en Planificar</value>
+  </data>
+  <data name="OpenInPlanFromChargerButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Move to the Plan page</value>
+  </data>
+  <data name="OpenInPlanFromChargerButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Open the charger plan in Plan</value>
+  </data>
+  <data name="OpenInPlanFromChargerLabel.Text" xml:space="preserve">
+    <value>Abrir en Planificar</value>
+  </data>
+  <data name="OpenInPlanLabel.Text" xml:space="preserve">
+    <value>Abrir en Planificar</value>
+  </data>
+  <data name="PlanAddSchedule.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Adding a schedule is unavailable until a host wires command dispatch</value>
+  </data>
+  <data name="PlanAddSchedule.AutomationProperties.Name" xml:space="preserve">
+    <value>Add schedule</value>
+  </data>
+  <data name="PlanAddSchedule.Content" xml:space="preserve">
+    <value>Añadir programación</value>
+  </data>
+  <data name="PlanChargeCurrentLabel.Text" xml:space="preserve">
+    <value>Límite de corriente</value>
+  </data>
+  <data name="PlanChargeCurrentValue.AutomationProperties.Name" xml:space="preserve">
+    <value>Charge current limit</value>
+  </data>
+  <data name="PlanChargeHeading.Text" xml:space="preserve">
+    <value>Carga</value>
+  </data>
+  <data name="PlanChargeTargetLabel.Text" xml:space="preserve">
+    <value>Objetivo de carga</value>
+  </data>
+  <data name="PlanChargeTargetValue.AutomationProperties.Name" xml:space="preserve">
+    <value>Objetivo de carga</value>
+  </data>
+  <data name="PlanCheapestWindowLabel.Text" xml:space="preserve">
+    <value>Cheapest window</value>
+  </data>
+  <data name="PlanCheapestWindowValue.AutomationProperties.Name" xml:space="preserve">
+    <value>Cheapest charging window</value>
+  </data>
+  <data name="PlanDeleteAccept.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Deleting is unavailable until a host wires command dispatch</value>
+  </data>
+  <data name="PlanDeleteAccept.AutomationProperties.Name" xml:space="preserve">
+    <value>Confirm delete</value>
+  </data>
+  <data name="PlanDeleteAccept.Content" xml:space="preserve">
+    <value>Eliminar</value>
+  </data>
+  <data name="PlanDeleteCancel.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Close the confirmation</value>
+  </data>
+  <data name="PlanDeleteCancel.AutomationProperties.Name" xml:space="preserve">
+    <value>Cancel delete</value>
+  </data>
+  <data name="PlanDeleteCancel.Content" xml:space="preserve">
+    <value>Cancelar</value>
+  </data>
+  <data name="PlanDepartureLabel.Text" xml:space="preserve">
+    <value>Salida</value>
+  </data>
+  <data name="PlanDepartureTime.AutomationProperties.Name" xml:space="preserve">
+    <value>Next departure time</value>
+  </data>
+  <data name="PlanErrorTitle.Text" xml:space="preserve">
+    <value>Plan could not load</value>
+  </data>
+  <data name="PlanOpenLog.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Move to the Log page</value>
+  </data>
+  <data name="PlanOpenLog.AutomationProperties.Name" xml:space="preserve">
+    <value>Open Log page</value>
+  </data>
+  <data name="PlanOpenLog.Content" xml:space="preserve">
+    <value>Open Log</value>
+  </data>
+  <data name="PlanOpenNow.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Move to the Now page</value>
+  </data>
+  <data name="PlanOpenNow.AutomationProperties.Name" xml:space="preserve">
+    <value>Open Now page</value>
+  </data>
+  <data name="PlanOpenNow.Content" xml:space="preserve">
+    <value>Open Now</value>
+  </data>
+  <data name="PlanPlannedAverageLabel.Text" xml:space="preserve">
+    <value>Media prevista</value>
+  </data>
+  <data name="PlanPlannedAverageValue.AutomationProperties.Name" xml:space="preserve">
+    <value>Planned average price</value>
+  </data>
+  <data name="PlanPlannerHeading.Text" xml:space="preserve">
+    <value>Charging planner</value>
+  </data>
+  <data name="PlanPriceNowLabel.Text" xml:space="preserve">
+    <value>Price now</value>
+  </data>
+  <data name="PlanPriceNowValue.AutomationProperties.Name" xml:space="preserve">
+    <value>Price now</value>
+  </data>
+  <data name="PlanQueuedNote.Text" xml:space="preserve">
+    <value>Actualización del temporizador en cola · se aplica cuando el coche despierta</value>
+  </data>
+  <data name="PlanReadiness.AutomationProperties.Name" xml:space="preserve">
+    <value>Departure readiness</value>
+  </data>
+  <data name="PlanRetryButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Retry is unavailable until a host wires command dispatch</value>
+  </data>
+  <data name="PlanRetryButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Retry loading schedules</value>
+  </data>
+  <data name="PlanRetryButton.Content" xml:space="preserve">
+    <value>Reintentar</value>
+  </data>
+  <data name="PlanRuler.AutomationProperties.Name" xml:space="preserve">
+    <value>24-hour schedule ruler</value>
+  </data>
+  <data name="PlanRulerNow.Text" xml:space="preserve">
+    <value>Ahora</value>
+  </data>
+  <data name="PlanScheduleDeleteButton.Content" xml:space="preserve">
+    <value>Eliminar</value>
+  </data>
+  <data name="PlanSchedulesHeading.Text" xml:space="preserve">
+    <value>Programas</value>
+  </data>
+  <data name="PlanTitle.AutomationProperties.Name" xml:space="preserve">
+    <value>Planificar</value>
+  </data>
+  <data name="PlanTitle.Text" xml:space="preserve">
+    <value>Planificar</value>
+  </data>
+  <data name="RemoteCommand.StartClimate" xml:space="preserve">
+    <value>Iniciar el clima</value>
+  </data>
+  <data name="RemoteCommand.StopClimate" xml:space="preserve">
+    <value>Detener climatización</value>
+  </data>
+  <data name="RemoteCommand.StartPreCleaning" xml:space="preserve">
+    <value>Start pre-cleaning</value>
+  </data>
+  <data name="RemoteCommand.StopPreCleaning" xml:space="preserve">
+    <value>Stop pre-cleaning</value>
+  </data>
+  <data name="RemoteCommand.Lock" xml:space="preserve">
+    <value>Bloquear</value>
+  </data>
+  <data name="RemoteCommand.LockReducedGuard" xml:space="preserve">
+    <value>Bloquear con vigilancia reducida</value>
+  </data>
+  <data name="RemoteCommand.Unlock" xml:space="preserve">
+    <value>Desbloquear</value>
+  </data>
+  <data name="RemoteCommand.UnlockTrunk" xml:space="preserve">
+    <value>Desbloquear maletero</value>
+  </data>
+  <data name="RemoteCommand.OpenTailgate" xml:space="preserve">
+    <value>Abrir portón trasero</value>
+  </data>
+  <data name="RemoteCommand.CloseTailgate" xml:space="preserve">
+    <value>Cerrar portón trasero</value>
+  </data>
+  <data name="RemoteCommand.OpenWindows" xml:space="preserve">
+    <value>Open windows</value>
+  </data>
+  <data name="RemoteCommand.CloseWindows" xml:space="preserve">
+    <value>Close windows</value>
+  </data>
+  <data name="RemoteCommand.FlashLights" xml:space="preserve">
+    <value>Hacer destellar las luces</value>
+  </data>
+  <data name="RemoteCommand.HonkAndFlash" xml:space="preserve">
+    <value>Claxon y destello</value>
+  </data>
+  <data name="RemoteCommand.HonkHorn" xml:space="preserve">
+    <value>Tocar el claxon</value>
+  </data>
+  <data name="RemoteCommand.SetChargeTarget" xml:space="preserve">
+    <value>Set charge target</value>
+  </data>
+  <data name="RemoteCommand.SetAmpLimit" xml:space="preserve">
+    <value>Set amp limit</value>
+  </data>
+  <data name="RemoteCommand.StartChargingOverride" xml:space="preserve">
+    <value>Start charging override</value>
+  </data>
+  <data name="RemoteCommand.StopChargingOverride" xml:space="preserve">
+    <value>Stop charging override</value>
+  </data>
+  <data name="RemoteCommand.SetGlobalChargeTimer" xml:space="preserve">
+    <value>Set global charge timer</value>
+  </data>
+  <data name="RemoteCommand.SetClimateTimer" xml:space="preserve">
+    <value>Set climate timer</value>
+  </data>
+  <data name="RemoteCommand.DeleteClimateTimer" xml:space="preserve">
+    <value>Eliminar temporizador de climatización</value>
+  </data>
+  <data name="RemoteCommand.ScheduleOta" xml:space="preserve">
+    <value>Schedule software update</value>
+  </data>
+  <data name="RemoteCommand.InstallOtaNow" xml:space="preserve">
+    <value>Install software update now</value>
+  </data>
+  <data name="RemoteCommand.CancelOta" xml:space="preserve">
+    <value>Cancel software update</value>
+  </data>
+  <data name="RemoteCommand.CreateChargeLocationAtCar" xml:space="preserve">
+    <value>Create charge location at car</value>
+  </data>
+  <data name="RemoteCommand.UpdateChargeLocationAlias" xml:space="preserve">
+    <value>Update charge location alias</value>
+  </data>
+  <data name="RemoteCommand.UpdateChargeLocationAmpLimit" xml:space="preserve">
+    <value>Update charge location amp limit</value>
+  </data>
+  <data name="RemoteCommand.UpdateChargeLocationMinimumSoc" xml:space="preserve">
+    <value>Update charge location minimum SOC</value>
+  </data>
+  <data name="RemoteCommand.SetChargeLocationOptimisedCharging" xml:space="preserve">
+    <value>Set charge location optimised charging</value>
+  </data>
+  <data name="RemoteCommand.DeleteChargeLocation" xml:space="preserve">
+    <value>Delete charge location</value>
+  </data>
+  <data name="RemoteCommand.StartEngine" xml:space="preserve">
+    <value>Start engine</value>
+  </data>
+  <data name="RemoteCommand.StopEngine" xml:space="preserve">
+    <value>Parar motor</value>
+  </data>
+  <data name="RemoteCommandHelloPrompt" xml:space="preserve">
+    <value>Confirm {0} for {1}.</value>
+  </data>
+  <data name="RemoteCommandVehicleSuffix" xml:space="preserve">
+    <value>vehicle ending in {0}</value>
+  </data>
+  <data name="SettingsDetailCard.AutomationProperties.Name" xml:space="preserve">
+    <value>Selected setting details</value>
+  </data>
+  <data name="SettingsDetailLabel.Text" xml:space="preserve">
+    <value>Selected setting</value>
+  </data>
+  <data name="SettingsDetailSectionLabel.Text" xml:space="preserve">
+    <value>Section</value>
+  </data>
+  <data name="SettingsDetailTermsLabel.Text" xml:space="preserve">
+    <value>Search terms</value>
+  </data>
+  <data name="SettingsDetailValue.AutomationProperties.Name" xml:space="preserve">
+    <value>Selected setting</value>
+  </data>
+  <data name="SettingsResetCancelButton.Content" xml:space="preserve">
+    <value>Cancelar</value>
+  </data>
+  <data name="SettingsResetConfirmButton.Content" xml:space="preserve">
+    <value>Restablecer</value>
+  </data>
+  <data name="SignInAccountLabel.AutomationProperties.Name" xml:space="preserve">
+    <value>Account label</value>
+  </data>
+  <data name="SignInAccountLabel.Header" xml:space="preserve">
+    <value>Cuenta</value>
+  </data>
+  <data name="SignInAccountLabel.PlaceholderText" xml:space="preserve">
+    <value>Account label</value>
+  </data>
+  <data name="SignInAccountNote.Text" xml:space="preserve">
+    <value>The account label is stored locally.</value>
+  </data>
+  <data name="SignInBackButton.Content" xml:space="preserve">
+    <value>Volver</value>
+  </data>
+  <data name="SignInCallbackExpiredDetail.Text" xml:space="preserve">
+    <value>Open Settings and sign in again.</value>
+  </data>
+  <data name="SignInCallbackExpiredMessage.Text" xml:space="preserve">
+    <value>The sign-in request expired. Try again.</value>
+  </data>
+  <data name="SignInCallbackPasteBox.Header" xml:space="preserve">
+    <value>Callback URL</value>
+  </data>
+  <data name="SignInCallbackPasteBox.PlaceholderText" xml:space="preserve">
+    <value>Paste the redirect URL from your browser</value>
+  </data>
+  <data name="SignInCallbackPasteBox.AutomationProperties.Name" xml:space="preserve">
+    <value>Callback URL</value>
+  </data>
+  <data name="SignInCallbackPasteBox.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Paste the redirect URL your browser showed after sign-in.</value>
+  </data>
+  <data name="SignInCompleteButton.Content" xml:space="preserve">
+    <value>Complete sign-in</value>
+  </data>
+  <data name="SignInCallbackExpiryLabel.Text" xml:space="preserve">
+    <value>Callback expires</value>
+  </data>
+  <data name="SignInCallbackStateLabel.Text" xml:space="preserve">
+    <value>Callback state</value>
+  </data>
+  <data name="SignInConnectButton.Content" xml:space="preserve">
+    <value>Connect</value>
+  </data>
+  <data name="SignInConnectionUnavailableMessage.Text" xml:space="preserve">
+    <value>Connection unavailable.</value>
+  </data>
+  <data name="SignInDataPortalOption.Content" xml:space="preserve">
+    <value>Data portal</value>
+  </data>
+  <data name="SignInDisconnectButton.Content" xml:space="preserve">
+    <value>Disconnect</value>
+  </data>
+  <data name="SignInFailedMessage.Text" xml:space="preserve">
+    <value>Sign-in failed. Try again.</value>
+  </data>
+  <data name="SignInNoAutoNote.Text" xml:space="preserve">
+    <value>Sign-in does not happen automatically.</value>
+  </data>
+  <data name="SignInRetryButton.Content" xml:space="preserve">
+    <value>Reintentar</value>
+  </data>
+  <data name="SignInSubtitle.Text" xml:space="preserve">
+    <value>Choose your car brand and the account you use.</value>
+  </data>
+  <data name="SignInTitle.Text" xml:space="preserve">
+    <value>Iniciar sesión</value>
+  </data>
+  <data name="SignInVariantHeader.Text" xml:space="preserve">
+    <value>Sign-in method</value>
+  </data>
+  <data name="SignInWebLoopbackOption.Content" xml:space="preserve">
+    <value>Web loopback</value>
+  </data>
+  <data name="WelcomeAuthorizeRemoteButton.Content" xml:space="preserve">
+    <value>Authorize remote commands</value>
+  </data>
+  <data name="WelcomeBrandHeader.Text" xml:space="preserve">
+    <value>Choose a car brand</value>
+  </data>
+  <data name="WelcomeCallbackExpired.Text" xml:space="preserve">
+    <value>The sign-in request expired. Try again.</value>
+  </data>
+  <data name="WelcomeConnectionUnavailable.Text" xml:space="preserve">
+    <value>Connection unavailable.</value>
+  </data>
+  <data name="WelcomeDeclineRemoteButton.Content" xml:space="preserve">
+    <value>Decline</value>
+  </data>
+  <data name="WelcomeDoneButton.Content" xml:space="preserve">
+    <value>Listo</value>
+  </data>
+  <data name="WelcomeEmptyGarage.Text" xml:space="preserve">
+    <value>No car found. Sign in to add one.</value>
+  </data>
+  <data name="WelcomeGrantRemoteButton.Content" xml:space="preserve">
+    <value>Grant</value>
+  </data>
+  <data name="WelcomePolestarLabel.Text" xml:space="preserve">
+    <value>Polestar</value>
+  </data>
+  <data name="WelcomePresetHeader.Text" xml:space="preserve">
+    <value>Choose a feature preset</value>
+  </data>
+  <data name="WelcomePresetNote.Text" xml:space="preserve">
+    <value>You can change this later in Settings.</value>
+  </data>
+  <data name="WelcomeRecommendedLabel.Text" xml:space="preserve">
+    <value>Recomendado</value>
+  </data>
+  <data name="WelcomeRemoteConsentMessage.Text" xml:space="preserve">
+    <value>Remote commands can start charging and climate actions.</value>
+  </data>
+  <data name="WelcomeRemoteConsentTitle.Text" xml:space="preserve">
+    <value>Allow remote commands?</value>
+  </data>
+  <data name="WelcomeRemoteLabel.Text" xml:space="preserve">
+    <value>Remote</value>
+  </data>
+  <data name="WelcomeRemoteNote.Text" xml:space="preserve">
+    <value>Remote commands need authorization in Settings.</value>
+  </data>
+  <data name="WelcomeRetryButton.Content" xml:space="preserve">
+    <value>Reintentar</value>
+  </data>
+  <data name="WelcomeSafeLabel.Text" xml:space="preserve">
+    <value>Safe</value>
+  </data>
+  <data name="WelcomeSignInButton.Content" xml:space="preserve">
+    <value>Iniciar sesión</value>
+  </data>
+  <data name="WelcomeSignInFailed.Text" xml:space="preserve">
+    <value>Sign-in failed. Try again.</value>
+  </data>
+  <data name="WelcomeSkipButton.Content" xml:space="preserve">
+    <value>Skip</value>
+  </data>
+  <data name="WelcomeSubtitle.Text" xml:space="preserve">
+    <value>Choose your car brand, then sign in. Features and remote commands are set in Settings.</value>
+  </data>
+  <data name="WelcomeTitle.Text" xml:space="preserve">
+    <value>Welcome</value>
+  </data>
+  <data name="WelcomeVolvoLabel.Text" xml:space="preserve">
+    <value>Volvo</value>
+  </data>
+  <data name="SetupPassTitle.Text" xml:space="preserve">
+    <value>Configurar Hisingen</value>
+  </data>
+  <data name="SetupPassAccountSummary.Text" xml:space="preserve">
+    <value>Pick a starting point. Everything here can be changed later in Settings.</value>
+  </data>
+  <data name="SetupPassQuickSetup.Text" xml:space="preserve">
+    <value>Configuración rápida</value>
+  </data>
+  <data name="SetupPassRecommended.Content" xml:space="preserve">
+    <value>Recomendado</value>
+  </data>
+  <data name="SetupPassSafe.Content" xml:space="preserve">
+    <value>Activar todas las funciones seguras</value>
+  </data>
+  <data name="SetupPassRemote.Content" xml:space="preserve">
+    <value>Activar controles remotos</value>
+  </data>
+  <data name="SetupPassRemoteHeading.Text" xml:space="preserve">
+    <value>Comandos remotos</value>
+  </data>
+  <data name="SetupPassPolestarHint.Text" xml:space="preserve">
+    <value>Los controles remotos de Polestar requieren una autorización única en el navegador.</value>
+  </data>
+  <data name="SetupPassAuthorize.Content" xml:space="preserve">
+    <value>Autorizar comandos remotos</value>
+  </data>
+  <data name="SetupPassDone.Content" xml:space="preserve">
+    <value>Listo</value>
+  </data>
+  <data name="SetupPassConfirmTitle.Text" xml:space="preserve">
+    <value>¿Activar todas las funciones de control remoto?</value>
+  </data>
+  <data name="SetupPassConfirmMessage.Text" xml:space="preserve">
+    <value>Las funciones remotas pueden cambiar la carga, la climatización, los cierres, las ventanillas y el software del vehículo. Cada comando sigue requiriendo una acción explícita.</value>
+  </data>
+  <data name="SetupPassConfirmEnable.Content" xml:space="preserve">
+    <value>Activar controles remotos</value>
+  </data>
+  <data name="SetupPassConfirmCancel.Content" xml:space="preserve">
+    <value>Cancelar</value>
+  </data>
+  <data name="Account" xml:space="preserve">
+    <value>Cuenta</value>
+  </data>
+  <data name="NowControlHelp.not-chosen" xml:space="preserve">
+    <value>Choose the setting in Car first. Nothing was sent.</value>
+  </data>
+  <data name="NowControlHelp.unsupported" xml:space="preserve">
+    <value>Not supported by this vehicle.</value>
+  </data>
+  <data name="NowIdentityRedacted.Text" xml:space="preserve">
+    <value>Vehicle identity withheld</value>
+  </data>
+  <data name="NowUnavailable.Text" xml:space="preserve">
+    <value>No disponible</value>
+  </data>
+  <data name="PlanActionNoHost" xml:space="preserve">
+    <value>This action needs a connected vehicle. Nothing was sent.</value>
+  </data>
+  <data name="PlanOwnerVerificationNeeded" xml:space="preserve">
+    <value>Confirm device ownership before sending this command.</value>
+  </data>
+  <data name="NowPlannerMeasuredWallPower" xml:space="preserve">
+    <value>Measured wall power</value>
+  </data>
+  <data name="NowPlannerConfiguredPower" xml:space="preserve">
+    <value>Configured charging power</value>
+  </data>
+  <data name="NowPlannerPlanningTime" xml:space="preserve">
+    <value>Planning times: {0} · {1}</value>
+  </data>
+  <data name="NowPlannerCheapestWindow" xml:space="preserve">
+    <value>Cheapest window {0}</value>
+  </data>
+  <data name="NowPlannerPlannedAverage" xml:space="preserve">
+    <value>Planned average {0}</value>
+  </data>
+  <data name="NowPlannerCurrentPrice" xml:space="preserve">
+    <value>Now {0}</value>
+  </data>
+  <data name="NowPlannerPriceSource" xml:space="preserve">
+    <value>Prices from {0}</value>
+  </data>
+  <data name="NowPlannerEstimatedCost" xml:space="preserve">
+    <value>Estimated cost {0}</value>
+  </data>
+  <data name="NowWarning.FailedLights" xml:space="preserve">
+    <value>Lamp failure: {0}</value>
+  </data>
+  <data name="LogExportShare" xml:space="preserve">
+    <value>Share</value>
+  </data>
+  <data name="LogExportShareName" xml:space="preserve">
+    <value>Share report</value>
+  </data>
+  <data name="LogShareNoWindow" xml:space="preserve">
+    <value>No window is available for sharing.</value>
+  </data>
+  <data name="LogShareFailed" xml:space="preserve">
+    <value>The report could not be shared.</value>
+  </data>
+  <data name="Log.Share.NoWindow" xml:space="preserve">
+    <value>No window is available for sharing.</value>
+  </data>
+  <data name="Log.Share.Failed" xml:space="preserve">
+    <value>The report could not be shared.</value>
+  </data>
+  <data name="Log.Share.Title" xml:space="preserve">
+    <value>Share report</value>
+  </data>
+  <data name="Log.Share.Body" xml:space="preserve">
+    <value>Share the period report with another app? The vehicle identifier is withheld.</value>
+  </data>
+  <data name="Log.Share.BodyLocation" xml:space="preserve">
+    <value>Share the period report with another app? The vehicle identifier is withheld and precise location is included.</value>
+  </data>
+  <data name="Log.Share.IncludeLocation" xml:space="preserve">
+    <value>Include precise location</value>
+  </data>
+  <data name="Log.Share.Confirm" xml:space="preserve">
+    <value>Share</value>
+  </data>
+  <data name="Log.Share.Cancel" xml:space="preserve">
+    <value>Cancelar</value>
+  </data>
+  <data name="Log.Share.Opened" xml:space="preserve">
+    <value>The share sheet is open. Nothing is shared until you choose an app.</value>
+  </data>
+  <data name="Log.Share.Description" xml:space="preserve">
+    <value>Vehicle period report. The vehicle identifier is withheld.</value>
+  </data>
+  <data name="Log.Share.DescriptionLocation" xml:space="preserve">
+    <value>Vehicle period report with precise location. The vehicle identifier is withheld.</value>
+  </data>
+  <data name="Settings.Automation.PlannerAutoStart" xml:space="preserve">
+    <value>Start planned charging automatically</value>
+  </data>
+  <data name="Settings.Automation.PlannerAutoStartNote" xml:space="preserve">
+    <value>Requires the app to be running at the start of the window.</value>
+  </data>
+  <data name="Settings.Automation.KeepAwake" xml:space="preserve">
+    <value>Keep the PC awake during planned charging</value>
+  </data>
+  <data name="Settings.Automation.KeepAwakeNote" xml:space="preserve">
+    <value>Off by default. Requires automatic start and a displayed charge window.</value>
+  </data>
+  <data name="Settings.Automation.FloatingPanel" xml:space="preserve">
+    <value>Floating charging panel</value>
+  </data>
+  <data name="Settings.Automation.FloatingPanelNote" xml:space="preserve">
+    <value>Shows charge state in a small always-on-top window.</value>
+  </data>
+  <data name="TrayTooltipNormal" xml:space="preserve">
+    <value>Hisingen</value>
+  </data>
+  <data name="TrayTooltipConnected" xml:space="preserve">
+    <value>Conectado</value>
+  </data>
+  <data name="TrayTooltipClimate" xml:space="preserve">
+    <value>Climatización en marcha</value>
+  </data>
+  <data name="TrayTooltipCharging" xml:space="preserve">
+    <value>Carga</value>
+  </data>
+  <data name="TrayTooltipChargingComplete" xml:space="preserve">
+    <value>Carga completada</value>
+  </data>
+  <data name="TrayTooltipRemoteOperation" xml:space="preserve">
+    <value>Remote operation</value>
+  </data>
+  <data name="TrayTooltipWarning" xml:space="preserve">
+    <value>Attention needed</value>
+  </data>
+  <data name="TrayTooltipOffline" xml:space="preserve">
+    <value>Offline</value>
+  </data>
+  <data name="NowTitle.Text" xml:space="preserve">
+    <value>Ahora</value>
+  </data>
+  <data name="NowWeatherHeading.Text" xml:space="preserve">
+    <value>Ambient conditions</value>
+  </data>
+  <data name="NowBatteryLabel.Text" xml:space="preserve">
+    <value>Batería</value>
+  </data>
+  <data name="NowRangeLabel.Text" xml:space="preserve">
+    <value>Autonomía estimada</value>
+  </data>
+  <data name="NowChargingLabel.Text" xml:space="preserve">
+    <value>Carga</value>
+  </data>
+  <data name="NowPowerLabel.Text" xml:space="preserve">
+    <value>Potencia</value>
+  </data>
+  <data name="NowReadyAtLabel.Text" xml:space="preserve">
+    <value>Listo a las</value>
+  </data>
+  <data name="NowReadinessLabel.Text" xml:space="preserve">
+    <value>Readiness</value>
+  </data>
+  <data name="NowControlsHeading.Text" xml:space="preserve">
+    <value>Controles en Ahora</value>
+  </data>
+  <data name="PlanActionsUnavailable" xml:space="preserve">
+    <value>Actions wait for a host to wire CommandAuthority.</value>
+  </data>
+  <data name="PlanAddScheduleHelp" xml:space="preserve">
+    <value>Create a new schedule</value>
+  </data>
+  <data name="PlanAvailability.not-reported" xml:space="preserve">
+    <value>Not reported by the car.</value>
+  </data>
+  <data name="PlanAvailability.not-signed-in" xml:space="preserve">
+    <value>Sign in to see these figures.</value>
+  </data>
+  <data name="PlanAvailability.switched-off" xml:space="preserve">
+    <value>This card is switched off in Settings.</value>
+  </data>
+  <data name="PlanAvailability.unsupported" xml:space="preserve">
+    <value>This car does not report this capability.</value>
+  </data>
+  <data name="PlanCommandFailed" xml:space="preserve">
+    <value>The action could not be sent.</value>
+  </data>
+  <data name="PlanDayToday" xml:space="preserve">
+    <value>Hoy</value>
+  </data>
+  <data name="PlanDayTomorrow" xml:space="preserve">
+    <value>Mañana</value>
+  </data>
+  <data name="PlanDeleteConfirm" xml:space="preserve">
+    <value>Delete {0} schedule {1}?</value>
+  </data>
+  <data name="PlanDepartureSource.Checked" xml:space="preserve">
+    <value>Checked time · not sent to the car</value>
+  </data>
+  <data name="PlanDepartureSource.Reported" xml:space="preserve">
+    <value>Next reported departure</value>
+  </data>
+  <data name="PlanDepartureSource.Timer" xml:space="preserve">
+    <value>Next reported timer</value>
+  </data>
+  <data name="PlanFallbackUnknown" xml:space="preserve">
+    <value>unavailable</value>
+  </data>
+  <data name="PlanFigureFallback" xml:space="preserve">
+    <value>Fallback: {0}</value>
+  </data>
+  <data name="PlanFigureSourceFormat" xml:space="preserve">
+    <value>Source: {0}</value>
+  </data>
+  <data name="PlanFigureSource.NotReported" xml:space="preserve">
+    <value>Source: not reported</value>
+  </data>
+  <data name="PlanFigureUnavailable" xml:space="preserve">
+    <value>No disponible</value>
+  </data>
+  <data name="PlanPlannerStatus.ChargeLongerThanOutlook" xml:space="preserve">
+    <value>A {0} charge is longer than the price outlook</value>
+  </data>
+  <data name="PlanPlannerStatus.NotReported" xml:space="preserve">
+    <value>Planner status not reported.</value>
+  </data>
+  <data name="PlanPlannerStatus.PricesArriveLater" xml:space="preserve">
+    <value>Tomorrow's prices arrive after {0}</value>
+  </data>
+  <data name="PlanPlannerStatus.PricesUnavailable" xml:space="preserve">
+    <value>Precios no disponibles en este momento</value>
+  </data>
+  <data name="PlanReadiness.NotReported" xml:space="preserve">
+    <value>No departure readiness reported.</value>
+  </data>
+  <data name="PlanRetryHelp" xml:space="preserve">
+    <value>Request schedules again</value>
+  </data>
+  <data name="PlanRulerNowLabel" xml:space="preserve">
+    <value>Ahora</value>
+  </data>
+  <data name="PlanRulerSummary" xml:space="preserve">
+    <value>Schedules: {0}</value>
+  </data>
+  <data name="PlanScheduleDelete" xml:space="preserve">
+    <value>Delete {0} schedule {1}</value>
+  </data>
+  <data name="PlanScheduleDetail.Daily" xml:space="preserve">
+    <value>Diario</value>
+  </data>
+  <data name="PlanScheduleDetail.Off" xml:space="preserve">
+    <value>Desactivado</value>
+  </data>
+  <data name="PlanSettingsUnavailable" xml:space="preserve">
+    <value>Tabs and Cards settings unavailable</value>
+  </data>
+  <data name="PlanOpenSettings.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Open the tab and card layout settings</value>
+  </data>
+  <data name="PlanOpenSettings.AutomationProperties.Name" xml:space="preserve">
+    <value>Open Tabs and Cards settings</value>
+  </data>
+  <data name="PlanPriceUnit" xml:space="preserve">
+    <value>/kWh</value>
+  </data>
+  <data name="PlanStateReason.NoSchedules" xml:space="preserve">
+    <value>None reported. A host may still apply a snapshot.</value>
+  </data>
+  <data name="PlanStatusLoading" xml:space="preserve">
+    <value>Loading</value>
+  </data>
+  <data name="PlanStatusReady" xml:space="preserve">
+    <value>{0} schedules</value>
+  </data>
+  <data name="PlanStatusUnavailable" xml:space="preserve">
+    <value>No disponible</value>
+  </data>
+  <data name="PlanStateTitle.Loading" xml:space="preserve">
+    <value>Loading schedules</value>
+  </data>
+  <data name="PlanStateTitle.Unavailable" xml:space="preserve">
+    <value>Schedules unavailable</value>
+  </data>
+  <data name="PlanStateTitle.NoSchedules" xml:space="preserve">
+    <value>No schedules reported</value>
+  </data>
+  <data name="PlanReadiness.FutureDepartureRequired" xml:space="preserve">
+    <value>Choose a future departure</value>
+  </data>
+  <data name="PlanReadiness.FreshBatteryAndTargetRequired" xml:space="preserve">
+    <value>Battery and target readings are needed</value>
+  </data>
+  <data name="PlanReadiness.TargetReached" xml:space="preserve">
+    <value>Charge target already reached</value>
+  </data>
+  <data name="PlanReadiness.ChargingEstimateUnavailable" xml:space="preserve">
+    <value>Charging estimate unavailable</value>
+  </data>
+  <data name="PlanReadiness.ConnectionFault" xml:space="preserve">
+    <value>Charger connection fault</value>
+  </data>
+  <data name="PlanReadiness.ChargingFault" xml:space="preserve">
+    <value>Fallo de carga</value>
+  </data>
+  <data name="PlanReadiness.CableDisconnected" xml:space="preserve">
+    <value>Cable desconectado</value>
+  </data>
+  <data name="PlanReadiness.ChargingScheduled" xml:space="preserve">
+    <value>Waiting for the scheduled charge</value>
+  </data>
+  <data name="PlanReadiness.SmartChargingPaused" xml:space="preserve">
+    <value>Smart charging paused</value>
+  </data>
+  <data name="PlanReadiness.ChargingComplete" xml:space="preserve">
+    <value>Carga completada</value>
+  </data>
+  <data name="PlanReadiness.ActiveChargingWithPower" xml:space="preserve">
+    <value>Charging toward the target</value>
+  </data>
+  <data name="PlanReadiness.ActiveChargingWithoutPower" xml:space="preserve">
+    <value>Charging, no power reported</value>
+  </data>
+  <data name="PlanReadiness.Discharging" xml:space="preserve">
+    <value>The car is discharging</value>
+  </data>
+  <data name="PlanReadiness.IdleWithCableConnected" xml:space="preserve">
+    <value>Idle with the cable connected</value>
+  </data>
+  <data name="PlanReadiness.Idle" xml:space="preserve">
+    <value>En reposo</value>
+  </data>
+  <data name="PlanReadiness.UnknownChargingState" xml:space="preserve">
+    <value>Readiness unavailable</value>
+  </data>
+  <data name="PlanReadiness.EstimateNeedsNewReading" xml:space="preserve">
+    <value>A newer charging reading is needed</value>
+  </data>
+  <data name="PlanReadiness.FinishesBeforeDeparture" xml:space="preserve">
+    <value>Charging finishes before departure</value>
+  </data>
+  <data name="PlanReadiness.FinishesAfterDeparture" xml:space="preserve">
+    <value>Charging finishes after departure</value>
+  </data>
+  <data name="PlanScheduleKind.GlobalCharging" xml:space="preserve">
+    <value>Carga</value>
+  </data>
+  <data name="PlanScheduleKind.LocationCharging" xml:space="preserve">
+    <value>Location charging</value>
+  </data>
+  <data name="PlanScheduleKind.Departure" xml:space="preserve">
+    <value>Salida</value>
+  </data>
+  <data name="PlanScheduleKind.Climate" xml:space="preserve">
+    <value>Climatización</value>
+  </data>
+  <data name="PlanWeekday.Sunday" xml:space="preserve">
+    <value>Sunday</value>
+  </data>
+  <data name="PlanWeekday.Monday" xml:space="preserve">
+    <value>Monday</value>
+  </data>
+  <data name="PlanWeekday.Tuesday" xml:space="preserve">
+    <value>Tuesday</value>
+  </data>
+  <data name="PlanWeekday.Wednesday" xml:space="preserve">
+    <value>Wednesday</value>
+  </data>
+  <data name="PlanWeekday.Thursday" xml:space="preserve">
+    <value>Thursday</value>
+  </data>
+  <data name="PlanWeekday.Friday" xml:space="preserve">
+    <value>Friday</value>
+  </data>
+  <data name="PlanWeekday.Saturday" xml:space="preserve">
+    <value>Saturday</value>
+  </data>
+  <data name="Car.Availability.Available" xml:space="preserve">
+    <value>Disponible</value>
+  </data>
+  <data name="Car.Availability.Cached" xml:space="preserve">
+    <value>Offline copy</value>
+  </data>
+  <data name="CarSectionJump.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Choose a section to jump to</value>
+  </data>
+  <data name="Car.Availability.NotReported" xml:space="preserve">
+    <value>No informado</value>
+  </data>
+  <data name="Car.Availability.NotSignedIn" xml:space="preserve">
+    <value>Not signed in</value>
+  </data>
+  <data name="Car.Availability.NotSupported" xml:space="preserve">
+    <value>No compatible</value>
+  </data>
+  <data name="Car.Availability.SwitchedOff" xml:space="preserve">
+    <value>Switched off</value>
+  </data>
+  <data name="Car.Freshness.OfflineCopy" xml:space="preserve">
+    <value>Offline copy</value>
+  </data>
+  <data name="Car.Freshness.Sleeping" xml:space="preserve">
+    <value>Vehicle asleep — last known</value>
+  </data>
+  <data name="Car.Freshness.Stale" xml:space="preserve">
+    <value>Stale reading</value>
+  </data>
+  <data name="Car.Freshness.Unknown" xml:space="preserve">
+    <value>No timestamp</value>
+  </data>
+  <data name="Car.Provenance.OfflineCopy" xml:space="preserve">
+    <value>Offline copy — the car has not reported since this copy was saved</value>
+  </data>
+  <data name="Car.Provenance.Sleeping" xml:space="preserve">
+    <value>Vehicle asleep — showing last known readings</value>
+  </data>
+  <data name="Car.Provenance.Stale" xml:space="preserve">
+    <value>Stale — the last reading is older than the freshness window</value>
+  </data>
+  <data name="Car.Provenance.Unknown" xml:space="preserve">
+    <value>No reading status available</value>
+  </data>
+  <data name="Settings.Section.AllSummary" xml:space="preserve">
+    <value>Every settings destination</value>
+  </data>
+  <data name="Settings.Detail.All.Section" xml:space="preserve">
+    <value>All settings</value>
+  </data>
+  <data name="SettingsDestinationList.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Choose a destination to see its details</value>
+  </data>
+  <data name="SettingsResetButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Reset transferable preferences only</value>
+  </data>
+  <data name="SettingsResetCancelButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Keep the preferences unchanged</value>
+  </data>
+  <data name="SettingsResetConfirmButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Erase the transferable preferences shown in this count</value>
+  </data>
+  <data name="SettingsResetPrompt.Text" xml:space="preserve">
+    <value>Reset transferable preferences? Accounts and consent are kept.</value>
+  </data>
+  <data name="SettingsResetResult" xml:space="preserve">
+    <value>Reset {0} transferable preferences. Accounts and consent were kept.</value>
+  </data>
+  <data name="OpenCompactPanel" xml:space="preserve">
+    <value>Open compact panel</value>
+  </data>
+  <data name="RefreshHisingen" xml:space="preserve">
+    <value>Actualizar</value>
+  </data>
+  <data name="CompactPanelChargeStateLabel.Text" xml:space="preserve">
+    <value>Estado de carga</value>
+  </data>
+  <data name="CompactPanelCloseButton.Content" xml:space="preserve">
+    <value>×</value>
+  </data>
+  <data name="CompactPanelCloseButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Close compact panel</value>
+  </data>
+  <data name="NowControlHelp.reported" xml:space="preserve">
+    <value>Available to use</value>
+  </data>
+  <data name="NowControlHelp.not-supported" xml:space="preserve">
+    <value>This car does not report this control</value>
+  </data>
+  <data name="NowControlHelp.switched-off" xml:space="preserve">
+    <value>Switched off in Settings</value>
+  </data>
+  <data name="NowControlHelp.not-signed-in" xml:space="preserve">
+    <value>Sign in to use this control</value>
+  </data>
+  <data name="NowControlHelp.not-reported" xml:space="preserve">
+    <value>Not reported by the car</value>
+  </data>
+  <data name="NowControlNeedsFreshReading" xml:space="preserve">
+    <value>Refresh the car to use this control</value>
+  </data>
+  <data name="NowControlNeedsAuthorizationOrReading" xml:space="preserve">
+    <value>Check remote command authorization and the car's latest reading</value>
+  </data>
+  <data name="NowControlChargingNeedsOverride" xml:space="preserve">
+    <value>Charging follows the car's schedule. Resume is available after a remote charge override.</value>
+  </data>
+  <data name="OnboardingConnectUnavailable" xml:space="preserve">
+    <value>Connect unavailable until the host wires sign-in.</value>
+  </data>
+  <data name="OnboardingRemoteUnavailable" xml:space="preserve">
+    <value>Remote authorization unavailable until the host wires sign-in.</value>
+  </data>
+  <data name="ShellTabBar.AutomationProperties.Name" xml:space="preserve">
+    <value>Views</value>
+  </data>
+  <data name="OnboardingRemoteNotice" xml:space="preserve">
+    <value>Remote commands can't be allowed from here yet. You can allow them later in Settings.</value>
+  </data>
+  <data name="NowTargetLabel.Text" xml:space="preserve">
+    <value>Target {0}%</value>
+  </data>
+  <data name="NowReadingNotReported.Text" xml:space="preserve">
+    <value>{0}, not reported</value>
+  </data>
+  <data name="NowEditLimit.Text" xml:space="preserve">
+    <value>Edit {0}</value>
+  </data>
+  <data name="PlanNoDeparture.Text" xml:space="preserve">
+    <value>No departure reported by the car.</value>
+  </data>
+  <data name="PlanEditAction" xml:space="preserve">
+    <value>Editar</value>
+  </data>
+  <data name="PlanDetailsAction" xml:space="preserve">
+    <value>Detalles</value>
+  </data>
+  <data name="LogCustomRangeInvalid.Text" xml:space="preserve">
+    <value>The start date must not be after the end date.</value>
+  </data>
+  <data name="LogEnergyLabel.Text" xml:space="preserve">
+    <value>Energy charged</value>
+  </data>
+  <data name="LogTrendLabel.Text" xml:space="preserve">
+    <value>Efficiency trend, kWh/100 km per day</value>
+  </data>
+  <data name="LogDistanceLabel" xml:space="preserve">
+    <value>Distancia</value>
+  </data>
+  <data name="LogEstimatedDistance" xml:space="preserve">
+    <value>Estimated Distance</value>
+  </data>
+  <data name="LogNoTrips.Text" xml:space="preserve">
+    <value>No hay trayectos en este periodo.</value>
+  </data>
+  <data name="LogNoSessions.Text" xml:space="preserve">
+    <value>No hay sesiones de carga en este periodo.</value>
+  </data>
+  <data name="LogShowMore.Text" xml:space="preserve">
+    <value>Show more</value>
+  </data>
+  <data name="LogShowMoreCount" xml:space="preserve">
+    <value>{0} of {1}</value>
+  </data>
+  <data name="LogGroupEmpty.Text" xml:space="preserve">
+    <value>Nothing from this group is recorded on this page.</value>
+  </data>
+  <data name="LogOpenPlan.Content" xml:space="preserve">
+    <value>Open Plan</value>
+  </data>
+  <data name="CarReadingStatus" xml:space="preserve">
+    <value>Reading status</value>
+  </data>
+  <data name="CarFreshnessInfoButton.AutomationProperties.Name" xml:space="preserve">
+    <value>About reading times</value>
+  </data>
+  <data name="CarFreshnessInfo.Text" xml:space="preserve">
+    <value>Each line shows when the car last reported that reading. A reading marked offline copy was saved earlier and has not been confirmed since.</value>
+  </data>
+  <data name="CarAgeNow" xml:space="preserve">
+    <value>Just now</value>
+  </data>
+  <data name="CarAgeMinutes" xml:space="preserve">
+    <value>{0} min ago</value>
+  </data>
+  <data name="CarAgeHours" xml:space="preserve">
+    <value>{0} h ago</value>
+  </data>
+  <data name="CarAgeDays" xml:space="preserve">
+    <value>{0} d ago</value>
+  </data>
+  <data name="CarSpecRegistration" xml:space="preserve">
+    <value>Registration number</value>
+  </data>
+  <data name="CarSpecInternalId" xml:space="preserve">
+    <value>Internal identifier</value>
+  </data>
+  <data name="CarSpecFactoryCode" xml:space="preserve">
+    <value>Factory specification</value>
+  </data>
+  <data name="CarSpecBuildWeek" xml:space="preserve">
+    <value>Build week</value>
+  </data>
+  <data name="CarSpecBuildDate" xml:space="preserve">
+    <value>Build date</value>
+  </data>
+  <data name="CarSpecMarket" xml:space="preserve">
+    <value>Market</value>
+  </data>
+  <data name="CarSpecDriveType" xml:space="preserve">
+    <value>Drive type</value>
+  </data>
+  <data name="CarSpecEnginePower" xml:space="preserve">
+    <value>Engine power</value>
+  </data>
+  <data name="CarSpecGearbox" xml:space="preserve">
+    <value>Gearbox</value>
+  </data>
+  <data name="CarSpecGrossWeight" xml:space="preserve">
+    <value>Gross weight</value>
+  </data>
+  <data name="CarSpecColour" xml:space="preserve">
+    <value>Exterior colour</value>
+  </data>
+  <data name="CarSpecUpholstery" xml:space="preserve">
+    <value>Upholstery</value>
+  </data>
+  <data name="CarSpecSeats" xml:space="preserve">
+    <value>Asientos</value>
+  </data>
+  <data name="CarSpecSoftware" xml:space="preserve">
+    <value>Software version</value>
+  </data>
+  <data name="SettingsSearchField.PlaceholderText" xml:space="preserve">
+    <value>Buscar en ajustes</value>
+  </data>
+  <data name="SettingsSearchField.AutomationProperties.Name" xml:space="preserve">
+    <value>Buscar en ajustes</value>
+  </data>
+  <data name="SettingsNotAvailable.Text" xml:space="preserve">
+    <value>Not available on Windows yet.</value>
+  </data>
+  <data name="SettingsResetFailed" xml:space="preserve">
+    <value>Preferences could not be reset.</value>
+  </data>
+  <data name="Settings.menuBar.WindowsLabel" xml:space="preserve">
+    <value>Notification area</value>
+  </data>
+  <data name="WelcomeRecommendedDescription.Text" xml:space="preserve">
+    <value>A balanced set of readings and features.</value>
+  </data>
+  <data name="WelcomeSafeDescription.Text" xml:space="preserve">
+    <value>Read-only features. Nothing is sent to your car.</value>
+  </data>
+  <data name="WelcomeRemoteDescription.Text" xml:space="preserve">
+    <value>Adds remote commands such as lock and climate.</value>
+  </data>
+  <data name="WelcomeAllowRemoteButton.Content" xml:space="preserve">
+    <value>Allow remote commands</value>
+  </data>
+  <data name="WelcomeNotNowRemoteButton.Content" xml:space="preserve">
+    <value>Not now</value>
+  </data>
+  <data name="SignInBrandHeader.Text" xml:space="preserve">
+    <value>Car brand</value>
+  </data>
+  <data name="SignInAccountTypeHeader.Text" xml:space="preserve">
+    <value>Cuenta</value>
+  </data>
+  <data name="SignInRegularTitle.Text" xml:space="preserve">
+    <value>Regular account</value>
+  </data>
+  <data name="SignInDeveloperTitle.Text" xml:space="preserve">
+    <value>Developer account</value>
+  </data>
+  <data name="SignInRegularPolestar" xml:space="preserve">
+    <value>Your Polestar ID. You sign in on Polestar's page in your browser.</value>
+  </data>
+  <data name="SignInRegularVolvo" xml:space="preserve">
+    <value>Your Volvo ID. You sign in on Volvo's page in your browser.</value>
+  </data>
+  <data name="SignInDeveloperPolestar" xml:space="preserve">
+    <value>The account you use on the Polestar developer portal.</value>
+  </data>
+  <data name="SignInDeveloperVolvo" xml:space="preserve">
+    <value>The account you use on the Volvo Cars developer portal.</value>
+  </data>
+  <data name="SignInWaitingText.Text" xml:space="preserve">
+    <value>Finish sign-in in your browser</value>
+  </data>
+  <data name="SignInCancelButton.Content" xml:space="preserve">
+    <value>Cancelar</value>
+  </data>
+  <data name="SignInExpiresIn" xml:space="preserve">
+    <value>Expires in {0}</value>
+  </data>
+  <data name="SignInNeedBrand" xml:space="preserve">
+    <value>Choose your car brand to continue.</value>
+  </data>
+  <data name="SignInNeedPolestarVin" xml:space="preserve">
+    <value>Enter your Polestar’s 17-character VIN.</value>
+  </data>
+  <data name="SignInPolestarVinBox.Header" xml:space="preserve">
+    <value>VIN</value>
+  </data>
+  <data name="SignInPolestarVinBox.AutomationProperties.Name" xml:space="preserve">
+    <value>VIN</value>
+  </data>
+  <data name="AccountPolestarVinNotFound" xml:space="preserve">
+    <value>This Polestar account doesn’t list that VIN. Open Settings → Account to check the VIN and sign in again.</value>
+  </data>
+  <data name="SignInNeedAccountType" xml:space="preserve">
+    <value>Choose an account to continue.</value>
+  </data>
+  <data name="PlanOnboardScheduleNote" xml:space="preserve">
+    <value>This schedule is stored on the vehicle.</value>
+  </data>
+  <data name="PlanLocalDepartureTime" xml:space="preserve">
+    <value>Departure time</value>
+  </data>
+  <data name="PlanLocalDepartureEnabled" xml:space="preserve">
+    <value>Activado</value>
+  </data>
+  <data name="PlanLocalDepartureTitle" xml:space="preserve">
+    <value>Local departure</value>
+  </data>
+  <data name="PlanChargingStartTime" xml:space="preserve">
+    <value>Charging start</value>
+  </data>
+  <data name="PlanChargingEndTime" xml:space="preserve">
+    <value>Charging end</value>
+  </data>
+  <data name="PlanEditOnboardSchedule" xml:space="preserve">
+    <value>Edit onboard schedule</value>
+  </data>
+  <data name="PlanOnboardScheduleUnavailable" xml:space="preserve">
+    <value>This onboard schedule is no longer available.</value>
+  </data>
+  <data name="PlanScheduleMayHaveReachedCar" xml:space="preserve">
+    <value>The change may have reached the car.</value>
+  </data>
+  <data name="NowReadingUnavailable" xml:space="preserve">
+    <value>Reading unavailable</value>
+  </data>
+  <data name="NowTyreReference" xml:space="preserve">
+    <value>Reference {0}</value>
+  </data>
+  <data name="PlanOnboardScheduleRefused" xml:space="preserve">
+    <value>The change could not be confirmed.</value>
+  </data>
+  <data name="Settings.Electricity.ProviderLogin" xml:space="preserve">
+    <value>Correo electrónico de la cuenta</value>
+  </data>
+  <data name="Settings.Electricity.TibberToken" xml:space="preserve">
+    <value>Token de acceso de Tibber</value>
+  </data>
+  <data name="Settings.Electricity.ProviderPassword" xml:space="preserve">
+    <value>Account password</value>
+  </data>
+  <data name="Settings.Electricity.TibberHome" xml:space="preserve">
+    <value>Tibber home</value>
+  </data>
+  <data name="Settings.Electricity.PerificMeter" xml:space="preserve">
+    <value>Perific meter</value>
+  </data>
+  <data name="Settings.Electricity.UseSource" xml:space="preserve">
+    <value>Use selected source</value>
+  </data>
+  <data name="Settings.Electricity.ProviderDisconnected" xml:space="preserve">
+    <value>Disconnected.</value>
+  </data>
+  <data name="Settings.Electricity.ProviderCredentialsRequired" xml:space="preserve">
+    <value>Enter the connection credentials.</value>
+  </data>
+  <data name="Settings.Electricity.ProviderChooseSource" xml:space="preserve">
+    <value>Select a verified source.</value>
+  </data>
+  <data name="Settings.Electricity.ProviderSelected" xml:space="preserve">
+    <value>Using {0}.</value>
+  </data>
+  <data name="Settings.Electricity.PerificEnergyToday" xml:space="preserve">
+    <value>{0} kWh imported today · {1}</value>
+  </data>
+  <data name="Settings.Electricity.PerificReading" xml:space="preserve">
+    <value>Meter last reported {0}.</value>
+  </data>
+  <data name="Settings.Electricity.ProviderNoSources" xml:space="preserve">
+    <value>No homes or meters were available.</value>
+  </data>
+  <data name="Settings.Electricity.ProviderConnectionFailed" xml:space="preserve">
+    <value>The energy provider could not verify the connection.</value>
+  </data>
+  <data name="Settings.Electricity.ProviderStillWorking" xml:space="preserve">
+    <value>The connection has not finished. Refresh its status.</value>
+  </data>
+  <data name="Settings.Privacy.WeatherLocation" xml:space="preserve">
+    <value>Share vehicle location for weather</value>
+  </data>
+  <data name="Settings.Privacy.WeatherLocationNote" xml:space="preserve">
+    <value>Send rounded vehicle coordinates to Open-Meteo for local weather.</value>
+  </data>
+  <data name="SettingsSearchField.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Type to filter the destinations below</value>
+  </data>
+  <data name="SettingsDetailCard.AutomationProperties.HelpText" xml:space="preserve">
+    <value>The destination shown in the sidebar</value>
+  </data>
+  <data name="SettingsUnavailableCard.AutomationProperties.Name" xml:space="preserve">
+    <value>No disponible</value>
+  </data>
+  <data name="SettingsUnavailableCard.AutomationProperties.HelpText" xml:space="preserve">
+    <value>This setting is not available on Windows yet.</value>
+  </data>
+  <data name="Settings.All.Note" xml:space="preserve">
+    <value>Choose a destination to see its controls. Destinations that are not built yet say so here.</value>
+  </data>
+  <data name="Settings.Account.Note" xml:space="preserve">
+    <value>Connect or add a car account in onboarding.</value>
+  </data>
+  <data name="Settings.Account.Add" xml:space="preserve">
+    <value>Add an account…</value>
+  </data>
+  <data name="Settings.Account.AddHelp" xml:space="preserve">
+    <value>Reopen onboarding to connect a car account.</value>
+  </data>
+  <data name="Settings.RemoteAuthorization.RequireBiometrics" xml:space="preserve">
+    <value>Require Windows Hello for remote controls</value>
+  </data>
+  <data name="Settings.RemoteAuthorization.Note" xml:space="preserve">
+    <value>Applies to remote commands that need owner confirmation.</value>
+  </data>
+  <data name="Settings.Updates.Check" xml:space="preserve">
+    <value>Check for updates automatically</value>
+  </data>
+  <data name="Settings.Updates.Note" xml:space="preserve">
+    <value>Saved. Windows does not check for updates yet.</value>
+  </data>
+  <data name="Settings.Backup.Export" xml:space="preserve">
+    <value>Export settings…</value>
+  </data>
+  <data name="Settings.Backup.ExportHelp" xml:space="preserve">
+    <value>Save transferable preferences to a JSON file.</value>
+  </data>
+  <data name="Settings.Backup.Import" xml:space="preserve">
+    <value>Import settings…</value>
+  </data>
+  <data name="Settings.Backup.ImportHelp" xml:space="preserve">
+    <value>Apply transferable preferences from a JSON file.</value>
+  </data>
+  <data name="Settings.Backup.Note" xml:space="preserve">
+    <value>Includes display, unit, notification and update settings. Accounts, consent and credentials are never included.</value>
+  </data>
+  <data name="Settings.Backup.ImportNote" xml:space="preserve">
+    <value>Replaces the transferable settings in the file.</value>
+  </data>
+  <data name="Settings.Backup.NoWindow" xml:space="preserve">
+    <value>A window is needed before a file can be chosen.</value>
+  </data>
+  <data name="Settings.Backup.FileType" xml:space="preserve">
+    <value>Hisingen settings</value>
+  </data>
+  <data name="Settings.Backup.ExportedCount" xml:space="preserve">
+    <value>Exported {0} settings.</value>
+  </data>
+  <data name="Settings.Backup.ExportFailed" xml:space="preserve">
+    <value>Settings could not be exported.</value>
+  </data>
+  <data name="Settings.Backup.ReadFailed" xml:space="preserve">
+    <value>The file could not be read.</value>
+  </data>
+  <data name="Settings.Backup.Imported" xml:space="preserve">
+    <value>Ajustes importados.</value>
+  </data>
+  <data name="Settings.Backup.ImportFailed" xml:space="preserve">
+    <value>That file is not a valid Hisingen settings file. Nothing changed.</value>
+  </data>
+  <data name="Settings.ResetPromptCount" xml:space="preserve">
+    <value>Reset {0} transferable preferences? Accounts and consent are kept.</value>
+  </data>
+  <data name="SettingsResetPromptCount" xml:space="preserve">
+    <value>Reset {0} transferable preferences? Accounts and consent are kept.</value>
+  </data>
+  <data name="Settings.Accessibility.SwitchName" xml:space="preserve">
+    <value>On or off</value>
+  </data>
+  <data name="Settings.Accessibility.SwitchHelp" xml:space="preserve">
+    <value>Turn this setting on or off</value>
+  </data>
+  <data name="Settings.Accessibility.ChoiceName" xml:space="preserve">
+    <value>Available choices</value>
+  </data>
+  <data name="Settings.Accessibility.ChoiceHelp" xml:space="preserve">
+    <value>Choose one of the available values</value>
+  </data>
+  <data name="Settings.Accessibility.TextName" xml:space="preserve">
+    <value>Text value</value>
+  </data>
+  <data name="Settings.Accessibility.TextHelp" xml:space="preserve">
+    <value>Enter a value</value>
+  </data>
+  <data name="Settings.Accessibility.ActionName" xml:space="preserve">
+    <value>Action</value>
+  </data>
+  <data name="Settings.Accessibility.ActionHelp" xml:space="preserve">
+    <value>Activate this action</value>
+  </data>
+  <data name="Settings.Accessibility.ControlName" xml:space="preserve">
+    <value>Setting</value>
+  </data>
+  <data name="Settings.Accessibility.ControlHelp" xml:space="preserve">
+    <value>Change this setting</value>
+  </data>
+  <data name="Settings.Diagnostics.Intro" xml:space="preserve">
+    <value>Status from this PC. No readings are sent anywhere by this page.</value>
+  </data>
+  <data name="Settings.Diagnostics.StatusName" xml:space="preserve">
+    <value>Diagnostics status</value>
+  </data>
+  <data name="Settings.Diagnostics.Providers" xml:space="preserve">
+    <value>Providers</value>
+  </data>
+  <data name="Settings.Diagnostics.NoProviders" xml:space="preserve">
+    <value>No providers are connected on this PC.</value>
+  </data>
+  <data name="Settings.Diagnostics.ProviderLine" xml:space="preserve">
+    <value>{0}: {1}, {2}</value>
+  </data>
+  <data name="Settings.Diagnostics.Connected" xml:space="preserve">
+    <value>Conectado</value>
+  </data>
+  <data name="Settings.Diagnostics.NotConnected" xml:space="preserve">
+    <value>No conectado</value>
+  </data>
+  <data name="Settings.Diagnostics.SignedIn" xml:space="preserve">
+    <value>Signed in</value>
+  </data>
+  <data name="Settings.Diagnostics.NotSignedIn" xml:space="preserve">
+    <value>Not signed in</value>
+  </data>
+  <data name="Settings.Diagnostics.LastRefresh" xml:space="preserve">
+    <value>Last refresh</value>
+  </data>
+  <data name="Settings.Diagnostics.NeverRefreshed" xml:space="preserve">
+    <value>Not yet</value>
+  </data>
+  <data name="Settings.Diagnostics.RateLimit" xml:space="preserve">
+    <value>Rate limit</value>
+  </data>
+  <data name="Settings.Diagnostics.RetryAfter" xml:space="preserve">
+    <value>Wait {0} s before retrying</value>
+  </data>
+  <data name="Settings.Diagnostics.NoRateLimit" xml:space="preserve">
+    <value>No limit reported</value>
+  </data>
+  <data name="Settings.Diagnostics.NoSnapshot" xml:space="preserve">
+    <value>Provider status is not available yet.</value>
+  </data>
+  <data name="Settings.Diagnostics.NoServices" xml:space="preserve">
+    <value>Diagnostic services are not available in this build.</value>
+  </data>
+  <data name="Settings.Diagnostics.NoData" xml:space="preserve">
+    <value>No diagnostic data is available.</value>
+  </data>
+  <data name="Settings.Diagnostics.Export" xml:space="preserve">
+    <value>Export diagnostics…</value>
+  </data>
+  <data name="Settings.Diagnostics.ExportHelp" xml:space="preserve">
+    <value>Save a redacted support bundle.</value>
+  </data>
+  <data name="Settings.Diagnostics.ExportNote" xml:space="preserve">
+    <value>App log files, with identifiers and tokens removed.</value>
+  </data>
+  <data name="Settings.Diagnostics.Exported" xml:space="preserve">
+    <value>Diagnostics exported.</value>
+  </data>
+  <data name="Settings.Diagnostics.Failed" xml:space="preserve">
+    <value>Diagnostics could not be exported.</value>
+  </data>
+  <data name="Settings.Diagnostics.NoLog" xml:space="preserve">
+    <value>No diagnostic log is available in this build.</value>
+  </data>
+  <data name="Settings.Diagnostics.NoWindow" xml:space="preserve">
+    <value>A window is needed before a file can be chosen.</value>
+  </data>
+  <data name="Settings.Diagnostics.FileType" xml:space="preserve">
+    <value>Zip</value>
+  </data>
+  <data name="Settings.Hotkeys.Heading" xml:space="preserve">
+    <value>Keyboard shortcuts</value>
+  </data>
+  <data name="Settings.Hotkeys.Note" xml:space="preserve">
+    <value>Work while Hisingen runs. These shortcuts never send commands to a car.</value>
+  </data>
+  <data name="Settings.Hotkeys.Field" xml:space="preserve">
+    <value>Shortcut for {0}</value>
+  </data>
+  <data name="Settings.Hotkeys.ErrorName" xml:space="preserve">
+    <value>Shortcut status for {0}</value>
+  </data>
+  <data name="Settings.Hotkeys.Invalid" xml:space="preserve">
+    <value>Use a modifier and one letter A-Z.</value>
+  </data>
+  <data name="Settings.Hotkeys.Unavailable" xml:space="preserve">
+    <value>Saved. Shortcuts are not available in this build.</value>
+  </data>
+  <data name="Settings.Hotkeys.Conflict" xml:space="preserve">
+    <value>{0} is already in use by another app. Choose another shortcut.</value>
+  </data>
+  <data name="Settings.Hotkeys.Failed" xml:space="preserve">
+    <value>Windows could not register this shortcut.</value>
+  </data>
+  <data name="Settings.Hotkeys.Format" xml:space="preserve">
+    <value>Use a modifier and a letter, for example Ctrl+Alt+P.</value>
+  </data>
+  <data name="Settings.Hotkeys.Action.Panel" xml:space="preserve">
+    <value>Floating charging panel</value>
+  </data>
+  <data name="Settings.Hotkeys.Action.Refresh" xml:space="preserve">
+    <value>Actualizar</value>
+  </data>
+  <data name="Settings.Hotkeys.Action.Now" xml:space="preserve">
+    <value>Ahora</value>
+  </data>
+  <data name="Settings.Hotkeys.Action.Plan" xml:space="preserve">
+    <value>Planificar</value>
+  </data>
+  <data name="Settings.Hotkeys.Action.Log" xml:space="preserve">
+    <value>Registro</value>
+  </data>
+  <data name="Settings.Hotkeys.Action.Car" xml:space="preserve">
+    <value>Coche</value>
+  </data>
+  <data name="Settings.Hotkeys.Action.Settings" xml:space="preserve">
+    <value>Ajustes</value>
+  </data>
+  <data name="Settings.Hotkeys.Action.Other" xml:space="preserve">
+    <value>Shortcut</value>
+  </data>
+  <data name="WelcomeAddAccountButton.Content" xml:space="preserve">
+    <value>Add an account or sign in later</value>
+  </data>
+  <data name="WelcomeAddAccountButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Add an account or sign in later</value>
+  </data>
+  <data name="WelcomeAddAccountButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Open sign-in to add an account now or later, even after skipping setup.</value>
+  </data>
+  <data name="WelcomeRetryButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Reintentar</value>
+  </data>
+  <data name="WelcomeRetryButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Try the sign-in request again.</value>
+  </data>
+  <data name="WelcomePolestarChoice.AutomationProperties.Name" xml:space="preserve">
+    <value>Polestar</value>
+  </data>
+  <data name="WelcomePolestarChoice.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Choose Polestar as your car brand.</value>
+  </data>
+  <data name="WelcomeVolvoChoice.AutomationProperties.Name" xml:space="preserve">
+    <value>Volvo</value>
+  </data>
+  <data name="WelcomeVolvoChoice.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Choose Volvo as your car brand.</value>
+  </data>
+  <data name="WelcomeRecommendedChoice.AutomationProperties.Name" xml:space="preserve">
+    <value>Recomendado</value>
+  </data>
+  <data name="WelcomeRecommendedChoice.AutomationProperties.HelpText" xml:space="preserve">
+    <value>A balanced set of readings and features.</value>
+  </data>
+  <data name="WelcomeSafeChoice.AutomationProperties.Name" xml:space="preserve">
+    <value>Safe</value>
+  </data>
+  <data name="WelcomeSafeChoice.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Read-only features. Nothing is sent to your car.</value>
+  </data>
+  <data name="WelcomeRemoteChoice.AutomationProperties.Name" xml:space="preserve">
+    <value>Remote</value>
+  </data>
+  <data name="WelcomeRemoteChoice.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Adds remote commands such as lock and climate, but asks for permission first.</value>
+  </data>
+  <data name="WelcomeAllowRemoteButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Allow remote commands</value>
+  </data>
+  <data name="WelcomeAllowRemoteButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Explicitly allow remote commands for the remote preset.</value>
+  </data>
+  <data name="WelcomeNotNowRemoteButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Not now</value>
+  </data>
+  <data name="WelcomeNotNowRemoteButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Continue without allowing remote commands.</value>
+  </data>
+  <data name="WelcomeAuthorizeRemoteButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Authorize remote commands</value>
+  </data>
+  <data name="WelcomeAuthorizeRemoteButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Open Settings to authorize remote commands.</value>
+  </data>
+  <data name="WelcomeSignInButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Iniciar sesión</value>
+  </data>
+  <data name="WelcomeSignInButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Continue to account sign-in with the chosen brand.</value>
+  </data>
+  <data name="WelcomeDoneButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Listo</value>
+  </data>
+  <data name="WelcomeDoneButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Finish setup with the chosen brand, preset and consent.</value>
+  </data>
+  <data name="WelcomeSkipButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Skip</value>
+  </data>
+  <data name="WelcomeSkipButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Finish setup without signing in. You can add an account later.</value>
+  </data>
+  <data name="SignInRetryButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Reintentar</value>
+  </data>
+  <data name="SignInRetryButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Try the sign-in request again.</value>
+  </data>
+  <data name="SignInPolestarChoice.AutomationProperties.Name" xml:space="preserve">
+    <value>Polestar</value>
+  </data>
+  <data name="SignInPolestarChoice.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Use your Polestar account.</value>
+  </data>
+  <data name="SignInVolvoChoice.AutomationProperties.Name" xml:space="preserve">
+    <value>Volvo</value>
+  </data>
+  <data name="SignInVolvoChoice.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Use your Volvo account.</value>
+  </data>
+  <data name="SignInWebLoopbackChoice.AutomationProperties.Name" xml:space="preserve">
+    <value>Regular account</value>
+  </data>
+  <data name="SignInWebLoopbackChoice.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Sign in on the brand's own page in your browser.</value>
+  </data>
+  <data name="SignInDataPortalChoice.AutomationProperties.Name" xml:space="preserve">
+    <value>Developer account</value>
+  </data>
+  <data name="SignInDataPortalChoice.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Sign in with a developer-portal account.</value>
+  </data>
+  <data name="SignInCompleteButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Complete sign-in</value>
+  </data>
+  <data name="SignInCompleteButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Send the pasted redirect URL to the shell to finish sign-in.</value>
+  </data>
+  <data name="SignInCancelButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Cancelar</value>
+  </data>
+  <data name="SignInCancelButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Cancel sign-in and return to the welcome page without losing your choices.</value>
+  </data>
+  <data name="SignInBackButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Volver</value>
+  </data>
+  <data name="SignInBackButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Return to the welcome page without losing your choices.</value>
+  </data>
+  <data name="SignInConnectButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Connect</value>
+  </data>
+  <data name="SignInConnectButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Open the browser to sign in with the chosen account.</value>
+  </data>
+  <data name="NowChargingPower" xml:space="preserve">
+    <value>Charging · {0}</value>
+  </data>
+  <data name="NowCharging" xml:space="preserve">
+    <value>Carga</value>
+  </data>
+  <data name="NowRefreshFailed" xml:space="preserve">
+    <value>The vehicle could not be reached. No new readings were shown.</value>
+  </data>
+  <data name="NowRefreshCancelled" xml:space="preserve">
+    <value>The refresh was cancelled. Readings were not changed.</value>
+  </data>
+  <data name="PlanDataUnavailable" xml:space="preserve">
+    <value>Planner figures were not reported for this car.</value>
+  </data>
+  <data name="LogReadFailed" xml:space="preserve">
+    <value>History could not be read. Nothing was changed.</value>
+  </data>
+  <data name="CommandNotice.Name" xml:space="preserve">
+    <value>Command result</value>
+  </data>
+  <data name="WelcomeChooseBrand" xml:space="preserve">
+    <value>Choose a car brand first.</value>
+  </data>
+  <data name="TrayMenuOpenHisingen" xml:space="preserve">
+    <value>Open Hisingen</value>
+  </data>
+  <data name="TrayMenuQuickControls" xml:space="preserve">
+    <value>Controles rápidos</value>
+  </data>
+  <data name="TrayMenuSwitchCar" xml:space="preserve">
+    <value>Cambiar de vehículo</value>
+  </data>
+  <data name="TrayMenuSettings" xml:space="preserve">
+    <value>Ajustes…</value>
+  </data>
+  <data name="TrayMenuCheckForUpdates" xml:space="preserve">
+    <value>Buscar actualizaciones…</value>
+  </data>
+  <data name="TrayMenuLocked" xml:space="preserve">
+    <value>Bloqueado</value>
+  </data>
+  <data name="TrayMenuUnlocked" xml:space="preserve">
+    <value>Desbloqueado</value>
+  </data>
+  <data name="TrayMenuLastKnownReadings" xml:space="preserve">
+    <value>Últimas lecturas conocidas</value>
+  </data>
+  <data name="TrayMenuJustNow" xml:space="preserve">
+    <value>justo ahora</value>
+  </data>
+  <data name="TrayMenuCheckedFormat" xml:space="preserve">
+    <value>Checked {0}</value>
+  </data>
+  <data name="TrayMenuMinutesAgoFormat" xml:space="preserve">
+    <value>{0} min ago</value>
+  </data>
+  <data name="TrayMenuHoursAgoFormat" xml:space="preserve">
+    <value>{0} hr ago</value>
+  </data>
+  <data name="TrayMenuDaysAgoFormat" xml:space="preserve">
+    <value>{0} d ago</value>
+  </data>
+  <data name="TrayMenuChargingFinishFormat" xml:space="preserve">
+    <value>Charging, finish {0}</value>
+  </data>
+  <data name="TraySaveCurrentLocation" xml:space="preserve">
+    <value>Guardar ubicación actual…</value>
+  </data>
+  <data name="TrayLocationName" xml:space="preserve">
+    <value>Nombre de la ubicación</value>
+  </data>
+  <data name="TrayDisableTimer" xml:space="preserve">
+    <value>Desactivar temporizador</value>
+  </data>
+  <data name="TrayEnableTimer" xml:space="preserve">
+    <value>Activar temporizador</value>
+  </data>
+  <data name="CompactFlyoutRefresh.Text" xml:space="preserve">
+    <value>Actualizar</value>
+  </data>
+  <data name="CompactFlyoutChecked.Text" xml:space="preserve">
+    <value>Checked {0}</value>
+  </data>
+  <data name="CompactFlyoutLastKnownAt.Text" xml:space="preserve">
+    <value>Last known readings · {0}</value>
+  </data>
+  <data name="CompactFlyoutLastKnown.Text" xml:space="preserve">
+    <value>Últimas lecturas conocidas</value>
+  </data>
+  <data name="CompactFlyoutDepartureLabel.Text" xml:space="preserve">
+    <value>Salida</value>
+  </data>
+  <data name="CompactFlyoutFinishLabel.Text" xml:space="preserve">
+    <value>Estimated finish</value>
+  </data>
+  <data name="CompactFlyoutLocked.Text" xml:space="preserve">
+    <value>Bloqueado</value>
+  </data>
+  <data name="CompactFlyoutUnlocked.Text" xml:space="preserve">
+    <value>Desbloqueado</value>
+  </data>
+  <data name="CompactFlyoutClimateRunning.Text" xml:space="preserve">
+    <value>En curso</value>
+  </data>
+  <data name="CompactFlyoutClimateOff.Text" xml:space="preserve">
+    <value>Desactivado</value>
+  </data>
+  <data name="CompactFlyoutReady.Text" xml:space="preserve">
+    <value>Listo</value>
+  </data>
+  <data name="CompactFlyoutUnavailable.Text" xml:space="preserve">
+    <value>No disponible</value>
+  </data>
+  <data name="CompactFlyoutOpenNow.Text" xml:space="preserve">
+    <value>Open Now</value>
+  </data>
+  <data name="CompactFlyoutOpenHisingen.Text" xml:space="preserve">
+    <value>Open Hisingen</value>
+  </data>
+  <data name="CompactFlyoutOpenHisingenDetail.Text" xml:space="preserve">
+    <value>Now, Plan, Log and Car · Ctrl+Alt+P</value>
+  </data>
+  <data name="CompactFlyoutOfflineNotice.Text" xml:space="preserve">
+    <value>Hisingen can't reach the car service. Controls return when it answers.</value>
+  </data>
+  <data name="CompactFlyoutTryAgain.Text" xml:space="preserve">
+    <value>Reintentar</value>
+  </data>
+  <data name="CompactFlyoutNoCar.Text" xml:space="preserve">
+    <value>No car yet</value>
+  </data>
+  <data name="CompactFlyoutNoCarDetail.Text" xml:space="preserve">
+    <value>Sign in to your car account to see battery, range and controls here.</value>
+  </data>
+  <data name="CompactFlyoutSignIn.Text" xml:space="preserve">
+    <value>Iniciar sesión</value>
+  </data>
+  <data name="CompactFlyoutSignInDetail.Text" xml:space="preserve">
+    <value>Opens Hisingen</value>
+  </data>
+  <data name="ShellRefreshButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Actualizar</value>
+  </data>
+  <data name="ShellRefreshButton.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Actualizar</value>
+  </data>
+  <data name="OpenInPlanFromChargerDetail.Text" xml:space="preserve">
+    <value>Home charger, schedule and limits</value>
+  </data>
+  <data name="NowDepartureLabel.Text" xml:space="preserve">
+    <value>Salida</value>
+  </data>
+  <data name="NowLatestSessionLabel.Text" xml:space="preserve">
+    <value>Última sesión de carga</value>
+  </data>
+  <data name="NowBatteryDiagnosticsLabel.Text" xml:space="preserve">
+    <value>Diagnóstico de batería</value>
+  </data>
+  <data name="NowBatteryDiagnosticsDetail.Text" xml:space="preserve">
+    <value>Health and cell readings</value>
+  </data>
+  <data name="NowFooterRemoteNote.Text" xml:space="preserve">
+    <value>Remote commands go through the car service and can take a minute to reach the car.</value>
+  </data>
+  <data name="NowCardTitleChargeLimit.Text" xml:space="preserve">
+    <value>Límite de carga</value>
+  </data>
+  <data name="NowCardTitleCurrentLimit.Text" xml:space="preserve">
+    <value>Límite actual</value>
+  </data>
+  <data name="NowCardTitleAirCleaning.Text" xml:space="preserve">
+    <value>Purificación del aire</value>
+  </data>
+  <data name="PlanCheckAnother.Content" xml:space="preserve">
+    <value>Check another time</value>
+  </data>
+  <data name="PlanCheckAnother.AutomationProperties.Name" xml:space="preserve">
+    <value>Check another time</value>
+  </data>
+  <data name="PlanCheckTimeButton.Content" xml:space="preserve">
+    <value>Check this time</value>
+  </data>
+  <data name="PlanClearCheckButton.Content" xml:space="preserve">
+    <value>Use the car's departure</value>
+  </data>
+  <data name="PlanCheckTimePicker.Header" xml:space="preserve">
+    <value>Hora</value>
+  </data>
+  <data name="PlanRulerLegendCharging.Text" xml:space="preserve">
+    <value>Charging window</value>
+  </data>
+  <data name="PlanRulerLegendClimate.Text" xml:space="preserve">
+    <value>Climate timer</value>
+  </data>
+  <data name="PlanRulerLegendDeparture.Text" xml:space="preserve">
+    <value>Salida</value>
+  </data>
+  <data name="PlanRulerLegendNow.Text" xml:space="preserve">
+    <value>Ahora</value>
+  </data>
+  <data name="PlanCurrentLimitButton.AutomationProperties.Name" xml:space="preserve">
+    <value>About the current limit</value>
+  </data>
+  <data name="PlanCurrentLimitInfo.Text" xml:space="preserve">
+    <value>The charging current limit the car last reported.</value>
+  </data>
+  <data name="PlanCurrentLimitEdit.AutomationProperties.Name" xml:space="preserve">
+    <value>Edit current limit</value>
+  </data>
+  <data name="PlanCurrentLimitPresets.AutomationProperties.Name" xml:space="preserve">
+    <value>Current limit presets</value>
+  </data>
+  <data name="PlanChargeNow.Content" xml:space="preserve">
+    <value>Cargar ahora</value>
+  </data>
+  <data name="PlanResumeSchedule.Content" xml:space="preserve">
+    <value>Reanudar programa</value>
+  </data>
+  <data name="PlanClimateHeading.Text" xml:space="preserve">
+    <value>Climatización</value>
+  </data>
+  <data name="PlanClimateCaption.Text" xml:space="preserve">
+    <value>Used when Start Climate is pressed on Now.</value>
+  </data>
+  <data name="PlanClimateTemperature.Text" xml:space="preserve">
+    <value>Temperatura</value>
+  </data>
+  <data name="PlanTemperatureLower.AutomationProperties.Name" xml:space="preserve">
+    <value>Lower temperature</value>
+  </data>
+  <data name="PlanTemperatureRaise.AutomationProperties.Name" xml:space="preserve">
+    <value>Raise temperature</value>
+  </data>
+  <data name="PlanDriverSeatLabel.Text" xml:space="preserve">
+    <value>Driver seat</value>
+  </data>
+  <data name="PlanSteeringLabel.Text" xml:space="preserve">
+    <value>Steering wheel</value>
+  </data>
+  <data name="PlanHeatOff.Content" xml:space="preserve">
+    <value>Desactivado</value>
+  </data>
+  <data name="PlanHeatLow.Content" xml:space="preserve">
+    <value>Baja</value>
+  </data>
+  <data name="PlanHeatMedium.Content" xml:space="preserve">
+    <value>Medium</value>
+  </data>
+  <data name="PlanHeatHigh.Content" xml:space="preserve">
+    <value>Alta</value>
+  </data>
+  <data name="PlanHeatOn.Content" xml:space="preserve">
+    <value>On</value>
+  </data>
+  <data name="PlanRemoteFootnote.Text" xml:space="preserve">
+    <value>Schedules are stored in the car and use its clock. A departure you check here stays in Hisingen and is never sent to the car.</value>
+  </data>
+  <data name="ChargingEstimatedCostLabel.Text" xml:space="preserve">
+    <value>Estimated cost</value>
+  </data>
+  <data name="ChargingEstimatedCostUnit.Text" xml:space="preserve">
+    <value>kr</value>
+  </data>
+  <data name="PlanPresetReported" xml:space="preserve">
+    <value>{0} · reported</value>
+  </data>
+  <data name="PlanCommandsUnavailable" xml:space="preserve">
+    <value>Connect a command host to change charging or climate</value>
+  </data>
+  <data name="PlanChartKronor" xml:space="preserve">
+    <value>kr</value>
+  </data>
+  <data name="PlanAddScheduleLabel.Text" xml:space="preserve">
+    <value>Añadir programación</value>
+  </data>
+  <data name="PlanEstimatedCostTo" xml:space="preserve">
+    <value>Estimated cost to {0}</value>
+  </data>
+  <data name="PlanRulerEmpty" xml:space="preserve">
+    <value>Nothing scheduled in the next 24 hours</value>
+  </data>
+  <data name="PlanChartFootnote" xml:space="preserve">
+    <value>{0}. Now at {1}.</value>
+  </data>
+  <data name="ChargingPlannerChartPlanned.Text" xml:space="preserve">
+    <value>, planned window</value>
+  </data>
+  <data name="ChargingPlannerChartSummary.Text" xml:space="preserve">
+    <value>{0} price intervals. Lowest {1} at {2}. Highest {3} at {4}.</value>
+  </data>
+  <data name="ChargingPlannerViewText.Content" xml:space="preserve">
+    <value>View as text</value>
+  </data>
+  <data name="ChargingPlannerViewChart.Content" xml:space="preserve">
+    <value>View as chart</value>
+  </data>
+  <data name="ChargingPlannerStatusNoCurrent.Text" xml:space="preserve">
+    <value>No price for the current time; available prices are shown below</value>
+  </data>
+  <data name="LogFullHistoryNoteButton.AutomationProperties.Name" xml:space="preserve">
+    <value>About full history</value>
+  </data>
+  <data name="LogFullHistoryNoteText.Text" xml:space="preserve">
+    <value>El estado de la batería, los totales del cuentakilómetros y el coste total usan siempre el historial completo, sin importar el intervalo de arriba.</value>
+  </data>
+  <data name="LogNotPriced" xml:space="preserve">
+    <value>Not priced</value>
+  </data>
+  <data name="LogUnavailable" xml:space="preserve">
+    <value>No disponible</value>
+  </data>
+  <data name="LogEstimatedCost" xml:space="preserve">
+    <value>Coste estimado</value>
+  </data>
+  <data name="LogSessionCountOne" xml:space="preserve">
+    <value>1 session</value>
+  </data>
+  <data name="LogSessionCountMany" xml:space="preserve">
+    <value>{0} sessions</value>
+  </data>
+  <data name="LogAveragePerKwhMeasured" xml:space="preserve">
+    <value>{0} average per kWh · measured by the charger</value>
+  </data>
+  <data name="LogPeriodWeek.Text" xml:space="preserve">
+    <value>Semana</value>
+  </data>
+  <data name="LogPeriodMonth.Text" xml:space="preserve">
+    <value>Mes</value>
+  </data>
+  <data name="LogPeriodYear.Text" xml:space="preserve">
+    <value>Year</value>
+  </data>
+  <data name="LogGroupClimate.Text" xml:space="preserve">
+    <value>Climatización</value>
+  </data>
+  <data name="LogCostLabel.Text" xml:space="preserve">
+    <value>Charging cost</value>
+  </data>
+  <data name="LogRateLabel.Text" xml:space="preserve">
+    <value>Average per kWh</value>
+  </data>
+  <data name="LogPer100Label.Text" xml:space="preserve">
+    <value>Per 100 km</value>
+  </data>
+  <data name="LogComparisonLabel.Text" xml:space="preserve">
+    <value>{0} · {1} {2}</value>
+  </data>
+  <data name="LogShowThisMonth.Text" xml:space="preserve">
+    <value>Show this month</value>
+  </data>
+  <data name="LogShowAllHistory.Text" xml:space="preserve">
+    <value>Mostrar todo el historial</value>
+  </data>
+  <data name="LogSessionPriceEstimated.Text" xml:space="preserve">
+    <value>{0} per kWh average · Estimated Cost · {1}</value>
+  </data>
+  <data name="LogSessionPriceMeasured.Text" xml:space="preserve">
+    <value>{0} per kWh average · measured by the charger · {1}</value>
+  </data>
+  <data name="LogPowerLegend.Text" xml:space="preserve">
+    <value>Power up to {0}</value>
+  </data>
+  <data name="LogPriceLegend.Text" xml:space="preserve">
+    <value>Price per kWh, dashed line is the average by energy</value>
+  </data>
+  <data name="LogBandLegend.Text" xml:space="preserve">
+    <value>Shaded: cheapest hours</value>
+  </data>
+  <data name="LogRetentionNote.Text" xml:space="preserve">
+    <value>History is kept on this PC for {0} days.</value>
+  </data>
+  <data name="LogRetentionNoteUnknown.Text" xml:space="preserve">
+    <value>History is kept on this PC.</value>
+  </data>
+  <data name="LogFooterExport.Content" xml:space="preserve">
+    <value>Export history</value>
+  </data>
+  <data name="LogDailyEnergyName.Text" xml:space="preserve">
+    <value>Energy charged per day</value>
+  </data>
+  <data name="LogDailyEnergyCaption.Text" xml:space="preserve">
+    <value>Each bar is the energy charged that day. Days without a session are empty.</value>
+  </data>
+  <data name="LogWeeklyEnergyName.Text" xml:space="preserve">
+    <value>Energy charged per week</value>
+  </data>
+  <data name="LogWeeklyEnergyCaption.Text" xml:space="preserve">
+    <value>Each bar is the energy charged in seven days from the start of the period.</value>
+  </data>
+  <data name="LogSessionChartName.Text" xml:space="preserve">
+    <value>Charging power and price during the session</value>
+  </data>
+  <data name="LogSessionMeasuredOnly.Text" xml:space="preserve">
+    <value>Measured by the charger</value>
+  </data>
+  <data name="LogChartLoading" xml:space="preserve">
+    <value>Loading chart…</value>
+  </data>
+  <data name="LogHistoryChartName" xml:space="preserve">
+    <value>History chart</value>
+  </data>
+  <data name="LogHistoryChartEmpty" xml:space="preserve">
+    <value>No readings are available.</value>
+  </data>
+  <data name="LogChartScrubHelp" xml:space="preserve">
+    <value>Use Left and Right arrows to inspect readings; Home and End jump to the edges.</value>
+  </data>
+  <data name="LogChartNotReported" xml:space="preserve">
+    <value>No notificado por este vehículo</value>
+  </data>
+  <data name="LogChartNoText" xml:space="preserve">
+    <value>No readings to list.</value>
+  </data>
+  <data name="LogChartViewText" xml:space="preserve">
+    <value>View as text</value>
+  </data>
+  <data name="LogChartViewChart" xml:space="preserve">
+    <value>View as chart</value>
+  </data>
+  <data name="LogChartAxisElapsed" xml:space="preserve">
+    <value>Elapsed</value>
+  </data>
+  <data name="LogChartAxisCharge" xml:space="preserve">
+    <value>Charge</value>
+  </data>
+  <data name="LogChartAxisDate" xml:space="preserve">
+    <value>Fecha</value>
+  </data>
+  <data name="LogChartAxisMonth" xml:space="preserve">
+    <value>Mes</value>
+  </data>
+  <data name="LogChartAxisEnergy" xml:space="preserve">
+    <value>Energía</value>
+  </data>
+  <data name="LogChartAxisSession" xml:space="preserve">
+    <value>Sesión</value>
+  </data>
+  <data name="LogChartAxisLocalTime" xml:space="preserve">
+    <value>Local time</value>
+  </data>
+  <data name="LogChartAxisTemperature" xml:space="preserve">
+    <value>Temperatura</value>
+  </data>
+  <data name="LogChartAxisConsumption" xml:space="preserve">
+    <value>Consumo</value>
+  </data>
+  <data name="LogChartAxisDistance" xml:space="preserve">
+    <value>Distancia</value>
+  </data>
+  <data name="LogChartAxisCost" xml:space="preserve">
+    <value>Coste</value>
+  </data>
+  <data name="LogChartAxisLocation" xml:space="preserve">
+    <value>Ubicación</value>
+  </data>
+  <data name="LogChartAxisHour" xml:space="preserve">
+    <value>Departure hour</value>
+  </data>
+  <data name="LogChartAxisEfficiency" xml:space="preserve">
+    <value>kWh / 100 km</value>
+  </data>
+  <data name="LogPowerSeries" xml:space="preserve">
+    <value>Potencia</value>
+  </data>
+  <data name="LogPriceSeries" xml:space="preserve">
+    <value>Precio por kWh</value>
+  </data>
+  <data name="LogAveragePriceSeries" xml:space="preserve">
+    <value>Session average</value>
+  </data>
+  <data name="LogCheapestBand" xml:space="preserve">
+    <value>Cheapest hours</value>
+  </data>
+  <data name="LogSessionCurrentTitle" xml:space="preserve">
+    <value>Charging current</value>
+  </data>
+  <data name="LogSessionCurrentSeries" xml:space="preserve">
+    <value>Actual</value>
+  </data>
+  <data name="LogSessionVoltageTitle" xml:space="preserve">
+    <value>Charging voltage</value>
+  </data>
+  <data name="LogSessionVoltageSeries" xml:space="preserve">
+    <value>Voltaje</value>
+  </data>
+  <data name="LogSessionElectricalCaption" xml:space="preserve">
+    <value>Only the values reported during this charging session are drawn.</value>
+  </data>
+  <data name="LogPeakPowerChartName" xml:space="preserve">
+    <value>Peak charging power</value>
+  </data>
+  <data name="LogPeakPowerChartCaption" xml:space="preserve">
+    <value>Highest reported vehicle charging power for each session.</value>
+  </data>
+  <data name="LogPeakPowerChartTitle" xml:space="preserve">
+    <value>Peak power by session</value>
+  </data>
+  <data name="LogMonthlyCostChartName" xml:space="preserve">
+    <value>Charging cost by month</value>
+  </data>
+  <data name="LogMonthlyCostCaption" xml:space="preserve">
+    <value>Only resolved session costs are included; unmapped or fallback-priced sessions are excluded.</value>
+  </data>
+  <data name="LogMonthlyCostOtherCurrencies" xml:space="preserve">
+    <value>This chart shows {0}; other currencies are listed separately in the data table below.</value>
+  </data>
+  <data name="LogMonthlyCostOtherCurrencyHeading" xml:space="preserve">
+    <value>Other currencies</value>
+  </data>
+  <data name="LogMonthlyCostChartTitle" xml:space="preserve">
+    <value>Cost by month</value>
+  </data>
+  <data name="LogLocationEnergyChartName" xml:space="preserve">
+    <value>Charging energy by location</value>
+  </data>
+  <data name="LogLocationEnergyCaption" xml:space="preserve">
+    <value>Energy from sessions with a reported location, ranked from the highest total.</value>
+  </data>
+  <data name="LogLocationEnergyChartTitle" xml:space="preserve">
+    <value>Energy by location</value>
+  </data>
+  <data name="LogLocationEnergyRow" xml:space="preserve">
+    <value>{0} · {1} · {2} sessions</value>
+  </data>
+  <data name="LogChargingTimeChartName" xml:space="preserve">
+    <value>Energy by time of day</value>
+  </data>
+  <data name="LogChargingTimeChartCaption" xml:space="preserve">
+    <value>Charging energy grouped into three-hour local-time windows.</value>
+  </data>
+  <data name="LogChargingTimeChartTitle" xml:space="preserve">
+    <value>When the car charges</value>
+  </data>
+  <data name="LogConsumptionTemperatureChartName" xml:space="preserve">
+    <value>Consumption and temperature</value>
+  </data>
+  <data name="LogConsumptionTemperatureChartCaption" xml:space="preserve">
+    <value>One point per reported electric-consumption reading. The vertical and horizontal positions use the reported values.</value>
+  </data>
+  <data name="LogConsumptionTemperatureChartTitle" xml:space="preserve">
+    <value>Consumption by temperature</value>
+  </data>
+  <data name="LogConsumptionSeries" xml:space="preserve">
+    <value>Reported consumption</value>
+  </data>
+  <data name="LogOdometerChartName" xml:space="preserve">
+    <value>Odometer progression</value>
+  </data>
+  <data name="LogOdometerChartCaption" xml:space="preserve">
+    <value>Reported odometer readings. Gaps and resets stay open instead of being connected.</value>
+  </data>
+  <data name="LogOdometerChartTitle" xml:space="preserve">
+    <value>Cuentakilómetros</value>
+  </data>
+  <data name="LogOdometerSeries" xml:space="preserve">
+    <value>Cuentakilómetros</value>
+  </data>
+  <data name="LogMonthlyMileageChartName" xml:space="preserve">
+    <value>Monthly mileage</value>
+  </data>
+  <data name="LogMonthlyMileageChartCaption" xml:space="preserve">
+    <value>Positive changes between reported odometer readings, attributed to the later reading's local month.</value>
+  </data>
+  <data name="LogMonthlyMileageChartTitle" xml:space="preserve">
+    <value>Mileage by month</value>
+  </data>
+  <data name="LogMonthlyMileageSeries" xml:space="preserve">
+    <value>Distancia</value>
+  </data>
+  <data name="LogBatteryHealthChartName" xml:space="preserve">
+    <value>Battery health trend</value>
+  </data>
+  <data name="LogBatteryHealthChartCaption" xml:space="preserve">
+    <value>Reported health and state-of-health readings over the selected period.</value>
+  </data>
+  <data name="LogBatteryHealthChartTitle" xml:space="preserve">
+    <value>Estado de la batería</value>
+  </data>
+  <data name="LogBatteryHealthSeries" xml:space="preserve">
+    <value>Estado de la batería</value>
+  </data>
+  <data name="CarSectionParking.Text" xml:space="preserve">
+    <value>Parking and access</value>
+  </data>
+  <data name="CarSectionService.Text" xml:space="preserve">
+    <value>Servicio</value>
+  </data>
+  <data name="CarSectionSoftware.Text" xml:space="preserve">
+    <value>Software</value>
+  </data>
+  <data name="CarSectionReadingTimes.Text" xml:space="preserve">
+    <value>Reading times</value>
+  </data>
+  <data name="CarReadingTimesNote.Text" xml:space="preserve">
+    <value>Readings come from the car service. A missing reading is shown as not reported, never as zero.</value>
+  </data>
+  <data name="CarFigureRegistration.Text" xml:space="preserve">
+    <value>Matriculación</value>
+  </data>
+  <data name="CarFigurePower.Text" xml:space="preserve">
+    <value>Potencia</value>
+  </data>
+  <data name="CarFigureDrive.Text" xml:space="preserve">
+    <value>Drive</value>
+  </data>
+  <data name="CarFigureGearbox.Text" xml:space="preserve">
+    <value>Gearbox</value>
+  </data>
+  <data name="CarFigureExterior.Text" xml:space="preserve">
+    <value>Exterior</value>
+  </data>
+  <data name="CarFigureUpholstery.Text" xml:space="preserve">
+    <value>Upholstery</value>
+  </data>
+  <data name="CarFigureBattery.Text" xml:space="preserve">
+    <value>Battery, usable</value>
+  </data>
+  <data name="CarFigureOdometer.Text" xml:space="preserve">
+    <value>Cuentakilómetros</value>
+  </data>
+  <data name="Car.Info.JumpTo" xml:space="preserve">
+    <value>Jump to</value>
+  </data>
+  <data name="CarTyreLow.Text" xml:space="preserve">
+    <value>low</value>
+  </data>
+  <data name="Car.Info.Report" xml:space="preserve">
+    <value>Report</value>
+  </data>
+  <data name="Car.Info.VinLabel" xml:space="preserve">
+    <value>VIN · shown in full when copied</value>
+  </data>
+  <data name="Car.Info.Withheld" xml:space="preserve">
+    <value>Withheld</value>
+  </data>
+  <data name="Car.Info.Parked" xml:space="preserve">
+    <value>Aparcado</value>
+  </data>
+  <data name="Car.Info.Doors" xml:space="preserve">
+    <value>Doors</value>
+  </data>
+  <data name="Car.Info.Windows" xml:space="preserve">
+    <value>Ventanillas</value>
+  </data>
+  <data name="Car.Info.Tailgate" xml:space="preserve">
+    <value>Portón trasero</value>
+  </data>
+  <data name="Car.Info.NextService" xml:space="preserve">
+    <value>Next service</value>
+  </data>
+  <data name="Car.Info.OrBy" xml:space="preserve">
+    <value>Or by</value>
+  </data>
+  <data name="Car.Info.WasherFluid" xml:space="preserve">
+    <value>Líquido limpiaparabrisas</value>
+  </data>
+  <data name="QuickControlAccepted" xml:space="preserve">
+    <value>The car service accepted this. Hisingen cannot confirm it from the car.</value>
+  </data>
+  <data name="QuickControlNotConfirmed" xml:space="preserve">
+    <value>The car did not confirm this. Check the car before sending it again.</value>
+  </data>
+  <data name="Car.Info.Fluids" xml:space="preserve">
+    <value>Fluids</value>
+  </data>
+  <data name="Car.Info.BrakeFluid" xml:space="preserve">
+    <value>Líquido de frenos</value>
+  </data>
+  <data name="Car.Info.Coolant" xml:space="preserve">
+    <value>Refrigerante</value>
+  </data>
+  <data name="Car.Info.EngineOil" xml:space="preserve">
+    <value>Engine oil</value>
+  </data>
+  <data name="Car.Info.FluidWarning" xml:space="preserve">
+    <value>Requiere atención</value>
+  </data>
+  <data name="Car.Info.FluidOk" xml:space="preserve">
+    <value>Sin aviso</value>
+  </data>
+  <data name="NowDepartureToday" xml:space="preserve">
+    <value>Departure {0} today</value>
+  </data>
+  <data name="NowDepartureTomorrow" xml:space="preserve">
+    <value>Departure {0} tomorrow</value>
+  </data>
+  <data name="NowDepartureDate" xml:space="preserve">
+    <value>Departure {0}, {1}</value>
+  </data>
+  <data name="Car.Info.Version" xml:space="preserve">
+    <value>Version</value>
+  </data>
+  <data name="Car.Info.Update" xml:space="preserve">
+    <value>Update</value>
+  </data>
+  <data name="Car.Info.LastChecked" xml:space="preserve">
+    <value>Last checked</value>
+  </data>
+  <data name="Car.Filter.All" xml:space="preserve">
+    <value>Todo</value>
+  </data>
+  <data name="Car.Filter.Access" xml:space="preserve">
+    <value>Access</value>
+  </data>
+  <data name="Car.Filter.Tyres" xml:space="preserve">
+    <value>Neumáticos</value>
+  </data>
+  <data name="Car.Filter.Battery" xml:space="preserve">
+    <value>Batería</value>
+  </data>
+  <data name="Car.Filter.Software" xml:space="preserve">
+    <value>Software</value>
+  </data>
+  <data name="Car.Info.Segment.Access" xml:space="preserve">
+    <value>Access</value>
+  </data>
+  <data name="Car.Info.Segment.Tyres" xml:space="preserve">
+    <value>Neumáticos</value>
+  </data>
+  <data name="Car.Info.Segment.Software" xml:space="preserve">
+    <value>Software</value>
+  </data>
+  <data name="Settings.Updates.NoChannel" xml:space="preserve">
+    <value>Install Hisingen through its App Installer update channel to check for updates here.</value>
+  </data>
+  <data name="Settings.Updates.Busy" xml:space="preserve">
+    <value>An update check is already running or the window is unavailable.</value>
+  </data>
+  <data name="Settings.Updates.Checking" xml:space="preserve">
+    <value>Checking for updates…</value>
+  </data>
+  <data name="Settings.Updates.Failed" xml:space="preserve">
+    <value>Windows could not complete the update. Try again later.</value>
+  </data>
+  <data name="Settings.Updates.Current" xml:space="preserve">
+    <value>Hisingen is up to date.</value>
+  </data>
+  <data name="Settings.Updates.Available" xml:space="preserve">
+    <value>A Hisingen update is available</value>
+  </data>
+  <data name="Settings.Updates.InstallNote" xml:space="preserve">
+    <value>Windows will verify the signed update and may close Hisingen to install it.</value>
+  </data>
+  <data name="Settings.Updates.Install" xml:space="preserve">
+    <value>Install update</value>
+  </data>
+  <data name="Settings.Updates.Deferred" xml:space="preserve">
+    <value>The update is available when you’re ready to install it.</value>
+  </data>
+  <data name="Settings.Updates.Submitted" xml:space="preserve">
+    <value>Windows accepted the update request.</value>
+  </data>
+  <data name="Settings.Capability.All" xml:space="preserve">
+    <value>Todas las capacidades</value>
+  </data>
+  <data name="Settings.Capability.Filter" xml:space="preserve">
+    <value>Filtro de capacidades</value>
+  </data>
+  <data name="Settings.Capability.Export" xml:space="preserve">
+    <value>Export matrix…</value>
+  </data>
+  <data name="Settings.Capability.ExportName" xml:space="preserve">
+    <value>hisingen-capabilities</value>
+  </data>
+  <data name="Settings.Capability.ExportHelp" xml:space="preserve">
+    <value>Export all capabilities to CSV without vehicle or account identifiers.</value>
+  </data>
+  <data name="Settings.Capability.Reported" xml:space="preserve">
+    <value>Reading reported</value>
+  </data>
+  <data name="Settings.Capability.Advertised" xml:space="preserve">
+    <value>Support advertised</value>
+  </data>
+  <data name="Settings.Capability.Unsupported" xml:space="preserve">
+    <value>Vehicle reports no support</value>
+  </data>
+  <data name="Settings.Capability.Discovered" xml:space="preserve">
+    <value>Command discovered</value>
+  </data>
+  <data name="Settings.Capability.NotAvailable" xml:space="preserve">
+    <value>Unavailable for this account</value>
+  </data>
+  <data name="Settings.Capability.Unknown" xml:space="preserve">
+    <value>Desconocido</value>
+  </data>
+  <data name="Settings.Capability.NoCar" xml:space="preserve">
+    <value>Select a car to see its capabilities.</value>
+  </data>
+  <data name="Settings.Capability.Cached" xml:space="preserve">
+    <value>Reading evidence comes from the last saved snapshot.</value>
+  </data>
+  <data name="Settings.Capability.Evidence" xml:space="preserve">
+    <value>Unknown means Windows has no reading or command discovery result for this capability.</value>
+  </data>
+  <data name="Settings.Capability.NoMatches" xml:space="preserve">
+    <value>Ninguna capacidad coincide con este filtro.</value>
+  </data>
+  <data name="Settings.Capability.Exported" xml:space="preserve">
+    <value>Matriz de capacidades exportada.</value>
+  </data>
+  <data name="Settings.Capability.ExportFailed" xml:space="preserve">
+    <value>Could not export the capability matrix.</value>
+  </data>
+  <data name="Settings.Capability.Row.climateStartStop" xml:space="preserve">
+    <value>Climate start and stop</value>
+  </data>
+  <data name="Settings.Capability.Row.climateTemperature" xml:space="preserve">
+    <value>Selección de temperatura de climatización</value>
+  </data>
+  <data name="Settings.Capability.Row.seatHeating" xml:space="preserve">
+    <value>Seat heating</value>
+  </data>
+  <data name="Settings.Capability.Row.steeringWheelHeating" xml:space="preserve">
+    <value>Steering-wheel heating</value>
+  </data>
+  <data name="Settings.Capability.Row.climateTimers" xml:space="preserve">
+    <value>Temporizadores de climatización</value>
+  </data>
+  <data name="Settings.Capability.Row.preCleaning" xml:space="preserve">
+    <value>Prelimpieza del habitáculo</value>
+  </data>
+  <data name="Settings.Capability.Row.chargeTarget" xml:space="preserve">
+    <value>Objetivo de carga</value>
+  </data>
+  <data name="Settings.Capability.Row.chargingCurrentLimit" xml:space="preserve">
+    <value>Límite de intensidad de carga</value>
+  </data>
+  <data name="Settings.Capability.Row.chargingSchedule" xml:space="preserve">
+    <value>Programación de carga</value>
+  </data>
+  <data name="Settings.Capability.Row.chargingScheduleOverride" xml:space="preserve">
+    <value>Anulación de la programación de carga</value>
+  </data>
+  <data name="Settings.Capability.Row.chargeLocations" xml:space="preserve">
+    <value>Ubicaciones de carga guardadas</value>
+  </data>
+  <data name="Settings.Capability.Row.locks" xml:space="preserve">
+    <value>Bloquear y desbloquear</value>
+  </data>
+  <data name="Settings.Capability.Row.remoteUnlock" xml:space="preserve">
+    <value>Desbloqueo remoto</value>
+  </data>
+  <data name="Settings.Capability.Row.reducedGuardLock" xml:space="preserve">
+    <value>Bloquear con vigilancia reducida</value>
+  </data>
+  <data name="Settings.Capability.Row.trunk" xml:space="preserve">
+    <value>Trunk and tailgate control</value>
+  </data>
+  <data name="Settings.Capability.Row.windows" xml:space="preserve">
+    <value>Control de ventanilla</value>
+  </data>
+  <data name="Settings.Capability.Row.honkAndFlash" xml:space="preserve">
+    <value>Claxon y destello</value>
+  </data>
+  <data name="Settings.Capability.Row.exteriorStatus" xml:space="preserve">
+    <value>Estado de puertas, ventanillas y cierres</value>
+  </data>
+  <data name="Settings.Capability.Row.tyrePressureValues" xml:space="preserve">
+    <value>Valores directos de presión de neumáticos</value>
+  </data>
+  <data name="Settings.Capability.Row.serviceWarnings" xml:space="preserve">
+    <value>Avisos de servicio y del vehículo</value>
+  </data>
+  <data name="Settings.Capability.Row.tripMeters" xml:space="preserve">
+    <value>Cuentakilómetros parciales</value>
+  </data>
+  <data name="Settings.Capability.Row.batteryChargeLevel" xml:space="preserve">
+    <value>Nivel de carga de la batería</value>
+  </data>
+  <data name="Settings.Capability.Row.electricRange" xml:space="preserve">
+    <value>Autonomía eléctrica</value>
+  </data>
+  <data name="Settings.Capability.Row.chargerConnectionStatus" xml:space="preserve">
+    <value>Estado de la conexión del cargador</value>
+  </data>
+  <data name="Settings.Capability.Row.chargingSystemStatus" xml:space="preserve">
+    <value>Estado del sistema de carga</value>
+  </data>
+  <data name="Settings.Capability.Row.chargingType" xml:space="preserve">
+    <value>Tipo de carga</value>
+  </data>
+  <data name="Settings.Capability.Row.chargerPowerStatus" xml:space="preserve">
+    <value>Estado de la potencia del cargador</value>
+  </data>
+  <data name="Settings.Capability.Row.chargingPower" xml:space="preserve">
+    <value>Potencia de carga</value>
+  </data>
+  <data name="Settings.Capability.Row.estimatedChargingTimeToTarget" xml:space="preserve">
+    <value>Tiempo de carga estimado hasta el objetivo</value>
+  </data>
+  <data name="Settings.Capability.Row.connectivity" xml:space="preserve">
+    <value>Diagnóstico de conectividad</value>
+  </data>
+  <data name="Settings.Capability.Row.softwareStatus" xml:space="preserve">
+    <value>Estado del software del vehículo</value>
+  </data>
+  <data name="Settings.Capability.Row.softwareInstallControl" xml:space="preserve">
+    <value>Control de la instalación del software</value>
+  </data>
+  <data name="Settings.Capability.Row.engineStart" xml:space="preserve">
+    <value>Remote engine start</value>
+  </data>
+  <data name="Settings.RemoteStatus.CommandGrant" xml:space="preserve">
+    <value>Command sign-in</value>
+  </data>
+  <data name="Settings.RemoteStatus.Unavailable" xml:space="preserve">
+    <value>Remote authorization status is unavailable.</value>
+  </data>
+  <data name="Settings.RemoteStatus.Off" xml:space="preserve">
+    <value>Remote commands are off on this PC.</value>
+  </data>
+  <data name="Settings.RemoteStatus.NeedsGrant" xml:space="preserve">
+    <value>Remote commands are enabled on this PC. Authorize the selected account to use them.</value>
+  </data>
+  <data name="Settings.RemoteStatus.Waiting" xml:space="preserve">
+    <value>Remote commands are enabled and the account is authorized. Checking the car’s supported commands.</value>
+  </data>
+  <data name="Settings.RemoteStatus.NoCommands" xml:space="preserve">
+    <value>Remote commands are enabled, but no commands are available for this car and account.</value>
+  </data>
+  <data name="Settings.RemoteStatus.Available" xml:space="preserve">
+    <value>Remote commands are enabled for this car and account: {0} available</value>
+  </data>
+  <data name="Settings.Action.Pending" xml:space="preserve">
+    <value>The action is taking longer than expected. Check its status before trying again.</value>
+  </data>
+  <data name="Settings.Updates.DevBuild" xml:space="preserve">
+    <value>This Windows development build does not check for or install updates.</value>
+  </data>
+  <data name="Settings.NowControls.LimitStep" xml:space="preserve">
+    <value>Charge limit step</value>
+  </data>
+  <data name="Settings.Tray.CardsHeading" xml:space="preserve">
+    <value>Cards in the system tray</value>
+  </data>
+  <data name="Settings.Tray.CardsNote" xml:space="preserve">
+    <value>Choose and order up to six cards. Cards that the selected vehicle does not support are hidden when the tray opens.</value>
+  </data>
+  <data name="Settings.Tray.CardsCount" xml:space="preserve">
+    <value>{0} of {1} tray cards selected</value>
+  </data>
+  <data name="Settings.Tray.CardLimit" xml:space="preserve">
+    <value>The system tray can show up to {0} cards.</value>
+  </data>
+  <data name="Settings.Tray.ResetCards" xml:space="preserve">
+    <value>Reset to default cards</value>
+  </data>
+  <data name="Settings.Tray.ResetCardsHelp" xml:space="preserve">
+    <value>Restore Locks, Climate, Charging, Charge Limit, Current Limit and Windows.</value>
+  </data>
+  <data name="Settings.Tray.MoveUp" xml:space="preserve">
+    <value>Move {0} earlier</value>
+  </data>
+  <data name="Settings.Tray.MoveDown" xml:space="preserve">
+    <value>Move {0} later</value>
+  </data>
+  <data name="Settings.Tray.CardToggle.Help" xml:space="preserve">
+    <value>Show {0} in the system tray compact panel.</value>
+  </data>
+  <data name="CarGalleryHeading" xml:space="preserve">
+    <value>All pictures</value>
+  </data>
+  <data name="CarGalleryEmpty" xml:space="preserve">
+    <value>No pictures downloaded yet.</value>
+  </data>
+  <data name="CarGalleryPlain" xml:space="preserve">
+    <value>Angle {0}</value>
+  </data>
+  <data name="CarGalleryBackground" xml:space="preserve">
+    <value>{0}, with background</value>
+  </data>
+  <data name="Settings.VehicleImage.Angle" xml:space="preserve">
+    <value>Imagen del vehículo</value>
+  </data>
+  <data name="Settings.VehicleImage.FrontThreeQuarter" xml:space="preserve">
+    <value>Tres cuartos delantero</value>
+  </data>
+  <data name="Settings.VehicleImage.FrontDirect" xml:space="preserve">
+    <value>Frontal directo</value>
+  </data>
+  <data name="Settings.VehicleImage.SideProfile" xml:space="preserve">
+    <value>Perfil lateral</value>
+  </data>
+  <data name="Settings.VehicleImage.RearThreeQuarter" xml:space="preserve">
+    <value>Tres cuartos trasero</value>
+  </data>
+  <data name="Settings.VehicleImage.RearProfile" xml:space="preserve">
+    <value>Perfil trasero</value>
+  </data>
+  <data name="Settings.VehicleImage.Overhead" xml:space="preserve">
+    <value>Cenital (desde arriba)</value>
+  </data>
+  <data name="Settings.VehicleImage.Note" xml:space="preserve">
+    <value>Polestar studio images. The outline shows until an image is downloaded.</value>
+  </data>
+  <data name="WelcomeIndependenceNote.Text" xml:space="preserve">
+    <value>Hisingen is independent and not affiliated with any car maker.</value>
+  </data>
+  <data name="SignInIndependenceNote.Text" xml:space="preserve">
+    <value>Hisingen is independent and not affiliated with any car maker.</value>
+  </data>
+  <data name="Settings.General.TimeFormat" xml:space="preserve">
+    <value>Time format</value>
+  </data>
+  <data name="Settings.General.TimeFormat24" xml:space="preserve">
+    <value>24 horas</value>
+  </data>
+  <data name="Settings.General.TimeFormat12" xml:space="preserve">
+    <value>12-hour</value>
+  </data>
+  <data name="Settings.RemoteFeatures.AllowNote" xml:space="preserve">
+    <value>Allow commands on this PC, then authorize the selected account. Available controls depend on what the car supports.</value>
+  </data>
+  <data name="Settings.RemoteFeatures.Authorize" xml:space="preserve">
+    <value>Authorize account…</value>
+  </data>
+  <data name="Settings.RemoteFeatures.SelectCar" xml:space="preserve">
+    <value>Sign in and select a car to authorize remote commands.</value>
+  </data>
+  <data name="Settings.Navigation.SignInRequired" xml:space="preserve">
+    <value>Se requiere iniciar sesión</value>
+  </data>
+  <data name="Settings.Navigation.SelectedVehicle" xml:space="preserve">
+    <value>Vehículo</value>
+  </data>
+  <data name="Settings.Navigation.SelectVehicle" xml:space="preserve">
+    <value>Vehículo</value>
+  </data>
+  <data name="Settings.Notifications.TestSending" xml:space="preserve">
+    <value>Sending test notification…</value>
+  </data>
+  <data name="TrayTooltip" xml:space="preserve">
+    <value>Hisingen</value>
+  </data>
+  <data name="Settings.account.Label" xml:space="preserve">
+    <value>Cuenta</value>
+  </data>
+  <data name="Settings.account.AutomationProperties.Name" xml:space="preserve">
+    <value>Cuenta</value>
+  </data>
+  <data name="Settings.remoteAuthorization.Label" xml:space="preserve">
+    <value>Permisos de comandos remotos</value>
+  </data>
+  <data name="Settings.remoteAuthorization.AutomationProperties.Name" xml:space="preserve">
+    <value>Permisos de comandos remotos</value>
+  </data>
+  <data name="Settings.garage.Label" xml:space="preserve">
+    <value>Garaje y flota</value>
+  </data>
+  <data name="Settings.garage.AutomationProperties.Name" xml:space="preserve">
+    <value>Garaje y flota</value>
+  </data>
+  <data name="Settings.vehicleReferences.Label" xml:space="preserve">
+    <value>Valores de referencia del vehículo</value>
+  </data>
+  <data name="Settings.vehicleReferences.AutomationProperties.Name" xml:space="preserve">
+    <value>Valores de referencia del vehículo</value>
+  </data>
+  <data name="Settings.appearance.Label" xml:space="preserve">
+    <value>Apariencia y temas</value>
+  </data>
+  <data name="Settings.appearance.AutomationProperties.Name" xml:space="preserve">
+    <value>Apariencia y temas</value>
+  </data>
+  <data name="Settings.vehicleAppearance.Label" xml:space="preserve">
+    <value>Presentación del vehículo</value>
+  </data>
+  <data name="Settings.vehicleAppearance.AutomationProperties.Name" xml:space="preserve">
+    <value>Presentación del vehículo</value>
+  </data>
+  <data name="Settings.menuBar.Label" xml:space="preserve">
+    <value>Tray</value>
+  </data>
+  <data name="Settings.menuBar.AutomationProperties.Name" xml:space="preserve">
+    <value>Tray</value>
+  </data>
+  <data name="Settings.panel.Label" xml:space="preserve">
+    <value>Panel de la app</value>
+  </data>
+  <data name="Settings.panel.AutomationProperties.Name" xml:space="preserve">
+    <value>Panel de la app</value>
+  </data>
+  <data name="Settings.general.Label" xml:space="preserve">
+    <value>Idioma y unidades</value>
+  </data>
+  <data name="Settings.general.AutomationProperties.Name" xml:space="preserve">
+    <value>Idioma y unidades</value>
+  </data>
+  <data name="Settings.electricity.Label" xml:space="preserve">
+    <value>Tarifa eléctrica</value>
+  </data>
+  <data name="Settings.electricity.AutomationProperties.Name" xml:space="preserve">
+    <value>Tarifa eléctrica</value>
+  </data>
+  <data name="Settings.plannerSettings.Label" xml:space="preserve">
+    <value>Planificador de carga</value>
+  </data>
+  <data name="Settings.plannerSettings.AutomationProperties.Name" xml:space="preserve">
+    <value>Planificador de carga</value>
+  </data>
+  <data name="Settings.homeCharging.Label" xml:space="preserve">
+    <value>Carga doméstica</value>
+  </data>
+  <data name="Settings.homeCharging.AutomationProperties.Name" xml:space="preserve">
+    <value>Carga doméstica</value>
+  </data>
+  <data name="Settings.electricitySupplier.Label" xml:space="preserve">
+    <value>Comercializadora eléctrica</value>
+  </data>
+  <data name="Settings.electricitySupplier.AutomationProperties.Name" xml:space="preserve">
+    <value>Comercializadora eléctrica</value>
+  </data>
+  <data name="Settings.gridTariff.Label" xml:space="preserve">
+    <value>Tarifa de red</value>
+  </data>
+  <data name="Settings.gridTariff.AutomationProperties.Name" xml:space="preserve">
+    <value>Tarifa de red</value>
+  </data>
+  <data name="Settings.houseMeter.Label" xml:space="preserve">
+    <value>Contador de la casa</value>
+  </data>
+  <data name="Settings.houseMeter.AutomationProperties.Name" xml:space="preserve">
+    <value>Contador de la casa</value>
+  </data>
+  <data name="Settings.tabLayout.Label" xml:space="preserve">
+    <value>Pestañas y tarjetas</value>
+  </data>
+  <data name="Settings.tabLayout.AutomationProperties.Name" xml:space="preserve">
+    <value>Pestañas y tarjetas</value>
+  </data>
+  <data name="Settings.nowControls.Label" xml:space="preserve">
+    <value>Controles en Ahora</value>
+  </data>
+  <data name="Settings.nowControls.AutomationProperties.Name" xml:space="preserve">
+    <value>Controles en Ahora</value>
+  </data>
+  <data name="Settings.chargingLayout.Label" xml:space="preserve">
+    <value>Orden de estadísticas de carga</value>
+  </data>
+  <data name="Settings.chargingLayout.AutomationProperties.Name" xml:space="preserve">
+    <value>Orden de estadísticas de carga</value>
+  </data>
+  <data name="Settings.vehicleData.Label" xml:space="preserve">
+    <value>Datos del vehículo</value>
+  </data>
+  <data name="Settings.vehicleData.AutomationProperties.Name" xml:space="preserve">
+    <value>Datos del vehículo</value>
+  </data>
+  <data name="Settings.remoteFeatures.Label" xml:space="preserve">
+    <value>Controles remotos</value>
+  </data>
+  <data name="Settings.remoteFeatures.AutomationProperties.Name" xml:space="preserve">
+    <value>Controles remotos</value>
+  </data>
+  <data name="Settings.vehicleCapabilities.Label" xml:space="preserve">
+    <value>Matriz de capacidades del vehículo</value>
+  </data>
+  <data name="Settings.vehicleCapabilities.AutomationProperties.Name" xml:space="preserve">
+    <value>Matriz de capacidades del vehículo</value>
+  </data>
+  <data name="Settings.automation.Label" xml:space="preserve">
+    <value>Automatizaciones</value>
+  </data>
+  <data name="Settings.automation.AutomationProperties.Name" xml:space="preserve">
+    <value>Automatizaciones</value>
+  </data>
+  <data name="Settings.notifications.Label" xml:space="preserve">
+    <value>Notificaciones</value>
+  </data>
+  <data name="Settings.notifications.AutomationProperties.Name" xml:space="preserve">
+    <value>Notificaciones</value>
+  </data>
+  <data name="Settings.plannerAlerts.Label" xml:space="preserve">
+    <value>Alertas del planificador de carga</value>
+  </data>
+  <data name="Settings.plannerAlerts.AutomationProperties.Name" xml:space="preserve">
+    <value>Alertas del planificador de carga</value>
+  </data>
+  <data name="Settings.privacy.Label" xml:space="preserve">
+    <value>Privacidad</value>
+  </data>
+  <data name="Settings.privacy.AutomationProperties.Name" xml:space="preserve">
+    <value>Privacidad</value>
+  </data>
+  <data name="Settings.localData.Label" xml:space="preserve">
+    <value>Almacenamiento y datos SQLite</value>
+  </data>
+  <data name="Settings.localData.AutomationProperties.Name" xml:space="preserve">
+    <value>Almacenamiento y datos SQLite</value>
+  </data>
+  <data name="Settings.backup.Label" xml:space="preserve">
+    <value>Copia de seguridad de los ajustes</value>
+  </data>
+  <data name="Settings.backup.AutomationProperties.Name" xml:space="preserve">
+    <value>Copia de seguridad de los ajustes</value>
+  </data>
+  <data name="Settings.diagnostics.Label" xml:space="preserve">
+    <value>Diagnostics</value>
+  </data>
+  <data name="Settings.diagnostics.AutomationProperties.Name" xml:space="preserve">
+    <value>Diagnostics</value>
+  </data>
+  <data name="Settings.updates.Label" xml:space="preserve">
+    <value>Actualizaciones de Hisingen</value>
+  </data>
+  <data name="Settings.updates.AutomationProperties.Name" xml:space="preserve">
+    <value>Actualizaciones de Hisingen</value>
+  </data>
+  <data name="Settings.Section.All" xml:space="preserve">
+    <value>Todo</value>
+  </data>
+  <data name="Settings.Section.AllName" xml:space="preserve">
+    <value>Todo</value>
+  </data>
+  <data name="Settings.Section.accounts" xml:space="preserve">
+    <value>Cuentas</value>
+  </data>
+  <data name="Settings.Section.accountsName" xml:space="preserve">
+    <value>Cuentas</value>
+  </data>
+  <data name="Settings.Section.appearance" xml:space="preserve">
+    <value>Apariencia</value>
+  </data>
+  <data name="Settings.Section.appearanceName" xml:space="preserve">
+    <value>Apariencia</value>
+  </data>
+  <data name="Settings.Section.general" xml:space="preserve">
+    <value>General</value>
+  </data>
+  <data name="Settings.Section.generalName" xml:space="preserve">
+    <value>General</value>
+  </data>
+  <data name="Settings.Section.electricity" xml:space="preserve">
+    <value>Electricidad</value>
+  </data>
+  <data name="Settings.Section.electricityName" xml:space="preserve">
+    <value>Electricidad</value>
+  </data>
+  <data name="Settings.Section.tabsAndCards" xml:space="preserve">
+    <value>Pestañas y tarjetas</value>
+  </data>
+  <data name="Settings.Section.tabsAndCardsName" xml:space="preserve">
+    <value>Pestañas y tarjetas</value>
+  </data>
+  <data name="Settings.Section.features" xml:space="preserve">
+    <value>Funciones</value>
+  </data>
+  <data name="Settings.Section.featuresName" xml:space="preserve">
+    <value>Funciones</value>
+  </data>
+  <data name="Settings.Section.notifications" xml:space="preserve">
+    <value>Notificaciones</value>
+  </data>
+  <data name="Settings.Section.notificationsName" xml:space="preserve">
+    <value>Notificaciones</value>
+  </data>
+  <data name="Settings.Section.privacyData" xml:space="preserve">
+    <value>Privacidad y datos</value>
+  </data>
+  <data name="Settings.Section.privacyDataName" xml:space="preserve">
+    <value>Privacidad y datos</value>
+  </data>
+  <data name="Settings.Section.updates" xml:space="preserve">
+    <value>Actualizaciones</value>
+  </data>
+  <data name="Settings.Section.updatesName" xml:space="preserve">
+    <value>Actualizaciones</value>
+  </data>
+  <data name="Tab.Now.Header" xml:space="preserve">
+    <value>Ahora</value>
+  </data>
+  <data name="Tab.Now.AutomationProperties.Name" xml:space="preserve">
+    <value>Ahora</value>
+  </data>
+  <data name="Tab.Plan.Header" xml:space="preserve">
+    <value>Planificar</value>
+  </data>
+  <data name="Tab.Plan.AutomationProperties.Name" xml:space="preserve">
+    <value>Planificar</value>
+  </data>
+  <data name="Tab.Log.Header" xml:space="preserve">
+    <value>Registro</value>
+  </data>
+  <data name="Tab.Log.AutomationProperties.Name" xml:space="preserve">
+    <value>Registro</value>
+  </data>
+  <data name="Tab.Car.Header" xml:space="preserve">
+    <value>Coche</value>
+  </data>
+  <data name="Tab.Car.AutomationProperties.Name" xml:space="preserve">
+    <value>Coche</value>
+  </data>
+  <data name="Tab.Settings.Header" xml:space="preserve">
+    <value>Ajustes</value>
+  </data>
+  <data name="Tab.Settings.AutomationProperties.Name" xml:space="preserve">
+    <value>Ajustes</value>
+  </data>
+  <data name="Card.vehicle-hero.AccessibleName" xml:space="preserve">
+    <value>Vehículo destacado</value>
+  </data>
+  <data name="Card.vehicle-hero.HighContrast" xml:space="preserve">
+    <value>Vehículo destacado</value>
+  </data>
+  <data name="Card.vehicle-hero.AutomationProperties.Name" xml:space="preserve">
+    <value>Vehículo destacado</value>
+  </data>
+  <data name="Card.vehicle-receipts.AccessibleName" xml:space="preserve">
+    <value>Confirmaciones de comandos</value>
+  </data>
+  <data name="Card.vehicle-receipts.HighContrast" xml:space="preserve">
+    <value>Confirmaciones de comandos</value>
+  </data>
+  <data name="Card.vehicle-receipts.AutomationProperties.Name" xml:space="preserve">
+    <value>Confirmaciones de comandos</value>
+  </data>
+  <data name="Card.vehicle-attention.AccessibleName" xml:space="preserve">
+    <value>Atención</value>
+  </data>
+  <data name="Card.vehicle-attention.HighContrast" xml:space="preserve">
+    <value>Atención</value>
+  </data>
+  <data name="Card.vehicle-attention.AutomationProperties.Name" xml:space="preserve">
+    <value>Atención</value>
+  </data>
+  <data name="Card.vehicle-exceptions.AccessibleName" xml:space="preserve">
+    <value>Requiere atención</value>
+  </data>
+  <data name="Card.vehicle-exceptions.HighContrast" xml:space="preserve">
+    <value>Requiere atención</value>
+  </data>
+  <data name="Card.vehicle-exceptions.AutomationProperties.Name" xml:space="preserve">
+    <value>Requiere atención</value>
+  </data>
+  <data name="Card.vehicle-weather.AccessibleName" xml:space="preserve">
+    <value>Condiciones ambientales</value>
+  </data>
+  <data name="Card.vehicle-weather.HighContrast" xml:space="preserve">
+    <value>Condiciones ambientales</value>
+  </data>
+  <data name="Card.vehicle-weather.AutomationProperties.Name" xml:space="preserve">
+    <value>Condiciones ambientales</value>
+  </data>
+  <data name="Card.vehicle-charging.AccessibleName" xml:space="preserve">
+    <value>Carga</value>
+  </data>
+  <data name="Card.vehicle-charging.HighContrast" xml:space="preserve">
+    <value>Carga</value>
+  </data>
+  <data name="Card.vehicle-charging.AutomationProperties.Name" xml:space="preserve">
+    <value>Carga</value>
+  </data>
+  <data name="Card.vehicle-home-charger.AccessibleName" xml:space="preserve">
+    <value>Cargador doméstico</value>
+  </data>
+  <data name="Card.vehicle-home-charger.HighContrast" xml:space="preserve">
+    <value>Cargador doméstico</value>
+  </data>
+  <data name="Card.vehicle-home-charger.AutomationProperties.Name" xml:space="preserve">
+    <value>Cargador doméstico</value>
+  </data>
+  <data name="Card.vehicle-fuel-engine.AccessibleName" xml:space="preserve">
+    <value>Combustible y motor</value>
+  </data>
+  <data name="Card.vehicle-fuel-engine.HighContrast" xml:space="preserve">
+    <value>Combustible y motor</value>
+  </data>
+  <data name="Card.vehicle-fuel-engine.AutomationProperties.Name" xml:space="preserve">
+    <value>Combustible y motor</value>
+  </data>
+  <data name="Card.vehicle-readiness.AccessibleName" xml:space="preserve">
+    <value>Preparación del vehículo</value>
+  </data>
+  <data name="Card.vehicle-readiness.HighContrast" xml:space="preserve">
+    <value>Preparación del vehículo</value>
+  </data>
+  <data name="Card.vehicle-readiness.AutomationProperties.Name" xml:space="preserve">
+    <value>Preparación del vehículo</value>
+  </data>
+  <data name="Card.vehicle-openings.AccessibleName" xml:space="preserve">
+    <value>Puertas y accesos</value>
+  </data>
+  <data name="Card.vehicle-openings.HighContrast" xml:space="preserve">
+    <value>Puertas y accesos</value>
+  </data>
+  <data name="Card.vehicle-openings.AutomationProperties.Name" xml:space="preserve">
+    <value>Puertas y accesos</value>
+  </data>
+  <data name="Card.vehicle-tyres.AccessibleName" xml:space="preserve">
+    <value>Estado de neumáticos</value>
+  </data>
+  <data name="Card.vehicle-tyres.HighContrast" xml:space="preserve">
+    <value>Estado de neumáticos</value>
+  </data>
+  <data name="Card.vehicle-tyres.AutomationProperties.Name" xml:space="preserve">
+    <value>Estado de neumáticos</value>
+  </data>
+  <data name="Card.vehicle-location.AccessibleName" xml:space="preserve">
+    <value>Ubicación del vehículo</value>
+  </data>
+  <data name="Card.vehicle-location.HighContrast" xml:space="preserve">
+    <value>Ubicación del vehículo</value>
+  </data>
+  <data name="Card.vehicle-location.AutomationProperties.Name" xml:space="preserve">
+    <value>Ubicación del vehículo</value>
+  </data>
+  <data name="Card.info-overview.AccessibleName" xml:space="preserve">
+    <value>Resumen</value>
+  </data>
+  <data name="Card.info-overview.HighContrast" xml:space="preserve">
+    <value>Resumen</value>
+  </data>
+  <data name="Card.info-overview.AutomationProperties.Name" xml:space="preserve">
+    <value>Resumen</value>
+  </data>
+  <data name="Card.info-freshness.AccessibleName" xml:space="preserve">
+    <value>Actualidad de las lecturas</value>
+  </data>
+  <data name="Card.info-freshness.HighContrast" xml:space="preserve">
+    <value>Actualidad de las lecturas</value>
+  </data>
+  <data name="Card.info-freshness.AutomationProperties.Name" xml:space="preserve">
+    <value>Actualidad de las lecturas</value>
+  </data>
+  <data name="Card.info-doors.AccessibleName" xml:space="preserve">
+    <value>Puertas y accesos</value>
+  </data>
+  <data name="Card.info-doors.HighContrast" xml:space="preserve">
+    <value>Puertas y accesos</value>
+  </data>
+  <data name="Card.info-doors.AutomationProperties.Name" xml:space="preserve">
+    <value>Puertas y accesos</value>
+  </data>
+  <data name="Card.info-tyres.AccessibleName" xml:space="preserve">
+    <value>Neumáticos</value>
+  </data>
+  <data name="Card.info-tyres.HighContrast" xml:space="preserve">
+    <value>Neumáticos</value>
+  </data>
+  <data name="Card.info-tyres.AutomationProperties.Name" xml:space="preserve">
+    <value>Neumáticos</value>
+  </data>
+  <data name="Card.info-fluids.AccessibleName" xml:space="preserve">
+    <value>Fluidos e iluminación</value>
+  </data>
+  <data name="Card.info-fluids.HighContrast" xml:space="preserve">
+    <value>Fluidos e iluminación</value>
+  </data>
+  <data name="Card.info-fluids.AutomationProperties.Name" xml:space="preserve">
+    <value>Fluidos e iluminación</value>
+  </data>
+  <data name="Card.info-software.AccessibleName" xml:space="preserve">
+    <value>Software y actualizaciones</value>
+  </data>
+  <data name="Card.info-software.HighContrast" xml:space="preserve">
+    <value>Software y actualizaciones</value>
+  </data>
+  <data name="Card.info-software.AutomationProperties.Name" xml:space="preserve">
+    <value>Software y actualizaciones</value>
+  </data>
+  <data name="Card.info-location.AccessibleName" xml:space="preserve">
+    <value>Ubicación del aparcamiento</value>
+  </data>
+  <data name="Card.info-location.HighContrast" xml:space="preserve">
+    <value>Ubicación del aparcamiento</value>
+  </data>
+  <data name="Card.info-location.AutomationProperties.Name" xml:space="preserve">
+    <value>Ubicación del aparcamiento</value>
+  </data>
+  <data name="Card.info-weather.AccessibleName" xml:space="preserve">
+    <value>Condiciones ambientales</value>
+  </data>
+  <data name="Card.info-weather.HighContrast" xml:space="preserve">
+    <value>Condiciones ambientales</value>
+  </data>
+  <data name="Card.info-weather.AutomationProperties.Name" xml:space="preserve">
+    <value>Condiciones ambientales</value>
+  </data>
+  <data name="Card.info-trip.AccessibleName" xml:space="preserve">
+    <value>Ordenador de viaje</value>
+  </data>
+  <data name="Card.info-trip.HighContrast" xml:space="preserve">
+    <value>Ordenador de viaje</value>
+  </data>
+  <data name="Card.info-trip.AutomationProperties.Name" xml:space="preserve">
+    <value>Ordenador de viaje</value>
+  </data>
+  <data name="Card.info-powertrain.AccessibleName" xml:space="preserve">
+    <value>Tren motriz y especificaciones</value>
+  </data>
+  <data name="Card.info-powertrain.HighContrast" xml:space="preserve">
+    <value>Tren motriz y especificaciones</value>
+  </data>
+  <data name="Card.info-powertrain.AutomationProperties.Name" xml:space="preserve">
+    <value>Tren motriz y especificaciones</value>
+  </data>
+  <data name="Card.info-battery-health.AccessibleName" xml:space="preserve">
+    <value>Salud de la batería</value>
+  </data>
+  <data name="Card.info-battery-health.HighContrast" xml:space="preserve">
+    <value>Salud de la batería</value>
+  </data>
+  <data name="Card.info-battery-health.AutomationProperties.Name" xml:space="preserve">
+    <value>Salud de la batería</value>
+  </data>
+  <data name="Card.info-battery-diagnostics.AccessibleName" xml:space="preserve">
+    <value>Diagnóstico de batería</value>
+  </data>
+  <data name="Card.info-battery-diagnostics.HighContrast" xml:space="preserve">
+    <value>Diagnóstico de batería</value>
+  </data>
+  <data name="Card.info-battery-diagnostics.AutomationProperties.Name" xml:space="preserve">
+    <value>Diagnóstico de batería</value>
+  </data>
+  <data name="Card.info-air-quality.AccessibleName" xml:space="preserve">
+    <value>Calidad del aire</value>
+  </data>
+  <data name="Card.info-air-quality.HighContrast" xml:space="preserve">
+    <value>Calidad del aire</value>
+  </data>
+  <data name="Card.info-air-quality.AutomationProperties.Name" xml:space="preserve">
+    <value>Calidad del aire</value>
+  </data>
+  <data name="Card.info-connectivity.AccessibleName" xml:space="preserve">
+    <value>Conectividad y activación</value>
+  </data>
+  <data name="Card.info-connectivity.HighContrast" xml:space="preserve">
+    <value>Conectividad y activación</value>
+  </data>
+  <data name="Card.info-connectivity.AutomationProperties.Name" xml:space="preserve">
+    <value>Conectividad y activación</value>
+  </data>
+  <data name="Card.info-service.AccessibleName" xml:space="preserve">
+    <value>Programa de mantenimiento</value>
+  </data>
+  <data name="Card.info-service.HighContrast" xml:space="preserve">
+    <value>Programa de mantenimiento</value>
+  </data>
+  <data name="Card.info-service.AutomationProperties.Name" xml:space="preserve">
+    <value>Programa de mantenimiento</value>
+  </data>
+  <data name="Card.info-warranty.AccessibleName" xml:space="preserve">
+    <value>Garantía y protección</value>
+  </data>
+  <data name="Card.info-warranty.HighContrast" xml:space="preserve">
+    <value>Garantía y protección</value>
+  </data>
+  <data name="Card.info-warranty.AutomationProperties.Name" xml:space="preserve">
+    <value>Garantía y protección</value>
+  </data>
+  <data name="Card.info-exterior.AccessibleName" xml:space="preserve">
+    <value>Exterior y diseño</value>
+  </data>
+  <data name="Card.info-exterior.HighContrast" xml:space="preserve">
+    <value>Exterior y diseño</value>
+  </data>
+  <data name="Card.info-exterior.AutomationProperties.Name" xml:space="preserve">
+    <value>Exterior y diseño</value>
+  </data>
+  <data name="Card.info-interior.AccessibleName" xml:space="preserve">
+    <value>Interior y habitáculo</value>
+  </data>
+  <data name="Card.info-interior.HighContrast" xml:space="preserve">
+    <value>Interior y habitáculo</value>
+  </data>
+  <data name="Card.info-interior.AutomationProperties.Name" xml:space="preserve">
+    <value>Interior y habitáculo</value>
+  </data>
+  <data name="Card.info-charge-locations.AccessibleName" xml:space="preserve">
+    <value>Ubicaciones de carga guardadas</value>
+  </data>
+  <data name="Card.info-charge-locations.HighContrast" xml:space="preserve">
+    <value>Ubicaciones de carga guardadas</value>
+  </data>
+  <data name="Card.info-charge-locations.AutomationProperties.Name" xml:space="preserve">
+    <value>Ubicaciones de carga guardadas</value>
+  </data>
+  <data name="Card.info-factory-build.AccessibleName" xml:space="preserve">
+    <value>Fabricación e identidad de fábrica</value>
+  </data>
+  <data name="Card.info-factory-build.HighContrast" xml:space="preserve">
+    <value>Fabricación e identidad de fábrica</value>
+  </data>
+  <data name="Card.info-factory-build.AutomationProperties.Name" xml:space="preserve">
+    <value>Fabricación e identidad de fábrica</value>
+  </data>
+  <data name="Card.info-capabilities.AccessibleName" xml:space="preserve">
+    <value>Capacidades del vehículo</value>
+  </data>
+  <data name="Card.info-capabilities.HighContrast" xml:space="preserve">
+    <value>Capacidades del vehículo</value>
+  </data>
+  <data name="Card.info-capabilities.AutomationProperties.Name" xml:space="preserve">
+    <value>Capacidades del vehículo</value>
+  </data>
+  <data name="Card.info-activity.AccessibleName" xml:space="preserve">
+    <value>Historial de actividad del vehículo</value>
+  </data>
+  <data name="Card.info-activity.HighContrast" xml:space="preserve">
+    <value>Historial de actividad del vehículo</value>
+  </data>
+  <data name="Card.info-activity.AutomationProperties.Name" xml:space="preserve">
+    <value>Historial de actividad del vehículo</value>
+  </data>
+  <data name="Card.history-overview.AccessibleName" xml:space="preserve">
+    <value>Resumen</value>
+  </data>
+  <data name="Card.history-overview.HighContrast" xml:space="preserve">
+    <value>Resumen</value>
+  </data>
+  <data name="Card.history-overview.AutomationProperties.Name" xml:space="preserve">
+    <value>Resumen</value>
+  </data>
+  <data name="Card.history-activity.AccessibleName" xml:space="preserve">
+    <value>Cambios observados</value>
+  </data>
+  <data name="Card.history-activity.HighContrast" xml:space="preserve">
+    <value>Cambios observados</value>
+  </data>
+  <data name="Card.history-activity.AutomationProperties.Name" xml:space="preserve">
+    <value>Cambios observados</value>
+  </data>
+  <data name="Card.history-warnings.AccessibleName" xml:space="preserve">
+    <value>Cronología de avisos</value>
+  </data>
+  <data name="Card.history-warnings.HighContrast" xml:space="preserve">
+    <value>Cronología de avisos</value>
+  </data>
+  <data name="Card.history-warnings.AutomationProperties.Name" xml:space="preserve">
+    <value>Cronología de avisos</value>
+  </data>
+  <data name="Card.history-month.AccessibleName" xml:space="preserve">
+    <value>Comparativa mensual</value>
+  </data>
+  <data name="Card.history-month.HighContrast" xml:space="preserve">
+    <value>Comparativa mensual</value>
+  </data>
+  <data name="Card.history-month.AutomationProperties.Name" xml:space="preserve">
+    <value>Comparativa mensual</value>
+  </data>
+  <data name="Card.history-air-cleaning.AccessibleName" xml:space="preserve">
+    <value>Purificación del aire</value>
+  </data>
+  <data name="Card.history-air-cleaning.HighContrast" xml:space="preserve">
+    <value>Purificación del aire</value>
+  </data>
+  <data name="Card.history-air-cleaning.AutomationProperties.Name" xml:space="preserve">
+    <value>Purificación del aire</value>
+  </data>
+  <data name="Card.history-emissions.AccessibleName" xml:space="preserve">
+    <value>Emisiones</value>
+  </data>
+  <data name="Card.history-emissions.HighContrast" xml:space="preserve">
+    <value>Emisiones</value>
+  </data>
+  <data name="Card.history-emissions.AutomationProperties.Name" xml:space="preserve">
+    <value>Emisiones</value>
+  </data>
+  <data name="Card.history-driving-patterns.AccessibleName" xml:space="preserve">
+    <value>Patrones de conducción</value>
+  </data>
+  <data name="Card.history-driving-patterns.HighContrast" xml:space="preserve">
+    <value>Patrones de conducción</value>
+  </data>
+  <data name="Card.history-driving-patterns.AutomationProperties.Name" xml:space="preserve">
+    <value>Patrones de conducción</value>
+  </data>
+  <data name="Card.history-distance.AccessibleName" xml:space="preserve">
+    <value>Distancia</value>
+  </data>
+  <data name="Card.history-distance.HighContrast" xml:space="preserve">
+    <value>Distancia</value>
+  </data>
+  <data name="Card.history-distance.AutomationProperties.Name" xml:space="preserve">
+    <value>Distancia</value>
+  </data>
+  <data name="Card.history-monthly-mileage.AccessibleName" xml:space="preserve">
+    <value>Kilometraje mensual</value>
+  </data>
+  <data name="Card.history-monthly-mileage.HighContrast" xml:space="preserve">
+    <value>Kilometraje mensual</value>
+  </data>
+  <data name="Card.history-monthly-mileage.AutomationProperties.Name" xml:space="preserve">
+    <value>Kilometraje mensual</value>
+  </data>
+  <data name="Card.history-reports.AccessibleName" xml:space="preserve">
+    <value>Informe del periodo</value>
+  </data>
+  <data name="Card.history-reports.HighContrast" xml:space="preserve">
+    <value>Informe del periodo</value>
+  </data>
+  <data name="Card.history-reports.AutomationProperties.Name" xml:space="preserve">
+    <value>Informe del periodo</value>
+  </data>
+  <data name="Card.history-trips.AccessibleName" xml:space="preserve">
+    <value>Viajes</value>
+  </data>
+  <data name="Card.history-trips.HighContrast" xml:space="preserve">
+    <value>Viajes</value>
+  </data>
+  <data name="Card.history-trips.AutomationProperties.Name" xml:space="preserve">
+    <value>Viajes</value>
+  </data>
+  <data name="Card.history-charging-sessions.AccessibleName" xml:space="preserve">
+    <value>Sesiones de carga</value>
+  </data>
+  <data name="Card.history-charging-sessions.HighContrast" xml:space="preserve">
+    <value>Sesiones de carga</value>
+  </data>
+  <data name="Card.history-charging-sessions.AutomationProperties.Name" xml:space="preserve">
+    <value>Sesiones de carga</value>
+  </data>
+  <data name="Card.history-charging-curve.AccessibleName" xml:space="preserve">
+    <value>Curva de carga</value>
+  </data>
+  <data name="Card.history-charging-curve.HighContrast" xml:space="preserve">
+    <value>Curva de carga</value>
+  </data>
+  <data name="Card.history-charging-curve.AutomationProperties.Name" xml:space="preserve">
+    <value>Curva de carga</value>
+  </data>
+  <data name="Card.history-monthly-charging.AccessibleName" xml:space="preserve">
+    <value>Carga por mes</value>
+  </data>
+  <data name="Card.history-monthly-charging.HighContrast" xml:space="preserve">
+    <value>Carga por mes</value>
+  </data>
+  <data name="Card.history-monthly-charging.AutomationProperties.Name" xml:space="preserve">
+    <value>Carga por mes</value>
+  </data>
+  <data name="Card.history-charge-locations.AccessibleName" xml:space="preserve">
+    <value>Ubicaciones de carga</value>
+  </data>
+  <data name="Card.history-charge-locations.HighContrast" xml:space="preserve">
+    <value>Ubicaciones de carga</value>
+  </data>
+  <data name="Card.history-charge-locations.AutomationProperties.Name" xml:space="preserve">
+    <value>Ubicaciones de carga</value>
+  </data>
+  <data name="Card.history-charging-history.AccessibleName" xml:space="preserve">
+    <value>Resumen de carga</value>
+  </data>
+  <data name="Card.history-charging-history.HighContrast" xml:space="preserve">
+    <value>Resumen de carga</value>
+  </data>
+  <data name="Card.history-charging-history.AutomationProperties.Name" xml:space="preserve">
+    <value>Resumen de carga</value>
+  </data>
+  <data name="Card.history-fuel-economy.AccessibleName" xml:space="preserve">
+    <value>Consumo de combustible</value>
+  </data>
+  <data name="Card.history-fuel-economy.HighContrast" xml:space="preserve">
+    <value>Consumo de combustible</value>
+  </data>
+  <data name="Card.history-fuel-economy.AutomationProperties.Name" xml:space="preserve">
+    <value>Consumo de combustible</value>
+  </data>
+  <data name="Card.history-recent-fills.AccessibleName" xml:space="preserve">
+    <value>Repostajes recientes</value>
+  </data>
+  <data name="Card.history-recent-fills.HighContrast" xml:space="preserve">
+    <value>Repostajes recientes</value>
+  </data>
+  <data name="Card.history-recent-fills.AutomationProperties.Name" xml:space="preserve">
+    <value>Repostajes recientes</value>
+  </data>
+  <data name="Card.history-efficiency.AccessibleName" xml:space="preserve">
+    <value>Eficiencia</value>
+  </data>
+  <data name="Card.history-efficiency.HighContrast" xml:space="preserve">
+    <value>Eficiencia</value>
+  </data>
+  <data name="Card.history-efficiency.AutomationProperties.Name" xml:space="preserve">
+    <value>Eficiencia</value>
+  </data>
+  <data name="Card.history-consumption.AccessibleName" xml:space="preserve">
+    <value>Consumo</value>
+  </data>
+  <data name="Card.history-consumption.HighContrast" xml:space="preserve">
+    <value>Consumo</value>
+  </data>
+  <data name="Card.history-consumption.AutomationProperties.Name" xml:space="preserve">
+    <value>Consumo</value>
+  </data>
+  <data name="Card.history-odometer.AccessibleName" xml:space="preserve">
+    <value>Cuentakilómetros</value>
+  </data>
+  <data name="Card.history-odometer.HighContrast" xml:space="preserve">
+    <value>Cuentakilómetros</value>
+  </data>
+  <data name="Card.history-odometer.AutomationProperties.Name" xml:space="preserve">
+    <value>Cuentakilómetros</value>
+  </data>
+  <data name="Card.history-battery-health.AccessibleName" xml:space="preserve">
+    <value>Salud de la batería</value>
+  </data>
+  <data name="Card.history-battery-health.HighContrast" xml:space="preserve">
+    <value>Salud de la batería</value>
+  </data>
+  <data name="Card.history-battery-health.AutomationProperties.Name" xml:space="preserve">
+    <value>Salud de la batería</value>
+  </data>
+  <data name="Card.history-tyre-pressure.AccessibleName" xml:space="preserve">
+    <value>Presión de neumáticos</value>
+  </data>
+  <data name="Card.history-tyre-pressure.HighContrast" xml:space="preserve">
+    <value>Presión de neumáticos</value>
+  </data>
+  <data name="Card.history-tyre-pressure.AutomationProperties.Name" xml:space="preserve">
+    <value>Presión de neumáticos</value>
+  </data>
+  <data name="Card.history-air-quality.AccessibleName" xml:space="preserve">
+    <value>Calidad del aire</value>
+  </data>
+  <data name="Card.history-air-quality.HighContrast" xml:space="preserve">
+    <value>Calidad del aire</value>
+  </data>
+  <data name="Card.history-air-quality.AutomationProperties.Name" xml:space="preserve">
+    <value>Calidad del aire</value>
+  </data>
+  <data name="Card.history-cabin-climate.AccessibleName" xml:space="preserve">
+    <value>Climatización del habitáculo</value>
+  </data>
+  <data name="Card.history-cabin-climate.HighContrast" xml:space="preserve">
+    <value>Climatización del habitáculo</value>
+  </data>
+  <data name="Card.history-cabin-climate.AutomationProperties.Name" xml:space="preserve">
+    <value>Climatización del habitáculo</value>
+  </data>
+  <data name="Card.history-automations.AccessibleName" xml:space="preserve">
+    <value>Automatizaciones</value>
+  </data>
+  <data name="Card.history-automations.HighContrast" xml:space="preserve">
+    <value>Automatizaciones</value>
+  </data>
+  <data name="Card.history-automations.AutomationProperties.Name" xml:space="preserve">
+    <value>Automatizaciones</value>
+  </data>
+  <data name="Card.controls-climate.AccessibleName" xml:space="preserve">
+    <value>Controles de climatización</value>
+  </data>
+  <data name="Card.controls-climate.HighContrast" xml:space="preserve">
+    <value>Controles de climatización</value>
+  </data>
+  <data name="Card.controls-climate.AutomationProperties.Name" xml:space="preserve">
+    <value>Controles de climatización</value>
+  </data>
+  <data name="Card.controls-engine.AccessibleName" xml:space="preserve">
+    <value>Controles del motor</value>
+  </data>
+  <data name="Card.controls-engine.HighContrast" xml:space="preserve">
+    <value>Controles del motor</value>
+  </data>
+  <data name="Card.controls-engine.AutomationProperties.Name" xml:space="preserve">
+    <value>Controles del motor</value>
+  </data>
+  <data name="Card.controls-charging.AccessibleName" xml:space="preserve">
+    <value>Controles de carga</value>
+  </data>
+  <data name="Card.controls-charging.HighContrast" xml:space="preserve">
+    <value>Controles de carga</value>
+  </data>
+  <data name="Card.controls-charging.AutomationProperties.Name" xml:space="preserve">
+    <value>Controles de carga</value>
+  </data>
+  <data name="Card.controls-charging-planner.AccessibleName" xml:space="preserve">
+    <value>Planificador de carga inteligente</value>
+  </data>
+  <data name="Card.controls-charging-planner.HighContrast" xml:space="preserve">
+    <value>Planificador de carga inteligente</value>
+  </data>
+  <data name="Card.controls-charging-planner.AutomationProperties.Name" xml:space="preserve">
+    <value>Planificador de carga inteligente</value>
+  </data>
+  <data name="Card.controls-access.AccessibleName" xml:space="preserve">
+    <value>Controles de cierre</value>
+  </data>
+  <data name="Card.controls-access.HighContrast" xml:space="preserve">
+    <value>Controles de cierre</value>
+  </data>
+  <data name="Card.controls-access.AutomationProperties.Name" xml:space="preserve">
+    <value>Controles de cierre</value>
+  </data>
+  <data name="Card.controls-windows-locate.AccessibleName" xml:space="preserve">
+    <value>Ventanillas, claxon y luces</value>
+  </data>
+  <data name="Card.controls-windows-locate.HighContrast" xml:space="preserve">
+    <value>Ventanillas, claxon y luces</value>
+  </data>
+  <data name="Card.controls-windows-locate.AutomationProperties.Name" xml:space="preserve">
+    <value>Ventanillas, claxon y luces</value>
+  </data>
+  <data name="Card.controls-ota.AccessibleName" xml:space="preserve">
+    <value>Controles del software del vehículo</value>
+  </data>
+  <data name="Card.controls-ota.HighContrast" xml:space="preserve">
+    <value>Controles del software del vehículo</value>
+  </data>
+  <data name="Card.controls-ota.AutomationProperties.Name" xml:space="preserve">
+    <value>Controles del software del vehículo</value>
+  </data>
+  <data name="Card.controls-routines.AccessibleName" xml:space="preserve">
+    <value>Rutinas</value>
+  </data>
+  <data name="Card.controls-routines.HighContrast" xml:space="preserve">
+    <value>Rutinas</value>
+  </data>
+  <data name="Card.controls-routines.AutomationProperties.Name" xml:space="preserve">
+    <value>Rutinas</value>
+  </data>
+  <data name="Card.controls-banners.AccessibleName" xml:space="preserve">
+    <value>Avisos de estado de comandos</value>
+  </data>
+  <data name="Card.controls-banners.HighContrast" xml:space="preserve">
+    <value>Avisos de estado de comandos</value>
+  </data>
+  <data name="Card.controls-banners.AutomationProperties.Name" xml:space="preserve">
+    <value>Avisos de estado de comandos</value>
+  </data>
+  <data name="Card.vehicle-switcher.AccessibleName" xml:space="preserve">
+    <value>Selector de vehículo</value>
+  </data>
+  <data name="Card.vehicle-switcher.HighContrast" xml:space="preserve">
+    <value>Selector de vehículo</value>
+  </data>
+  <data name="Card.vehicle-switcher.AutomationProperties.Name" xml:space="preserve">
+    <value>Selector de vehículo</value>
+  </data>
+  <data name="Card.info-nav-bar.AccessibleName" xml:space="preserve">
+    <value>Barra de navegación por secciones</value>
+  </data>
+  <data name="Card.info-nav-bar.HighContrast" xml:space="preserve">
+    <value>Barra de navegación por secciones</value>
+  </data>
+  <data name="Card.info-nav-bar.AutomationProperties.Name" xml:space="preserve">
+    <value>Barra de navegación por secciones</value>
+  </data>
+  <data name="Card.history-period-picker.AccessibleName" xml:space="preserve">
+    <value>Selector de periodo</value>
+  </data>
+  <data name="Card.history-period-picker.HighContrast" xml:space="preserve">
+    <value>Selector de periodo</value>
+  </data>
+  <data name="Card.history-period-picker.AutomationProperties.Name" xml:space="preserve">
+    <value>Selector de periodo</value>
+  </data>
+</root>

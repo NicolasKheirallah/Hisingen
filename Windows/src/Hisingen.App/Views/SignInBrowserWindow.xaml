@@ -1,0 +1,58 @@
+<Window
+    x:Class="Hisingen.App.Views.SignInBrowserWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Sign in">
+    <!--
+        Embedded Polestar sign-in. The browser is the only thing on the surface: a hairline
+        progress rule above, the login page in the middle, one way out below. The redirect is
+        never rendered: the code cancels that navigation before it commits.
+    -->
+    <Grid x:Name="Root" Background="{ThemeResource HisingenCanvasBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <ProgressBar
+            x:Name="LoadingBar"
+            Grid.Row="0"
+            Height="2"
+            Margin="0"
+            Background="{ThemeResource HisingenHairlineBrush}"
+            Foreground="{ThemeResource HisingenInkBrush}"
+            IsIndeterminate="True"
+            AutomationProperties.AccessibilityView="Raw" />
+
+        <WebView2
+            x:Name="Browser"
+            Grid.Row="1"
+            HorizontalAlignment="Stretch"
+            VerticalAlignment="Stretch"
+            AutomationProperties.Name="Sign in" />
+
+        <Grid
+            Grid.Row="2"
+            MinHeight="48"
+            Padding="16,8,16,8"
+            BorderBrush="{ThemeResource HisingenHairlineBrush}"
+            BorderThickness="0,1,0,0">
+            <TextBlock
+                Style="{StaticResource HisCaptionTextStyle}"
+                Text="Finish sign-in here, or cancel to paste the link."
+                VerticalAlignment="Center"
+                TextTrimming="CharacterEllipsis"
+                Margin="0,0,96,0" />
+            <Button
+                x:Name="CancelButton"
+                Content="Cancel"
+                AutomationProperties.Name="Cancel"
+                Style="{StaticResource HisTextButtonStyle}"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Center"
+                MinWidth="72"
+                Click="CancelClick" />
+        </Grid>
+    </Grid>
+</Window>

@@ -1,0 +1,1 @@
+- **Windows Plan can save local departures for the selected car.** Create, edit, or delete a local departure and choose its days. Supported Polestar onboard timers can also be edited, and supported climate timers can be deleted.

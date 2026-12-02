@@ -1,0 +1,1 @@
+- **Windows Settings can sign out a connected account.** The account's vehicle permissions are cleared and embedded sign-in data is removed or marked for cleanup before reuse.

@@ -1,0 +1,99 @@
+<Page
+    x:Class="Hisingen.App.Views.SetupPassPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="{ThemeResource HisingenCanvasBrush}">
+    <Grid>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <Border Padding="{StaticResource HisPagePadding}">
+                <StackPanel
+                    MaxWidth="{StaticResource HisContentMaxWidth}"
+                    Spacing="{StaticResource HisSectionSpacing}">
+                    <StackPanel Spacing="3">
+                        <TextBlock
+                            x:Uid="SetupPassTitle"
+                            Text="Set up Hisingen"
+                            Style="{StaticResource HisTitleTextStyle}"
+                            TextWrapping="Wrap"
+                            AutomationProperties.HeadingLevel="Level1" />
+                        <TextBlock
+                            x:Name="AccountSummary"
+                            x:Uid="SetupPassAccountSummary"
+                            Text="Pick a starting point. Everything here can be changed later in Settings."
+                            Style="{StaticResource HisLabelTextStyle}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <!-- Sections are text on the canvas, each opened by a hairline: no boxes. -->
+                    <StackPanel Spacing="10">
+                        <Rectangle Style="{StaticResource HisHairline}" />
+                        <TextBlock
+                            x:Uid="SetupPassQuickSetup"
+                            Text="Quick setup"
+                            Style="{StaticResource HisSectionHeadingTextStyle}"
+                            AutomationProperties.HeadingLevel="Level2" />
+                        <Button
+                            x:Name="RecommendedButton"
+                            x:Uid="SetupPassRecommended"
+                            Content="Recommended"
+                            Style="{StaticResource HisOutlinedButtonStyle}"
+                            HorizontalAlignment="Stretch"
+                            Click="RecommendedClick" />
+                        <Button
+                            x:Name="SafeButton"
+                            x:Uid="SetupPassSafe"
+                            Content="Enable All Safe Features"
+                            Style="{StaticResource HisOutlinedButtonStyle}"
+                            HorizontalAlignment="Stretch"
+                            Click="SafeClick" />
+                        <Button
+                            x:Name="RemoteButton"
+                            x:Uid="SetupPassRemote"
+                            Content="Enable Remote Controls"
+                            Style="{StaticResource HisOutlinedButtonStyle}"
+                            HorizontalAlignment="Stretch"
+                            Click="RemoteClick" />
+                        <TextBlock
+                            x:Name="AppliedPresetText"
+                            AutomationProperties.LiveSetting="Polite"
+                            Style="{StaticResource HisLabelTextStyle}"
+                            TextWrapping="Wrap"
+                            Visibility="Collapsed" />
+                    </StackPanel>
+
+                    <StackPanel
+                        x:Name="PolestarCard"
+                        Spacing="8"
+                        Visibility="Collapsed">
+                        <Rectangle Style="{StaticResource HisHairline}" />
+                        <TextBlock
+                            x:Uid="SetupPassRemoteHeading"
+                            Text="Remote commands"
+                            Style="{StaticResource HisSectionHeadingTextStyle}"
+                            AutomationProperties.HeadingLevel="Level2" />
+                        <TextBlock
+                            x:Uid="SetupPassPolestarHint"
+                            Text="Polestar remote controls run through a separate one-time browser authorization."
+                            Style="{StaticResource HisLabelTextStyle}"
+                            TextWrapping="Wrap" />
+                        <Button
+                            x:Name="AuthorizeButton"
+                            x:Uid="SetupPassAuthorize"
+                            Content="Authorize Remote Commands"
+                            Style="{StaticResource HisOutlinedButtonStyle}"
+                            HorizontalAlignment="Stretch"
+                            Click="AuthorizeClick" />
+                    </StackPanel>
+
+                    <Button
+                        x:Name="DoneButton"
+                        x:Uid="SetupPassDone"
+                        Content="Done"
+                        Style="{StaticResource HisPrimaryButtonStyle}"
+                        HorizontalAlignment="Stretch"
+                        Click="DoneClick" />
+                </StackPanel>
+            </Border>
+        </ScrollViewer>
+    </Grid>
+</Page>

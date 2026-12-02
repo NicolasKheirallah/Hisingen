@@ -1,0 +1,1 @@
+- **Settings can customize the Now quick controls.** Choose which controls appear and whether the charge limit changes in steps of five or ten percentage points.

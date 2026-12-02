@@ -1,0 +1,10 @@
+{
+  "NowChargingPower": "Charging · {0}",
+  "NowCharging": "Charging",
+  "NowRefreshFailed": "The vehicle could not be reached. No new readings were shown.",
+  "NowRefreshCancelled": "The refresh was cancelled. Readings were not changed.",
+  "PlanDataUnavailable": "Planner figures were not reported for this car.",
+  "LogReadFailed": "History could not be read. Nothing was changed.",
+  "CommandNotice.Name": "Command result",
+  "WelcomeChooseBrand": "Choose a car brand first."
+}

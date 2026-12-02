@@ -1,0 +1,11 @@
+{
+  "OpenInPlanFromChargerDetail.Text": "Home charger, schedule and limits",
+  "NowDepartureLabel.Text": "Departure",
+  "NowLatestSessionLabel.Text": "Latest Charging Session",
+  "NowBatteryDiagnosticsLabel.Text": "Battery Diagnostics",
+  "NowBatteryDiagnosticsDetail.Text": "Health and cell readings",
+  "NowFooterRemoteNote.Text": "Remote commands go through the car service and can take a minute to reach the car.",
+  "NowCardTitleChargeLimit.Text": "Charge Limit",
+  "NowCardTitleCurrentLimit.Text": "Current Limit",
+  "NowCardTitleAirCleaning.Text": "Air Cleaning"
+}

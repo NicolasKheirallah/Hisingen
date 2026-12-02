@@ -1,0 +1,1 @@
+- **Added a fixture-driven Polestar provider adapter.** Consumer, Data Portal and augmented modes, provenance and quota preservation are ported with tests.

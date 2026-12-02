@@ -1,0 +1,1 @@
+- **The Log page reads more like a ledger.** Period and section rows sit under hairlines, the period figure is larger, unpriced sessions say Not priced, and a selected session leads with its total price.

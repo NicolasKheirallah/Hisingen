@@ -1,0 +1,1 @@
+- **Added the nine shipped themes to Windows, in light and dark.** Each palette uses the colours of its macOS counterpart, and the theme and appearance choices in Settings now change the window.

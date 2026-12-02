@@ -1,0 +1,1 @@
+- **Windows Settings no longer promises to erase history on sign-out.** The unavailable switch now explains that saved history remains until account-wide erasure is implemented.

@@ -1,0 +1,1 @@
+- **Windows shows Polestar software information as soon as the car reports it.** The app accepts the first reading without waiting for the provider to close the stream.

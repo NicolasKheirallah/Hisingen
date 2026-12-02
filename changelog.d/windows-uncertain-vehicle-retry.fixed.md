@@ -1,0 +1,1 @@
+- **Windows keeps the remote-command retry hold after restart.** The command authority restores unresolved delivery receipts for the selected vehicle, including receipts dismissed in Now.
