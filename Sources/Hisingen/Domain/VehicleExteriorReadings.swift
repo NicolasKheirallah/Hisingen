@@ -65,23 +65,26 @@ struct ExteriorSnapshot: Codable, Equatable, Sendable {
     /// Only meaningful on the digital-twin response shape; `nil` otherwise and for
     /// older persisted snapshots.
     var reportedAt: Date? = nil
+    var unknownWireFields: [VehicleRawWireField]?
 
     init(
         openings: [OpeningReading],
         isLocked: Bool?,
         alarmTriggered: Bool?,
         isTailgateLocked: Bool? = nil,
-        reportedAt: Date? = nil
+        reportedAt: Date? = nil,
+        unknownWireFields: [VehicleRawWireField]? = nil
     ) {
         self.openings = openings
         self.isLocked = isLocked
         self.alarmTriggered = alarmTriggered
         self.isTailgateLocked = isTailgateLocked
         self.reportedAt = reportedAt
+        self.unknownWireFields = unknownWireFields
     }
 
     private enum CodingKeys: String, CodingKey {
-        case openings, isLocked, alarmTriggered, isTailgateLocked, reportedAt
+        case openings, isLocked, alarmTriggered, isTailgateLocked, reportedAt, unknownWireFields
     }
 
     init(from decoder: Decoder) throws {
@@ -91,6 +94,7 @@ struct ExteriorSnapshot: Codable, Equatable, Sendable {
         alarmTriggered = try c.decodeIfPresent(Bool.self, forKey: .alarmTriggered)
         isTailgateLocked = try c.decodeIfPresent(Bool.self, forKey: .isTailgateLocked)
         reportedAt = try c.decodeIfPresent(Date.self, forKey: .reportedAt)
+        unknownWireFields = try c.decodeIfPresent([VehicleRawWireField].self, forKey: .unknownWireFields)
     }
 
     /// Whether the tailgate is currently open (or ajar).
@@ -136,7 +140,8 @@ struct ExteriorSnapshot: Codable, Equatable, Sendable {
             isLocked: isLocked ?? previous.isLocked,
             alarmTriggered: alarmTriggered ?? previous.alarmTriggered,
             isTailgateLocked: isTailgateLocked ?? previous.isTailgateLocked,
-            reportedAt: reportedAt ?? previous.reportedAt
+            reportedAt: reportedAt ?? previous.reportedAt,
+            unknownWireFields: unknownWireFields ?? previous.unknownWireFields
         )
     }
 }

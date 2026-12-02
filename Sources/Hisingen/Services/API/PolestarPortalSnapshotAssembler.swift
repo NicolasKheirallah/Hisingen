@@ -226,7 +226,7 @@ enum PolestarPortalSnapshotAssembler {
             dataWarnings: assemblePipelineLagWarnings(from: bundle),
             // The consumer-exclusive commands are never portal-served; the rest of the
             // list is what this refresh actually asked for and failed to read.
-            unavailableFeatures: failedFeatures + [.remoteLocks, .remoteWindows, .remoteHonkFlash, .remoteOTA]
+            unavailableFeatures: failedFeatures + [.remoteLocks, .remoteWindows, .remoteHonkFlash, .remoteOTA, .softwareUpdates]
         ).recordedSource(.polestarPortal)
 
         let timerSettings = bundle.parkingClimateTimer?.timerSettings

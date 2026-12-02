@@ -19,9 +19,16 @@ struct GrpcOdometerReport: Equatable, Sendable {
     let sinceChargeTripKm: Double?
     let sinceChargeAverageSpeedKmH: Int?
     let reportedAt: Date?
+    var unknownWireFields: [VehicleRawWireField]? = nil
 }
 
 extension PolestarGRPC {
+    private static func unknownFields(_ fields: [Protobuf.Field],
+                                      excluding known: Set<Int>) -> [VehicleRawWireField]? {
+        let raw = fields.filter { !known.contains($0.number) }.map(rawField)
+        return raw.isEmpty ? nil : raw
+    }
+
     private static let exteriorPath = "/services.vehiclestates.exterior.ExteriorService/GetLatestExterior"
     private static let healthPath = "/services.vehiclestates.health.HealthService/GetHealth"
     private static let odometerPath = "/services.vehiclestates.odometer.OdometerService/GetOdometer"
@@ -107,7 +114,9 @@ extension PolestarGRPC {
             if let payload = try Self.responsePayload(body, expectedVIN: vin) {
                 let result = Self.parseOdometer(payload)
                 if result.odometerKm != nil || result.manualTripKm != nil || result.automaticTripKm != nil
-                    || result.manualAverageSpeedKmH != nil || result.automaticAverageSpeedKmH != nil {
+                    || result.manualAverageSpeedKmH != nil || result.automaticAverageSpeedKmH != nil
+                    || result.sinceChargeTripKm != nil || result.sinceChargeAverageSpeedKmH != nil
+                    || result.unknownWireFields != nil {
                     return result
                 }
             }
@@ -398,7 +407,11 @@ extension PolestarGRPC {
         let body = try await firstMessage(path: Self.dashboardPath, message: Self.vehicleRequest(vin),
                                           vin: vin, accessToken: accessToken)
         guard let payload = try Self.responsePayload(body, expectedVIN: vin) else { return nil }
-        let fields = Protobuf.fields(payload)
+        return Self.parseConnectivity(payload)
+    }
+
+    static func parseConnectivity(_ data: Data) -> VehicleConnectivity {
+        let fields = Protobuf.fields(data)
         let status: ConnectivityState
         switch Self.varint(fields, 1) {
         case 1: status = .unavailable
@@ -432,7 +445,8 @@ extension PolestarGRPC {
             signalStrength: Self.positiveInt(signalRaw).flatMap { signal[$0] },
             updatedAt: Self.timestamp(Self.message(fields, field: 2)),
             signalBars: bars,
-            wakeReason: wake
+            wakeReason: wake,
+            unknownWireFields: unknownFields(fields, excluding: [1, 2, 3, 4, 6, 17, 18, 19])
         )
     }
 
@@ -449,6 +463,7 @@ extension PolestarGRPC {
 
     func fetchAirQuality(vin: String, accessToken: String) async throws -> VehicleAirQuality? {
         var firstError: Error?
+        var rawFallback: VehicleAirQuality?
         for (path, host) in Self.airQualityPaths {
             do {
                 let body = try await firstMessage(path: path, message: Self.healthRequest(vin),
@@ -462,7 +477,10 @@ extension PolestarGRPC {
                     body
                 ].compactMap { $0 }
                 for candidate in candidates {
-                    if let parsed = Self.parseAirQuality(candidate) { return parsed }
+                    if let parsed = Self.parseAirQuality(candidate, includesRawOnly: false) { return parsed }
+                }
+                if path == Self.airQualityPaths[0].0, let payload = Self.message(body, field: 3) {
+                    rawFallback = Self.parseAirQuality(payload)
                 }
             } catch {
                 try Task.checkCancellation()
@@ -470,6 +488,7 @@ extension PolestarGRPC {
                 if firstError == nil { firstError = error }
             }
         }
+        if let rawFallback { return rawFallback }
         if let firstError { throw firstError }
         return nil
     }
@@ -484,7 +503,7 @@ extension PolestarGRPC {
     ///
     /// Field semantics for 1/4/5/6/7/8/13 cross-checked against the independently built
     /// `kildahldev/unofficial-polestar-api` proto schema; 14–16 were observed live by Hisingen.
-    static func parseAirQuality(_ data: Data) -> VehicleAirQuality? {
+    static func parseAirQuality(_ data: Data, includesRawOnly: Bool = true) -> VehicleAirQuality? {
         let fields = Protobuf.fields(data)
         let state: AirCleaningState
         switch varint(fields, 6) {
@@ -497,7 +516,6 @@ extension PolestarGRPC {
         let errorKind = AirCleaningError(rawValue: errorRaw) ?? (errorRaw > 0 ? .generic : nil)
         let hasAnyValue = [9, 10, 11, 14, 15, 16].contains { varint(fields, $0) != nil }
             || varint(fields, 6) != nil
-        guard hasAnyValue else { return nil }
         // Same posture as the climate parser: a field the decode did not consume stays
         // visible as raw wire data instead of disappearing. Field 3 is classified (it
         // duplicates field 1), so it is not unknown; a running status outside 1…3 or an
@@ -518,6 +536,7 @@ extension PolestarGRPC {
             }
             return !decodedAirQualityFields.contains(field.number)
         }.map(PolestarGRPC.rawField)
+        guard hasAnyValue || (includesRawOnly && !unknownWireFields.isEmpty) else { return nil }
         return VehicleAirQuality(
             cleaningState: state,
             airQualityIndex: positiveInt(varint(fields, 9)),
@@ -678,10 +697,12 @@ extension PolestarGRPC {
                 if (field == 5 || field == 6), varint(statusFields, 3) == 1 { alarm = true }
             }
         }
-        guard !readings.isEmpty || locked != nil || alarm != nil || tailgateLocked != nil else { return nil }
+        let raw = unknownFields(fields, excluding: Set(isDigitalTwin ? 1...16 : 1...7))
+        guard !readings.isEmpty || locked != nil || alarm != nil || tailgateLocked != nil
+                || raw != nil else { return nil }
         return ExteriorSnapshot(openings: readings, isLocked: locked, alarmTriggered: alarm,
                                 isTailgateLocked: tailgateLocked,
-                                reportedAt: reportedAt)
+                                reportedAt: reportedAt, unknownWireFields: raw)
     }
 
     static func parseHealth(_ data: Data) -> GrpcHealthReport {
@@ -799,7 +820,9 @@ extension PolestarGRPC {
                 warnings: warnings,
                 reportedWarnings: reportedWarnings,
                 lightFailures: lightFailures,
-                unnamedLightFailureIds: unnamedLightFailureIds
+                unnamedLightFailureIds: unnamedLightFailureIds,
+                unknownWireFields: unknownFields(fields, excluding: Set(1...28)
+                    .union(30...35).union(38...44).union([46]))
             ),
             daysToService: positiveInt(varint(fields, 3)),
             distanceToServiceKm: positiveInt(varint(fields, 4)),
@@ -828,7 +851,8 @@ extension PolestarGRPC {
             // never synthesize a zero.
             sinceChargeTripKm: positive(numeric(fields, 7)),
             sinceChargeAverageSpeedKmH: positiveInt(varint(fields, 8)),
-            reportedAt: timestamp(message(fields, field: 1))
+            reportedAt: timestamp(message(fields, field: 1)),
+            unknownWireFields: unknownFields(fields, excluding: Set(1...8))
         )
     }
 
@@ -884,7 +908,7 @@ extension PolestarGRPC {
             describesInstalled = false
         }
 
-        return VehicleSoftwareInfo(
+        var software = VehicleSoftwareInfo(
             version: advertisedVersion,
             title: parsedTitle,
             state: state,
@@ -899,6 +923,12 @@ extension PolestarGRPC {
             shortDescription: description.flatMap { string($0, 2).nilIfEmpty },
             longDescription: description.flatMap { string($0, 3).nilIfEmpty }
         )
+        var known: Set<Int> = [2, 3, 5, 6, 8, 10, 11]
+        if Int(exactly: rawStateValue).flatMap(SoftwareStateRaw.init(rawValue:)) != nil {
+            known.insert(4)
+        }
+        software.unknownWireFields = unknownFields(fields, excluding: known)
+        return software
     }
 
     /// Parses a `GetMyCarsResponse`: `{1: [MyCar]}` where `MyCar` = `{1: Car, 2: userIsLinked,
