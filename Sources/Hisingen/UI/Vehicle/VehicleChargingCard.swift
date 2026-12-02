@@ -12,7 +12,7 @@ struct VehicleChargingCard: View {
     @Environment(\.preferencesStore) private var preferences
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The optional home charger. `nil` outside the app shell and for installs that never set it up.
-    /// Only its history revision is read here; its own card is `HomeChargerCard`.
+    /// Its readings feed the bottleneck explanation, and its history revision refreshes sessions.
     @Environment(\.homeCharging) private var homeCharging
     @State private var homeHistoryRevision = 0
     @State private var persistentSessions: [ChargingSession] = []
@@ -388,6 +388,9 @@ struct VehicleChargingCard: View {
                                 .foregroundStyle(HisingenTheme.inkMuted)
                                 .accessibilityElement(children: .combine)
                         }
+                        if features.contains(.chargingDetails), state.energy.connection == .connected {
+                            ChargingBottleneckView(state: state, homeCharging: homeCharging)
+                        }
                         if !persistentSessions.isEmpty { historySection }
                         batteryDetailsLink
                     }
@@ -439,6 +442,9 @@ struct VehicleChargingCard: View {
                 if let headline { Text(headline).hisType(.title, weight: .semibold).monospacedDigit().foregroundStyle(state.isCharging && !hasLastKnownChargingReadings ? HisingenTheme.semanticGood : HisingenTheme.ink).hisTelemetryValue(headline, reduceMotion: reduceMotion) }
                 if let readyLine { Text(readyLine).hisType(.body, weight: .medium).monospacedDigit().foregroundStyle(HisingenTheme.inkMuted).hisTelemetryValue(readyLine, reduceMotion: reduceMotion) }
                 if let secondaryLine { Text(secondaryLine).hisType(.label).monospacedDigit().foregroundStyle(HisingenTheme.inkMuted).hisTelemetryValue(secondaryLine, reduceMotion: reduceMotion) }
+                if features.contains(.chargingDetails) {
+                    ChargingBottleneckView(state: state, homeCharging: homeCharging)
+                }
                 if !activeSamples.isEmpty { ChargingCurveView(samples: activeSamples, targetPercentage: state.energy.targetPercentage, readyDate: hasLastKnownChargingReadings ? nil : state.estimatedChargingCompletion, isLive: state.isCharging && !hasLastKnownChargingReadings, currentPowerWatts: hasLastKnownChargingReadings ? nil : state.energy.powerWatts).transition(.opacity) }
                 if !details.isEmpty {
                     Text(state.chargingExplanation).hisType(.caption).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)

@@ -3221,6 +3221,7 @@
 "Vehicle Calculation. Share of the period's energy used for driving, climate, the battery and other systems." = "Calcolo del veicolo. Quota dell'energia del periodo usata per la guida, la climatizzazione, la batteria e gli altri sistemi.";
 "Cold Battery" = "Batteria fredda";
 "Charging power may be limited while the battery is cold." = "La potenza di ricarica può essere limitata quando la batteria è fredda.";
+"Possible DC taper" = "Possibile calo della potenza di ricarica in CC";
 "Other" = "Altro";
 "Bulb failure" = "Guasto lampadina";
 "Include VIN and registration" = "Includi VIN e immatricolazione";
@@ -4416,6 +4417,31 @@
 // English fallback values pending translation
 "Vehicle %@" = "Veicolo %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ voci verranno eliminate. Le nuove richieste verranno registrate di nuovo man mano che avvengono.";
+"Estimated session cost %@" = "Costo stimato della sessione %@";
+"Estimated cost of priced energy %@" = "Costo stimato dell’energia con prezzo noto %@";
+"Estimated savings vs. charging immediately %@" = "Risparmio stimato rispetto alla ricarica immediata %@";
 
+// Solar charging advice.
+"Solar charging advice" = "Consiglio per la ricarica solare";
+"Solar advice is available at the paired charger." = "Il consiglio solare è disponibile presso il caricatore associato.";
+"Link a charger to a saved charge location to see solar advice." = "Associa un caricatore a un luogo di ricarica salvato per vedere il consiglio solare.";
+"Choose the paired charge location for this forecast." = "Scegli il luogo di ricarica associato per questa previsione.";
+"Solar advice needs a current battery reading and charge limit." = "Il consiglio solare richiede un livello di batteria recente e un limite di ricarica.";
+"Waiting for a live grid reading with export data." = "In attesa di una lettura in tempo reale dell’immissione in rete.";
+"Grid export" = "Immissione in rete";
+"Estimated panel output" = "Potenza solare stimata";
+"Grid export and forecast output cover the planned charging rate." = "L’immissione in rete e la potenza solare prevista coprono la potenza di ricarica pianificata.";
+"Grid export or forecast output is below the planned charging rate." = "L’immissione in rete o la potenza solare prevista è inferiore alla potenza di ricarica pianificata.";
+"Stronger sun forecast at %@." = "Sole più intenso previsto: %@.";
+"Any hour" = "Qualsiasi ora";
+"One peak per day" = "Un picco al giorno";
+"One peak per day, half weight at night" = "Un picco al giorno, con peso dimezzato di notte";
+"Monthly Demand Peaks" = "Picchi di potenza mensili";
+"Demand rule" = "Regola per i picchi di potenza";
+"No completed meter hours available." = "Nessuna ora di misurazione completa disponibile.";
+"Estimated household cap" = "Limite di potenza stimato dell’abitazione";
+"Estimated household cap: %@" = "Limite di potenza stimato dell’abitazione: %@";
+"No window fits the cap with available meter data." = "Nessuna fascia rispetta il limite con i dati del contatore disponibili.";
+"The cap filters suggested charging windows using past household demand. It does not control the charger." = "Il limite filtra gli orari suggeriti in base ai consumi passati dell’abitazione. Non controlla il caricatore.";
 "%@ to %@ over %@ while conditioning was reported active." = "Da %@ a %@ in %@ mentre il condizionamento risultava attivo.";
 "Some apparent loss may reverse as the battery warms." = "Parte della perdita apparente può essere recuperata quando la batteria si scalda.";

@@ -3221,6 +3221,7 @@
 "Vehicle Calculation. Share of the period's energy used for driving, climate, the battery and other systems." = "车辆计算。该时段内能耗在驾驶、空调、电池及其他系统上的占比。";
 "Cold Battery" = "低温电池";
 "Charging power may be limited while the battery is cold." = "电池低温时，充电功率可能受限。";
+"Possible DC taper" = "直流充电功率可能下降";
 "Other" = "其他";
 "Bulb failure" = "灯泡故障";
 "Include VIN and registration" = "包含 VIN 和登记信息";
@@ -4416,6 +4417,31 @@
 // English fallback values pending translation
 "Vehicle %@" = "车辆 %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "将删除 %@ 条记录。之后的新请求会照常记录。";
+"Estimated session cost %@" = "预计充电费用 %@";
+"Estimated cost of priced energy %@" = "已计价电量的预计费用 %@";
+"Estimated savings vs. charging immediately %@" = "与立即充电相比预计节省 %@";
 
+// Solar charging advice.
+"Solar charging advice" = "太阳能充电建议";
+"Solar advice is available at the paired charger." = "在已配对的充电器处可查看太阳能充电建议。";
+"Link a charger to a saved charge location to see solar advice." = "将充电器关联到已保存的充电地点，即可查看太阳能充电建议。";
+"Choose the paired charge location for this forecast." = "请为此预报选择已配对的充电地点。";
+"Solar advice needs a current battery reading and charge limit." = "太阳能充电建议需要最新的电池电量和充电上限。";
+"Waiting for a live grid reading with export data." = "正在等待包含上网功率的实时电表读数。";
+"Grid export" = "上网功率";
+"Estimated panel output" = "预计发电功率";
+"Grid export and forecast output cover the planned charging rate." = "上网功率和预计发电功率都能满足计划的充电功率。";
+"Grid export or forecast output is below the planned charging rate." = "上网功率或预计发电功率低于计划的充电功率。";
+"Stronger sun forecast at %@." = "预计 %@ 的日照更强。";
+"Any hour" = "任意小时";
+"One peak per day" = "每天一个峰值";
+"One peak per day, half weight at night" = "每天一个峰值，夜间按一半计算";
+"Monthly Demand Peaks" = "月度用电功率峰值";
+"Demand rule" = "峰值计算规则";
+"No completed meter hours available." = "暂无完整的小时电表数据。";
+"Estimated household cap" = "家庭用电功率估算上限";
+"Estimated household cap: %@" = "家庭用电功率估算上限：%@";
+"No window fits the cap with available meter data." = "根据现有电表数据，没有时段符合上限。";
+"The cap filters suggested charging windows using past household demand. It does not control the charger." = "此上限按家庭以往用电情况筛选建议的充电时段，不会控制充电器。";
 "%@ to %@ over %@ while conditioning was reported active." = "电量从 %@ 降至 %@，用时 %@，期间车辆报告预调节处于活动状态。";
 "Some apparent loss may reverse as the battery warms." = "电池升温后，部分表观电量损失可能恢复。";

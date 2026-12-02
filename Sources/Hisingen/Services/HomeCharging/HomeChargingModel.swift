@@ -124,6 +124,7 @@ final class HomeChargingModel: ObservableObject {
     @Published private(set) var lastNexBlueImport: HomeSessionSync.ImportReceipt?
     /// Bumped whenever a sync changed history, so the charging card reloads its sessions.
     @Published private(set) var historyRevision = 0
+    @Published private var liveSessionPrices: SessionPriceSeries?
     /// Ticks while connected so ages ("updated 14 min ago") and staleness keep moving.
     @Published private(set) var clock = Date()
 
@@ -155,6 +156,18 @@ final class HomeChargingModel: ObservableObject {
     private var secondaryPollTask: Task<Void, Never>?
     private var generation = 0
     private var sessionPeakKw: Double?
+    private var liveChargingCost = LiveChargingCost()
+    private var liveCostPairing: String?
+    private var livePriceSettings: LivePriceSettings?
+    private var livePriceTask: Task<Void, Never>?
+    private var lastLivePriceAttempt: Date?
+
+    private struct LivePriceSettings: Equatable {
+        let home: TibberHome?
+        let policy: ElectricityRatePolicy
+        let spotZone: ElspotZone?
+        let tariff: GridTariff
+    }
     private var lastSyncAt: Date?
     private var syncInFlight = false
     private let nexBlueRefreshQueue = SerialAsyncQueue()
@@ -209,6 +222,8 @@ final class HomeChargingModel: ObservableObject {
         tibberLive.reset()
         pairings = store.pairings
         lastKnown = [:]
+        liveCostPairing = nil
+        liveChargingCost = LiveChargingCost()
         pairing = nil
         lastNexBlueImport = nil
         syncState = .idle
@@ -246,6 +261,7 @@ final class HomeChargingModel: ObservableObject {
     func stop() {
         if let pairing { publishSnapshot(for: pairing) }
         generation &+= 1
+        invalidateLiveSessionPrices()
         secondaryPollTask?.cancel(); secondaryPollTask = nil
         loopTask?.cancel(); loopTask = nil
         eventTask?.cancel(); eventTask = nil
@@ -266,6 +282,7 @@ final class HomeChargingModel: ObservableObject {
         guard pairing != nil else { return }
         if pairing?.source == .nexBlue { link = .reconnecting }
         generation &+= 1
+        invalidateLiveSessionPrices()
         loopTask?.cancel(); loopTask = nil
         eventTask?.cancel(); eventTask = nil
         pollSleeper?.cancel(); pollSleeper = nil
@@ -416,6 +433,7 @@ final class HomeChargingModel: ObservableObject {
         link = .live
         clock = now
         trackSessionPeak()
+        trackLiveChargingCost(for: pairing, now: now)
         command.observe(telemetry, now: now)
         publishSnapshot(for: pairing)
     }
@@ -536,6 +554,7 @@ final class HomeChargingModel: ObservableObject {
         clock = now
         telemetry = HomeChargerTelemetry.make(from: table, map: pairing.entities)
         trackSessionPeak()
+        trackLiveChargingCost(for: pairing, now: now)
         command.observe(telemetry, now: now)
         if let entity = table[HomeChargingPlanEntity.id(chargerID: pairing.chargerID)] {
             planStatus = HomeChargingPlanStatus(entity: entity)
@@ -566,6 +585,75 @@ final class HomeChargingModel: ObservableObject {
         default:
             break
         }
+    }
+
+    private func livePriceSettings(for target: HomeChargingPairing) -> LivePriceSettings {
+        let policy = preferences.electricityRatePolicy
+        let home = store.tibberHome
+        let canUseSwedishSpot = home == nil || home?.currency?.uppercased() == "SEK"
+        let zone: ElspotZone? = canUseSwedishSpot && policy.isAutomatic && preferences.marketCountry.offersMarketPricing
+            ? preferences.electricityPriceZone : nil
+        let fee = target.networkFeeOrePerKwh
+        return LivePriceSettings(home: home, policy: policy, spotZone: zone,
+                                 tariff: fee > 0 ? .flat(orePerKwh: fee) : gridTariff)
+    }
+
+    private func invalidateLiveSessionPrices() {
+        livePriceTask?.cancel()
+        livePriceTask = nil
+        liveSessionPrices = nil
+        lastLivePriceAttempt = nil
+    }
+
+    private func trackLiveChargingCost(for target: HomeChargingPairing, now: Date) {
+        if liveCostPairing != target.identity {
+            liveCostPairing = target.identity
+            liveChargingCost = LiveChargingCost()
+            invalidateLiveSessionPrices()
+        }
+        let sessionID = liveChargingCost.sessionID
+        liveChargingCost.observe(telemetry, now: now)
+        let settings = livePriceSettings(for: target)
+        if settings != livePriceSettings || sessionID != liveChargingCost.sessionID {
+            invalidateLiveSessionPrices()
+            livePriceSettings = settings
+        }
+        guard settings.home != nil || settings.spotZone != nil,
+              let start = liveChargingCost.priceStart, start < now, now.timeIntervalSince(start) <= 48 * 3_600,
+              livePriceTask == nil,
+              lastLivePriceAttempt.map({ now.timeIntervalSince($0) >= 5 * 60 }) ?? true else { return }
+        let requestedSession = liveChargingCost.sessionID
+        let end = now.addingTimeInterval(15 * 60)
+        lastLivePriceAttempt = now
+        livePriceTask = Task { [weak self] in
+            guard let self else { return }
+            var series = await self.sessionPriceSeries(from: start, to: end)
+            if series?.currency == nil, let zone = settings.spotZone, !Task.isCancelled {
+                let points = await self.dependencies.spotPrices(zone)
+                if var spot = SessionPriceSeries.spot(points, policy: settings.policy, from: start, to: end) {
+                    spot.slots = spot.slots.map { slot in
+                        var adjusted = slot
+                        adjusted.pricePerKwh += settings.tariff.averageFeePerKwh(from: slot.start, to: slot.end)
+                        return adjusted
+                    }
+                    series = spot
+                }
+            }
+            guard !Task.isCancelled, self.pairing?.identity == target.identity,
+                  self.liveChargingCost.sessionID == requestedSession else { return }
+            self.livePriceTask = nil
+            guard self.livePriceSettings(for: target) == settings, let series, series.currency != nil else { return }
+            self.liveSessionPrices = series
+        }
+    }
+
+    private func liveCostEstimate(for target: HomeChargingPairing) -> LiveChargingCost.Estimate? {
+        guard liveCostPairing == target.identity, pairing?.identity == target.identity, link == .live else { return nil }
+        let settings = livePriceSettings(for: target)
+        let prices = settings == livePriceSettings ? liveSessionPrices : nil
+        let fixed = settings.home == nil && !settings.policy.isAutomatic && !preferences.nightTariffEnabled
+            ? preferences.electricityPricePerKwh : nil
+        return liveChargingCost.estimate(prices: prices, fixedRate: fixed, fixedCurrency: preferences.currencySymbol)
     }
 
     /// Keeps what the charger itself reported, beside the car's own series, so the two can be
@@ -883,6 +971,18 @@ final class HomeChargingModel: ObservableObject {
         return hours.filter { $0.end > from && $0.start < to }
     }
 
+    func demandPeaks(rule: MonthlyDemandPeaks.Rule, now: Date) async -> MonthlyDemandPeaks? {
+        let calendar = ElectricityPriceService.stockholmCalendar
+        guard let month = calendar.dateInterval(of: .month, for: now),
+              let fortnight = calendar.date(byAdding: .day, value: -14, to: now) else { return nil }
+        let from = min(month.start, fortnight)
+        if let hours = await houseConsumption(from: from, to: now), !hours.isEmpty {
+            return MonthlyDemandPeaks(hours: hours, rule: rule, now: now, calendar: calendar)
+        }
+        guard let hours = await houseMeter.hourlyImport(from: from, to: now), !hours.isEmpty else { return nil }
+        return MonthlyDemandPeaks(hours: hours, rule: rule, now: now, calendar: calendar)
+    }
+
     static let consumptionCacheLifetime: TimeInterval = 30 * 60
 
     /// Hourly production from the connected Tibber home's production metering point for `[from,
@@ -1116,8 +1216,47 @@ final class HomeChargingModel: ObservableObject {
             vehicleFinish: state.estimatedChargingCompletion,
             currency: preferences.currencySymbol, sessionPeakKw: reading?.sessionPeakKw,
             // Always offered with the planner on: when the component is missing the editor says how to install it.
-            canEditPlan: target.source.supportsPlans && preferences.features.contains(.smartChargingPlanner)
+            canEditPlan: target.source.supportsPlans && preferences.features.contains(.smartChargingPlanner),
+            sessionCost: liveCostEstimate(for: target)
         )
+    }
+
+    func chargingBottlenecks(for state: VehicleState, now: Date) -> [ChargingBottleneck.Reason] {
+        let allowsDiagnostics = preferences.features.contains(.batteryDiagnostics)
+        guard let target = chargingPairing(for: state), !target.isSharedCharger,
+              let snapshot = snapshot(for: target), snapshot.link == .live else {
+            return ChargingBottleneck.evaluate(state: state, allowsBatteryDiagnostics: allowsDiagnostics, now: now)
+        }
+        let charger = snapshot.telemetry
+        let atPairedLocation = target.isAtPairedLocation(state.chargeLocationPresence)
+            && state.hasFreshReading(.location, now: now)
+        let matchingPower: Bool = {
+            guard target.locationID == nil, let watts = state.energy.powerWatts, watts > 0,
+                  case .charging(let chargerKw) = charger.activity(now: now) else { return false }
+            let carKw = Double(watts) / 1_000
+            return abs(carKw - chargerKw) <= max(0.5, carKw * 0.25)
+        }()
+        guard atPairedLocation || matchingPower else {
+            return ChargingBottleneck.evaluate(state: state, allowsBatteryDiagnostics: allowsDiagnostics, now: now)
+        }
+
+        // The house meter is installation-wide. Keep its readings off ambiguous multi-site pairings.
+        var house: ChargingBottleneck.HouseSupply?
+        if atPairedLocation, pairings.allSatisfy({ $0.locationID == target.locationID }) {
+            if houseMeter.isConnected {
+                if let reading = houseMeter.reading, let rating = tibberHome?.mainFuseSize ?? gridTariff.fuseAmps {
+                    house = .init(meter: .perific, observedAt: reading.observedAt, mainFuseAmps: rating,
+                                  phaseCurrentsAmps: reading.phases.filter {
+                                      $0.volts >= HomeChargerPhase.energisedVolts
+                                  }.map(\.amps))
+                }
+            } else if let reading = tibberLive.reading, let rating = tibberHome?.mainFuseSize {
+                house = .init(meter: .tibber, observedAt: reading.observedAt, mainFuseAmps: rating,
+                              phaseCurrentsAmps: Array(reading.phaseCurrentsAmps.values))
+            }
+        }
+        return ChargingBottleneck.evaluate(state: state, charger: charger, house: house,
+                                           allowsBatteryDiagnostics: allowsDiagnostics, now: now)
     }
 
     /// Read by the vehicle-side scheduler: while Home Assistant owns a plan for this vehicle – on
