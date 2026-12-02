@@ -117,9 +117,14 @@ The command line is a mode of the app binary, so it answers from the app's own c
 "/Applications/Hisingen.app/Contents/MacOS/Hisingen" cli vehicles
 ```
 
-From a checkout, `swift run Hisingen cli vehicles` works the same way. The app does not need to be
-running: the terminal restores the account session, reads the same local database, and asks the
-provider for a current reading before it sends anything.
+From a checkout, `swift run Hisingen cli vehicles` works the same way. While Hisingen is running,
+`vehicles --refresh` and `send` use its live vehicle session over a private local socket for the same
+macOS account. With the app closed, the terminal uses the saved session and shared refresh lock.
+Vehicle confirmation and device-owner authentication apply in both modes.
+
+The CLI waits up to 45 seconds for a reply from the app. If the connection drops after it starts
+sending a command, the result is unknown and the CLI exits with code 1. Check the vehicle before
+retrying.
 
 ```text
 hisingen cli vehicles [--json] [--refresh]

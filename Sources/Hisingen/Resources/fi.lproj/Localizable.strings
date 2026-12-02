@@ -4437,6 +4437,12 @@
 "Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen ei voinut tallentaa nykyisen tietokannan varmuuskopiota, joten mitään ei palautettu.";
 "Choose a different location. Hisingen cannot export over its own database file." = "Valitse toinen sijainti. Hisingen ei voi viedä oman tietokantatiedostonsa päälle.";
 
+"The command outcome is unknown. Check the vehicle before retrying." = "Komennon tulos ei ole tiedossa. Tarkista auto ennen uutta yritystä.";
+"The Hisingen app is still working on another request. Try again in a moment." = "Hisingen-sovellus käsittelee edelleen toista pyyntöä. Yritä hetken kuluttua uudelleen.";
+"The Hisingen app did not accept the request, so nothing was sent. Try again." = "Hisingen-sovellus ei hyväksynyt pyyntöä, joten mitään ei lähetetty. Yritä uudelleen.";
+"Waiting for the Hisingen app to finish the request." = "Odotetaan, että Hisingen-sovellus saa pyynnön valmiiksi.";
+"The running Hisingen app did not answer the refresh. Quit Hisingen to refresh from the saved session." = "Käynnissä oleva Hisingen-sovellus ei vastannut päivitykseen. Lopeta Hisingen, jotta päivitys voidaan tehdä tallennetusta istunnosta.";
+
 // Solar charging advice.
 "Solar charging advice" = "Aurinkolatauksen neuvonta";
 "Solar advice is available at the paired charger." = "Aurinkolatauksen neuvonta on käytettävissä yhdistetyllä laturilla.";

@@ -4437,6 +4437,12 @@
 "Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen nie mógł zapisać kopii bezpieczeństwa bieżącej bazy danych, więc nic nie zostało przywrócone.";
 "Choose a different location. Hisingen cannot export over its own database file." = "Wybierz inną lokalizację. Hisingen nie może eksportować na własny plik bazy danych.";
 
+"The command outcome is unknown. Check the vehicle before retrying." = "Wynik polecenia jest nieznany. Sprawdź samochód przed ponowną próbą.";
+"The Hisingen app is still working on another request. Try again in a moment." = "Aplikacja Hisingen nadal przetwarza inne żądanie. Spróbuj ponownie za chwilę.";
+"The Hisingen app did not accept the request, so nothing was sent. Try again." = "Aplikacja Hisingen nie przyjęła żądania, więc nic nie wysłano. Spróbuj ponownie.";
+"Waiting for the Hisingen app to finish the request." = "Czekam, aż aplikacja Hisingen zakończy przetwarzanie żądania.";
+"The running Hisingen app did not answer the refresh. Quit Hisingen to refresh from the saved session." = "Działająca aplikacja Hisingen nie odpowiedziała na odświeżenie. Zamknij Hisingen, aby odświeżyć z zapisanej sesji.";
+
 // Solar charging advice.
 "Solar charging advice" = "Wskazówka dotycząca ładowania z fotowoltaiki";
 "Solar advice is available at the paired charger." = "Wskazówka jest dostępna przy sparowanej ładowarce.";

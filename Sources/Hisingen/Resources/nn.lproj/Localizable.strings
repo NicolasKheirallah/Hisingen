@@ -4437,6 +4437,12 @@
 "Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen kunne ikkje lagre ein sikkerheitskopi av gjeldande database, så ingenting vart gjenoppretta.";
 "Choose a different location. Hisingen cannot export over its own database file." = "Vel ein annan stad. Hisingen kan ikkje eksportere over si eiga databasefil.";
 
+"The command outcome is unknown. Check the vehicle before retrying." = "Resultatet av kommandoen er ukjent. Kontroller bilen før du prøver på nytt.";
+"The Hisingen app is still working on another request. Try again in a moment." = "Hisingen-appen handsamar framleis ei anna førespurnad. Prøv igjen om litt.";
+"The Hisingen app did not accept the request, so nothing was sent. Try again." = "Hisingen-appen tok ikkje imot førespurnaden, så ingenting blei sendt. Prøv igjen.";
+"Waiting for the Hisingen app to finish the request." = "Ventar på at Hisingen-appen skal fullføre førespurnaden.";
+"The running Hisingen app did not answer the refresh. Quit Hisingen to refresh from the saved session." = "Den køyrande Hisingen-appen svarte ikkje på oppdateringa. Avslutt Hisingen for å oppdatere frå den lagra økta.";
+
 // Solar charging advice.
 "Solar charging advice" = "Råd om solcellelading";
 "Solar advice is available at the paired charger." = "Solråd er tilgjengelege ved den tilknytte ladaren.";

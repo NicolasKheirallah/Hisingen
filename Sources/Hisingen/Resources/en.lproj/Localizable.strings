@@ -4453,6 +4453,12 @@
 "Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen could not save a safety copy of the current database, so nothing was restored.";
 "Choose a different location. Hisingen cannot export over its own database file." = "Choose a different location. Hisingen cannot export over its own database file.";
 
+"The command outcome is unknown. Check the vehicle before retrying." = "The command outcome is unknown. Check the vehicle before retrying.";
+"The Hisingen app is still working on another request. Try again in a moment." = "The Hisingen app is still working on another request. Try again in a moment.";
+"The Hisingen app did not accept the request, so nothing was sent. Try again." = "The Hisingen app did not accept the request, so nothing was sent. Try again.";
+"Waiting for the Hisingen app to finish the request." = "Waiting for the Hisingen app to finish the request.";
+"The running Hisingen app did not answer the refresh. Quit Hisingen to refresh from the saved session." = "The running Hisingen app did not answer the refresh. Quit Hisingen to refresh from the saved session.";
+
 // Solar charging advice.
 "Solar charging advice" = "Solar charging advice";
 "Solar advice is available at the paired charger." = "Solar advice is available at the paired charger.";

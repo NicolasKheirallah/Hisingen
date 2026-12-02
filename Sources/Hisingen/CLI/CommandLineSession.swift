@@ -15,19 +15,22 @@ final class CommandLineSession: CommandLineVehicleDirectory, CommandLineCommandS
     private let stateStore: VehicleStateStore
     private let providers: ProviderRegistry
     private let sessionManager: SessionManager
+    private let usesLiveProviders: Bool
 
-    init(preferences: PreferencesStore = .shared, database: VehicleDatabase = .shared) {
+    init(preferences: PreferencesStore = .shared, database: VehicleDatabase = .shared,
+         liveProviders: ProviderRegistry? = nil, sessionManager: SessionManager? = nil) {
         self.preferences = preferences
         self.database = database
         self.stateStore = VehicleStateStore(database: database, preferences: preferences)
         let imageCache = CarImageCache.shared
-        self.providers = ProviderRegistry(
+        self.providers = liveProviders ?? ProviderRegistry(
             polestar: PolestarAPI(imageCache: imageCache, preferences: preferences),
             polestarDataPortal: PolestarDataPortalAPI(keychain: .app, imageCache: imageCache,
                                                      preferences: preferences),
             volvo: VolvoAPI(keychain: .app, imageCache: imageCache, preferences: preferences),
             preferences: preferences)
-        self.sessionManager = SessionManager()
+        self.sessionManager = sessionManager ?? SessionManager()
+        self.usesLiveProviders = liveProviders != nil
     }
 
     // MARK: - Listing
@@ -221,7 +224,11 @@ final class CommandLineSession: CommandLineVehicleDirectory, CommandLineCommandS
         let resolvedBrand = brand ?? VehicleBrandResolver.brand(
             for: vin, snapshotBrand: stateStore.snapshot(for: vin)?.model.brand, preferences: preferences)
         let provider = providers.provider(for: resolvedBrand)
-        try await sessionManager.restore(api: provider, preferences: preferences, preferredVIN: vin)
+        let canUseWarmSession = usesLiveProviders && !preferences.hasExplicitSignOut(for: resolvedBrand)
+        let warm = canUseWarmSession ? await provider.hasWarmSession : false
+        if !warm {
+            try await sessionManager.restore(api: provider, preferences: preferences, preferredVIN: vin)
+        }
         let state = try await provider.fetchVehicleState(vin: vin, features: preferences.features)
         return (provider, state)
     }

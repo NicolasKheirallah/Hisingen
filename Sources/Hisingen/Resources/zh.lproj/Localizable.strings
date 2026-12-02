@@ -4437,6 +4437,12 @@
 "Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen 无法保存当前数据库的安全副本，因此没有恢复任何内容。";
 "Choose a different location. Hisingen cannot export over its own database file." = "请选择其他位置。Hisingen 无法导出到自己的数据库文件上。";
 
+"The command outcome is unknown. Check the vehicle before retrying." = "命令结果未知。请查看车辆后再试。";
+"The Hisingen app is still working on another request. Try again in a moment." = "Hisingen 应用仍在处理另一个请求。请稍后重试。";
+"The Hisingen app did not accept the request, so nothing was sent. Try again." = "Hisingen 应用未接受请求，因此未发送任何内容。请重试。";
+"Waiting for the Hisingen app to finish the request." = "正在等待 Hisingen 应用完成请求。";
+"The running Hisingen app did not answer the refresh. Quit Hisingen to refresh from the saved session." = "正在运行的 Hisingen 应用未响应刷新请求。请退出 Hisingen，以便从已保存的会话刷新。";
+
 // Solar charging advice.
 "Solar charging advice" = "太阳能充电建议";
 "Solar advice is available at the paired charger." = "在已配对的充电器处可查看太阳能充电建议。";
