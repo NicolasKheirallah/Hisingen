@@ -21,6 +21,10 @@ struct CommandLineLocalReply: Codable, Sendable {
     /// The sentence to show for a `.busy` frame, where there is no captured output.
     let message: String?
 
+    private enum CodingKeys: String, CodingKey {
+        case standardOutput, standardError, exitCode, kind, message
+    }
+
     init(standardOutput: String, standardError: String, exitCode: Int32,
          kind: Kind = .reply, message: String? = nil) {
         self.standardOutput = standardOutput

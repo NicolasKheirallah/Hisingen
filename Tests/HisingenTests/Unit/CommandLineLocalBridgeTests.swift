@@ -4,6 +4,25 @@ import Testing
 
 struct CommandLineLocalBridgeTests {
     @Test
+    func replyFramesRemainCompatibleWithOlderHosts() throws {
+        let legacy = Data(#"{"standardOutput":"ok","standardError":"","exitCode":0}"#.utf8)
+        let reply = try JSONDecoder().decode(CommandLineLocalReply.self, from: legacy)
+        #expect(reply.kind == .reply)
+        #expect(reply.message == nil)
+        let encoded = try #require(
+            JSONSerialization.jsonObject(with: JSONEncoder().encode(reply)) as? [String: Any])
+        #expect(encoded["kind"] == nil)
+        #expect(encoded["message"] == nil)
+        #expect(encoded["standardOutput"] as? String == "ok")
+
+        let busy = CommandLineLocalReply(
+            standardOutput: "", standardError: "", exitCode: 5, kind: .busy, message: "busy")
+        let decoded = try JSONDecoder().decode(CommandLineLocalReply.self, from: JSONEncoder().encode(busy))
+        #expect(decoded.kind == .busy)
+        #expect(decoded.message == "busy")
+    }
+
+    @Test
     func privateSocketTransportsOneCommandReply() async throws {
         let directory = URL(fileURLWithPath: "/tmp", isDirectory: true)
             .appendingPathComponent("hisingen-cli-\(UUID().uuidString)", isDirectory: true)

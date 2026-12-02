@@ -149,18 +149,24 @@ enum CommandLineEntryPoint {
         if dispatchToApp, let directory = CommandLineLocalSocket.directory {
             switch invocation {
             case .send, .vehicles(json: _, refresh: true):
-                var sendsCommand = false
-                if case .send = invocation { sendsCommand = true }
+                let sendsCommand: Bool
+                if case .send = invocation { sendsCommand = true } else { sendsCommand = false }
                 let errorOutput = output.standardError
+                let onPending: (@Sendable () -> Void)?
+                if sendsCommand {
+                    onPending = {
+                        errorOutput(L10n.text("Waiting for the Hisingen app to finish the request.") + "\n")
+                    }
+                } else {
+                    onPending = nil
+                }
                 let attempt = await Task.detached(priority: .userInitiated) {
                     CommandLineLocalSocket.request(
                         arguments, directory: directory,
                         window: sendsCommand
                             ? CommandLineLocalSocket.authorizationWindow
                             : CommandLineLocalSocket.frameWindow,
-                        onPending: sendsCommand ? {
-                            errorOutput(L10n.text("Waiting for the Hisingen app to finish the request.") + "\n")
-                        } : nil)
+                        onPending: onPending)
                 }.value
                 switch attempt {
                 case .replied(let reply):
@@ -172,7 +178,7 @@ enum CommandLineEntryPoint {
                 case .notSent(let message):
                     // Nothing reached the app. A refresh can still run from the saved session;
                     // a command must not, because that would send it from the terminal instead.
-                    if case .vehicles(refresh: true) = invocation { break }
+                    if case .vehicles(json: _, refresh: true) = invocation { break }
                     return unsentAnswer(message, invocation: invocation, output: output)
                 case .interrupted:
                     if case .send(let request, let json) = invocation {
@@ -210,7 +216,7 @@ enum CommandLineEntryPoint {
                                       vehicle: nil, outcome: nil, message: message),
                 json: json)
             return CommandLineExit.notSent.rawValue
-        case .vehicles(refresh: true):
+        case .vehicles(json: _, refresh: true):
             output.writeError(message)
             return CommandLineExit.notSent.rawValue
         case .help, .vehicles:
