@@ -200,7 +200,7 @@ struct ListSavedChargeLocationsIntent: AppIntent {
     @MainActor
     func perform() async throws -> some ProvidesDialog & ReturnsValue<String> {
         let preferences = PreferencesStore.shared
-        let resolution = AutomationHandoff.resolveVehicle(from: vehicle)
+        let resolution = AutomationHandoff.resolveVehicle(from: vehicle, preferences: preferences)
         let vin: String
         switch resolution {
         case .success(let resolved):
