@@ -1,13 +1,11 @@
 name: Release
-run-name: Release ${{ inputs.tag || github.ref_name }}
+run-name: Release ${{ inputs.tag }}
 
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing vMAJOR.MINOR.PATCH tag (run this workflow on the same tag ref)"
+        description: "Existing vMAJOR.MINOR.PATCH tag (run this workflow from main)"
         required: true
         type: string
 
@@ -21,7 +19,7 @@ concurrency:
   queue: max
 
 env:
-  TAG: ${{ inputs.tag || github.ref_name }}
+  TAG: ${{ inputs.tag }}
 
 jobs:
   validate:
@@ -31,11 +29,11 @@ jobs:
       sha: ${{ steps.identity.outputs.sha }}
       version: ${{ steps.identity.outputs.version }}
     steps:
-      - name: Require the requested tag ref
+      - name: Require the trusted workflow ref
         env:
           REQUEST_REF: ${{ github.ref }}
         run: |
-          test "$REQUEST_REF" = "refs/tags/$TAG" || { echo 'Dispatch Release on the requested tag ref'; exit 1; }
+          test "$REQUEST_REF" = "refs/heads/main" || { echo 'Dispatch Release from main'; exit 1; }
       - name: Check out release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.2
         with:
@@ -216,11 +214,10 @@ jobs:
           SPARKLE_PUBLIC_ED_KEY: ${{ secrets.SPARKLE_PUBLIC_ED_KEY }}
           SPARKLE_PRIVATE_ED_KEY: ${{ secrets.SPARKLE_PRIVATE_ED_KEY }}
           SPARKLE_TOOLS_SHA256: ${{ vars.SPARKLE_TOOLS_SHA256 }}
-          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
           python3 - <<'PY'
           import os
-          required = ('MACOS_CERT_P12', 'MACOS_CERT_PASSWORD', 'VOLVO_CLIENT_ID', 'VOLVO_CLIENT_SECRET', 'VOLVO_VCC_API_KEY', 'NOTARY_APPLE_ID', 'NOTARY_TEAM_ID', 'NOTARY_APP_PASSWORD', 'SPARKLE_PUBLIC_ED_KEY', 'SPARKLE_PRIVATE_ED_KEY', 'SPARKLE_TOOLS_SHA256', 'HOMEBREW_TAP_TOKEN')
+          required = ('MACOS_CERT_P12', 'MACOS_CERT_PASSWORD', 'VOLVO_CLIENT_ID', 'VOLVO_CLIENT_SECRET', 'VOLVO_VCC_API_KEY', 'NOTARY_APPLE_ID', 'NOTARY_TEAM_ID', 'NOTARY_APP_PASSWORD', 'SPARKLE_PUBLIC_ED_KEY', 'SPARKLE_PRIVATE_ED_KEY', 'SPARKLE_TOOLS_SHA256')
           missing = [name for name in required if not os.environ.get(name)]
           if missing: raise SystemExit('Missing production configuration: ' + ', '.join(missing))
           PY
@@ -741,4 +738,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-        run: sh Scripts/release-publish.sh tap
+        run: |
+          test -n "$HOMEBREW_TAP_TOKEN" || { echo 'Missing production configuration: HOMEBREW_TAP_TOKEN'; exit 1; }
+          sh Scripts/release-publish.sh tap

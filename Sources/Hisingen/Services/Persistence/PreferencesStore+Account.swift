@@ -161,6 +161,9 @@ extension PreferencesStore {
     private func vinKey(for brand: VehicleBrand) -> String { brand == .volvo ? "volvo_vin" : "polestar_vin" }
     var vin: String { get { d.string(forKey: vinKey(for: activeBrand)) ?? "" } set { d.set(newValue, forKey: vinKey(for: activeBrand)); cachedHasResumableSession[activeBrand] = nil; syncAppThemeStorageKey() } }
     func vin(for brand: VehicleBrand) -> String { d.string(forKey: vinKey(for: brand)) ?? "" }
+    /// Stores the selection as given, including the empty string that clears it. The account forms
+    /// check `SettingsValidation.isValidVIN` before they save; this setter does not, so a stored
+    /// VIN is not proof of shape and callers that accept a typed VIN re-check it.
     func setVin(_ value: String, for brand: VehicleBrand) {
         d.set(value, forKey: vinKey(for: brand))
         cachedHasResumableSession[brand] = nil

@@ -15,6 +15,7 @@ struct GraphQLServiceError: Codable, Equatable, Sendable {
 enum AuthFailureReason: String, Codable, Sendable {
     case noStoredSession
     case invalidCredentials
+    case additionalStepRequired
     case expiredSession
     case callbackRejected
     /// The stored session came from a sign-in system the configured client no longer uses (Volvo
@@ -45,6 +46,8 @@ enum PolestarError: Error, LocalizedError {
         case .authenticationRequired(.invalidCredentials):
             return L10n.text("Sign in failed. Check your Polestar ID and password.")
         case .authenticationRequired(.callbackRejected):
+            return L10n.text("Polestar requested an additional or changed sign-in step. Open Settings and try again.")
+        case .authenticationRequired(.additionalStepRequired):
             return L10n.text("Polestar requested an additional or changed sign-in step. Open Settings and try again.")
         case .authenticationRequired(.signInSystemChanged):
             return L10n.text("Sign in is required.")

@@ -15,10 +15,10 @@ permissions:
 env:
   CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
 
-# A new push supersedes an open pull request's run. Main pushes and merge groups each get a
-# full run, so a quick second merge never leaves the first commit unvalidated.
+# A new PR push supersedes that PR's older run. Non-PR runs are keyed by SHA so one pending
+# main or merge-group run cannot be replaced by a later push before it has started.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

@@ -2415,7 +2415,7 @@
 "The target vehicle could not be loaded." = "无法加载目标车辆。";
 "Charging Planner" = "充电规划";
 "Smart Charging Planner" = "智能充电规划器";
-"Show the cheapest charging window to your charge limit, from Swedish spot prices" = "根据瑞典现货电价，显示充至充电上限的最便宜充电时段";
+"Show the cheapest charging window to your charge limit" = "显示充至充电上限的最便宜充电时段";
 "Price Zone" = "电价区";
 "Spot-price area you live in" = "您所在的现货电价区域";
 "Charging Power" = "充电功率";
@@ -3069,6 +3069,7 @@
 "Unknown Command" = "未知命令";
 "Hisingen does not recognize that link." = "Hisingen 无法识别该链接。";
 "No vehicle in Hisingen matches that name or VIN." = "Hisingen 中没有与该名称或 VIN 匹配的车辆。";
+"More than one vehicle in Hisingen matches that name. Use the full VIN instead." = "Hisingen 中有多辆车辆与该名称匹配。请改用完整的 VIN。";
 "Tab icon: Grid" = "标签图标：网格";
 "Tab icon: Electric car" = "标签图标：电动汽车";
 "Tab icon: Car" = "标签图标：汽车";
@@ -4417,9 +4418,30 @@
 // English fallback values pending translation
 "Vehicle %@" = "车辆 %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "将删除 %@ 条记录。之后的新请求会照常记录。";
+"Estimated AC Efficiency" = "预计交流充电效率";
+"The range allows for the battery percentage to round to whole points. The estimated loss of %@ can include battery heating and power used by other vehicle systems." = "此范围考虑了电池电量取整到整百分点的影响。预计损耗 %@ 可能包括电池加热和车辆其他系统消耗的电量。";
 "Estimated session cost %@" = "预计充电费用 %@";
 "Estimated cost of priced energy %@" = "已计价电量的预计费用 %@";
 "Estimated savings vs. charging immediately %@" = "与立即充电相比预计节省 %@";
+
+"Database Backup" = "数据库备份";
+"Export Database Backup" = "导出数据库备份";
+"Restore from Backup…" = "从备份恢复…";
+"Restore this database backup?" = "恢复此数据库备份？";
+"This replaces local vehicle history, including saved locations. Accounts and credentials stay on this Mac." = "本地车辆历史记录和已保存的位置将被替换。账户和凭据仍保留在此 Mac 上。";
+"Database backup exported." = "已导出数据库备份。";
+"Database restored. Reopen Hisingen to reload cached vehicle readings." = "数据库已恢复。请重新打开 Hisingen 以载入已保存的车辆读数。";
+"The backup could not be restored." = "无法恢复备份。";
+
+"This file is not a Hisingen database backup." = "此文件不是 Hisingen 数据库备份。";
+"Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen 无法保存当前数据库的安全副本，因此没有恢复任何内容。";
+"Choose a different location. Hisingen cannot export over its own database file." = "请选择其他位置。Hisingen 无法导出到自己的数据库文件上。";
+
+"The command outcome is unknown. Check the vehicle before retrying." = "命令结果未知。请查看车辆后再试。";
+"The Hisingen app is still working on another request. Try again in a moment." = "Hisingen 应用仍在处理另一个请求。请稍后重试。";
+"The Hisingen app did not accept the request, so nothing was sent. Try again." = "Hisingen 应用未接受请求，因此未发送任何内容。请重试。";
+"Waiting for the Hisingen app to finish the request." = "正在等待 Hisingen 应用完成请求。";
+"The running Hisingen app did not answer the refresh. Quit Hisingen to refresh from the saved session." = "正在运行的 Hisingen 应用未响应刷新请求。请退出 Hisingen，以便从已保存的会话刷新。";
 
 // Solar charging advice.
 "Solar charging advice" = "太阳能充电建议";
@@ -4445,3 +4467,7 @@
 "The cap filters suggested charging windows using past household demand. It does not control the charger." = "此上限按家庭以往用电情况筛选建议的充电时段，不会控制充电器。";
 "%@ to %@ over %@ while conditioning was reported active." = "电量从 %@ 降至 %@，用时 %@，期间车辆报告预调节处于活动状态。";
 "Some apparent loss may reverse as the battery warms." = "电池升温后，部分表观电量损失可能恢复。";
+"ENTSO-E Transparency Platform" = "ENTSO-E 透明度平台";
+"ENTSO-E Transparency Platform · %@" = "ENTSO-E 透明度平台 · %@";
+"ENTSO-E rejected this token. Check that the whole token was copied and that it is still active." = "ENTSO-E 拒绝了此令牌。请检查是否复制了完整令牌，以及令牌是否仍然有效。";
+"ENTSO-E did not answer, so the token could not be checked. Nothing was saved; try again in a moment." = "ENTSO-E 未响应，因此无法验证令牌。没有保存任何内容；请稍后重试。";

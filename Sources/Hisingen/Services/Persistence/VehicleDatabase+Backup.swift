@@ -1,6 +1,282 @@
 import Foundation
 
 extension VehicleDatabase {
+    /// A four-byte marker this app writes into a file it exported, and the only thing that ties
+    /// a backup to Hisingen. It is not a signature: any SQLite file can carry the same bytes, so
+    /// restore treats it as a cheap first filter and stops there (see `validateBackupStructure`).
+    static let backupApplicationID: Int64 = 0x4853_474E
+
+    enum DatabaseBackupError: Error, Equatable, Sendable {
+        /// Not a SQLite file this app can read as a Hisingen backup.
+        case invalidBackup
+        /// Written by a newer build than this one reads.
+        case unsupportedVersion(storeVersion: Int, supportedVersion: Int)
+        /// The safety copy of the current database could not be written, so nothing was restored.
+        case preRestoreBackupFailed
+        /// An export destination that names the live database or one of its side files.
+        case destinationIsLiveDatabase
+    }
+
+    /// Tables that hold settings or cache state rather than vehicle history. A restore replaces
+    /// every page, so these are copied back from the pre-restore snapshot: the export and the
+    /// confirmation both promise vehicle history, and `custom_themes` is authored in Settings.
+    static let restorePreservedTables = [
+        "custom_themes", "electricity_prices", "electricity_price_fetches",
+        "provider_backoff", "vehicle_images",
+    ]
+
+    /// History tables every restorable backup must declare, so a file that merely carries the
+    /// marker pragma is not mistaken for one of ours.
+    static let restoreRequiredTables = ["charging_samples", "charging_sessions", "telemetry_logs"]
+
+    func exportSQLiteBackup(to destination: URL) throws {
+        let manager = FileManager.default
+        let target = destination.resolvingSymlinksInPath().standardizedFileURL.path
+        let livePath = URL(fileURLWithPath: db.path).resolvingSymlinksInPath().standardizedFileURL.path
+        guard db.path == ":memory:" || ![livePath, livePath + "-wal", livePath + "-shm"].contains(target) else {
+            throw DatabaseBackupError.destinationIsLiveDatabase
+        }
+        let directory = try manager.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                        appropriateFor: destination, create: true)
+        defer { try? manager.removeItem(at: directory) }
+        let staging = directory.appendingPathComponent("history.sqlite")
+        try db.query(sql: "VACUUM INTO ?;") { statement in
+            try statement.bindText(staging.path, at: 1)
+            try statement.executeUpdate()
+        } process: { _ in }
+        let copy = try SQLiteDatabase(path: staging.path)
+        try copy.execute(sql: "PRAGMA application_id = \(Self.backupApplicationID);")
+        try copy.execute(sql: "PRAGMA wal_checkpoint(TRUNCATE);")
+        copy.close()
+        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staging.path)
+        if manager.fileExists(atPath: destination.path) {
+            _ = try manager.replaceItemAt(destination, withItemAt: staging, options: .usingNewMetadataOnly)
+        } else {
+            try manager.moveItem(at: staging, to: destination)
+        }
+    }
+
+    /// Replaces every page of the live database with the selected backup's pages.
+    ///
+    /// The file is validated structurally and nothing more: `application_id` is a marker that
+    /// this app writes, not a signature, so a file assembled to satisfy the checks below can
+    /// still inject rows. What the checks do buy is that a truncated, foreign, or newer-build
+    /// file cannot land in the live database as a half-readable schema. A backup written by an
+    /// older build restores into the current schema through the ordinary migrator.
+    ///
+    /// Before any page is replaced the current database is copied to a `.pre-restore` snapshot,
+    /// which also supplies the settings and cache tables this history restore must not replace.
+    func restoreSQLiteBackup(from source: URL) throws {
+        let manager = FileManager.default
+        let directory = manager.temporaryDirectory.appendingPathComponent("hisingen-restore-\(UUID())")
+        try manager.createDirectory(at: directory, withIntermediateDirectories: false,
+                                    attributes: [.posixPermissions: 0o700])
+        defer { try? manager.removeItem(at: directory) }
+        let staging = directory.appendingPathComponent("history.sqlite")
+        let sourceFile = source.resolvingSymlinksInPath()
+        guard try sourceFile.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+            throw DatabaseBackupError.invalidBackup
+        }
+        try manager.copyItem(at: sourceFile, to: staging)
+        let copy: SQLiteDatabase
+        do {
+            copy = try SQLiteDatabase(path: staging.path)
+        } catch {
+            // A file SQLite will not even open is not a backup this app can read.
+            throw DatabaseBackupError.invalidBackup
+        }
+        defer { copy.close() }
+        try copy.execute(sql: "PRAGMA trusted_schema = OFF;")
+        guard copy.passesQuickCheck(), try Self.backupPragma("application_id", in: copy) == Self.backupApplicationID else {
+            throw DatabaseBackupError.invalidBackup
+        }
+        let version = try Self.backupPragma("user_version", in: copy)
+        guard version >= 1 else { throw DatabaseBackupError.invalidBackup }
+        guard version <= Int64(Self.latestSchemaVersion) else {
+            throw DatabaseBackupError.unsupportedVersion(
+                storeVersion: Int(version), supportedVersion: Self.latestSchemaVersion)
+        }
+        let unexpectedObjects = try copy.query(
+            sql: "SELECT 1 FROM sqlite_schema WHERE type IN ('trigger', 'view') OR sql LIKE 'CREATE VIRTUAL TABLE%' LIMIT 1;"
+        ) { statement in
+            try statement.stepOrThrow()
+        }
+        let brokenReferences = try copy.query(sql: "PRAGMA foreign_key_check;") { statement in
+            try statement.stepOrThrow()
+        }
+        guard !unexpectedObjects, !brokenReferences else { throw DatabaseBackupError.invalidBackup }
+        try Self.validateBackupStructure(of: copy, against: db)
+
+        // Fails closed: without a recovery copy the restore does not start.
+        let snapshot = try writePreRestoreSnapshot(in: directory)
+
+        let blocked = beginHistoryErase(scope: .everything(.all))
+        defer { endHistoryErase(blocked) }
+        try eraseWithHistoryBarrier {
+            try db.restorePages(from: copy)
+            if version < Int64(Self.latestSchemaVersion) {
+                migrateToCurrentSchema()
+            }
+            try restorePreservedTables(from: snapshot)
+        }
+    }
+
+    /// Structure-only validation. Every table and column the backup declares must also exist in
+    /// this build's schema with the same declared type, primary-key position, and nullability,
+    /// which is what an older — additive-only — schema still satisfies. A foreign SQLite file
+    /// fails on the first unknown table or column, or on the missing core history tables.
+    ///
+    /// This proves shape, never origin: see the file-level note on `backupApplicationID`.
+    private static func validateBackupStructure(of backup: SQLiteDatabase,
+                                                against live: SQLiteDatabase) throws {
+        let backedUp = try backupTables(in: backup)
+        guard !backedUp.isEmpty else { throw DatabaseBackupError.invalidBackup }
+        for required in restoreRequiredTables where backedUp[required] == nil {
+            throw DatabaseBackupError.invalidBackup
+        }
+        let expected = try backupTables(in: live)
+        for (table, columns) in backedUp {
+            guard let known = expected[table] else { throw DatabaseBackupError.invalidBackup }
+            let knownColumns = Set(known)
+            guard columns.allSatisfy(knownColumns.contains) else {
+                throw DatabaseBackupError.invalidBackup
+            }
+        }
+    }
+
+    /// Writes a full-size copy of the live database before `restorePages` overwrites it, and
+    /// returns the temporary copy used to put the non-history tables back afterwards.
+    ///
+    /// Mirrors the migration path's `*.pre-vN.bak`: written with `VACUUM INTO`, mode 0600, and
+    /// rotated so only the snapshot for the running schema version survives. A file-backed
+    /// database that cannot take a snapshot refuses the restore rather than destroy it.
+    private func writePreRestoreSnapshot(in directory: URL) throws -> URL {
+        let staging = directory.appendingPathComponent("pre-restore.sqlite")
+        do {
+            try db.query(sql: "VACUUM INTO ?;") { statement in
+                try statement.bindText(staging.path, at: 1)
+                try statement.executeUpdate()
+            } process: { _ in }
+        } catch {
+            logger.error("Pre-restore database snapshot failed: \(error, privacy: .public)")
+            throw DatabaseBackupError.preRestoreBackupFailed
+        }
+        let manager = FileManager.default
+        guard db.path != ":memory:", db.path != ":unavailable:", !db.path.isEmpty else { return staging }
+        let target = db.path + ".pre-restore-\(schemaVersion()).bak"
+        guard isSafeBackupPath(target, basePath: db.path) else {
+            logger.error("Refusing pre-restore snapshot to unsafe path")
+            throw DatabaseBackupError.preRestoreBackupFailed
+        }
+        let pending = target + ".tmp"
+        do {
+            try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staging.path)
+            try? manager.removeItem(atPath: pending)
+            try manager.copyItem(atPath: staging.path, toPath: pending)
+            try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: pending)
+            try? manager.removeItem(atPath: target)
+            try manager.moveItem(atPath: pending, toPath: target)
+        } catch {
+            try? manager.removeItem(atPath: pending)
+            logger.error("Pre-restore database snapshot failed: \(error, privacy: .public)")
+            throw DatabaseBackupError.preRestoreBackupFailed
+        }
+        pruneRestoreBackups(keeping: (target as NSString).lastPathComponent)
+        logger.notice("Wrote pre-restore database snapshot to \(target, privacy: .public)")
+        return staging
+    }
+
+    /// Keeps only the pre-restore snapshot for the running schema version, the way
+    /// `pruneMigrationBackups` keeps only the current migration's recovery point.
+    private func pruneRestoreBackups(keeping retainedName: String) {
+        let directory = (db.path as NSString).deletingLastPathComponent
+        let prefix = (db.path as NSString).lastPathComponent + ".pre-restore-"
+        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: directory) else { return }
+        for entry in entries where entry.hasPrefix(prefix) && entry != retainedName
+            && (entry.hasSuffix(".bak") || entry.hasSuffix(".bak.tmp")) {
+            try? FileManager.default.removeItem(atPath: (directory as NSString).appendingPathComponent(entry))
+        }
+    }
+
+    /// Copies the settings and cache tables from the pre-restore snapshot back over the
+    /// restored pages, so restoring history does not replace the reader's themes, cached
+    /// images, price cache, or provider backoff state.
+    private func restorePreservedTables(from snapshot: URL) throws {
+        let path = snapshot.resolvingSymlinksInPath().standardizedFileURL.path
+        guard !path.isEmpty, !path.contains("\0"), !path.contains(";"), !path.contains("--") else {
+            throw DatabaseBackupError.preRestoreBackupFailed
+        }
+        let escaped = path.replacingOccurrences(of: "'", with: "''")
+        try db.execute(sql: "ATTACH DATABASE '\(escaped)' AS preserved;")
+        do {
+            try db.withTransaction {
+                for table in Self.restorePreservedTables {
+                    guard try Self.tableExists(table, in: db, schema: "preserved"),
+                          try Self.tableExists(table, in: db, schema: "main") else { continue }
+                    let current = Set(try Self.columnNames(of: table, in: db, schema: "main"))
+                    let columns = try Self.columnNames(of: table, in: db, schema: "preserved")
+                        .filter(current.contains)
+                    guard !columns.isEmpty else { continue }
+                    let list = columns.joined(separator: ", ")
+                    try db.execute(sql: """
+                        DELETE FROM main.\(table);
+                        INSERT INTO main.\(table) (\(list)) SELECT \(list) FROM preserved.\(table);
+                        """)
+                }
+            }
+            try db.execute(sql: "DETACH DATABASE preserved;")
+        } catch {
+            try? db.execute(sql: "DETACH DATABASE preserved;")
+            throw error
+        }
+    }
+
+    private static func tableExists(_ table: String, in database: SQLiteDatabase,
+                                    schema: String) throws -> Bool {
+        try database.query(
+            sql: "SELECT 1 FROM \(schema).sqlite_schema WHERE type = 'table' AND name = ?;"
+        ) { statement in
+            try statement.bindText(table, at: 1)
+        } process: { statement in
+            try statement.stepOrThrow()
+        }
+    }
+
+    private static func columnNames(of table: String, in database: SQLiteDatabase,
+                                    schema: String) throws -> [String] {
+        try database.query(
+            sql: "SELECT name FROM pragma_table_info('\(table)', '\(schema)') ORDER BY cid;"
+        ) { _ in } process: { statement in
+            var names: [String] = []
+            while try statement.stepOrThrow() {
+                if let name = statement.columnText(at: 0) { names.append(name) }
+            }
+            return names
+        }
+    }
+
+    private static func backupPragma(_ name: String, in database: SQLiteDatabase) throws -> Int64 {
+        try database.query(sql: "PRAGMA \(name);") { statement in
+            try statement.stepOrThrow() ? statement.columnInt64(at: 0) ?? 0 : 0
+        }
+    }
+
+    private static func backupTables(in database: SQLiteDatabase) throws -> [String: [String]] {
+        try database.query(sql: """
+        SELECT s.name, p.name || ':' || p.type || ':' || p.pk || ':' || p."notnull"
+        FROM sqlite_schema AS s, pragma_table_info(s.name) AS p
+        WHERE s.type = 'table' AND s.name NOT LIKE 'sqlite_%' ORDER BY s.name, p.name;
+        """) { statement in
+            var tables: [String: [String]] = [:]
+            while try statement.stepOrThrow() {
+                if let table = statement.columnText(at: 0), let column = statement.columnText(at: 1) {
+                    tables[table, default: []].append(column)
+                }
+            }
+            return tables
+        }
+    }
+
     /// Complete local-history export as one JSON document – every table for every vehicle.
     /// Intended for backup/migration between Macs. Coordinates are included only when the
     /// caller explicitly opts in, mirroring the location-history preference elsewhere.

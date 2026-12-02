@@ -52,7 +52,7 @@ enum ComposableCards {
         let carItems = Set(composition.visibleItems(for: .info))
         let availability = TabItemAvailability.of(
             item, state: state, enabledFeatures: preferences.features.enabled,
-            plannerAvailable: preferences.smartChargingPlannerAvailable
+            plannerAvailable: preferences.chargingPlannerReadoutAvailable
         )
         if availability != .switchedOff || item == .vehicleHero || item == .vehicleCharging {
             switch item {
