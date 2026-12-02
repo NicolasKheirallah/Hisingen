@@ -35,7 +35,9 @@ struct SolarForecastClient: SolarForecastProviding {
         let http = self.http
         return await cache.forecast(for: url.absoluteString, now: Date()) {
             let json = await http.json(url, operation: "Open-Meteo solar forecast")
-            return json.flatMap(Self.forecast(from:))
+            var forecast = json.flatMap(Self.forecast(from:))
+            forecast?.fetchedAt = Date()
+            return forecast
         }
     }
 

@@ -247,6 +247,9 @@ struct SettingsView: View {
                     model: homeCharging,
                     onOpenSupplier: isSearching ? { open(.electricitySupplier) } : nil
                 )
+                if binder.preferences.marketCountry == .sweden {
+                    SettingsDemandPeaksCard(model: homeCharging, preferences: binder.preferences)
+                }
             }
         case .houseMeter:
             if let homeCharging { SettingsHouseMeterCard(meter: homeCharging.houseMeter) }
