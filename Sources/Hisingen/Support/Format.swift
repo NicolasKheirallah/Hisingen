@@ -211,8 +211,10 @@ enum Format {
 
     /// "12.34 kr" – amount then symbol, locale decimal. The symbol is passed through as-is so
     /// a session's own stored currency is honoured.
-    static func currency(_ amount: Double, symbol: String, decimals: Int = 2) -> String {
-        L10n.format("%@ %@", decimal(amount, decimals: decimals), symbol)
+    static func currency(_ amount: Double, symbol: String?, decimals: Int = 2) -> String {
+        let value = decimal(amount, decimals: decimals)
+        guard let symbol, !symbol.isEmpty else { return value }
+        return L10n.format("%@ %@", value, symbol)
     }
 
     /// Grouped integer, e.g. "12,000" or "12 000" depending on locale.

@@ -11,6 +11,9 @@ struct ChargingSessionRow: View {
     private var scrollID: String { "charging-session-\(session.id.uuidString)" }
 
     var body: some View {
+        let price = session.resolvedCostAndCurrency(
+            policy: preferences.electricityRatePolicy, fallbackPricePerKwh: preferences.electricityPricePerKwh,
+            fallbackCurrency: preferences.currencySymbol)
         DisclosureGroup(isExpanded: $isExpanded) {
             VStack(alignment: .leading, spacing: 8) {
                 if !session.samples.isEmpty {
@@ -48,10 +51,10 @@ struct ChargingSessionRow: View {
                         KVRow(L10n.text("Battery"), "\(Format.percent(session.startBatteryPercentage)) → \(Format.percent(session.endBatteryPercentage))",
                               symbol: "battery.50percent")
                     }
-                    if let cost = session.manualCost {
+                    if session.manualCost != nil, let price {
                         KVRow(
                             L10n.text("Total Price"),
-                            Format.currency(cost, symbol: session.currencySymbol ?? preferences.currencySymbol),
+                            Format.currency(price.amount, symbol: price.currency),
                             symbol: "creditcard", info: L10n.text("Entered by hand")
                         )
                     } else if let wallbox = wallboxPresentation, let costValue = wallbox.costValue {
@@ -69,8 +72,8 @@ struct ChargingSessionRow: View {
                         KVRow(L10n.text("Peak Power"), Format.kilowatts(watts: peak), symbol: "waveform.path.ecg")
                     }
                     if session.manualCost == nil, session.wallbox?.cost == nil, showsBatteryEstimate,
-                       let cost = session.resolvedCost(policy: preferences.electricityRatePolicy, fallbackPricePerKwh: preferences.electricityPricePerKwh) {
-                        KVRow(L10n.text("Estimated Cost"), String(format: "%.2f %@", locale: L10n.displayLocale, cost, session.currencySymbol ?? preferences.currencySymbol), symbol: "creditcard")
+                       let price {
+                        KVRow(L10n.text("Estimated Cost"), Format.currency(price.amount, symbol: price.currency), symbol: "creditcard")
                     }
                     if let spotCost = session.spotCost, spotCost > 0 {
                         KVRow(
@@ -88,12 +91,7 @@ struct ChargingSessionRow: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(Format.dateTimeFormatter.string(from: session.startDate))
                         .hisType(.label, weight: .medium)
-                    let ratePolicy = preferences.electricityRatePolicy
-                    let preferredCost = ratePolicy.isAutomatic
-                        ? session.resolvedCost(policy: ratePolicy, fallbackPricePerKwh: preferences.electricityPricePerKwh)
-                        : session.spotCost ?? session.estimatedCost(tariff: preferences.electricityPricePerKwh)
-                    let costStr = preferredCost.map { String(format: " · %.2f %@", locale: L10n.displayLocale, $0, session.currencySymbol ?? preferences.currencySymbol) } ?? ""
-                    Text(summaryLine(costStr: costStr))
+                    Text(summaryLine(cost: price.map { Format.currency($0.amount, symbol: $0.currency) }))
                         .hisType(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -140,7 +138,7 @@ struct ChargingSessionRow: View {
     }
 
     private var wallboxPresentation: WallboxSessionPresentation? {
-        session.wallbox.map { WallboxSessionPresentation($0, currencyFallback: session.currencySymbol ?? preferences.currencySymbol) }
+        session.wallbox.map(WallboxSessionPresentation.init)
     }
 
     /// A session the charger recorded with no battery reading has no battery-side estimate to show.
@@ -149,17 +147,16 @@ struct ChargingSessionRow: View {
     }
 
     /// Charger energy leads when a charger measured the session; the battery figure follows as the estimate it is.
-    private func summaryLine(costStr: String) -> String {
+    private func summaryLine(cost: String?) -> String {
         guard let wallbox = session.wallbox else {
+            let costStr = cost.map { " · " + $0 } ?? ""
             return String(format: "+%.0f%% · ≈%.1f kWh%@", locale: L10n.displayLocale, session.percentageAdded, session.kwhDelivered, costStr)
         }
         var parts = [L10n.format("%@ from charger", Format.energyKwh(wallbox.energyKwh))]
         if session.hasBatteryReading {
             parts.append(String(format: "+%.0f%%", locale: L10n.displayLocale, session.percentageAdded))
         }
-        if let cost = wallbox.cost {
-            parts.append(Format.currency(cost, symbol: wallbox.currency ?? session.currencySymbol ?? preferences.currencySymbol))
-        }
+        if let cost { parts.append(cost) }
         return parts.joined(separator: " · ")
     }
 
