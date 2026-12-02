@@ -1,0 +1,68 @@
+<UserControl
+    x:Class="Hisingen.App.Views.NoticeBanner"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!--
+        Flat notice: studio fill, a 2pt edge in the notice colour, no rounding or shadow.
+        Text is supplied by the host through SetContent; every string has one source. The text
+        stack is a live region so a changed notice is announced once. The icon, help and dismiss
+        buttons are raw to the reader's automation tree; their names come from the content.
+    -->
+    <Border
+        x:Name="BannerRoot"
+        Padding="14,12"
+        Background="{ThemeResource HisingenStudioBrush}"
+        BorderBrush="{ThemeResource HisingenWarningBrush}"
+        BorderThickness="2"
+        Visibility="Collapsed">
+        <Border.RenderTransform>
+            <TranslateTransform x:Name="SlideTransform" Y="0" />
+        </Border.RenderTransform>
+        <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <FontIcon
+                x:Name="IconGlyph"
+                Width="18"
+                FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                FontSize="16"
+                Glyph="&#xE7BA;"
+                Foreground="{ThemeResource HisingenWarningBrush}"
+                VerticalAlignment="Top"
+                AutomationProperties.AccessibilityView="Raw" />
+
+            <StackPanel x:Name="TextStack" Grid.Column="1" Spacing="4"
+                        AutomationProperties.LiveSetting="Polite">
+                <TextBlock x:Name="TitleText" Style="{StaticResource HisBodyStrongTextStyle}" TextWrapping="Wrap" />
+                <TextBlock x:Name="DetailText" Style="{StaticResource HisBodyTextStyle}" TextWrapping="Wrap" />
+                <TextBlock x:Name="FootnoteText" Style="{StaticResource HisLabelTextStyle}" TextWrapping="Wrap" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
+                <Button
+                    x:Name="HelpButton"
+                    MinWidth="32"
+                    Height="32"
+                    Padding="0"
+                    Style="{StaticResource HisTextButtonStyle}"
+                    Click="HelpClick"
+                    Visibility="Collapsed">
+                    <FontIcon
+                        FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                        FontSize="13"
+                        Glyph="&#xE897;"
+                        AutomationProperties.AccessibilityView="Raw" />
+                </Button>
+                <Button
+                    x:Name="DismissButton"
+                    Height="32"
+                    Padding="8,0"
+                    Style="{StaticResource HisTextButtonStyle}"
+                    Click="DismissClick" />
+            </StackPanel>
+        </Grid>
+    </Border>
+</UserControl>

@@ -1,0 +1,268 @@
+<UserControl
+    x:Class="Hisingen.App.Views.ChargingPlannerCard"
+    x:Uid="ChargingPlannerCardRoot"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Hisingen.App.Views">
+    <UserControl.Resources>
+        <Style x:Key="PlannerChartBarStyle" TargetType="Rectangle">
+            <Setter Property="Fill" Value="{ThemeResource HisingenMutedBrush}" />
+            <Setter Property="Opacity" Value="0.55" />
+        </Style>
+        <Style x:Key="PlannerChartPlannedStyle" TargetType="Rectangle">
+            <Setter Property="Fill" Value="{ThemeResource HisingenLiveBrush}" />
+        </Style>
+        <Style x:Key="PlannerChartBandStyle" TargetType="Rectangle">
+            <Setter Property="Fill" Value="{ThemeResource HisingenLiveWashBrush}" />
+        </Style>
+        <Style x:Key="PlannerChartGridStyle" TargetType="Rectangle">
+            <Setter Property="Fill" Value="{ThemeResource HisingenHairlineBrush}" />
+        </Style>
+        <Style x:Key="PlannerChartNowStyle" TargetType="Rectangle">
+            <Setter Property="Fill" Value="{ThemeResource HisingenInkBrush}" />
+        </Style>
+    </UserControl.Resources>
+    <StackPanel Spacing="10">
+        <TextBlock
+            x:Name="PlannerTitle"
+            x:Uid="ChargingPlannerTitle"
+            Style="{StaticResource HisSectionHeadingTextStyle}"
+            Text="Charging Planner"
+            AutomationProperties.HeadingLevel="Level2" />
+
+        <Grid
+            x:Uid="ChargingPlannerPriceSourcePanel"
+            ColumnSpacing="12"
+            Visibility="{x:Bind SourceVisible(ViewModel.ShowSourceRow, ViewModel.IsLoading), Mode=OneWay}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock
+                x:Uid="ChargingPlannerPricesLabel"
+                Style="{StaticResource HisLabelTextStyle}"
+                VerticalAlignment="Center"
+                Text="Prices" />
+            <TextBlock
+                Grid.Column="1"
+                Style="{StaticResource HisBodyTextStyle}"
+                Text="{x:Bind ViewModel.PriceSourceText, Mode=OneWay}"
+                AutomationProperties.Name="{x:Bind ViewModel.PriceSourceAutomationName, Mode=OneWay}" />
+        </Grid>
+        <Border
+            Style="{StaticResource HisNoticeStyle}"
+            Visibility="{x:Bind And(ViewModel.PriceSourceIsFallback, ViewModel.ShowSourceRow), Mode=OneWay}">
+            <StackPanel Spacing="2">
+                <TextBlock
+                    x:Uid="ChargingPlannerFallbackMark"
+                    Style="{StaticResource HisBodyStrongTextStyle}"
+                    Text="Tibber unavailable"
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    Style="{StaticResource HisLabelTextStyle}"
+                    Text="{x:Bind ViewModel.PriceSourceDetailText, Mode=OneWay}"
+                    Visibility="{x:Bind Visible(ViewModel.HasPriceSourceDetail), Mode=OneWay}" />
+            </StackPanel>
+        </Border>
+
+        <TextBlock
+            Style="{StaticResource HisBodyTextStyle}"
+            Text="{x:Bind ViewModel.CurrentOnlyText, Mode=OneWay}"
+            TextWrapping="Wrap"
+            Visibility="{x:Bind Visible(ViewModel.ShowCurrentOnly), Mode=OneWay}" />
+
+        <StackPanel
+            x:Uid="ChargingPlannerPlanPanel"
+            Spacing="6"
+            Visibility="{x:Bind Visible(ViewModel.HasPlan), Mode=OneWay}">
+            <TextBlock
+                Style="{StaticResource HisDisplayFigureTextStyle}"
+                Text="{x:Bind ViewModel.WindowText, Mode=OneWay}"
+                TextWrapping="Wrap"
+                AutomationProperties.Name="{x:Bind ViewModel.WindowAutomationName, Mode=OneWay}" />
+            <Rectangle
+                x:Name="LiveUnderline"
+                Height="2"
+                Fill="{ThemeResource HisingenLiveBrush}"
+                Visibility="{x:Bind Visible(ViewModel.IsWindowLive), Mode=OneWay}"
+                AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock
+                x:Uid="ChargingPlannerWindowCaption"
+                Style="{StaticResource HisLabelTextStyle}"
+                Text="Cheapest window" />
+            <TextBlock
+                Style="{StaticResource HisLabelTextStyle}"
+                Text="{x:Bind ViewModel.DayLabelText, Mode=OneWay}"
+                Visibility="{x:Bind Visible(ViewModel.HasDayLabel), Mode=OneWay}" />
+            <TextBlock
+                Style="{StaticResource HisLabelTextStyle}"
+                Text="{x:Bind ViewModel.DetailLineText, Mode=OneWay}"
+                Visibility="{x:Bind Visible(ViewModel.HasDetailLine), Mode=OneWay}" />
+
+            <local:AdaptiveColumns
+                x:Uid="ChargingPlannerPriceFigures"
+                Margin="0,8,0,0"
+                MaxColumns="3"
+                MinColumnWidth="120"
+                ColumnSpacing="24"
+                RowSpacing="12">
+                <StackPanel Spacing="2">
+                    <TextBlock
+                        Style="{StaticResource HisValueTextStyle}"
+                        TextWrapping="Wrap"
+                        Opacity="{x:Bind FigureOpacity(ViewModel.PlannedAverageText), Mode=OneWay}"
+                        AutomationProperties.Name="{x:Bind PlannedAverageFigureName(ViewModel.PlannedAverageText, ViewModel.PlannedAverageAutomationName), Mode=OneWay}">
+                        <Run Text="{x:Bind Figure(ViewModel.PlannedAverageText), Mode=OneWay}" /><Run Text="&#160;" /><Run FontSize="14" Foreground="{ThemeResource HisingenMutedBrush}" Text="{x:Bind ViewModel.PricePerUnit, Mode=OneWay}" />
+                    </TextBlock>
+                    <TextBlock
+                        x:Uid="ChargingPlannedAverageLabel"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        Text="Planned average"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel Spacing="2">
+                    <TextBlock
+                        Style="{StaticResource HisValueTextStyle}"
+                        TextWrapping="Wrap"
+                        Opacity="{x:Bind FigureOpacity(ViewModel.CurrentPriceText), Mode=OneWay}"
+                        AutomationProperties.Name="{x:Bind CurrentPriceFigureName(ViewModel.CurrentPriceText, ViewModel.CurrentPriceAutomationName), Mode=OneWay}">
+                        <Run Text="{x:Bind Figure(ViewModel.CurrentPriceText), Mode=OneWay}" /><Run Text="&#160;" /><Run FontSize="14" Foreground="{ThemeResource HisingenMutedBrush}" Text="{x:Bind ViewModel.PricePerUnit, Mode=OneWay}" />
+                    </TextBlock>
+                    <TextBlock
+                        x:Uid="ChargingCurrentPriceLabel"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        Text="Now"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel Spacing="2">
+                    <TextBlock
+                        Style="{StaticResource HisValueTextStyle}"
+                        TextWrapping="Wrap"
+                        Opacity="{x:Bind FigureOpacity(ViewModel.EstimatedCostText), Mode=OneWay}"
+                        Text="{x:Bind CostFigure(ViewModel.EstimatedCostText), Mode=OneWay}"
+                        AutomationProperties.Name="{x:Bind EstimatedCostFigureName(ViewModel.EstimatedCostText, ViewModel.EstimatedCostAutomationName), Mode=OneWay}" />
+                    <TextBlock
+                        Style="{StaticResource HisLabelTextStyle}"
+                        Text="{x:Bind CostLabel(ViewModel.EstimatedCostLabelText), Mode=OneWay}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </local:AdaptiveColumns>
+
+            <TextBlock
+                Style="{StaticResource HisBodyTextStyle}"
+                Text="{x:Bind ViewModel.SavingsLineText, Mode=OneWay}"
+                Visibility="{x:Bind Visible(ViewModel.HasSavings), Mode=OneWay}" />
+        </StackPanel>
+
+        <StackPanel
+            Spacing="4"
+            Visibility="{x:Bind Visible(ViewModel.HasPriceChart), Mode=OneWay}">
+            <Canvas
+                x:Name="PriceChartCanvas"
+                Height="200"
+                IsTabStop="True"
+                Margin="0,8,0,0"
+                Visibility="{x:Bind Visible(ViewModel.HasPriceChart), Mode=OneWay}" />
+            <TextBlock
+                x:Name="PriceChartScrubReadout"
+                Style="{StaticResource HisBodyTextStyle}"
+                TextWrapping="Wrap"
+                Visibility="Collapsed"
+                AutomationProperties.LiveSetting="Polite" />
+            <TextBlock
+                x:Name="PriceChartSummary"
+                Style="{StaticResource HisLabelTextStyle}"
+                TextWrapping="Wrap" />
+            <Button
+                x:Name="PriceChartTextButton"
+                x:Uid="ChargingPlannerViewText"
+                Style="{StaticResource HisTextButtonStyle}"
+                HorizontalAlignment="Left"
+                Content="View as text"
+                Visibility="Collapsed" />
+            <ScrollViewer
+                x:Name="PriceChartTextScroller"
+                MaxHeight="180"
+                IsTabStop="False"
+                Visibility="Collapsed">
+                <TextBlock
+                    x:Name="PriceChartTextAlternative"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap" />
+            </ScrollViewer>
+            <TextBlock
+                Style="{StaticResource HisLabelTextStyle}"
+                Text="{x:Bind ViewModel.ChartFootnoteText, Mode=OneWay}"
+                TextWrapping="Wrap"
+                Visibility="{x:Bind VisibleWhen(ViewModel.ChartFootnoteText), Mode=OneWay}" />
+            <TextBlock
+                Style="{StaticResource HisCaptionTextStyle}"
+                Text="{x:Bind ViewModel.PlanningZoneText, Mode=OneWay}"
+                TextWrapping="Wrap"
+                Visibility="{x:Bind VisibleWhen(ViewModel.PlanningZoneText), Mode=OneWay}" />
+        </StackPanel>
+
+        <StackPanel
+            x:Name="LoadingPanel"
+            x:Uid="ChargingPlannerLoadingPanel"
+            Orientation="Horizontal"
+            Spacing="8"
+            Visibility="{x:Bind Visible(ViewModel.IsLoading), Mode=OneWay}">
+            <ProgressRing
+                Width="16"
+                Height="16"
+                IsActive="{x:Bind ViewModel.IsLoading, Mode=OneWay}" />
+            <TextBlock
+                x:Uid="ChargingPlannerLoading"
+                Style="{StaticResource HisLabelTextStyle}"
+                VerticalAlignment="Center"
+                Text="Loading prices…" />
+        </StackPanel>
+
+        <StackPanel
+            x:Name="StatusPanel"
+            x:Uid="ChargingPlannerStatusPanel"
+            Spacing="2"
+            Visibility="{x:Bind Visible(ViewModel.HasStatus), Mode=OneWay}">
+            <TextBlock
+                Style="{StaticResource HisBodyTextStyle}"
+                Text="{x:Bind ViewModel.RequiredDurationText, Mode=OneWay}"
+                Visibility="{x:Bind And(ViewModel.HasRequiredDuration, ViewModel.IsLongerThanOutlook), Mode=OneWay}"
+                AutomationProperties.Name="{x:Bind ViewModel.RequiredDurationAutomationName, Mode=OneWay}" />
+            <TextBlock
+                Style="{StaticResource HisLabelTextStyle}"
+                Text="{x:Bind StatusMessage(ViewModel.Status), Mode=OneWay}" />
+        </StackPanel>
+
+        <TextBlock
+            x:Name="EmptyPanel"
+            x:Uid="ChargingPlannerEmpty"
+            Style="{StaticResource HisLabelTextStyle}"
+            Text="Nothing to plan right now"
+            Visibility="{x:Bind Visible(ViewModel.ShowEmpty), Mode=OneWay}" />
+
+        <TextBlock
+            x:Uid="ChargingPlannerOwnSchedules"
+            Style="{StaticResource HisLabelTextStyle}"
+            Text="The car has its own charging schedules. The planner does not use them"
+            Visibility="{x:Bind AndNot(ViewModel.HasOwnSchedules, ViewModel.IsLoading), Mode=OneWay}" />
+        <TextBlock
+            Style="{StaticResource HisCaptionTextStyle}"
+            Text="{x:Bind ViewModel.AttributionText, Mode=OneWay}"
+            TextWrapping="Wrap"
+            Visibility="{x:Bind AndNot(ViewModel.ShowAttribution, ViewModel.IsLoading), Mode=OneWay}" />
+
+        <StackPanel Visibility="{x:Bind OpenInPlanVisible(ViewModel.ShowOpenInPlan), Mode=OneWay}">
+            <Rectangle Style="{StaticResource HisHairline}" />
+            <Button
+                x:Uid="OpenInPlanButton"
+                Style="{StaticResource HisNavigationRowStyle}"
+                Click="OpenPlanClick">
+                <TextBlock
+                    x:Uid="OpenInPlanLabel"
+                    FontWeight="Medium"
+                    Text="Open in Plan" />
+            </Button>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

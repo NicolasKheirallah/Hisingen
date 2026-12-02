@@ -318,7 +318,9 @@ struct ControlsTabView: View {
     @ViewBuilder
     private func plannerLinks(navigate: @escaping (SettingsDestination) -> Void) -> some View {
         Button(L10n.text("Planner Settings")) { navigate(.plannerSettings) }
-        Button(L10n.text("Charging Alerts")) { navigate(.plannerAlerts) }
+        if preferences.hasPriceSource {
+            Button(L10n.text("Charging Alerts")) { navigate(.plannerAlerts) }
+        }
     }
 
     private var automation: some View {

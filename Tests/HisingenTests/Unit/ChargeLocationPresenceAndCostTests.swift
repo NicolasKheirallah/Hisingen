@@ -204,6 +204,28 @@ struct ChargeLocationPresenceAndCostTests {
     }
 
     @Test
+    func unknownCurrencyRowsKeepTheirCountAndEnergy() {
+        // The charger measured this session but reported no currency. The place still counts the
+        // session and its energy; only the cost is left out of the priced row.
+        var measured = session("measured", location: "Home", energy: 10, cost: 25, currency: "kr")
+        measured.wallbox = WallboxMeasurement(
+            chargerID: "charger", sessionKey: "session", keyKind: "vendor", energyKwh: 12,
+            energySource: "fixture", measuredAt: start, cost: 4, costAssumptions: [], currency: nil)
+        let sessions = [measured, session("car", location: "Home", energy: 20, cost: 40, currency: "kr",
+                                         hoursAfterStart: 24)]
+
+        let rows = HistoryInsights.locationCostRows(from: sessions, fallbackPricePerKwh: 2,
+                                                    fallbackCurrency: "kr", unknownLabel: "Unknown location")
+        #expect(rows.count == 2)
+        #expect(rows.first { $0.currency == "kr" }?.totalCost == 40)
+        let unknown = rows.first { $0.currency == nil }
+        #expect(unknown?.sessionCount == 1)
+        #expect(unknown?.energyKwh == 10)
+        #expect(unknown?.totalCost == nil)
+        #expect(unknown?.averageCostPerKwh == nil)
+    }
+
+    @Test
     func averageIsNotReportedWithoutEnergy() {
         let sessions = [session("a", location: "Work", energy: 0, cost: 0, currency: "kr")]
         let rows = HistoryInsights.locationCostRows(from: sessions, fallbackPricePerKwh: 2,
@@ -228,6 +250,35 @@ struct ChargeLocationPresenceAndCostTests {
         #expect(rows.map(\.sessionCount) == [4, 1])
         #expect(rows.first?.name == locations[0])
         #expect(HistoryInsights.sessionPeakAnomalies(in: sessions) == ["charge-3"])
+    }
+
+    @Test
+    func savedLocationAliasAndCoordinateLabelsFormOnePlace() {
+        // After upgrade a saved place records its alias ("Home"), while sessions recorded before
+        // it was named carry the coordinate label. They are one place, not two rows.
+        let saved = spot("home", alias: "Home", latitude: home.latitude, longitude: home.longitude)
+        let coordinateLabel = "57.7089°, 11.9746°"
+        let sessions = [
+            session("named", location: "Home", energy: 10, cost: 20, currency: "kr"),
+            session("coordinate", location: coordinateLabel, energy: 30, cost: 66, currency: "kr",
+                    hoursAfterStart: 24)
+        ]
+
+        let rows = HistoryInsights.locationCostRows(
+            from: sessions, fallbackPricePerKwh: 2, fallbackCurrency: "kr",
+            savedLocations: [saved], unknownLabel: "Unknown location")
+        #expect(rows.count == 1)
+        #expect(rows.first?.name == "Home")
+        #expect(rows.first?.sessionCount == 2)
+        #expect(rows.first?.energyKwh == 40)
+        #expect(rows.first?.totalCost == 86)
+
+        let stats = HistoryInsights.locationStats(
+            from: sessions, fallbackPricePerKwh: 2, fallbackCurrency: "kr",
+            savedLocations: [saved], unknownLabel: "Unknown location")
+        #expect(stats.count == 1)
+        #expect(stats.first?.name == "Home")
+        #expect(stats.first?.sessionCount == 2)
     }
 
     @Test(arguments: ["EUR", nil] as [String?])

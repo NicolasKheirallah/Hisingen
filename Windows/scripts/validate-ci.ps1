@@ -1,0 +1,151 @@
+[CmdletBinding()]
+param(
+    [string] $Tag = '',
+    [string] $Dotnet = 'dotnet',
+    [string] $Python = 'python',
+    [ValidatePattern('^[0-9a-fA-F]{40}$')]
+    [string] $SigningCertificateThumbprint,
+    [string] $SigningPublisher = 'CN=Hisingen Development',
+    [uri] $TimestampUri,
+    [switch] $Unsigned,
+    [switch] $Release
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'publish-validation.ps1')
+
+$hasSigningCertificate = -not [string]::IsNullOrWhiteSpace($SigningCertificateThumbprint)
+if ($Unsigned -eq $hasSigningCertificate) {
+    throw 'Select exactly one mode: -Unsigned for CI or a signing-certificate thumbprint.'
+}
+if ($Release -and -not $hasSigningCertificate) {
+    throw 'A release signing mode cannot produce unsigned artifacts.'
+}
+if ($hasSigningCertificate -and $null -eq $TimestampUri) {
+    throw 'Signed CI artifacts require an HTTPS timestamp URL.'
+}
+if ($Release -and $SigningPublisher -ceq 'CN=Hisingen Development') {
+    throw 'A signed release requires a production certificate subject.'
+}
+
+$windowsRoot = Split-Path -Parent $PSScriptRoot
+$repositoryRoot = Split-Path -Parent $windowsRoot
+$artifacts = Join-Path $windowsRoot 'artifacts'
+New-Item -ItemType Directory -Path $artifacts -Force | Out-Null
+$previousBuildConfiguration = $env:HISINGEN_BUILD_CONFIGURATION
+$previousDesignTime = $env:EnableWinUIDesignTimeGeneratedXamlCompileItems
+$previousNodeReuse = $env:MSBUILDDISABLENODEREUSE
+$sourceSha = (& git -C $repositoryRoot rev-parse HEAD).Trim()
+if ($LASTEXITCODE -ne 0 -or $sourceSha -notmatch '^[0-9a-f]{40}$') {
+    throw 'The checkout has no exact source SHA.'
+}
+
+function Invoke-WindowsLane([string[]] $Arguments) {
+    & (Join-Path $PSScriptRoot 'build-lane.ps1') -Command $Dotnet `
+        -WaitSeconds 1800 -CommandArguments $Arguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "dotnet failed with exit code $LASTEXITCODE : $($Arguments -join ' ')"
+    }
+}
+
+Push-Location -LiteralPath $windowsRoot
+try {
+    $env:HISINGEN_BUILD_CONFIGURATION = 'fixture'
+    $env:EnableWinUIDesignTimeGeneratedXamlCompileItems = 'false'
+    $env:MSBUILDDISABLENODEREUSE = '1'
+
+    & (Join-Path $PSScriptRoot 'test-publish-validation.ps1')
+    if ($LASTEXITCODE -ne 0) {
+        throw "Windows package validation tests failed with exit code $LASTEXITCODE."
+    }
+
+    Invoke-WindowsLane @(
+        'restore', 'Hisingen.Windows.slnx', '--locked-mode', '--disable-build-servers',
+        '-p:Platform=x64', '-p:NuGetAuditMode=all'
+    )
+    Invoke-WindowsLane @(
+        'build', 'Hisingen.Windows.slnx', '--no-restore', '-c', 'Release',
+        '-p:Platform=x64', '--disable-build-servers'
+    )
+    Invoke-WindowsLane @(
+        'format', 'Hisingen.Windows.slnx', '--verify-no-changes', '--no-restore',
+        '--severity', 'warn'
+    )
+
+    $assemblies = @(
+        'tests/Hisingen.Domain.Tests/bin/Release/net10.0/Hisingen.Domain.Tests.dll',
+        'tests/Hisingen.Persistence.Tests/bin/Release/net10.0/Hisingen.Persistence.Tests.dll'
+    )
+    $missing = @($assemblies | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) })
+    if ($missing.Count -ne 0) {
+        throw "Empty Windows test selection; missing $($missing -join ', ')."
+    }
+    @(
+        "source_sha=$sourceSha"
+        'selection=deterministic Windows contract tests'
+        "assemblies=$($assemblies -join ',')"
+        'filters=FullyQualifiedName~Hisingen.Domain.Tests,FullyQualifiedName~Hisingen.Persistence.Tests'
+        'minimum_expected_tests=1 per assembly'
+    ) | Set-Content -LiteralPath (Join-Path $artifacts 'windows-contract-test-selection.txt') `
+        -Encoding ascii
+    Invoke-WindowsLane @(
+        'test', '--project', 'tests/Hisingen.Domain.Tests', '-c', 'Release', '--no-build',
+        '--', '--filter', 'FullyQualifiedName~Hisingen.Domain.Tests',
+        '--minimum-expected-tests', '1'
+    )
+    Invoke-WindowsLane @(
+        'test', '--project', 'tests/Hisingen.Persistence.Tests', '-c', 'Release', '--no-build',
+        '--', '--filter', 'FullyQualifiedName~Hisingen.Persistence.Tests',
+        '--minimum-expected-tests', '1'
+    )
+
+    $publishArguments = @{
+        Platform = 'x64'
+        Dotnet = $Dotnet
+        NoCheckpoint = $true
+    }
+    if ($Unsigned) {
+        $publishArguments.Unsigned = $true
+    } else {
+        $publishArguments.SigningCertificateThumbprint = $SigningCertificateThumbprint
+        $publishArguments.SigningPublisher = $SigningPublisher
+        $publishArguments.TimestampUri = $TimestampUri
+    }
+    if ($Release) { $publishArguments.Release = $true }
+    & (Join-Path $PSScriptRoot 'publish-release.ps1') @publishArguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "x64 standalone publishing failed with exit code $LASTEXITCODE."
+    }
+
+    Invoke-WindowsLane @(
+        'restore', 'Hisingen.Windows.slnx', '--locked-mode', '--disable-build-servers',
+        '-p:Platform=ARM64', '-p:NuGetAuditMode=all'
+    )
+    Invoke-WindowsLane @(
+        'build', 'Hisingen.Windows.slnx', '--no-restore', '-c', 'Release',
+        '-p:Platform=ARM64', '--disable-build-servers'
+    )
+
+    $version = if ($Tag -match '^v(\d+\.\d+\.\d+)$') { $Matches[1] } else { 'development' }
+    $sbom = Join-Path $artifacts "Hisingen-windows-$version-sbom.spdx.json"
+    & $Python (Join-Path $PSScriptRoot 'generate-sbom.py') `
+        --windows-root $windowsRoot --output $sbom --source-sha $sourceSha `
+        --version $version
+    if ($LASTEXITCODE -ne 0) {
+        throw "Windows SBOM generation failed with exit code $LASTEXITCODE."
+    }
+
+    [pscustomobject] @{
+        SourceSha = $sourceSha
+        Executable = Join-Path $artifacts 'Hisingen-win-x64.exe'
+        Sbom = $sbom
+        Version = $version
+    }
+}
+finally {
+    Pop-Location
+    $env:HISINGEN_BUILD_CONFIGURATION = $previousBuildConfiguration
+    $env:EnableWinUIDesignTimeGeneratedXamlCompileItems = $previousDesignTime
+    $env:MSBUILDDISABLENODEREUSE = $previousNodeReuse
+}

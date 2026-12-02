@@ -1,0 +1,1134 @@
+using System.Globalization;
+
+namespace Hisingen.Domain;
+
+/// <summary>The history dashboard's period presets. All and Custom have no fixed day count.</summary>
+public enum HistoryPeriod
+{
+    SevenDays,
+    ThirtyDays,
+    NinetyDays,
+    OneYear,
+    All,
+    Custom
+}
+
+/// <summary>A half-open interval: the start instant is included, the end instant is not.</summary>
+public readonly record struct HistoryRange(DateTimeOffset Start, DateTimeOffset End)
+{
+    public bool Contains(DateTimeOffset instant) => instant >= Start && instant < End;
+
+    public TimeSpan Duration => End - Start;
+
+    /// <summary>Identity derived only from the bounds, so the same range always has the same key.</summary>
+    public string Key => FormattableString.Invariant($"{Start.UtcTicks}|{End.UtcTicks}");
+}
+
+public static class HistoryPeriodExtensions
+{
+    public static int? Days(this HistoryPeriod period) => period switch
+    {
+        HistoryPeriod.SevenDays => 7,
+        HistoryPeriod.ThirtyDays => 30,
+        HistoryPeriod.NinetyDays => 90,
+        HistoryPeriod.OneYear => 365,
+        _ => null
+    };
+
+    public static string Title(this HistoryPeriod period) => period switch
+    {
+        HistoryPeriod.SevenDays => "7 Days",
+        HistoryPeriod.ThirtyDays => "30 Days",
+        HistoryPeriod.NinetyDays => "90 Days",
+        HistoryPeriod.OneYear => "1 Year",
+        HistoryPeriod.All => "All",
+        HistoryPeriod.Custom => "Custom…",
+        _ => throw new ArgumentOutOfRangeException(nameof(period))
+    };
+
+    /// <summary>
+    /// Resolves a preset to a half-open window. A custom range covers whole local days, in
+    /// either order; All spans every stored reading.
+    /// </summary>
+    public static HistoryRange Range(
+        this HistoryPeriod period,
+        DateTimeOffset now,
+        DateTimeOffset? customStart = null,
+        DateTimeOffset? customEnd = null)
+    {
+        if (period == HistoryPeriod.All)
+        {
+            return new HistoryRange(DateTimeOffset.MinValue, DateTimeOffset.MaxValue);
+        }
+
+        if (period == HistoryPeriod.Custom)
+        {
+            var first = customStart ?? now;
+            var second = customEnd ?? now;
+            var low = first <= second ? first : second;
+            var high = first <= second ? second : first;
+            var start = new DateTimeOffset(low.Year, low.Month, low.Day, 0, 0, 0, low.Offset);
+            var end = new DateTimeOffset(high.Year, high.Month, high.Day, 0, 0, 0, high.Offset).AddDays(1);
+            return new HistoryRange(start, end);
+        }
+
+        var days = period.Days()
+            ?? throw new ArgumentOutOfRangeException(nameof(period), "The period has no fixed length.");
+        return new HistoryRange(now.AddDays(-days), now);
+    }
+
+    /// <summary>Stable ledger key for a selected period at a given time.</summary>
+    public static string Key(
+        this HistoryPeriod period,
+        DateTimeOffset now,
+        DateTimeOffset? customStart = null,
+        DateTimeOffset? customEnd = null)
+    {
+        if (period == HistoryPeriod.All)
+        {
+            return "all";
+        }
+
+        var range = period.Range(now, customStart, customEnd);
+        var slug = period switch
+        {
+            HistoryPeriod.SevenDays => "7d",
+            HistoryPeriod.ThirtyDays => "30d",
+            HistoryPeriod.NinetyDays => "90d",
+            HistoryPeriod.OneYear => "365d",
+            HistoryPeriod.Custom => "custom",
+            _ => throw new ArgumentOutOfRangeException(nameof(period))
+        };
+        return FormattableString.Invariant(
+            $"{slug}|{range.Start.ToUnixTimeSeconds()}|{range.End.ToUnixTimeSeconds()}");
+    }
+}
+
+/// <summary>How often a period report is produced.</summary>
+public enum ReportCadence
+{
+    Weekly,
+    Monthly
+}
+
+/// <summary>One reporting window. Half-open bounds keep a trip at midnight in one week only.</summary>
+public readonly record struct ReportPeriod(ReportCadence Cadence, DateTimeOffset Start, DateTimeOffset End)
+{
+    public TimeSpan Duration => End - Start;
+
+    public bool Contains(DateTimeOffset instant) => instant >= Start && instant < End;
+
+    public string Key =>
+        FormattableString.Invariant($"{Cadence.ToString().ToLowerInvariant()}|{Start.ToUnixTimeSeconds()}");
+
+    public string TitleText => Cadence switch
+    {
+        ReportCadence.Weekly =>
+            $"{ReportFormatting.ShortDate(Start)} – {ReportFormatting.ShortDate(End.AddDays(-1))}",
+        ReportCadence.Monthly => Start.ToString("MMMM yyyy", CultureInfo.InvariantCulture),
+        _ => throw new ArgumentOutOfRangeException(nameof(Cadence))
+    };
+}
+
+public static class ReportCadenceExtensions
+{
+    public static string Title(this ReportCadence cadence) => cadence switch
+    {
+        ReportCadence.Weekly => "Weekly",
+        ReportCadence.Monthly => "Monthly",
+        _ => throw new ArgumentOutOfRangeException(nameof(cadence))
+    };
+
+    /// <summary>
+    /// The calendar window containing <paramref name="date"/>, in the caller's week convention.
+    /// Boundaries are local midnights of <paramref name="zone"/> (the machine's zone when null), so
+    /// a window that spans a daylight saving change is still one local day or week long.
+    /// </summary>
+    public static ReportPeriod PeriodContaining(
+        this ReportCadence cadence,
+        DateTimeOffset date,
+        DayOfWeek firstDayOfWeek = DayOfWeek.Monday,
+        TimeZoneInfo? zone = null)
+    {
+        var home = HomeClock.Resolve(zone);
+        var day = DateOnly.FromDateTime(HomeClock.ToHome(date, home).DateTime);
+
+        if (cadence == ReportCadence.Monthly)
+        {
+            var first = new DateOnly(day.Year, day.Month, 1);
+            return new ReportPeriod(cadence,
+                HomeClock.AtWallClock(first, 0, 0, home),
+                HomeClock.AtWallClock(first.AddMonths(1), 0, 0, home));
+        }
+
+        var weekStart = day;
+        while (weekStart.DayOfWeek != firstDayOfWeek)
+        {
+            weekStart = weekStart.AddDays(-1);
+        }
+
+        return new ReportPeriod(cadence,
+            HomeClock.AtWallClock(weekStart, 0, 0, home),
+            HomeClock.AtWallClock(weekStart.AddDays(7), 0, 0, home));
+    }
+
+    /// <summary>The window that ended when the window containing <paramref name="date"/> began.</summary>
+    public static ReportPeriod CompletedPeriodEndingAt(
+        this ReportCadence cadence,
+        DateTimeOffset date,
+        DayOfWeek firstDayOfWeek = DayOfWeek.Monday,
+        TimeZoneInfo? zone = null)
+    {
+        var current = cadence.PeriodContaining(date, firstDayOfWeek, zone);
+        return cadence.PeriodContaining(current.Start.AddSeconds(-1), firstDayOfWeek, zone);
+    }
+}
+
+/// <summary>The History dashboard's section filters.</summary>
+public enum HistoryGroup
+{
+    All,
+    Charging,
+    Driving,
+    EnergyAndFuel,
+    Cabin,
+    Activity,
+    Status
+}
+
+public static class HistoryGroupExtensions
+{
+    public static string Title(this HistoryGroup group) => group switch
+    {
+        HistoryGroup.All => "All",
+        HistoryGroup.Charging => "Charging",
+        HistoryGroup.Driving => "Driving",
+        HistoryGroup.EnergyAndFuel => "Energy & Fuel",
+        HistoryGroup.Cabin => "Cabin",
+        HistoryGroup.Activity => "Activity",
+        HistoryGroup.Status => "Status",
+        _ => throw new ArgumentOutOfRangeException(nameof(group))
+    };
+
+    /// <summary>The group that owns one stable section id, or null for an unknown id.</summary>
+    public static HistoryGroup? ForSection(string sectionId) => sectionId switch
+    {
+        "charging-sessions" or "charging-curve" or "charging-history" or "monthly-charging" or
+            "charge-locations" => HistoryGroup.Charging,
+        "trips" or "driving-patterns" or "distance" or "monthly-mileage" or "odometer" =>
+            HistoryGroup.Driving,
+        "efficiency" or "consumption" or "fuel-economy" or "recent-fills" or "emissions" or
+            "reports" => HistoryGroup.EnergyAndFuel,
+        "air-cleaning" or "air-quality" or "cabin-climate" => HistoryGroup.Cabin,
+        "activity" or "warnings" or "automations" => HistoryGroup.Activity,
+        "battery-health" or "tyre-pressure" => HistoryGroup.Status,
+        _ => null
+    };
+
+    public static bool Contains(this HistoryGroup group, string sectionId)
+    {
+        if (group == HistoryGroup.All || sectionId == "overview")
+        {
+            return true;
+        }
+
+        if (sectionId == "month")
+        {
+            return group is HistoryGroup.Charging or HistoryGroup.Driving;
+        }
+
+        return ForSection(sectionId) == group;
+    }
+}
+
+public sealed record TelemetrySample(
+    long Id,
+    DateTimeOffset Timestamp,
+    double? AverageConsumption = null,
+    string? AverageConsumptionUnit = null,
+    double? AmbientTemperatureCelsius = null);
+
+public sealed record EfficiencyPoint(long Id, DateTimeOffset Timestamp, double KwhPer100Km);
+
+public sealed record OdometerSample(long Id, DateTimeOffset Timestamp, double? OdometerKm = null);
+
+public sealed record OdometerPoint(long Id, DateTimeOffset Timestamp, double OdometerKm);
+
+public sealed record MonthlyMileage(DateTimeOffset Month, double DistanceKm);
+
+public sealed record FuelFill(
+    long Id,
+    DateTimeOffset Date,
+    double Liters,
+    double PricePerLiter,
+    double? OdometerKm = null);
+
+public sealed record FuelEconomyPoint(
+    long Id,
+    DateTimeOffset Date,
+    double LitersPer100Km,
+    double PricePerLiter);
+
+/// <summary>A history session with the provenance fields the dashboard needs to price it.</summary>
+public sealed record HistoryChargingSession(
+    string Id,
+    DateTimeOffset StartedAt,
+    string? LocationName = null,
+    double EnergyKwh = 0,
+    double? WallboxEnergyKwh = null,
+    double? WallboxCost = null,
+    bool HasWallbox = false,
+    double? SpotCost = null,
+    double? StoredCost = null,
+    double? TariffPricePerKwh = null,
+    string? CurrencySymbol = null,
+    DateTimeOffset? EndedAt = null,
+    bool EnergyKnown = true)
+{
+    public bool HasKnownEnergy => EnergyKnown || WallboxEnergyKwh is > 0;
+}
+
+/// <summary>One place in one currency. Currencies are never added together.</summary>
+public sealed record LocationCostRow(
+    string Name,
+    string Currency,
+    int SessionCount,
+    double EnergyKwh,
+    double TotalCost)
+{
+    public string Id => $"{Name}\u001F{Currency}";
+
+    public double? AverageCostPerKwh => EnergyKwh > 0 ? TotalCost / EnergyKwh : null;
+}
+
+/// <summary>Whether a figure came from a meter or was derived from vehicle telemetry.</summary>
+public enum Attribution
+{
+    Measured,
+    Estimated
+}
+
+public readonly record struct AttributedEnergy(double Kwh, Attribution Source)
+{
+    public string Label => Source == Attribution.Measured ? "Measured Energy" : "Estimated Energy";
+
+    public bool IsEstimated => Source == Attribution.Estimated;
+}
+
+public readonly record struct AttributedCost(
+    double Amount,
+    string Currency,
+    Attribution Source,
+    string? Note = null)
+{
+    public string Label => Source == Attribution.Measured ? "Total Price" : "Estimated Cost";
+
+    public bool IsEstimated => Source == Attribution.Estimated;
+}
+
+public sealed record EmissionsComparison(double ElectricKgCO2, double PetrolKgCO2)
+{
+    public double AvoidedKgCO2 => Math.Max(0, PetrolKgCO2 - ElectricKgCO2);
+}
+
+public enum MaintenanceKind
+{
+    Service,
+    Repair,
+    Inspection,
+    Tyres,
+    Other
+}
+
+public static class MaintenanceKindExtensions
+{
+    public static string Title(this MaintenanceKind kind) => kind switch
+    {
+        MaintenanceKind.Service => "Service",
+        MaintenanceKind.Repair => "Repair",
+        MaintenanceKind.Inspection => "Inspection",
+        MaintenanceKind.Tyres => "Tyres",
+        MaintenanceKind.Other => "Other",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind))
+    };
+}
+
+public sealed record MaintenanceEntry(
+    DateTimeOffset Date,
+    MaintenanceKind Kind,
+    string Title,
+    int? OdometerKm = null,
+    double? Cost = null);
+
+public sealed record DepreciationFigure(
+    double ValueAtStart,
+    double ValueAtEnd,
+    double YearsOwned)
+{
+    public double PeriodLoss => Math.Max(0, ValueAtStart - ValueAtEnd);
+}
+
+/// <summary>The reader's own ownership assumption, never a market estimate.</summary>
+public readonly record struct DepreciationAssumption(
+    double PurchasePrice,
+    DateTimeOffset PurchaseDate,
+    double AnnualDeclinePercent)
+{
+    public const double MaximumAnnualDeclinePercent = 50;
+
+    public DepreciationAssumption Sanitized => new(
+        double.IsFinite(PurchasePrice) ? Math.Max(0, PurchasePrice) : 0,
+        PurchaseDate,
+        double.IsFinite(AnnualDeclinePercent)
+            ? Math.Clamp(AnnualDeclinePercent, 0, MaximumAnnualDeclinePercent)
+            : 0);
+
+    public bool IsUsable
+    {
+        get
+        {
+            var clean = Sanitized;
+            return clean.PurchasePrice > 0 && clean.AnnualDeclinePercent > 0;
+        }
+    }
+}
+
+public static class Depreciation
+{
+    private const double SecondsPerYear = 365.25 * 24 * 3_600;
+
+    public static double? Value(DepreciationAssumption assumption, DateTimeOffset at)
+    {
+        var clean = assumption.Sanitized;
+        if (!(clean.PurchasePrice > 0))
+        {
+            return null;
+        }
+
+        if (!(clean.AnnualDeclinePercent > 0))
+        {
+            return clean.PurchasePrice;
+        }
+
+        var years = Math.Max(0, (at - clean.PurchaseDate).TotalSeconds) / SecondsPerYear;
+        return Math.Max(0, clean.PurchasePrice * Math.Pow(1 - clean.AnnualDeclinePercent / 100, years));
+    }
+
+    public static DepreciationFigure? Figure(
+        DepreciationAssumption assumption,
+        ReportPeriod period)
+    {
+        var clean = assumption.Sanitized;
+        if (!clean.IsUsable ||
+            Value(clean, period.Start) is not { } start ||
+            Value(clean, period.End) is not { } end)
+        {
+            return null;
+        }
+
+        var years = Math.Max(0, (period.End - clean.PurchaseDate).TotalSeconds) / SecondsPerYear;
+        return new DepreciationFigure(start, end, years);
+    }
+
+    public static string BasisText(DepreciationAssumption assumption, string currencySymbol)
+    {
+        var clean = assumption.Sanitized;
+        if (!clean.IsUsable)
+        {
+            return string.Empty;
+        }
+
+        return string.Format(
+            CultureInfo.InvariantCulture,
+            "Assumes {0:F0}% a year from {1:F0} {2} paid on {3}. Hisingen does not estimate a market value.",
+            clean.AnnualDeclinePercent,
+            clean.PurchasePrice,
+            currencySymbol,
+            ReportFormatting.ShortDate(clean.PurchaseDate));
+    }
+}
+
+/// <summary>
+/// Pure history analytics. Thresholds and units live here; the numeric fits and cost resolution
+/// come from <see cref="Statistics"/>, <see cref="EnergyPricing"/> and <see cref="TripCost"/>.
+/// </summary>
+public static class HistoryInsights
+{
+    public const double PetrolCarGramsCO2PerKm = 170.0;
+    public const double MaxPlausiblePowerKw = 500.0;
+    public const double FuelMinLitersPer100Km = 1.0;
+    public const double FuelMaxLitersPer100Km = 30.0;
+
+    public static readonly TimeSpan ChargingCurveGapThreshold = TimeSpan.FromSeconds(900);
+    public static readonly TimeSpan DefaultChartGapThreshold = TimeSpan.FromDays(3);
+
+    public static double MinEfficiencyKwhPer100Km => TripCost.MinPlausibleConsumptionKwhPer100Km;
+
+    public static double MaxEfficiencyKwhPer100Km => TripCost.MaxPlausibleConsumptionKwhPer100Km;
+
+    public static (double Lower, double Upper) EfficiencyBounds =>
+        (MinEfficiencyKwhPer100Km, MaxEfficiencyKwhPer100Km);
+
+    public static (double Lower, double Upper) FuelConsumptionBounds =>
+        (FuelMinLitersPer100Km, FuelMaxLitersPer100Km);
+
+    /// <summary>
+    /// Splits an ordered series at gaps longer than <paramref name="maxGap"/>, so a chart does not
+    /// draw one line across a stretch with no observations.
+    /// </summary>
+    public static IReadOnlyList<IReadOnlyList<T>> Segments<T>(
+        IReadOnlyList<T> points,
+        TimeSpan maxGap,
+        Func<T, DateTimeOffset> timestamp)
+    {
+        if (points.Count == 0)
+        {
+            return [];
+        }
+
+        var runs = new List<List<T>> { new List<T> { points[0] } };
+        for (var index = 1; index < points.Count; index++)
+        {
+            if (timestamp(points[index]) - timestamp(runs[^1][^1]) > maxGap)
+            {
+                runs.Add(new List<T> { points[index] });
+            }
+            else
+            {
+                runs[^1].Add(points[index]);
+            }
+        }
+
+        return runs.Select(run => (IReadOnlyList<T>)run.ToArray()).ToArray();
+    }
+
+    /// <summary>Long-term electric consumption, oldest first, with plateaus and bad units removed.</summary>
+    public static IReadOnlyList<EfficiencyPoint> EfficiencyTrend(IEnumerable<TelemetrySample> records)
+    {
+        var points = new List<EfficiencyPoint>();
+        foreach (var record in records.OrderBy(record => record.Timestamp))
+        {
+            if (string.Equals(record.AverageConsumptionUnit, "l", StringComparison.Ordinal) ||
+                record.AverageConsumption is not { } value ||
+                !double.IsFinite(value) ||
+                value < MinEfficiencyKwhPer100Km || value > MaxEfficiencyKwhPer100Km)
+            {
+                continue;
+            }
+
+            if (points.Count > 0)
+            {
+                var last = points[^1];
+                if (Math.Abs(last.KwhPer100Km - value) <= 0.05 &&
+                    record.Timestamp - last.Timestamp < TimeSpan.FromHours(6))
+                {
+                    continue;
+                }
+            }
+
+            points.Add(new EfficiencyPoint(record.Id, record.Timestamp, value));
+        }
+
+        return points;
+    }
+
+    public static double? EfficiencyTrendSlopePerDay(IReadOnlyList<EfficiencyPoint> points)
+    {
+        if (points.Count < 5)
+        {
+            return null;
+        }
+
+        var first = points[0].Timestamp;
+        var fit = points.Select(point => (
+            X: (point.Timestamp - first).TotalDays,
+            Y: point.KwhPer100Km)).ToArray();
+        return Statistics.LinearRegression(fit)?.Slope;
+    }
+
+    /// <summary>Odometer growth, oldest first, without resets or provider glitches.</summary>
+    public static IReadOnlyList<OdometerPoint> OdometerTrend(IEnumerable<OdometerSample> samples)
+    {
+        var points = new List<OdometerPoint>();
+        foreach (var sample in samples.OrderBy(sample => sample.Timestamp))
+        {
+            if (sample.OdometerKm is not { } value || !(value > 0) || !double.IsFinite(value))
+            {
+                continue;
+            }
+
+            if (points.Count > 0)
+            {
+                var previous = points[^1].OdometerKm;
+                if (value < previous * 0.5 || Math.Abs(value - previous) > 1_000_000)
+                {
+                    continue;
+                }
+            }
+
+            points.Add(new OdometerPoint(sample.Id, sample.Timestamp, value));
+        }
+
+        return points;
+    }
+
+    public static double? DistanceCovered(IReadOnlyList<OdometerPoint> points)
+    {
+        if (points.Count < 2)
+        {
+            return null;
+        }
+
+        var delta = points[^1].OdometerKm - points[0].OdometerKm;
+        return delta >= 0 ? delta : null;
+    }
+
+    public static double? AverageKmPerDay(IReadOnlyList<OdometerPoint> points)
+    {
+        if (points.Count < 2)
+        {
+            return null;
+        }
+
+        var days = (points[^1].Timestamp - points[0].Timestamp).TotalDays;
+        return days >= 1 ? DistanceCovered(points) / days : null;
+    }
+
+    /// <summary>
+    /// Positive odometer deltas attributed to the home-zone month of the later reading. Each month
+    /// is keyed by its local midnight on the first day.
+    /// </summary>
+    public static IReadOnlyList<MonthlyMileage> MonthlyMileage(
+        IEnumerable<OdometerPoint> points,
+        TimeZoneInfo? zone = null)
+    {
+        var home = HomeClock.Resolve(zone);
+        var ordered = points.OrderBy(point => point.Timestamp).ToArray();
+        if (ordered.Length < 2)
+        {
+            return [];
+        }
+
+        var totals = new Dictionary<DateTimeOffset, double>();
+        for (var index = 1; index < ordered.Length; index++)
+        {
+            var delta = ordered[index].OdometerKm - ordered[index - 1].OdometerKm;
+            if (!(delta > 0))
+            {
+                continue;
+            }
+
+            var stamp = HomeClock.ToHome(ordered[index].Timestamp, home).DateTime;
+            var month = HomeClock.AtWallClock(new DateOnly(stamp.Year, stamp.Month, 1), 0, 0, home);
+            totals[month] = totals.GetValueOrDefault(month) + delta;
+        }
+
+        return totals.OrderBy(entry => entry.Key)
+            .Select(entry => new MonthlyMileage(entry.Key, entry.Value))
+            .ToArray();
+    }
+
+    /// <summary>Tank-to-tank consumption, oldest first, for fills supplied newest first.</summary>
+    public static IReadOnlyList<FuelEconomyPoint> FuelEconomyBetweenFills(IEnumerable<FuelFill> entries)
+    {
+        var chronological = entries.OrderBy(entry => entry.Date).ToArray();
+        var points = new List<FuelEconomyPoint>();
+        for (var index = 1; index < chronological.Length; index++)
+        {
+            var previous = chronological[index - 1];
+            var current = chronological[index];
+            if (previous.OdometerKm is not { } startOdo || current.OdometerKm is not { } endOdo ||
+                !(endOdo > startOdo) || !(current.Liters > 0) || !double.IsFinite(current.Liters))
+            {
+                continue;
+            }
+
+            var litersPer100Km = current.Liters / (endOdo - startOdo) * 100;
+            if (litersPer100Km < FuelMinLitersPer100Km || litersPer100Km > FuelMaxLitersPer100Km)
+            {
+                continue;
+            }
+
+            points.Add(new FuelEconomyPoint(
+                current.Id, current.Date, litersPer100Km, current.PricePerLiter));
+        }
+
+        return points;
+    }
+
+    public static EmissionsComparison? EmissionsComparison(
+        double electricKm,
+        double consumptionKwhPer100Km,
+        double gridGramsCO2PerKwh,
+        double petrolGramsCO2PerKm = PetrolCarGramsCO2PerKm)
+    {
+        if (!(electricKm > 0) || !(consumptionKwhPer100Km > 0) ||
+            !double.IsFinite(electricKm) || !double.IsFinite(consumptionKwhPer100Km) ||
+            gridGramsCO2PerKwh < 0 || !double.IsFinite(gridGramsCO2PerKwh))
+        {
+            return null;
+        }
+
+        var energyKwh = electricKm / 100 * consumptionKwhPer100Km;
+        return new EmissionsComparison(
+            energyKwh * gridGramsCO2PerKwh / 1_000,
+            electricKm * Math.Max(0, petrolGramsCO2PerKm) / 1_000);
+    }
+
+    /// <summary>Charger-measured energy outranks the battery-side estimate.</summary>
+    public static AttributedEnergy SessionEnergy(HistoryChargingSession session)
+    {
+        if (session.WallboxEnergyKwh is { } measured && measured > 0)
+        {
+            return new AttributedEnergy(measured, Attribution.Measured);
+        }
+
+        return new AttributedEnergy(session.EnergyKwh, Attribution.Estimated);
+    }
+
+    /// <summary>
+    /// The session cost a card can show: metered when the charger reported a total, estimated
+    /// otherwise. Every amount is resolved through the shared rate policy.
+    /// </summary>
+    public static AttributedCost? SessionCost(
+        HistoryChargingSession session,
+        ElectricityRatePolicy policy,
+        double fallbackPricePerKwh,
+        string defaultCurrency)
+    {
+        if (!session.HasKnownEnergy && session.WallboxCost is null)
+        {
+            return null;
+        }
+
+        var currency = string.IsNullOrWhiteSpace(session.CurrencySymbol)
+            ? defaultCurrency
+            : session.CurrencySymbol!.Trim();
+        var attributedEnergy = SessionEnergy(session).Kwh;
+        if (session.WallboxCost is { } measured)
+        {
+            return new AttributedCost(measured, currency, Attribution.Measured);
+        }
+
+        var resolved = EnergyPricing.ResolveCost(
+            policy,
+            session.WallboxCost,
+            session.HasWallbox,
+            session.SpotCost,
+            attributedEnergy,
+            session.StoredCost,
+            session.TariffPricePerKwh,
+            fallbackPricePerKwh);
+        var note = resolved.UsedFallback
+            ? "Priced with your fixed rate; no charger or session price was available."
+            : null;
+        return new AttributedCost(resolved.Amount, currency, Attribution.Estimated, note);
+    }
+
+    /// <summary>A trip's energy and cost are estimates by construction, never metered totals.</summary>
+    public static AttributedCost? TripCostFigure(
+        double distanceKm,
+        double? consumptionKwhPer100Km,
+        double? pricePerKwh,
+        string currency)
+    {
+        var energy = TripCost.EnergyKwh(distanceKm, consumptionKwhPer100Km);
+        return TripCost.Cost(energy, pricePerKwh) is { } cost
+            ? new AttributedCost(
+                cost,
+                currency,
+                Attribution.Estimated,
+                "Energy is the car's reported consumption priced with your rate settings.")
+            : null;
+    }
+
+    /// <summary>Per place and currency, most-used first, then by name and currency.</summary>
+    public static IReadOnlyList<LocationCostRow> LocationCostRows(
+        IEnumerable<HistoryChargingSession> sessions,
+        ElectricityRatePolicy policy,
+        double fallbackPricePerKwh,
+        string fallbackCurrency,
+        string unknownLabel)
+    {
+        var byKey = new Dictionary<string, (string Name, string Currency, int Count, double Energy, double Cost)>();
+        foreach (var session in sessions)
+        {
+            if (!session.HasKnownEnergy)
+            {
+                continue;
+            }
+
+            var name = string.IsNullOrWhiteSpace(session.LocationName)
+                ? unknownLabel
+                : session.LocationName!.Trim();
+            var currency = string.IsNullOrWhiteSpace(session.CurrencySymbol)
+                ? fallbackCurrency
+                : session.CurrencySymbol!.Trim();
+            var attributedEnergy = SessionEnergy(session).Kwh;
+            var key = $"{name}\u001F{currency}";
+            byKey.TryGetValue(key, out var entry);
+            entry.Name = name;
+            entry.Currency = currency;
+            entry.Count++;
+            entry.Energy += attributedEnergy;
+            entry.Cost += EnergyPricing.ResolveCost(
+                policy,
+                session.WallboxCost,
+                session.HasWallbox,
+                session.SpotCost,
+                attributedEnergy,
+                session.StoredCost,
+                session.TariffPricePerKwh,
+                fallbackPricePerKwh).Amount;
+            byKey[key] = entry;
+        }
+
+        return byKey.Values
+            .Select(entry => new LocationCostRow(entry.Name, entry.Currency, entry.Count, entry.Energy, entry.Cost))
+            .OrderByDescending(row => row.SessionCount)
+            .ThenBy(row => row.Name, StringComparer.Ordinal)
+            .ThenBy(row => row.Currency, StringComparer.Ordinal)
+            .ToArray();
+    }
+}
+
+public enum DistanceUnit
+{
+    Kilometers,
+    Miles
+}
+
+public static class DistanceUnitExtensions
+{
+    private const double KilometersPerMile = 1.609344;
+
+    public static string Suffix(this DistanceUnit unit) => unit switch
+    {
+        DistanceUnit.Kilometers => "km",
+        DistanceUnit.Miles => "mi",
+        _ => throw new ArgumentOutOfRangeException(nameof(unit))
+    };
+
+    public static double ConvertedKm(this DistanceUnit unit, double km) =>
+        unit == DistanceUnit.Miles ? km / KilometersPerMile : km;
+}
+
+internal static class ReportFormatting
+{
+    public static string Number(double value, int decimals, bool grouped = false) =>
+        value.ToString(grouped ? "N" + decimals.ToString(CultureInfo.InvariantCulture)
+            : "F" + decimals.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+
+    public static string Distance(double km, DistanceUnit unit, int decimals, bool grouped = false) =>
+        $"{Number(unit.ConvertedKm(km), decimals, grouped)} {unit.Suffix()}";
+
+    public static string Energy(double kwh) => $"{Number(kwh, 1)} kWh";
+
+    public static string Currency(double amount, string symbol, int decimals = 2) =>
+        $"{Number(amount, decimals)} {symbol}";
+
+    public static string ShortDate(DateTimeOffset value) =>
+        value.ToString("MMM d yyyy", CultureInfo.InvariantCulture);
+
+    /// <summary>Stable UTC ISO-8601 stamp for report exports and file names.</summary>
+    public static string Iso(DateTimeOffset value) =>
+        value.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss'Z'", CultureInfo.InvariantCulture);
+}
+
+public sealed record PeriodReportTrip(
+    DateTimeOffset EndedAt,
+    double DistanceKm,
+    double? EnergyKwh = null,
+    double? Cost = null,
+    bool PriceUsedFallback = false);
+
+public sealed record PeriodReportCharge(
+    DateTimeOffset StartedAt,
+    double EnergyKwh,
+    double? Cost = null);
+
+/// <summary>The same inputs feed the History card and a scheduled report.</summary>
+public sealed record PeriodReportInput(
+    string VehicleName,
+    string Vin,
+    ReportPeriod Period,
+    IReadOnlyList<PeriodReportTrip> Trips,
+    IReadOnlyList<PeriodReportCharge> Charges,
+    IReadOnlyList<MaintenanceEntry> Maintenance,
+    int? OdometerStartKm,
+    int? OdometerEndKm,
+    DepreciationFigure? Depreciation,
+    string? DepreciationBasis,
+    string CurrencySymbol,
+    DistanceUnit DistanceUnit,
+    DateTimeOffset GeneratedAt,
+    bool Redacted)
+{
+    public double DistanceKm => Trips.Sum(trip => trip.DistanceKm);
+
+    public double TripEnergyKwh => Trips.Sum(trip => trip.EnergyKwh ?? 0);
+
+    public double TripCost => Trips.Sum(trip => trip.Cost ?? 0);
+
+    public int TripCostCoverage => Trips.Count(trip => trip.Cost is not null);
+
+    public double ChargingEnergyKwh => Charges.Sum(charge => charge.EnergyKwh);
+
+    public double ChargingCost => Charges.Sum(charge => charge.Cost ?? 0);
+
+    public int ChargingCostCoverage => Charges.Count(charge => charge.Cost is not null);
+
+    public double MaintenanceCost => Maintenance.Sum(entry => entry.Cost ?? 0);
+
+    public int? OdometerKm =>
+        OdometerStartKm is { } start && OdometerEndKm is { } end && end >= start ? end - start : null;
+
+    public bool IsEmpty => Trips.Count == 0 && Charges.Count == 0 && Maintenance.Count == 0;
+}
+
+/// <summary>Writes one period as text for copying or as CSV for a spreadsheet.</summary>
+public static class VehiclePeriodReport
+{
+    public const string CsvHeader =
+        "Type,Date,Distance (km),Energy (kWh),Cost,Currency,Kind,Title,Odometer (km)";
+
+    public static string Text(PeriodReportInput input)
+    {
+        var lines = new List<string>();
+
+        void Row(string key, string? value)
+        {
+            if (!string.IsNullOrEmpty(value))
+            {
+                lines.Add($"{key}: {value}");
+            }
+        }
+
+        void Heading(string title)
+        {
+            lines.Add(string.Empty);
+            lines.Add(title.ToUpperInvariant());
+            lines.Add(new string('-', Math.Max(12, title.Length)));
+        }
+
+        lines.Add("Period Report");
+        lines.Add(new string('=', 44));
+        Row("Vehicle", input.VehicleName);
+        Row("VIN", input.Redacted ? MaskedVin(input.Vin) : input.Vin);
+        Row("Period", $"{input.Period.TitleText} ({input.Period.Cadence.Title()})");
+        Row("Generated", ReportFormatting.Iso(input.GeneratedAt));
+
+        Heading("Totals");
+        Row("Distance", ReportFormatting.Distance(input.DistanceKm, input.DistanceUnit, 1));
+        if (input.OdometerKm is { } odometer)
+        {
+            Row("Odometer Covered", ReportFormatting.Distance(odometer, input.DistanceUnit, 0, grouped: true));
+        }
+
+        Row("Energy Used", ReportFormatting.Energy(input.ChargingEnergyKwh));
+        Row("Trips", input.Trips.Count.ToString(CultureInfo.InvariantCulture));
+        Row("Charges", input.Charges.Count.ToString(CultureInfo.InvariantCulture));
+        Row("Estimated Trip Cost", input.TripCostCoverage > 0
+            ? ReportFormatting.Currency(input.TripCost, input.CurrencySymbol)
+            : null);
+        Row("Charging Cost", input.ChargingCostCoverage > 0
+            ? ReportFormatting.Currency(input.ChargingCost, input.CurrencySymbol)
+            : null);
+        Row("Maintenance", input.Maintenance.Count == 0
+            ? null
+            : ReportFormatting.Currency(input.MaintenanceCost, input.CurrencySymbol));
+
+        if (input.Depreciation is { } depreciation)
+        {
+            Heading("Depreciation");
+            Row("Value at Start", ReportFormatting.Currency(depreciation.ValueAtStart, input.CurrencySymbol, 0));
+            Row("Value at End", ReportFormatting.Currency(depreciation.ValueAtEnd, input.CurrencySymbol, 0));
+            Row("Loss in Period", ReportFormatting.Currency(depreciation.PeriodLoss, input.CurrencySymbol, 0));
+            if (!string.IsNullOrEmpty(input.DepreciationBasis))
+            {
+                lines.Add(input.DepreciationBasis!);
+            }
+        }
+
+        Heading("Trips");
+        if (input.Trips.Count == 0)
+        {
+            lines.Add("No trips in this period.");
+        }
+        else
+        {
+            foreach (var trip in input.Trips)
+            {
+                lines.Add(TripLine(trip, input));
+            }
+        }
+
+        Heading("Charging");
+        if (input.Charges.Count == 0)
+        {
+            lines.Add("No charging sessions in this period.");
+        }
+        else
+        {
+            foreach (var charge in input.Charges)
+            {
+                lines.Add(ChargeLine(charge, input));
+            }
+        }
+
+        Heading("Maintenance Log");
+        if (input.Maintenance.Count == 0)
+        {
+            lines.Add("No maintenance entries in this period.");
+        }
+        else
+        {
+            foreach (var entry in input.Maintenance)
+            {
+                lines.Add(MaintenanceLine(entry, input));
+            }
+        }
+
+        lines.Add(string.Empty);
+        lines.Add("Costs are estimates from your electricity rate; depreciation is arithmetic on the figures you entered.");
+        return string.Join("\n", lines);
+    }
+
+    public static string Csv(PeriodReportInput input)
+    {
+        var rows = new List<string> { CsvHeader };
+        foreach (var trip in input.Trips)
+        {
+            rows.Add(CsvRow([
+                "trip",
+                ReportFormatting.Iso(trip.EndedAt),
+                Number(trip.DistanceKm),
+                Number(trip.EnergyKwh),
+                Number(trip.Cost),
+                input.CurrencySymbol,
+                string.Empty,
+                string.Empty,
+                string.Empty
+            ]));
+        }
+
+        foreach (var charge in input.Charges)
+        {
+            rows.Add(CsvRow([
+                "charging",
+                ReportFormatting.Iso(charge.StartedAt),
+                string.Empty,
+                Number(charge.EnergyKwh),
+                Number(charge.Cost),
+                input.CurrencySymbol,
+                string.Empty,
+                string.Empty,
+                string.Empty
+            ]));
+        }
+
+        foreach (var entry in input.Maintenance)
+        {
+            rows.Add(CsvRow([
+                "maintenance",
+                ReportFormatting.Iso(entry.Date),
+                string.Empty,
+                string.Empty,
+                Number(entry.Cost),
+                input.CurrencySymbol,
+                entry.Kind.ToString().ToLowerInvariant(),
+                entry.Title,
+                entry.OdometerKm?.ToString(CultureInfo.InvariantCulture) ?? string.Empty
+            ]));
+        }
+
+        return string.Join("\n", rows);
+    }
+
+    public static string SummaryText(PeriodReportInput input) =>
+        $"{ReportFormatting.Distance(input.DistanceKm, input.DistanceUnit, 0)} driven · " +
+        $"{ReportFormatting.Energy(input.ChargingEnergyKwh)} energy used · " +
+        $"{ReportFormatting.Currency(input.TripCost + input.ChargingCost, input.CurrencySymbol)} estimated cost";
+
+    public static string FileName(PeriodReportInput input) =>
+        $"hisingen-report-{ReportFormatting.Iso(input.Period.Start).Replace(":", "-")}.txt";
+
+    /// <summary>The last four characters stay visible; every earlier character is masked.</summary>
+    public static string MaskedVin(string vin)
+    {
+        if (string.IsNullOrEmpty(vin))
+        {
+            return string.Empty;
+        }
+
+        var visible = Math.Min(4, vin.Length);
+        return new string('•', Math.Max(0, vin.Length - 4)) + vin[^visible..];
+    }
+
+    private static string TripLine(PeriodReportTrip trip, PeriodReportInput input)
+    {
+        var parts = new List<string>
+        {
+            ReportFormatting.ShortDate(trip.EndedAt),
+            ReportFormatting.Distance(trip.DistanceKm, input.DistanceUnit, 1)
+        };
+        if (trip.EnergyKwh is { } energy)
+        {
+            parts.Add(ReportFormatting.Energy(energy));
+        }
+
+        if (trip.Cost is { } cost)
+        {
+            parts.Add(ReportFormatting.Currency(cost, input.CurrencySymbol));
+        }
+
+        return "• " + string.Join(" · ", parts);
+    }
+
+    private static string ChargeLine(PeriodReportCharge charge, PeriodReportInput input)
+    {
+        var parts = new List<string>
+        {
+            ReportFormatting.ShortDate(charge.StartedAt),
+            ReportFormatting.Energy(charge.EnergyKwh)
+        };
+        if (charge.Cost is { } cost)
+        {
+            parts.Add(ReportFormatting.Currency(cost, input.CurrencySymbol));
+        }
+
+        return "• " + string.Join(" · ", parts);
+    }
+
+    private static string MaintenanceLine(MaintenanceEntry entry, PeriodReportInput input)
+    {
+        var parts = new List<string>
+        {
+            ReportFormatting.ShortDate(entry.Date),
+            entry.Kind.Title(),
+            entry.Title
+        };
+        if (entry.OdometerKm is { } odometer)
+        {
+            parts.Add(ReportFormatting.Distance(odometer, input.DistanceUnit, 0, grouped: true));
+        }
+
+        if (entry.Cost is { } cost)
+        {
+            parts.Add(ReportFormatting.Currency(cost, input.CurrencySymbol));
+        }
+
+        return "• " + string.Join(" · ", parts);
+    }
+
+    private static string Number(double? value) =>
+        value is { } number ? ReportFormatting.Number(number, 2) : string.Empty;
+
+    private static string CsvRow(IReadOnlyList<string> fields) =>
+        string.Join(",", fields.Select(CsvField));
+
+    private static string CsvField(string value) =>
+        value.Contains(',') || value.Contains('"') || value.Contains('\n') || value.Contains('\r')
+            ? "\"" + value.Replace("\"", "\"\"") + "\""
+            : value;
+}

@@ -3,19 +3,8 @@ name: Security
 on:
   push:
     branches: [main]
-  # Pull requests run CodeQL only when they can change what it analyzes. A documentation or
-  # script-only change would spend up to an hour of macOS time and add no findings.
-  pull_request:
-    branches: [main]
-    paths:
-      - "Sources/**"
-      - "Package.swift"
-      - "Package.resolved"
-      - "Resources/**"
-      - "Scripts/inject-secrets.sh"
-      - "Scripts/select-xcode.sh"
-      - ".github/ci-toolchain.json"
-      - ".github/workflows/security.yml"
+  # CodeQL is advisory and competes with required CI for the single hosted Intel macOS lane.
+  # Validate every merged commit and run weekly; do not launch it for each PR refresh.
   schedule:
     # 04:17 UTC every Monday — off-peak, avoids stacking with other scheduled jobs.
     - cron: "17 4 * * 1"
@@ -90,7 +79,7 @@ jobs:
           key: codeql-dependencies-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/ci-toolchain.json', 'Package.resolved', 'Package.swift') }}
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           languages: swift
           build-mode: manual
@@ -114,7 +103,7 @@ jobs:
             | sort -n > "$RUNNER_TEMP/codeql-diagnostics/traps.log" || true
 
       - name: Perform CodeQL analysis
-        uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           category: "/language:swift"
 

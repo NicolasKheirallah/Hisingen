@@ -1,0 +1,252 @@
+<Window
+    x:Class="Hisingen.App.Views.CompactPanelWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!--
+        Flat, borderless transient panel for the tray. Figure over label, hairline rows,
+        no rounding or shadow. Every reading comes from CompactReadouts; an absent reading
+        renders "Unavailable", never zero or a cached number. Geometry is supplied by the
+        controller in physical pixels, so no window size or position is hard-coded here.
+        Text is set from code (LocalizeChrome and Render) so each string has one source.
+        The canvas fill sits on the Windows material; code switches it between translucent
+        and solid, never to an accent tint.
+    -->
+    <Grid
+        x:Name="PanelRoot"
+        Background="Transparent"
+        BorderBrush="{ThemeResource HisingenHairlineBrush}"
+        BorderThickness="1">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- ThemeResource keeps the fill in step with the shared palette and system colours. -->
+        <Rectangle
+            x:Name="PanelCanvasFill"
+            Grid.RowSpan="4"
+            Fill="{ThemeResource HisingenCanvasBrush}"
+            IsHitTestVisible="False"
+            Opacity="1" />
+
+        <!-- Header: car names (or the model) and an icon-only refresh. -->
+        <Grid Grid.Row="0" Height="48" Padding="16,0" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock
+                x:Name="ModelText"
+                VerticalAlignment="Center"
+                FontSize="14"
+                Foreground="{ThemeResource HisingenInkBrush}"
+                TextTrimming="CharacterEllipsis"
+                TextWrapping="NoWrap"
+                Visibility="Collapsed" />
+            <StackPanel
+                x:Name="CarChips"
+                Orientation="Horizontal"
+                Spacing="16"
+                VerticalAlignment="Center"
+                Visibility="Collapsed" />
+            <Button
+                x:Name="RefreshButton"
+                Grid.Column="1"
+                Width="32"
+                Height="32"
+                Padding="0"
+                VerticalAlignment="Center"
+                Style="{StaticResource HisTextButtonStyle}"
+                Click="RefreshClick">
+                <FontIcon
+                    FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                    FontSize="14"
+                    Glyph="&#xE72C;" />
+            </Button>
+        </Grid>
+        <Rectangle Grid.Row="1" Style="{StaticResource HisHairline}" />
+
+        <ScrollViewer
+            Grid.Row="2"
+            HorizontalScrollMode="Disabled"
+            VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <TextBlock
+                    x:Name="FreshnessLine"
+                    Margin="16,8,16,0"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextTrimming="CharacterEllipsis"
+                    TextWrapping="NoWrap" />
+
+                <!-- Signed out or no car. -->
+                <StackPanel x:Name="NoCarPanel" Margin="16,20,16,0" Spacing="8" Visibility="Collapsed">
+                    <TextBlock
+                        x:Name="NoCarTitle"
+                        Style="{StaticResource HisSectionHeadingTextStyle}"
+                        TextWrapping="Wrap" />
+                    <TextBlock x:Name="NoCarDetail" Style="{StaticResource HisLabelTextStyle}" />
+                </StackPanel>
+
+                <StackPanel x:Name="CarPanel" Margin="16,8,16,0">
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2">
+                            <TextBlock
+                                x:Name="BatteryFigure"
+                                FontSize="50"
+                                LineHeight="54"
+                                Style="{StaticResource HisDisplayFigureTextStyle}"
+                                TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="BatteryLabel" Style="{StaticResource HisLabelTextStyle}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="2">
+                            <TextBlock
+                                x:Name="RangeFigure"
+                                FontSize="50"
+                                LineHeight="54"
+                                Style="{StaticResource HisDisplayFigureTextStyle}"
+                                TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="RangeLabel" Style="{StaticResource HisLabelTextStyle}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Charge line: 2px, the width of the panel; a 1px tick marks the target while charging. -->
+                    <Grid Height="8" Margin="0,8,0,0" AutomationProperties.AccessibilityView="Raw">
+                        <Grid Height="2" VerticalAlignment="Center">
+                            <Rectangle Fill="{ThemeResource HisingenHairlineBrush}" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition x:Name="ChargeDoneColumn" Width="0*" />
+                                    <ColumnDefinition x:Name="ChargeRestColumn" Width="1*" />
+                                </Grid.ColumnDefinitions>
+                                <Rectangle x:Name="ChargeLine" Fill="{ThemeResource HisingenInkBrush}" />
+                            </Grid>
+                        </Grid>
+                        <Grid x:Name="TickGrid" Visibility="Collapsed">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition x:Name="TickBeforeColumn" Width="0*" />
+                                <ColumnDefinition Width="1" />
+                                <ColumnDefinition x:Name="TickAfterColumn" Width="1*" />
+                            </Grid.ColumnDefinitions>
+                            <Rectangle Grid.Column="1" Fill="{ThemeResource HisingenInkBrush}" />
+                        </Grid>
+                    </Grid>
+
+                    <Border
+                        Margin="0,10,0,0"
+                        Padding="0,10"
+                        BorderBrush="{ThemeResource HisingenHairlineBrush}"
+                        BorderThickness="0,1">
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition x:Name="ThirdSpecColumn" Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock
+                                    x:Name="SpecOneValue"
+                                    Style="{StaticResource HisValueTextStyle}"
+                                    TextTrimming="CharacterEllipsis"
+                                    TextWrapping="NoWrap" />
+                                <TextBlock x:Name="SpecOneLabel" Style="{StaticResource HisLabelTextStyle}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="2">
+                                <TextBlock
+                                    x:Name="SpecTwoValue"
+                                    Style="{StaticResource HisValueTextStyle}"
+                                    TextTrimming="CharacterEllipsis"
+                                    TextWrapping="NoWrap" />
+                                <TextBlock x:Name="SpecTwoLabel" Style="{StaticResource HisLabelTextStyle}" />
+                            </StackPanel>
+                            <StackPanel x:Name="SpecThree" Grid.Column="2" Spacing="2">
+                                <TextBlock
+                                    x:Name="SpecThreeValue"
+                                    Style="{StaticResource HisValueTextStyle}"
+                                    TextTrimming="CharacterEllipsis"
+                                    TextWrapping="NoWrap" />
+                                <TextBlock x:Name="SpecThreeLabel" Style="{StaticResource HisLabelTextStyle}" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Selected controls are generated in the reader's saved order; three across keeps six cards to two rows. -->
+                    <Grid
+                        x:Name="ControlsGrid"
+                        Margin="0,12,0,0"
+                        ColumnSpacing="8"
+                        RowSpacing="8" />
+
+                    <!-- Offline: the notice replaces the controls, then one way to ask again. -->
+                    <StackPanel x:Name="OfflinePanel" Margin="0,16,0,0" Visibility="Collapsed">
+                        <Border
+                            Style="{StaticResource HisNoticeStyle}"
+                            BorderBrush="{ThemeResource HisingenMutedBrush}">
+                            <TextBlock
+                                x:Name="OfflineNotice"
+                                Style="{StaticResource HisBodyTextStyle}"
+                                TextWrapping="Wrap" />
+                        </Border>
+                        <Rectangle Margin="0,8,0,0" Style="{StaticResource HisHairline}" />
+                        <Button
+                            x:Name="TryAgainRow"
+                            Style="{StaticResource HisNavigationRowStyle}"
+                            Click="RefreshClick">
+                            <TextBlock x:Name="TryAgainText" FontWeight="Medium" />
+                        </Button>
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Foot: the primary path into the full window, with tray commands as a secondary action. -->
+        <Grid Grid.Row="3" Margin="16,0,16,8" ColumnSpacing="8" RowSpacing="6">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Rectangle Grid.ColumnSpan="2" Style="{StaticResource HisHairline}" />
+            <Button
+                Grid.Row="1"
+                x:Name="OpenRow"
+                Style="{StaticResource HisPrimaryButtonStyle}"
+                Click="OpenClick"
+                HorizontalAlignment="Stretch">
+                <TextBlock x:Name="OpenText" />
+            </Button>
+            <Button
+                Grid.Row="1"
+                Grid.Column="1"
+                x:Name="TrayActionsButton"
+                Style="{StaticResource HisOutlinedButtonStyle}"
+                Visibility="Collapsed">
+                <Button.Flyout>
+                    <MenuFlyout Placement="Top" Opening="OnTrayActionsOpening" />
+                </Button.Flyout>
+            </Button>
+            <Button
+                Grid.Row="2"
+                Grid.ColumnSpan="2"
+                x:Name="SignInRow"
+                Style="{StaticResource HisOutlinedButtonStyle}"
+                Visibility="Collapsed"
+                Click="OpenClick"
+                HorizontalAlignment="Stretch">
+                <StackPanel>
+                    <TextBlock x:Name="SignInText" FontWeight="Medium" />
+                    <TextBlock x:Name="SignInDetail" Style="{StaticResource HisLabelTextStyle}" />
+                </StackPanel>
+            </Button>
+        </Grid>
+    </Grid>
+</Window>

@@ -210,7 +210,8 @@ enum Format {
     }
 
     /// "12.34 kr" – amount then symbol, locale decimal. The symbol is passed through as-is so
-    /// a session's own stored currency is honoured.
+    /// a session's own stored currency is honoured. A nil or empty symbol returns the bare
+    /// amount, so a caller that needs a unit appends it itself.
     static func currency(_ amount: Double, symbol: String?, decimals: Int = 2) -> String {
         let value = decimal(amount, decimals: decimals)
         guard let symbol, !symbol.isEmpty else { return value }

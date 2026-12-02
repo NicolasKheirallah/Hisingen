@@ -366,6 +366,7 @@ struct PolestarPortalRequestHardeningTests {
         let result = PolestarPortalSnapshotAssembler.assembleVehicleState(vin: "VIN", bundle: bundle, weather: nil, now: now, timeZone: TimeZone(secondsFromGMT: 0)!)
         #expect(result.identity.availability == .unknown)
         #expect(result.freshness.fetchedAt == now)
+        #expect(result.freshness.unavailableFeatures.contains(.softwareUpdates))
     }
 
     @Test func assemblerMapsChargeTargetModeAndSetTime() throws {

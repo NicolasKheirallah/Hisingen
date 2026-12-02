@@ -1,0 +1,11 @@
+<Project Sdk="MSTest.Sdk/4.5.3">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Hisingen.Domain/Hisingen.Domain.csproj" />
+    <None Include="../../../Shared/Fixtures/trip-segmentation.json" Link="Fixtures/trip-segmentation.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../../Shared/Fixtures/domain-calculations.json" Link="Fixtures/domain-calculations.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../../Shared/Fixtures/domain-calculations-v2.json" Link="Fixtures/domain-calculations-v2.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

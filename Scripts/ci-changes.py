@@ -33,8 +33,8 @@ def needs_native(paths, draft=False):
 
 
 def needs_package(native, event):
-    """Release packaging is redundant on pull requests but remains on integration paths."""
-    return native and event != "pull_request"
+    """Only merged integration runs need the release packaging lanes."""
+    return native and event in ("push", "merge_group")
 
 
 def changed_paths(base, head="HEAD"):
