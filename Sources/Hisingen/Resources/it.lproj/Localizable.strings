@@ -4418,3 +4418,5 @@
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ voci verranno eliminate. Le nuove richieste verranno registrate di nuovo man mano che avvengono.";
 "Estimated AC Efficiency" = "Efficienza stimata della ricarica CA";
 "The range allows for the battery percentage to round to whole points. The estimated loss of %@ can include battery heating and power used by other vehicle systems." = "L’intervallo tiene conto dell’arrotondamento del livello della batteria a punti percentuali interi. La perdita stimata di %@ può includere l’energia usata per riscaldare la batteria e alimentare altri sistemi del veicolo.";
+"%@ to %@ over %@ while conditioning was reported active." = "Da %@ a %@ in %@ mentre il condizionamento risultava attivo.";
+"Some apparent loss may reverse as the battery warms." = "Parte della perdita apparente può essere recuperata quando la batteria si scalda.";

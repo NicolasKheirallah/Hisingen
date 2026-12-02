@@ -4418,3 +4418,5 @@
 "%@ entries will be discarded. New requests are recorded again as they happen." = "将删除 %@ 条记录。之后的新请求会照常记录。";
 "Estimated AC Efficiency" = "预计交流充电效率";
 "The range allows for the battery percentage to round to whole points. The estimated loss of %@ can include battery heating and power used by other vehicle systems." = "此范围考虑了电池电量取整到整百分点的影响。预计损耗 %@ 可能包括电池加热和车辆其他系统消耗的电量。";
+"%@ to %@ over %@ while conditioning was reported active." = "电量从 %@ 降至 %@，用时 %@，期间车辆报告预调节处于活动状态。";
+"Some apparent loss may reverse as the battery warms." = "电池升温后，部分表观电量损失可能恢复。";

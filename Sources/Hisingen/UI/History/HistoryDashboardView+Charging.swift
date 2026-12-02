@@ -19,11 +19,10 @@ enum ChargingSessionFilter: Hashable, Sendable {
         }
     }
 
-    func contains(_ session: HistoricalChargingSession, unknownLocation: String) -> Bool {
+    func contains(_ session: HistoricalChargingSession, groupedLocation: String) -> Bool {
         switch self {
         case .place(let place):
-            let name = session.locationName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return (name.isEmpty ? unknownLocation : name) == place
+            return groupedLocation == place
         case .month(let month):
             return Calendar.current.isDate(session.startedAt, equalTo: month, toGranularity: .month)
         case .timeOfDay(let bucket):
@@ -116,15 +115,14 @@ extension HistoryDashboardView {
             ? ChargingSessionLedger.estimatedChargingLossPct(from: samples, packCapacityKwh: usableCapacityKwh)
             : nil
         let ratePolicy = preferences.electricityRatePolicy
-        let estimatedCost = session.flatMap { stored -> Double? in
-            if ratePolicy.isAutomatic, stored.spotEstimatedCost != nil {
-                return stored.resolvedCost(policy: ratePolicy, fallbackPricePerKwh: preferences.electricityPricePerKwh).amount
-            }
-            return stored.estimatedCost
-                ?? stored.tariffPricePerKwh.map { $0 * stored.energyDeliveredKwh }
-                ?? (stored.summaryVersion < 2 ? preferences.electricityPricePerKwh * stored.energyDeliveredKwh : nil)
+        let fallbackCurrency = preferences.currencySymbol
+        let costFigure = session.flatMap { stored in
+            let price = stored.recordedCostAndCurrency(policy: ratePolicy, fallbackCurrency: fallbackCurrency)
+                ?? (stored.summaryVersion < 2 ? stored.resolvedCostAndCurrency(
+                    policy: ratePolicy, fallbackPricePerKwh: preferences.electricityPricePerKwh,
+                    fallbackCurrency: fallbackCurrency) : nil)
+            return sessionCostFigure(stored, price: price)
         }
-        let costFigure = session.flatMap { sessionCostFigure($0, estimate: estimatedCost) }
         let cheapest = session.flatMap { cheapestOption(for: $0) }
         let pluggedMinutes: Int? = session.flatMap { stored -> Int? in
             guard let from = stored.wallbox?.startedAt, let to = stored.wallbox?.endedAt else { return nil }
@@ -225,7 +223,7 @@ extension HistoryDashboardView {
                                    },
                                    prices: loadedSessionPricesID == session?.id ? selectedSessionPrices : nil,
                                    cheapestSlots: cheapest?.slots ?? [],
-                                   currencySymbol: session?.wallbox?.currency ?? session?.currencySymbol ?? preferences.currencySymbol,
+                                   currencySymbol: selectedSessionPrices?.currency ?? "",
                                    chartHeight: chartHeight, animationKey: sessionCurveKey)
                 if let session, session.endedAt != nil, loadedSessionPricesID == session.id, selectedSessionPrices == nil {
                     Text(homeCharging?.tibberHome == nil
@@ -375,7 +373,9 @@ extension HistoryDashboardView {
         guard let wallbox = session.wallbox, let paid = wallbox.cost, wallbox.energyKwh > 0,
               wallbox.costMethod == HomeSessionCost.Method.intervalTibber.rawValue,
               loadedSessionPricesID == session.id, let series = selectedSessionPrices,
-              series.basis == .tibberWithGridFee else { return nil }
+              series.basis == .tibberWithGridFee,
+              let currency = series.currency,
+              currency == chargingCurrency(wallbox.currency) else { return nil }
         let rate = session.peakPowerKw > 0 ? session.peakPowerKw : preferences.electricityChargerPowerKw
         guard let best = series.cheapest(energyKwh: wallbox.energyKwh, rateKw: rate) else { return nil }
         return CheapestOption(cost: best.cost, saving: paid - best.cost, slots: best.slots, rateKw: rate)
@@ -398,30 +398,30 @@ extension HistoryDashboardView {
 
     /// The charger's own energy priced at Tibber's rate with the grid fee when the charger measured
     /// the session; otherwise the estimate from the battery-side energy and the rate settings.
-    func sessionCostFigure(_ session: HistoricalChargingSession, estimate: Double?) -> SessionCostFigure? {
-        if let cost = session.manualCost {
+    func sessionCostFigure(_ session: HistoricalChargingSession, price: ResolvedChargingCost?) -> SessionCostFigure? {
+        if session.manualCost != nil, let price {
             return SessionCostFigure(
                 label: L10n.text("Total Price"),
-                value: Format.currency(cost, symbol: session.currencySymbol ?? preferences.currencySymbol),
+                value: Format.currency(price.amount, symbol: price.currency),
                 note: L10n.text("Entered by hand")
             )
         }
         if let wallbox = session.wallbox {
-            let symbol = wallbox.currency ?? session.currencySymbol ?? preferences.currencySymbol
+            let symbol = chargingCurrency(wallbox.currency)
             let note = wallbox.costAssumptions.isEmpty ? nil : wallbox.costAssumptions.joined(separator: ". ") + "."
             if let cost = wallbox.cost {
                 return SessionCostFigure(
                     label: L10n.text("Total Price"), value: Format.currency(cost, symbol: symbol), note: note,
-                    average: wallbox.energyKwh > 0
-                        ? Format.currency(cost / wallbox.energyKwh, symbol: "\(symbol)/kWh") : nil)
+                    average: wallbox.energyKwh > 0 ? Format.currency(
+                        cost / wallbox.energyKwh, symbol: symbol.map { "\($0)/kWh" }) : nil)
             }
             if let partial = wallbox.partialCost {
                 return SessionCostFigure(label: L10n.text("Priced So Far"), value: Format.currency(partial, symbol: symbol), note: note)
             }
         }
-        guard let estimate else { return nil }
+        guard let price else { return nil }
         return SessionCostFigure(label: L10n.text("Estimated Cost"),
-                                 value: Format.currency(estimate, symbol: session.currencySymbol ?? preferences.currencySymbol),
+                                 value: Format.currency(price.amount, symbol: price.currency),
                                  note: L10n.text("No charger measured this session, so the battery-side energy is priced with your rate settings."))
     }
 
@@ -564,10 +564,9 @@ extension HistoryDashboardView {
     static let stockholmCalendar = ElectricityPriceService.stockholmCalendar
 
     func chargingSessionRow(_ session: HistoricalChargingSession, flagged: Bool) -> some View {
-        let ratePolicy = preferences.electricityRatePolicy
-        let cost: Double? = session.manualCost ?? session.wallbox?.cost ?? (ratePolicy.isAutomatic && session.spotEstimatedCost != nil
-            ? session.resolvedCost(policy: ratePolicy, fallbackPricePerKwh: preferences.electricityPricePerKwh).amount
-            : session.estimatedCost ?? session.tariffPricePerKwh.map { $0 * session.energyDeliveredKwh })
+        let cost = session.recordedCostAndCurrency(
+            policy: preferences.electricityRatePolicy, fallbackCurrency: preferences.currencySymbol)
+            .map { Format.currency($0.amount, symbol: $0.currency) }
         let added = (session.endSoc ?? session.startSoc) - session.startSoc
         return HStack(spacing: 8) {
             Image(systemName: selectedSessionID == session.id ? "chart.dots.scatter" : "bolt.circle")
@@ -615,7 +614,7 @@ extension HistoryDashboardView {
                     .help(overstayFeeInfo(fee))
             }
             if let cost {
-                Text(Format.currency(cost, symbol: session.currencySymbol ?? preferences.currencySymbol))
+                Text(cost)
                     .hisType(.caption, weight: .bold, design: .rounded)
                     .monospacedDigit()
             }
@@ -632,14 +631,14 @@ extension HistoryDashboardView {
     }
 
     func chargingSessionAccessibilityLabel(_ session: HistoricalChargingSession, flagged: Bool,
-                                                   cost: Double?, added: Double) -> String {
+                                                   cost: String?, added: Double) -> String {
         var parts = [Format.dateTimeFormatter.string(from: session.startedAt)]
         if let name = session.locationName, !name.isEmpty { parts.append(name) }
         if session.endedAt == nil { parts.append(L10n.text("Active")) }
         if added > 0.5 { parts.append(Format.signedPercent(added)) }
         parts.append(Format.energyKwh(session.energyDeliveredKwh))
         if session.peakPowerKw > 0 { parts.append(Format.powerKw(session.peakPowerKw)) }
-        if let cost { parts.append(Format.currency(cost, symbol: session.currencySymbol ?? preferences.currencySymbol)) }
+        if let cost { parts.append(cost) }
         if let fee = overstayFee(for: session) {
             parts.append(L10n.format("%@ fee", Format.currency(fee.amount, symbol: fee.rule.currencySymbol)))
         }
@@ -915,8 +914,10 @@ extension HistoryDashboardView {
                               : L10n.format("Uses each session's saved cost or tariff where one was recorded. %d of %d sessions had neither and fall back to your current electricity price.",
                                             cost.fallbackSessions, chargingSessions.count))
                 } else {
-                    KVRow(L10n.text("Estimated Cost"), L10n.text("Mixed currencies"), symbol: "creditcard",
-                          info: L10n.text("Costs in different currencies are kept separate and are not added together."))
+                    let unknownCurrency = hasChargingCostWithUnknownCurrency
+                    KVRow(L10n.text("Estimated Cost"), unknownCurrency ? L10n.text("Unavailable") : L10n.text("Mixed currencies"),
+                          symbol: "creditcard",
+                          info: unknownCurrency ? nil : L10n.text("Costs in different currencies are kept separate and are not added together."))
                 }
                 if let split = chargingCostSplit(), !chargingSessions.isEmpty {
                     KVRow(L10n.text("Home Charging"),

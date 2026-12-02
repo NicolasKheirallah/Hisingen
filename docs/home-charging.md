@@ -300,6 +300,10 @@ of at least 15 battery percentage points shows **Estimated AC Efficiency**. Hisi
 the charger's energy with the battery gain using the configured usable pack capacity. The range
 reflects rounding at both battery readings. The estimated difference can include energy used
 for battery heating and other vehicle systems.
+With location history enabled, sessions at a saved charge location use its name. Nearby
+coordinate-only sessions appear together in **Charging by Location**. Each charger price keeps
+its own currency. The location cost table shows known currencies on separate rows, and Log
+leaves a total blank when its prices use different currencies or a charger did not report one.
 
 Imports respect the privacy setting: with local charging history off, the app records nothing and
 the pairing shows that. A charger session that cannot be tied to a vehicle is kept unassigned and

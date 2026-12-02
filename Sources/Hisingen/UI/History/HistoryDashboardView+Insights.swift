@@ -385,7 +385,7 @@ extension HistoryDashboardView {
                           info: wallbox.costAssumptions.isEmpty ? nil : wallbox.costAssumptions.joined(separator: ". ") + ".")
                 }
                 if let cheapest, cheapest.saving >= 1, let paid = wallbox.cost, cheapest.saving >= paid * 0.03 {
-                    let symbol = wallbox.currency ?? session.currencySymbol ?? preferences.currencySymbol
+                    let symbol = chargingCurrency(wallbox.currency)
                     KVRow(L10n.text("Could Have Saved"), Format.currency(cheapest.saving, symbol: symbol),
                           info: L10n.format("The same energy in the cheapest slots while the cable was in, at up to %@, would have cost %@. A floor: it lets the charger pause as often as the prices ask, and a car that has to be ready by a set time cannot always do that.",
                                             Format.powerKw(cheapest.rateKw), Format.currency(cheapest.cost, symbol: symbol)))

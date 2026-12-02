@@ -4418,3 +4418,5 @@
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ merkintää poistetaan. Uudet pyynnöt kirjataan taas, kun ne tapahtuvat.";
 "Estimated AC Efficiency" = "Arvioitu AC-latauksen hyötysuhde";
 "The range allows for the battery percentage to round to whole points. The estimated loss of %@ can include battery heating and power used by other vehicle systems." = "Vaihteluväli huomioi akun varaustason pyöristyksen kokonaisiin prosenttiyksiköihin. Arvioitu %@:n häviö voi sisältää akun lämmitykseen ja ajoneuvon muihin järjestelmiin käytetyn energian.";
+"%@ to %@ over %@ while conditioning was reported active." = "Varaus laski tasolta %@ tasolle %@ ajassa %@, kun esilämmitys ilmoitettiin aktiiviseksi.";
+"Some apparent loss may reverse as the battery warms." = "Osa näennäisestä häviöstä voi palautua akun lämmetessä.";

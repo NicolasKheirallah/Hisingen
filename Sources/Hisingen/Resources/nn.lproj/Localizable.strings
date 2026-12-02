@@ -4418,3 +4418,5 @@
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ oppføringar blir sletta. Nye førespurnader blir registrerte på nytt etter kvart som dei skjer.";
 "Estimated AC Efficiency" = "Anslått verknadsgrad ved AC-lading";
 "The range allows for the battery percentage to round to whole points. The estimated loss of %@ can include battery heating and power used by other vehicle systems." = "Intervallet tek høgd for at batterinivået blir runda av til heile prosentpoeng. Det anslåtte tapet på %@ kan omfatte batterioppvarming og straum til andre system i bilen.";
+"%@ to %@ over %@ while conditioning was reported active." = "Frå %@ til %@ på %@ medan førehandsoppvarming vart meldt aktiv.";
+"Some apparent loss may reverse as the battery warms." = "Noko av det tilsynelatande tapet kan forsvinne når batteriet blir varmare.";

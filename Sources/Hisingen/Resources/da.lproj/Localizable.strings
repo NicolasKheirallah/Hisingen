@@ -4425,3 +4425,5 @@
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ poster slettes. Nye anmodninger registreres igen, efterhånden som de sker.";
 "Estimated AC Efficiency" = "Estimeret AC-virkningsgrad";
 "The range allows for the battery percentage to round to whole points. The estimated loss of %@ can include battery heating and power used by other vehicle systems." = "Intervallet tager højde for, at batteriniveauet afrundes til hele procentpoint. Det estimerede tab på %@ kan omfatte batteriopvarmning og strøm til andre systemer i bilen.";
+"%@ to %@ over %@ while conditioning was reported active." = "Fra %@ til %@ på %@, mens forvarmning blev meldt aktiv.";
+"Some apparent loss may reverse as the battery warms." = "Noget af det viste tab kan forsvinde, når batteriet bliver varmere.";

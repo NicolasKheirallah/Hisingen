@@ -7,17 +7,21 @@ Deploy site, Live Account Integration, Auto Release, Retry Main CI, Prepare Rele
 
 `ci.yml` runs on main pushes, main pull requests, merge groups, and manual dispatch.
 A pull request's run is cancelled when a newer push arrives. Main pushes and merge
-groups are never cancelled, so every merged commit gets a complete run. Its jobs are:
+groups are never cancelled, so every merged commit gets a complete run. Draft pull
+requests skip the native matrix until the `ready_for_review` transition. Ready pull
+requests still compile and test both native architectures, but they skip the duplicate
+release build and packaging jobs. Main pushes and merge groups run the complete matrix.
+The jobs are:
 
 | Job | Contract |
 | --- | --- |
-| `changes` | Reports whether the diff can affect the app. Documentation, `site/`, `home-assistant/` and issue templates cannot; anything else, an empty diff or an unknown base commit can. |
+| `changes` | Reports whether the diff can affect the app and whether packaging is required. Drafts and documentation-only changes skip native work; pull requests do not repeat release packaging. |
 | `portable-checks` | Shared lint, workflow security audit (zizmor), source hygiene, localization, documentation, notices, VIN scoping, contrast, source invariants, updater checks, and release/test-runner regressions. |
 | `build-and-test (macos-15)` | Native arm64 build, tests and coverage floor on the deployment baseline. |
 | `build-and-test (macos-26-intel)` | Native x86_64 build, tests and coverage floor on the newer supported runtime. |
-| `package-arch (arm64)`, `package-arch (x86_64)` | Each architecture's release binary, built natively on its own runner in parallel with the tests. |
-| `package` | Merges the two binaries, builds the ad-hoc app and DMG, validates both and runs the smoke test. |
-| `ci-required` | Runs even after failure or cancellation. Accepts only success from every job above, except that the macOS jobs may be skipped when `changes` reported a documentation-only diff. |
+| `package-arch (arm64)`, `package-arch (x86_64)` | Each architecture's release binary, built natively on its own runner for main, merge-group and manual runs. |
+| `package` | Merges the two binaries, builds the ad-hoc app and DMG, validates both and runs the smoke test on main, merge-group and manual runs. |
+| `ci-required` | Runs even after failure or cancellation. It accepts the exact selected lane contract from `changes`: selected jobs must succeed and unselected jobs must skip. |
 
 `ci-required` is the only status check the `protect-main` ruleset requires, so jobs can be
 renamed or added without touching repository settings. Inspect or re-apply the ruleset with
