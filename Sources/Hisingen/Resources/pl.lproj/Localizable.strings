@@ -4417,6 +4417,9 @@
 // English fallback values pending translation
 "Vehicle %@" = "Pojazd %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ wpisów zostanie usuniętych. Nowe żądania będą zapisywane na bieżąco.";
+"Estimated session cost %@" = "Szacowany koszt sesji %@";
+"Estimated cost of priced energy %@" = "Szacowany koszt energii o znanej cenie %@";
+"Estimated savings vs. charging immediately %@" = "Szacowana oszczędność względem natychmiastowego ładowania %@";
 
 // Solar charging advice.
 "Solar charging advice" = "Wskazówka dotycząca ładowania z fotowoltaiki";
