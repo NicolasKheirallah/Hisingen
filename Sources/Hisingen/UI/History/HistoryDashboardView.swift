@@ -791,6 +791,12 @@ struct HistoryDashboardView: View {
         return (split.totalAmount, split.currency, split.fallbackSessions)
     }
 
+    var hasChargingCostWithUnknownCurrency: Bool {
+        chargingSessions.contains { session in
+            session.manualCost == nil && session.wallbox?.cost != nil && chargingCurrency(session.wallbox?.currency) == nil
+        }
+    }
+
     /// The same calculation, kept as buckets so the trends card can show home and public
     /// charging as separate lines that add up to the total.
     func chargingCostSplit() -> ChargingCostSplit? {
@@ -807,7 +813,8 @@ struct HistoryDashboardView: View {
     /// figure follows the market-priced totals instead of a stale typed-in number.
     func effectiveLifetimePricePerKwh() -> Double {
         let fixed = preferences.electricityPricePerKwh
-        guard preferences.electricityRatePolicy.isAutomatic, let cost = aggregateChargingCost() else { return fixed }
+        guard preferences.electricityRatePolicy.isAutomatic, let cost = aggregateChargingCost(),
+              cost.currency == chargingCurrency(preferences.currencySymbol) else { return fixed }
         let energy = chargingSessions.reduce(0.0) { $0 + $1.energyDeliveredKwh }
         return energy > 0 ? cost.amount / energy : fixed
     }
