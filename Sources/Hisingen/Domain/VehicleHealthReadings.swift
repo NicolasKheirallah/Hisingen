@@ -98,23 +98,26 @@ struct VehicleHealthDetails: Codable, Equatable, Sendable {
     /// counts toward the reported warning, and never renders through the lamp-name
     /// mapping as if the bulb were named.
     var unnamedLightFailureIds: [Int] = []
+    var unknownWireFields: [VehicleRawWireField]?
 
     init(
         tyres: [TyrePressure],
         warnings: [VehicleWarning],
         reportedWarnings: [VehicleWarning] = [],
         lightFailures: [String] = [],
-        unnamedLightFailureIds: [Int] = []
+        unnamedLightFailureIds: [Int] = [],
+        unknownWireFields: [VehicleRawWireField]? = nil
     ) {
         self.tyres = tyres
         self.warnings = warnings
         self.reportedWarnings = reportedWarnings
         self.lightFailures = lightFailures
         self.unnamedLightFailureIds = unnamedLightFailureIds
+        self.unknownWireFields = unknownWireFields
     }
 
     private enum CodingKeys: String, CodingKey {
-        case tyres, warnings, reportedWarnings, lightFailures, unnamedLightFailureIds
+        case tyres, warnings, reportedWarnings, lightFailures, unnamedLightFailureIds, unknownWireFields
     }
 
     init(from decoder: Decoder) throws {
@@ -124,5 +127,6 @@ struct VehicleHealthDetails: Codable, Equatable, Sendable {
         reportedWarnings = try c.decodeIfPresent([VehicleWarning].self, forKey: .reportedWarnings) ?? []
         lightFailures = try c.decodeIfPresent([String].self, forKey: .lightFailures) ?? []
         unnamedLightFailureIds = try c.decodeIfPresent([Int].self, forKey: .unnamedLightFailureIds) ?? []
+        unknownWireFields = try c.decodeIfPresent([VehicleRawWireField].self, forKey: .unknownWireFields)
     }
 }

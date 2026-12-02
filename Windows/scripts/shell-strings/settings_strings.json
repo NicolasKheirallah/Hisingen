@@ -1,0 +1,11 @@
+{
+  "SettingsTitle.Text": "Settings",
+  "SettingsSearchBox.Header": "Search settings",
+  "SettingsSearchBox.PlaceholderText": "Type to search",
+  "SettingsSearchBox.AutomationProperties.Name": "Search settings",
+  "SettingsDestinationList.AutomationProperties.Name": "Settings destinations",
+  "SettingsNoResults.Text": "No matching settings",
+  "SettingsDetailPlaceholder.Text": "Select a setting to see its details.",
+  "SettingsResetButton.Content": "Reset preferences",
+  "SettingsResetNote.Text": "Only transferable preferences are reset. Accounts and consent are kept."
+}

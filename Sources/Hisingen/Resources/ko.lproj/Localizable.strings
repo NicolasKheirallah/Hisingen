@@ -4425,6 +4425,7 @@
 "Estimated cost of priced energy %@" = "가격을 확인한 전력의 예상 비용 %@";
 "Estimated savings vs. charging immediately %@" = "즉시 충전 대비 예상 절감액 %@";
 
+"Use HTTPS to protect your Home Assistant token." = "Home Assistant 토큰을 보호하려면 HTTPS를 사용하세요.";
 "Database Backup" = "데이터베이스 백업";
 "Export Database Backup" = "데이터베이스 백업 내보내기";
 "Restore from Backup…" = "백업에서 복원…";

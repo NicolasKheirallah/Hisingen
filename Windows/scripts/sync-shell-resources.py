@@ -1,0 +1,333 @@
+"""Sync the Windows shell resources and icon from the repository assets."""
+
+import argparse
+import json
+from pathlib import Path
+import re
+import struct
+import xml.etree.ElementTree as ET
+
+
+ROOT = Path(__file__).resolve().parents[2]
+APP = ROOT / "Windows/src/Hisingen.App"
+STRINGS = ROOT / "Sources/Hisingen/Resources"
+TABLES = Path(__file__).resolve().parent / "shell-strings"
+
+
+def load_table(name):
+    return json.loads((TABLES / f"{name}.json").read_text(encoding="utf-8"))
+
+
+OPEN_MAIN_WINDOW = load_table("open_main_window")
+SETTINGS_STRINGS = load_table("settings_strings")
+VIEW_STRINGS = load_table("view_strings")
+NEW_VIEW_STRINGS = load_table("new_view_strings")
+RUNTIME_STRINGS = load_table("runtime_strings")
+REDESIGN_STRINGS = load_table("redesign_strings")
+SETTING_LABEL_SOURCES = load_table("setting_label_sources")
+SECTION_LABEL_SOURCES = load_table("section_label_sources")
+TAB_LABEL_SOURCES = load_table("tab_label_sources")
+SETTINGS_AGENT_STRINGS = load_table("settings_agent_strings")
+SHELL_AGENT_STRINGS = load_table("shell_agent_strings")
+TRAY_MENU_STRINGS = load_table("tray_menu_strings")
+COMPACT_FLYOUT_STRINGS = load_table("compact_flyout_strings")
+SHELL_PAGE_STRINGS = load_table("shell_page_strings")
+NOW_PAGE_STRINGS = load_table("now_page_strings")
+PLAN_PAGE_STRINGS = load_table("plan_page_strings")
+LOG_PAGE_STRINGS = load_table("log_page_strings")
+CAR_PAGE_STRINGS = load_table("car_page_strings")
+SETTINGS_PAGE_STRINGS = load_table("settings_page_strings")
+ONBOARDING_AUTOMATION_STRINGS = load_table("onboarding_automation_strings")
+CARD_NAME_SOURCES = load_table("card_name_sources")
+
+
+def build_catalog_sources():
+    sources = {"TrayTooltip": "Hisingen"}
+    for stable_id, source in SETTING_LABEL_SOURCES.items():
+        sources[f"Settings.{stable_id}.Label"] = source
+        sources[f"Settings.{stable_id}.AutomationProperties.Name"] = source
+    for section, source in SECTION_LABEL_SOURCES.items():
+        sources[f"Settings.Section.{section}"] = source
+        sources[f"Settings.Section.{section}Name"] = source
+    for token, source in TAB_LABEL_SOURCES.items():
+        sources[f"Tab.{token}.Header"] = source
+        sources[f"Tab.{token}.AutomationProperties.Name"] = source
+    for raw_id, source in CARD_NAME_SOURCES.items():
+        sources[f"Card.{raw_id}.AccessibleName"] = source
+        sources[f"Card.{raw_id}.HighContrast"] = source
+        sources[f"Card.{raw_id}.AutomationProperties.Name"] = source
+    return sources
+
+
+CATALOG_SOURCES = build_catalog_sources()
+TRANSLATION_STATS = {}
+
+
+def source_string(source, key):
+    pattern = rf'^"{re.escape(key)}"\s*=\s*("(?:[^"\\]|\\.)*");'
+    matches = re.findall(pattern, source, re.MULTILINE)
+    if len(matches) != 1:
+        raise ValueError(f"Expected one translation of {key!r}, found {len(matches)}")
+    return json.loads(matches[0])
+
+
+FIXED_TOKENS = ("{", "%", "×", "\n")
+
+
+def has_fixed_tokens(value):
+    return any(token in value for token in FIXED_TOKENS)
+
+
+def localized_value(locale, source, fallback):
+    stats = TRANSLATION_STATS.setdefault(locale, {"translated": 0, "english": 0, "fallback": []})
+    if has_fixed_tokens(fallback):
+        stats["fallback"].append(fallback)
+        return fallback
+    pattern = rf'^"{re.escape(fallback)}"\s*=\s*("(?:[^"\\]|\\.)*");'
+    matches = re.findall(pattern, source, re.MULTILINE)
+    if len(matches) != 1:
+        stats["fallback"].append(fallback)
+        return fallback
+    value = json.loads(matches[0])
+    stats["translated" if value != fallback else "english"] += 1
+    return value
+
+
+def resource_names(content):
+    return [element.get("name") for element in ET.fromstring(content).findall("data")]
+
+
+PSEUDO_PREFIX = "⟦"
+PSEUDO_SUFFIX = "⟧"
+PSEUDO_LOWER = "áḃćďéƒĝĥíĵḱĺḿńóṕqřśţúṽẃxýź"
+PSEUDO_UPPER = "ÁḂĆĎÉƑĜĤÍĴḰĹḾŃÓṔQŔŚŢÚṼẂXÝŹ"
+PSEUDO_ACCENTS = str.maketrans(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", PSEUDO_LOWER + PSEUDO_UPPER)
+PSEUDO_UNITS = ("kWh", "kW", "kr/kWh", "kr", "/kWh", "km", "°C", "°F")
+PSEUDO_UNIT_RE = re.compile(
+    r"(?<!\w)(?:" + "|".join(re.escape(unit) for unit in sorted(PSEUDO_UNITS, key=len, reverse=True))
+    + r")(?!\w)", re.IGNORECASE)
+PSEUDO_URL_RE = re.compile(r"(?:https?://|mailto:|www\.)\S+", re.IGNORECASE)
+PLACEHOLDER_RE = re.compile(r"\{[^{}]*\}")
+
+
+def is_pseudo_exempt(value):
+    return has_fixed_tokens(value) or bool(PSEUDO_UNIT_RE.search(value)) or bool(PSEUDO_URL_RE.search(value))
+
+
+def pseudo_value(value):
+    if is_pseudo_exempt(value):
+        return value
+    return PSEUDO_PREFIX + value.translate(PSEUDO_ACCENTS) + PSEUDO_SUFFIX
+
+
+def protected_tokens(value):
+    return (
+        tuple(PLACEHOLDER_RE.findall(value)),
+        tuple(PSEUDO_URL_RE.findall(value)),
+        tuple(match.group(0) for match in PSEUDO_UNIT_RE.finditer(value)),
+        value.count("%@"),
+        value.count("%"),
+        value.count("×"),
+        value.count("\n"),
+    )
+
+
+def pseudo_content(content):
+    root = ET.fromstring(content)
+    for data in root.findall("data"):
+        value = data.find("value")
+        if value is not None and value.text is not None:
+            value.text = pseudo_value(value.text)
+    ET.indent(root, space="  ")
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True) + b"\n"
+
+
+def validate_pseudo(real_content, generated_content, label):
+    real_root = ET.fromstring(real_content)
+    generated_root = ET.fromstring(generated_content)
+    real_data = real_root.findall("data")
+    generated_data = generated_root.findall("data")
+    real_headers = [(header.get("name"), header.find("value").text) for header in real_root.findall("resheader")]
+    generated_headers = [
+        (header.get("name"), header.find("value").text) for header in generated_root.findall("resheader")
+    ]
+    if (real_root.tag != generated_root.tag or len(real_root) != len(generated_root)
+            or real_headers != generated_headers or len(real_data) != len(generated_data)):
+        raise ValueError(f"{label}: pseudo resource structure differs")
+    for data, generated in zip(real_data, generated_data):
+        name = data.get("name")
+        if data.attrib != generated.attrib or name != generated.get("name"):
+            raise ValueError(f"{label}: pseudo resource name or attributes differ for {name}")
+        value = data.find("value").text or ""
+        transformed = generated.find("value").text or ""
+        if protected_tokens(value) != protected_tokens(transformed):
+            raise ValueError(f"{label}: pseudo placeholder counts differ for {name}")
+        if is_pseudo_exempt(value):
+            if transformed != value:
+                raise ValueError(f"{label}: pseudo changed a fixed token for {name}")
+            continue
+        if not (transformed.startswith(PSEUDO_PREFIX) and transformed.endswith(PSEUDO_SUFFIX)):
+            raise ValueError(f"{label}: pseudo marker missing for {name}")
+        core = transformed[len(PSEUDO_PREFIX):-len(PSEUDO_SUFFIX)]
+        if core != value.translate(PSEUDO_ACCENTS):
+            raise ValueError(f"{label}: pseudo changed a non-accent character for {name}")
+
+
+def pseudo_outputs(out_dir):
+    for path, content in outputs():
+        if path.suffix != ".resw":
+            continue
+        generated = pseudo_content(content)
+        validate_pseudo(content, generated, path.parent.name)
+        yield out_dir / path.relative_to(APP), generated
+
+
+def resources(locale, source):
+    root = ET.Element("root")
+    for name, value in (
+        ("resmimetype", "text/microsoft-resx"),
+        ("version", "2.0"),
+    ):
+        ET.SubElement(ET.SubElement(root, "resheader", name=name), "value").text = value
+
+    for name, value in (
+        ("NoVehicleSelected.Text", source_string(source, "No vehicle selected")),
+        ("OpenMainWindow", OPEN_MAIN_WINDOW[locale]),
+        ("QuitHisingen", source_string(source, "Quit Hisingen")),
+        ("TrayTooltipFallback", "Hisingen"),
+        *((name, localized_value(locale, source, value)) for name, value in SETTINGS_STRINGS.items()),
+        *((name, localized_value(locale, source, value)) for name, value in VIEW_STRINGS.items()),
+        *((name, localized_value(locale, source, value)) for name, value in NEW_VIEW_STRINGS.items()),
+        *((name, localized_value(locale, source, value)) for name, value in RUNTIME_STRINGS.items()),
+        *((name, localized_value(locale, source, value)) for name, value in REDESIGN_STRINGS.items()),
+        *((name, localized_value(locale, source, value)) for name, value in SETTINGS_AGENT_STRINGS.items()),
+        *((name, localized_value(locale, source, value)) for name, value in ONBOARDING_AUTOMATION_STRINGS.items()),
+        *((name, localized_value(locale, source, value)) for name, value in SHELL_AGENT_STRINGS.items()),
+        *((name, localized_value(locale, source, value)) for name, value in TRAY_MENU_STRINGS.items()),
+        *((name, localized_value(locale, source, value)) for name, value in COMPACT_FLYOUT_STRINGS.items()),
+        *((name, localized_value(locale, source, value))
+          for table in (SHELL_PAGE_STRINGS, NOW_PAGE_STRINGS, PLAN_PAGE_STRINGS, LOG_PAGE_STRINGS,
+                        CAR_PAGE_STRINGS, SETTINGS_PAGE_STRINGS)
+          for name, value in table.items()),
+        *((name, localized_value(locale, source, key)) for name, key in CATALOG_SOURCES.items()),
+    ):
+        data = ET.SubElement(root, "data", {"name": name, "xml:space": "preserve"})
+        ET.SubElement(data, "value").text = value
+
+    ET.indent(root, space="  ")
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True) + b"\n"
+
+
+def icon_bytes():
+    icon = (ROOT / "Resources/Hisingen.icns").read_bytes()
+    frames = {}
+    offset = 8
+    while offset < len(icon):
+        kind, size = struct.unpack_from(">4sI", icon, offset)
+        if kind in (b"ic11", b"ic12", b"ic07", b"ic08"):
+            frames[kind] = icon[offset + 8:offset + size]
+        offset += size
+
+    frame_types = (b"ic11", b"ic12", b"ic07", b"ic08")
+    ico = bytearray(struct.pack("<3H", 0, 1, len(frame_types)))
+    offset = 6 + 16 * len(frame_types)
+    for kind in frame_types:
+        frame = frames[kind]
+        width, height = struct.unpack_from(">2I", frame, 16)
+        ico += struct.pack("<4B2H2I", width % 256, height % 256, 0, 0, 1, 32, len(frame), offset)
+        offset += len(frame)
+    for kind in frame_types:
+        ico += frames[kind]
+    return bytes(ico)
+
+
+def outputs():
+    locales = {path.stem for path in STRINGS.glob("*.lproj")}
+    if locales != OPEN_MAIN_WINDOW.keys():
+        raise ValueError(f"Shell translations differ from source locales: {locales ^ OPEN_MAIN_WINDOW.keys()}")
+    for locale in sorted(locales):
+        source = (STRINGS / f"{locale}.lproj/Localizable.strings").read_text(encoding="utf-8-sig")
+        qualifier = {"en": "en-US", "zh": "zh-Hans"}.get(locale, locale)
+        yield APP / "Strings" / qualifier / "Resources.resw", resources(locale, source)
+    yield APP / "Assets/Hisingen.ico", icon_bytes()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    parser.add_argument("--report", action="store_true", help="show carried-over translations per locale")
+    parser.add_argument("--pseudo", action="store_true", help="write pseudo-localized resources to --pseudo-out")
+    parser.add_argument("--pseudo-out", type=Path, help="scratch directory for pseudo-localized resources")
+    args = parser.parse_args()
+
+    if args.pseudo:
+        if args.pseudo_out is None:
+            parser.error("--pseudo requires --pseudo-out DIR")
+        if args.check or args.report:
+            parser.error("--pseudo cannot be combined with --check or --report")
+        destination = args.pseudo_out.resolve()
+        app = APP.resolve()
+        if destination == app or app in destination.parents:
+            parser.error("--pseudo-out must be outside Windows/src/Hisingen.App")
+        for path, content in pseudo_outputs(destination):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+        return
+    if args.pseudo_out is not None:
+        parser.error("--pseudo-out requires --pseudo")
+
+    generated = list(outputs())
+
+    baseline = None
+    problems = []
+    for path, content in generated:
+        if path.suffix != ".resw":
+            continue
+        names = resource_names(content)
+        keys = set(names)
+        if len(names) != len(keys):
+            problems.append(f"{path.parent.name}: duplicate resource names")
+        # PRI rejects a name that is both a resource and a scope of another name.
+        collisions = set()
+        for name in names:
+            parts = name.split(".")
+            for index in range(1, len(parts)):
+                parent = ".".join(parts[:index])
+                if parent in keys:
+                    collisions.add(parent)
+        if collisions:
+            problems.append(f"{path.parent.name}: resources also used as scopes: {', '.join(sorted(collisions))}")
+        if baseline is None:
+            baseline = set(names)
+        elif set(names) != baseline:
+            problems.append(f"{path.parent.name}: resource key set differs from the first locale")
+    if problems:
+        parser.exit(1, "Invalid Windows shell resources:\n" + "\n".join(problems) + "\n")
+
+    stale = []
+    for path, content in generated:
+        if path.is_file() and path.read_bytes().replace(b"\r\n", b"\n") == content and path.suffix == ".resw":
+            continue
+        if path.is_file() and path.read_bytes() == content:
+            continue
+        if args.check:
+            stale.append(str(path.relative_to(ROOT)))
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+    if stale:
+        parser.exit(1, "Stale Windows shell resources:\n" + "\n".join(stale) + "\n")
+
+    if args.report:
+        print(f"resource keys per locale: {len(baseline)}")
+        print(f"catalog keys: {len(CATALOG_SOURCES)}")
+        for locale in sorted(TRANSLATION_STATS):
+            stats = TRANSLATION_STATS[locale]
+            print(
+                f"{locale}: {stats['translated']} carried-over translations, "
+                f"{stats['english']} English source values, {len(stats['fallback'])} English fallbacks")
+
+
+if __name__ == "__main__":
+    main()

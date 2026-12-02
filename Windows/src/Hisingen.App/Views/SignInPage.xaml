@@ -1,0 +1,254 @@
+<Page
+    x:Class="Hisingen.App.Views.SignInPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="{ThemeResource HisingenCanvasBrush}">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <Grid Padding="24,40,24,32">
+            <!-- A 560 DIP centre column: the flanking stars share the space left over, so the column centres and shrinks on a narrow window. -->
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" MaxWidth="560" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="1" Spacing="{StaticResource HisSectionSpacing}">
+                <StackPanel Spacing="8">
+                    <TextBlock
+                        x:Uid="SignInTitle"
+                        AutomationProperties.HeadingLevel="Level1"
+                        Style="{StaticResource HisTitleTextStyle}"
+                        Text="Sign in" />
+                    <TextBlock
+                        x:Uid="SignInSubtitle"
+                        Foreground="{ThemeResource HisingenMutedBrush}"
+                        Style="{StaticResource HisBodyTextStyle}"
+                        Text="Choose your car brand and the account you use." />
+                </StackPanel>
+                <Rectangle Style="{StaticResource HisHairline}" />
+
+                <Border Style="{StaticResource HisCriticalNoticeStyle}" Visibility="{Binding ErrorVisibility}">
+                    <StackPanel Spacing="8">
+                        <TextBlock
+                            x:Name="FailureTextBlock"
+                            AutomationProperties.LiveSetting="Assertive"
+                            Style="{StaticResource HisBodyTextStyle}"
+                            Text="{Binding FailureText}" />
+                        <Button
+                            x:Uid="SignInRetryButton"
+                            AutomationProperties.HelpText="Try the sign-in request again."
+                            AutomationProperties.Name="Retry"
+                            HorizontalAlignment="Left"
+                            Click="OnRetryClick"
+                            Content="Retry"
+                            Style="{StaticResource HisOutlinedButtonStyle}"
+                            TabIndex="1" />
+                    </StackPanel>
+                </Border>
+
+                <StackPanel
+                    AutomationProperties.LabeledBy="{Binding ElementName=SignInBrandHeaderText}"
+                    Spacing="8">
+                    <TextBlock
+                        x:Name="SignInBrandHeaderText"
+                        x:Uid="SignInBrandHeader"
+                        AutomationProperties.HeadingLevel="Level2"
+                        Style="{StaticResource HisSectionHeadingTextStyle}"
+                        Text="Car brand" />
+                    <StackPanel Orientation="Horizontal" Spacing="24">
+                        <RadioButton
+                            x:Name="PolestarChoice"
+                            x:Uid="SignInPolestarChoice"
+                            AutomationProperties.HelpText="Use your Polestar account."
+                            AutomationProperties.Name="Polestar"
+                            Checked="OnPolestarChecked"
+                            Content="Polestar"
+                            GroupName="SignInBrand"
+                            IsChecked="{Binding PolestarSelected, Mode=OneWay}"
+                            IsEnabled="{Binding IsNotWaiting}"
+                            Style="{StaticResource HisUnderlinedChoiceStyle}"
+                            TabIndex="2" />
+                        <RadioButton
+                            x:Name="VolvoChoice"
+                            x:Uid="SignInVolvoChoice"
+                            AutomationProperties.HelpText="Use your Volvo account."
+                            AutomationProperties.Name="Volvo"
+                            Checked="OnVolvoChecked"
+                            Content="Volvo"
+                            GroupName="SignInBrand"
+                            IsChecked="{Binding VolvoSelected, Mode=OneWay}"
+                            IsEnabled="{Binding IsNotWaiting}"
+                            Style="{StaticResource HisUnderlinedChoiceStyle}"
+                            TabIndex="3" />
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel
+                    AutomationProperties.LabeledBy="{Binding ElementName=SignInVariantHeaderText}"
+                    Spacing="8">
+                    <TextBlock
+                        x:Name="SignInVariantHeaderText"
+                        x:Uid="SignInAccountTypeHeader"
+                        Margin="0,0,0,4"
+                        AutomationProperties.HeadingLevel="Level2"
+                        Style="{StaticResource HisSectionHeadingTextStyle}"
+                        Text="Account" />
+                    <RadioButton
+                        x:Name="WebLoopbackChoice"
+                        x:Uid="SignInWebLoopbackChoice"
+                        AutomationProperties.FullDescription="{Binding RegularDescription}"
+                        AutomationProperties.HelpText="Sign in on the brand's own page in your browser."
+                        AutomationProperties.Name="{Binding Text, ElementName=SignInRegularTitle}"
+                        Checked="OnWebLoopbackChecked"
+                        GroupName="SignInVariant"
+                        IsChecked="{Binding WebLoopbackSelected, Mode=OneWay}"
+                        IsEnabled="{Binding IsNotWaiting}"
+                        Style="{StaticResource HisOutlinedTileStyle}"
+                        TabIndex="4">
+                        <StackPanel Spacing="2" HorizontalAlignment="Stretch">
+                            <TextBlock
+                                x:Name="SignInRegularTitle"
+                                x:Uid="SignInRegularTitle"
+                                Style="{StaticResource HisCardTitleTextStyle}"
+                                Text="Regular account"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                HorizontalAlignment="Stretch"
+                                Style="{StaticResource HisLabelTextStyle}"
+                                Text="{Binding RegularDescription}"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton
+                        x:Name="DataPortalChoice"
+                        x:Uid="SignInDataPortalChoice"
+                        AutomationProperties.FullDescription="{Binding DeveloperDescription}"
+                        AutomationProperties.HelpText="Sign in with a developer-portal account."
+                        AutomationProperties.Name="{Binding Text, ElementName=SignInDeveloperTitle}"
+                        Checked="OnDataPortalChecked"
+                        GroupName="SignInVariant"
+                        IsChecked="{Binding DataPortalSelected, Mode=OneWay}"
+                        IsEnabled="{Binding IsNotWaiting}"
+                        Style="{StaticResource HisOutlinedTileStyle}"
+                        TabIndex="5">
+                        <StackPanel Spacing="2" HorizontalAlignment="Stretch">
+                            <TextBlock
+                                x:Name="SignInDeveloperTitle"
+                                x:Uid="SignInDeveloperTitle"
+                                Style="{StaticResource HisCardTitleTextStyle}"
+                                Text="Developer account"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                HorizontalAlignment="Stretch"
+                                Style="{StaticResource HisLabelTextStyle}"
+                                Text="{Binding DeveloperDescription}"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                    </RadioButton>
+                </StackPanel>
+
+                <TextBox
+                    x:Uid="SignInPolestarVinBox"
+                    AutomationProperties.Name="VIN"
+                    Header="VIN"
+                    IsEnabled="{Binding IsNotWaiting}"
+                    IsSpellCheckEnabled="False"
+                    TabIndex="6"
+                    Text="{Binding PolestarVin, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                    Visibility="{Binding PolestarVinVisibility}" />
+
+                <!-- Waiting state: shown while a sign-in the shell started has not finished. -->
+                <StackPanel Spacing="8" Visibility="{Binding WaitingVisibility}">
+                    <ProgressBar IsIndeterminate="True" />
+                    <TextBlock
+                        x:Uid="SignInWaitingText"
+                        AutomationProperties.LiveSetting="Polite"
+                        Style="{StaticResource HisBodyTextStyle}"
+                        Text="Finish sign-in in your browser" />
+                    <TextBlock
+                        Foreground="{ThemeResource HisingenMutedBrush}"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        Text="{Binding ExpiryText}"
+                        Visibility="{Binding ExpiryVisibility}" />
+                    <TextBlock
+                        x:Uid="SignInCallbackExpiredMessage"
+                        Foreground="{ThemeResource HisingenMutedBrush}"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        Text="The sign-in request expired. Try again."
+                        Visibility="{Binding ExpiredLineVisibility}" />
+                    <Rectangle Style="{StaticResource HisHairline}" />
+                    <TextBox
+                        x:Name="CallbackPasteBox"
+                        x:Uid="SignInCallbackPasteBox"
+                        AutomationProperties.HelpText="Paste the redirect URL your browser showed after sign-in."
+                        AutomationProperties.Name="Callback URL"
+                        Header="Callback URL"
+                        PlaceholderText="Paste the redirect URL from your browser"
+                        TabIndex="7"
+                        Text="{Binding PastedCallback, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <Button
+                        x:Uid="SignInCompleteButton"
+                        AutomationProperties.HelpText="Send the pasted redirect URL to the shell to finish sign-in."
+                        AutomationProperties.Name="Complete sign-in"
+                        HorizontalAlignment="Left"
+                        Click="OnCompleteSignInClick"
+                        Content="Complete sign-in"
+                        IsEnabled="{Binding CanComplete}"
+                        Style="{StaticResource HisPrimaryButtonStyle}"
+                        TabIndex="8"
+                        Visibility="{Binding CompleteVisibility}" />
+                    <Button
+                        x:Uid="SignInCancelButton"
+                        AutomationProperties.HelpText="Cancel sign-in and return to the welcome page without losing your choices."
+                        AutomationProperties.Name="Cancel"
+                        HorizontalAlignment="Left"
+                        Click="OnDisconnectClick"
+                        Content="Cancel"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        TabIndex="9" />
+                </StackPanel>
+
+                <StackPanel Spacing="8">
+                    <TextBlock
+                        Foreground="{ThemeResource HisingenMutedBrush}"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        Text="{Binding ConnectReasonText}"
+                        Visibility="{Binding ConnectReasonVisibility}" />
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button
+                            x:Uid="SignInBackButton"
+                            AutomationProperties.HelpText="Return to the welcome page without losing your choices."
+                            AutomationProperties.Name="Back"
+                            Click="OnBackClick"
+                            Content="Back"
+                            Style="{StaticResource HisTextButtonStyle}"
+                            TabIndex="10" />
+                        <Button
+                            x:Uid="SignInConnectButton"
+                            AutomationProperties.HelpText="Open the browser to sign in with the chosen account."
+                            AutomationProperties.Name="Connect"
+                            Grid.Column="1"
+                            HorizontalAlignment="Stretch"
+                            Click="OnConnectClick"
+                            Content="Connect"
+                            IsEnabled="{Binding CanConnect}"
+                            Style="{StaticResource HisPrimaryButtonStyle}"
+                            TabIndex="11"
+                            Visibility="{Binding NotWaitingVisibility}" />
+                    </Grid>
+                </StackPanel>
+
+                <Rectangle Style="{StaticResource HisHairline}" />
+                <TextBlock
+                    x:Uid="SignInIndependenceNote"
+                    Foreground="{ThemeResource HisingenMutedBrush}"
+                    HorizontalAlignment="Center"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    Text="Hisingen is independent and not affiliated with any car maker." />
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</Page>

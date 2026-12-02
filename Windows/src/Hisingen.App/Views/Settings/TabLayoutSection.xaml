@@ -1,0 +1,190 @@
+<UserControl
+    x:Class="Hisingen.App.Views.Settings.TabLayoutSection"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Hisingen.App.Views.Settings"
+    xmlns:views="using:Hisingen.App.Views">
+
+    <StackPanel x:Name="RootPanel" Spacing="12">
+        <TextBlock
+            x:Uid="TabLayoutHeading"
+            Text="Tabs &amp; Cards"
+            Style="{StaticResource HisSectionHeadingTextStyle}"
+            AutomationProperties.HeadingLevel="Level2" />
+
+        <TextBlock
+            x:Uid="TabLayoutDescription"
+            Text="Choose which cards each tab shows and in what order. Manage data requests in Features."
+            TextWrapping="Wrap" />
+
+        <InfoBar
+            x:Name="StatusBar"
+            Severity="Error"
+            IsOpen="False"
+            IsClosable="True" />
+
+        <StackPanel Spacing="8">
+            <ComboBox
+                x:Name="TabPicker"
+                x:Uid="TabLayoutTabPicker"
+                Header="Tab"
+                DisplayMemberPath="Title"
+                HorizontalAlignment="Stretch"
+                SelectionChanged="OnTabSelectionChanged"
+                AutomationProperties.Name="Tab" />
+
+            <views:NowWrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                <CheckBox
+                    x:Name="TabShownBox"
+                    x:Uid="TabLayoutShowTab"
+                    Content="Show tab in bar"
+                    Click="OnTabShownClick" />
+                <Button
+                    x:Name="MoveTabLeftButton"
+                    x:Uid="TabLayoutMoveTabLeft"
+                    Content="Move Left"
+                    Click="OnMoveTabLeftClick" />
+                <Button
+                    x:Name="MoveTabRightButton"
+                    x:Uid="TabLayoutMoveTabRight"
+                    Content="Move Right"
+                    Click="OnMoveTabRightClick" />
+                <Button
+                    x:Name="ResetTabButton"
+                    x:Uid="TabLayoutResetTab"
+                    Content="Reset Tab"
+                    Click="OnResetTabClick" />
+                <Button
+                    x:Name="DeleteTabButton"
+                    x:Uid="TabLayoutDeleteTab"
+                    Content="Delete Tab"
+                    Click="OnDeleteTabClick" />
+                <Button
+                    x:Name="RestoreOrderButton"
+                    x:Uid="TabLayoutRestoreOrder"
+                    Content="Restore Tab Order"
+                    Click="OnRestoreOrderClick" />
+            </views:NowWrapPanel>
+
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MaxWidth="360" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox
+                    x:Name="NewTabNameBox"
+                    x:Uid="TabLayoutNewTabName"
+                    PlaceholderText="Tab name"
+                    AutomationProperties.Name="Tab name" />
+                <Button
+                    x:Name="AddTabButton"
+                    x:Uid="TabLayoutAddTab"
+                    Grid.Column="1"
+                    Content="New Tab"
+                    Click="OnAddTabClick" />
+            </Grid>
+        </StackPanel>
+
+        <TextBlock
+            x:Uid="TabLayoutCardsHeading"
+            Text="Cards"
+            FontWeight="SemiBold"
+            AutomationProperties.HeadingLevel="Level3" />
+
+        <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MaxWidth="480" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <ComboBox
+                x:Name="AddCardBox"
+                x:Uid="TabLayoutAddCardBox"
+                HorizontalAlignment="Stretch"
+                DisplayMemberPath="Title"
+                PlaceholderText="Choose a card"
+                AutomationProperties.Name="Card to add" />
+            <Button
+                x:Name="AddCardButton"
+                x:Uid="TabLayoutAddCard"
+                Grid.Column="1"
+                Content="Add Card"
+                Click="OnAddCardClick" />
+        </Grid>
+
+        <TextBlock
+            x:Name="EmptyCardsText"
+            x:Uid="TabLayoutEmptyCards"
+            Text="This tab has no cards yet. Choose a card above to add one."
+            TextWrapping="Wrap"
+            Style="{StaticResource HisLabelTextStyle}"
+            Foreground="{ThemeResource HisingenMutedBrush}"
+            Visibility="Collapsed" />
+
+        <ListView
+            x:Name="CardList"
+            SelectionMode="None"
+            IsItemClickEnabled="False"
+            AutomationProperties.Name="Cards on this tab">
+            <ListView.ItemTemplate>
+                <DataTemplate x:DataType="local:TabCardRow">
+                    <StackPanel Spacing="0">
+                    <Grid ColumnSpacing="12" Padding="0,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- No label, so it drops the stock 120 DIP minimum that squeezed the card name. -->
+                        <CheckBox
+                            Grid.Column="0"
+                            MinWidth="0"
+                            VerticalAlignment="Center"
+                            IsChecked="{x:Bind IsShown, Mode=OneTime}"
+                            Tag="{Binding}"
+                            Click="OnCardShownClick"
+                            AutomationProperties.Name="{x:Bind ShowName}"
+                            AutomationProperties.AutomationId="ShowCard" />
+
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="{x:Bind Title}" TextWrapping="Wrap" />
+                            <TextBlock Text="{x:Bind StatusText}" TextWrapping="Wrap"
+                                Style="{StaticResource HisLabelTextStyle}" Foreground="{ThemeResource HisingenMutedBrush}" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                            <Button
+                                Tag="{Binding}"
+                                IsEnabled="{x:Bind CanMoveUp}"
+                                Click="OnMoveCardUpClick"
+                                ToolTipService.ToolTip="{x:Bind MoveUpName}"
+                                AutomationProperties.Name="{x:Bind MoveUpName}"
+                                AutomationProperties.AutomationId="MoveUp">
+                                <FontIcon Glyph="&#xE74A;" FontSize="12" />
+                            </Button>
+                            <Button
+                                Tag="{Binding}"
+                                IsEnabled="{x:Bind CanMoveDown}"
+                                Click="OnMoveCardDownClick"
+                                ToolTipService.ToolTip="{x:Bind MoveDownName}"
+                                AutomationProperties.Name="{x:Bind MoveDownName}"
+                                AutomationProperties.AutomationId="MoveDown">
+                                <FontIcon Glyph="&#xE74B;" FontSize="12" />
+                            </Button>
+                            <Button
+                                Tag="{Binding}"
+                                Click="OnRemoveCardClick"
+                                ToolTipService.ToolTip="{x:Bind RemoveName}"
+                                AutomationProperties.Name="{x:Bind RemoveName}"
+                                AutomationProperties.AutomationId="Remove">
+                                <FontIcon Glyph="&#xE711;" FontSize="12" />
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                    <Rectangle Style="{StaticResource HisHairline}" />
+                    </StackPanel>
+                </DataTemplate>
+            </ListView.ItemTemplate>
+        </ListView>
+    </StackPanel>
+</UserControl>

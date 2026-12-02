@@ -1,0 +1,161 @@
+<UserControl
+    x:Class="Hisingen.App.Views.CommandReceiptCard"
+    x:Uid="CommandReceiptCardRoot"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Hisingen.App.Views">
+    <!-- A notice: studio fill with a 2pt left edge in the muted ink, as the mockup draws a receipt. -->
+    <Border
+        Background="{ThemeResource HisingenStudioBrush}"
+        BorderBrush="{ThemeResource HisingenMutedBrush}"
+        BorderThickness="2,0,0,0"
+        Padding="14,12">
+        <StackPanel Spacing="8">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Spacing="4">
+                    <FontIcon
+                        FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                        FontSize="18"
+                        Glyph="{x:Bind Symbol(ViewModel.Status), Mode=OneWay}"
+                        AutomationProperties.AccessibilityView="Raw" />
+                    <Rectangle
+                        x:Name="StatusUnderline"
+                        Height="2"
+                        Fill="{ThemeResource HisingenLiveBrush}"
+                        Visibility="{x:Bind CueVisible(ViewModel.Status), Mode=OneWay}"
+                        AutomationProperties.AccessibilityView="Raw" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="2">
+                    <TextBlock
+                        Style="{StaticResource HisBodyStrongTextStyle}"
+                        Text="{x:Bind StatusText(ViewModel.Status), Mode=OneWay}"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        Style="{StaticResource HisLabelTextStyle}"
+                        Text="{x:Bind ViewModel.CommandTitleText, Mode=OneWay}"
+                        Visibility="{x:Bind Visible(ViewModel.HasCommandTitle), Mode=OneWay}"
+                        AutomationProperties.Name="{x:Bind ViewModel.CommandTitleAutomationName, Mode=OneWay}" />
+                    <TextBlock
+                        Style="{StaticResource HisLabelTextStyle}"
+                        Text="{x:Bind ViewModel.DetailText, Mode=OneWay}"
+                        Visibility="{x:Bind Visible(ViewModel.HasDetail), Mode=OneWay}" />
+                </StackPanel>
+                <Button
+                    x:Uid="CommandReceiptDismissButton"
+                    Grid.Column="2"
+                    Style="{StaticResource HisTextButtonStyle}"
+                    VerticalAlignment="Top"
+                    Click="DismissClick">
+                    <FontIcon
+                        FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                        FontSize="12"
+                        Glyph="&#xE711;" />
+                </Button>
+            </Grid>
+            <local:NowWrapPanel Visibility="{x:Bind VerifyVisible(ViewModel.Status, ViewModel.CanVerify), Mode=OneWay}">
+                <Button
+                    x:Uid="CommandReceiptVerifyButton"
+                    Style="{StaticResource HisOutlinedButtonStyle}"
+                    Click="VerifyClick">
+                    <TextBlock x:Uid="CommandReceiptVerifyLabel" Text="Verify now" />
+                </Button>
+            </local:NowWrapPanel>
+
+            <Border
+                x:Uid="CommandReceiptCooldownPanel"
+                Style="{StaticResource HisNoticeStyle}"
+                Visibility="{x:Bind Visible(ViewModel.IsCooldownRefusal), Mode=OneWay}">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Spacing="2">
+                        <TextBlock
+                            x:Uid="CommandReceiptCooldownNotice"
+                            Style="{StaticResource HisLabelTextStyle}"
+                            Text="Try again after"
+                            Visibility="{x:Bind Visible(ViewModel.HasRetryAfter), Mode=OneWay}" />
+                        <TextBlock
+                            Style="{StaticResource HisBodyTextStyle}"
+                            Text="{x:Bind ViewModel.RetryAfterText, Mode=OneWay}"
+                            AutomationProperties.Name="{x:Bind ViewModel.RetryAfterAutomationName, Mode=OneWay}"
+                            Visibility="{x:Bind Visible(ViewModel.HasRetryAfter), Mode=OneWay}" />
+                    </StackPanel>
+                    <Button
+                        x:Uid="CommandReceiptRetryButton"
+                        Grid.Column="1"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        VerticalAlignment="Center"
+                        IsEnabled="{x:Bind ViewModel.CanRetry, Mode=OneWay}"
+                        Click="RetryClick">
+                        <TextBlock x:Uid="CommandReceiptRetryLabel" Text="Retry" />
+                    </Button>
+                </Grid>
+            </Border>
+
+            <Border
+                x:Uid="CommandReceiptFeedbackPanel"
+                Style="{StaticResource HisNoticeStyle}"
+                BorderBrush="{ThemeResource HisingenLiveBrush}"
+                Visibility="{x:Bind FeedbackVisible(ViewModel.ShowFeedbackBanner, ViewModel.SuppressSuccessBanner, ViewModel.IsSuccessFeedback), Mode=OneWay}">
+                <StackPanel Spacing="8">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2">
+                            <TextBlock
+                                Style="{StaticResource HisBodyStrongTextStyle}"
+                                Text="{x:Bind ViewModel.FeedbackTitleText, Mode=OneWay}"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                Style="{StaticResource HisLabelTextStyle}"
+                                Text="{x:Bind ViewModel.FeedbackMessageText, Mode=OneWay}" />
+                        </StackPanel>
+                        <Button
+                            x:Uid="CommandReceiptDismissFeedbackButton"
+                            Grid.Column="1"
+                            Style="{StaticResource HisTextButtonStyle}"
+                            VerticalAlignment="Top"
+                            Click="DismissFeedbackClick">
+                            <FontIcon
+                                FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                FontSize="12"
+                                Glyph="&#xE711;" />
+                        </Button>
+                    </Grid>
+                    <local:NowWrapPanel>
+                        <Button
+                            x:Uid="CommandReceiptAuthorizeButton"
+                            Style="{StaticResource HisOutlinedButtonStyle}"
+                            Click="AuthorizeClick"
+                            Visibility="{x:Bind Visible(ViewModel.ShowAuthorize), Mode=OneWay}">
+                            <TextBlock x:Uid="CommandReceiptAuthorizeLabel" Text="Authorize…" />
+                        </Button>
+                        <Button
+                            x:Uid="CommandReceiptFeedbackRetryButton"
+                            Style="{StaticResource HisOutlinedButtonStyle}"
+                            Click="RetryClick"
+                            Visibility="{x:Bind Visible(ViewModel.ShowFeedbackRetry), Mode=OneWay}">
+                            <TextBlock x:Uid="CommandReceiptFeedbackRetryLabel" Text="Retry" />
+                        </Button>
+                        <Button
+                            x:Uid="CommandReceiptUndoButton"
+                            Style="{StaticResource HisOutlinedButtonStyle}"
+                            Click="UndoClick"
+                            Visibility="{x:Bind Visible(ViewModel.ShowUndo), Mode=OneWay}">
+                            <TextBlock x:Uid="CommandReceiptUndoLabel" Text="Undo" />
+                        </Button>
+                    </local:NowWrapPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </Border>
+</UserControl>

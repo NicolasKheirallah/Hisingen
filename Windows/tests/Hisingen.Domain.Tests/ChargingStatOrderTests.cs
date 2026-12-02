@@ -1,0 +1,27 @@
+using Hisingen.Domain;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace Hisingen.Domain.Tests;
+
+[TestClass]
+public sealed class ChargingStatOrderTests
+{
+    [TestMethod]
+    public void SavedOrderKeepsKnownUniqueStatsAndAppendsTheDefaults()
+    {
+        var stored = ChargingStatOrder.Read("[\"target\",\"futureStat\",\"voltage\",\"target\"]");
+        ChargingStat[] expected = [ChargingStat.Target, ChargingStat.Voltage, ChargingStat.Connection,
+            ChargingStat.Power, ChargingStat.Draw, ChargingStat.Limit, ChargingStat.TimeToTarget];
+        CollectionAssert.AreEqual(expected, stored);
+        CollectionAssert.AreEqual(expected, ChargingStatOrder.Read(ChargingStatOrder.Write(stored)));
+    }
+
+    [TestMethod]
+    public void InvalidOrEmptySettingsUseTheDefaultOrder()
+    {
+        var expected = Enum.GetValues<ChargingStat>();
+        CollectionAssert.AreEqual(expected, ChargingStatOrder.Read(null));
+        CollectionAssert.AreEqual(expected, ChargingStatOrder.Read("[]"));
+        CollectionAssert.AreEqual(expected, ChargingStatOrder.Read("malformed"));
+    }
+}

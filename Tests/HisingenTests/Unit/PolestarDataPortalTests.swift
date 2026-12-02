@@ -939,7 +939,7 @@ struct PolestarDataPortalTests {
         let portalState = VehicleState(
             energy: EnergyAndChargingSnapshot(batteryPercentage: 52),
             identity: VehicleIdentitySnapshot(availability: .available, modelName: nil, vin: "TESTVIN"),
-            freshness: SnapshotFreshness(fetchedAt: Date())
+            freshness: SnapshotFreshness(fetchedAt: Date(), unavailableFeatures: [.softwareUpdates])
         )
         let telemetry = PortalTestProbeProvider(brand: .polestar, name: "telemetry", state: portalState)
         let overlay = ConsumerTelemetryOverlay(
@@ -952,6 +952,7 @@ struct PolestarDataPortalTests {
         let features = FeatureSelection(enabled: [.softwareUpdates, .connectivityDiagnostics])
         let state = try await augmented.fetchVehicleState(vin: "TESTVIN", features: features)
         #expect(state.softwareInfo?.installedVersion == "3.2.4")
+        #expect(!state.freshness.unavailableFeatures.contains(.softwareUpdates))
         #expect(state.connectivity?.networkType == "LTE")
 
         // Without a warm command session there is nothing to overlay from, and the portal
@@ -960,6 +961,7 @@ struct PolestarDataPortalTests {
         let coldAugmented = PolestarAugmentedProvider(telemetryProvider: telemetry, commandProvider: coldCommands)
         let coldState = try await coldAugmented.fetchVehicleState(vin: "TESTVIN", features: features)
         #expect(coldState.softwareInfo == nil)
+        #expect(coldState.freshness.unavailableFeatures.contains(.softwareUpdates))
         #expect(coldState.connectivity == nil)
         #expect(coldState.energy.batteryPercentage == 52)
     }

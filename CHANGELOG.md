@@ -11,6 +11,286 @@ All notable changes to Hisingen are documented in this file. The project follows
   card to see the reported phase currents and voltages, available amps against the main fuse,
   and today's imported energy and Tibber cost when reported.
 
+- **Volvo now shows weather at the car.** With Vehicle Weather enabled and Volvo location access
+  granted, the dashboard shows current conditions and departure forecasts, including rain and
+  road-ice advice. Outdoor temperature is included with recorded trip telemetry.
+
+- **Now and the charging mini panel explain slow charging.** The explanation uses current car
+  and charger limits, load balancing, fuse headroom, and battery readings where available.
+
+- **The charging planner supports more European spot prices.** Choose a bidding zone from Norway
+  or another supported market and connect a personal ENTSO-E Transparency Platform token to see
+  spot prices and suggested charging windows in the published currency.
+
+- **See the estimated cost of an ongoing home charge.** Now and the charging mini panel update
+  as the charger's energy meter increases. The home charger card also compares the cost with
+  charging immediately when both periods have price data.
+
+- **See the household’s three largest hourly demand peaks this month.** Swedish households can
+  choose how hours count and set an optional estimated demand cap for suggested charging windows.
+
+- **See solar charging advice at home.** The Charging Planner compares current grid export and
+  forecast panel output with the planned charging rate while the paired vehicle is below its
+  charge limit.
+
+- **Privacy & Data can export and restore SQLite database backups.** The export is a complete,
+  unencrypted copy of the local database, created owner-read/write only and carrying no
+  signature. Restore checks the file's structure only, writes a `.pre-restore` snapshot of the
+  current database first, and keeps custom themes, cached vehicle images, price data and
+  provider backoff state. Saved locations and vehicle identifiers are in the file; accounts and
+  Keychain credentials are not.
+
+- **Log shows estimated efficiency for metered AC charges.** Sessions that add at least 15
+  battery percentage points show the estimated share of charger energy that reached the battery,
+  with a range for rounding and context for energy used by other vehicle systems.
+
+- **Windows quick actions now acknowledge their state with motion.** Now cards stagger into view,
+  respond to pointer and keyboard presses, roll changed readings, replace lock symbols, and show
+  sending, waiting, climate and charging cues while respecting reduced motion and hidden panels.
+
+- **Windows App Installer packages can check for updates.** Settings and the tray use the registered HTTPS channel, and Windows verifies and installs signed packages. The package script can generate the channel descriptor.
+
+- **Added Windows authorization request builders.** Outbound Volvo and Polestar URLs carry S256 PKCE,
+  exact redirect and scope parameters, with tier fallback and grant-specific client selection.
+
+- **Added Windows automation contracts.** Schedules, geofences, calendar and price triggers, routines and per-rule deduplication are ported with tests.
+
+- **Automation rules can now be authored and evaluated.** Schedule, geofence, calendar and price rules are persisted in schema version 2 with per-vehicle targeting and fleet opt-ins; named routines, broadcasts and recurring reports run through the same command authority as UI and CLI. Parameterised commands receive canonical defaults but never invented identifiers, and occurrence claims, retention caps and bounded dedupe sets keep repeated runs safe.
+
+- **The Windows app shows every picture the image service has for your Polestar.** Settings, Vehicle Presentation downloads them into a gallery, and choosing one makes it the picture on Now and Car.
+
+- **The Windows app lets you choose the Polestar image angle and draws an outline without one.** Settings, Vehicle Presentation picks the studio render; Polestar 2, 3 and 4 show their outline until a render is downloaded.
+
+- **The Car tab now renders the full vehicle record.** Twenty-five sections cover factory identity, powertrain, warranty and service forecasts, battery health and diagnostics, capabilities and provider scopes, trip computer, connectivity, fluids, air quality, activity and reading freshness, with group filters and a jump menu. Missing values show explicit reasons, data warnings carry provenance, and VIN, report, handover and passport exports honour privacy redaction.
+
+- **Added a Windows CLI command table.** All 33 vehicle commands resolve by CLI or source case name, and
+  the parser produces requests without dispatching writes or bypassing explicit authorization.
+
+- **Added a Windows command authority.** All 33 vehicle commands pass opt-in, capability, scope, parameter
+  and owner-confirmation gates before a fake write, with an atomic duplicate guard, per-command cooldowns
+  and independently authorized undo.
+
+- **All 33 remote-command cases are now describable and reachable.** An availability API reports per-command reasons, capabilities and opt-ins can be applied atomically, parameters are validated against a complete schema, and confirmations expose a masked vehicle identity. The provider sink routes every case through the authority and records durable, scoped receipts with bounded confirmation and undo windows; Hello verification fails closed when unavailable or cancelled; and CLI read verbs return real host-supplied data.
+
+- **The Windows app now composes its persistence authorities at startup and connects a real refresh-to-tray path.** Trip history, command receipts, retention, DPAPI credentials, the sign-in coordinator, the telemetry recorder and two registered provider adapters are constructed in the app entry point, and a session host drives discovery, selection, guarded recording and tray projection. With no signed-in session the adapters fail closed — no car, reading or zero is invented.
+
+- **The Windows development publish now produces a standalone executable and an installer too.** Alongside the self-contained archive, `publish-development.ps1` writes a single-file EXE and an unsigned development MSIX with SHA-256 sidecars, so one command prepares all three local artifacts without a release tag or signing certificate.
+
+- **Windows Settings has a Diagnostics destination.** It shows provider status, last refresh and the reported rate limit, and exports the redacted log as a zip; missing host services are reported instead of shown as healthy.
+
+- **Windows can build an installer and a standalone executable together.** The distribution script combines the MSIX and single-file builds and requires an explicit signing or unsigned development choice.
+
+- **Windows global shortcuts are editable.** Settings → Language & Units offers navigation, refresh and panel shortcuts; invalid values are rejected and the field reverts to the last working shortcut, and conflicts name the combination while the previous shortcut keeps working.
+
+- **Added Windows electricity pricing and trip-cost attribution.** VAT, markup, retail cost precedence and
+  plausible consumption bounds are ported with deterministic tests.
+
+- **Added a static export audit for Windows.** A pure check inspects named documents for raw VINs,
+  unconsented coordinate fields or pairs, tokens and keyed secrets, and JSON properties outside the
+  caller's allowlist, with tests over documents from the real exporters and injected negative controls.
+
+- **Windows surfaces actionable failures in the window.** Refresh, sign-in, restore and hotkey failures now appear in the existing notice area instead of existing only in the log, and the refresh catch handles only expected transport, storage and data errors.
+
+- **Windows gained a floating charging panel.** While the car charges it shows the battery and power readout above other windows without stealing focus; the reader can drag it, dismiss it with the close button or Escape, and both its position and the auto-show choice are kept in preferences. The close control is named and described for Narrator using the existing resource keys (English fallback until the translations are reviewed).
+
+- **Added Windows battery-health and charging-cost-split calculations.** State-of-health estimation, capacity
+  references, fused medians, home/public cost buckets and fallback counts are ported with tests.
+
+- **The Log tab is now a History dashboard rather than a list.** Native charts cover efficiency, charging by month, distance over time, driving patterns and per-session curves, with text tables and accessibility descriptors; sessions and trips gain search, filters, sorting and drill-down; thirteen observed sections render explicit absence states; and CSV, JSON, GPX and text exports use the existing redacted exporter. Custom date ranges are bounded by stored data and the truncation notice reflects the rows actually drawn.
+
+- **Added Windows history export.** CSV, GPX, JSON, text and spreadsheet-compatible output honour location consent, provenance and VIN redaction.
+
+- **Added Windows history insights and period reports.** Periods, groups, curves, cost attribution, fuel economy and CSV/text reports are ported with tests.
+
+- **Added Windows history retention and erase scopes.** Per-category horizons, open-warning preservation,
+  cache caps, recursive location scrubbing and sample/session/location/erase scopes are ported with tests.
+
+- **Added a scoped Windows history store.** Charging, consumption, activity, warnings, diagnostics, health,
+  fuel, maintenance, trip metadata and cache rows share one SQLite database with retention, version upgrades,
+  recoverable scoped erasure and startup resume for pending erases.
+
+- **Added a normalized Windows home-charging model.** NexBlue, Easee, Zaptec and Home Assistant states stay
+  separate from vehicle state, with current-limit bounds, session deduplication and fresh receipt checks.
+
+- **The Windows app now offers jump-list tasks for refresh, Plan and car switching.** The taskbar jump list is built with Win32 `ICustomDestinationList` so unpackaged development builds work without package identity. Tasks carry only fixed navigation tokens and a car index; no provider, account or VIN is written into shell storage.
+
+- **Windows user-visible literals are now ratcheted in CI.** A standard-library check scans the WinUI app's C# and XAML for unkeyed English copy, masks sanctioned lookup helpers, resources with `x:Uid` and diagnostic identifiers, and fails on any new literal while the committed baseline shrinks as strings are keyed. Single-word copy is covered too; UI notice messages from `ReportFailure` are treated as user copy, not diagnostics.
+
+- **Added explicit live read-only transport paths for Volvo and Polestar.** Credentials come from runtime environment
+  variables, verification requires an explicit allow-live flag, tokens stay in memory, and no vehicle command is sent.
+
+- **Windows shell strings now live in UTF-8 JSON files, with a scratch-only pseudo-localization pass.** The sync script loads its 21 tables from `Windows/scripts/shell-strings/` and still produces the committed `.resw` files (the check tolerates CRLF/LF differences). `--pseudo --pseudo-out DIR` writes accented, fixed-length-marked resources to a caller-supplied directory for layout checks without touching `Windows/src/Hisingen.App/Strings`.
+
+- **Functional gaps close on Windows.** Capability-aware Now, Plan, Log, Car, and Settings states distinguish real readings and supported actions from unavailable provider data.
+
+- **Windows integration and backing features now fail closed across charger, pricing, refresh, automation, notification, CLI, diagnostics, and update flows.** Cached readings retain explicit age and source semantics, provider replies are validated and deduplicated, uncertain commands remain unconfirmed, and lifecycle transitions respect cancellation, local time, and provider outages.
+
+- **Build a Windows development MSIX from the self-contained app output.** The packaging script validates package structure and can sign with a supplied certificate already present in the current-user store.
+
+- **Windows MSIX builds accept an explicit publisher.** Release builders can match the package identity to their signing certificate while keeping the development publisher as the default.
+
+- **A ranked plan for the Windows port was added.** `docs/windows/NATIVE-MOSCOW.md` lists current
+  defects and the Must, Should, Could and Won't work for native Windows integration.
+
+- **Applied ported theme role colours to the native shell.** The main window now binds to accessible
+  theme resources with the documented light and dark contrast values.
+
+- **Added a Windows notification policy and redactor.** Default switches, quiet hours, urgent bypass,
+  VIN/coordinate/token redaction, stale suppression and typed activation are ported with tests.
+
+- **Added Windows Now and Plan contracts.** Quick controls, card placement, schedule occurrence and cheapest-window planning are ported with tests.
+
+- **Added a Windows OAuth callback authority.** One-time PKCE state accepts only exact registered redirects and
+  rejects expired, colliding, cross-account and replayed callbacks.
+
+- **First launch now shows the welcome and sign-in pages, and appearance follows the system.** The app previously opened straight into the five-tab shell with no onboarding step. A non-transferable completion flag now drives a first-launch branch that hosts the welcome flow inside the main window, and a new appearance service renders a coherent light/dark palette and reacts to system theme changes. Sign-in transport is still reported as unavailable until a real coordinator is injected; no login or token is fabricated.
+
+- **Installed Windows builds can launch at sign-in.** The General setting controls the Windows startup task for MSIX installs and keeps the existing behavior for standalone builds.
+
+- **Windows pages show more of what the car and app already know.** Now names the next saved
+  departure, its readiness verdict and the latest stored charging session. Plan shows the climate
+  temperature and driver seat and steering wheel heating when a Polestar reports them. Car adds
+  fluid warnings, the time of the parking report and battery capacity when the provider supplies
+  it. The Log footer names the chosen sample retention.
+
+- **Plan can set the temperature for the next Polestar climate start.** Adjusting it saves the preferred setpoint in Hisingen without sending a command to the vehicle.
+
+- **Plan saves driver-seat and steering-wheel heating for the next Polestar climate start.** Hisingen offers these choices when the selected car reports support.
+
+- **Windows can keep the PC awake during a displayed charging-plan window, off by default.** With
+  both planner auto-start and Keep the machine awake enabled, the app holds a continuous
+  system-required execution state until the displayed candidate window ends, and releases it when
+  either preference turns off. This guards the displayed candidate only; S10's auto-start host will
+  decide when charging actually starts.
+
+- **Windows Polestar climate commands accept seat and steering-wheel heating settings.** Temperature supports half-degree steps and omitted heating settings remain unchanged.
+
+- **Polestar sign-in can now use an embedded browser.** The Windows app opens the authorization page in a WebView2 window that intercepts the redirect before it navigates, so the callback does not have to be pasted back. If WebView2 is unavailable or fails, the app falls back to the system browser and the existing paste handoff; no cookies, codes or tokens are logged.
+
+- **Added a fixture-driven Polestar provider adapter.** Consumer, Data Portal and augmented modes, provenance and quota preservation are ported with tests.
+
+- **Polestar remote commands are available on Windows.** Authorize remote commands in Settings
+  for the signed-in Polestar account. Hisingen checks what the selected car supports and uses
+  Windows Hello where owner confirmation is required. If a reply times out, the receipt says
+  the command may have reached the car.
+
+- **Added Polestar schedule command transport for Windows.** Supported cars can send daily charging and climate timer changes through the existing command authority.
+
+- **New Polestar sign-ins now require the car's VIN.** The reader enters it on the sign-in page, it is normalized to a 17-character ISO-form value, and the account must actually list that car. A mismatch reports an explicit failure instead of selecting a different vehicle; only a SHA-256 hash of the VIN is stored for later restore.
+
+- **Added Windows protected credential storage and token lifecycle.** Secrets are scoped by provider, account and
+  grant under DPAPI, and refresh is single-flight with rotate-on-use persistence and stale-session rejection.
+
+- **Added a Windows provider command router.** All 33 cases map to a capability and grant; writes require a
+  write grant, unsupported variants are refused, and delivery and observed receipts stay separate.
+
+- **Added Volvo and Polestar telemetry contracts.** State/token mapping, drivetrain discovery, partial-response
+  detection, provenance-aware decoding and bounded gRPC frame handling are ported with tests.
+
+- **Windows can connect a read-only vehicle account from onboarding or Settings.** Browser
+  authorization starts vehicle discovery, and Now and the tray panel show the battery and charging
+  readings the selected car reports.
+
+- **Added Windows charging-completion, readiness and schedule-validation contracts.** Freshness, completion
+  estimates, readiness checks and stable validation codes are ported with deterministic tests.
+
+- **Added a Windows refresh authority.** Vehicle readings are isolated by provider, account and VIN, with
+  cancellation on account or vehicle switches, partial-value reporting, stale markers, suspend/resume and
+  privacy invalidation.
+
+- **Added a pure Windows refresh lifecycle policy.** Sleep, wake, network changes and rate-limit windows now share
+  one decision table with the scheduler, covered by an exhaustive test matrix and scheduler cases for suspend during
+  a rate limit, in-flight network loss, resume while offline, network flapping and rate limits after resume. Vehicle
+  polling now uses the same 2/10/30-minute cadence as the refresh policy.
+
+- **Added a Windows local release audit.** Local build-input checks are reported separately from hosted CI, signing and hardware gates.
+
+- **Windows Plan can save local departures for the selected car.** Create, edit, or delete a local departure and choose its days. Supported Polestar onboard timers can also be edited, and supported climate timers can be deleted.
+
+- **Added Windows settings controls.** Appearance, language and units, electricity price, VAT and currency, quiet hours, privacy, location history, history retention, automations, launch at sign-in, and settings export and import have controls on Windows. Each control says whether Windows uses its value yet.
+
+- **Added the Windows tab and card layout editor.** Settings → Tabs & Cards shows, hides, orders, adds and resets cards and custom tabs, and saves each change. The main window does not use the saved layout yet.
+
+- **Added the nine shipped themes to Windows, in light and dark.** Each palette uses the colours of its macOS counterpart, and the theme and appearance choices in Settings now change the window.
+
+- **The remaining Settings actions have host handlers.** Grid API keys are stored in protected per-user storage, saved rules can be run through the shared command authority, and the update-check button is disabled with a stated reason until a real updater exists.
+
+- **Added a Windows settings catalog.** All 28 searchable destinations, ordering, gating and the transfer allowlist are ported with tests.
+
+- **Windows Settings adds account history erasure, location clearing, and sample pruning.** Each action confirms its scope, and an opt-in can erase the selected account’s history at sign-out.
+
+- **Settings can customize the Now quick controls.** Choose which controls appear and whether the charge limit changes in steps of five or ten percentage points.
+
+- **Settings now exposes the macOS surfaces that were previously placeholders.** Account credential forms and account switching, remote-command permissions and per-scope grants, garage and vehicle references, a custom theme editor, Home Assistant and tibber/grid-tariff/house-meter setup, a four-trigger automation rule editor, the full notification set, database statistics and scoped erase confirmations, and richer electricity and update controls are reachable. Values are validated against the source ranges and every host action reports an honest failure when no subscriber is available.
+
+- **Settings adds Tray and Charging Stat Order panels.** Control which details appear in the Windows tray and taskbar, and reorder the reported charging stats on Now.
+
+- **Settings shows the selected car’s capability matrix.** Filter readings and discovered commands by status, or export the full table as CSV without vehicle or account identifiers.
+
+- **Windows keeps a log file and can export it.** Startup failures and unhandled exceptions are written to a size-limited log with VINs and tokens masked, and Settings → Privacy exports it as a zip file.
+
+- **Added Windows vehicle notification rules for charging start, charging complete and low battery.** Each alert is decided from the previous and current reading, so an unchanged state repeats nothing, a missing reading never triggers, and the VIN stays out of banner text.
+
+- **Control+Alt+P now opens and closes the Windows compact panel from any app.** If another app already owns the combination, Hisingen leaves it alone.
+
+- **Added Windows refresh scheduling.** Cadence, jitter, failure backoff and rate-limit windows follow the macOS refresh policy, and refresh pauses across sleep and network loss and resumes on wake or network return.
+
+- **Launch at login now works on Windows.** The setting adds Hisingen to your per-user startup entries, repairs the entry when the app moves to a new folder, and shows a message when Windows refuses the change.
+
+- **Log can share a period report through the Windows share sheet.** The Share button asks for confirmation, names what leaves the app, withholds the VIN, and includes coordinates only when location consent and a separate per-request choice both allow it.
+
+- **Added Windows ports of the shared limit-stepping, climate-countdown and statistics calculations.** Windows
+  and the Swift harness now read the same 29 deterministic vectors for these calculations.
+
+- **The Windows shell now feeds its pages instead of showing placeholders.** Freshness, readiness, attention, weather and capability data reach Now and Plan; the charging planner, home-charger and command-receipt cards are mounted; all nine quick controls render with refusal reasons; saved timer rows replace the empty schedule list. Interface language and quiet hours are applied at startup, identity is masked when privacy redaction is on, and a one-time setup pass with three presets and explicit remote-command consent follows the first sign-in. Expired restored sessions are reported instead of appearing signed in.
+
+- **Added a Windows sign-in coordinator.** One-time callbacks, protected token storage, consent bridging and sign-out purging are connected with fakes.
+
+- **Tagged releases now attach a standalone Windows executable.** `Hisingen-win-x64.exe` sits
+  beside the macOS downloads, bundles the .NET and Windows App SDK runtimes into one file and
+  launches without an installer. Its hash is included in `SHA256SUMS` and its build provenance is
+  attested alongside the other downloads. It is unsigned and has no updater or registered protocol
+  handler, so automatic updates and sign-in callbacks still need the signed MSIX distribution.
+
+- **Added Windows tab and card composition.** All 80 persistent identifiers, aliases, placement modes, migration and feature gating are ported with tests.
+
+- **Charging progress now appears on the Windows taskbar button.** While a car charges, the window's taskbar button shows a progress bar and a small battery overlay with no vehicle or location data. The indicator clears when charging ends, the window hides or the user signs out.
+
+- **Added Windows theme contracts.** Nine shipped themes, source raw-value migration, WCAG contrast checks
+  and vehicle/brand/global override resolution are ported with tests.
+
+- **Windows connects to Tibber and Perific from Electricity settings.** Select a verified Tibber home for charging prices or a Perific meter for reported household energy. Credentials are kept in protected local storage.
+
+- **The Windows tray panel exposes Quick Controls to assistive technology.** Use the keyboard or a screen reader to refresh, control locks and climate, manage available vehicle timers or software, and name a charge location on supported vehicles.
+
+- **The Windows tray now offers the macOS command breadth.** Twenty-three command rows cover locks, climate, flash and honk, tailgate, windows, charge overrides, timers, OTA and saving a charge location; disabled rows explain why. The tooltip can list the whole fleet, accessibility actions are exposed for the host to attach, and a dismissible notice banner and a movable, always-on-top floating charging panel are available to the shell. Commands are only requested, never dispatched from the tray.
+
+- **Added a car summary, quick controls and car switching to the Windows tray menu.** The menu shows car, battery, range and reading age, and the tooltip adds the charge finish time.
+
+- **Added one typed HTTP client factory for the Windows provider clients.** Named clients share a no-redirect, proxy-aware handler with a 10-second connect timeout, per-client timeouts and buffers, and a single GET-only Retry-After retry. Clients belong to the factory, so disposing a transport no longer disposes a shared client. No new package is needed: the in-repo `TypedHttpClientFactory` mirrors the named-client shape of `IHttpClientFactory` without a locked-restore change, and a future migration to `Microsoft.Extensions.Http` keeps the same names and policy. Command delivery is unchanged: gRPC uses HTTP/2 exact with an infinite overall timeout, and writes are never retried.
+
+- **Windows records vehicle charging sessions from dated telemetry.** The recorder keeps each car’s active session across restarts and writes completed sessions to Log. Energy remains unknown when the power reports cannot support an estimate.
+
+- **Windows refresh follows sleep and network changes.** Refresh pauses while the device sleeps,
+  resumes when connectivity returns, and polls active cars more often than idle or offline cars.
+
+- **Added Windows vehicle specification contracts.** Category order, availability precedence, provenance, warranty and service forecasts are ported with tests.
+
+- **Windows can discover the commands a Volvo reports for a selected vehicle.** Unsupported commands remain unavailable, and command writes remain gated until authorization is verified.
+
+- **Added a fixture-driven Volvo provider adapter.** Sign-in, discovery and telemetry run through an injectable transport with scoped grants and partial-response semantics.
+
+- **Volvo ships read-only in the first Windows release.** The command transport stays empty and the shared authority grants no Volvo write capabilities, so Now, Plan and tray command controls stay disabled until a registered account and a reviewed command transport exist.
+
+- **Windows Settings can start Volvo remote command authorization.** The app requests scopes for commands the selected Volvo reports, then verifies the Volvo account when the callback is submitted.
+
+- **Added development templates for the future winget and Store listings.** `Windows/packaging/winget/`
+  holds a clearly labelled placeholder manifest and a field checklist, and
+  `Windows/packaging/store/listing.md` lists what can be drafted now and what is blocked on the
+  signed MSIX (M15) and the M16 distribution choice. No publisher identity, package identifier,
+  download URL, hash, logo or screenshot is invented, and `winget validate` is expected to fail
+  until real installer values exist.
+
 ### Changed
 
 - **Changelog entries are one small file per change.** Every change used to edit the same
@@ -31,6 +311,119 @@ All notable changes to Hisingen are documented in this file. The project follows
 - **The shared build lane clears itself.** `Scripts/build-lane.sh run` claims the lane
   for one command. It records the running processes and uses a lock so two callers
   cannot claim the lane at once while recovering from a crash.
+
+- **Pull-request CI now avoids redundant and premature work.** Drafts wait for the
+  ready-for-review transition, and ready pull requests no longer repeat release packaging.
+  Both native test architectures still run for ready code changes, while packaging remains
+  required for main and merge-group runs.
+
+- **Integration tests cover OAuth contention and repeated clock hours.** A subprocess exercises
+  the refresh lock, a planner fixture checks negative prices at the autumn clock change, and
+  Data Portal fixtures use a fixed request-budget clock.
+
+- **The vehicle API docs reflect the readings Hisingen uses.** They cover Polestar Data Portal
+  reads and document Volvo fuel, brake, warning, engine-status, and command fixtures.
+
+- **CI now preserves every merged commit and reduces advisory runner contention.** Main
+  runs use commit-specific concurrency, PRs no longer launch CodeQL, and manual CI skips
+  packaging. Production release code runs only from trusted `main`, with distribution
+  credentials validated only in the jobs that use them.
+
+- **The CLI can use the running app’s vehicle session.** Live refresh and send requests use the
+  same-account local connection. Standalone mode still works when the app is closed.
+
+- **The localization audit drops 389 resolved exceptions.** The remaining exception covers
+  the amperage format with a nonbreaking space.
+
+- **Pull requests no longer restart green CI whenever `main` advances.** Branch protection still
+  requires `ci-required` and conflict-free merging, while the merged `main` commit receives the
+  complete CI and release-validation run.
+
+- **Polestar snapshots retain more undecoded telemetry.** Air quality, exterior, health,
+  odometer, connectivity, and software readings keep fields the app does not yet interpret.
+  Data Portal snapshots mark software update status as unavailable.
+
+- **Five large Swift source files are easier to navigate.** Menu commands, charging plans,
+  history loading and recording, and vehicle readings live in files named for those tasks.
+
+- **Widget updates do less work during vehicle refreshes.** The app reads the saved garage and
+  writes widget files in the background. Identical readings share a timeline reload within five minutes.
+
+- **The Windows Car page follows the redesigned layout.** The filter choices, model, car, VIN and figures come first, then parking and access, tyres, service, software and reading times, with the same data and commands as before.
+
+- **Improved Windows CI change detection and evidence.** Shared Swift domain inputs now trigger the Windows contract checks, and the workflow preserves test reports for review.
+
+- **The Windows tray flyout now shows the car, its range and its controls.** Left-clicking the tray icon opens a panel with car chips, battery and estimated range figures, the charge line with a target tick while charging, three spec columns, and Locks, Climate and Charging cards that open Now instead of sending a command. When the car service is unreachable it says so and offers Try Again; with no car it offers Sign in.
+
+- **Windows loads Log history off the UI thread during vehicle refresh.** Settings updates reuse the history already on screen, and Now renders detail lines with a XAML template.
+
+- **Windows Log calculates period results outside the page.** Range filtering, trends and empty states now share a testable presentation model.
+
+- **The Log page reads more like a ledger.** Period and section rows sit under hairlines, the period figure is larger, unpriced sessions say Not priced, and a selected session leads with its total price.
+
+- **The Windows app now follows the Hisingen design with native WinUI controls.** One shared
+  style dictionary replaces the per-view sizes, fonts and system colours, and makes stock controls
+  square. The window extends Mica into a title bar that holds the wordmark, text tabs with a 2px
+  underline and a Settings button, and it gains Ctrl+1 to Ctrl+5, Ctrl+, and Ctrl+R shortcuts.
+  Now shows battery and range as one figure pair with a full-width charge line, and its controls
+  are square cards that lay out three across, two by two or in one column. Plan, Log and Car drop
+  their filled boxes for figures over muted labels, hairlines and navigation rows. Settings has a
+  text sidebar, a search box and a confirmation dialog for reset. Sign-in asks only for the car
+  brand and whether you use a regular or a developer account; the account label field is gone.
+  The compact panel and the tray menu follow the light, dark and high-contrast themes. Developer
+  status text is gone from every view, and a missing reading shows as a dash instead of a blank
+  or zero.
+
+- **Redesigned the charging card on Windows Now.** Charging now reads as a live visual summary with power, time to target, battery progress and responsive reported specifications instead of one raw line per value, and the estimated range is shown as a whole number.
+
+- **Now shows more of the selected vehicle’s reported data on Windows.** Charging, openings,
+  tyres, warnings, weather, parking and fuel use the provider reports available to the account.
+  A paired Home Assistant charger shows its own readings, and Polestar quick controls use
+  the selected car’s capabilities and state.
+
+- **The Windows Now page follows the redesigned layout.** Weather sits at the top edge, notices come before the model name, the car render shows when the car provides one, and each control card carries its state in words with its action at the foot.
+
+- **Polished every Windows page around a responsive native layout.** Now, Plan, Log, Car, Settings and sign-in now reflow sooner, use clearer loading and empty states, expose better keyboard and screen-reader summaries, and avoid oversized desktop scaling.
+
+- **The Windows Plan page follows the new layout.** It leads with the departure time, then the day ruler, timers, charging, the price planner and climate settings.
+
+- **Made Windows charts more readable and connected more of the available history data.** NOW, Plan and Log now use clearer axes, labels, legends, scrubbing and text alternatives; Log adds odometer, mileage, peak-power, time-of-day, consumption/temperature, battery-health, current and voltage charts when those readings exist.
+
+- **Windows pages use the whole window.** Pages flow into one, two or three columns as the window
+  widens, and large windows scale type, figures and the car up to match. Fixed clipped text on Car,
+  account and charger button rows, the tab layout settings and the tab strip. The smallest window
+  is wider, so the header buttons no longer overlap the window controls, and the Log jump list
+  shows section names.
+
+- **Raised the pinned Windows build SDK to 11.0.100.** `Windows/global.json` now selects the
+  newer SDK while the projects keep their .NET 10 target framework. The Windows build
+  instructions and architecture notes reflect the new pin.
+
+- **Remote-command consent moved from Windows onboarding to Settings.** Settings → Remote Controls holds the feature preset and an off-by-default permission that asks for confirmation; choosing the Safe preset turns it off.
+
+- **Windows Settings and the welcome and sign-in pages use the Hisingen layout.** Settings has a text-only 220 DIP sidebar with an ink search rule, rows that sit under hairlines with square switches, and the welcome and sign-in pages share a centred 560 DIP column with a larger wordmark and an independence note.
+
+- **Windows Settings runs large storage operations off the UI thread.** Settings archives, preference resets, privacy diagnostics exports and Log reloads after history erasure run on a worker.
+
+- **Windows Settings are grouped by task.** Search opens the matching settings group, account and command access are together, and test notifications show their progress and result.
+
+- **Windows publishes shell state on the UI thread.** Log refreshes discard results for superseded readings, and Settings and Now keep presentation decisions outside their page files.
+
+- **The Windows shell follows the flat Hisingen design.** The header carries the wordmark, text tabs with a 2px ink underline on the header rule, and a 40px Settings button; pages use square control cards, 36px outlined buttons, and hairline-ruled rows in light, dark and high-contrast themes.
+
+- **Windows uses the .NET HTTP client factory.** Named clients keep their existing timeout, proxy and retry rules.
+
+- **The Windows tray icons are outline glyphs.** Each state has a dark-taskbar and a light-taskbar
+  set drawn at 16, 20, 24 and 32 px, with amber for charging and climate and filled marks only for warnings.
+
+- **The Windows tray, Now, Log and Car views now follow the approved HTML layout.** The compact
+  panel keeps reported state and primary actions visible, Settings → Tray selects and orders up to
+  six vehicle cards, Now and Car use adaptive two-column composition, and Log places the selected
+  charging session beside its source records.
+
+- **Windows checks both the selected Volvo and its account grant for remote controls.** A command must appear in the vehicle’s command list and have a matching granted scope.
+
+- **Connected the Volvo command transport to the Windows command router.** Windows still requires a Volvo write grant and per-vehicle capabilities before dispatch.
 
 ### Fixed
 
@@ -85,6 +478,435 @@ All notable changes to Hisingen are documented in this file. The project follows
 - **Trip history recovers odometer distance after the Mac sleeps.** Trips keep using the same
   distance counter across brief stops to avoid double counting. Movement between odometer ticks
   can keep a trip open. The vehicle's long-term consumption average is excluded from individual trips.
+
+- **Charging history keeps nearby sessions and their prices together.** Saved charge locations
+  use their aliases, and nearby coordinate labels group under one location, including sessions
+  recorded before the place was named. Charger prices retain their own currency. A place charged
+  without a currency keeps its session count and energy in an "Unknown currency" row, and only
+  the cost is left out of the total.
+
+- **Parked charge history marks active conditioning separately.** Charge drops observed during
+  cabin or battery conditioning have their own label. A drop while outdoor temperature falls
+  into cold conditions includes a note about possible charge recovery after warming.
+
+- **Vehicle weather stays aligned when the clocks change.** Departure forecasts and rain alerts
+  use UTC timestamps to distinguish repeated local hours and skip the spring clock gap.
+
+- **History now applies retention independently to each record kind.** Startup pruning includes persisted scopes that are no longer in the current fleet and keeps rows configured for indefinite retention.
+
+- **Vehicle history can record readings without a battery percentage.** Connectivity, cabin
+  temperature and software versions are saved when reported, including on combustion Volvos.
+
+- **Home Assistant works behind a reverse-proxy path.** REST and WebSocket requests retain
+  the configured path, and sparse history does not mix readings between sensors. Remote
+  addresses default to HTTPS, and Settings warns when an explicit HTTP connection is used.
+
+- **Starting climate from the menu bar uses saved heating preferences.** The right-click menu
+  passes the configured seat and steering-wheel levels to vehicles that support those controls.
+
+- **Fixed charging planner test expectations.** The tests now match mixed-price averages and
+  exercise the one-time market-country migration used at startup.
+
+- **Polestar sign-in supports the Keycloak page now used by Polestar ID.** Hisingen reads the
+  page's login action and submits account credentials there while retaining the legacy
+  PingFederate flow for older sign-in pages. Invalid passwords still get the credential error,
+  and added verification steps open the existing interactive sign-in fallback.
+
+- **Schema parity checks no longer mistake a database qualifier for a table.** The source scan
+  recognizes qualified table names and skips dynamically interpolated restore targets.
+
+- **A name that fits more than one car in the garage is refused as ambiguous, not as unknown.** Shortcuts,
+  the Focus filter and the CLI look up every car from the same brand, so "Blue Volvo" and "Red Volvo"
+  resolve while a bare "Volvo" no longer answers "No vehicle in Hisingen matches that name or VIN."
+  It says that more than one vehicle matches and asks for the full VIN; a unique nickname or the
+  full VIN still resolves to one car.
+
+- **Migration backups now include committed SQLite write-ahead log data.** The database guard uses SQLite's online backup API instead of copying only the main database file.
+
+- **Fixed the UI discipline check on Windows.** The check now uses the same relative path separators on every platform.
+
+- **Car shows Volvo brake-pad warnings consistently.** An OK reading appears as Normal, and Low
+  stays marked as a warning when other health readings are unavailable.
+
+- **Widget builds no longer warn about their view family type.** The widget view directly imports
+  WidgetKit for its environment-backed family property.
+
+- **The saved interface language now selects app resources and page formatting.** Restart Hisingen after changing the language; the saved choice is applied before resource loading on the next launch.
+
+- **Unattended routines and rules pass the same gates as manual commands.** Routine steps need the automation opt-in and their capability, security-sensitive commands are never sent unattended, and a scheduled rule fires once per day even after a relaunch.
+
+- **Stored Windows automations evaluate against the reader's local day.** A wall-clock schedule no longer shifts with the UTC offset, and a fired rule is stamped with the local date.
+
+- **Preserved Windows automation claims across restarts.** An action with an unknown outcome keeps its claim, and a scheduled action keeps the same claim if its retry window crosses midnight.
+
+- **Unattended automation rule storage now exists on Windows.** A SQLite store keeps all four trigger shapes with a strict, fail-closed decoder, and a default-off, non-transferable opt-in gates evaluation. Rules that are actually sent close their fired day so a relaunch cannot repeat them. The store is persist-only until capability population and a rule UI exist, so no rule can dispatch from the app today.
+
+- **Windows automation uses the selected car's current command permissions.** Rules are evaluated only with fresh capabilities and a matching grant, and a vehicle switch rebinds the command host.
+
+- **Kept Windows automation claims through midnight and uncertain delivery.** A scheduled action cannot be replayed when a restart crosses midnight or its previous delivery could not be determined.
+
+- **Windows refresh follows vehicle availability.** Reported unavailable or stale availability slows idle polling, while charging and climate retain their active cadence.
+
+- **Fixed Windows Polestar command sign-in when the redirect address has no path.** The callback accepts the root slash added by URI parsing while still checking the registered address.
+
+- **Windows shows the reported 12 V battery warning.** The warning remains visible when lamp diagnostics are unavailable.
+
+- **Car can open the reported parking spot on a map without storing location history.** The overview uses reported battery capacity when usable capacity is missing.
+
+- **Car uses the saved usable battery capacity.** The vehicle specification entered in Settings appears in the overview even when the provider supplies no usable capacity.
+
+- **Car combines the odometer and trip readings in one card.** When the trip service omits the odometer, the card uses the available telemetry reading and applies the saved distance unit to trip distances and average speeds.
+
+- **Corrected the Windows charge-port fixture.** The expected side now matches the provider ordinal and the macOS decoder.
+
+- **Overlapping charging session imports no longer double-count energy.** Two sessions from the same charger are one event when their time ranges overlap, not only when they match exactly. The kept record is the measured one when available, then the confirmed one, then the more complete session; an estimate never replaces a measured record, and sessions from different chargers stay independent.
+
+- **Traditional Chinese no longer shows Simplified Chinese.** Traditional-script tags keep a distinct `zh-Hant` identity while Simplified tags still resolve to Simplified Chinese; the bare Norwegian tag `no` resolves to Bokmål.
+
+- **CLI commands validate positional values and normalize the charge-target alias.** Every command declares its positional parameter names; too few or too many values are refused with an explicit message. The `soc` alias is mapped to `percent` for charge-target cases so the shared parameter schema accepts it.
+
+- **Windows refresh follows active climate control.** The scheduler uses the active cadence when the vehicle reports that climate is running.
+
+- **Windows command cards stop saying "not confirmed" after the car confirms.** Charge limit,
+  current limit, window, air cleaning and charge-now commands can now be confirmed from the car's
+  readings. A card's message clears on confirmation, changes if the five-minute window closes
+  without proof, and no longer promises confirmation for commands the car cannot prove. The
+  command receipt database is upgraded to store the requested limit; older builds cannot open it
+  afterwards.
+
+- **Windows remote commands now keep checking the car until the requested state is visible.** Observable commands poll after delivery and stop when fresh telemetry confirms the change or
+  the five-minute confirmation window closes; commands without a proving reading remain
+  acknowledgement-only.
+
+- **Remote-command confirmation now names the command and the vehicle.** Windows Hello prompts use a localized message with the command name and only the last four VIN characters, and a confirmation must complete within 120 seconds. Cancellation, timeout and failure never count as verified.
+
+- **Windows rechecks remote command permissions after owner confirmation.** Changing cars during a send preserves its receipt, and a cancellation after dispatch reports that the command may have reached the car.
+
+- **Windows remote commands, CLI, automation and notifications now share one authority.** A provider command sink and a Windows Hello verifier bound to the main window are passed on each dispatch; quick-control taps reach that path, `cli`/`send` launches construct the command-line dispatcher when a car is already selected, automation binds to the selected car on the same path, and refresh posts only real offline or alarm banners. A fail-closed Home Assistant client is constructed behind a production HTTP/websocket transport. Every vendor write still refuses explicitly until real endpoints exist, and a fresh launch has no selected car to dispatch into.
+
+- **Location, timer and on/off values from the command line reach the vehicle command.** Commands that need a location or timer identifier are refused when it is missing, and the optimised-charging and inactive-timer switches are sent explicitly.
+
+- **A command that timed out after the send began is no longer reported as not sent.** It now reads as an unknown outcome, cannot be re-sent for the receipt window, and can still be confirmed by a later observation. Undo closes thirty seconds after delivery.
+
+- **Diagnostics mask VINs and CSV exports stop spreadsheet formulas.** Startup diagnostics now mask 17-character VINs, and CSV and tab-separated exports prefix cells that start with `=`, `+`, `-`, `@`, tab or CR with a single quote, so a value cannot run as a formula when opened.
+
+- **Windows Diagnostics shows the provider retry delay.** A Volvo rate limit remains visible even when the app has to show cached readings.
+
+- **Saved clock and distance preferences now update Windows readouts.** The clock choice applies to Plan, Car and Log; distance units apply to Now range and Log trip distances.
+
+- **Windows Settings no longer promises to erase history on sign-out.** The unavailable switch now explains that saved history remains until account-wide erasure is implemented.
+
+- **The charging planner now handles negative night rates and mismatched time zones like the macOS app.** A supplied negative night price is clamped to zero instead of being discarded, preserving the night window, and the fixed-series horizon uses absolute hours across a Stockholm clock change. Three test expectations that assumed wall-clock rather than absolute-hour semantics were corrected against the source algorithm.
+
+- **The Windows floating charging panel setting now takes effect immediately.** Turning it on or off updates the panel while the car is charging.
+
+- **Fixed duplicate generated XAML source warnings during Windows CI formatting.** The formatter checks the project without re-adding WinUI's generated sources.
+
+- **Windows formatting checks no longer depend on the host's default line endings.** The C# formatter
+  now uses the repository's LF line endings on every platform.
+
+- **Garage can hide a car from the Windows vehicle selectors.** Hidden cars stay in Garage for restoration. If you hide the active car, Hisingen selects another visible car or clears the selection.
+
+- **Windows uses Garage nicknames and per-car themes.** A saved nickname appears across vehicle selectors and the tray. Selecting a car applies its shipped or custom theme, with the app theme as the fallback.
+
+- **Reconnect opens sign-in from the Windows Garage.** The app fills in the provider and account from the selected car, along with the VIN for Polestar.
+
+- **Windows resumes interrupted vehicle history erases at startup.** Recovery also checks disconnected vehicle scopes and runs independently of trip-history cleanup.
+
+- **Windows history retention and location erase now follow each kind's own horizon and remove coordinates everywhere.** Each history kind is pruned by its own retention age, and location-bearing history uses the location horizon instead of the longest one. Erasing location data also scrubs coordinates from history payloads, not only trip samples. Trip erases interrupted by a restart resume at startup, so recording is no longer stopped for that car. Pruning and erasing compact the database files, and migration backups include rows still in the write-ahead log.
+
+- **Windows no longer refuses to open its own history database on the second launch.** The startup guard still expected schema version 2 after `VehicleHistoryStore` moved to version 3, so the guard quarantined the app's data path and Log stayed unavailable. The guard now uses the store's current schema version, and existing version-3 databases open without being backed up or discarded.
+
+- **Windows refuses plain http Home Assistant addresses outside this computer.** The access token is sent as a bearer header, so an http address on the local network would expose it unencrypted. Use https for any Home Assistant host other than localhost, 127.0.0.1 or ::1.
+
+- **Home Assistant setup and charger discovery are implemented as a library seam on Windows.** The session host validates an address and token on a fresh client, discovers chargers, and publishes only after both succeed; a failure drops the transport and any stored grant. Until an app surface supplies an address and token, the host stays unconfigured and opens no socket.
+
+- **Windows Plan shows the full Home Charger card.** Its controls use the same verified charger action path as Now, and Now follows the saved summary or full presentation.
+
+- **Windows checks each Home Assistant measurement’s timestamp.** A fresh charger status cannot make old power, energy or current-limit readings appear live.
+
+- **Times and schedules follow the home time zone on Windows.** Times were shown and scheduled in UTC, so Swedish users saw them one or two hours off. Start times, departures and report weeks and months now use the local clock across daylight saving changes.
+
+- **Windows jump list shortcuts work after a cold launch.** Refresh and switch-car shortcuts wait for saved accounts to finish loading.
+
+- **Windows jump list updates now balance COM initialization.** Repeated refreshes no longer leave an extra initialization on an already initialized thread.
+
+- **The Windows app no longer crashes during startup while building the jump list.** The hand-declared `IObjectCollection` inherited `IObjectArray`, which gave the CLR a vtable that did not match `shobjidl`; `AddObject` called the wrong native slot and raised an uncatchable access violation just before the first window was presented. The interface now declares all six methods flat, so a fresh launch reaches the tray and window normally.
+
+- **Windows shows the real car data and Log no longer closes the app.** Code string lookups
+  no longer throw for dotted names, and history charts draw after layout. Car shows model year,
+  registration, factory code, build week, odometer and service interval when reported. Now shows
+  the car's own report time, and Polestar charging time and service warnings are read. A studio
+  render is fetched when `POLESTAR_IMAGE_API_KEY` is set. A car without planner figures is no
+  longer shown as a Plan error.
+
+- **Windows settings, tab and accessibility labels now carry real translations where macOS has them.** All 15 locales share one 911-key resource set generated from the macOS catalogs; bare Norwegian resolves to Bokmål and Traditional Chinese no longer collapses to Simplified. A startup coverage check reports missing shell keys without blocking launch or logging the strings themselves.
+
+- **Escaped line breaks in diagnostics are no longer swallowed by secret redaction.** A password or token followed by a newline keeps the visible `\\n` marker instead of having the rest of the line masked, while each entry stays on one disk line.
+
+- **The Windows low-battery notice uses the threshold set in Settings.** Both readiness warnings and change notifications read the stored preference instead of assuming 20 percent.
+
+- **Hardened Windows activation.** Sign-in links and notifications now route safely, commands have bounded cancellation, and each CLI launch gets an isolated reply channel with explicit uncertain outcomes.
+
+- **Windows provider commands and sign-in now fail closed when delivery or credential persistence is uncertain.** Polestar and Volvo advertise only implemented command transports, reject malformed token lifetimes and callback data, keep read and write grants separate, block commands after an unstored grant rotation, and never echo opaque provider trailers; sign-in remains asynchronous, state-bound and replay-safe.
+
+- **Declared all shipped Windows languages in the MSIX manifest.** Windows can identify the package's supported languages during installation.
+
+- **The Windows app now opens a five-tab shell with native Now, Plan, Log, Car and Settings screens.** Earlier builds showed a static placeholder, and applying theme resources in the app constructor made WinUI fail fast with a stowed exception before any window appeared. The shell now composes the pages after XAML construction, keeps static fallback colours during load, and preserves single-instance redirect and Explorer recovery.
+
+- **The Windows app no longer opens at a tiny default size.** WinUI had no explicit sizing, so the shell opened around 660x348 DIP and clipped the five tabs and their content. Native presets (compact 420x260, standard 1100x720, wide 1440x900 DIP) now resolve against the monitor work area with a 720x480 readability floor, DPI scaling, and clamping that shrinks oversized windows instead of collapsing them.
+
+- **Quiet-hours alerts are delivered later and offline alerts stop repeating.** A banner held for quiet hours is posted when its window ends instead of being dropped, and an offline alert is not posted again while the same outage is already reported.
+
+- **Deliver Windows notices after quiet hours.** Keep deferred banners queued for a bounded retry, and guard activation routing against concurrent delivery.
+
+- **Windows notification settings take effect without restarting.** New and deferred notifications are evaluated against the current settings.
+
+- **Starting Polestar climate from Now uses the saved temperature.** Windows sends the configured setpoint, including half-degree steps.
+
+- **Windows shows vehicle readings while optional services refresh.** Charger, price, weather and command capability results update the page as they arrive, and late results from a previous vehicle selection cannot replace the current page.
+
+- **Now shows refresh errors and loading, and every Log group says what it holds.** The Now page shows a refresh error in its empty state when no car is selected. Log filter groups without trips or charging sessions show the muted line that their group has no records on this page, instead of doing nothing.
+
+- **Windows keeps applicable Now cards visible when a reading is missing.** Charging, fuel, weather, doors, tyres and location can show their unavailable state without presenting a zero or hiding the card.
+
+- **Now shows failed lamps and 12 V battery warnings reported by Polestar.** The Needs attention card includes these readings when the corresponding data features are enabled.
+
+- **Now shows the powertrain of the selected car.** Electric range and combustion readouts follow the
+  car the provider reports instead of treating every car as unknown. Polestar 1 stays unknown, because
+  it is not battery electric.
+
+- **Windows Now uses the display units for range and temperature.** Parking shows its report time when available, and Polestar tyre readings include the car’s reported reference pressures.
+
+- **Windows explains why a Now control cannot send an action.** Controls without a current command show a refresh or authorization hint.
+
+- **The Windows onboarding sign-in button now starts a real authorization flow.** Connecting a brand calls the sign-in coordinator to issue a PKCE request, hands the URL to Windows, and shows the one-time callback state and expiry. No token is fabricated: the exchange and callback completion stay fail-closed until a provider transport is wired, and no authorization code is stored as a token.
+
+- **Windows uses the report time of the specific lock, window, or tailgate.** A fresh report for another opening cannot confirm an action or make old state available for a state-dependent control.
+
+- **Named the action and vehicle in Windows Hello prompts.** Risky remote actions identify what the owner is authorizing.
+
+- **Price Perific energy by hourly use.** Calculate imported and exported consumption from cumulative register changes, and leave resets, missing readings, and long gaps unpriced.
+
+- **Windows Plan uses local wall-clock schedules.** Displayed times and ruler marks use the same
+  time zone, and calendar report bounds can follow daylight-saving changes.
+
+- **Plan keeps the last reported Polestar schedules when a timer service fails to answer.** Global charging timers and saved-location schedules refresh independently, so a successful reply from one service no longer drops schedules from the other.
+
+- **Windows Plan validates onboard schedules before enabling an edit.** Incomplete charging windows and invalid climate weekdays cannot be sent to the vehicle.
+
+- **The Windows charging planner uses fresh measured wall power when available.** The selected car and its paired Home Assistant charger must both report active charging. The planner also honors the saved battery-capacity override and shows the power source used for its estimate.
+
+- **The Windows charging planner prices only the part of each interval used.** A charge ending partway through an interval uses the matching fraction when comparing charging windows.
+
+- **Windows charging estimates use the configured home power and electricity charges.** Swedish spot estimates apply markup, other charges, VAT and the selected price resolution. The chart includes available next-day prices, negative prices and both hours when clocks go back.
+
+- **Windows captures the Polestar callback in its sign-in window.** If Polestar finishes the
+  website login first, Hisingen retries the original authorization once in the same browser session.
+
+- **The Windows app shows the Polestar car picture.** The build supplies the image service key from the environment or `.env.secrets`, so Now and Car can download the studio render.
+
+- **Windows checks the final gRPC status on Polestar vehicle reads that require it.** A content frame followed by a service refusal no longer supplies vehicle readings or capabilities.
+
+- **Polestar interactive sign-in can now be completed on Windows.** The app opens an authorization URL with the authoritative public-client scope and S256 PKCE; after signing in in the browser, the reader pastes the redirect URL back into the sign-in page. The host validates state and exchanges the code through the real provider, persisting the grant only on success. The unpackaged app cannot receive a protocol callback, so the paste is the handoff; Volvo remains unavailable until a registered client is configured.
+
+- **Polestar headless sign-in now handles the Keycloak login page Polestar ID moved to.** The transport reads the escaped `loginAction` from the page context, posts credentials to that exact URL with its own query and `credentialId`, follows the multi-hop callback chain, and reports wrong-password and 2FA cases distinctly instead of failing with a resume-path error. Accounts requiring a one-time code still need one interactive sign-in at polestar.com first.
+
+- **The Polestar password sign-in is no longer part of the production surface.** The mobile-client login and its live verifier are internal and reachable only from the test project.
+
+- **Windows Polestar discovery works without a saved VIN.** The read-only provider uses the
+  browser flow and VIN-scoped GraphQL telemetry, and saves each renewed refresh token.
+
+- **Polestar reads that arrive with an unclassifiable or deadline gRPC status now yield a safe refusal.** Commands without a settled reply still keep an unknown outcome and are never reported as unsent.
+
+- **Car and Plan share one Polestar charge-location read per refresh.** Saved locations and their schedules now come from the same reply, and Car can display a reported wake reason even when modem and signal readings are missing.
+
+- **Windows shows Polestar software information as soon as the car reports it.** The app accepts the first reading without waiting for the provider to close the stream.
+
+- **Windows Polestar telemetry no longer calls an unverified gRPC endpoint.** The extra request used a path that the macOS app does not use, and any failure from it discarded the GraphQL reading. Telemetry now comes from GraphQL alone, and target charge limit stays unavailable until the real gRPC client is ported.
+
+- **A Polestar callback carrying an inert `uid` parameter is accepted.** PingFederate can append a terms subject after login; the callback authority and the paste parser now ignore that value without weakening state, code or grant binding. Duplicate keys and other unlisted parameters are still refused.
+
+- **The electricity price field no longer shows a forced trailing zero.** Prices use the current culture's decimal separator and drop insignificant trailing zeros, so `1.5` renders as `1,5` in Swedish rather than `1,50`.
+
+- **Missing price slots stay unknown, and Perific hour costs use the hour's own use.** A slot now lasts one nominal step, so a missing quarter-hour no longer inherits the price before it, and the planner stops charging across it. A Perific hour costs its price times the energy used in that hour, the end register minus the previous hour's register, instead of the lifetime meter reading. An hour without the previous reading, or after a meter reset, shows no cost rather than a wrong or negative one.
+
+- **Completed Windows browser callback routing.** Volvo returns automatically to Hisingen, and the embedded Polestar sign-in checks the callback state in a private browser session.
+
+- **Windows retains the last usable vehicle readings during an unavailable refresh.** A rate-limited Volvo endpoint also leaves readings from the other successful endpoint available.
+
+- **Development archives publish with locked restore again.** Passing an explicit `-r` RID to
+  `dotnet publish` changed the runtime identifiers of referenced projects and failed locked
+  restore with NU1004. The script now lets `Hisingen.App.csproj` derive the RID from
+  `-p:Platform`, so x64 and ARM64 archives build without changing the lock files.
+
+- **Windows publishes now inherit the current macOS release version.** Build, standalone, and MSIX
+  publishing read `CFBundleShortVersionString` from `Resources/Info.plist`, use `X.Y.Z.0` for Windows
+  identity, and reject stale overrides or mismatched tags before creating artifacts.
+
+- **Windows skipped history for the first reading after launch or a car switch.** The recorder
+  waited for an earlier fresh reading before it would record, so readings after a stale cache were
+  skipped too. Every usable reading now reaches the trip and history stores, and an opt-out or erase
+  during the fetch still rejects it.
+
+- **Windows shows a recovery window if its main window cannot open.** Retry opening the window or quit from the recovery screen.
+
+- **Charging and climate readings keep their fast refresh cadence when availability is stale.** Only the idle cadence stretches to the asleep interval; an active charge or climate session continues to poll every two minutes.
+
+- **Switching away from Hisingen no longer suspends vehicle refresh.** A redirected second
+  launch hands off before opening the local stores.
+
+- **Windows refresh respects Volvo's retry delay.** The app delays its next scheduled request when Volvo reports a rate limit, including when some readings succeeded.
+
+- **Vehicle refresh continues while Windows is locked.** Charging and other vehicle notifications can still be evaluated until the system actually sleeps.
+
+- **Windows remote controls work from the tray without opening the app.** Commands recover after provider and response-format failures, keep valid controls usable after timestamp-less legacy readings, and no longer expand the main window when launched from the tray or compact tray panel.
+
+- **Windows rechecks onboard schedules before changing them.** Climate timer edits and deletions require a recent, complete timer reading and are refused if the reported schedule changed while the editor was open.
+
+- **A second launch hands off before it touches your data.** Starting Hisingen while it is already running
+  now passes the launch to the open window without opening, migrating, erasing or pruning the local stores.
+  `cli send` also reaches the running app and prints its result and exit code in the terminal.
+  A command that was sent but not confirmed exits with code 6, so scripts never retry a command that may already have run.
+
+- **Windows account settings show which actions are available.** Sign-in uses the existing onboarding flow, and sign-out confirms the whole account instead of offering unsupported vehicle-only sign-out.
+
+- **Windows Settings can sign out a connected account.** The account's vehicle permissions are cleared and embedded sign-in data is removed or marked for cleanup before reuse.
+
+- **Windows refreshes planner prices after energy settings change.** Changing the price area or Tibber home requests the matching prices without waiting for another vehicle refresh.
+
+- **Garage honors vehicle identifier redaction.** The vehicle heading and saved nickname field mask VINs when redaction is enabled.
+
+- **Windows Settings can send a test notification.** The test respects the master switch and quiet hours without consuming a vehicle alert or scheduling a delayed test.
+
+- **Credential-like preference keys are excluded from transfer and reset.** Saved language choices can now resolve through the Windows system locale.
+
+- **Windows applies the saved temperature and tyre-pressure units.** Weather and other formatted temperature readings honor Celsius or Fahrenheit, while Now and Car convert measured and reference tyre pressures to kPa, bar or psi.
+
+- **Windows Settings can export recent trips or erase the selected vehicle's history.** Exports exclude precise location and identify the recent-data limit; erasure uses the scoped history barriers.
+
+- **Windows keeps the open Settings form intact while vehicle readings refresh.** Entered values and focus are preserved during background updates.
+
+- **Windows applies electricity, time and distance changes when they are saved.** Updated settings refresh the displayed vehicle and planner values, and switching cars in Garage requests a refresh.
+
+- **Settings puts remote consent and account authorization together.** After allowing commands on the PC, authorize the selected car’s account in the same panel. Settings waits for the sign-in result instead of reporting failure after ten seconds.
+
+- **Settings shows what is blocking remote commands for the selected car.** The status distinguishes local consent, account authorization, and vehicle command discovery. Volvo permissions display the granted scopes stored for the selected account.
+
+- **Settings reset, export and import now share one transferable-key predicate.** A macOS archive with consent, onboarding or automation keys imports its transferable values and skips the non-transferable ones instead of failing as a whole; credential-shaped keys and invalid wire values still refuse the archive. Both this build's JSON-encoded string values and older macOS plain strings are accepted, so existing settings round-trip from either source. Reset clears exactly the keys an export carries.
+
+- **Slow Settings actions report that their outcome is pending.** The status no longer claims nothing changed when a backend request may still be running.
+
+- **The Settings tab now loads instead of silently disappearing on Windows.** A resource entry used the bare `.HelpText` suffix on an `x:Uid`, which WinUI cannot resolve on a `ListView`; the parse exception was swallowed by shell composition, leaving four tabs. The key was renamed to the correct `.AutomationProperties.HelpText` form in all 15 locales, restoring the fifth tab.
+
+- **Settings removes update controls that have no updater behind them.** Development builds explain their update limits without saving choices that cannot take effect.
+
+- **Enabling new vehicle readings starts a refresh.** Turning on all vehicle data applies the choices together and requests the readings once.
+
+- **The Windows tray icon now shows each vehicle state with its own artwork.** Every tray state had been drawn with the bundled app icon because its per-state icon files were missing. The icons load at the small size for the display scale, and the tray menu now includes Settings.
+
+- **Windows setup and quick controls now do what they show.** The Volvo sign-in uses the authorization host that matches the app's client and asks for the read scopes, so it no longer sends an empty scope. Setup saves the chosen preset and remote-control consent when it finishes, and Skip leaves an add-account route on Now. Quick-control taps pass through the command authority and show the result on the control, including refusals such as the car maker's command service not being connected.
+
+- **The Windows in-app sign-in browser keeps its profile under per-user local state instead of beside the executable.** A read-only install or a copied app can no longer inherit a browser session left by another directory.
+
+- **Signing in on Windows now leads to your car.** A completed sign-in lists the account's cars, selects one and reads it, and the account is restored at the next launch. Polestar readings were requested without the car's identifier and decoded in the wrong shape, so none could appear. A sign-in that stops now says so, and the log records which pages the sign-in window visited.
+
+- **Windows binds the sign-in browser's navigation events with typed handlers.** A WebView2 projection change now fails the build instead of silently disabling the guard that keeps the callback out of the page.
+
+- **Windows standalone packaging no longer produces a live process with a failed shell.** The single-file publish uses isolated MSBuild intermediates, generates a PRI whose basename matches the distributed executable, smoke-tests that exact renamed EXE, and rejects resource or XAML recovery errors instead of accepting any process that stays alive. Runtime redirects, PE architecture, checksums and cross-architecture MSIX tooling are still verified.
+
+- **The recurring Windows high-contrast subscription, title-bar region and panel-hide errors no longer fill the log.** Changes before a window is bound are observed on the next appearance probe, and an already-released window is noted once instead.
+
+- **The tray flyout now uses the Windows acrylic material when the system allows it.** Mica stays on the main window. Battery saver and contrast themes fall back to a solid canvas, and no backdrop takes an accent tint.
+
+- **Windows charging progress now clears when its taskbar service closes.** COM initialization is also balanced when Windows has already initialized the UI thread.
+
+- **Keep missing Tibber slots uncovered.** Limit each received price to its 15-minute slot so planners do not stretch earlier prices across gaps.
+
+- **The Windows tray icon shows charging only when the flyout does.** Without a current charging power it shows the plug or the car instead of the bolt, and does not claim that charging completed.
+
+- **Windows tray commands show their actual availability.** Unsupported commands, missing grants and commands needing a value stay disabled with a reason before selection.
+
+- **Windows tray commands use their matching remote-control permission.** Climate, charging, schedules and other actions no longer use the lock permission by mistake.
+
+- **Vehicle cards in the Windows tray panel could be clipped by the footer.** The panel has room for the full cards and shows a scrollbar when the display has less space.
+
+- **The Windows tray could show stale status or open on the wrong screen.** The compact panel follows the tray icon's monitor, charge and command indicators expire on time, and tray actions show their result in the main window.
+
+- **The Windows tray now shows a distinct icon for every vehicle state.** Eight flat, native-looking ICOs cover normal, plugged-in, charging, fully-charged, climate-active, remote-operation, warning and offline; a strict domain allowlist validates the glyph key and falls back to the bundled icon for anything else. The existing click routing, Explorer recovery and thread safety are unchanged.
+
+- **The Windows tray icon keeps the car's state when the window opens, closes or gains focus.** It no longer falls back to the resting car, and a car that is still charging no longer shows Charging complete.
+
+- **The Windows tray now has a resolved status and a separate compact surface.** A domain resolver maps critical, remote-operation, charging, climate, connected and offline states to stable glyph and tooltip keys, and the tray icon can update its icon and tooltip in place. The expanded main window and the transient tray panel are being split into separate windows so focus, sizing and Explorer recovery behave independently.
+
+- **The Windows tray icon shows its tooltip again after the icon changes.** Status and animation updates no longer hide the hover text.
+
+- **Windows keeps the remote-command retry hold after restart.** The command authority restores unresolved delivery receipts for the selected vehicle, including receipts dismissed in Now.
+
+- **Car shows Volvo paint and power when vehicle details supply them.** Windows carries the same fields as the macOS decoder into the Car overview.
+
+- **Volvo command failures retain uncertain outcomes.** A lost or incomplete response is held against an unsafe retry, and command transports reject read-only grants.
+
+- **Windows Volvo discovery reports sign-in and connection failures instead of showing an empty garage.** A refused, rate-limited, failed or unreadable vehicle list now stops discovery with an error, so an expired sign-in no longer looks like having no cars.
+
+- **Windows shows Volvo low-oil warnings reported as `TOO_LOW`.** The warning reaches the same vehicle attention data as the other Volvo diagnostics.
+
+- **Windows Volvo sign-in sessions now restore safely and distinguish discovery failures.** Cancelled or superseded browser flows cannot store late grants, stored grants refresh on restore, VINs can come from account discovery, Volvo ID tokens are revoked after local sign-out, and failed discovery is reported separately from a confirmed empty account.
+
+- **Fixed WinUI binding warnings in Car and Tabs & Cards.** Car columns now follow the window width, and the tab card checkboxes read from each rebuilt row.
+
+### Removed
+
+- **Obsolete Windows planning documents were removed.** The port plan, implementation status,
+  UI parity workplan and gap analysis, native Moscow ranking, Now card and Polestar command
+  coverage audits, migration parity audit and settings mockup were scratch artifacts that had
+  gone stale as the port progressed. The maintained feature parity, architecture, design,
+  security and test strategy docs remain, and references to the deleted files were cleaned up.
+
+### Security
+
+- **Clearing location history now covers both local history databases.** Durable erase markers block recorder writes until both stores have scrubbed or removed their location data, and startup retries unfinished work.
+
+- **Windows verifies the Home Assistant switch before offering charger controls.** An action requires the discovered charger sensor and a switch on the same registered device, or the matching discovered switch for integrations that use a device-specific prefix. Confirmation requires fresh switch evidence, and the retry hold survives restart.
+
+- **Windows remote command requests enforce confirmation and parameters.** Risky commands require
+  owner confirmation, an unconfirmed delivery blocks blind retries, and undo expires after 30 seconds.
+
+- **Protect Windows credentials per user.** Use per-install entropy, preserve unreadable files for recovery, and persist refresh tokens only.
+
+- **Windows keeps sign-in tokens through renewals and failed writes.** A renewed Polestar refresh token is stored and presented next time, including after a restart. Credentials are replaced in one step, so an interrupted write keeps the previous one, and an unreadable file is no longer deleted. A sign-in that returns no refresh token stores nothing in its place.
+
+- **Windows startup diagnostics redact vehicle identifiers.** CSV and TSV exports escape text
+  that a spreadsheet could interpret as a formula while retaining signed numeric readings.
+
+- **Diagnostics now redact OAuth codes, verifiers and local file paths.** Authorization callback codes and code verifiers are masked in file logs, and absolute or spaced stack-source paths are replaced with a marker while line numbers and method names remain readable for support.
+
+- **Windows binds saved Home Assistant credentials to the validated endpoint.** Failed setup leaves the current connection usable. Existing unbound credentials require reconnecting once to establish the endpoint binding.
+
+- **Windows rejects vehicle reads started before location privacy changed.** A late response cannot put cleared coordinates back in the refresh cache, and trip recording uses the privacy revision from before the provider request.
+
+- **Windows now durably converges local privacy cleanup across its history stores.** Location
+  consent is revoked before erase, interrupted cross-store work resumes fail-closed, stale
+  refreshes cannot repersist coordinates, guarded databases recover safely, retention respects
+  each record kind, and settings imports are atomically descriptor-validated.
+
+- **Hardened the Windows release transaction.** Windows releases now require exact-commit Windows CI
+  proof, validate allowlisted x64 package contents and signatures, checkpoint an SPDX dependency
+  inventory, and make signed MSIX/App Installer output conditional on complete production inputs
+  while keeping signing keys in a separate post-build job, requiring combined macOS/Windows CI proof
+  only before tagging or publication, verifying the notarized manifest before extension and enforcing
+  exact default-port, architecture-scoped update-channel bytes; ARM64 publication stays blocked
+  until hardware evidence exists.
+
+- **Windows asks for Windows Hello before every risky remote command.** Turning off the require-biometrics setting no longer approves unlock, honk, engine start, software install or delete commands without a check; with the setting on, routine commands are verified too, and a change applies without a restart. A command-line request that needs confirmation is refused when no window can show the prompt.
+
+- **Kept the Windows sign-in browser profile in local user data.** Account sign-out clears the browser session, and an interrupted cleanup is retried before the embedded browser opens again.
+
+- **Windows pins tray and compact commands to the car shown when the control was selected.** Switching cars before dispatch cancels that action. A receipt from an in-flight send stays with its original vehicle.
+
+- **Diagnostic redaction also masks lower-case VINs echoed by a provider.** Server-supplied refusal detail can no longer reintroduce a vehicle identifier through a case change.
+
+- **Windows asks for permission before sharing vehicle coordinates for weather.** The option starts off in Privacy settings. Weather from Open-Meteo stays associated with the rounded location and the service’s own observation time.
 
 ## [3.0.3] - 2026-11-23
 

@@ -1,0 +1,1743 @@
+using System.Text;
+using System.Text.Json;
+using Hisingen.Domain;
+using Hisingen.Persistence.Commands;
+using Hisingen.Persistence.Refresh;
+using Hisingen.Persistence.Security;
+
+namespace Hisingen.Persistence.Providers;
+
+/// <summary>One response from the caller-supplied Volvo transport. No transport in this file makes a network call.</summary>
+public readonly record struct VolvoHttpResponse(
+    int StatusCode,
+    string? JsonBody,
+    TimeSpan? RetryAfter = null,
+    string? ErrorCode = null);
+
+/// <summary>The only outbound seam of the adapter; production and fixture callers supply their own implementation.</summary>
+public interface IVolvoTransport
+{
+    Task<VolvoHttpResponse> SendAsync(
+        string path, IReadOnlyDictionary<string, string> headers, string? body, CancellationToken cancellationToken);
+}
+
+/// <summary>Client and endpoint settings for one Volvo adapter instance.</summary>
+public sealed record VolvoProviderOptions
+{
+    public const string DefaultProviderName = "volvo";
+    public const string FixtureClientId = "fixture-volvo-client";
+    public const string FixtureAuthorizationEndpoint = "https://volvo-id.example.invalid/authorize";
+    public const string FixtureTokenPath = "/oauth/token";
+    public const string FixtureApiKey = "fixture-vcc-api-key";
+
+    public string ProviderName { get; init; } = DefaultProviderName;
+    public string ClientId { get; init; } = FixtureClientId;
+    public string AuthorizationEndpoint { get; init; } = FixtureAuthorizationEndpoint;
+    public string TokenPath { get; init; } = FixtureTokenPath;
+    public string ApiKey { get; init; } = FixtureApiKey;
+    public string? Audience { get; init; }
+    public IReadOnlyDictionary<string, string>? ExtraAuthorizationParameters { get; init; }
+
+    /// <summary>The expected <c>iss</c> on an inbound callback. A different claim is refused.</summary>
+    public string? CallbackIssuer { get; init; }
+}
+
+/// <summary>The account and vehicle a discovery or telemetry read belongs to.</summary>
+public sealed record VolvoRequestScope
+{
+    public VolvoRequestScope(string accountId, string? vin = null, CredentialGrant grant = CredentialGrant.Read)
+    {
+        AccountId = new CredentialScope(
+            VolvoProviderOptions.DefaultProviderName, accountId, grant).AccountId;
+        Vin = string.IsNullOrWhiteSpace(vin) ? null : vin.Trim().ToUpperInvariant();
+        Grant = grant;
+    }
+
+    public string AccountId { get; }
+    public string? Vin { get; }
+    public CredentialGrant Grant { get; }
+}
+
+/// <summary>The outbound sign-in request and the one-time binding a callback must match.</summary>
+public readonly record struct VolvoSignInRequest(
+    Uri AuthorizationUrl,
+    string State,
+    string Verifier,
+    IReadOnlyList<string> Scopes,
+    VolvoScopeTier? Tier = null,
+    bool DropsLocation = false,
+    bool RestrictedWanted = false);
+
+/// <summary>The provider refused the requested scopes; the bounded cascade can narrow them.</summary>
+internal sealed class VolvoInvalidScopeException : Exception
+{
+}
+
+/// <summary>
+/// A rejected scope tier has been consumed and the next bounded sign-in request is ready. The caller
+/// must send the user through <see cref="NextRequest"/> before completing sign-in again.
+/// </summary>
+public sealed class VolvoSignInRetryException(VolvoSignInRequest nextRequest) : Exception(
+    "Volvo refused the requested scopes; retry with the narrower authorization request.")
+{
+    public VolvoSignInRequest NextRequest { get; } = nextRequest;
+}
+
+/// <summary>
+/// The vehicle list could not be read: an HTTP refusal (auth, quota or server error), a network
+/// failure or an unreadable answer. It is distinct from an empty garage, which returns no vehicles.
+/// <see cref="StatusCode"/> is 0 when no HTTP status was received.
+/// </summary>
+public sealed class VolvoDiscoveryException(int statusCode, string message) : Exception(message)
+{
+    public int StatusCode { get; } = statusCode;
+}
+
+/// <summary>No usable grant remains for the account; only a new sign-in recovers.</summary>
+public sealed class VolvoSignInRequiredException() : Exception("The Volvo sign-in has expired. Sign in again.");
+
+/// <summary>
+/// A command grant rotated on the provider, but the replacement could not be made durable.
+/// This is raised before transport admission and must never be treated as an unknown car outcome.
+/// </summary>
+public sealed class VolvoCredentialPreparationException(string message) : Exception(message);
+
+/// <summary>The signed-in identity. It carries no credential material.</summary>
+public readonly record struct VolvoAccount(
+    string AccountId, string Provider, IReadOnlyList<string> GrantedScopes, DateTimeOffset ExpiresAt);
+
+/// <summary>The credential document earlier builds stored. It is still read so an upgrade keeps
+/// its refresh token; new sign-ins store the refresh token alone.</summary>
+public readonly record struct VolvoStoredGrant(string AccessToken, string? RefreshToken, double ExpiresIn)
+{
+    public string Serialize() => JsonSerializer.Serialize(new
+    {
+        access_token = AccessToken,
+        refresh_token = RefreshToken,
+        expires_in = ExpiresIn
+    });
+
+    public static bool TryParse(string? json, out VolvoStoredGrant grant)
+    {
+        grant = default;
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            var access = ReadString(root, "access_token");
+            if (access is null)
+            {
+                return false;
+            }
+
+            var lifetime = ReadNumber(root, "expires_in") ?? 0;
+            grant = new VolvoStoredGrant(access, ReadString(root, "refresh_token"), lifetime);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static string? ReadString(JsonElement parent, string name) =>
+        parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private static double? ReadNumber(JsonElement parent, string name) =>
+        parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number)
+        && double.IsFinite(number) ? number : null;
+}
+
+/// <summary>A discovered Volvo. Unknown descriptor fields stay null; a capability with no answer stays unknown.</summary>
+public readonly record struct VolvoDiscoveredVehicle(
+    string Vin,
+    string? Brand,
+    string? Model,
+    int? ModelYear,
+    string? FuelType,
+    string? DriveType,
+    double? ReportedBatteryCapacityKwh,
+    VolvoDrivetrain Drivetrain,
+    IReadOnlyDictionary<string, VolvoCapabilityFlag> Capabilities)
+{
+    public const string UnknownLabel = "UNKNOWN";
+    public string? ExteriorColour { get; init; }
+    public double? EnginePowerKw { get; init; }
+
+    public string BrandOrUnknown => Brand ?? UnknownLabel;
+
+    /// <summary>The domain powertrain for this drivetrain. An unreported drivetrain stays Unknown.</summary>
+    public VehiclePowertrain Powertrain => Drivetrain.Kind switch
+    {
+        VolvoDrivetrainKind.Bev => VehiclePowertrain.BatteryElectric,
+        VolvoDrivetrainKind.Phev => VehiclePowertrain.PlugInHybrid,
+        VolvoDrivetrainKind.MildHybrid => VehiclePowertrain.MildHybrid,
+        VolvoDrivetrainKind.Ice => VehiclePowertrain.Combustion,
+        _ => VehiclePowertrain.Unknown
+    };
+
+    public VolvoCapabilityStatus CapabilityStatus(string key) =>
+        Capabilities.TryGetValue(key, out var flag) ? flag.Status : VolvoCapabilityStatus.Unknown;
+}
+
+/// <summary>A telemetry read with the provider's own completeness answer alongside the coordinator snapshot.</summary>
+public readonly record struct VolvoTelemetryRead(
+    VolvoTelemetryCompleteness Completeness,
+    ReadingSnapshot Snapshot,
+    VolvoChargingState ChargingState,
+    bool? Availability,
+    TimeSpan? RetryAfter,
+    string? ErrorCode);
+
+/// <summary>
+/// Volvo discovery, sign-in and telemetry through one injected transport. Domain decoding stays in
+/// <see cref="VolvoTelemetry"/>; this adapter only requests, unwraps and maps provider payloads.
+/// </summary>
+public sealed class VolvoProvider
+{
+    public const string VehiclesPath = "/vehicles";
+    public const string EnergyPath = "/energy";
+    public const string StatusPath = "/status";
+    internal const string NowStatusPrefix = "/now-status/";
+    internal static bool IsNowStatusPath(string path) => path is
+        "/now-status/doors" or "/now-status/windows" or "/now-status/tyres"
+        or "/now-status/diagnostics" or "/now-status/engine-status" or "/now-status/location";
+
+    public const string BatteryChargeLevelKey = "batteryChargeLevelPercent";
+    public const string ElectricRangeKey = "electricRangeKm";
+    public const string ChargingPowerKey = "chargingPowerWatts";
+    public const string ChargingCurrentLimitKey = "chargingCurrentLimitAmps";
+    public const string TargetChargeLevelKey = "targetChargeLevelPercent";
+    public const string EstimatedChargingTimeKey = "estimatedChargingTimeToTargetMinutes";
+    public const string OdometerKey = "odometerKm";
+    public const string FuelLevelKey = "fuelLevelPercent";
+    public const string SpeedKey = "speedKmh";
+
+    private static readonly (VolvoScopeTier Tier, bool DropsLocation)[] CascadeSteps =
+    [
+        (VolvoScopeTier.Full, false),
+        (VolvoScopeTier.Full, true),
+        (VolvoScopeTier.Standard, false),
+        (VolvoScopeTier.Core, false)
+    ];
+
+    public static IReadOnlyList<string> KnownCapabilityKeys { get; } =
+    [
+        "batteryChargeLevel", "electricRange", "chargerConnectionStatus", "chargingStatus",
+        "chargingType", "chargerPowerStatus", "chargingPower", "chargingCurrentLimit",
+        "estimatedChargingTimeToTargetBatteryChargeLevel", "targetBatteryChargeLevel"
+    ];
+
+    private readonly IVolvoTransport transport;
+    private readonly IProtectedCredentialStore credentials;
+    private readonly TokenLifecycle tokens;
+    private readonly Func<DateTimeOffset> clock;
+    private readonly bool fixtureMode;
+    private readonly VolvoProviderOptions options;
+    private readonly OAuthCallbackAuthority authority;
+    private readonly SemaphoreSlim commandTokenGate = new(1, 1);
+    private readonly SemaphoreSlim commandSendGate = new(1, 1);
+    private long lastCommandTimestamp;
+    private readonly Dictionary<string, PendingFlow> pendingFlows = new(StringComparer.Ordinal);
+    private readonly object gate = new();
+    // Advanced by sign-out and sign-in, so a grant that lands afterwards is dropped.
+    private long epoch;
+    private string? tokenOwner;
+    // A rotated refresh token the store refused. It is newer than the stored copy.
+    private readonly Dictionary<string, string> unstored = new(StringComparer.Ordinal);
+    private readonly HashSet<string> unstoredCommandGrants = new(StringComparer.Ordinal);
+
+    public VolvoProvider(
+        IVolvoTransport transport,
+        IProtectedCredentialStore credentials,
+        TokenLifecycle tokens,
+        Func<DateTimeOffset> clock,
+        bool fixtureMode = false,
+        VolvoProviderOptions? options = null,
+        OAuthCallbackAuthority? authority = null)
+    {
+        this.transport = transport ?? throw new ArgumentNullException(nameof(transport));
+        this.credentials = credentials ?? throw new ArgumentNullException(nameof(credentials));
+        this.tokens = tokens ?? throw new ArgumentNullException(nameof(tokens));
+        this.clock = clock ?? throw new ArgumentNullException(nameof(clock));
+        this.fixtureMode = fixtureMode;
+        this.options = options ?? new VolvoProviderOptions();
+        this.authority = authority ?? new OAuthCallbackAuthority(clock);
+    }
+
+    public bool IsFixtureMode => fixtureMode;
+
+    /// <summary>The issuer an inbound callback must claim, when the caller configured one.</summary>
+    public string? CallbackIssuer => options.CallbackIssuer;
+
+    /// <summary>
+    /// Drops one unused sign-in without touching stored credentials or another pending flow.
+    /// A late callback for this state can then no longer be completed; unknown states are a no-op.
+    /// </summary>
+    public void CancelSignIn(string state)
+    {
+        if (string.IsNullOrEmpty(state))
+        {
+            return;
+        }
+
+        lock (gate)
+        {
+            if (pendingFlows.Remove(state))
+            {
+                authority.Invalidate(state);
+            }
+        }
+    }
+
+    public int PendingSignInCount => authority.PendingCount;
+
+    public bool IsSignInPending(string state) => authority.IsFlowPending(state);
+
+    public async Task<VolvoSignInRequest> BeginCommandSignInAsync(
+        string accountId, string redirectUri, IReadOnlyList<string> commandScopes,
+        CancellationToken cancellationToken = default)
+    {
+        accountId = CanonicalAccount(accountId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(redirectUri);
+        ArgumentNullException.ThrowIfNull(commandScopes);
+        var allowed = new HashSet<string>(VolvoScopes.CommandReadScopes.Concat(VolvoScopes.RestrictedScopes)
+            .Where(scope => scope != "location:read"), StringComparer.Ordinal);
+        if (commandScopes.Count == 0 || commandScopes.Any(scope => !allowed.Contains(scope)))
+        {
+            throw new ArgumentException("Select supported Volvo command scopes.", nameof(commandScopes));
+        }
+
+        if (!Uri.TryCreate(redirectUri, UriKind.Absolute, out var redirect))
+        {
+            throw new ArgumentException("The redirect must be an absolute URI.", nameof(redirectUri));
+        }
+
+        long capturedEpoch;
+        lock (gate) { capturedEpoch = epoch; }
+        var access = await AccessTokenAsync(accountId, null, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(access)) throw new VolvoSignInRequiredException();
+        var subject = await ReadSubjectAsync(access, cancellationToken).ConfigureAwait(false);
+        var requested = new[] { "openid", "conve:commands" }.Concat(commandScopes)
+            .Distinct(StringComparer.Ordinal).ToArray();
+
+        lock (gate)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (epoch != capturedEpoch) throw new OperationCanceledException("The Volvo session changed.");
+            credentials.Delete(new CredentialScope(options.ProviderName, accountId, CredentialGrant.Write));
+            credentials.Write(new CredentialScope(options.ProviderName, accountId, CredentialGrant.Identity), subject);
+            authority.RegisterRedirect(options.ProviderName, redirectUri, redirect.Host);
+            var (request, verifier) = authority.BeginWithVerifier(
+                options.ProviderName, accountId, grant: CredentialGrant.Write, scopes: requested);
+            pendingFlows[request.State] = new PendingFlow(accountId, redirectUri, requested,
+                CredentialGrant.Write, null, false, false);
+            var url = AuthorizationUrlBuilder.Build(new AuthorizationRequestInput(options.ProviderName,
+                options.ClientId, options.AuthorizationEndpoint, redirectUri, request,
+                options.Audience, options.ExtraAuthorizationParameters));
+            return new VolvoSignInRequest(url, request.State, verifier, requested);
+        }
+    }
+
+    /// <summary>Registers a one-time PKCE flow and returns its authorization URL, state and verifier.</summary>
+    public VolvoSignInRequest BeginSignIn(
+        string accountId,
+        string redirectUri,
+        IReadOnlyList<string>? scopes = null,
+        VolvoScopeTier? tier = null,
+        bool restrictedWanted = false,
+        bool dropsLocation = false)
+    {
+        accountId = CanonicalAccount(accountId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(redirectUri);
+        if (!Uri.TryCreate(redirectUri, UriKind.Absolute, out var redirect))
+        {
+            throw new ArgumentException("The redirect must be an absolute URI.", nameof(redirectUri));
+        }
+
+        // Explicit caller scopes are a decision, not a starting point for the cascade.
+        IReadOnlyList<string> grantedScopes;
+        VolvoScopeTier? negotiatedTier;
+        if (scopes is { Count: > 0 })
+        {
+            grantedScopes = scopes;
+            negotiatedTier = null;
+        }
+        else if (tier is { } selected)
+        {
+            grantedScopes = VolvoScopes.ForTier(selected, restrictedWanted, dropsLocation);
+            negotiatedTier = selected;
+        }
+        else
+        {
+            grantedScopes = VolvoScopes.CoreReadScopes;
+            negotiatedTier = null;
+        }
+
+        authority.RegisterRedirect(options.ProviderName, redirectUri, redirect.Host);
+        var (request, verifier) = authority.BeginWithVerifier(
+            options.ProviderName, accountId, grant: CredentialGrant.Read, scopes: grantedScopes);
+        lock (gate)
+        {
+            pendingFlows[request.State] = new PendingFlow(
+                accountId, redirectUri, grantedScopes, CredentialGrant.Read,
+                negotiatedTier, dropsLocation, restrictedWanted);
+        }
+
+        var url = AuthorizationUrlBuilder.Build(new AuthorizationRequestInput(
+            options.ProviderName, options.ClientId, options.AuthorizationEndpoint,
+            redirectUri, request, options.Audience, options.ExtraAuthorizationParameters));
+        return new VolvoSignInRequest(
+            url, request.State, verifier, request.Scopes ?? grantedScopes,
+            negotiatedTier, dropsLocation, restrictedWanted);
+    }
+
+    /// <summary>Validates the callback, exchanges its code over the transport and stores the negotiated grant.</summary>
+    public Task<VolvoAccount> CompleteSignIn(string callbackUri, string? verifier, CancellationToken cancellationToken = default)
+    {
+        if (!Uri.TryCreate(callbackUri, UriKind.Absolute, out var parsed))
+        {
+            throw new ArgumentException("The callback must be an absolute URI.", nameof(callbackUri));
+        }
+
+        return CompleteSignIn(parsed, verifier, cancellationToken);
+    }
+
+    public async Task<VolvoAccount> CompleteSignIn(
+        Uri callbackUri, string? verifier, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(callbackUri);
+        var state = System.Web.HttpUtility.ParseQueryString(callbackUri.Query)["state"];
+        PendingFlow? found = null;
+        long capturedEpoch;
+        lock (gate)
+        {
+            capturedEpoch = epoch;
+            if (!string.IsNullOrEmpty(state) && pendingFlows.TryGetValue(state, out var known))
+            {
+                found = known;
+            }
+        }
+
+        if (string.IsNullOrEmpty(state) || found is not { } flow)
+        {
+            throw new InvalidOperationException("Sign-in rejected: unknown-or-replayed-state");
+        }
+
+        var result = authority.Complete(
+            options.ProviderName, flow.AccountId, callbackUri, verifier, flow.Grant);
+        if (!result.Accepted || result.Code is not { } code)
+        {
+            throw new InvalidOperationException($"Sign-in rejected: {result.Reason ?? "invalid-callback"}");
+        }
+
+        TokenGrant grant;
+        try
+        {
+            grant = await ExchangeCodeAsync(flow.AccountId, code, verifier, flow.RedirectUri, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (VolvoInvalidScopeException)
+        {
+            // The authority consumed its flow to accept the callback. Drop this side too; the
+            // cascade reissues a bounded narrower request instead of leaving a stale flow behind.
+            Forget(state);
+            var next = NextCascadeStep(flow);
+            if (next is null)
+            {
+                throw new InvalidOperationException("Sign-in rejected: invalid_scope; no narrower tier remains.");
+            }
+
+            var retry = BeginSignIn(
+                flow.AccountId, flow.RedirectUri, null, next.Value.Tier,
+                flow.RestrictedWanted, next.Value.DropsLocation);
+            throw new VolvoSignInRetryException(retry);
+        }
+        catch
+        {
+            // The authority consumed its flow to accept the callback. Drop this side too so no
+            // pending flow survives a failed exchange; the caller must begin a fresh sign-in.
+            Forget(state);
+            throw;
+        }
+
+        Forget(state);
+
+        if (flow.Grant == CredentialGrant.Write)
+        {
+            if (string.IsNullOrWhiteSpace(grant.RefreshToken)
+                || flow.Scopes.Any(scope => !grant.Scopes.Contains(scope, StringComparer.Ordinal)))
+            {
+                throw new InvalidOperationException("Volvo did not confirm the required command scopes and refresh grant.");
+            }
+
+            var subject = await ReadSubjectAsync(grant.AccessToken, cancellationToken).ConfigureAwait(false);
+            lock (gate)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (epoch != capturedEpoch) throw new OperationCanceledException("The Volvo session changed.");
+                var identity = credentials.Read(new CredentialScope(options.ProviderName, flow.AccountId, CredentialGrant.Identity));
+                if (!IdentityMatches(identity, subject))
+                {
+                    throw new InvalidOperationException("The Volvo command account does not match the signed-in account.");
+                }
+
+                credentials.Write(new CredentialScope(options.ProviderName, flow.AccountId, CredentialGrant.Write),
+                    JsonSerializer.Serialize(new VolvoCommandGrant(grant.RefreshToken, subject, grant.Scopes.ToArray())));
+                unstoredCommandGrants.Remove(flow.AccountId);
+            }
+
+            return new VolvoAccount(flow.AccountId, options.ProviderName, grant.Scopes, clock().AddSeconds(grant.ExpiresIn));
+        }
+
+        lock (gate)
+        {
+            if (epoch != capturedEpoch)
+            {
+                throw new OperationCanceledException("The Volvo session changed during the sign-in.");
+            }
+
+            epoch++;
+            credentials.Delete(new CredentialScope(options.ProviderName, flow.AccountId, CredentialGrant.Write));
+            credentials.Delete(new CredentialScope(options.ProviderName, flow.AccountId, CredentialGrant.Identity));
+            var slot = new CredentialScope(options.ProviderName, flow.AccountId, flow.Grant);
+            // Only the refresh token reaches disk; the access token stays in memory.
+            if (string.IsNullOrEmpty(grant.RefreshToken))
+            {
+                credentials.Delete(slot);
+            }
+            else
+            {
+                credentials.Write(slot, grant.RefreshToken);
+            }
+
+            unstored.Remove(flow.AccountId);
+            unstoredCommandGrants.Remove(flow.AccountId);
+            tokens.CancelInFlightGrant();
+            tokens.Reset();
+            tokens.Adopt(
+                new TokenLifecycle.Grant(grant.AccessToken, grant.RefreshToken, grant.ExpiresIn), clock());
+            tokenOwner = flow.AccountId;
+        }
+
+        var scopes = grant.Scopes.Count > 0 ? grant.Scopes : flow.Scopes;
+        return new VolvoAccount(flow.AccountId, options.ProviderName, scopes, clock().AddSeconds(grant.ExpiresIn));
+    }
+
+    /// <summary>
+    /// Reads the vehicle list and its per-VIN details. An empty garage returns no vehicles; an HTTP
+    /// refusal, a network failure or an unreadable list throws <see cref="VolvoDiscoveryException"/>
+    /// so auth and transport problems are never shown as "no cars".
+    /// </summary>
+    public async Task<IReadOnlyList<VolvoDiscoveredVehicle>> DiscoverAsync(
+        VolvoRequestScope scope, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        VolvoHttpResponse response;
+        try
+        {
+            response = await SendAsync(VehiclesPath, scope, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (HttpRequestException)
+        {
+            throw new VolvoDiscoveryException(0, "Volvo vehicle discovery could not reach the service.");
+        }
+
+        if (!IsSuccess(response))
+        {
+            throw new VolvoDiscoveryException(
+                response.StatusCode, $"Volvo vehicle discovery failed with HTTP {response.StatusCode}.");
+        }
+
+        using var document = TryParse(response.JsonBody)
+            ?? throw new VolvoDiscoveryException(response.StatusCode, "Volvo vehicle list was unreadable.");
+
+        var vehicles = new List<VolvoDiscoveredVehicle>();
+        foreach (var entry in Entries(document.RootElement))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var vin = MeaningfulString(entry, "vin");
+            if (vin is null)
+            {
+                continue;
+            }
+
+            var detail = await ReadDetailsAsync(vin, scope, cancellationToken).ConfigureAwait(false);
+            vehicles.Add(DecodeVehicle(vin, entry, detail));
+        }
+
+        return vehicles;
+    }
+
+    /// <summary>Reads energy and status and returns a snapshot whose missing keys name every unanswered reading.</summary>
+    public async Task<ReadingSnapshot> ReadTelemetryAsync(
+        VolvoRequestScope scope, CancellationToken cancellationToken = default) =>
+        (await ReadTelemetryDetailedAsync(scope, cancellationToken).ConfigureAwait(false)).Snapshot;
+
+    /// <summary>The same read with Volvo's completeness answer, charging state and quota metadata.</summary>
+    public async Task<VolvoTelemetryRead> ReadTelemetryDetailedAsync(
+        VolvoRequestScope scope, CancellationToken cancellationToken = default,
+        IReadOnlySet<string>? features = null)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        var energy = await SendAsync(EnergyPath, scope, cancellationToken: cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        var status = await SendAsync(StatusPath, scope, cancellationToken: cancellationToken).ConfigureAwait(false);
+
+        var rateLimited = IsRateLimited(energy) || IsRateLimited(status);
+        var retryAfter = energy.RetryAfter ?? status.RetryAfter;
+        var errorCode = energy.ErrorCode ?? status.ErrorCode;
+        // One refused endpoint leaves the other's readings: a combustion car has no energy state.
+        var requestFailed = !IsSuccess(energy) && !IsSuccess(status);
+        using var energyDocument = TryParse(energy.JsonBody);
+        using var statusDocument = TryParse(status.JsonBody);
+        var energyPayload = IsSuccess(energy) && energyDocument is not null
+            ? Payload(energyDocument.RootElement)
+            : default;
+        var statusPayload = IsSuccess(status) && statusDocument is not null
+            ? Payload(statusDocument.RootElement)
+            : default;
+
+        var values = new Dictionary<string, double?>(StringComparer.Ordinal);
+        var missing = new List<string>();
+        var answered = new List<bool>();
+        AddNumber(values, missing, answered, BatteryChargeLevelKey,
+            WrappedNumber(energyPayload, "batteryChargeLevel"), VolvoTelemetry.ReadingUnitKind.None);
+        AddNumber(values, missing, answered, ElectricRangeKey,
+            WrappedNumber(energyPayload, "electricRange"), VolvoTelemetry.ReadingUnitKind.Length);
+        AddNumber(values, missing, answered, ChargingPowerKey,
+            WrappedNumber(energyPayload, "chargingPower"), VolvoTelemetry.ReadingUnitKind.Power);
+        AddNumber(values, missing, answered, ChargingCurrentLimitKey,
+            WrappedNumber(energyPayload, "chargingCurrentLimit"), VolvoTelemetry.ReadingUnitKind.None);
+        var chargeTarget = WrappedNumber(energyPayload, "targetBatteryChargeLevel");
+        AddNumber(values, missing, answered, TargetChargeLevelKey, chargeTarget.Value is not null
+            ? chargeTarget : WrappedNumber(energyPayload, "targetBatteryLevel"), VolvoTelemetry.ReadingUnitKind.None);
+        AddNumber(values, missing, answered, EstimatedChargingTimeKey,
+            WrappedNumber(energyPayload, "estimatedChargingTimeToTargetBatteryChargeLevel"),
+            VolvoTelemetry.ReadingUnitKind.None);
+        AddNumber(values, missing, answered, OdometerKey,
+            WrappedNumber(statusPayload, "odometer"), VolvoTelemetry.ReadingUnitKind.Length);
+        AddNumber(values, missing, answered, FuelLevelKey,
+            WrappedNumber(statusPayload, "fuelLevelPercent"), VolvoTelemetry.ReadingUnitKind.None);
+        AddNumber(values, missing, answered, SpeedKey,
+            WrappedNumber(statusPayload, "speed"), VolvoTelemetry.ReadingUnitKind.Speed);
+
+        var systemChargingToken = WrappedString(energyPayload, "chargingSystemStatus");
+        var chargingToken = systemChargingToken ?? WrappedString(energyPayload, "chargingStatus");
+        var chargingState = VolvoChargingState.FromRaw(chargingToken);
+        var sharedState = DomainChargingStateMapping.FromRaw(chargingToken);
+        if (!requestFailed && features is not null)
+        {
+            if (sharedState != DomainChargingState.Unknown)
+            {
+                values[VehicleReadouts.ChargingStateKey] = (int)sharedState;
+                values[TraySignals.ChargingKey] = sharedState.IsActivelyCharging() ? 1d : 0d;
+                values[NowTelemetry.ChargingReportedAt] = WrappedTime(energyPayload,
+                    systemChargingToken is null ? "chargingStatus" : "chargingSystemStatus");
+                values[NowTelemetry.ChargingPowerReportedAt] = WrappedTime(energyPayload, "chargingPower");
+            }
+
+            AddNowReadings(values, energyPayload, statusPayload);
+            IEnumerable<string> endpoints = rateLimited
+                ? [] : NowStatusEndpoints(features, values[FuelLevelKey] is not null);
+            foreach (var endpoint in endpoints)
+            {
+                var response = await SendAsync(NowStatusPrefix + endpoint, scope, cancellationToken)
+                    .ConfigureAwait(false);
+                if (response.StatusCode == 429)
+                {
+                    rateLimited = true;
+                    retryAfter = response.RetryAfter;
+                    errorCode = response.ErrorCode ?? "rate_limited";
+                    break;
+                }
+
+                using var detail = IsSuccess(response) ? TryParse(response.JsonBody) : null;
+                if (detail is not null)
+                {
+                    var payload = Payload(detail.RootElement);
+                    if (endpoint == "location")
+                    {
+                        AddNowLocation(values, payload);
+                    }
+                    else
+                    {
+                        AddNowReadings(values, default, payload);
+                    }
+                }
+            }
+        }
+        var availability = DecodeAvailability(statusPayload);
+        var completeness = requestFailed || (availability is null && values.Values.All(value => value is null))
+            ? VolvoTelemetryCompleteness.Unavailable
+            : rateLimited ? VolvoTelemetryCompleteness.Partial
+                : VolvoTelemetry.AssessCompleteness(false, false, [.. answered]);
+        var snapshot = new ReadingSnapshot(clock(), values, missing)
+        {
+            Acquisition = completeness switch
+            {
+                VolvoTelemetryCompleteness.Unavailable => ReadingAcquisition.Unavailable,
+                VolvoTelemetryCompleteness.Partial => ReadingAcquisition.Degraded,
+                _ => ReadingAcquisition.Normal
+            }
+        };
+        return new VolvoTelemetryRead(
+            completeness, snapshot, chargingState, availability,
+            retryAfter, errorCode);
+    }
+
+    private static IEnumerable<string> NowStatusEndpoints(IReadOnlySet<string> features, bool hasFuel)
+    {
+        bool Enabled(AppFeature feature) => features.Contains(AppFeatures.Id(feature));
+        if (Enabled(AppFeature.ExteriorStatus) || Enabled(AppFeature.RemoteLocks))
+        {
+            yield return "doors";
+        }
+
+        if (Enabled(AppFeature.ExteriorStatus) || Enabled(AppFeature.RemoteWindows))
+        {
+            yield return "windows";
+        }
+
+        if (Enabled(AppFeature.TyreAndWarnings))
+        {
+            yield return "tyres";
+        }
+
+        if (Enabled(AppFeature.VehicleHealth) || Enabled(AppFeature.TyreAndWarnings))
+        {
+            yield return "diagnostics";
+        }
+
+        if (hasFuel)
+        {
+            yield return "engine-status";
+        }
+
+        if (Enabled(AppFeature.VehicleLocation))
+        {
+            yield return "location";
+        }
+    }
+
+    private static void AddNowLocation(Dictionary<string, double?> values, JsonElement payload)
+    {
+        if (Property(payload, "geometry") is { } geometry
+            && Property(geometry, "coordinates") is { ValueKind: JsonValueKind.Array } coordinates
+            && coordinates.GetArrayLength() >= 2
+            && FiniteNumber(coordinates[0]) is >= -180 and <= 180 and { } longitude
+            && FiniteNumber(coordinates[1]) is >= -90 and <= 90 and { } latitude)
+        {
+            values["latitude"] = latitude;
+            values["longitude"] = longitude;
+        }
+    }
+
+    private static void AddNowReadings(Dictionary<string, double?> values, JsonElement energy, JsonElement status)
+    {
+        void Add(string key, double? value)
+        {
+            if (value is { } reading && double.IsFinite(reading))
+            {
+                values[key] = reading;
+            }
+        }
+
+        var connector = WrappedString(energy, "chargerConnectionStatus")?.ToUpperInvariant();
+        var connection = connector switch
+        {
+            "CONNECTED" or "PLUGGED_IN" or "CONNECTION_STATUS_CONNECTED" or "CHARGER_CONNECTION_STATUS_CONNECTED"
+                => DomainChargerConnection.Connected,
+            "DISCONNECTED" or "NOT_CONNECTED" or "UNPLUGGED"
+                or "CONNECTION_STATUS_DISCONNECTED" or "CHARGER_CONNECTION_STATUS_DISCONNECTED"
+                => DomainChargerConnection.Disconnected,
+            "FAULT" or "ERROR" or "CONNECTION_ERROR" or "CHARGER_CONNECTION_STATUS_FAULT" => DomainChargerConnection.Fault,
+            _ => DomainChargerConnection.Unknown
+        };
+        if (connection != DomainChargerConnection.Unknown)
+        {
+            Add(NowTelemetry.ChargerConnection, (int)connection);
+            Add(TraySignals.PluggedInKey, connection == DomainChargerConnection.Connected ? 1d : 0d);
+        }
+
+        Add(NowTelemetry.ChargingCurrent, WrappedNumber(energy, "chargingCurrent").Value);
+        Add(NowTelemetry.ChargingVoltage, WrappedNumber(energy, "chargingVoltage").Value);
+        var distance = WrappedNumber(status, "distanceToEmpty");
+        if (distance.Value is null)
+        {
+            distance = WrappedNumber(status, "distanceToEmptyTank");
+        }
+
+        Add(NowTelemetry.FuelRange, VolvoTelemetry.ReadNumber(
+            distance.Value, distance.Status, distance.Unit, VolvoTelemetry.ReadingUnitKind.Length));
+
+        Add(NowTelemetry.EngineRunning, WrappedString(status, "engineStatus")?.ToUpperInvariant() switch
+        {
+            "RUNNING" => 1d,
+            "STOPPED" => 0d,
+            _ => null
+        });
+        Add(NowTelemetry.Locked, WrappedString(status, "centralLock")?.ToUpperInvariant() switch
+        {
+            "LOCKED" => 1d,
+            "UNLOCKED" => 0d,
+            _ => null
+        });
+        Add("reportedAtUnixSeconds", WrappedTime(energy, "batteryChargeLevel"));
+        Add("fuelReportedAtUnixSeconds", WrappedTime(status, "fuelLevelPercent"));
+        Add("locksReportedAtUnixSeconds", WrappedTime(status, "centralLock"));
+        Add("openingsReportedAtUnixSeconds", NowTelemetry.Openings.Select(key => WrappedTime(status, key)).Max());
+        Add("healthReportedAtUnixSeconds", WrappedTime(status, "serviceWarning")
+            ?? NowTelemetry.Wheels.Select(key => WrappedTime(status, key)).Max());
+
+        foreach (var panel in NowTelemetry.Openings)
+        {
+            var opening = WrappedString(status, panel)?.ToUpperInvariant() switch
+            {
+                "OPEN" => (int)DomainOpeningState.Open,
+                "CLOSED" => (int)DomainOpeningState.Closed,
+                "AJAR" => (int)DomainOpeningState.Ajar,
+                _ => (int?)null
+            };
+            if (opening is not null)
+            {
+                Add(panel, opening);
+                values[NowTelemetry.OpeningReportedAt(panel)] = WrappedTime(status, panel);
+            }
+        }
+
+        foreach (var wheel in NowTelemetry.Wheels)
+        {
+            Add(NowTelemetry.TyreWarning(wheel), WrappedString(status, wheel)?.ToUpperInvariant() switch
+            {
+                string token when token.Contains("NO_WARNING", StringComparison.Ordinal) => (int)NowTyreWarning.None,
+                string token when token.Contains("SENSOR", StringComparison.Ordinal)
+                    || token.Contains("FAULT", StringComparison.Ordinal) => (int)NowTyreWarning.SensorFault,
+                string token when token.Contains("VERY_LOW", StringComparison.Ordinal) => (int)NowTyreWarning.VeryLow,
+                string token when token.Contains("LOW", StringComparison.Ordinal) => (int)NowTyreWarning.Low,
+                string token when token.Contains("HIGH", StringComparison.Ordinal) => (int)NowTyreWarning.High,
+                _ => null
+            });
+        }
+
+        foreach (var (key, field) in new[]
+        {
+            ("serviceWarning", "serviceWarning"), ("brakeFluidWarning", "brakeFluidLevelWarning"),
+            ("coolantWarning", "engineCoolantLevelWarning"), ("oilWarning", "oilLevelWarning"),
+            ("washerFluidWarning", "washerFluidLevelWarning"), ("lowVoltageBatteryWarning", "batteryChargeLevelWarning")
+        })
+        {
+            Add(key, WrappedString(status, field)?.ToUpperInvariant() switch
+            {
+                "NO_WARNING" or "NONE" or "NORMAL" => 0d,
+                "WARNING" or "LOW" or "TOO_LOW" or "VERY_LOW" or "HIGH" or "CRITICAL" or "SERVICE_REQUIRED"
+                    or "MAINTENANCE_REQUIRED" or "MAINTENANCE_OVERDUE" => 1d,
+                _ => null
+            });
+        }
+
+        var serviceDistance = WrappedNumber(status, "distanceToService");
+        Add("distanceToServiceKm", VolvoTelemetry.ReadNumber(
+            serviceDistance.Value, serviceDistance.Status, serviceDistance.Unit, VolvoTelemetry.ReadingUnitKind.Length));
+    }
+
+    private static double? WrappedTime(JsonElement parent, string key)
+    {
+        var stamp = Property(parent, key) is { ValueKind: JsonValueKind.Object } wrapped
+            ? ReadString(wrapped, "timestamp") ?? ReadString(wrapped, "updatedAt") : null;
+        return DateTimeOffset.TryParse(stamp, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.RoundtripKind, out var instant)
+            ? instant.ToUnixTimeSeconds() : null;
+    }
+
+    /// <summary>Purges every stored grant for the account and clears the in-memory session.</summary>
+    public int SignOut(string accountId)
+    {
+        accountId = CanonicalAccount(accountId);
+        lock (gate)
+        {
+            epoch++;
+            tokens.CancelInFlightGrant();
+            tokens.Reset();
+            tokenOwner = null;
+            unstored.Remove(accountId);
+            unstoredCommandGrants.Remove(accountId);
+            authority.Invalidate(options.ProviderName, accountId);
+            foreach (var state in pendingFlows.Where(pair => pair.Value.AccountId == accountId)
+                         .Select(pair => pair.Key).ToArray())
+            {
+                pendingFlows.Remove(state);
+            }
+
+            return credentials.DeleteAccount(options.ProviderName, accountId);
+        }
+    }
+
+    public bool HasUnstoredGrant(string accountId, CredentialGrant grant)
+    {
+        accountId = CanonicalAccount(accountId);
+        lock (gate)
+        {
+            return grant switch
+            {
+                CredentialGrant.Read => unstored.ContainsKey(accountId),
+                CredentialGrant.Write => unstoredCommandGrants.Contains(accountId),
+                _ => false
+            };
+        }
+    }
+
+    private void Forget(string state)
+    {
+        lock (gate)
+        {
+            pendingFlows.Remove(state);
+        }
+    }
+
+    /// <summary>
+    /// The bearer for one account, renewed from its stored grant when due. Null means no session
+    /// is on file; the request then goes without a bearer and the server refuses it.
+    /// </summary>
+    private async Task<string?> AccessTokenAsync(
+        string accountId, string? rejectedToken, CancellationToken cancellationToken)
+    {
+        accountId = CanonicalAccount(accountId);
+        var slot = new CredentialScope(options.ProviderName, accountId, CredentialGrant.Read);
+        long capturedEpoch;
+        lock (gate)
+        {
+            capturedEpoch = epoch;
+            if (tokenOwner is not null && tokenOwner != accountId)
+            {
+                tokens.CancelInFlightGrant();
+                tokens.Reset();
+            }
+
+            tokenOwner = accountId;
+            var refresh = StoredRefreshToken(slot);
+            if (string.IsNullOrEmpty(tokens.AccessToken) && tokens.RefreshToken is null && refresh is not null)
+            {
+                tokens.PrepareForRestore(refresh);
+            }
+
+            if (tokens.RefreshToken is null && refresh is null)
+            {
+                return tokens.AccessToken;
+            }
+        }
+
+        try
+        {
+            await tokens.Refresh(
+                rejectedToken is null
+                    ? TokenLifecycle.Reason.RenewalWindow
+                    : TokenLifecycle.Reason.ServerRefused,
+                clock(),
+                () => Volatile.Read(ref epoch) == capturedEpoch,
+                () => RotateAsync(slot, capturedEpoch, cancellationToken),
+                rejectedToken).ConfigureAwait(false);
+        }
+        catch (VolvoSignInRequiredException)
+        {
+            lock (gate)
+            {
+                if (tokenOwner == accountId)
+                {
+                    tokens.Reset();
+                }
+            }
+
+            throw;
+        }
+
+        lock (gate)
+        {
+            return epoch == capturedEpoch && tokenOwner == accountId
+                ? tokens.AccessToken
+                : throw new OperationCanceledException("The Volvo session changed while renewing a grant.");
+        }
+    }
+
+    /// <summary>Renews the grant and stores the rotated token before anything uses it.</summary>
+    private async Task<TokenLifecycle.Grant> RotateAsync(
+        CredentialScope slot, long capturedEpoch, CancellationToken cancellationToken)
+    {
+        string presented;
+        lock (gate)
+        {
+            presented = unstored.GetValueOrDefault(slot.AccountId)
+                ?? StoredRefreshToken(slot) ?? tokens.RefreshToken ?? string.Empty;
+        }
+
+        var body = string.Join('&',
+            "grant_type=refresh_token",
+            $"refresh_token={Uri.EscapeDataString(presented)}",
+            $"client_id={Uri.EscapeDataString(options.ClientId)}");
+        var response = await SendRawAsync(options.TokenPath, TokenHeaders(), body, cancellationToken)
+            .ConfigureAwait(false);
+        if (!IsSuccess(response)
+            && response.JsonBody?.Contains("invalid_grant", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            lock (gate)
+            {
+                if (epoch == capturedEpoch)
+                {
+                    unstored.Remove(slot.AccountId);
+                    credentials.Delete(slot);
+                }
+            }
+
+            throw new VolvoSignInRequiredException();
+        }
+
+        var grant = ReadTokenResponse(response);
+        lock (gate)
+        {
+            if (epoch == capturedEpoch && grant.RefreshToken is { Length: > 0 } rotated)
+            {
+                try
+                {
+                    credentials.Write(slot, rotated);
+                    unstored.Remove(slot.AccountId);
+                }
+                catch (Exception exception) when (exception is IOException
+                    or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+                {
+                    _ = exception;
+                    unstored[slot.AccountId] = rotated;
+                }
+            }
+        }
+
+        return new TokenLifecycle.Grant(grant.AccessToken, grant.RefreshToken, grant.ExpiresIn);
+    }
+
+    /// <summary>Earlier builds stored a JSON document in this slot; its refresh token still counts.</summary>
+    private string? StoredRefreshToken(CredentialScope slot)
+    {
+        var stored = credentials.Read(slot);
+        if (string.IsNullOrWhiteSpace(stored))
+        {
+            return null;
+        }
+
+        return VolvoStoredGrant.TryParse(stored, out var legacy) ? legacy.RefreshToken : stored;
+    }
+
+    private static Dictionary<string, string> TokenHeaders() =>
+        new() { ["content-type"] = "application/x-www-form-urlencoded" };
+
+    private async Task<TokenGrant> ExchangeCodeAsync(
+        string accountId, string code, string? verifier, string redirectUri, CancellationToken cancellationToken)
+    {
+        var body = string.Join('&',
+            "grant_type=authorization_code",
+            $"code={Uri.EscapeDataString(code)}",
+            $"redirect_uri={Uri.EscapeDataString(redirectUri)}",
+            $"code_verifier={Uri.EscapeDataString(verifier ?? string.Empty)}",
+            $"client_id={Uri.EscapeDataString(options.ClientId)}");
+        var response = await SendRawAsync(options.TokenPath, TokenHeaders(), body, cancellationToken)
+            .ConfigureAwait(false);
+        if (!IsSuccess(response))
+        {
+            if (response.ErrorCode?.Contains("invalid_scope", StringComparison.OrdinalIgnoreCase) == true
+                || response.JsonBody?.Contains("invalid_scope", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                throw new VolvoInvalidScopeException();
+            }
+
+        }
+
+        return ReadTokenResponse(response);
+    }
+
+    private async Task<string> ReadSubjectAsync(string accessToken, CancellationToken cancellationToken)
+    {
+        var headers = new Dictionary<string, string> { ["authorization"] = "Bearer " + accessToken };
+        var response = await SendRawAsync("/oauth/userinfo", headers, null, cancellationToken).ConfigureAwait(false);
+        if (!IsSuccess(response)) throw new InvalidOperationException("Volvo identity could not be verified.");
+        using var document = TryParse(response.JsonBody);
+        var subject = document is null ? null : MeaningfulString(document.RootElement, "sub");
+        if (string.IsNullOrWhiteSpace(subject) || subject.Length > 512)
+            throw new InvalidOperationException("Volvo identity could not be verified.");
+        return CanonicalSubject(subject);
+    }
+
+    internal async Task<string?> CommandAccessTokenAsync(
+        string accountId, string requiredScope, CancellationToken cancellationToken)
+    {
+        accountId = CanonicalAccount(accountId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(requiredScope);
+        await commandTokenGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var slot = new CredentialScope(options.ProviderName, accountId, CredentialGrant.Write);
+            VolvoCommandGrant? stored;
+            string? original;
+            long capturedEpoch;
+            lock (gate)
+            {
+                capturedEpoch = epoch;
+                if (unstoredCommandGrants.Contains(accountId))
+                {
+                    throw new VolvoCredentialPreparationException(
+                        "The Volvo command grant must be authorized again.");
+                }
+
+                original = credentials.Read(slot);
+                try { stored = original is null ? null : JsonSerializer.Deserialize<VolvoCommandGrant>(original); }
+                catch (JsonException) { return null; }
+                var subject = credentials.Read(new CredentialScope(options.ProviderName, accountId, CredentialGrant.Identity));
+                if (stored is null || string.IsNullOrWhiteSpace(stored.RefreshToken)
+                    || stored.Scopes is null || !stored.Scopes.Contains(requiredScope, StringComparer.Ordinal)
+                    || !IdentityMatches(stored.Subject, subject)) return null;
+            }
+
+            var body = string.Join('&', "grant_type=refresh_token",
+                $"refresh_token={Uri.EscapeDataString(stored.RefreshToken)}",
+                $"client_id={Uri.EscapeDataString(options.ClientId)}");
+            var response = await SendRawAsync(options.TokenPath, TokenHeaders(), body, cancellationToken).ConfigureAwait(false);
+            if (!IsSuccess(response)) return null;
+            var refreshed = ReadTokenResponse(response);
+            var scopes = refreshed.Scopes.Count == 0 ? stored.Scopes
+                : refreshed.Scopes.Where(scope => stored.Scopes.Contains(scope, StringComparer.Ordinal)).ToArray();
+            if (!scopes.Contains(requiredScope, StringComparer.Ordinal)) return null;
+            var subjectAfter = await ReadSubjectAsync(refreshed.AccessToken, cancellationToken).ConfigureAwait(false);
+            lock (gate)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (epoch != capturedEpoch || credentials.Read(slot) != original
+                    || !IdentityMatches(subjectAfter, stored.Subject)
+                    || !IdentityMatches(credentials.Read(new CredentialScope(options.ProviderName, accountId,
+                        CredentialGrant.Identity)), stored.Subject)) return null;
+                var nextRefresh = refreshed.RefreshToken ?? stored.RefreshToken;
+                if (nextRefresh != stored.RefreshToken)
+                {
+                    try
+                    {
+                        credentials.Write(slot, JsonSerializer.Serialize(new VolvoCommandGrant(
+                            nextRefresh, stored.Subject, scopes)));
+                        unstoredCommandGrants.Remove(accountId);
+                    }
+                    catch (Exception exception) when (exception is IOException
+                        or UnauthorizedAccessException or System.ComponentModel.Win32Exception
+                        or System.Security.Cryptography.CryptographicException)
+                    {
+                        _ = exception;
+                        // The provider has retired the refresh token that is still on disk.
+                        // Mark this process fail-closed, then purge the retired copy so a restart
+                        // cannot replay it as if the rotation had never happened.
+                        unstoredCommandGrants.Add(accountId);
+                        try
+                        {
+                            credentials.Delete(slot);
+                        }
+                        catch (Exception deletion) when (deletion is IOException
+                            or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+                        {
+                            _ = deletion;
+                        }
+
+                        throw new VolvoCredentialPreparationException(
+                            "The rotated Volvo command grant could not be stored.");
+                    }
+                }
+
+                return refreshed.AccessToken;
+            }
+        }
+        finally { commandTokenGate.Release(); }
+    }
+
+    private static TokenGrant ReadTokenResponse(VolvoHttpResponse response)
+    {
+        if (!IsSuccess(response))
+        {
+            throw new InvalidOperationException(
+                $"Volvo token request failed (HTTP {response.StatusCode}, {response.ErrorCode ?? "no-error-code"}).");
+        }
+
+        using var document = TryParse(response.JsonBody);
+        if (document is null)
+        {
+            throw new JsonException("The Volvo token response was not JSON.");
+        }
+
+        var payload = Payload(document.RootElement);
+        var access = MeaningfulString(payload, "access_token");
+        if (access is null)
+        {
+            throw new JsonException("The Volvo token response carried no access token.");
+        }
+
+        var lifetime = FiniteNumber(Property(payload, "expires_in")) ?? 0;
+        if (!TokenLifetimePolicy.IsValid(lifetime))
+        {
+            throw new JsonException("The Volvo token response carried no usable lifetime.");
+        }
+
+        return new TokenGrant(
+            access, VolvoTelemetry.Meaningful(ReadString(payload, "refresh_token")), lifetime,
+            ParseScopes(ReadString(payload, "scope")));
+    }
+
+    private static string CanonicalSubject(string value)
+    {
+        var canonical = value.Trim().Normalize(NormalizationForm.FormC);
+        if (canonical.Length is < 1 or > 512 || canonical.Any(char.IsControl))
+        {
+            throw new InvalidOperationException("Volvo identity could not be verified.");
+        }
+
+        return canonical;
+    }
+
+    private static bool IdentityMatches(string? left, string? right)
+    {
+        if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right))
+        {
+            return false;
+        }
+
+        try
+        {
+            return string.Equals(
+                CanonicalSubject(left), CanonicalSubject(right), StringComparison.Ordinal);
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    private static string CanonicalAccount(string accountId) =>
+        new CredentialScope(
+            VolvoProviderOptions.DefaultProviderName, accountId, CredentialGrant.Read).AccountId;
+
+    private async Task<JsonElement?> ReadDetailsAsync(
+        string vin, VolvoRequestScope scope, CancellationToken cancellationToken)
+    {
+        var path = $"{VehiclesPath}/{Uri.EscapeDataString(vin)}";
+        var response = await SendAsync(path, scope, cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (!IsSuccess(response))
+        {
+            return null;
+        }
+
+        using var document = TryParse(response.JsonBody);
+        return document is null ? null : Payload(document.RootElement).Clone();
+    }
+
+    private static VolvoDiscoveredVehicle DecodeVehicle(string vin, JsonElement summary, JsonElement? detail)
+    {
+        var source = detail ?? summary;
+        var descriptions = Nested(source, "descriptions");
+        var specifications = Nested(source, "specifications");
+        var fuel = FirstMeaningful(source, specifications, "fuelType", "fuel");
+        var drive = FirstMeaningful(source, specifications, "driveType");
+        var model = FirstMeaningful(descriptions, source, "model", "modelName");
+        var brand = FirstMeaningful(source, descriptions, "brand", "make", "manufacturer");
+        int? year = FirstNumber(source, "modelYear", "year") is { } rawYear && rawYear is >= 1900 and <= 2100
+            ? (int)rawYear
+            : null;
+        var capacity = VolvoTelemetry.ReadNumber(FirstNumber(source, "batteryCapacityKWH"), null);
+
+        var drivetrain = VolvoDrivetrain.Discover(
+            new VolvoVehicleDescriptor(fuel, drive, model, year, capacity));
+        var capabilities = new Dictionary<string, VolvoCapabilityFlag>(StringComparer.Ordinal);
+        foreach (var key in KnownCapabilityKeys)
+        {
+            capabilities[key] = new VolvoCapabilityFlag(null);
+        }
+
+        var capabilitySource = Nested(source, "capabilities") ?? source;
+        capabilitySource = Nested(capabilitySource, "getEnergyState") ?? capabilitySource;
+        foreach (var key in KnownCapabilityKeys)
+        {
+            var element = Property(capabilitySource, key);
+            if (element is { ValueKind: JsonValueKind.Object } wrapped
+                && Bool(wrapped, "isSupported") is { } supported)
+            {
+                capabilities[key] = new VolvoCapabilityFlag(supported);
+            }
+            else if (Bool(element) is { } bare)
+            {
+                capabilities[key] = new VolvoCapabilityFlag(bare);
+            }
+        }
+
+        return new VolvoDiscoveredVehicle(
+            vin, brand, model, year, fuel, drive, capacity, drivetrain, capabilities)
+        {
+            ExteriorColour = ExteriorColourOf(source),
+            EnginePowerKw = specifications is { } specs && FirstNumber(specs, "enginePowerKw") is > 0 and { } power
+                && double.IsFinite(power) ? power : null
+        };
+    }
+
+    private static string? ExteriorColourOf(JsonElement source)
+    {
+        var flat = FirstMeaningful(source, null, "externalColour");
+        if (flat is not null || Property(source, "externalColours") is not { ValueKind: JsonValueKind.Array } colours)
+        {
+            return flat;
+        }
+
+        foreach (var colour in colours.EnumerateArray())
+        {
+            var label = colour.ValueKind == JsonValueKind.String
+                ? VolvoTelemetry.Meaningful(colour.GetString()) : FirstMeaningful(colour, null, "value", "name");
+            if (label is not null) return label;
+        }
+        return null;
+    }
+
+    private static void AddNumber(
+        Dictionary<string, double?> values, List<string> missing, List<bool> answered,
+        string key, (double? Value, string? Status, string? Unit) reading,
+        VolvoTelemetry.ReadingUnitKind unitKind)
+    {
+        var usable = VolvoTelemetry.ReadNumber(reading.Value, reading.Status, reading.Unit, unitKind);
+        values[key] = usable;
+        answered.Add(usable is not null);
+        if (usable is null)
+        {
+            missing.Add(key);
+        }
+    }
+
+    private static (double? Value, string? Status, string? Unit) WrappedNumber(
+        JsonElement parent, string name)
+    {
+        var element = Property(parent, name);
+        if (element is null)
+        {
+            return (null, null, null);
+        }
+
+        if (element is { ValueKind: JsonValueKind.Object } wrapped)
+        {
+            return (FiniteNumber(Property(wrapped, "value")),
+                ReadString(wrapped, "status"), ReadString(wrapped, "unit"));
+        }
+
+        return (FiniteNumber(element), null, null);
+    }
+
+    private static string? WrappedString(JsonElement parent, string name)
+    {
+        var element = Property(parent, name);
+        if (element is { ValueKind: JsonValueKind.Object } wrapped)
+        {
+            return ReadString(wrapped, "value");
+        }
+
+        return element is { } scalar ? ReadString(scalar) : null;
+    }
+
+    private static bool? DecodeAvailability(JsonElement parent)
+    {
+        var element = Property(parent, "availabilityStatus");
+        var value = element is { ValueKind: JsonValueKind.Object } wrapped
+            ? Property(wrapped, "value")
+            : element;
+        if (value is { ValueKind: JsonValueKind.String } text)
+        {
+            // VolvoCommandAccessibilityDTO sends AVAILABLE/UNAVAILABLE, not a JSON boolean. An
+            // unrecognised token stays null rather than being reported as a refusal.
+            return VolvoTelemetry.Meaningful(text.GetString())?.ToUpperInvariant() switch
+            {
+                "AVAILABLE" => true,
+                "UNAVAILABLE" => false,
+                _ => null
+            };
+        }
+
+        return Bool(value);
+    }
+
+    public Task<VolvoHttpResponse> ReadCommandListAsync(VolvoRequestScope scope, CancellationToken cancellationToken = default) =>
+        SendAsync("/command-list", scope, cancellationToken);
+
+    public async Task<IReadOnlySet<CommandCase>> DiscoverCommandsAsync(VolvoRequestScope scope,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        if (scope.Vin is null) throw new ArgumentException("A selected vehicle is required.", nameof(scope));
+        var response = await ReadCommandListAsync(scope, cancellationToken).ConfigureAwait(false);
+        if (!IsSuccess(response)) throw new VolvoDiscoveryException(response.StatusCode, "Volvo command discovery failed.");
+        return VolvoCommandCapabilities.Decode(response.JsonBody)
+            ?? throw new InvalidDataException("The Volvo command list was unreadable.");
+    }
+
+    public async Task<IReadOnlySet<CommandCase>> DiscoverAuthorizedCommandsAsync(
+        VolvoRequestScope scope, CancellationToken cancellationToken = default)
+    {
+        var grantedScopes = StoredCommandScopes(scope.AccountId);
+        if (grantedScopes.Count == 0)
+        {
+            return new HashSet<CommandCase>();
+        }
+
+        var advertised = await DiscoverCommandsAsync(scope, cancellationToken).ConfigureAwait(false);
+        return advertised.Where(command => CommandScope(command) is { } required
+            && grantedScopes.Contains(required, StringComparer.Ordinal)).ToHashSet();
+    }
+
+    public IReadOnlyList<string> StoredCommandScopes(string accountId)
+    {
+        accountId = CanonicalAccount(accountId);
+        lock (gate)
+        {
+            if (unstoredCommandGrants.Contains(accountId))
+            {
+                return [];
+            }
+
+            var raw = credentials.Read(new CredentialScope(options.ProviderName, accountId, CredentialGrant.Write));
+            var identity = credentials.Read(new CredentialScope(options.ProviderName, accountId, CredentialGrant.Identity));
+            VolvoCommandGrant? grant;
+            try { grant = raw is null ? null : JsonSerializer.Deserialize<VolvoCommandGrant>(raw); }
+            catch (JsonException) { return []; }
+            if (grant?.Scopes is null || string.IsNullOrWhiteSpace(identity)
+                || !IdentityMatches(grant.Subject, identity)
+                || string.IsNullOrWhiteSpace(grant.RefreshToken))
+            {
+                return [];
+            }
+            return grant.Scopes.ToArray();
+        }
+    }
+
+    public async Task<IReadOnlyList<string>> GetCommandAuthorizationScopesAsync(
+        string accountId, string vin, CancellationToken cancellationToken)
+    {
+        accountId = CanonicalAccount(accountId);
+        var commands = await DiscoverCommandsAsync(new VolvoRequestScope(accountId, vin), cancellationToken)
+            .ConfigureAwait(false);
+        return commands.Select(CommandScope).OfType<string>().Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal).ToArray();
+    }
+
+    private static string? CommandScope(CommandCase command) => command switch
+    {
+        CommandCase.Lock or CommandCase.LockReducedGuard => "conve:lock",
+        CommandCase.Unlock => "conve:unlock",
+        CommandCase.StartClimate or CommandCase.StopClimate => "conve:climatization_start_stop",
+        CommandCase.StartEngine or CommandCase.StopEngine => "conve:engine_start_stop",
+        CommandCase.HonkAndFlash or CommandCase.HonkHorn or CommandCase.FlashLights => "conve:honk_flash",
+        _ => null
+    };
+
+    public IProviderCommandSink CreateCommandSink() => new VolvoCommandSink(VolvoCommandSink.KnownEndpoints,
+        async (endpoint, scope, parameters, cancellationToken) =>
+        {
+            var match = VolvoCommandSink.KnownEndpoints.FirstOrDefault(pair => pair.Value == endpoint);
+            if (match.Value != endpoint || scope.Provider != options.ProviderName)
+                return new ProviderDelivery(false, null, "unsupported");
+            var required = CommandScope(match.Key);
+            if (required is null) return new ProviderDelivery(false, null, "unsupported");
+            var body = "{}";
+            if (match.Key == CommandCase.StartEngine)
+            {
+                if (!parameters.TryGetValue("minutes", out var input)
+                    || !int.TryParse(input, System.Globalization.NumberStyles.None,
+                        System.Globalization.CultureInfo.InvariantCulture, out var minutes)
+                    || minutes is < 1 or > 60)
+                    return new ProviderDelivery(false, null, "invalid_runtime");
+                body = JsonSerializer.Serialize(new { runtimeMinutes = minutes });
+            }
+
+            var advertised = await DiscoverCommandsAsync(new VolvoRequestScope(scope.AccountId, scope.Vin),
+                cancellationToken).ConfigureAwait(false);
+            if (!advertised.Contains(match.Key)) return new ProviderDelivery(false, null, "unsupported");
+            var token = await CommandAccessTokenAsync(scope.AccountId, required, cancellationToken).ConfigureAwait(false);
+            if (token is null) return new ProviderDelivery(false, null, "write_grant_required");
+            long capturedEpoch;
+            lock (gate) { capturedEpoch = epoch; }
+            await commandSendGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (lastCommandTimestamp != 0)
+                {
+                    var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(lastCommandTimestamp);
+                    if (elapsed < TimeSpan.FromSeconds(6))
+                        await Task.Delay(TimeSpan.FromSeconds(6) - elapsed, cancellationToken).ConfigureAwait(false);
+                }
+                lock (gate)
+                {
+                    if (epoch != capturedEpoch || credentials.Read(new CredentialScope(options.ProviderName,
+                            scope.AccountId, CredentialGrant.Write)) is null)
+                        return new ProviderDelivery(false, null, "session_changed");
+                }
+                cancellationToken.ThrowIfCancellationRequested();
+                lastCommandTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+                var response = await SendRawAsync("/command/" + endpoint.Path,
+                    ReadHeaders(new VolvoRequestScope(scope.AccountId, scope.Vin), token), body, cancellationToken)
+                    .ConfigureAwait(false);
+                if (response.StatusCode is 0 or 408 or >= 500)
+                    throw new CommandOutcomeUnknownException("Volvo did not confirm whether the vehicle acted.");
+                if (!IsSuccess(response)) return new ProviderDelivery(false, null, "rejected");
+                using var document = TryParse(response.JsonBody);
+                if (document is null || Property(document.RootElement, "data") is not { ValueKind: JsonValueKind.Object } data)
+                    throw new CommandOutcomeUnknownException("Volvo returned an unreadable command result.");
+                var status = MeaningfulString(data, "invokeStatus")?.ToUpperInvariant();
+                if (status is "REJECTED" or "NOT_ALLOWED" or "FAILED" or "NOT_SUPPORTED"
+                    or "EXPIRED" or "CAR_IN_SLEEP_MODE" or "VEHICLE_IN_SLEEP" or "CAR_ERROR"
+                    or "NOT_ALLOWED_PRIVACY_ENABLED" or "NOT_ALLOWED_WRONG_USAGE_MODE"
+                    or "UNABLE_TO_LOCK_DOOR_OPEN" or "UNLOCK_TIME_FRAME_PASSED"
+                    or "INVOCATION_SPECIFIC_ERROR")
+                {
+                    return new ProviderDelivery(false, null, "rejected");
+                }
+
+                if (status is "UNKNOWN" or "TIMEOUT" or "CONNECTION_FAILURE"
+                    or "DELIVERY_TIMEOUT" or "CAR_TIMEOUT")
+                {
+                    throw new CommandOutcomeUnknownException(
+                        "Volvo could not confirm the vehicle outcome.");
+                }
+
+                return status is "COMPLETED" or "SUCCESS" or "DELIVERED"
+                    or "RUNNING" or "WAITING" or "ACCEPTED" or "SENT"
+                    ? new ProviderDelivery(true, "volvo-acknowledged-" + Guid.NewGuid().ToString("N"), null)
+                    : throw new CommandOutcomeUnknownException(
+                        "Volvo returned an unrecognized command outcome.");
+            }
+            finally { commandSendGate.Release(); }
+        });
+
+    /// <summary>An authenticated read. A refused bearer is renewed and the read replayed once.</summary>
+    private async Task<VolvoHttpResponse> SendAsync(
+        string path, VolvoRequestScope scope, CancellationToken cancellationToken = default)
+    {
+        var token = await AccessTokenAsync(scope.AccountId, null, cancellationToken).ConfigureAwait(false);
+        var response = await SendRawAsync(path, ReadHeaders(scope, token), null, cancellationToken)
+            .ConfigureAwait(false);
+        if (response.StatusCode != 401 || token is null)
+        {
+            return response;
+        }
+
+        var renewed = await AccessTokenAsync(scope.AccountId, token, cancellationToken).ConfigureAwait(false);
+        return renewed is null || renewed == token
+            ? response
+            : await SendRawAsync(path, ReadHeaders(scope, renewed), null, cancellationToken)
+                .ConfigureAwait(false);
+    }
+
+    private static Dictionary<string, string> ReadHeaders(VolvoRequestScope scope, string? token)
+    {
+        var headers = new Dictionary<string, string>();
+        if (scope.Vin is { } vin)
+        {
+            headers["vin"] = vin;
+        }
+
+        if (token is not null)
+        {
+            headers["authorization"] = $"Bearer {token}";
+        }
+
+        return headers;
+    }
+
+    private async Task<VolvoHttpResponse> SendRawAsync(
+        string path, IReadOnlyDictionary<string, string> extraHeaders, string? body,
+        CancellationToken cancellationToken)
+    {
+        if (fixtureMode && !IsFixturePath(path))
+        {
+            throw new InvalidOperationException($"Fixture mode refuses unlisted path '{path}'.");
+        }
+
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["accept"] = "application/json",
+            ["vcc-api-key"] = options.ApiKey,
+            ["user-agent"] = "Hisingen-Windows/1.0"
+        };
+        if (fixtureMode)
+        {
+            headers["x-hisingen-fixture"] = "1";
+        }
+
+        foreach (var (key, value) in extraHeaders)
+        {
+            headers[key] = value;
+        }
+
+        return await transport.SendAsync(path, headers, body, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static bool IsFixturePath(string path) =>
+        path is VehiclesPath or EnergyPath or StatusPath or "/oauth/token" or "/oauth/userinfo" or "/command-list"
+        || (path.StartsWith("/command/", StringComparison.Ordinal)
+            && VolvoCommandSink.AllowedEndpoint(path[9..], VolvoCommandSink.KnownEndpoints))
+        || IsNowStatusPath(path)
+        || (path.StartsWith($"{VehiclesPath}/", StringComparison.Ordinal)
+            && path.Length > VehiclesPath.Length + 1
+            && !path.Contains("?", StringComparison.Ordinal)
+            && !path.Contains("..", StringComparison.Ordinal));
+
+    private static bool IsSuccess(VolvoHttpResponse response) =>
+        response.StatusCode is >= 200 and <= 299;
+
+    private static bool IsRateLimited(VolvoHttpResponse response) => response.StatusCode == 429;
+
+    private static JsonDocument? TryParse(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonDocument.Parse(json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static JsonElement Payload(JsonElement root) =>
+        root.ValueKind == JsonValueKind.Object && root.TryGetProperty("data", out var data)
+        && data.ValueKind == JsonValueKind.Object ? data : root;
+
+    private static IEnumerable<JsonElement> Entries(JsonElement root)
+    {
+        if (root.ValueKind == JsonValueKind.Array)
+        {
+            return [.. root.EnumerateArray().Select(element => element.Clone())];
+        }
+
+        if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("data", out var data)
+            && data.ValueKind == JsonValueKind.Array)
+        {
+            return [.. data.EnumerateArray().Select(element => element.Clone())];
+        }
+
+        return [];
+    }
+
+    private static JsonElement? Property(JsonElement parent, string name) =>
+        parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var value) ? value : null;
+
+    private static JsonElement? Nested(JsonElement parent, string name)
+    {
+        var element = Property(parent, name);
+        return element is { ValueKind: JsonValueKind.Object } ? element : null;
+    }
+
+    private static string? ReadString(JsonElement element) =>
+        element.ValueKind == JsonValueKind.String ? element.GetString() : null;
+
+    private static string? ReadString(JsonElement parent, string name)
+    {
+        var element = Property(parent, name);
+        return element is null ? null : ReadString(element.Value);
+    }
+
+    private static string? MeaningfulString(JsonElement parent, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            var meaningful = VolvoTelemetry.Meaningful(ReadString(parent, name));
+            if (meaningful is not null)
+            {
+                return meaningful;
+            }
+        }
+
+        return null;
+    }
+
+    private static string? FirstMeaningful(JsonElement? first, JsonElement? second, params string[] names) =>
+        (first is { } leading ? MeaningfulString(leading, names) : null)
+        ?? (second is { } fallback ? MeaningfulString(fallback, names) : null);
+
+    private static double? FiniteNumber(JsonElement? element) =>
+        element is { ValueKind: JsonValueKind.Number } value
+        && value.TryGetDouble(out var number) && double.IsFinite(number) ? number : null;
+
+    private static double? FirstNumber(JsonElement parent, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (FiniteNumber(Property(parent, name)) is { } number)
+            {
+                return number;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool? Bool(JsonElement parent, string name)
+    {
+        var element = Property(parent, name);
+        return element is null ? null : Bool(element.Value);
+    }
+
+    private static bool? Bool(JsonElement? element) => element is { } value ? Bool(value) : null;
+
+    private static bool? Bool(JsonElement element) => element.ValueKind switch
+    {
+        JsonValueKind.True => true,
+        JsonValueKind.False => false,
+        _ => null
+    };
+
+    private static IReadOnlyList<string> ParseScopes(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return [];
+        }
+
+        return [.. raw.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.Ordinal)];
+    }
+
+    private static (VolvoScopeTier Tier, bool DropsLocation)? NextCascadeStep(PendingFlow flow)
+    {
+        if (flow.Tier is not { } current)
+        {
+            return null;
+        }
+
+        for (var index = 0; index < CascadeSteps.Length - 1; index++)
+        {
+            if (CascadeSteps[index].Tier == current && CascadeSteps[index].DropsLocation == flow.DropsLocation)
+            {
+                return CascadeSteps[index + 1];
+            }
+        }
+
+        return null;
+    }
+
+    private readonly record struct PendingFlow(
+        string AccountId,
+        string RedirectUri,
+        IReadOnlyList<string> Scopes,
+        CredentialGrant Grant,
+        VolvoScopeTier? Tier,
+        bool DropsLocation,
+        bool RestrictedWanted);
+
+    private readonly record struct TokenGrant(
+        string AccessToken, string? RefreshToken, double ExpiresIn, IReadOnlyList<string> Scopes);
+
+    private sealed record VolvoCommandGrant(string RefreshToken, string Subject, string[] Scopes);
+}
