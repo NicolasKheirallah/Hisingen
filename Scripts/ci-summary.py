@@ -80,24 +80,31 @@ def lint_workflows(root):
 
 
 ALWAYS_REQUIRED = ("portable-checks", "changes")
-NATIVE_REQUIRED = ("build-and-test", "package-arch", "package")
+NATIVE_REQUIRED = ("build-and-test",)
+PACKAGE_REQUIRED = ("package-arch", "package")
 
 
 def require_ci_success(results):
-    """Every job must succeed. The macOS jobs may be skipped, and only when the change
-    detector said the diff cannot affect the built app."""
-    if set(results) != set(ALWAYS_REQUIRED + NATIVE_REQUIRED):
+    """Require every selected validation lane to succeed and every unselected lane to skip."""
+    if set(results) != set(ALWAYS_REQUIRED + NATIVE_REQUIRED + PACKAGE_REQUIRED):
         raise ValueError("The required CI result set changed or is incomplete")
     unsuccessful = {name: results[name].get("result") for name in ALWAYS_REQUIRED if results[name].get("result") != "success"}
     if unsuccessful:
         raise ValueError(f"Required jobs did not succeed: {unsuccessful}")
     native = results["changes"].get("outputs", {}).get("native")
-    if native not in ("true", "false"):
-        raise ValueError("The change detector did not report whether the macOS lanes were needed")
-    allowed = ("success",) if native == "true" else ("success", "skipped")
-    unsuccessful = {name: results[name].get("result") for name in NATIVE_REQUIRED if results[name].get("result") not in allowed}
+    package = results["changes"].get("outputs", {}).get("package")
+    if native not in ("true", "false") or package not in ("true", "false"):
+        raise ValueError("The change detector did not report whether the native and packaging lanes were needed")
+    if package == "true" and native != "true":
+        raise ValueError("The change detector cannot require packaging without native validation")
+    allowed = "success" if native == "true" else "skipped"
+    unsuccessful = {name: results[name].get("result") for name in NATIVE_REQUIRED if results[name].get("result") != allowed}
     if unsuccessful:
-        raise ValueError(f"Required jobs did not succeed: {unsuccessful}")
+        raise ValueError(f"Native jobs did not match the selected CI contract: {unsuccessful}")
+    allowed = "success" if package == "true" else "skipped"
+    unsuccessful = {name: results[name].get("result") for name in PACKAGE_REQUIRED if results[name].get("result") != allowed}
+    if unsuccessful:
+        raise ValueError(f"Packaging jobs did not match the selected CI contract: {unsuccessful}")
 
 
 def soak_duration(raw):
