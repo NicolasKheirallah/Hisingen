@@ -5,6 +5,15 @@ import Foundation
 enum PolestarSignInPage {
     /// Text the sign-in page shows when it rejects the e-mail or password.
     static let invalidCredentialsMarker = "ERR001"
+    private static let keycloakInvalidCredentialsMarker = "Invalid username or password"
+    private static let keycloakHost = "auth.polestar.com"
+
+    private static let keycloakLoginActionRegex = try? NSRegularExpression(
+        pattern: #""loginAction"\s*:\s*(["'])(.+?)\1"#
+    )
+    private static let keycloakPageIDRegex = try? NSRegularExpression(
+        pattern: #""pageId"\s*:\s*(["'])(.+?)\1"#
+    )
 
     /// Keys under which the page can carry its resume path, in markup or in inline script.
     private static let resumePathKeys = ["url", "action", "resumePath", "pf.resumePath"]
@@ -45,8 +54,48 @@ enum PolestarSignInPage {
         return value.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_./~%".contains($0)) }
     }
 
-    /// Whether a response page reports rejected credentials.
+    static func keycloakLoginAction(in html: String, relativeTo baseURL: URL?) -> URL? {
+        guard let value = keyedValue(in: html, regex: keycloakLoginActionRegex),
+              let url = URL(string: unescapeKeycloakURL(value), relativeTo: baseURL)?.absoluteURL,
+              url.scheme?.lowercased() == "https",
+              url.host?.lowercased() == keycloakHost,
+              url.user == nil,
+              url.password == nil else { return nil }
+        return url
+    }
+
+    static func keycloakPageID(in html: String) -> String? {
+        keyedValue(in: html, regex: keycloakPageIDRegex)
+    }
+
+    private static func keyedValue(in html: String, regex: NSRegularExpression?) -> String? {
+        guard let regex else { return nil }
+        let range = NSRange(html.startIndex..., in: html)
+        guard let match = regex.firstMatch(in: html, range: range),
+              let valueRange = Range(match.range(at: 2), in: html) else { return nil }
+        return String(html[valueRange])
+    }
+
+    static func unescapeKeycloakURL(_ value: String) -> String {
+        var result = value.replacingOccurrences(of: #"\/"#, with: "/")
+            .replacingOccurrences(of: "&amp;", with: "&", options: [.caseInsensitive])
+            .replacingOccurrences(of: "&#38;", with: "&")
+            .replacingOccurrences(of: "&#x26;", with: "&", options: [.caseInsensitive])
+        let escapes = [
+            (#"\u0026"#, "&"), (#"\u002f"#, "/"), (#"\u003a"#, ":"),
+            (#"\x26"#, "&"), (#"\x2f"#, "/"), (#"\x3a"#, ":")
+        ]
+        for (escaped, replacement) in escapes {
+            result = result.replacingOccurrences(
+                of: escaped, with: replacement, options: [.caseInsensitive]
+            )
+        }
+        return result
+    }
+
+    /// Whether a PingFederate or Keycloak response page reports rejected credentials.
     static func rejectsCredentials(_ html: String) -> Bool {
         html.contains(invalidCredentialsMarker)
+            || html.range(of: keycloakInvalidCredentialsMarker, options: [.caseInsensitive]) != nil
     }
 }

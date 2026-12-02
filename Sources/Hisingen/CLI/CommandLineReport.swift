@@ -40,6 +40,7 @@ struct CommandLineSendReport: Codable, Equatable, Sendable {
         case confirmationRequired = "confirmation-required"
         /// Not sent, and safe to retry: busy, telemetry still loading, or the selection moved.
         case notSent = "not-sent"
+        case unknown
     }
 
     let status: Status
@@ -74,6 +75,7 @@ enum CommandLineExit: Int32 {
         case .refused: return CommandLineExit.refused.rawValue
         case .confirmationRequired: return CommandLineExit.confirmationRequired.rawValue
         case .notSent: return CommandLineExit.notSent.rawValue
+        case .unknown: return CommandLineExit.failure.rawValue
         }
     }
 }

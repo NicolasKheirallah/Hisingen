@@ -461,7 +461,7 @@ class AutoRecoveryTests(unittest.TestCase):
 
         with patch.dict(os.environ, {"CI_HEAD_SHA": "abc"}), patch.object(release, "run", side_effect=fake), patch.object(release, "latest_tag", return_value="v1.1.0"), patch.object(release, "plist_at", return_value={"CFBundleShortVersionString": "1.1.0"}):
             release.auto()
-        self.assertIn(("gh", "workflow", "run", "release.yml", "--ref", "v1.1.0", "-f", "tag=v1.1.0"), calls)
+        self.assertIn(("gh", "workflow", "run", "release.yml", "--ref", "main", "-f", "tag=v1.1.0"), calls)
         self.assertFalse(any("push" in c for c in calls))
 
     def test_stale_ci_does_not_tag_or_prepare(self):
@@ -625,6 +625,12 @@ class WorkflowGatingTests(unittest.TestCase):
         text = (ROOT / ".github/workflows/release.yml").read_text()
         self.assertIn("notarize", self.parse_jobs(text), "release.yml jobs were not parsed")
         self.assertEqual(self.ungated_jobs(text), [])
+
+    def test_release_workflow_runs_only_from_trusted_main(self):
+        text = (ROOT / ".github/workflows/release.yml").read_text()
+        self.assertNotIn('tags: ["v*"]', text)
+        self.assertIn('test "$REQUEST_REF" = "refs/heads/main"', text)
+        self.assertNotIn("HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}\n        run: |\n          python3", text)
 
     def test_the_check_catches_the_shape_that_skipped_the_3_0_2_release(self):
         workflow = (

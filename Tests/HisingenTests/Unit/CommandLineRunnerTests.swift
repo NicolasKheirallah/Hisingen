@@ -141,6 +141,17 @@ struct CommandLineRunnerTests {
     }
 
     @Test
+    func unsentRefreshReportsFailureInBothOutputModes() {
+        for json in [false, true] {
+            let recorder = OutputRecorder()
+            let code = CommandLineEntryPoint.unsentAnswer(
+                "busy", invocation: .vehicles(json: json, refresh: true), output: recorder.output)
+            #expect(code == CommandLineExit.notSent.rawValue)
+            #expect(recorder.standardError == ["busy\n"])
+        }
+    }
+
+    @Test
     func anUnusableArgumentExitsWithTheUsageCodeAndRepeatsTheUsage() async {
         let recorder = OutputRecorder()
         let sender = StubSender()
