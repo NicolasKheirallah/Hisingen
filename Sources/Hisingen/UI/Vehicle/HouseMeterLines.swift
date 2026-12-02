@@ -61,18 +61,7 @@ struct HouseMeterLines: View {
                         .hisType(.micro)
                         .foregroundStyle(HisingenTheme.inkMuted)
                 }
-                if !lines.details.isEmpty {
-                    DisclosureGroup(L10n.text("House Meter")) {
-                        VStack(spacing: 6) {
-                            ForEach(lines.details) { detail in
-                                KVRow(detail.label, detail.value, info: detail.info)
-                            }
-                        }
-                        .padding(.top, 6)
-                    }
-                    .disclosureGroupStyle(WholeRowDisclosureStyle())
-                    .hisType(.body, weight: .medium)
-                }
+                meterDetails(lines.details)
             } else if case .unauthorized = meter.link {
                 Text(L10n.text("Perific did not accept the saved login. Sign in again in Settings, Electricity."))
                     .hisType(.label)
@@ -115,8 +104,50 @@ struct HouseMeterLines: View {
                         .hisType(.micro)
                         .foregroundStyle(HisingenTheme.inkMuted)
                 }
+                meterDetails(lines.details, phases: lines.phases)
             }
         }
         .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private func meterDetails(_ details: [HouseMeterPresentation.Detail],
+                              phases: [TibberLivePresentation.Phase] = []) -> some View {
+        if !details.isEmpty || !phases.isEmpty {
+            DisclosureGroup(L10n.text("House Meter")) {
+                VStack(spacing: 6) {
+                    ForEach(details) { detail in
+                        KVRow(detail.label, detail.value, info: detail.info)
+                    }
+                    ForEach(phases) { phase in
+                        phaseReading(phase)
+                    }
+                }
+                .padding(.top, 6)
+            }
+            .disclosureGroupStyle(WholeRowDisclosureStyle())
+            .hisType(.body, weight: .medium)
+        }
+    }
+
+    private func phaseReading(_ phase: TibberLivePresentation.Phase) -> some View {
+        let current = phase.amps.map { L10n.format("%@ A", Format.number($0)) }
+        let voltage = phase.volts.map { L10n.format("%@ V", Format.number($0, decimals: 0)) }
+        let value = [current, voltage].compactMap { $0 }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 4) {
+            KVRow("L\(phase.id)", value)
+            if let fuse = phase.fuseAmps, let remaining = phase.headroomAmps {
+                ProgressView(value: fuse - remaining, total: fuse)
+                    .progressViewStyle(.linear)
+                    .tint(HisingenTheme.inkMuted)
+                    .accessibilityHidden(true)
+                Text(L10n.format("%@ · %@", L10n.text("Available"), L10n.format("%@ A", Format.number(remaining))))
+                    .hisType(.label)
+                    .foregroundStyle(HisingenTheme.inkMuted)
+                    .monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }

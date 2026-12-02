@@ -2455,7 +2455,7 @@
 "Spot Cost" = "Spotkosten";
 "Electricity price outlook" = "Prijsverwachting elektriciteit";
 "Planned window from %@" = "Gepland venster vanaf %@";
-"Between %@ and %@ kr per kWh. %@" = "Tussen %@ en %@ kr per kWh. %@";
+"Between %@ and %@ %@ per kWh. %@" = "Tussen %@ en %@ %@ per kWh. %@";
 "The car has its own charging schedules. The planner does not use them" = "The car has its own charging schedules: the planner does not use them";
 "fetched %@" = "opgehaald %@";
 "The vehicle's location suggests %@" = "De locatie van het voertuig suggereert %@";
@@ -2570,7 +2570,7 @@
 "Window State Not Reported" = "Raamstatus niet gemeld";
 "Windows Closed" = "Ramen gesloten";
 "Windows Open" = "Ramen open";
-"kr per kWh" = "kr/kWh";
+"%@ per kWh" = "%@/kWh";
 "≈%@ to target at your %@/kWh setting" = "≈%@ tot het doel bij je instelling van %@/kWh";
 
 "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept." = "Snapshots, opgeslagen afbeeldingen, laad- en brandstofgeschiedenis, telemetrie, gezondheidslogboeken, luchtkwaliteit, opdrachtlogboeken, en de naam en het thema van dit voertuig worden permanent verwijderd. Accountgegevens blijven bewaard.";
@@ -2962,7 +2962,7 @@
 "Since Last Charge" = "Sinds het laatste laden";
 "Specs" = "Specificaties";
 "Spot-Price Optimised" = "Geoptimaliseerd op spotprijs";
-"Start climate before timed events in calendars you choose. The command targets the currently active vehicle." = "Start de klimaatregeling voor geplande gebeurtenissen in de agenda's die je kiest. De opdracht geldt voor het huidige actieve voertuig.";
+"Start climate before timed events in calendars you choose." = "Start de klimaatregeling vóór afspraken met een tijdstip in de agenda’s die je kiest.";
 "Starts the engine." = "Start de motor.";
 "Success" = "Gelukt";
 "Successfully connected to your Polestar account! Fetching telemetry…" = "Verbonden met je Polestar-account. Telemetrie wordt opgehaald…";
@@ -3255,8 +3255,8 @@
 "Left in convenience mode" = "Achtergelaten in comfortmodus";
 "Convenience mode keeps systems on and can drain the 12 V battery." = "Comfortmodus houdt systemen aan en kan de 12 V-accu leegtrekken.";
 "Mute This Vehicle" = "Dit voertuig dempen";
-"%@ · %@ kr per kWh" = "%@ · %@ kr per kilowattuur";
-"%@ · %@ kr per kWh · planned charging" = "%@ · %@ kr per kilowattuur · geplande lading";
+"%@ · %@ %@ per kWh" = "%@ · %@ %@ per kilowattuur";
+"%@ · %@ %@ per kWh · planned charging" = "%@ · %@ %@ per kilowattuur · geplande lading";
 "Routines" = "Routinereeksen";
 "New Routine" = "Nieuwe routinereeks";
 "Save a sequence of commands to send in order, such as starting climate, setting a charge target and locking." = "Sla een reeks opdrachten op die in volgorde worden verzonden, zoals het starten van de klimaatregeling, een laadlimiet instellen en vergrendelen.";
@@ -4158,7 +4158,8 @@
 "Weekdays" = "Werkdagen";
 "Scheduled Actions" = "Geplande acties";
 "Add scheduled action" = "Geplande actie toevoegen";
-"Runs one action at the time and days you choose, against the vehicle that is active then. Only actions that need no confirmation can be scheduled." = "Voert één actie uit op de tijd en dagen die je kiest, op het voertuig dat dan actief is. Alleen acties zonder bevestiging kunnen worden gepland.";
+"Runs one action at the time and days you choose. Only actions that need no confirmation can be scheduled." = "Voert één actie uit op het tijdstip en de dagen die je kiest. Alleen acties zonder bevestiging kunnen worden gepland.";
+"Choose a vehicle to run this automation." = "Kies een voertuig voor deze automatisering.";
 "No scheduled actions yet." = "Nog geen geplande acties.";
 "Enable %@" = "%@ inschakelen";
 "Arrival & Departure" = "Aankomst en vertrek";
@@ -4423,3 +4424,6 @@
 // English fallback values pending translation
 "Vehicle %@" = "Voertuig %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ items worden verwijderd. Nieuwe verzoeken worden opnieuw vastgelegd zodra ze plaatsvinden.";
+
+"%@ to %@ over %@ while conditioning was reported active." = "Van %@ naar %@ in %@ terwijl de voorconditionering als actief werd gemeld.";
+"Some apparent loss may reverse as the battery warms." = "Een deel van het schijnbare verlies kan verdwijnen als de accu opwarmt.";
