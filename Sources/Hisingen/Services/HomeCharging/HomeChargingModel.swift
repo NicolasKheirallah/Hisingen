@@ -1061,7 +1061,7 @@ final class HomeChargingModel: ObservableObject {
     /// connected, does not answer, or has no slots that far back.
     func sessionPriceSeries(from start: Date, to end: Date) async -> SessionPriceSeries? {
         guard let fetch = tibberPriceSource(), end > start else { return nil }
-        let currency = store.tibberHome?.currency
+        let currency = store.tibberHome?.priceCurrency
         let fee = pairing?.networkFeeOrePerKwh ?? 0
         let tariff = fee > 0 ? GridTariff.flat(orePerKwh: fee) : gridTariff
         guard let points = try? await fetch(start.addingTimeInterval(-900), end.addingTimeInterval(900)) else { return nil }

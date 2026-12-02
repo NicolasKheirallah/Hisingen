@@ -29,6 +29,19 @@ struct SessionPriceSeriesTests {
         #expect(SessionPriceSeries.tibber([slot(60, 1)], gridTariff: .none, from: at(0), to: at(30)) == nil)
     }
 
+    @Test("Tibber's ISO krona and the app's symbol are the same currency")
+    func isoCodeMatchesDisplayedSymbol() throws {
+        // Tibber reports `priceCurrency` as "SEK" while a Swedish install stores "kr". The session
+        // chart compares the series currency against the recorded charger currency, so the two
+        // forms have to resolve to one identity or the comparison silently fails.
+        #expect(chargingCurrency("SEK") == "kr")
+        #expect(chargingCurrency("kr") == "kr")
+        #expect(chargingCurrency(" EUR ") == "€")
+        let series = try #require(SessionPriceSeries.tibber([slot(0, 1)], gridTariff: .none,
+                                                           currency: "SEK", from: at(0), to: at(15)))
+        #expect(series.currency == chargingCurrency("kr"))
+    }
+
     @Test("The price at a moment is the slot it falls in")
     func priceAtMoment() throws {
         let series = try #require(SessionPriceSeries.tibber([slot(0, 1), slot(15, 2)], gridTariff: .none,
@@ -58,7 +71,7 @@ struct SessionPriceSeriesTests {
                                           markupOrePerKwh: 10, otherChargesOrePerKwh: 0, includesVAT: true)
         let bare = try #require(SessionPriceSeries.spot(points, policy: fixed, from: at(0), to: at(15)))
         #expect(bare.basis == .spot)
-        #expect(bare.currency == "SEK")
+        #expect(bare.currency == "kr")
         #expect(bare.slots.first?.pricePerKwh == 1)
 
         let automatic = ElectricityRatePolicy(mode: .automatic, provider: .tibber, contract: .quarterHour,

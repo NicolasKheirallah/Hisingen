@@ -232,10 +232,18 @@ struct ResolvedChargingCost: Equatable, Sendable {
     var usedFallback = false
 }
 
+/// One identity for a session's money, so a stored cost and the price series it is compared with
+/// agree. Price sources report ISO codes while the rest of the app shows symbols
+/// (`preferences.currencySymbol`). This is the only place that mapping lives.
 func chargingCurrency(_ currency: String?) -> String? {
     guard let cleaned = currency?.trimmingCharacters(in: .whitespacesAndNewlines),
           !cleaned.isEmpty else { return nil }
-    return cleaned.uppercased() == "EUR" ? "€" : cleaned
+    switch cleaned.uppercased() {
+    case "SEK", "NOK", "DKK": return "kr"
+    case "EUR": return "€"
+    case "GBP": return "£"
+    default: return cleaned
+    }
 }
 
 extension HistoricalChargingSession {
