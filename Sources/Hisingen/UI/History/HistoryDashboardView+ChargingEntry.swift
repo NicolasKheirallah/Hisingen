@@ -48,7 +48,9 @@ extension HistoryDashboardView {
                     .foregroundStyle(HisingenTheme.semanticCritical)
             }
             if let total = validation.resolvedTotalCost, datesValid {
-                Text(L10n.format("Stored cost: %@", Format.currency(total, symbol: preferences.currencySymbol)))
+                let currency = chargingCurrency(editingChargingSession?.currencySymbol)
+                    ?? chargingCurrency(preferences.currencySymbol)
+                Text(L10n.format("Stored cost: %@", Format.currency(total, symbol: currency)))
                     .hisType(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()

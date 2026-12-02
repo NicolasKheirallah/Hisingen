@@ -206,7 +206,7 @@ struct HomeWallboxLedgerTests {
         #expect(wallbox.isEstimatedCost)
         #expect(wallbox.priceSource == HomeSessionPricer.tariffSource)
         #expect(wallbox.costAssumptions == ["typed-in price used as entered"])
-        let presentation = WallboxSessionPresentation(wallbox, currencyFallback: "kr")
+        let presentation = WallboxSessionPresentation(wallbox)
         #expect(presentation.costLabel == L10n.text("Estimated Electricity Cost"))
         #expect(presentation.costInfo?.contains(HomeSessionPricer.tariffSource) == true)
     }
@@ -221,7 +221,7 @@ struct HomeWallboxLedgerTests {
         #expect(row.wallbox?.cost == nil)
         #expect(row.wallbox?.partialCost == 5.0)
         #expect(row.wallbox?.missingKwh == 5.4)
-        let presentation = try #require(row.wallbox.map { WallboxSessionPresentation($0, currencyFallback: "kr") })
+        let presentation = try #require(row.wallbox.map(WallboxSessionPresentation.init))
         #expect(presentation.costValue?.contains("5.40") == true || presentation.costValue?.contains("5,40") == true)
         #expect(ledger.domainSession(from: row).resolvedCost(policy: .fixed, fallbackPricePerKwh: 2) == nil)
     }
