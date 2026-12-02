@@ -4417,6 +4417,18 @@
 "Vehicle %@" = "Veicolo %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ voci verranno eliminate. Le nuove richieste verranno registrate di nuovo man mano che avvengono.";
 
+// Solar charging advice.
+"Solar charging advice" = "Consiglio per la ricarica solare";
+"Solar advice is available at the paired charger." = "Il consiglio solare è disponibile presso il caricatore associato.";
+"Link a charger to a saved charge location to see solar advice." = "Associa un caricatore a un luogo di ricarica salvato per vedere il consiglio solare.";
+"Choose the paired charge location for this forecast." = "Scegli il luogo di ricarica associato per questa previsione.";
+"Solar advice needs a current battery reading and charge limit." = "Il consiglio solare richiede un livello di batteria recente e un limite di ricarica.";
+"Waiting for a live grid reading with export data." = "In attesa di una lettura in tempo reale dell’immissione in rete.";
+"Grid export" = "Immissione in rete";
+"Estimated panel output" = "Potenza solare stimata";
+"Grid export and forecast output cover the planned charging rate." = "L’immissione in rete e la potenza solare prevista coprono la potenza di ricarica pianificata.";
+"Grid export or forecast output is below the planned charging rate." = "L’immissione in rete o la potenza solare prevista è inferiore alla potenza di ricarica pianificata.";
+"Stronger sun forecast at %@." = "Sole più intenso previsto: %@.";
 "Any hour" = "Qualsiasi ora";
 "One peak per day" = "Un picco al giorno";
 "One peak per day, half weight at night" = "Un picco al giorno, con peso dimezzato di notte";

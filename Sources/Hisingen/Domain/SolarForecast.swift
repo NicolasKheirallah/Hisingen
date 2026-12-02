@@ -63,6 +63,8 @@ struct SolarForecast: Equatable, Sendable {
     let points: [SolarForecastPoint]
     /// The zone of the place the radiation was forecast for. Hours are read on that place's clock.
     var timeZone: TimeZone = .current
+    /// When this forecast was received. A cached response continues to carry its original date.
+    var fetchedAt: Date? = nil
 
     var isEmpty: Bool { points.isEmpty }
 

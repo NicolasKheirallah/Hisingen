@@ -4433,6 +4433,18 @@
 "Selected Session Samples" = "Selected Session Samples";
 "Selected session" = "Selected session";
 
+// Solar charging advice.
+"Solar charging advice" = "Solar charging advice";
+"Solar advice is available at the paired charger." = "Solar advice is available at the paired charger.";
+"Link a charger to a saved charge location to see solar advice." = "Link a charger to a saved charge location to see solar advice.";
+"Choose the paired charge location for this forecast." = "Choose the paired charge location for this forecast.";
+"Solar advice needs a current battery reading and charge limit." = "Solar advice needs a current battery reading and charge limit.";
+"Waiting for a live grid reading with export data." = "Waiting for a live grid reading with export data.";
+"Grid export" = "Grid export";
+"Estimated panel output" = "Estimated panel output";
+"Grid export and forecast output cover the planned charging rate." = "Grid export and forecast output cover the planned charging rate.";
+"Grid export or forecast output is below the planned charging rate." = "Grid export or forecast output is below the planned charging rate.";
+"Stronger sun forecast at %@." = "Stronger sun forecast at %@.";
 "Any hour" = "Any hour";
 "One peak per day" = "One peak per day";
 "One peak per day, half weight at night" = "One peak per day, half weight at night";

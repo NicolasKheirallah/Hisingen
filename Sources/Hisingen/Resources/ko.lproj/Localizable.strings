@@ -4417,6 +4417,18 @@
 "Vehicle %@" = "차량 %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@개의 기록이 삭제됩니다. 이후 요청은 발생하는 대로 다시 기록됩니다.";
 
+// Solar charging advice.
+"Solar charging advice" = "태양광 충전 안내";
+"Solar advice is available at the paired charger." = "연결된 충전기에서 태양광 충전 안내를 볼 수 있습니다.";
+"Link a charger to a saved charge location to see solar advice." = "태양광 충전 안내를 보려면 충전기를 저장된 충전 위치에 연결하세요.";
+"Choose the paired charge location for this forecast." = "이 예보에 연결된 충전 위치를 선택하세요.";
+"Solar advice needs a current battery reading and charge limit." = "태양광 충전 안내에는 최신 배터리 잔량과 충전 한도가 필요합니다.";
+"Waiting for a live grid reading with export data." = "전력망으로 보내는 전력의 실시간 측정값을 기다리는 중입니다.";
+"Grid export" = "전력망 송전";
+"Estimated panel output" = "예상 패널 출력";
+"Grid export and forecast output cover the planned charging rate." = "전력망 송전량과 예상 패널 출력이 계획된 충전 전력을 충당합니다.";
+"Grid export or forecast output is below the planned charging rate." = "전력망 송전량 또는 예상 패널 출력이 계획된 충전 전력보다 낮습니다.";
+"Stronger sun forecast at %@." = "%@에 일사량이 더 높을 것으로 예상됩니다.";
 "Any hour" = "모든 시간대";
 "One peak per day" = "하루에 최대치 하나";
 "One peak per day, half weight at night" = "하루에 최대치 하나, 야간은 절반만 반영";
