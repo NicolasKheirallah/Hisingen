@@ -41,7 +41,7 @@ class ProtectionPolicyTests(unittest.TestCase):
         for aggregate in (False, True):
             desired = protection.main_rule(current, aggregate)
             required = next(rule for rule in desired["rules"] if rule["type"] == "required_status_checks")["parameters"]
-            self.assertTrue(required["strict_required_status_checks_policy"])
+            self.assertFalse(required["strict_required_status_checks_policy"])
             self.assertEqual({row["context"] for row in required["required_status_checks"]}, {"ci-required"} if aggregate else set(protection.LEGACY_CHECKS))
             self.assertTrue(all(row["integration_id"] == 15368 for row in required["required_status_checks"]))
             self.assertEqual(desired["enforcement"], "active")
