@@ -3255,6 +3255,7 @@
 "Vehicle Calculation. Share of the period's energy used for driving, climate, the battery and other systems." = "Fordonsberäkning. Andel av periodens energi som används för körning, klimat, batteri och andra system.";
 "Cold Battery" = "Kallt batteri";
 "Charging power may be limited while the battery is cold." = "Laddningseffekten kan begränsas när batteriet är kallt.";
+"Possible DC taper" = "Möjlig minskning vid DC-laddning";
 "Other" = "Övrigt";
 "Bulb failure" = "Lampfel";
 "Include VIN and registration" = "Inkludera VIN och registreringsbevis";
@@ -4435,5 +4436,28 @@
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ poster tas bort. Nya förfrågningar sparas igen när de sker.";
 "Estimated AC Efficiency" = "Uppskattad verkningsgrad vid AC-laddning";
 "The range allows for the battery percentage to round to whole points. The estimated loss of %@ can include battery heating and power used by other vehicle systems." = "Intervallet tar hänsyn till att batterinivån avrundas till hela procentenheter. I den uppskattade förlusten på %@ kan energi till batterivärme och bilens övriga system ingå.";
+
+// Solar charging advice.
+"Solar charging advice" = "Råd om solcellsladdning";
+"Solar advice is available at the paired charger." = "Solrådet visas vid den parkopplade laddaren.";
+"Link a charger to a saved charge location to see solar advice." = "Koppla en laddare till en sparad laddplats för att se solrådet.";
+"Choose the paired charge location for this forecast." = "Välj den parkopplade laddplatsen för prognosen.";
+"Solar advice needs a current battery reading and charge limit." = "Solrådet behöver en aktuell batterinivå och en laddgräns.";
+"Waiting for a live grid reading with export data." = "Väntar på en aktuell mätning av effekten som matas ut på elnätet.";
+"Grid export" = "Inmatning till elnätet";
+"Estimated panel output" = "Uppskattad solcellseffekt";
+"Grid export and forecast output cover the planned charging rate." = "Inmatningen till elnätet och den prognostiserade solcellseffekten täcker den planerade laddeffekten.";
+"Grid export or forecast output is below the planned charging rate." = "Inmatningen till elnätet eller den prognostiserade solcellseffekten ligger under den planerade laddeffekten.";
+"Stronger sun forecast at %@." = "Starkare sol väntas vid %@.";
+"Any hour" = "Valfri timme";
+"One peak per day" = "En topp per dygn";
+"One peak per day, half weight at night" = "En topp per dygn, halv vikt på natten";
+"Monthly Demand Peaks" = "Månadens effekttoppar";
+"Demand rule" = "Regel för effekttoppar";
+"No completed meter hours available." = "Det finns inga avslutade mättimmar.";
+"Estimated household cap" = "Beräknad effektgräns för hushållet";
+"Estimated household cap: %@" = "Beräknad effektgräns för hushållet: %@";
+"No window fits the cap with available meter data." = "Inget tidsfönster klarar gränsen med tillgängliga mätvärden.";
+"The cap filters suggested charging windows using past household demand. It does not control the charger." = "Gränsen filtrerar laddförslag utifrån hushållets tidigare effektuttag. Den styr inte laddaren.";
 "%@ to %@ over %@ while conditioning was reported active." = "Från %@ till %@ på %@ medan förkonditionering rapporterades vara aktiv.";
 "Some apparent loss may reverse as the battery warms." = "En del av den upplevda förlusten kan återgå när batteriet värms upp.";

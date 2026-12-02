@@ -3221,6 +3221,7 @@
 "Vehicle Calculation. Share of the period's energy used for driving, climate, the battery and other systems." = "차량 계산값. 해당 기간 에너지 중 주행, 공조, 배터리 및 기타 시스템에 쓰인 비율입니다.";
 "Cold Battery" = "차가운 배터리";
 "Charging power may be limited while the battery is cold." = "배터리가 차가울 때는 충전 출력이 제한될 수 있습니다.";
+"Possible DC taper" = "DC 충전 속도가 줄어들 수 있음";
 "Other" = "기타";
 "Bulb failure" = "전구 고장";
 "Include VIN and registration" = "VIN 및 등록 정보 포함";
@@ -4418,5 +4419,28 @@
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@개의 기록이 삭제됩니다. 이후 요청은 발생하는 대로 다시 기록됩니다.";
 "Estimated AC Efficiency" = "예상 AC 충전 효율";
 "The range allows for the battery percentage to round to whole points. The estimated loss of %@ can include battery heating and power used by other vehicle systems." = "범위는 배터리 잔량이 정수 퍼센트로 반올림되는 오차를 반영합니다. 예상 손실 %@에는 배터리 가열과 기타 차량 시스템에 사용된 전력이 포함될 수 있습니다.";
+
+// Solar charging advice.
+"Solar charging advice" = "태양광 충전 안내";
+"Solar advice is available at the paired charger." = "연결된 충전기에서 태양광 충전 안내를 볼 수 있습니다.";
+"Link a charger to a saved charge location to see solar advice." = "태양광 충전 안내를 보려면 충전기를 저장된 충전 위치에 연결하세요.";
+"Choose the paired charge location for this forecast." = "이 예보에 연결된 충전 위치를 선택하세요.";
+"Solar advice needs a current battery reading and charge limit." = "태양광 충전 안내에는 최신 배터리 잔량과 충전 한도가 필요합니다.";
+"Waiting for a live grid reading with export data." = "전력망으로 보내는 전력의 실시간 측정값을 기다리는 중입니다.";
+"Grid export" = "전력망 송전";
+"Estimated panel output" = "예상 패널 출력";
+"Grid export and forecast output cover the planned charging rate." = "전력망 송전량과 예상 패널 출력이 계획된 충전 전력을 충당합니다.";
+"Grid export or forecast output is below the planned charging rate." = "전력망 송전량 또는 예상 패널 출력이 계획된 충전 전력보다 낮습니다.";
+"Stronger sun forecast at %@." = "%@에 일사량이 더 높을 것으로 예상됩니다.";
+"Any hour" = "모든 시간대";
+"One peak per day" = "하루에 최대치 하나";
+"One peak per day, half weight at night" = "하루에 최대치 하나, 야간은 절반만 반영";
+"Monthly Demand Peaks" = "월간 최대 수요 전력";
+"Demand rule" = "최대 수요 전력 산정 방식";
+"No completed meter hours available." = "완료된 시간 단위 계량 데이터가 없습니다.";
+"Estimated household cap" = "가정의 예상 전력 상한";
+"Estimated household cap: %@" = "가정의 예상 전력 상한: %@";
+"No window fits the cap with available meter data." = "현재 계량 데이터로는 상한을 충족하는 시간대가 없습니다.";
+"The cap filters suggested charging windows using past household demand. It does not control the charger." = "가정의 과거 전력 사용량으로 추천 충전 시간대를 제한합니다. 충전기를 제어하지는 않습니다.";
 "%@ to %@ over %@ while conditioning was reported active." = "컨디셔닝이 활성 상태로 보고된 %@에서 %@까지의 변화에 %@이 걸렸습니다.";
 "Some apparent loss may reverse as the battery warms." = "배터리가 따뜻해지면 표시된 감소량 중 일부가 회복될 수 있습니다.";
