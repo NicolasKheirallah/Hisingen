@@ -39,7 +39,7 @@ private func liveBody(enabled: Bool, url: String? = nil) -> String {
 
 // MARK: - Socket
 
-@Suite("Tibber live socket")
+@Suite("Tibber Pulse socket")
 struct TibberPulseSocketTests {
     private func open(_ connection: ScriptedSocketConnection) async throws -> TibberLiveSocket {
         let opened = Task {
@@ -148,7 +148,7 @@ struct TibberPulseSocketTests {
 
 // MARK: - Presentation
 
-@Suite("Tibber live presentation")
+@Suite("Tibber Pulse presentation")
 struct TibberPulsePresentationTests {
     private func reading(age: TimeInterval = 10, power: Double = 3_400, production: Double? = nil) -> TibberLiveMeasurement {
         TibberLiveMeasurement(observedAt: t0.addingTimeInterval(-age), powerW: power, productionW: production)
@@ -301,7 +301,7 @@ private final class LiveHarness {
     }
 }
 
-@Suite("Tibber live model", .serialized)
+@Suite("Tibber Pulse model", .serialized)
 @MainActor
 struct TibberPulseModelTests {
     @Test("A home without a Pulse is reported as such, and no stream is ever opened")

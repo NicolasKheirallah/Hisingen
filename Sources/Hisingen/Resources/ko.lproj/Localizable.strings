@@ -3221,6 +3221,7 @@
 "Vehicle Calculation. Share of the period's energy used for driving, climate, the battery and other systems." = "차량 계산값. 해당 기간 에너지 중 주행, 공조, 배터리 및 기타 시스템에 쓰인 비율입니다.";
 "Cold Battery" = "차가운 배터리";
 "Charging power may be limited while the battery is cold." = "배터리가 차가울 때는 충전 출력이 제한될 수 있습니다.";
+"Possible DC taper" = "DC 충전 속도가 줄어들 수 있음";
 "Other" = "기타";
 "Bulb failure" = "전구 고장";
 "Include VIN and registration" = "VIN 및 등록 정보 포함";
@@ -4428,3 +4429,13 @@
 "Grid export and forecast output cover the planned charging rate." = "전력망 송전량과 예상 패널 출력이 계획된 충전 전력을 충당합니다.";
 "Grid export or forecast output is below the planned charging rate." = "전력망 송전량 또는 예상 패널 출력이 계획된 충전 전력보다 낮습니다.";
 "Stronger sun forecast at %@." = "%@에 일사량이 더 높을 것으로 예상됩니다.";
+"Any hour" = "모든 시간대";
+"One peak per day" = "하루에 최대치 하나";
+"One peak per day, half weight at night" = "하루에 최대치 하나, 야간은 절반만 반영";
+"Monthly Demand Peaks" = "월간 최대 수요 전력";
+"Demand rule" = "최대 수요 전력 산정 방식";
+"No completed meter hours available." = "완료된 시간 단위 계량 데이터가 없습니다.";
+"Estimated household cap" = "가정의 예상 전력 상한";
+"Estimated household cap: %@" = "가정의 예상 전력 상한: %@";
+"No window fits the cap with available meter data." = "현재 계량 데이터로는 상한을 충족하는 시간대가 없습니다.";
+"The cap filters suggested charging windows using past household demand. It does not control the charger." = "가정의 과거 전력 사용량으로 추천 충전 시간대를 제한합니다. 충전기를 제어하지는 않습니다.";

@@ -102,6 +102,16 @@ extension PreferencesStore {
             includesVAT: electricityIncludesVAT
         )
     }
+    var demandPeakRule: MonthlyDemandPeaks.Rule {
+        get { d.string(forKey: "demand_peak_rule").flatMap(MonthlyDemandPeaks.Rule.init(rawValue:)) ?? .distinctDays }
+        set { d.set(newValue.rawValue, forKey: "demand_peak_rule") }
+    }
+
+    var demandPlanCapKw: Double {
+        get { d.double(forKey: "demand_plan_cap_kw") }
+        set { d.set(newValue.isFinite ? max(0, min(newValue, 100)) : 0, forKey: "demand_plan_cap_kw") }
+    }
+
     /// Assumed charger output used to convert the energy still needed into whole
     /// charging hours when the vehicle is not reporting a live charging rate.
     var electricityChargerPowerKw: Double {

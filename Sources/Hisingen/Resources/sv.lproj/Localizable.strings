@@ -3255,6 +3255,7 @@
 "Vehicle Calculation. Share of the period's energy used for driving, climate, the battery and other systems." = "Fordonsberäkning. Andel av periodens energi som används för körning, klimat, batteri och andra system.";
 "Cold Battery" = "Kallt batteri";
 "Charging power may be limited while the battery is cold." = "Laddningseffekten kan begränsas när batteriet är kallt.";
+"Possible DC taper" = "Möjlig minskning vid DC-laddning";
 "Other" = "Övrigt";
 "Bulb failure" = "Lampfel";
 "Include VIN and registration" = "Inkludera VIN och registreringsbevis";
@@ -4445,3 +4446,13 @@
 "Grid export and forecast output cover the planned charging rate." = "Inmatningen till elnätet och den prognostiserade solcellseffekten täcker den planerade laddeffekten.";
 "Grid export or forecast output is below the planned charging rate." = "Inmatningen till elnätet eller den prognostiserade solcellseffekten ligger under den planerade laddeffekten.";
 "Stronger sun forecast at %@." = "Starkare sol väntas vid %@.";
+"Any hour" = "Valfri timme";
+"One peak per day" = "En topp per dygn";
+"One peak per day, half weight at night" = "En topp per dygn, halv vikt på natten";
+"Monthly Demand Peaks" = "Månadens effekttoppar";
+"Demand rule" = "Regel för effekttoppar";
+"No completed meter hours available." = "Det finns inga avslutade mättimmar.";
+"Estimated household cap" = "Beräknad effektgräns för hushållet";
+"Estimated household cap: %@" = "Beräknad effektgräns för hushållet: %@";
+"No window fits the cap with available meter data." = "Inget tidsfönster klarar gränsen med tillgängliga mätvärden.";
+"The cap filters suggested charging windows using past household demand. It does not control the charger." = "Gränsen filtrerar laddförslag utifrån hushållets tidigare effektuttag. Den styr inte laddaren.";

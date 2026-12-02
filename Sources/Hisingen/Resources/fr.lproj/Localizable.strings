@@ -3221,6 +3221,7 @@
 "Vehicle Calculation. Share of the period's energy used for driving, climate, the battery and other systems." = "Calcul du véhicule. Part de l'énergie de la période utilisée pour la conduite, la climatisation, la batterie et les autres systèmes.";
 "Cold Battery" = "Batterie froide";
 "Charging power may be limited while the battery is cold." = "La puissance de recharge peut être limitée tant que la batterie est froide.";
+"Possible DC taper" = "Ralentissement possible en charge CC";
 "Other" = "Autres";
 "Bulb failure" = "Panne d'ampoule";
 "Include VIN and registration" = "Inclure le VIN et l'immatriculation";
@@ -4428,3 +4429,13 @@
 "Grid export and forecast output cover the planned charging rate." = "L’injection sur le réseau et la puissance solaire prévue couvrent la puissance de recharge prévue.";
 "Grid export or forecast output is below the planned charging rate." = "L’injection sur le réseau ou la puissance solaire prévue est inférieure à la puissance de recharge prévue.";
 "Stronger sun forecast at %@." = "Ensoleillement plus fort prévu : %@.";
+"Any hour" = "Toute heure";
+"One peak per day" = "Un pic par jour";
+"One peak per day, half weight at night" = "Un pic par jour, pondéré à moitié la nuit";
+"Monthly Demand Peaks" = "Pics de puissance mensuels";
+"Demand rule" = "Règle de calcul des pics";
+"No completed meter hours available." = "Aucune heure de mesure complète disponible.";
+"Estimated household cap" = "Limite de puissance estimée du foyer";
+"Estimated household cap: %@" = "Limite de puissance estimée du foyer : %@";
+"No window fits the cap with available meter data." = "Aucun créneau ne respecte la limite avec les relevés disponibles.";
+"The cap filters suggested charging windows using past household demand. It does not control the charger." = "La limite filtre les créneaux suggérés selon la consommation passée du foyer. Elle ne pilote pas le chargeur.";

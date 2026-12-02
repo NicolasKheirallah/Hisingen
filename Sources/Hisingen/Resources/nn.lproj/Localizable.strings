@@ -3221,6 +3221,7 @@
 "Vehicle Calculation. Share of the period's energy used for driving, climate, the battery and other systems." = "Køyretøyberekning. Del av energien i perioden som gjekk til køyring, klima, batteri og andre system.";
 "Cold Battery" = "Kaldt batteri";
 "Charging power may be limited while the battery is cold." = "Ladeeffekten kan vere avgrensa medan batteriet er kaldt.";
+"Possible DC taper" = "Mogleg reduksjon ved DC-lading";
 "Other" = "Anna";
 "Bulb failure" = "Pæresvikt";
 "Include VIN and registration" = "Ta med VIN og registrering";
@@ -4428,3 +4429,13 @@
 "Grid export and forecast output cover the planned charging rate." = "Leveringa til straumnettet og varsla solcelleeffekt dekkjer den planlagde ladeeffekten.";
 "Grid export or forecast output is below the planned charging rate." = "Leveringa til straumnettet eller varsla solcelleeffekt er under den planlagde ladeeffekten.";
 "Stronger sun forecast at %@." = "Sterkare sol er venta ved %@.";
+"Any hour" = "Alle timar";
+"One peak per day" = "Éin topp per dag";
+"One peak per day, half weight at night" = "Éin topp per dag, halv vekt om natta";
+"Monthly Demand Peaks" = "Effekttoppane denne månaden";
+"Demand rule" = "Regel for effekttoppar";
+"No completed meter hours available." = "Ingen fullførte måletimar tilgjengelege.";
+"Estimated household cap" = "Estimert effektgrense for bustaden";
+"Estimated household cap: %@" = "Estimert effektgrense for bustaden: %@";
+"No window fits the cap with available meter data." = "Ingen tidsvindauge held seg under grensa med tilgjengelege måledata.";
+"The cap filters suggested charging windows using past household demand. It does not control the charger." = "Grensa filtrerer ladeforslag ut frå tidlegare forbruk i bustaden. Ho styrer ikkje ladaren.";
