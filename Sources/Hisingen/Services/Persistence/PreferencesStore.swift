@@ -24,6 +24,9 @@ final class PreferencesStore {
     init(defaults: UserDefaults = .standard, keychain: KeychainStore = .app) {
         d = defaults
         self.keychain = keychain
+        if !Self.demoModeAvailable {
+            defaults.removeObject(forKey: "demo_mode_v1")
+        }
     }
     var cachedEmail: String?
     /// One Keychain migration attempt per process. A failed attempt leaves the legacy value in

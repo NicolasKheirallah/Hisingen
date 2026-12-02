@@ -98,12 +98,25 @@ extension PreferencesStore {
             }
         }
     }
-    /// Local sample data for screenshots and a network-free look at the UI. It never changes
-    /// accounts and never writes provider credentials; the session controller serves the seeded
-    /// snapshot while this is on.
+    /// Sample data remains available to development and test builds only. A release ignores and
+    /// removes a stale persisted flag so local QA cannot turn the installed app into a demo.
+    static let demoModeAvailable: Bool = {
+#if DEBUG
+        true
+#else
+        false
+#endif
+    }()
+
     var isDemoMode: Bool {
-        get { d.bool(forKey: "demo_mode_v1") }
-        set { d.set(newValue, forKey: "demo_mode_v1") }
+        get { Self.demoModeAvailable && d.bool(forKey: "demo_mode_v1") }
+        set {
+            if Self.demoModeAvailable {
+                d.set(newValue, forKey: "demo_mode_v1")
+            } else {
+                d.removeObject(forKey: "demo_mode_v1")
+            }
+        }
     }
     var activeBrand: VehicleBrand {
         get { VehicleBrand(rawValue: d.string(forKey: "active_vehicle_brand") ?? "") ?? .polestar }

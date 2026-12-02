@@ -27,6 +27,19 @@ struct SettingsPreferenceTests {
     }
 
     @Test
+    func demoModeCannotPersistWithoutBuildSupport() throws {
+        let (preferences, defaults, suite) = try store()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        preferences.isDemoMode = true
+
+        #expect(preferences.isDemoMode == PreferencesStore.demoModeAvailable)
+        if !PreferencesStore.demoModeAvailable {
+            #expect(defaults.object(forKey: "demo_mode_v1") == nil)
+        }
+    }
+
+    @Test
     func plannerAvailabilityFollowsThePriceSourceNotTheCountry() throws {
         let (preferences, defaults, suite) = try store()
         defer { defaults.removePersistentDomain(forName: suite) }

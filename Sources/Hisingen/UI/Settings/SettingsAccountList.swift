@@ -57,19 +57,21 @@ struct SettingsAccountList: View {
                     .hisType(.caption)
                     .foregroundStyle(HisingenTheme.semanticWarning)
             }
-            Toggle(isOn: Binding(
-                get: { preferences.isDemoMode },
-                set: { preferences.isDemoMode = $0 }
-            )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.text("Demo mode"))
-                        .hisType(.body)
-                    Text(L10n.text("Relaunch Hisingen to apply."))
-                        .hisType(.caption)
-                        .foregroundStyle(HisingenTheme.inkMuted)
+            if PreferencesStore.demoModeAvailable {
+                Toggle(isOn: Binding(
+                    get: { preferences.isDemoMode },
+                    set: { preferences.isDemoMode = $0 }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.text("Demo mode"))
+                            .hisType(.body)
+                        Text(L10n.text("Relaunch Hisingen to apply."))
+                            .hisType(.caption)
+                            .foregroundStyle(HisingenTheme.inkMuted)
+                    }
                 }
+                .toggleStyle(.switch)
             }
-            .toggleStyle(.switch)
         }
     }
 
