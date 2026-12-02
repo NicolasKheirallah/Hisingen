@@ -103,7 +103,8 @@ struct SettingsView: View {
     private var availableDestinations: [SettingsDestination] {
         SettingsDestination.allCases.filter {
             switch $0 {
-            case .plannerSettings, .plannerAlerts: preferences.hasPriceSource
+            case .plannerSettings: preferences.canConfigureChargingPlanner
+            case .plannerAlerts: preferences.hasPriceSource
             case .homeCharging, .electricitySupplier, .gridTariff, .houseMeter: homeCharging != nil
             default: true
             }
@@ -312,7 +313,10 @@ struct SettingsView: View {
                 onOpenHistory: onOpenHistory
             )
         case .backup:
-            SettingsActionsCard(binder: binder)
+            VStack(spacing: HisingenTheme.sectionSpacing) {
+                SettingsActionsCard(binder: binder)
+                SettingsSQLiteBackupCard(database: database, onRestore: { onSettingsChanged(.presentation) })
+            }
         case .updates:
             VStack(spacing: HisingenTheme.sectionSpacing) {
                 SettingsUpdatesCard(binder: binder)

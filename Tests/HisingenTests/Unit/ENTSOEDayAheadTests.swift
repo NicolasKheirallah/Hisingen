@@ -1,0 +1,231 @@
+import Foundation
+import Testing
+@testable import Hisingen
+
+struct ENTSOEDayAheadTests {
+    @Test
+    func expandsBlockPricesAndPreservesNegativeValuesAndCurrency() throws {
+        let prices = try #require(ENTSOEDayAheadXML.parse(xml(), matching: EuropeanSpotZone.no2.eic))
+        #expect(prices.currency == "EUR")
+        #expect(prices.points.map(\.sekPerKwh) == [-0.025, -0.025, 0.050, 0.050])
+        #expect(prices.points.allSatisfy { $0.endDate.timeIntervalSince($0.startDate) == 900 })
+        #expect(prices.points[0].startDate == ISO8601DateFormatter().date(from: "2026-10-25T01:00:00Z"))
+    }
+
+    @Test
+    func fixedSizeCurveDoesNotFillMissingPrices() throws {
+        let prices = try #require(ENTSOEDayAheadXML.parse(xml(curve: "A01"), matching: EuropeanSpotZone.no2.eic))
+        #expect(prices.points.map(\.sekPerKwh) == [-0.025, 0.050])
+        #expect(prices.points[0].endDate < prices.points[1].startDate)
+    }
+
+    @Test
+    func rejectsWrongMarketUnknownCurrencyAndXmlDeclarationsWithEntities() {
+        #expect(ENTSOEDayAheadXML.parse(xml(), matching: EuropeanSpotZone.no1.eic) == nil)
+        #expect(ENTSOEDayAheadXML.parse(xml(currency: "UNKNOWN"), matching: EuropeanSpotZone.no2.eic) == nil)
+        #expect(ENTSOEDayAheadXML.parse(Data("<!DOCTYPE p [<!ENTITY label 'EUR'>]><p/>".utf8),
+                                       matching: EuropeanSpotZone.no2.eic) == nil)
+    }
+
+    @Test
+    func rejectsSeriesThatMixCurrencies() {
+        #expect(ENTSOEDayAheadXML.parse(mixedCurrencyDocument(), matching: EuropeanSpotZone.no2.eic) == nil)
+    }
+
+    @Test
+    func acceptsTheTwoDayWindowTheClientRequests() throws {
+        let prices = try #require(ENTSOEDayAheadXML.parse(hourlyDocument(hours: 48), matching: EuropeanSpotZone.no2.eic))
+        #expect(prices.points.count == 48)
+        #expect(prices.points.last?.endDate == ISO8601DateFormatter().date(from: "2026-10-27T00:00:00Z"))
+    }
+
+    @Test
+    func rejectsAPeriodLongerThanTheRequestedWindowInsteadOfDroppingIt() {
+        #expect(ENTSOEDayAheadXML.parse(hourlyDocument(hours: 72), matching: EuropeanSpotZone.no2.eic) == nil)
+    }
+
+    @Test
+    func thePlanCarriesTheSeriesCurrency() throws {
+        let prices = try #require(ENTSOEDayAheadXML.parse(xml(), matching: EuropeanSpotZone.no2.eic))
+        let now = try #require(ISO8601DateFormatter().date(from: "2026-10-25T01:00:00Z"))
+        let plan = try #require(ChargingPlanner.cheapestWindow(
+            prices: prices.points, now: now, energyKwh: 1, chargerPowerKw: 1, currency: prices.currency))
+        #expect(plan.currency == "EUR")
+        #expect(abs(plan.averagePrice - 0.0125) < 0.000001)
+        let negativePlan = try #require(ChargingPlanner.cheapestWindow(
+            prices: prices.points, now: now, energyKwh: 0.5, chargerPowerKw: 1,
+            granularity: 900, currency: prices.currency))
+        #expect(negativePlan.currency == "EUR")
+        #expect(abs(negativePlan.averagePrice - (-0.025)) < 0.000001)
+    }
+
+    @Test @MainActor
+    func configuringEuropeanSpotEnablesThePlannerReadoutWithoutArmingAutomation() {
+        let scoped = ScopedPreferences(label: "entsoe-planner")
+        let preferences = scoped.store
+        #expect(!preferences.features.contains(.smartChargingPlanner))
+        preferences.europeanSpotZone = .no2
+        #expect(preferences.canConfigureChargingPlanner)
+        #expect(!preferences.chargingPlannerReadoutAvailable)
+
+        var selection = preferences.features
+        selection.set(.smartChargingPlanner, enabled: true)
+        preferences.features = selection
+        #expect(preferences.marketCountry == .other)
+        // Reading the country must not store a guess: the getter runs in every body evaluation.
+        #expect(scoped.defaults.string(forKey: "electricity_market_country") == nil)
+        #expect(preferences.advisorySpotZone == .no2)
+        #expect(preferences.chargingPlannerReadoutAvailable)
+        #expect(!preferences.smartChargingPlannerAvailable)
+        #expect(!preferences.hasPriceSource)
+
+        preferences.europeanSpotZone = nil
+        // With the zone gone the planner's own history infers Sweden again.
+        #expect(preferences.marketCountry == .sweden)
+        #expect(scoped.defaults.string(forKey: "electricity_market_country") == nil)
+        #expect(preferences.canConfigureChargingPlanner)
+        #expect(preferences.chargingPlannerReadoutAvailable)
+        #expect(preferences.smartChargingPlannerAvailable)
+
+        preferences.marketCountry = .other
+        #expect(!preferences.canConfigureChargingPlanner)
+        #expect(!preferences.chargingPlannerReadoutAvailable)
+        #expect(!preferences.smartChargingPlannerAvailable)
+
+        preferences.marketCountry = .sweden
+        preferences.europeanSpotZone = .no2
+        #expect(preferences.advisorySpotZone == nil)
+        #expect(preferences.smartChargingPlannerAvailable)
+    }
+
+    @Test @MainActor
+    func theMarketCountryMigrationPinsTheInferenceOnce() {
+        let scoped = ScopedPreferences(label: "market-country-migration")
+        let preferences = scoped.store
+        var selection = preferences.features
+        selection.set(.smartChargingPlanner, enabled: true)
+        preferences.features = selection
+        #expect(scoped.defaults.string(forKey: "electricity_market_country") == nil)
+
+        preferences.migrateMarketCountryOnce()
+        #expect(scoped.defaults.string(forKey: "electricity_market_country") == MarketCountry.sweden.rawValue)
+
+        // A later explicit pick is the reader's, and the migration never runs again.
+        preferences.marketCountry = .other
+        preferences.migrateMarketCountryOnce()
+        #expect(preferences.marketCountry == .other)
+    }
+
+    @Test @MainActor
+    func aSavedEuropeanZoneKeepsItsSettingsSectionInTheSwedishMarket() {
+        let scoped = ScopedPreferences(label: "entsoe-section")
+        let preferences = scoped.store
+        preferences.marketCountry = .sweden
+        #expect(!SettingsElectricityCard.showsEuropeanSpotSection(preferences))
+
+        preferences.europeanSpotZone = .no2
+        // The section is the only in-app way to remove a saved token, so it follows the zone.
+        #expect(SettingsElectricityCard.showsEuropeanSpotSection(preferences))
+
+        preferences.europeanSpotZone = nil
+        #expect(!SettingsElectricityCard.showsEuropeanSpotSection(preferences))
+    }
+
+    @Test @MainActor
+    func removingTheEuropeanSpotZoneRestoresTheSwedishMarket() {
+        let scoped = ScopedPreferences(label: "entsoe-removal")
+        let preferences = scoped.store
+        var selection = preferences.features
+        selection.set(.smartChargingPlanner, enabled: true)
+        preferences.features = selection
+        preferences.europeanSpotZone = .no2
+        #expect(preferences.marketCountry == .other)
+        #expect(!preferences.hasPriceSource)
+
+        preferences.europeanSpotZone = nil
+        #expect(preferences.marketCountry == .sweden)
+        #expect(preferences.hasPriceSource)
+        #expect(preferences.advisorySpotZone == nil)
+        #expect(!SettingsElectricityCard.showsEuropeanSpotSection(preferences))
+    }
+
+    private func xml(curve: String = "A03", currency: String = "EUR") -> Data {
+        document(series: ["""
+            <TimeSeries>
+              <in_Domain.mRID>10YNO-2--------T</in_Domain.mRID>
+              <out_Domain.mRID>10YNO-2--------T</out_Domain.mRID>
+              <currency_Unit.name>\(currency)</currency_Unit.name>
+              <price_Measure_Unit.name>MWH</price_Measure_Unit.name>
+              <curveType>\(curve)</curveType>
+              <Period>
+                <timeInterval><start>2026-10-25T01:00Z</start><end>2026-10-25T02:00Z</end></timeInterval>
+                <resolution>PT15M</resolution>
+                <Point><position>1</position><price.amount>-25.0</price.amount></Point>
+                <Point><position>3</position><price.amount>50.0</price.amount></Point>
+              </Period>
+            </TimeSeries>
+            """])
+    }
+
+    private func mixedCurrencyDocument() -> Data {
+        document(series: ["""
+            <TimeSeries>
+              <in_Domain.mRID>10YNO-2--------T</in_Domain.mRID>
+              <out_Domain.mRID>10YNO-2--------T</out_Domain.mRID>
+              <currency_Unit.name>EUR</currency_Unit.name>
+              <price_Measure_Unit.name>MWH</price_Measure_Unit.name>
+              <curveType>A03</curveType>
+              <Period>
+                <timeInterval><start>2026-10-25T01:00Z</start><end>2026-10-25T02:00Z</end></timeInterval>
+                <resolution>PT60M</resolution>
+                <Point><position>1</position><price.amount>10.0</price.amount></Point>
+              </Period>
+            </TimeSeries>
+            """, """
+            <TimeSeries>
+              <in_Domain.mRID>10YNO-2--------T</in_Domain.mRID>
+              <out_Domain.mRID>10YNO-2--------T</out_Domain.mRID>
+              <currency_Unit.name>DKK</currency_Unit.name>
+              <price_Measure_Unit.name>MWH</price_Measure_Unit.name>
+              <curveType>A03</curveType>
+              <Period>
+                <timeInterval><start>2026-10-25T02:00Z</start><end>2026-10-25T03:00Z</end></timeInterval>
+                <resolution>PT60M</resolution>
+                <Point><position>1</position><price.amount>10.0</price.amount></Point>
+              </Period>
+            </TimeSeries>
+            """])
+    }
+
+    /// One hourly Period spanning `hours`, which is what a two-day A44 request can return.
+    private func hourlyDocument(hours: Int, currency: String = "EUR") -> Data {
+        let start = ISO8601DateFormatter().date(from: "2026-10-25T00:00:00Z")!
+        let end = ISO8601DateFormatter().string(from: start.addingTimeInterval(Double(hours) * 3_600))
+        let points = (1...hours)
+            .map { "<Point><position>\($0)</position><price.amount>10.0</price.amount></Point>" }
+            .joined(separator: "\n")
+        return document(series: ["""
+            <TimeSeries>
+              <in_Domain.mRID>10YNO-2--------T</in_Domain.mRID>
+              <out_Domain.mRID>10YNO-2--------T</out_Domain.mRID>
+              <currency_Unit.name>\(currency)</currency_Unit.name>
+              <price_Measure_Unit.name>MWH</price_Measure_Unit.name>
+              <curveType>A03</curveType>
+              <Period>
+                <timeInterval><start>\(ISO8601DateFormatter().string(from: start))</start><end>\(end)</end></timeInterval>
+                <resolution>PT60M</resolution>
+                \(points)
+              </Period>
+            </TimeSeries>
+            """])
+    }
+
+    private func document(series: [String]) -> Data {
+        Data("""
+            <Publication_MarketDocument xmlns="urn:iec62325.351:tc57wg16:451-3:publicationdocument:7:3">
+              <type>A44</type>
+              \(series.joined(separator: "\n"))
+            </Publication_MarketDocument>
+            """.utf8)
+    }
+}

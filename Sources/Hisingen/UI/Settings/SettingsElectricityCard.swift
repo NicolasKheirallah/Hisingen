@@ -13,6 +13,13 @@ struct SettingsElectricityCard: View {
 
     private var preferences: PreferencesStore { binder.preferences }
 
+    /// A saved ENTSO-E connection stays reachable in every market, including Sweden, so its
+    /// token can be removed or its zone changed without Erase All Data. Outside Sweden the
+    /// section is always drawn, which is also the only way to add the first token.
+    static func showsEuropeanSpotSection(_ preferences: PreferencesStore) -> Bool {
+        preferences.europeanSpotZone != nil || !preferences.hasPriceSource
+    }
+
     private var suggestedZone: ElspotZone? {
         guard let latitude = state?.location?.latitude else { return nil }
         let zone = ChargingPlannerSupport.suggestedZone(latitude: latitude)
@@ -28,11 +35,11 @@ struct SettingsElectricityCard: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(L10n.text("Country"))
                             .hisType(.body, weight: .medium)
-                        Text(preferences.hasPriceSource
-                             ? L10n.text("Market prices, providers and the charging planner are available")
-                             : L10n.text("Connect Tibber or choose Sweden to use market prices and the charging planner. Without a price source, a typed-in rate is used."))
-                            .hisType(.caption)
-                            .foregroundStyle(.secondary)
+                        if preferences.hasPriceSource {
+                            Text(L10n.text("Market prices, providers and the charging planner are available"))
+                                .hisType(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     Spacer()
                     Picker("", selection: binder(\.marketCountry, .features)) {
@@ -48,6 +55,9 @@ struct SettingsElectricityCard: View {
 
                 if preferences.marketCountry.offersMarketPricing {
                     priceZoneSection
+                }
+                if Self.showsEuropeanSpotSection(preferences) {
+                    SettingsEuropeanSpotSection(binder: binder)
                 }
 
                 Divider().opacity(HisingenTheme.dividerOpacity)

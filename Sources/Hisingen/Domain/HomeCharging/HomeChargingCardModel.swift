@@ -65,6 +65,7 @@ struct HomeChargingCardInput {
     /// Highest power seen in the current session, to tell reduced charging from steady charging.
     var sessionPeakKw: Double?
     var canEditPlan: Bool
+    var sessionCost: LiveChargingCost.Estimate? = nil
 
     static func nexBlueControlsAvailable(link: HomeChargingModel.Link, telemetry: HomeChargerTelemetry, now: Date) -> Bool {
         guard link == .live else { return false }
@@ -116,6 +117,8 @@ struct HomeChargingCardModel: Equatable {
     var sessionIsLive = true
     /// While charging: the current in each phase against the limit that applies.
     var phaseLine: String?
+    var sessionCostLine: String?
+    var sessionSavingsLine: String?
     /// Voltage, current, limits and connection as the charger reports them. Empty for chargers
     /// that report none of these, such as a Home Assistant pairing.
     var details: [Detail] = []
@@ -174,6 +177,19 @@ struct HomeChargingCardModel: Equatable {
         }
 
         let phaseLine = activity.isDrawingPower ? Self.phaseText(telemetry, now: now) : nil
+        var sessionCostLine: String?
+        var sessionSavingsLine: String?
+        if input.link == .live, activity != .stale, activity != .unavailable,
+           activity != .noCable, activity != .finished, activity != .fault, let cost = input.sessionCost {
+            let amount = Format.currency(cost.amount, symbol: cost.currency)
+            sessionCostLine = cost.coversSession
+                ? L10n.format("Estimated session cost %@", amount)
+                : L10n.format("Estimated cost of priced energy %@", amount)
+            if let savings = cost.savings, savings >= 0.005 {
+                sessionSavingsLine = L10n.format("Estimated savings vs. charging immediately %@",
+                                                 Format.currency(savings, symbol: cost.currency))
+            }
+        }
         let details = Self.detailRows(telemetry, now: now)
 
         // Plan line.
@@ -200,9 +216,11 @@ struct HomeChargingCardModel: Equatable {
 
         let freshness = freshnessLine(input, zone: zone)
         let actions = actionsFor(input, activity: activity, plan: plan)
-        let summary = [title, vehicleLine, sessionLine, phaseLine, planLine, notice?.text, costLine].compactMap { $0 }.joined(separator: ". ")
+        let summary = [title, vehicleLine, sessionLine, sessionCostLine, sessionSavingsLine,
+                       phaseLine, planLine, notice?.text, costLine].compactMap { $0 }.joined(separator: ". ")
         return HomeChargingCardModel(tone: tone, title: title, vehicleLine: vehicleLine, sessionLine: sessionLine,
-                                     sessionIsLive: sessionIsLive, phaseLine: phaseLine, details: details,
+                                     sessionIsLive: sessionIsLive, phaseLine: phaseLine,
+                                     sessionCostLine: sessionCostLine, sessionSavingsLine: sessionSavingsLine, details: details,
                                      planLine: planLine, costLine: costLine, notice: notice,
                                      freshnessLine: freshness, actions: actions, accessibilitySummary: summary)
     }

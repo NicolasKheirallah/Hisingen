@@ -464,6 +464,34 @@ tokens, passwords, client secrets, API keys, and SQLite history are excluded.
 
 Users are responsible for storing and deleting exported files.
 
+### SQLite database backups
+
+Settings → Privacy & Data can also export the whole local database as one `.sqlite` file. That
+file is a complete copy of everything in [Database Sensitivity](#database-sensitivity), not a
+history-only extract: VINs, vehicle state, charging and telemetry history, saved charging
+places, historical coordinates when the location-history preference is on, battery-health,
+air-quality and tyre-pressure history, fuel and maintenance entries, remote-command audit rows,
+cached vehicle images, custom themes, and the electricity-price and provider-backoff caches.
+
+Hisingen creates the file owner-read/write only (`0600`). It is not encrypted, and it is not
+signed: the four-byte `application_id` it carries is a marker the app writes, not proof of
+origin. Treat a backup file with the same care as the live database, and delete it the same way.
+
+Restoring one replaces the history tables wholesale. Before any page is replaced, Hisingen
+writes `hisingen.sqlite3.pre-restore-<version>.bak` beside the live database with
+`VACUUM INTO` and mode `0600`; only the snapshot for the running schema version is kept, and the
+others are rotated. The settings and cache tables that are not history (`custom_themes`,
+`vehicle_images`, `electricity_prices`, `electricity_price_fetches`, `provider_backoff`) are
+copied back from that snapshot, so a restore does not replace them. A restore that cannot write
+its snapshot is refused.
+
+Deleting the live database does not delete a pre-restore snapshot, an exported backup, or a
+copy a system backup already captured. Both outlive the retention behavior described in this
+document until the user removes them.
+
+The restore surface is described in
+[`security/privacy.md`](security/privacy.md#2026-12-01-additions).
+
 ---
 
 ## Backups
@@ -497,6 +525,9 @@ The following files must not be committed, attached to public bug reports, or in
 - `hisingen.sqlite3`
 - `hisingen.sqlite3-wal`
 - `hisingen.sqlite3-shm`
+- `hisingen.sqlite3.pre-v*.bak`
+- `hisingen.sqlite3.pre-restore-*.bak`
+- any exported database backup (`.sqlite`)
 
 Diagnostic tooling should not automatically attach these files.
 

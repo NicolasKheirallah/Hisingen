@@ -117,12 +117,14 @@ struct VehicleWidgetGarageTests {
         let preferences = scoped.preferences()
         let stateStore = VehicleStateStore(defaults: scoped.defaults, database: .inMemory())
         let active = garageFixture(preferences: preferences, stateStore: stateStore)
+        preferences.rememberKnownVINs(["YV1ANOTHER9"], for: .polestar)
+        stateStore.save(fixtureState(vin: "YV1ANOTHER9", battery: 62.0))
 
         let cars = WidgetSnapshotWriter.garageCars(
             activeState: active, preferences: preferences, stateStore: stateStore, now: fixedNow)
 
-        #expect(cars.map(\.vin) == ["YV1ACTIVE001", "YV1PERSIST2"])
-        #expect(cars.map(\.batteryText) == ["84%", "61%"])
+        #expect(cars.map(\.vin) == ["YV1ACTIVE001", "YV1PERSIST2", "YV1ANOTHER9"])
+        #expect(cars.map(\.batteryText) == ["84%", "61%", "62%"])
     }
 
     @Test("a detached car leaves the garage on the next enumeration")

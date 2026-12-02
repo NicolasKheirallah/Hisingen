@@ -109,7 +109,7 @@ enum CommandLineEntryPoint {
     static func run(_ arguments: [String], output: CommandLineOutput = .live) -> Int32 {
         let box = ExitCodeBox()
         Task { @MainActor in
-            box.finish(await execute(arguments, output: output))
+            box.finish(await execute(arguments, output: output, dispatchToApp: true))
         }
         // A one-shot command line has no NSApplication run loop. Pumping the main run loop is
         // what lets the main-actor work above — provider fetches, the coordinator, the keychain —
@@ -121,7 +121,10 @@ enum CommandLineEntryPoint {
     }
 
     @MainActor
-    static func execute(_ arguments: [String], output: CommandLineOutput) async -> Int32 {
+    static func execute(
+        _ arguments: [String], output: CommandLineOutput,
+        dispatchToApp: Bool = false, liveSession: CommandLineSession? = nil
+    ) async -> Int32 {
         let invocation: CommandLineInvocation
         do {
             invocation = try CommandLineInvocation.parse(
@@ -143,7 +146,89 @@ enum CommandLineEntryPoint {
             return CommandLineExit.success.rawValue
         }
 
-        let session = CommandLineSession()
+        if dispatchToApp, let directory = CommandLineLocalSocket.directory {
+            switch invocation {
+            case .send, .vehicles(json: _, refresh: true):
+                let sendsCommand: Bool
+                if case .send = invocation { sendsCommand = true } else { sendsCommand = false }
+                let errorOutput = output.standardError
+                let onPending: (@Sendable () -> Void)?
+                if sendsCommand {
+                    onPending = {
+                        errorOutput(L10n.text("Waiting for the Hisingen app to finish the request.") + "\n")
+                    }
+                } else {
+                    onPending = nil
+                }
+                let attempt = await Task.detached(priority: .userInitiated) {
+                    CommandLineLocalSocket.request(
+                        arguments, directory: directory,
+                        window: sendsCommand
+                            ? CommandLineLocalSocket.authorizationWindow
+                            : CommandLineLocalSocket.frameWindow,
+                        onPending: onPending)
+                }.value
+                switch attempt {
+                case .replied(let reply):
+                    output.standardOutput(reply.standardOutput)
+                    output.standardError(reply.standardError)
+                    return reply.exitCode
+                case .busy(let message):
+                    return unsentAnswer(message, invocation: invocation, output: output)
+                case .notSent(let message):
+                    // Nothing reached the app. A refresh can still run from the saved session;
+                    // a command must not, because that would send it from the terminal instead.
+                    if case .vehicles(json: _, refresh: true) = invocation { break }
+                    return unsentAnswer(message, invocation: invocation, output: output)
+                case .interrupted:
+                    if case .send(let request, let json) = invocation {
+                        output.write(unknownReport(command: request.command.identifier), json: json)
+                        return CommandLineExit.failure.rawValue
+                    }
+                    // The app took the request and stopped answering. Running the standalone
+                    // refresh now would duplicate the provider calls it is still making.
+                    output.writeError(L10n.text(
+                        "The running Hisingen app did not answer the refresh. Quit Hisingen to refresh from the saved session."))
+                    return CommandLineExit.failure.rawValue
+                case .standalone:
+                    break
+                }
+            case .help, .vehicles:
+                break
+            }
+        }
+
+        let session = liveSession ?? CommandLineSession()
         return await CommandLineRunner(directory: session, sender: session, output: output).run(invocation)
+    }
+
+    /// The answer for a request the app refused or never received. Nothing was dispatched, so
+    /// the terminal reports `not-sent` and exits 5 — the documented "safe to retry" code, never
+    /// an unknown result.
+    @MainActor
+    static func unsentAnswer(
+        _ message: String, invocation: CommandLineInvocation, output: CommandLineOutput
+    ) -> Int32 {
+        switch invocation {
+        case .send(let request, let json):
+            output.write(
+                CommandLineSendReport(status: .notSent, command: request.command.identifier, vin: nil,
+                                      vehicle: nil, outcome: nil, message: message),
+                json: json)
+            return CommandLineExit.notSent.rawValue
+        case .vehicles(json: _, refresh: true):
+            output.writeError(message)
+            return CommandLineExit.notSent.rawValue
+        case .help, .vehicles:
+            return CommandLineExit.failure.rawValue
+        }
+    }
+
+    /// The answer when the app accepted a command and its result never came back.
+    @MainActor
+    static func unknownReport(command: String) -> CommandLineSendReport {
+        CommandLineSendReport(
+            status: .unknown, command: command, vin: nil, vehicle: nil, outcome: nil,
+            message: L10n.text("The command outcome is unknown. Check the vehicle before retrying."))
     }
 }

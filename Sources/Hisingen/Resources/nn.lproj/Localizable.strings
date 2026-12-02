@@ -2415,7 +2415,7 @@
 "The target vehicle could not be loaded." = "Målkøyretøyet kunne ikkje lastast.";
 "Charging Planner" = "Ladeplanleggjar";
 "Smart Charging Planner" = "Smart ladeplanleggjar";
-"Show the cheapest charging window to your charge limit, from Swedish spot prices" = "Vis billegaste ladeperiode fram til ladegrensa, ut frå svenske spotprisar";
+"Show the cheapest charging window to your charge limit" = "Vis billegaste ladeperiode fram til ladegrensa";
 "Price Zone" = "Prissone";
 "Spot-price area you live in" = "Spotprisområdet du bur i";
 "Charging Power" = "Ladeeffekt";
@@ -3069,6 +3069,7 @@
 "Unknown Command" = "Ukjend kommando";
 "Hisingen does not recognize that link." = "Hisingen kjenner ikkje att den lenkja.";
 "No vehicle in Hisingen matches that name or VIN." = "Ingen køyretøy i Hisingen samsvarer med det namnet eller VIN-nummeret.";
+"More than one vehicle in Hisingen matches that name. Use the full VIN instead." = "Meir enn eitt køyretøy i Hisingen samsvarar med det namnet. Bruk heile VIN-nummeret i staden.";
 "Tab icon: Grid" = "Faneikon: Rutenett";
 "Tab icon: Electric car" = "Faneikon: Elbil";
 "Tab icon: Car" = "Faneikon: Bil";
@@ -4417,6 +4418,30 @@
 // English fallback values pending translation
 "Vehicle %@" = "Kjøretøy %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ oppføringar blir sletta. Nye førespurnader blir registrerte på nytt etter kvart som dei skjer.";
+"Estimated AC Efficiency" = "Anslått verknadsgrad ved AC-lading";
+"The range allows for the battery percentage to round to whole points. The estimated loss of %@ can include battery heating and power used by other vehicle systems." = "Intervallet tek høgd for at batterinivået blir runda av til heile prosentpoeng. Det anslåtte tapet på %@ kan omfatte batterioppvarming og straum til andre system i bilen.";
+"Estimated session cost %@" = "Anslått kostnad for økta %@";
+"Estimated cost of priced energy %@" = "Anslått kostnad for prisa energi %@";
+"Estimated savings vs. charging immediately %@" = "Anslått innsparing samanlikna med å lade med ein gong %@";
+
+"Database Backup" = "Tryggleikskopi av databasen";
+"Export Database Backup" = "Eksporter tryggleikskopi av databasen";
+"Restore from Backup…" = "Gjenopprett frå tryggleikskopi…";
+"Restore this database backup?" = "Gjenopprette denne tryggleikskopien?";
+"This replaces local vehicle history, including saved locations. Accounts and credentials stay on this Mac." = "Dette erstattar lokal køyretøyhistorikk og lagra stader. Kontoar og påloggingsopplysningar blir verande på denne Macen.";
+"Database backup exported." = "Tryggleikskopien er eksportert.";
+"Database restored. Reopen Hisingen to reload cached vehicle readings." = "Databasen er gjenoppretta. Opne Hisingen på nytt for å laste inn lagra køyretøydata.";
+"The backup could not be restored." = "Tryggleikskopien kunne ikkje gjenopprettast.";
+
+"This file is not a Hisingen database backup." = "Denne fila er ikkje ein Hisingen-databasesikkerheitskopi.";
+"Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen kunne ikkje lagre ein sikkerheitskopi av gjeldande database, så ingenting vart gjenoppretta.";
+"Choose a different location. Hisingen cannot export over its own database file." = "Vel ein annan stad. Hisingen kan ikkje eksportere over si eiga databasefil.";
+
+"The command outcome is unknown. Check the vehicle before retrying." = "Resultatet av kommandoen er ukjent. Kontroller bilen før du prøver på nytt.";
+"The Hisingen app is still working on another request. Try again in a moment." = "Hisingen-appen handsamar framleis ei anna førespurnad. Prøv igjen om litt.";
+"The Hisingen app did not accept the request, so nothing was sent. Try again." = "Hisingen-appen tok ikkje imot førespurnaden, så ingenting blei sendt. Prøv igjen.";
+"Waiting for the Hisingen app to finish the request." = "Ventar på at Hisingen-appen skal fullføre førespurnaden.";
+"The running Hisingen app did not answer the refresh. Quit Hisingen to refresh from the saved session." = "Den køyrande Hisingen-appen svarte ikkje på oppdateringa. Avslutt Hisingen for å oppdatere frå den lagra økta.";
 
 // Solar charging advice.
 "Solar charging advice" = "Råd om solcellelading";
@@ -4442,3 +4467,7 @@
 "The cap filters suggested charging windows using past household demand. It does not control the charger." = "Grensa filtrerer ladeforslag ut frå tidlegare forbruk i bustaden. Ho styrer ikkje ladaren.";
 "%@ to %@ over %@ while conditioning was reported active." = "Frå %@ til %@ på %@ medan førehandsoppvarming vart meldt aktiv.";
 "Some apparent loss may reverse as the battery warms." = "Noko av det tilsynelatande tapet kan forsvinne når batteriet blir varmare.";
+"ENTSO-E Transparency Platform" = "ENTSO-E-openheitsplattform";
+"ENTSO-E Transparency Platform · %@" = "ENTSO-E-openheitsplattform · %@";
+"ENTSO-E rejected this token. Check that the whole token was copied and that it is still active." = "ENTSO-E avviste dette tokenet. Kontroller at heile tokenet vart kopiert, og at det framleis er aktivt.";
+"ENTSO-E did not answer, so the token could not be checked. Nothing was saved; try again in a moment." = "ENTSO-E svarte ikkje, så tokenet kunne ikkje kontrollerast. Ingenting vart lagra; prøv igjen om litt.";

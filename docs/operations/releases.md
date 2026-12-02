@@ -40,9 +40,10 @@ Only the intended release tag is pushed; unrelated local tags are not published.
 
 ## Release window
 
-The release pull request starts from the main commit that passed CI. Since `main` requires
-an up-to-date branch, each subsequent merge to main can cost another full CI run for the
-release branch. Follow this order to avoid those reruns.
+The release pull request starts from the main commit that passed CI. `main` no longer
+requires a pull request to be on its latest tip, so unrelated merges do not force another
+release-branch run. Auto Release still merges a newer tested `main` when that changes
+the release contents or notes, and conflicts remain explicit.
 
 1. Merge every change that belongs in the release, and wait for CI to pass on the last main
    commit. Auto Release then opens the release pull request.
@@ -141,8 +142,9 @@ in ignored local task state before applying them. Its transitional check set
 matches existing main CI and omits the retired macOS 14 context. Once the new
 workflow succeeds on main, `--aggregate` switches to `ci-required`.
 
-The production environment permits main dispatches and `v*` tag refs; Release
-itself requires dispatch on the requested tag. Pages permits main, gh-pages and
+The production environment permits only `main` workflow refs. The release workflow
+must be dispatched from trusted `main` code with a validated tag input; it then checks
+out that exact tag before production work begins. Pages permits main, gh-pages and
 `v*` tag refs so it can serve the reusable release job. Release tags cannot be
 updated or deleted. New immutable releases protect uploaded assets as well.
 

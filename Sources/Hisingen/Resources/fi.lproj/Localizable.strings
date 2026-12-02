@@ -2415,7 +2415,7 @@
 "The target vehicle could not be loaded." = "Kohdeajoneuvoa ei voitu ladata.";
 "Charging Planner" = "Lataussuunnittelija";
 "Smart Charging Planner" = "Älykäs lataussuunnittelu";
-"Show the cheapest charging window to your charge limit, from Swedish spot prices" = "Näyttää halvimman latausikkunan latausrajaasi asti Ruotsin spot-hintojen perusteella";
+"Show the cheapest charging window to your charge limit" = "Näyttää halvimman latausikkunan latausrajaasi asti";
 "Price Zone" = "Hinta-alue";
 "Spot-price area you live in" = "Sähkönhinta-alue, jossa asut";
 "Charging Power" = "Latausteho";
@@ -3069,6 +3069,7 @@
 "Unknown Command" = "Tuntematon komento";
 "Hisingen does not recognize that link." = "Hisingen ei tunnista tätä linkkiä.";
 "No vehicle in Hisingen matches that name or VIN." = "Mikään Hisingenin ajoneuvo ei vastaa tätä nimeä tai VIN-tunnusta.";
+"More than one vehicle in Hisingen matches that name. Use the full VIN instead." = "Useampi kuin yksi Hisingenin ajoneuvo vastaa tätä nimeä. Käytä sen sijaan täyttä VIN-tunnusta.";
 "Tab icon: Grid" = "Välilehden kuvake: Ruudukko";
 "Tab icon: Electric car" = "Välilehden kuvake: Sähköauto";
 "Tab icon: Car" = "Välilehden kuvake: Auto";
@@ -4417,6 +4418,30 @@
 // English fallback values pending translation
 "Vehicle %@" = "Ajoneuvo %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ merkintää poistetaan. Uudet pyynnöt kirjataan taas, kun ne tapahtuvat.";
+"Estimated AC Efficiency" = "Arvioitu AC-latauksen hyötysuhde";
+"The range allows for the battery percentage to round to whole points. The estimated loss of %@ can include battery heating and power used by other vehicle systems." = "Vaihteluväli huomioi akun varaustason pyöristyksen kokonaisiin prosenttiyksiköihin. Arvioitu %@:n häviö voi sisältää akun lämmitykseen ja ajoneuvon muihin järjestelmiin käytetyn energian.";
+"Estimated session cost %@" = "Latauksen arvioitu hinta %@";
+"Estimated cost of priced energy %@" = "Hinnoitellun energian arvioitu hinta %@";
+"Estimated savings vs. charging immediately %@" = "Arvioitu säästö välittömään lataukseen verrattuna %@";
+
+"Database Backup" = "Tietokannan varmuuskopio";
+"Export Database Backup" = "Vie tietokannan varmuuskopio";
+"Restore from Backup…" = "Palauta varmuuskopiosta…";
+"Restore this database backup?" = "Palautetaanko tämä tietokannan varmuuskopio?";
+"This replaces local vehicle history, including saved locations. Accounts and credentials stay on this Mac." = "Tämä korvaa ajoneuvojen paikallisen historian ja tallennetut sijainnit. Tilit ja tunnukset säilyvät tässä Macissa.";
+"Database backup exported." = "Tietokannan varmuuskopio vietiin.";
+"Database restored. Reopen Hisingen to reload cached vehicle readings." = "Tietokanta palautettiin. Avaa Hisingen uudelleen ladataksesi tallennetut ajoneuvotiedot.";
+"The backup could not be restored." = "Varmuuskopiota ei voitu palauttaa.";
+
+"This file is not a Hisingen database backup." = "Tämä tiedosto ei ole Hisingen-tietokannan varmuuskopio.";
+"Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen ei voinut tallentaa nykyisen tietokannan varmuuskopiota, joten mitään ei palautettu.";
+"Choose a different location. Hisingen cannot export over its own database file." = "Valitse toinen sijainti. Hisingen ei voi viedä oman tietokantatiedostonsa päälle.";
+
+"The command outcome is unknown. Check the vehicle before retrying." = "Komennon tulos ei ole tiedossa. Tarkista auto ennen uutta yritystä.";
+"The Hisingen app is still working on another request. Try again in a moment." = "Hisingen-sovellus käsittelee edelleen toista pyyntöä. Yritä hetken kuluttua uudelleen.";
+"The Hisingen app did not accept the request, so nothing was sent. Try again." = "Hisingen-sovellus ei hyväksynyt pyyntöä, joten mitään ei lähetetty. Yritä uudelleen.";
+"Waiting for the Hisingen app to finish the request." = "Odotetaan, että Hisingen-sovellus saa pyynnön valmiiksi.";
+"The running Hisingen app did not answer the refresh. Quit Hisingen to refresh from the saved session." = "Käynnissä oleva Hisingen-sovellus ei vastannut päivitykseen. Lopeta Hisingen, jotta päivitys voidaan tehdä tallennetusta istunnosta.";
 
 // Solar charging advice.
 "Solar charging advice" = "Aurinkolatauksen neuvonta";
@@ -4442,3 +4467,7 @@
 "The cap filters suggested charging windows using past household demand. It does not control the charger." = "Raja suodattaa latausehdotuksia kodin aiemman kulutuksen perusteella. Se ei ohjaa laturia.";
 "%@ to %@ over %@ while conditioning was reported active." = "Varaus laski tasolta %@ tasolle %@ ajassa %@, kun esilämmitys ilmoitettiin aktiiviseksi.";
 "Some apparent loss may reverse as the battery warms." = "Osa näennäisestä häviöstä voi palautua akun lämmetessä.";
+"ENTSO-E Transparency Platform" = "ENTSO-E-läpinäkyvyysalusta";
+"ENTSO-E Transparency Platform · %@" = "ENTSO-E-läpinäkyvyysalusta · %@";
+"ENTSO-E rejected this token. Check that the whole token was copied and that it is still active." = "ENTSO-E hylkäsi tämän tunnuksen. Tarkista, että koko tunnus kopioitiin ja että se on edelleen aktiivinen.";
+"ENTSO-E did not answer, so the token could not be checked. Nothing was saved; try again in a moment." = "ENTSO-E ei vastannut, joten tunnusta ei voitu tarkistaa. Mitään ei tallennettu; yritä hetken kuluttua uudelleen.";
