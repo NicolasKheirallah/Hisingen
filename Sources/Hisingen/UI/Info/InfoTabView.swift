@@ -558,6 +558,8 @@ struct InfoTabView: View {
                 selection: $selectedCategory,
                 accessibilityLabel: L10n.text("Info section category")
             )
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .layoutPriority(1)
 
             Menu {
                 ForEach(entries) { entry in
@@ -571,8 +573,9 @@ struct InfoTabView: View {
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
+            .frame(minWidth: 32, minHeight: 32)
             .hisCaptionLeading()
-            .fixedSize(horizontal: false, vertical: true)
+            .fixedSize()
             .help(L10n.text("Jump to section"))
             .accessibilityLabel(L10n.text("Jump to section"))
 
@@ -603,8 +606,9 @@ struct InfoTabView: View {
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
+            .frame(minWidth: 32, minHeight: 32)
             .hisCaptionLeading()
-            .fixedSize(horizontal: false, vertical: true)
+            .fixedSize()
             .help(L10n.text("Vehicle report"))
             .accessibilityLabel(L10n.text("Vehicle report"))
 
