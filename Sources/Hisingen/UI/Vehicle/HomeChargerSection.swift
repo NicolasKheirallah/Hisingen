@@ -57,6 +57,22 @@ struct HomeChargerSection: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .hisTelemetryValue(session, reduceMotion: reduceMotion)
         }
+        if let cost = card.sessionCostLine {
+            Text(cost)
+                .hisType(.label)
+                .monospacedDigit()
+                .foregroundStyle(HisingenTheme.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
+                .hisTelemetryValue(cost, reduceMotion: reduceMotion)
+        }
+        if let savings = card.sessionSavingsLine {
+            Text(savings)
+                .hisType(.label)
+                .monospacedDigit()
+                .foregroundStyle(HisingenTheme.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
+                .hisTelemetryValue(savings, reduceMotion: reduceMotion)
+        }
         if let phases = card.phaseLine {
             Text(phases)
                 .hisType(.label)

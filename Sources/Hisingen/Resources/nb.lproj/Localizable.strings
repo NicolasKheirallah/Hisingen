@@ -4425,6 +4425,9 @@
 // English fallback values pending translation
 "Vehicle %@" = "Kjøretøy %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ oppføringer slettes. Nye forespørsler registreres igjen etter hvert som de skjer.";
+"Estimated session cost %@" = "Anslått kostnad for økten %@";
+"Estimated cost of priced energy %@" = "Anslått kostnad for priset energi %@";
+"Estimated savings vs. charging immediately %@" = "Anslått besparelse sammenlignet med å lade med en gang %@";
 
 // Solar charging advice.
 "Solar charging advice" = "Råd om solcellelading";
