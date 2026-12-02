@@ -1,6 +1,7 @@
 import AppIntents
 import HisingenIntents
 import SwiftUI
+import WidgetKit
 
 /// The widget reads DESIGN.md the same way the panel does: flat canvas, one typeface, a
 /// figure over its muted label, hairline row dividers, and the 2pt charge line. The system
