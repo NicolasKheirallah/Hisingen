@@ -1860,6 +1860,7 @@
 "Total Spend" = "Kokonaiskulut";
 "Total Volume" = "Kokonaismäärä";
 "Trending %@ kWh/100km per month" = "Trendi %@ kWh/100 km kuukaudessa";
+"Unknown currency" = "Tuntematon valuutta";
 "Unknown location" = "Tuntematon sijainti";
 "Vehicle-reported litres per 100 km between fill-ups. Short, cold trips raise it." = "Ajoneuvon ilmoittama litraa per 100 km tankkausten välillä. Lyhyet kylmät matkat nostavat lukua.";
 "Weekday / day" = "Arkipäivä / päivä";

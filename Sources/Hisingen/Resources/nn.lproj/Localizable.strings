@@ -1860,6 +1860,7 @@
 "Total Spend" = "Samla kostnad";
 "Total Volume" = "Samla volum";
 "Trending %@ kWh/100km per month" = "Trend %@ kWh/100km per månad";
+"Unknown currency" = "Ukjend valuta";
 "Unknown location" = "Ukjend stad";
 "Vehicle-reported litres per 100 km between fill-ups. Short, cold trips raise it." = "Liter per 100 km rapportert av køyretøyet mellom påfyllingane. Korte turar i kulde aukar verdien.";
 "Weekday / day" = "Vekedag / dag";

@@ -1868,6 +1868,7 @@
 "Total Spend" = "Totale uitgaven";
 "Total Volume" = "Totaal volume";
 "Trending %@ kWh/100km per month" = "Trend van %@ kWh/100km per maand";
+"Unknown currency" = "Onbekende valuta";
 "Unknown location" = "Onbekende locatie";
 "Vehicle-reported litres per 100 km between fill-ups. Short, cold trips raise it." = "Door het voertuig gemelde liters per 100 km tussen twee keer tanken. Korte ritten in de kou verhogen dit.";
 "Weekday / day" = "Weekdag / dag";

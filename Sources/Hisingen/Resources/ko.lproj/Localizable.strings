@@ -1860,6 +1860,7 @@
 "Total Spend" = "총 지출";
 "Total Volume" = "총 주유량";
 "Trending %@ kWh/100km per month" = "월별 추세 %@ kWh/100km";
+"Unknown currency" = "알 수 없는 통화";
 "Unknown location" = "알 수 없는 위치";
 "Vehicle-reported litres per 100 km between fill-ups. Short, cold trips raise it." = "주유 사이에 차량이 보고한 100 km당 리터 수입니다. 짧고 추운 주행에서는 이 값이 올라갑니다.";
 "Weekday / day" = "평일 / 일";
