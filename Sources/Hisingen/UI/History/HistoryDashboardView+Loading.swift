@@ -206,8 +206,11 @@ extension HistoryDashboardView {
         let filter = sessionFilter
         let unknownLocation = L10n.text("Unknown location")
         let loaded = await Task.detached(priority: .userInitiated) {
+            let names: [String: String]
+            if case .place? = filter { names = HistoryInsights.groupedChargingLocationNames(sessions) }
+            else { names = [:] }
             let matches = sessions.filter { session in
-                (filter?.contains(session, unknownLocation: unknownLocation) ?? true)
+                (filter?.contains(session, groupedLocation: names[session.id] ?? unknownLocation) ?? true)
                     && (search.isEmpty || (labels[session.id] ?? "").localizedCaseInsensitiveContains(search))
             }
             return filter == .peakPower ? matches.sorted { $0.peakPowerKw > $1.peakPowerKw } : matches
