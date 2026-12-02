@@ -95,4 +95,49 @@ struct VehicleHistoryRecorderTests {
         let session = try #require(database.charging.activeChargingSession(for: vin))
         #expect(session.place == (latitude == 11 ? .publicCharging : .home))
     }
+
+    @Test(arguments: [true, false])
+    func repeatedChargesUseTheSavedAliasOnlyWhenLocationHistoryIsEnabled(persistLocation: Bool) async throws {
+        let suite = "HisingenTests.VehicleHistoryRecorder.Alias.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = PreferencesStore(defaults: defaults)
+        preferences.storeChargingHistory = true
+        preferences.persistLocationHistory = persistLocation
+        let database = VehicleDatabase.inMemory()
+        let recorder = VehicleHistoryRecorder(database: database, preferences: preferences)
+        let home = ChargeLocationSnapshot(
+            id: "home", alias: " Home ", latitude: 10, longitude: 10, ampLimit: 16, minimumSoc: 0,
+            optimisedChargingEnabled: false, optimisedChargingMode: 0, kind: ChargeLocationKind.saved.rawValue
+        )
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        let vin = "YSM-CHARGE-ALIAS"
+        for index in 0..<4 {
+            let start = base.addingTimeInterval(Double(index) * 86_400)
+            let location = VehicleLocation(latitude: 10 + Double(index) * 0.0001, longitude: 10)
+            var charging = vehicle(
+                vin: vin, battery: 20, state: .charging, connection: .connected, chargingType: .ac,
+                powerWatts: index == 3 ? 3_300 : 11_000, location: location, fetchedAt: start)
+            charging.energy.locations = [home]
+            charging.chargeLocationPresence = ChargeLocationPresence.resolve(
+                location: location, locations: charging.energy.locations, previous: nil)
+            recorder.record(charging)
+            recorder.record(vehicle(
+                vin: vin, battery: 40, state: .complete, connection: .connected, chargingType: .ac,
+                location: location, fetchedAt: start.addingTimeInterval(1_800)))
+        }
+        await recorder.drain()
+
+        let sessions = database.charging.recentChargingSessions(for: vin)
+        #expect(sessions.count == 4)
+        let expectedName: String? = persistLocation ? "Home" : nil
+        #expect(sessions.allSatisfy { $0.locationName == expectedName })
+        let anomalyIDs = HistoryInsights.sessionPeakAnomalies(in: sessions)
+        if persistLocation {
+            let newest = try #require(sessions.first)
+            #expect(anomalyIDs == [newest.id])
+        } else {
+            #expect(anomalyIDs.isEmpty)
+        }
+    }
 }
