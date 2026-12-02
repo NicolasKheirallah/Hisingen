@@ -4424,6 +4424,7 @@
 "Estimated cost of priced energy %@" = "Hinnoitellun energian arvioitu hinta %@";
 "Estimated savings vs. charging immediately %@" = "Arvioitu säästö välittömään lataukseen verrattuna %@";
 
+"Use HTTPS to protect your Home Assistant token." = "Suojaa Home Assistant -tunnuksesi käyttämällä HTTPS:ää.";
 "Database Backup" = "Tietokannan varmuuskopio";
 "Export Database Backup" = "Vie tietokannan varmuuskopio";
 "Restore from Backup…" = "Palauta varmuuskopiosta…";
