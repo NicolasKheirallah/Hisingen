@@ -68,9 +68,11 @@ enum ChargingPlanner {
         now: Date,
         energyKwh: Double,
         chargerPowerKw: Double,
-        granularity: TimeInterval = 3_600
+        granularity: TimeInterval = 3_600,
+        canSchedule: (DateInterval) -> Bool = { _ in true }
     ) -> ChargingPlan? {
-        guard energyKwh > 0, chargerPowerKw > 0 else { return nil }
+        guard energyKwh.isFinite, energyKwh > 0, chargerPowerKw.isFinite, chargerPowerKw > 0,
+              granularity.isFinite else { return nil }
         let slots = prices
             .filter { $0.endDate > now }
             .sorted { $0.startDate == $1.startDate ? $0.endDate < $1.endDate : $0.startDate < $1.startDate }
@@ -80,6 +82,7 @@ enum ChargingPlanner {
         // prices, "02:00–04:00" at hourly ones.
         let step = max(60, granularity)
         let neededSeconds = (energyKwh / chargerPowerKw) * 3_600
+        guard neededSeconds.isFinite else { return nil }
         let targetSeconds = max(step, (neededSeconds / step).rounded(.up) * step)
         let hours = targetSeconds / 3_600
         let current = currentPrice(prices: prices, at: now) ?? slots[0].sekPerKwh
@@ -88,24 +91,26 @@ enum ChargingPlanner {
         var bestStart = Date.distantPast
 
         for start in slots.indices {
-            var accumulatedSeconds = 0.0
+            let windowStart = max(slots[start].startDate, now)
+            let window = DateInterval(start: windowStart, duration: targetSeconds)
+            var coveredUntil = windowStart
             var accumulatedCost = 0.0
             var index = start
-            while index < slots.count, accumulatedSeconds < targetSeconds {
+            while index < slots.count, coveredUntil < window.end {
                 let slot = slots[index]
-                let from = max(slot.startDate, now)
-                let seconds = slot.endDate.timeIntervalSince(from)
-                if seconds > 0 {
-                    accumulatedSeconds += seconds
-                    accumulatedCost += seconds * slot.sekPerKwh
+                if slot.startDate > coveredUntil { break }
+                let until = min(window.end, slot.endDate)
+                if until > coveredUntil, slot.sekPerKwh.isFinite {
+                    accumulatedCost += until.timeIntervalSince(coveredUntil) * slot.sekPerKwh
+                    coveredUntil = until
                 }
                 index += 1
             }
-            guard accumulatedSeconds >= targetSeconds else { continue }
-            let average = accumulatedCost / accumulatedSeconds
+            guard coveredUntil == window.end, canSchedule(window) else { continue }
+            let average = accumulatedCost / targetSeconds
             if bestAverage == nil || average < bestAverage! {
                 bestAverage = average
-                bestStart = max(slots[start].startDate, now)
+                bestStart = windowStart
             }
         }
 

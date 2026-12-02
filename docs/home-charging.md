@@ -111,6 +111,22 @@ It works with every charger connection, Home Assistant included: with Tibber con
 
 Live checks: confirm that the home list shows your home, that a recent session's cost matches the Tibber app within the network fee, and that the first import after connecting prices sessions older than a day (Hisingen reads up to about 40 days of prices; against a real account the cursor paging reached back to the start of the subscription). With a Pulse paired, confirm the charging card's House line tracks the Tibber app within a few seconds and that Settings says **Reading live**; without one, that Settings says **No Pulse paired**. With a production meter, confirm the **House Production** row against the Tibber app's production total for the same days. The live stream has not been checked against a real Pulse here: the frame shapes follow Tibber's .NET SDK and the schema reference on developer.tibber.com.
 
+## Solar charging advice
+
+In the full Charging Planner, configure your solar array and enable Vehicle Weather. Pair the
+charger with a saved charge location and select that location in the solar forecast. Connect
+Tibber Pulse or Perific for the same home. Advice appears when the paired car is there and
+Hisingen has a recent battery reading, a charge limit, live export and a current panel forecast.
+
+The planner compares the configured charging rate with both readings. Tibber supplies net active
+export from the grid meter. Perific's phase readings give an approximate export figure. The
+forecast estimates panel output for each hour. A stronger forecast later is a time to check the
+meter again, since household demand can change. The advice sends no commands or schedules.
+
+[Tibber live measurements](https://developer.tibber.com/docs/reference#livemeasurement)
+· [Perific solar measurement](https://en.perific.com/solar)
+· [Open-Meteo radiation forecast](https://open-meteo.com/en/docs#solar-radiation-variables)
+
 ## Connect a Perific house meter
 
 A Perific (formerly Enegic) monitor on the electricity meter's HAN port can show what the whole house draws, next to the charger. This is optional and read only: Hisingen never writes to Perific, never touches its load balancer, and needs no Home Assistant and no paired charger.
@@ -299,6 +315,12 @@ With location history enabled, sessions at a saved charge location use its name.
 coordinate-only sessions appear together in **Charging by Location**. Each charger price keeps
 its own currency. The location cost table shows known currencies on separate rows, and Log
 leaves a total blank when its prices use different currencies or a charger did not report one.
+
+While the app has a live connection to the charger, its card can estimate what the ongoing
+session has cost. It prices the increases in the charger's energy meter and marks partial costs
+when it missed readings or prices. When the app observed the plug-in and has prices for both
+timings, it can compare the same metered energy with charging immediately. The comparison
+moves the recorded charging intervals to plug-in time and skips the pauses.
 
 Imports respect the privacy setting: with local charging history off, the app records nothing and
 the pairing shows that. A charger session that cannot be tied to a vehicle is kept unassigned and
@@ -631,3 +653,17 @@ Session history is stored only when **Store charging history** is on in Settings
   `HomeWallboxLedgerTests`, `HomeChargingModelTests`: discovery, telemetry, the plan payload, the
   ledger and the sync.
 - `home-assistant/tests/`: the component's planner, engine and session recorder.
+
+### Swedish demand peaks
+
+In Settings under Grid Tariff, choose how to rank the month's three busiest metered hours.
+The tracker uses completed hourly grid import from Tibber or Perific. It can count any hours,
+limit the ranking to one hour per local day, or halve the weight of hours starting from 22:00
+through 05:59. Match the rule to your own grid contract. The displayed peaks are estimates based
+on the available readings. [Energimarknadsinspektionen explains how demand charges vary.](https://ei.se/konsument/anvand-el-smartare/elnatsavtal-med-effektavgift/fragor-och-svar-om-effektavgifter)
+
+The optional cap filters the price planner's suggested windows at the paired charging location.
+For each hour, it adds the planned charger contribution to an upper-quartile estimate from
+the same local hour on at least three of the past fourteen days. Meter data can include earlier
+charging. Hours with insufficient history are left out of capped suggestions. The cap does
+not change charger settings or submitted schedules.
