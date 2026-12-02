@@ -51,7 +51,12 @@ struct ENTSOEDayAheadTests {
         let plan = try #require(ChargingPlanner.cheapestWindow(
             prices: prices.points, now: now, energyKwh: 1, chargerPowerKw: 1, currency: prices.currency))
         #expect(plan.currency == "EUR")
-        #expect(plan.averagePrice < 0)
+        #expect(abs(plan.averagePrice - 0.0125) < 0.000001)
+        let negativePlan = try #require(ChargingPlanner.cheapestWindow(
+            prices: prices.points, now: now, energyKwh: 0.5, chargerPowerKw: 1,
+            granularity: 900, currency: prices.currency))
+        #expect(negativePlan.currency == "EUR")
+        #expect(abs(negativePlan.averagePrice - (-0.025)) < 0.000001)
     }
 
     @Test @MainActor
@@ -78,8 +83,14 @@ struct ENTSOEDayAheadTests {
         // With the zone gone the planner's own history infers Sweden again.
         #expect(preferences.marketCountry == .sweden)
         #expect(scoped.defaults.string(forKey: "electricity_market_country") == nil)
+        #expect(preferences.canConfigureChargingPlanner)
+        #expect(preferences.chargingPlannerReadoutAvailable)
+        #expect(preferences.smartChargingPlannerAvailable)
+
+        preferences.marketCountry = .other
         #expect(!preferences.canConfigureChargingPlanner)
         #expect(!preferences.chargingPlannerReadoutAvailable)
+        #expect(!preferences.smartChargingPlannerAvailable)
 
         preferences.marketCountry = .sweden
         preferences.europeanSpotZone = .no2
