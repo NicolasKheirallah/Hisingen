@@ -3231,6 +3231,7 @@
 "Vehicle Calculation. Share of the period's energy used for driving, climate, the battery and other systems." = "Fahrzeugberechnung. Anteil der Energie im Zeitraum, der für Fahren, Klima, Batterie und andere Systeme verwendet wurde.";
 "Cold Battery" = "Kalter Akku";
 "Charging power may be limited while the battery is cold." = "Die Ladeleistung kann begrenzt sein, solange der Akku kalt ist.";
+"Possible DC taper" = "DC-Ladeleistung kann sinken";
 "Other" = "Sonstiges";
 "Bulb failure" = "Lampenausfall";
 "Include VIN and registration" = "VIN und Zulassung einschließen";
@@ -4428,5 +4429,27 @@
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ Einträge werden verworfen. Neue Anfragen werden wieder aufgezeichnet, sobald sie stattfinden.";
 
 "Use HTTPS to protect your Home Assistant token." = "Verwende HTTPS, um dein Home Assistant-Token zu schützen.";
+// Solar charging advice.
+"Solar charging advice" = "Solar-Ladehinweis";
+"Solar advice is available at the paired charger." = "Solarhinweise gibt es an der gekoppelten Ladestation.";
+"Link a charger to a saved charge location to see solar advice." = "Verknüpfe eine Ladestation mit einem gespeicherten Ladeort, um Solarhinweise zu sehen.";
+"Choose the paired charge location for this forecast." = "Wähle den gekoppelten Ladeort für diese Prognose.";
+"Solar advice needs a current battery reading and charge limit." = "Ein Solarhinweis braucht einen aktuellen Akkustand und ein Ladelimit.";
+"Waiting for a live grid reading with export data." = "Warte auf einen aktuellen Zählerwert mit Einspeisedaten.";
+"Grid export" = "Netzeinspeisung";
+"Estimated panel output" = "Geschätzte Solarleistung";
+"Grid export and forecast output cover the planned charging rate." = "Netzeinspeisung und prognostizierte Solarleistung decken die geplante Ladeleistung.";
+"Grid export or forecast output is below the planned charging rate." = "Netzeinspeisung oder prognostizierte Solarleistung liegt unter der geplanten Ladeleistung.";
+"Stronger sun forecast at %@." = "Stärkere Sonneneinstrahlung erwartet: %@.";
+"Any hour" = "Beliebige Stunde";
+"One peak per day" = "Eine Spitze pro Tag";
+"One peak per day, half weight at night" = "Eine Spitze pro Tag, nachts halb gewichtet";
+"Monthly Demand Peaks" = "Monatliche Leistungsspitzen";
+"Demand rule" = "Regel für Leistungsspitzen";
+"No completed meter hours available." = "Keine abgeschlossenen Messstunden verfügbar.";
+"Estimated household cap" = "Geschätzte Leistungsgrenze für den Haushalt";
+"Estimated household cap: %@" = "Geschätzte Leistungsgrenze für den Haushalt: %@";
+"No window fits the cap with available meter data." = "Mit den verfügbaren Messdaten passt kein Zeitfenster unter die Grenze.";
+"The cap filters suggested charging windows using past household demand. It does not control the charger." = "Die Grenze filtert Ladevorschläge anhand des bisherigen Haushaltsverbrauchs. Sie steuert das Ladegerät nicht.";
 "%@ to %@ over %@ while conditioning was reported active." = "Von %@ auf %@ in %@, während die Vorkonditionierung als aktiv gemeldet wurde.";
 "Some apparent loss may reverse as the battery warms." = "Ein Teil des angezeigten Verlusts kann verschwinden, wenn der Akku wärmer wird.";
