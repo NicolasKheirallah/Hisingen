@@ -4429,3 +4429,6 @@
 "This file is not a Hisingen database backup." = "此文件不是 Hisingen 数据库备份。";
 "Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen 无法保存当前数据库的安全副本，因此没有恢复任何内容。";
 "Choose a different location. Hisingen cannot export over its own database file." = "请选择其他位置。Hisingen 无法导出到自己的数据库文件上。";
+
+"%@ to %@ over %@ while conditioning was reported active." = "电量从 %@ 降至 %@，用时 %@，期间车辆报告预调节处于活动状态。";
+"Some apparent loss may reverse as the battery warms." = "电池升温后，部分表观电量损失可能恢复。";

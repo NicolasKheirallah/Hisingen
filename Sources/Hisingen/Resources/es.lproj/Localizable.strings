@@ -4429,3 +4429,6 @@
 "This file is not a Hisingen database backup." = "Este archivo no es una copia de seguridad de base de datos de Hisingen.";
 "Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen no pudo guardar una copia de seguridad de la base de datos actual, así que no se restauró nada.";
 "Choose a different location. Hisingen cannot export over its own database file." = "Elige otra ubicación. Hisingen no puede exportar sobre su propio archivo de base de datos.";
+
+"%@ to %@ over %@ while conditioning was reported active." = "De %@ a %@ en %@ mientras el coche indicaba que el acondicionamiento estaba activo.";
+"Some apparent loss may reverse as the battery warms." = "Parte de la pérdida aparente puede revertirse al calentarse la batería.";

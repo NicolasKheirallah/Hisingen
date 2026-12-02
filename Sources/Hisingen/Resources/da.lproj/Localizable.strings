@@ -4436,3 +4436,6 @@
 "This file is not a Hisingen database backup." = "Denne fil er ikke en Hisingen-databasesikkerhedskopi.";
 "Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen kunne ikke gemme en sikkerhedskopi af den aktuelle database, så intet blev gendannet.";
 "Choose a different location. Hisingen cannot export over its own database file." = "Vælg en anden placering. Hisingen kan ikke eksportere oven i sin egen databasefil.";
+
+"%@ to %@ over %@ while conditioning was reported active." = "Fra %@ til %@ på %@, mens forvarmning blev meldt aktiv.";
+"Some apparent loss may reverse as the battery warms." = "Noget af det viste tab kan forsvinde, når batteriet bliver varmere.";

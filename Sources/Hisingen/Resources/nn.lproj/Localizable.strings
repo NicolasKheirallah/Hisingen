@@ -4429,3 +4429,6 @@
 "This file is not a Hisingen database backup." = "Denne fila er ikkje ein Hisingen-databasesikkerheitskopi.";
 "Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen kunne ikkje lagre ein sikkerheitskopi av gjeldande database, så ingenting vart gjenoppretta.";
 "Choose a different location. Hisingen cannot export over its own database file." = "Vel ein annan stad. Hisingen kan ikkje eksportere over si eiga databasefil.";
+
+"%@ to %@ over %@ while conditioning was reported active." = "Frå %@ til %@ på %@ medan førehandsoppvarming vart meldt aktiv.";
+"Some apparent loss may reverse as the battery warms." = "Noko av det tilsynelatande tapet kan forsvinne når batteriet blir varmare.";
