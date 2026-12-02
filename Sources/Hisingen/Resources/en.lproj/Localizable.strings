@@ -4432,3 +4432,14 @@
 "The GPX track could not be created." = "The GPX track could not be created.";
 "Selected Session Samples" = "Selected Session Samples";
 "Selected session" = "Selected session";
+
+"Any hour" = "Any hour";
+"One peak per day" = "One peak per day";
+"One peak per day, half weight at night" = "One peak per day, half weight at night";
+"Monthly Demand Peaks" = "Monthly Demand Peaks";
+"Demand rule" = "Demand rule";
+"No completed meter hours available." = "No completed meter hours available.";
+"Estimated household cap" = "Estimated household cap";
+"Estimated household cap: %@" = "Estimated household cap: %@";
+"No window fits the cap with available meter data." = "No window fits the cap with available meter data.";
+"The cap filters suggested charging windows using past household demand. It does not control the charger." = "The cap filters suggested charging windows using past household demand. It does not control the charger.";

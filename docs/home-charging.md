@@ -626,3 +626,17 @@ Session history is stored only when **Store charging history** is on in Settings
   `HomeWallboxLedgerTests`, `HomeChargingModelTests`: discovery, telemetry, the plan payload, the
   ledger and the sync.
 - `home-assistant/tests/`: the component's planner, engine and session recorder.
+
+### Swedish demand peaks
+
+In Settings under Grid Tariff, choose how to rank the month's three busiest metered hours.
+The tracker uses completed hourly grid import from Tibber or Perific. It can count any hours,
+limit the ranking to one hour per local day, or halve the weight of hours starting from 22:00
+through 05:59. Match the rule to your own grid contract. The displayed peaks are estimates based
+on the available readings. [Energimarknadsinspektionen explains how demand charges vary.](https://ei.se/konsument/anvand-el-smartare/elnatsavtal-med-effektavgift/fragor-och-svar-om-effektavgifter)
+
+The optional cap filters the price planner's suggested windows at the paired charging location.
+For each hour, it adds the planned charger contribution to an upper-quartile estimate from
+the same local hour on at least three of the past fourteen days. Meter data can include earlier
+charging. Hours with insufficient history are left out of capped suggestions. The cap does
+not change charger settings or submitted schedules.

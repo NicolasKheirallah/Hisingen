@@ -4426,3 +4426,14 @@
 // English fallback values pending translation
 "Vehicle %@" = "Fahrzeug %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ Einträge werden verworfen. Neue Anfragen werden wieder aufgezeichnet, sobald sie stattfinden.";
+
+"Any hour" = "Beliebige Stunde";
+"One peak per day" = "Eine Spitze pro Tag";
+"One peak per day, half weight at night" = "Eine Spitze pro Tag, nachts halb gewichtet";
+"Monthly Demand Peaks" = "Monatliche Leistungsspitzen";
+"Demand rule" = "Regel für Leistungsspitzen";
+"No completed meter hours available." = "Keine abgeschlossenen Messstunden verfügbar.";
+"Estimated household cap" = "Geschätzte Leistungsgrenze für den Haushalt";
+"Estimated household cap: %@" = "Geschätzte Leistungsgrenze für den Haushalt: %@";
+"No window fits the cap with available meter data." = "Mit den verfügbaren Messdaten passt kein Zeitfenster unter die Grenze.";
+"The cap filters suggested charging windows using past household demand. It does not control the charger." = "Die Grenze filtert Ladevorschläge anhand des bisherigen Haushaltsverbrauchs. Sie steuert das Ladegerät nicht.";
