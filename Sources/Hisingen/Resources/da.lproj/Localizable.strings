@@ -3228,6 +3228,7 @@
 "Vehicle Calculation. Share of the period's energy used for driving, climate, the battery and other systems." = "Køretøjsberegning. Andel af periodens energi, der går til kørsel, klima, batteri og andre systemer.";
 "Cold Battery" = "Koldt batteri";
 "Charging power may be limited while the battery is cold." = "Ladeeffekten kan være begrænset, mens batteriet er koldt.";
+"Possible DC taper" = "Mulig sænkning ved DC-opladning";
 "Other" = "Andet";
 "Bulb failure" = "Pære defekt";
 "Include VIN and registration" = "Medtag VIN og registrering";
@@ -4427,5 +4428,27 @@
 "Estimated cost of priced energy %@" = "Estimeret pris for den prissatte energi %@";
 "Estimated savings vs. charging immediately %@" = "Estimeret besparelse i forhold til at oplade med det samme %@";
 
+// Solar charging advice.
+"Solar charging advice" = "Råd om solopladning";
+"Solar advice is available at the paired charger." = "Solråd vises ved den parrede lader.";
+"Link a charger to a saved charge location to see solar advice." = "Knyt en lader til et gemt ladested for at se solråd.";
+"Choose the paired charge location for this forecast." = "Vælg det parrede ladested for denne prognose.";
+"Solar advice needs a current battery reading and charge limit." = "Solråd kræver en aktuel batterimåling og en ladegrænse.";
+"Waiting for a live grid reading with export data." = "Venter på en aktuel måling med data om leveret strøm.";
+"Grid export" = "Levering til elnettet";
+"Estimated panel output" = "Anslået solcelleeffekt";
+"Grid export and forecast output cover the planned charging rate." = "Leveringen til elnettet og den forventede solcelleeffekt dækker den planlagte ladeeffekt.";
+"Grid export or forecast output is below the planned charging rate." = "Leveringen til elnettet eller den forventede solcelleeffekt er lavere end den planlagte ladeeffekt.";
+"Stronger sun forecast at %@." = "Kraftigere sol forventes ved %@.";
+"Any hour" = "Alle timer";
+"One peak per day" = "Én spids pr. dag";
+"One peak per day, half weight at night" = "Én spids pr. dag, halv vægt om natten";
+"Monthly Demand Peaks" = "Månedens effekttoppe";
+"Demand rule" = "Regel for effekttoppe";
+"No completed meter hours available." = "Ingen afsluttede målertimer tilgængelige.";
+"Estimated household cap" = "Anslået effektgrænse for boligen";
+"Estimated household cap: %@" = "Anslået effektgrænse for boligen: %@";
+"No window fits the cap with available meter data." = "Ingen tidsperiode holder sig under grænsen med de tilgængelige målerdata.";
+"The cap filters suggested charging windows using past household demand. It does not control the charger." = "Grænsen filtrerer ladeforslag ud fra tidligere forbrug. Den styrer ikke laderen.";
 "%@ to %@ over %@ while conditioning was reported active." = "Fra %@ til %@ på %@, mens forvarmning blev meldt aktiv.";
 "Some apparent loss may reverse as the battery warms." = "Noget af det viste tab kan forsvinde, når batteriet bliver varmere.";

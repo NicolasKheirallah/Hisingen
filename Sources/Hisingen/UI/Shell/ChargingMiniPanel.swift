@@ -221,6 +221,7 @@ private struct ChargingMiniPanelView: View {
             if let homeCharging {
                 LiveChargingCostGlance(state: state, model: homeCharging)
             }
+            ChargingBottleneckView(state: state, homeCharging: homeCharging)
         }
         .padding(12)
         .frame(width: 200)
