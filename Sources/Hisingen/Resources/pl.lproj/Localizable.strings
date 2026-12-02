@@ -2447,7 +2447,7 @@
 "Spot Cost" = "Koszt spot";
 "Electricity price outlook" = "Prognoza cen energii";
 "Planned window from %@" = "Zaplanowane okno od %@";
-"Between %@ and %@ kr per kWh. %@" = "Od %@ do %@ kr za kWh. %@";
+"Between %@ and %@ %@ per kWh. %@" = "Od %@ do %@ %@ za kWh. %@";
 "The car has its own charging schedules. The planner does not use them" = "The car has its own charging schedules: the planner does not use them";
 "fetched %@" = "pobrano %@";
 "The vehicle's location suggests %@" = "Lokalizacja pojazdu wskazuje na %@";
@@ -2562,7 +2562,7 @@
 "Window State Not Reported" = "Stan okna nie został zgłoszony";
 "Windows Closed" = "Szyby zamknięte";
 "Windows Open" = "Szyby otwarte";
-"kr per kWh" = "kr za kWh";
+"%@ per kWh" = "%@ za kWh";
 "≈%@ to target at your %@/kWh setting" = "≈%@ do celu przy ustawionej cenie %@/kWh";
 
 "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept." = "Zrzuty stanu, obrazy w pamięci podręcznej, historia ładowania i tankowania, telemetria, dzienniki kondycji, jakość powietrza, audyty poleceń oraz nazwa i motyw tego pojazdu zostaną trwale usunięte. Dane logowania do konta zostaną zachowane.";
@@ -2954,7 +2954,7 @@
 "Since Last Charge" = "Od ostatniego ładowania";
 "Specs" = "Dane techniczne";
 "Spot-Price Optimised" = "Optymalizacja wg cen spot";
-"Start climate before timed events in calendars you choose. The command targets the currently active vehicle." = "Uruchamiaj klimatyzację przed zdarzeniami z wybranych kalendarzy. Polecenie dotyczy aktualnie aktywnego pojazdu.";
+"Start climate before timed events in calendars you choose." = "Włącz klimatyzację przed wydarzeniami z ustaloną godziną w wybranych kalendarzach.";
 "Starts the engine." = "Uruchamia silnik.";
 "Success" = "Sukces";
 "Successfully connected to your Polestar account! Fetching telemetry…" = "Pomyślnie połączono z kontem Polestar! Pobieranie telemetrii…";
@@ -3248,8 +3248,8 @@
 "Left in convenience mode" = "Pozostawiony w trybie komfortu";
 "Convenience mode keeps systems on and can drain the 12 V battery." = "Tryb komfortu utrzymuje systemy włączone i może rozładować akumulator 12 V.";
 "Mute This Vehicle" = "Wycisz ten pojazd";
-"%@ · %@ kr per kWh" = "%@ · %@ kr za kWh";
-"%@ · %@ kr per kWh · planned charging" = "%@ · %@ kr za kWh · planowane ładowanie";
+"%@ · %@ %@ per kWh" = "%@ · %@ %@ za kWh";
+"%@ · %@ %@ per kWh · planned charging" = "%@ · %@ %@ za kWh · planowane ładowanie";
 "Routines" = "Rutyny";
 "New Routine" = "Nowa rutyna";
 "Save a sequence of commands to send in order, such as starting climate, setting a charge target and locking." = "Zapisz sekwencję poleceń wysyłanych po kolei, na przykład włączenie klimatyzacji, ustawienie celu ładowania i zablokowanie.";
@@ -4151,7 +4151,8 @@
 "Weekdays" = "Dni robocze";
 "Scheduled Actions" = "Zaplanowane działania";
 "Add scheduled action" = "Dodaj zaplanowane działanie";
-"Runs one action at the time and days you choose, against the vehicle that is active then. Only actions that need no confirmation can be scheduled." = "Wykonuje jedną akcję o wybranej godzinie i w wybrane dni na pojeździe, który jest wtedy aktywny. Zaplanować można tylko działania niewymagające potwierdzenia.";
+"Runs one action at the time and days you choose. Only actions that need no confirmation can be scheduled." = "Wykonuje jedną czynność o wybranej godzinie w wybrane dni. Można zaplanować tylko czynności, które nie wymagają potwierdzenia.";
+"Choose a vehicle to run this automation." = "Wybierz pojazd, aby uruchomić tę automatyzację.";
 "No scheduled actions yet." = "Nie ma jeszcze zaplanowanych działań.";
 "Enable %@" = "Włącz %@";
 "Arrival & Departure" = "Przyjazd i wyjazd";
@@ -4439,3 +4440,5 @@
 "Estimated household cap: %@" = "Szacowany limit mocy gospodarstwa domowego: %@";
 "No window fits the cap with available meter data." = "Przy dostępnych danych z licznika żaden przedział nie mieści się w limicie.";
 "The cap filters suggested charging windows using past household demand. It does not control the charger." = "Limit filtruje proponowane godziny ładowania na podstawie wcześniejszego zużycia w domu. Nie steruje ładowarką.";
+"%@ to %@ over %@ while conditioning was reported active." = "Od %@ do %@ w ciągu %@ przy zgłoszonym aktywnym przygotowaniu termicznym.";
+"Some apparent loss may reverse as the battery warms." = "Część pozornego ubytku może ustąpić po ogrzaniu akumulatora.";

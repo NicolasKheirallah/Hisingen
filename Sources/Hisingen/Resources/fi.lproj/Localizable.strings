@@ -2447,7 +2447,7 @@
 "Spot Cost" = "Pörssihinnan kustannus";
 "Electricity price outlook" = "Sähköhintaennuste";
 "Planned window from %@" = "Suunniteltu ikkuna alkaen %@";
-"Between %@ and %@ kr per kWh. %@" = "%@–%@ kr/kWh. %@";
+"Between %@ and %@ %@ per kWh. %@" = "%@–%@ %@/kWh. %@";
 "The car has its own charging schedules. The planner does not use them" = "Autolla on omat latausajat: suunnittelija ei käytä niitä";
 "fetched %@" = "haettu %@";
 "The vehicle's location suggests %@" = "Ajoneuvon sijainti ehdottaa %@";
@@ -2562,7 +2562,7 @@
 "Window State Not Reported" = "Ikkunan tilaa ei ilmoitettu";
 "Windows Closed" = "Ikkunat suljettu";
 "Windows Open" = "Ikkunat auki";
-"kr per kWh" = "kr/kWh";
+"%@ per kWh" = "%@/kWh";
 "≈%@ to target at your %@/kWh setting" = "≈%@ tavoitteeseen asetuksellasi %@/kWh";
 
 "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept." = "Tilannekuvat, välimuistissa olevat kuvat, lataus- ja polttoainehistoria, telemetria, kuntolokit, ilmanlaatu, komentojen tarkastusloki sekä tämän ajoneuvon nimi ja teema poistetaan pysyvästi. Tilin tunnistetiedot säilyvät.";
@@ -2954,7 +2954,7 @@
 "Since Last Charge" = "Viimeisestä latauksesta";
 "Specs" = "Tekniset tiedot";
 "Spot-Price Optimised" = "Pörssihintaoptimoitu";
-"Start climate before timed events in calendars you choose. The command targets the currently active vehicle." = "Käynnistä ilmastointi ennen ajastettuja tapahtumia valitsemissasi kalentereissa. Komento kohdistuu tällä hetkellä aktiiviseen ajoneuvoon.";
+"Start climate before timed events in calendars you choose." = "Käynnistä ilmastointi ennen valitsemiesi kalenterien kellonaikaan sidottuja tapahtumia.";
 "Starts the engine." = "Käynnistää moottorin.";
 "Success" = "Onnistui";
 "Successfully connected to your Polestar account! Fetching telemetry…" = "Yhdistetty Polestar-tiliisi! Haetaan telemetriaa…";
@@ -3248,8 +3248,8 @@
 "Left in convenience mode" = "Jätetty mukavuustilaan";
 "Convenience mode keeps systems on and can drain the 12 V battery." = "Mukavuustila pitää järjestelmät päällä ja voi tyhjentää 12 V:n akun.";
 "Mute This Vehicle" = "Mykistä tämä ajoneuvo";
-"%@ · %@ kr per kWh" = "%@ · %@ kr kilowattitunnilta";
-"%@ · %@ kr per kWh · planned charging" = "%@ · %@ kr kilowattitunnilta · suunniteltu lataus";
+"%@ · %@ %@ per kWh" = "%@ · %@ %@ kilowattitunnilta";
+"%@ · %@ %@ per kWh · planned charging" = "%@ · %@ %@ kilowattitunnilta · suunniteltu lataus";
 "Routines" = "Rutiinit";
 "New Routine" = "Uusi rutiini";
 "Save a sequence of commands to send in order, such as starting climate, setting a charge target and locking." = "Tallenna komentosarja, joka lähetetään järjestyksessä, esimerkiksi ilmastoinnin käynnistys, latausrajan asetus ja lukitus.";
@@ -4151,7 +4151,8 @@
 "Weekdays" = "Arkipäivät";
 "Scheduled Actions" = "Ajoitetut toiminnot";
 "Add scheduled action" = "Lisää ajoitettu toiminto";
-"Runs one action at the time and days you choose, against the vehicle that is active then. Only actions that need no confirmation can be scheduled." = "Suorittaa yhden toiminnon valitsemanasi aikana ja päivinä sille autolle, joka on silloin aktiivinen. Vain toiminnot, jotka eivät vaadi vahvistusta, voidaan ajoittaa.";
+"Runs one action at the time and days you choose. Only actions that need no confirmation can be scheduled." = "Suorittaa toiminnon valitsemaasi aikaan valitseminasi päivinä. Vain vahvistusta vaatimattomia toimintoja voi ajastaa.";
+"Choose a vehicle to run this automation." = "Valitse ajoneuvo, jossa automaatio suoritetaan.";
 "No scheduled actions yet." = "Ei vielä ajoitettuja toimintoja.";
 "Enable %@" = "Ota käyttöön %@";
 "Arrival & Departure" = "Saapuminen ja lähtö";
@@ -4439,3 +4440,5 @@
 "Estimated household cap: %@" = "Kodin arvioitu tehoraja: %@";
 "No window fits the cap with available meter data." = "Mittaritietojen perusteella mikään aikaväli ei alita rajaa.";
 "The cap filters suggested charging windows using past household demand. It does not control the charger." = "Raja suodattaa latausehdotuksia kodin aiemman kulutuksen perusteella. Se ei ohjaa laturia.";
+"%@ to %@ over %@ while conditioning was reported active." = "Varaus laski tasolta %@ tasolle %@ ajassa %@, kun esilämmitys ilmoitettiin aktiiviseksi.";
+"Some apparent loss may reverse as the battery warms." = "Osa näennäisestä häviöstä voi palautua akun lämmetessä.";

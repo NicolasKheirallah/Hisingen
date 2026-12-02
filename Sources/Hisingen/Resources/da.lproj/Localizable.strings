@@ -2454,7 +2454,7 @@
 "Spot Cost" = "Spotomkostning";
 "Electricity price outlook" = "Elprisudsigten";
 "Planned window from %@" = "Planlagt vindue fra %@";
-"Between %@ and %@ kr per kWh. %@" = "Mellem %@ og %@ kr per kWh. %@";
+"Between %@ and %@ %@ per kWh. %@" = "Mellem %@ og %@ %@ per kWh. %@";
 "The car has its own charging schedules. The planner does not use them" = "Bilen har egne ladeprogrammer: planlæggeren bruger dem ikke";
 "fetched %@" = "hentet %@";
 "The vehicle's location suggests %@" = "Køretøjets placering foreslår %@";
@@ -2569,7 +2569,7 @@
 "Window State Not Reported" = "Rudestatus er ikke rapporteret";
 "Windows Closed" = "Ruder lukket";
 "Windows Open" = "Ruder åbne";
-"kr per kWh" = "kr/kWh";
+"%@ per kWh" = "%@/kWh";
 "≈%@ to target at your %@/kWh setting" = "≈%@ til mål ved din indstilling på %@/kWh";
 
 "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept." = "Øjebliksbilleder, cachede billeder, opladnings- og brændstofhistorik, telemetri, sundhedslogge, luftkvalitet, kommandorevisioner samt dette køretøjs navn og tema fjernes permanent. Kontolegitimationsoplysninger bevares.";
@@ -2961,7 +2961,7 @@
 "Since Last Charge" = "Siden sidste opladning";
 "Specs" = "Specifikationer";
 "Spot-Price Optimised" = "Spotpris-optimeret";
-"Start climate before timed events in calendars you choose. The command targets the currently active vehicle." = "Start klima før tidsbestemte begivenheder i de kalendere, du vælger. Kommandoen gælder for det køretøj, der er aktivt lige nu.";
+"Start climate before timed events in calendars you choose." = "Start klimaanlægget før tidsbestemte begivenheder i de kalendere, du vælger.";
 "Starts the engine." = "Starter motoren.";
 "Success" = "Lykkedes";
 "Successfully connected to your Polestar account! Fetching telemetry…" = "Forbindelsen til din Polestar-konto lykkedes! Henter telemetri…";
@@ -3255,8 +3255,8 @@
 "Left in convenience mode" = "Efterladt i komfortfunktion";
 "Convenience mode keeps systems on and can drain the 12 V battery." = "Komfortfunktionen holder systemerne tændt og kan tømme 12 V-batteriet.";
 "Mute This Vehicle" = "Slå lyd fra for dette køretøj";
-"%@ · %@ kr per kWh" = "%@ · %@ kr. pr. kWh";
-"%@ · %@ kr per kWh · planned charging" = "%@ · %@ kr. pr. kWh · planlagt opladning";
+"%@ · %@ %@ per kWh" = "%@ · %@ %@. pr. kWh";
+"%@ · %@ %@ per kWh · planned charging" = "%@ · %@ %@. pr. kWh · planlagt opladning";
 "Routines" = "Rutiner";
 "New Routine" = "Ny rutine";
 "Save a sequence of commands to send in order, such as starting climate, setting a charge target and locking." = "Gem en række kommandoer, der sendes i rækkefølge, fx start af klima, indstilling af ladegrænse og låsning.";
@@ -4158,7 +4158,8 @@
 "Weekdays" = "Hverdage";
 "Scheduled Actions" = "Planlagte handlinger";
 "Add scheduled action" = "Tilføj planlagt handling";
-"Runs one action at the time and days you choose, against the vehicle that is active then. Only actions that need no confirmation can be scheduled." = "Kører én handling på det tidspunkt og de dage, du vælger, mod den bil der er aktiv da. Kun handlinger, der ikke kræver bekræftelse, kan planlægges.";
+"Runs one action at the time and days you choose. Only actions that need no confirmation can be scheduled." = "Kører en handling på det tidspunkt og de dage, du vælger. Kun handlinger, der ikke kræver bekræftelse, kan planlægges.";
+"Choose a vehicle to run this automation." = "Vælg et køretøj for at køre denne automatisering.";
 "No scheduled actions yet." = "Ingen planlagte handlinger endnu.";
 "Enable %@" = "Aktivér %@";
 "Arrival & Departure" = "Ankomst og afgang";
@@ -4446,3 +4447,5 @@
 "Estimated household cap: %@" = "Anslået effektgrænse for boligen: %@";
 "No window fits the cap with available meter data." = "Ingen tidsperiode holder sig under grænsen med de tilgængelige målerdata.";
 "The cap filters suggested charging windows using past household demand. It does not control the charger." = "Grænsen filtrerer ladeforslag ud fra tidligere forbrug. Den styrer ikke laderen.";
+"%@ to %@ over %@ while conditioning was reported active." = "Fra %@ til %@ på %@, mens forvarmning blev meldt aktiv.";
+"Some apparent loss may reverse as the battery warms." = "Noget af det viste tab kan forsvinde, når batteriet bliver varmere.";

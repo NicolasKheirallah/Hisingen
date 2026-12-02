@@ -15,19 +15,22 @@ struct SessionPriceSeries: Equatable, Sendable {
     /// Ordered by start; only slots that overlap the window.
     var slots: [HomePricePoint]
     var basis: Basis
+    var currency: String? = nil
     /// The stretch the slots were cut for: the time the cable was in.
     var window: ClosedRange<Date>? = nil
 
     /// Tibber's slots for `[start, end]`, each with the grid fee that applied during it. An hourly
     /// contract folds them into hour averages first, as the session cost does.
     static func tibber(_ points: [HomePricePoint], gridTariff: GridTariff, contract: ElectricityPriceContract = .quarterHour,
+                       currency: String? = nil,
                        from start: Date, to end: Date) -> SessionPriceSeries? {
         let slots = clipped(contract.settle(points), from: start, to: end).map { slot in
             var priced = slot
             priced.pricePerKwh += gridTariff.averageFeePerKwh(from: slot.start, to: slot.end)
             return priced
         }
-        return slots.isEmpty ? nil : SessionPriceSeries(slots: slots, basis: .tibberWithGridFee, window: start...max(start, end))
+        return slots.isEmpty ? nil : SessionPriceSeries(
+            slots: slots, basis: .tibberWithGridFee, currency: chargingCurrency(currency), window: start...max(start, end))
     }
 
     /// Market slots for `[start, end]`. An automatic rate policy turns each into the retail price
@@ -40,7 +43,7 @@ struct SessionPriceSeries: Equatable, Sendable {
         }
         let slots = clipped(settled, from: start, to: end)
         return slots.isEmpty ? nil : SessionPriceSeries(slots: slots, basis: policy.isAutomatic ? .spotWithRates : .spot,
-                                                        window: start...max(start, end))
+                                                        currency: chargingCurrency("SEK"), window: start...max(start, end))
     }
 
     /// The price in force at `date`, or `nil` outside every slot.

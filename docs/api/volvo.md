@@ -32,24 +32,25 @@ See [authentication.md](authentication.md#volvo-oauth2-pkce-with-a-redirect-uri-
 | Tyres | `GET /connected-vehicle/v2/vehicles/{vin}/tyres` | Per-wheel warning enum (no numeric pressure); `NO_SENSOR` / `SYSTEM_FAULT` map to a distinct `.sensorFault` state | `healthDetails.tyres` (warning only, `kilopascals` always `nil`) |
 | Diagnostics | `GET /connected-vehicle/v2/vehicles/{vin}/diagnostics` | Service warning, fluid warnings, days/distance to service | `daysToService`, `distanceToServiceKm`, `fluidWarnings` |
 | Engine diagnostics | `GET /connected-vehicle/v2/vehicles/{vin}/engine` | Coolant and oil warning enums (not measured levels) | `healthDetails.warnings` / `reportedWarnings` |
-| Brakes | `GET /connected-vehicle/v2/vehicles/{vin}/brakes` | Brake fluid warning (live: this is the *only* field returned; `frontBrakePadStatus` / `rearBrakePadStatus` / `parkingBrakeStatus` are decoded defensively but were absent) | Merged into `healthDetails` |
+| Brakes | `GET /connected-vehicle/v2/vehicles/{vin}/brakes` | Brake-fluid warning, front and rear pad status, and parking-brake state when reported | `healthDetails`, `frontBrakePadStatus`, `rearBrakePadStatus`, `parkingBrakeEngaged` |
+| Fuel | `GET /connected-vehicle/v2/vehicles/{vin}/fuel` | Tank fuel amount or level on combustion and hybrid vehicles, when reported | `fuelSystem.amountLiters`, `fuelSystem.levelPercent` |
 | Bulb/light warnings | `GET /connected-vehicle/v2/vehicles/{vin}/warnings` | 16+ individual light sensors | Synthesized into a single `.exteriorLight` warning if any are active |
 | Odometer | `GET /connected-vehicle/v2/vehicles/{vin}/odometer` | Total mileage | `odometerKm` |
 | Statistics | `GET /connected-vehicle/v2/vehicles/{vin}/statistics` | Trip meters, avg consumption (lifetime / since-charge / automatic-trip) / speed, distance-to-empty | `tripMeterManualKm`, `tripMeterAutomaticKm`, `averageSpeedKmH`, `fuelRangeKm`, `batteryDiagnostics.averageConsumption*` |
 | Location | `GET /location/v1/vehicles/{vin}/location` | GeoJSON coordinates, optional altitude, and heading | `location` (requires subscribing to the Location API product and enabling approved permissions) |
-| Engine status | `GET /connected-vehicle/v2/vehicles/{vin}/engine-status` | Running state | Minor |
+| Engine status | `GET /connected-vehicle/v2/vehicles/{vin}/engine-status` | Running state | `fuelSystem.isEngineRunning` |
 | Command accessibility | `GET /connected-vehicle/v2/vehicles/{vin}/command-accessibility` | Whether commands are currently deliverable and why not (`NO_INTERNET`, `POWER_SAVING_MODE`, `CAR_IN_USE`) | `availability`, including the provider reason |
 | Command list | `GET /connected-vehicle/v2/vehicles/{vin}/commands` | Exact commands exposed for this VIN | Runtime probes for locks, reduced guard, climate, honk/flash, and engine start |
 | Climate commands | `POST .../commands/climatization-start|stop` | Command result only; no live activity, cabin temperature or setpoint resource | Remote commands only; `climateStatus` remains unavailable |
 | Remote commands | `POST /connected-vehicle/v2/vehicles/{vin}/commands/{action}` | — | See below |
 
-The fuel endpoint is fetched for combustion and hybrid vehicles. The command list is fetched
+The fuel endpoint is fetched for combustion and hybrid vehicles. The test suite includes sanitized
+fixtures for fuel, brakes, light warnings, engine status, and the command list. The command list is fetched
 when any remote feature is enabled so controls are based on exact VIN support rather than a
 model-wide guess.
 
-A live sweep against a production vehicle (2026-08) confirmed the list above is the complete
-available surface: `/environment`, `/climatization-status`, `/status`, `/battery`, `/position`,
-`/software`, `/ota` and every other guessed path 404; Energy API v1 (`/energy/v1/...`) and the
+A 2026-08 sweep against one production vehicle checked the resources above. On that vehicle, `/environment`, `/climatization-status`, `/status`, `/battery`, `/position`,
+`/software`, `/ota` returned 404; Energy API v1 (`/energy/v1/...`) and the
 Extended Vehicle API return HTTP 410 Gone; and `/location/v1` returns 403 because this
 application is not entitled to the Location API product (requesting `location:read` also makes
 the whole authorization fail `invalid_scope`).
