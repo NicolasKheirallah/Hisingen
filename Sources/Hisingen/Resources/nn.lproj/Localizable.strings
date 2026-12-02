@@ -4422,3 +4422,5 @@
 "The Hisingen app did not accept the request, so nothing was sent. Try again." = "Hisingen-appen tok ikkje imot førespurnaden, så ingenting blei sendt. Prøv igjen.";
 "Waiting for the Hisingen app to finish the request." = "Ventar på at Hisingen-appen skal fullføre førespurnaden.";
 "The running Hisingen app did not answer the refresh. Quit Hisingen to refresh from the saved session." = "Den køyrande Hisingen-appen svarte ikkje på oppdateringa. Avslutt Hisingen for å oppdatere frå den lagra økta.";
+"%@ to %@ over %@ while conditioning was reported active." = "Frå %@ til %@ på %@ medan førehandsoppvarming vart meldt aktiv.";
+"Some apparent loss may reverse as the battery warms." = "Noko av det tilsynelatande tapet kan forsvinne når batteriet blir varmare.";

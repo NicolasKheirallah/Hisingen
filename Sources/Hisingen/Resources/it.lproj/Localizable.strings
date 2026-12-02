@@ -4422,3 +4422,5 @@
 "The Hisingen app did not accept the request, so nothing was sent. Try again." = "L’app Hisingen non ha accettato la richiesta, quindi non è stato inviato nulla. Riprova.";
 "Waiting for the Hisingen app to finish the request." = "In attesa che l’app Hisingen finisca la richiesta.";
 "The running Hisingen app did not answer the refresh. Quit Hisingen to refresh from the saved session." = "L’app Hisingen in esecuzione non ha risposto all’aggiornamento. Esci da Hisingen per aggiornare dalla sessione salvata.";
+"%@ to %@ over %@ while conditioning was reported active." = "Da %@ a %@ in %@ mentre il condizionamento risultava attivo.";
+"Some apparent loss may reverse as the battery warms." = "Parte della perdita apparente può essere recuperata quando la batteria si scalda.";

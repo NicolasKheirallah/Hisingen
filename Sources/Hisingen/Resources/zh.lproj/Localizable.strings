@@ -4422,3 +4422,5 @@
 "The Hisingen app did not accept the request, so nothing was sent. Try again." = "Hisingen 应用未接受请求，因此未发送任何内容。请重试。";
 "Waiting for the Hisingen app to finish the request." = "正在等待 Hisingen 应用完成请求。";
 "The running Hisingen app did not answer the refresh. Quit Hisingen to refresh from the saved session." = "正在运行的 Hisingen 应用未响应刷新请求。请退出 Hisingen，以便从已保存的会话刷新。";
+"%@ to %@ over %@ while conditioning was reported active." = "电量从 %@ 降至 %@，用时 %@，期间车辆报告预调节处于活动状态。";
+"Some apparent loss may reverse as the battery warms." = "电池升温后，部分表观电量损失可能恢复。";
