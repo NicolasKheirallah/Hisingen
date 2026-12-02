@@ -7,10 +7,10 @@ set -eu
 # so Shortcuts, Siri, the Focus filter and interactive widget buttons cannot discover any intent
 # without this step.
 #
-# How: the release build compiles a module whole, in one `swift-frontend -c -filelist` call. This
-# script reuses that exact command from SwiftPM's own verbose output, adds the constant-value
-# flags, and compiles to /dev/null — only the constant values are wanted, so no second copy of the
-# module lands in the build. The processor then turns those values into Metadata.appintents.
+# How: the release build compiles a module whole. This script reads that command from SwiftPM's
+# verbose output, expands a driver command to its frontend invocation when needed, adds the
+# constant-value flags, and compiles into a temporary directory. The processor then turns those
+# values into Metadata.appintents.
 #
 # Modules:
 #   Hisingen          the app (default)

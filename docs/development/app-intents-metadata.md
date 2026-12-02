@@ -22,11 +22,16 @@ Xcode asks for them through the `SWIFT_ENABLE_EMIT_CONST_VALUES` build setting, 
 `Scripts/generate-appintents-metadata.sh` provides one:
 
 1. Read the module's own compile command from SwiftPM's verbose output (`swift build -c release -v`).
-   The command is cached per module and dependency graph, so a clean checkout pays for it once.
-2. Replay it in the same batch shape SwiftPM uses — `-filelist` plus `-output-filelist`, one object
-   per source — with `-const-gather-protocols-file` and `-emit-const-values-path` added, writing the
-   objects into a throwaway directory. `-O` becomes `-Onone`: optimisation is irrelevant to
-   compile-time constants and roughly halves the run.
+   Current SwiftPM writes a `builtin-SwiftDriver -- …/swiftc … @…SwiftFileList` line; older
+   toolchains write `swift-frontend` directly. The command is normalized and cached per module and
+   dependency graph, so a clean checkout pays for it once.
+2. Replay the frontend invocation in the same batch shape SwiftPM uses — `-filelist` plus
+   `-output-filelist`, one object per source — with `-const-gather-protocols-file` and
+   `-emit-const-values-path` added, writing the objects into a throwaway directory. A captured
+   `swiftc` driver command is first expanded with `-###`; the original response-file argument is
+   replaced by this build's source list. Direct `swift-frontend` commands retain the `-Onone`
+   shortcut, while driver-expanded commands keep `-O` because Xcode's frontend output does not
+   include the `SwiftOnoneSupport` lookup context.
 3. Run `appintentsmetadataprocessor` over those values and write `Metadata.appintents`.
 
 The script takes `--module` and `--source-directory`, so the same mechanism covers the app, the
@@ -52,7 +57,8 @@ either the app or the extension, so a missing bundle cannot ship silently.
 - Constant extraction happens for `-c` compiles. `-emit-ir` produces none.
 - The extractor matches source paths exactly; it wants the same relative paths the compiler was
   given, not absolute ones.
-- `-O` versus `-Onone` does not change the extracted values, only the time it takes.
+- `-O` versus `-Onone` does not change the extracted values. Driver-expanded Xcode commands keep
+  `-O` so the frontend can resolve its support module; older direct frontend commands use `-Onone`.
 - Intent metadata records a **module-qualified** type name. The extension's bundle must keep the
   shared types qualified as `HisingenIntents.WidgetLockVehicleIntent`; copying the shared bundle
   under the widget's module name would name a type that does not exist in the binary.

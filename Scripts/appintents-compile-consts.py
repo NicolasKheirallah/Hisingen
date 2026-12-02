@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Compile the Hisingen module for constant-value extraction only.
 
-Reuses SwiftPM's own module compile command, strips the per-file inputs and outputs, and replaces
-them with the constant-value flags. The object output is /dev/null: the values are the product, and
-the build already has its own objects.
+Expands SwiftPM driver commands to frontend invocations when needed, strips the per-file inputs
+and outputs, and adds the constant-value flags. Objects land in a temporary directory; the values
+are the product, and the build already has its own objects.
 """
 
 import argparse
@@ -46,6 +46,44 @@ def main() -> int:
         print("empty compile command", file=sys.stderr)
         return 1
 
+    expanded_driver = False
+    if pathlib.Path(argv[0]).name == "swiftc":
+        module_name = None
+        if "-module-name" in argv:
+            module_index = argv.index("-module-name") + 1
+            if module_index < len(argv):
+                module_name = argv[module_index]
+        dry_run = subprocess.run(
+            [argv[0], "-###", *argv[1:]],
+            cwd=args.root,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        if dry_run.returncode != 0:
+            print("swiftc command expansion failed", file=sys.stderr)
+            print("\n".join(dry_run.stdout.splitlines()[-20:]), file=sys.stderr)
+            return 1
+        for line in dry_run.stdout.splitlines():
+            try:
+                candidate = shlex.split(line)
+            except ValueError:
+                continue
+            if not candidate or pathlib.Path(candidate[0]).name != "swift-frontend":
+                continue
+            if module_name and (
+                "-module-name" not in candidate
+                or candidate.index("-module-name") + 1 >= len(candidate)
+                or candidate[candidate.index("-module-name") + 1] != module_name
+            ):
+                continue
+            argv = candidate
+            expanded_driver = True
+            break
+        if not expanded_driver:
+            print("swiftc command expansion produced no module frontend command", file=sys.stderr)
+            return 1
+
     flags = []
     index = 1
     while index < len(argv):
@@ -56,14 +94,17 @@ def main() -> int:
         if arg in DROP_FLAG:
             index += 1
             continue
+        if arg.startswith("@"):
+            index += 1
+            continue
         # Small targets spell their sources out on the command line. The replay supplies its own
         # -filelist, so leaving them in would compile every file twice.
         if arg.endswith(".swift") and not arg.startswith("-"):
             index += 1
             continue
-        # Optimization level is irrelevant to compile-time constants, and -Onone roughly halves
-        # the compile. The real build keeps its own -O objects; this run only reads metadata.
-        flags.append("-Onone" if arg == "-O" else arg)
+        # Direct frontend commands can drop optimization. Driver-expanded commands keep their
+        # original -O because their frontend environment cannot resolve SwiftOnoneSupport.
+        flags.append("-Onone" if arg == "-O" and not expanded_driver else arg)
         index += 1
 
     root = pathlib.Path(args.root)

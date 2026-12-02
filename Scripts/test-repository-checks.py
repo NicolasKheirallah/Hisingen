@@ -4,6 +4,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -142,6 +143,11 @@ class AppIntentsFlagCaptureTests(unittest.TestCase):
     """The compile-command capture must survive a concurrent build compiling the module first."""
 
     COMPILE_LINE = "swift-frontend -c -module-name Fake -filelist /tmp/fake.filelist -o /tmp/fake.o"
+    SWIFT_DRIVER_COMPILE_LINE = (
+        "builtin-SwiftDriver -- /Applications/Xcode.app/Contents/Developer/"
+        "Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc "
+        "-module-name Fake -O @/tmp/Fake.SwiftFileList -o /tmp/fake.o"
+    )
 
     def run_capture(self, silent_builds):
         with tempfile.TemporaryDirectory() as directory:
@@ -205,6 +211,119 @@ class AppIntentsFlagCaptureTests(unittest.TestCase):
         self.assertEqual(cached, "")
         self.assertIn("could not read the Fake module compile command", result.stderr)
         self.assertIn("another build in this checkout", result.stderr)
+
+    def test_swift_driver_log_lines_are_normalized_to_swiftc_commands(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = pathlib.Path(directory) / "build.log"
+            log.write_text(self.SWIFT_DRIVER_COMPILE_LINE + "\n")
+
+            result = subprocess.run(
+                ["python3", "Scripts/appintents-capture-flags.py",
+                 str(log), "Fake", "Sources/Fake"],
+                cwd=ROOT, capture_output=True, text=True,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(result.stdout.startswith(
+                "/Applications/Xcode.app/Contents/Developer/Toolchains/"
+                "XcodeDefault.xctoolchain/usr/bin/swiftc "
+            ))
+            self.assertNotIn("builtin-SwiftDriver", result.stdout)
+
+    def test_compile_replay_drops_the_original_response_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            sources = root / "Sources" / "Fake"
+            sources.mkdir(parents=True)
+            source = sources / "Fake.swift"
+            source.write_text("// stub\n")
+            compiler = root / "swift-frontend"
+            captured_arguments = root / "compiler-arguments.txt"
+            compiler.write_text(
+                "#!/bin/sh\n"
+                'printf "%s\\n" "$@" > "$CAPTURE_ARGS"\n'
+                "while [ \"$#\" -gt 0 ]; do\n"
+                '  if [ "$1" = "-emit-const-values-path" ]; then shift; : > "$1"; fi\n'
+                "  shift\n"
+                "done\n"
+            )
+            compiler.chmod(0o755)
+            env = dict(os.environ, CAPTURE_ARGS=str(captured_arguments))
+            result = subprocess.run(
+                [
+                    "python3", "Scripts/appintents-compile-consts.py",
+                    "--command",
+                    f"{compiler} -module-name Fake -O @/tmp/Fake.SwiftFileList -o /tmp/fake.o",
+                    "--protocols", str(root / "protocols.json"),
+                    "--const-values", str(root / "constvalues.json"),
+                    "--object-output", str(root / "objects"),
+                    "--source-list", str(root / "sources.txt"),
+                    "--root", str(root),
+                    "--source-directory", "Sources/Fake",
+                ],
+                cwd=ROOT, env=env, capture_output=True, text=True,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            arguments = captured_arguments.read_text().splitlines()
+            self.assertNotIn("@/tmp/Fake.SwiftFileList", arguments)
+            self.assertEqual(arguments.count("-filelist"), 1)
+            self.assertTrue(source.is_file())
+
+    def test_swift_driver_replay_expands_to_optimized_frontend_command(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            sources = root / "Sources" / "Fake"
+            sources.mkdir(parents=True)
+            (sources / "Fake.swift").write_text("// stub\n")
+            driver = root / "swiftc"
+            frontend = root / "swift-frontend"
+            driver_arguments = root / "driver-arguments.txt"
+            frontend_arguments = root / "frontend-arguments.txt"
+            frontend.write_text(
+                "#!/bin/sh\n"
+                'printf "%s\\n" "$@" > "$FRONTEND_ARGS"\n'
+                "while [ \"$#\" -gt 0 ]; do\n"
+                '  if [ "$1" = "-emit-const-values-path" ]; then shift; : > "$1"; fi\n'
+                "  shift\n"
+                "done\n"
+            )
+            frontend.chmod(0o755)
+            driver.write_text(
+                "#!/bin/sh\n"
+                'printf "%s\\n" "$@" > "$DRIVER_ARGS"\n'
+                '[ "$1" = "-###" ] || exit 64\n'
+                f'echo "{frontend} -frontend -c -module-name Fake -O '
+                '-filelist /tmp/driver.filelist -o /tmp/fake.o"\n'
+            )
+            driver.chmod(0o755)
+            env = dict(
+                os.environ,
+                DRIVER_ARGS=str(driver_arguments),
+                FRONTEND_ARGS=str(frontend_arguments),
+            )
+            result = subprocess.run(
+                [
+                    "python3", "Scripts/appintents-compile-consts.py",
+                    "--command",
+                    f"{driver} -module-name Fake -O @/tmp/Fake.SwiftFileList -o /tmp/fake.o",
+                    "--protocols", str(root / "protocols.json"),
+                    "--const-values", str(root / "constvalues.json"),
+                    "--object-output", str(root / "objects"),
+                    "--source-list", str(root / "sources.txt"),
+                    "--root", str(root),
+                    "--source-directory", "Sources/Fake",
+                ],
+                cwd=ROOT, env=env, capture_output=True, text=True,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(driver_arguments.read_text().splitlines()[0], "-###")
+            arguments = frontend_arguments.read_text().splitlines()
+            self.assertIn("-O", arguments)
+            self.assertNotIn("-Onone", arguments)
+            self.assertIn("-const-gather-protocols-file", arguments)
+            self.assertIn("-emit-const-values-path", arguments)
 
 
 if __name__ == "__main__":
