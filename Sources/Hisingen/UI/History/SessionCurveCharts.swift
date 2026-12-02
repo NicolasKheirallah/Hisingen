@@ -185,7 +185,7 @@ struct SessionCurveCharts: View {
         let top = slots.map(\.pricePerKwh).max() ?? 0
         let bottom = min(0, slots.map(\.pricePerKwh).min() ?? 0)
         let average = series.energyWeightedAverage(power: pricingPower, until: domain.upperBound)
-        let unit = "\(currencySymbol)/kWh"
+        let unit = currencySymbol.isEmpty ? priceLabel : "\(currencySymbol)/kWh"
         return VStack(alignment: .leading, spacing: 3) {
             Chart {
                 ForEach(Array(cheapestSlots.enumerated()), id: \.offset) { _, slot in
@@ -356,7 +356,7 @@ struct SessionCurveCharts: View {
         ]
         if let power = point.powerKw { parts.append(Format.powerKw(power)) }
         if let price = prices?.price(at: point.timestamp) {
-            parts.append(Format.currency(price, symbol: "\(currencySymbol)/kWh"))
+            parts.append(Format.currency(price, symbol: currencySymbol.isEmpty ? nil : "\(currencySymbol)/kWh"))
             if let level = prices?.level(at: point.timestamp) { parts.append(level.title) }
         }
         if let amps = point.currentAmps { parts.append(Format.number(amps, decimals: 1) + " A") }

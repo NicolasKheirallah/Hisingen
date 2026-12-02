@@ -638,10 +638,13 @@ extension HistoryInsights {
                           fallbackPricePerKwh: Double,
                           ratePolicy: ElectricityRatePolicy = .fixed,
                           odometerPoints: [OdometerPoint],
-                          fuelCost: Double = 0) -> Double? {
-        let electricSpend = sessions.reduce(0) {
-            $0 + $1.resolvedCost(policy: ratePolicy, fallbackPricePerKwh: fallbackPricePerKwh).amount
+                          fuelCost: Double = 0,
+                          fallbackCurrency: String = "kr") -> Double? {
+        let prices = sessions.map { $0.resolvedCostAndCurrency(
+            policy: ratePolicy, fallbackPricePerKwh: fallbackPricePerKwh, fallbackCurrency: fallbackCurrency)
         }
+        guard prices.allSatisfy({ $0.currency == chargingCurrency(fallbackCurrency) }) else { return nil }
+        let electricSpend = prices.reduce(0) { $0 + $1.amount }
         return costPerKm(electricSpend: electricSpend, odometerPoints: odometerPoints, fuelCost: fuelCost)
     }
 
@@ -670,18 +673,16 @@ extension HistoryInsights {
     /// sessions that look derated so the dashboard can flag them inline.
     static func sessionPeakAnomalies(in sessions: [HistoricalChargingSession]) -> Set<String> {
         let chronological = sessions.sorted { $0.startedAt < $1.startedAt }
+        let names = groupedChargingLocationNames(sessions)
         var priorPeaksByLocation: [String: [Double]] = [:]
         var flagged: Set<String> = []
         for session in chronological {
-            guard let location = session.locationName?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !location.isEmpty else { continue }
-            let key = location.lowercased()
+            guard let key = names[session.id], session.endedAt != nil, session.peakPowerKw > 0 else { continue }
             let priors = priorPeaksByLocation[key] ?? []
-            if session.endedAt != nil, session.peakPowerKw > 0,
-               sessionPeakAnomaly(currentPeakKw: session.peakPowerKw, priorPeaksKwAtSameLocation: priors) {
+            if sessionPeakAnomaly(currentPeakKw: session.peakPowerKw, priorPeaksKwAtSameLocation: priors) {
                 flagged.insert(session.id)
             }
-            if session.peakPowerKw > 0 { priorPeaksByLocation[key, default: []].append(session.peakPowerKw) }
+            priorPeaksByLocation[key, default: []].append(session.peakPowerKw)
         }
         return flagged
     }
@@ -753,22 +754,22 @@ extension HistoryInsights {
                                      calendar: Calendar = .current) -> [MonthlyEnergy] {
         var energyByMonth: [Date: Double] = [:]
         var costByMonth: [Date: Double] = [:]
-        var currenciesByMonth: [Date: Set<String>] = [:]
+        var currenciesByMonth: [Date: Set<String?>] = [:]
         for session in sessions {
             let bucket = monthBucket(session.startedAt, calendar: calendar)
             energyByMonth[bucket, default: 0] += session.energyDeliveredKwh
-            let currency = session.currencySymbol?.trimmingCharacters(in: .whitespacesAndNewlines)
-            currenciesByMonth[bucket, default: []].insert(currency?.isEmpty == false ? currency! : fallbackCurrency)
-            let cost = session.resolvedCost(policy: ratePolicy, fallbackPricePerKwh: fallbackPricePerKwh).amount
-            costByMonth[bucket, default: 0] += cost
+            let price = session.resolvedCostAndCurrency(
+                policy: ratePolicy, fallbackPricePerKwh: fallbackPricePerKwh, fallbackCurrency: fallbackCurrency)
+            currenciesByMonth[bucket, default: []].insert(price.currency)
+            costByMonth[bucket, default: 0] += price.amount
         }
         return energyByMonth.keys.sorted().map { month in
             let currencies = currenciesByMonth[month] ?? []
-            let mixed = currencies.count > 1
+            let mixed = currencies.count > 1 || currencies.contains(nil)
             return MonthlyEnergy(month: month,
                                  energyKwh: energyByMonth[month] ?? 0,
                                  cost: mixed ? nil : costByMonth[month],
-                                 currency: mixed ? nil : currencies.first)
+                                 currency: mixed ? nil : currencies.compactMap { $0 }.first)
         }
     }
 }
@@ -794,25 +795,26 @@ extension HistoryInsights {
                               ratePolicy: ElectricityRatePolicy = .fixed,
                               unknownLabel: String) -> [LocationStat] {
         struct Accumulator { var count = 0; var energy = 0.0; var peakSum = 0.0; var peakCount = 0
-                             var cost = 0.0; var currencies: Set<String> = [] }
+                             var cost = 0.0; var currencies: Set<String?> = [] }
         var byName: [String: Accumulator] = [:]
+        let names = groupedChargingLocationNames(sessions)
         for session in sessions {
-            let trimmed = session.locationName?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let name = (trimmed?.isEmpty == false ? trimmed! : unknownLabel)
+            let name = names[session.id] ?? unknownLabel
             var acc = byName[name] ?? Accumulator()
             acc.count += 1
             acc.energy += session.energyDeliveredKwh
             if session.peakPowerKw > 0 { acc.peakSum += session.peakPowerKw; acc.peakCount += 1 }
-            acc.cost += session.resolvedCost(policy: ratePolicy, fallbackPricePerKwh: fallbackPricePerKwh).amount
-            let currency = session.currencySymbol?.trimmingCharacters(in: .whitespacesAndNewlines)
-            acc.currencies.insert(currency?.isEmpty == false ? currency! : fallbackCurrency)
+            let price = session.resolvedCostAndCurrency(
+                policy: ratePolicy, fallbackPricePerKwh: fallbackPricePerKwh, fallbackCurrency: fallbackCurrency)
+            acc.cost += price.amount
+            acc.currencies.insert(price.currency)
             byName[name] = acc
         }
         return byName.map { name, acc in
-            LocationStat(name: name, sessionCount: acc.count, energyKwh: acc.energy,
+            let currency = acc.currencies.count == 1 ? acc.currencies.compactMap { $0 }.first : nil
+            return LocationStat(name: name, sessionCount: acc.count, energyKwh: acc.energy,
                          averagePeakKw: acc.peakCount > 0 ? acc.peakSum / Double(acc.peakCount) : 0,
-                         cost: acc.currencies.count > 1 ? nil : acc.cost,
-                         currency: acc.currencies.count > 1 ? nil : acc.currencies.first)
+                         cost: currency == nil ? nil : acc.cost, currency: currency)
         }
         .sorted { ($0.sessionCount, $0.energyKwh) > ($1.sessionCount, $1.energyKwh) }
     }
