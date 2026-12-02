@@ -35,6 +35,24 @@ struct ChargingHistoryExportTests {
         #expect(cells[12] == "1")
     }
 
+    @Test(arguments: ["EUR", nil] as [String?])
+    func csvPairsWallboxAmountWithOnlyItsOwnCurrency(currency: String?) {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let wallbox = WallboxMeasurement(
+            chargerID: "charger", sessionKey: "session", keyKind: "vendor", energyKwh: 12,
+            energySource: "fixture", measuredAt: start, cost: 4, costAssumptions: [], currency: currency)
+        let session = ChargingSession(
+            id: UUID(), vin: "YSMTEST0000000001", startDate: start, endDate: start.addingTimeInterval(3_600),
+            startBatteryPercentage: 40, endBatteryPercentage: 80, kwhDelivered: 10,
+            peakPowerWatts: 11_000, cost: 25, targetPercentage: nil, samples: [],
+            currencySymbol: "kr", wallbox: wallbox)
+
+        let csv = ChargingHistoryExport.csv(sessions: [session], tariffPricePerKwh: 2, currencySymbol: "kr")
+        let cells = csv.split(separator: "\n")[1].split(separator: ",", omittingEmptySubsequences: false)
+        #expect(cells[7] == "4.00")
+        #expect(cells[8] == (currency == nil ? "" : "€"))
+    }
+
     @Test("Unit conversion constants agree with DistanceUnit behaviour")
     func testUnitConversionConstants() {
         // The shared factor must match the enum's own conversion table.
