@@ -4417,6 +4417,9 @@
 // English fallback values pending translation
 "Vehicle %@" = "Veículo %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ entradas serão eliminadas. Os novos pedidos voltam a ser registados à medida que acontecem.";
+"Estimated session cost %@" = "Custo estimado da sessão %@";
+"Estimated cost of priced energy %@" = "Custo estimado da energia com preço conhecido %@";
+"Estimated savings vs. charging immediately %@" = "Poupança estimada face ao carregamento imediato %@";
 
 "Use HTTPS to protect your Home Assistant token." = "Use HTTPS para proteger o seu token do Home Assistant.";
 // Solar charging advice.

@@ -318,6 +318,12 @@ coordinate-only sessions appear together in **Charging by Location**. Each charg
 its own currency. The location cost table shows known currencies on separate rows, and Log
 leaves a total blank when its prices use different currencies or a charger did not report one.
 
+While the app has a live connection to the charger, its card can estimate what the ongoing
+session has cost. It prices the increases in the charger's energy meter and marks partial costs
+when it missed readings or prices. When the app observed the plug-in and has prices for both
+timings, it can compare the same metered energy with charging immediately. The comparison
+moves the recorded charging intervals to plug-in time and skips the pauses.
+
 Imports respect the privacy setting: with local charging history off, the app records nothing and
 the pairing shows that. A charger session that cannot be tied to a vehicle is kept unassigned and
 reported, rather than dropped or guessed onto the wrong car.
