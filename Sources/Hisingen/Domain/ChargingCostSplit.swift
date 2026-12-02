@@ -27,15 +27,15 @@ struct ChargingCostSplit: Equatable, Sendable {
         fallbackPricePerKwh: Double,
         defaultCurrency: String
     ) -> ChargingCostSplit? {
-        let currencies = Set(sessions.map { session -> String in
-            let saved = session.currencySymbol?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return (saved?.isEmpty == false ? saved : nil) ?? defaultCurrency
-        })
+        let prices = sessions.map { $0.resolvedCostAndCurrency(
+            policy: policy, fallbackPricePerKwh: fallbackPricePerKwh, fallbackCurrency: defaultCurrency)
+        }
+        guard prices.allSatisfy({ $0.currency != nil }) else { return nil }
+        let currencies = Set(prices.compactMap(\.currency))
         guard currencies.count <= 1 else { return nil }
 
         var split = ChargingCostSplit(currency: currencies.first ?? defaultCurrency)
-        for session in sessions {
-            let resolved = session.resolvedCost(policy: policy, fallbackPricePerKwh: fallbackPricePerKwh)
+        for (session, resolved) in zip(sessions, prices) {
             if resolved.usedFallback { split.fallbackSessions += 1 }
             let energy = session.energyDeliveredKwh
             switch session.place {

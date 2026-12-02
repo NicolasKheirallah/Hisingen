@@ -210,4 +210,54 @@ struct ChargeLocationPresenceAndCostTests {
                                                     fallbackCurrency: "kr", unknownLabel: "Unknown location")
         #expect(rows.first?.averageCostPerKwh == nil)
     }
+
+    @Test
+    func historyClustersNearbyCoordinateLabelsForCostsAndPeakAnomalies() {
+        let locations = ["10.0000°, 10.0000°", "10.0002°, 10.0000°", "9.9997°, 10.0000°",
+                         "10.0004°, 10.0000°", "10.0030°, 10.0000°"]
+        let sessions = locations.enumerated().map { index, location in
+            let date = start.addingTimeInterval(Double(index) * 3_600)
+            return HistoricalChargingSession(
+                id: "charge-\(index)", vin: "VIN", startedAt: date, endedAt: date.addingTimeInterval(900),
+                startSoc: 20, endSoc: 30, energyDeliveredKwh: 5, peakPowerKw: index < 3 ? 11 : 3,
+                averagePowerKw: 3, locationName: location, createdAt: date, currencySymbol: "kr", estimatedCost: 10)
+        }
+
+        let rows = HistoryInsights.locationCostRows(from: Array(sessions.reversed()), fallbackPricePerKwh: 2,
+                                                   fallbackCurrency: "kr", unknownLabel: "Unknown")
+        #expect(rows.map(\.sessionCount) == [4, 1])
+        #expect(rows.first?.name == locations[0])
+        #expect(HistoryInsights.sessionPeakAnomalies(in: sessions) == ["charge-3"])
+    }
+
+    @Test(arguments: ["EUR", nil] as [String?])
+    func aggregatePricesUseOnlyTheWinningCostsCurrency(wallboxCurrency: String?) {
+        var measured = session("wallbox", location: "Home", energy: 10, cost: 25, currency: "kr")
+        measured.wallbox = WallboxMeasurement(
+            chargerID: "charger", sessionKey: "session", keyKind: "vendor", energyKwh: 12,
+            energySource: "fixture", measuredAt: start, cost: 4, costAssumptions: [], currency: wallboxCurrency)
+        let car = session("car", location: "Home", energy: 10, cost: 20, currency: "kr")
+        let sessions = [measured, car]
+
+        let separate = HistoryInsights.locationCostRows(from: sessions, fallbackPricePerKwh: 2,
+                                                       fallbackCurrency: "kr", unknownLabel: "Unknown")
+        #expect(separate.first { $0.currency == "kr" }?.totalCost == 20)
+        #expect(separate.first { $0.currency == "€" }?.totalCost == (wallboxCurrency == nil ? nil : 4))
+        let chargerOnly = ChargingCostSplit.resolve(sessions: [measured], policy: .fixed,
+                                                    fallbackPricePerKwh: 2, defaultCurrency: "kr")
+        #expect(chargerOnly?.currency == (wallboxCurrency == nil ? nil : "€"))
+        #expect(chargerOnly?.totalAmount == (wallboxCurrency == nil ? nil : 4))
+        #expect(ChargingCostSplit.resolve(sessions: sessions, policy: .fixed,
+                                          fallbackPricePerKwh: 2, defaultCurrency: "kr") == nil)
+        let month = HistoryInsights.monthlyChargingEnergy(
+            from: sessions, fallbackPricePerKwh: 2, fallbackCurrency: "kr").first
+        #expect(month?.energyKwh == 20)
+        #expect(month?.cost == nil)
+
+        measured.costManuallyEdited = true
+        let receipt = ChargingCostSplit.resolve(sessions: [measured, car], policy: .fixed,
+                                                fallbackPricePerKwh: 2, defaultCurrency: "kr")
+        #expect(receipt?.currency == "kr")
+        #expect(receipt?.totalAmount == 45)
+    }
 }

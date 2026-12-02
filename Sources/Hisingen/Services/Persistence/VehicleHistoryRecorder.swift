@@ -366,10 +366,11 @@ final class VehicleHistoryRecorder {
     }
 
     private nonisolated static func chargingLocationName(for state: VehicleState, persistLocationHistory: Bool) -> String? {
-        guard persistLocationHistory,
-              let location = state.location,
-              let latitude = location.latitude,
-              let longitude = location.longitude else { return nil }
+        guard persistLocationHistory else { return nil }
+        if let alias = state.chargeLocationPresence?.alias.trimmingCharacters(in: .whitespacesAndNewlines),
+           !alias.isEmpty { return alias }
+        guard let latitude = state.location?.latitude, let longitude = state.location?.longitude,
+              (-90...90).contains(latitude), (-180...180).contains(longitude) else { return nil }
         return String(format: "%.4f°, %.4f°", latitude, longitude)
     }
 
