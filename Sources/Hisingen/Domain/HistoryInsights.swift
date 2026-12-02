@@ -634,16 +634,20 @@ extension HistoryInsights {
     /// Lifetime cost per distance driven, summing each session's resolved cost under the active
     /// rate policy, so stored tariffs and spot prices count the way the monthly and location
     /// totals count them. Sessions without a price fall back to `fallbackPricePerKwh`.
+    /// - Parameter fallbackCurrency: the currency the reader's prices are in. It has no default so
+    ///   a caller must supply the preferences currency; a euro market is never compared with kronor.
     static func costPerKm(sessions: [HistoricalChargingSession],
                           fallbackPricePerKwh: Double,
                           ratePolicy: ElectricityRatePolicy = .fixed,
                           odometerPoints: [OdometerPoint],
                           fuelCost: Double = 0,
-                          fallbackCurrency: String = "kr") -> Double? {
+                          fallbackCurrency: String) -> Double? {
+        let currency = chargingCurrency(fallbackCurrency)
         let prices = sessions.map { $0.resolvedCostAndCurrency(
             policy: ratePolicy, fallbackPricePerKwh: fallbackPricePerKwh, fallbackCurrency: fallbackCurrency)
         }
-        guard prices.allSatisfy({ $0.currency == chargingCurrency(fallbackCurrency) }) else { return nil }
+        // A session priced in another currency, or in none at all, cannot be added to this total.
+        guard let currency, prices.allSatisfy({ $0.currency == currency }) else { return nil }
         let electricSpend = prices.reduce(0) { $0 + $1.amount }
         return costPerKm(electricSpend: electricSpend, odometerPoints: odometerPoints, fuelCost: fuelCost)
     }
@@ -793,11 +797,12 @@ extension HistoryInsights {
                               fallbackPricePerKwh: Double,
                               fallbackCurrency: String,
                               ratePolicy: ElectricityRatePolicy = .fixed,
+                              savedLocations: [ChargeLocationSnapshot] = [],
                               unknownLabel: String) -> [LocationStat] {
         struct Accumulator { var count = 0; var energy = 0.0; var peakSum = 0.0; var peakCount = 0
                              var cost = 0.0; var currencies: Set<String?> = [] }
         var byName: [String: Accumulator] = [:]
-        let names = groupedChargingLocationNames(sessions)
+        let names = groupedChargingLocationNames(sessions, savedLocations: savedLocations)
         for session in sessions {
             let name = names[session.id] ?? unknownLabel
             var acc = byName[name] ?? Accumulator()

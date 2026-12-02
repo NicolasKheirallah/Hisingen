@@ -1868,6 +1868,7 @@
 "Total Spend" = "Samlede udgifter";
 "Total Volume" = "Samlet mængde";
 "Trending %@ kWh/100km per month" = "Tendens: %@ kWh/100km pr. måned";
+"Unknown currency" = "Ukendt valuta";
 "Unknown location" = "Ukendt sted";
 "Vehicle-reported litres per 100 km between fill-ups. Short, cold trips raise it." = "Liter pr. 100 km rapporteret af køretøjet mellem tankninger. Korte ture i kulde øger tallet.";
 "Weekday / day" = "Hverdag / dag";

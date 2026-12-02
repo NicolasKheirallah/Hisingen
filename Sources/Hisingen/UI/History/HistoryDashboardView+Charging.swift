@@ -412,8 +412,8 @@ extension HistoryDashboardView {
             if let cost = wallbox.cost {
                 return SessionCostFigure(
                     label: L10n.text("Total Price"), value: Format.currency(cost, symbol: symbol), note: note,
-                    average: wallbox.energyKwh > 0 ? Format.currency(
-                        cost / wallbox.energyKwh, symbol: symbol.map { "\($0)/kWh" }) : nil)
+                    average: wallbox.energyKwh > 0 ? L10n.format(
+                        "%@/kWh", Format.currency(cost / wallbox.energyKwh, symbol: symbol)) : nil)
             }
             if let partial = wallbox.partialCost {
                 return SessionCostFigure(label: L10n.text("Priced So Far"), value: Format.currency(partial, symbol: symbol), note: note)
@@ -762,6 +762,7 @@ extension HistoryDashboardView {
             fallbackPricePerKwh: preferences.electricityPricePerKwh,
             fallbackCurrency: preferences.currencySymbol,
             ratePolicy: preferences.electricityRatePolicy,
+            savedLocations: state.savedChargeLocations,
             unknownLabel: L10n.text("Unknown location")
         )
         guard stats.count >= 2 else {
@@ -794,6 +795,7 @@ extension HistoryDashboardView {
                     fallbackPricePerKwh: preferences.electricityPricePerKwh,
                     fallbackCurrency: preferences.currencySymbol,
                     ratePolicy: preferences.electricityRatePolicy,
+                    savedLocations: state.savedChargeLocations,
                     unknownLabel: L10n.text("Unknown location")
                 )
                 if !costRows.isEmpty {
@@ -854,7 +856,11 @@ extension HistoryDashboardView {
                         Text(row.name).lineLimit(1).minimumScaleFactor(0.9)
                         Text(Format.count(row.sessionCount)).gridColumnAlignment(.trailing)
                         Text(Format.energyKwh(row.energyKwh)).gridColumnAlignment(.trailing)
-                        Text(Format.currency(row.totalCost, symbol: row.currency)).gridColumnAlignment(.trailing)
+                        // The unknown-currency row keeps its count and energy and leaves the
+                        // cost out, so the column says why the figure is missing.
+                        Text(row.totalCost.map { Format.currency($0, symbol: row.currency) }
+                            ?? L10n.text("Unknown currency"))
+                            .gridColumnAlignment(.trailing)
                         Text(row.averageCostPerKwh.map { Format.currency($0, symbol: row.currency, decimals: 3) } ?? "–")
                             .gridColumnAlignment(.trailing)
                     }

@@ -1860,6 +1860,7 @@
 "Total Spend" = "Gasto total";
 "Total Volume" = "Volumen total";
 "Trending %@ kWh/100km per month" = "Tendencia de %@ kWh/100 km al mes";
+"Unknown currency" = "Moneda desconocida";
 "Unknown location" = "Ubicación desconocida";
 "Vehicle-reported litres per 100 km between fill-ups. Short, cold trips raise it." = "Consumo informado por el vehículo en litros por 100 km entre repostajes. Los trayectos cortos y en frío lo aumentan.";
 "Weekday / day" = "Entre semana / día";

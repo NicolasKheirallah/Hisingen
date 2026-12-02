@@ -26,13 +26,13 @@ struct HistoryInsightsFixesTests {
     }
 
     private func session(_ id: String, energyKwh: Double, estimatedCost: Double? = nil,
-                         tariffPricePerKwh: Double? = nil) -> HistoricalChargingSession {
+                         tariffPricePerKwh: Double? = nil, currency: String? = nil) -> HistoricalChargingSession {
         let startedAt = Date(timeIntervalSince1970: 1_700_000_000)
         return HistoricalChargingSession(
             id: id, vin: "VIN", startedAt: startedAt, endedAt: startedAt.addingTimeInterval(3_600),
             startSoc: 20, endSoc: 60, energyDeliveredKwh: energyKwh, peakPowerKw: 50,
             averagePowerKw: 35, locationName: nil, createdAt: startedAt,
-            tariffPricePerKwh: tariffPricePerKwh, estimatedCost: estimatedCost
+            tariffPricePerKwh: tariffPricePerKwh, currencySymbol: currency, estimatedCost: estimatedCost
         )
     }
 
@@ -91,7 +91,7 @@ struct HistoryInsightsFixesTests {
             HistoryInsights.OdometerPoint(id: 2, timestamp: utcDate(2_026, 3, 1), odometerKm: 1_500)
         ]
         let value = try #require(HistoryInsights.costPerKm(
-            sessions: sessions, fallbackPricePerKwh: 0.30, odometerPoints: odometer))
+            sessions: sessions, fallbackPricePerKwh: 0.30, odometerPoints: odometer, fallbackCurrency: "kr"))
         #expect(abs(value - 0.086) < 0.0005)
 
         // The flat-rate overload prices all 160 kWh at the fallback, which the session-based figure must not do.
@@ -101,13 +101,33 @@ struct HistoryInsightsFixesTests {
     }
 
     @Test
+    func costPerKmComparesPricesInThePreferencesCurrency() throws {
+        let odometer = [
+            HistoryInsights.OdometerPoint(id: 1, timestamp: utcDate(2_026, 1, 1), odometerKm: 1_000),
+            HistoryInsights.OdometerPoint(id: 2, timestamp: utcDate(2_026, 3, 1), odometerKm: 1_500)
+        ]
+        // The session stores the ISO code a price source reports while preferences hold the
+        // symbol the app draws. Both canonicalise to €, so a euro install gets a figure.
+        let euro = try #require(HistoryInsights.costPerKm(
+            sessions: [session("euro", energyKwh: 50, estimatedCost: 20, currency: "EUR")],
+            fallbackPricePerKwh: 0.30, odometerPoints: odometer, fallbackCurrency: "€"))
+        #expect(abs(euro - 0.04) < 0.0005)
+
+        // Kronor and euro are not comparable, so the figure stays absent on a mismatch.
+        #expect(HistoryInsights.costPerKm(
+            sessions: [session("euro", energyKwh: 50, estimatedCost: 20, currency: "EUR")],
+            fallbackPricePerKwh: 0.30, odometerPoints: odometer, fallbackCurrency: "kr") == nil)
+    }
+
+    @Test
     func costPerKmSessionsRespectsDistanceGuard() {
         let odometer = [
             HistoryInsights.OdometerPoint(id: 1, timestamp: utcDate(2_026, 1, 1), odometerKm: 1_000),
             HistoryInsights.OdometerPoint(id: 2, timestamp: utcDate(2_026, 1, 5), odometerKm: 1_050)
         ]
         #expect(HistoryInsights.costPerKm(sessions: [session("a", energyKwh: 10, estimatedCost: 5)],
-                                          fallbackPricePerKwh: 0.3, odometerPoints: odometer) == nil)
+                                          fallbackPricePerKwh: 0.3, odometerPoints: odometer,
+                                          fallbackCurrency: "kr") == nil)
     }
 
     // MARK: - Idle tail
