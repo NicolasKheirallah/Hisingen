@@ -4427,6 +4427,9 @@
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ items worden verwijderd. Nieuwe verzoeken worden opnieuw vastgelegd zodra ze plaatsvinden.";
 "Estimated AC Efficiency" = "Geschat rendement bij AC-laden";
 "The range allows for the battery percentage to round to whole points. The estimated loss of %@ can include battery heating and power used by other vehicle systems." = "Het bereik houdt rekening met de afronding van het batterijniveau op hele procentpunten. Het geschatte verlies van %@ kan energie voor batterijverwarming en andere voertuigsystemen omvatten.";
+"Estimated session cost %@" = "Geschatte kosten van de laadsessie %@";
+"Estimated cost of priced energy %@" = "Geschatte kosten van energie met een bekend tarief %@";
+"Estimated savings vs. charging immediately %@" = "Geschatte besparing vergeleken met meteen laden %@";
 
 // Solar charging advice.
 "Solar charging advice" = "Advies voor laden op zonne-energie";
