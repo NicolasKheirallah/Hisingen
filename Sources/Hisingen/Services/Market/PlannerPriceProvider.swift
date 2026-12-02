@@ -35,13 +35,7 @@ struct PlannerPrices: Equatable, Sendable {
     var calendar: Calendar { plannerCalendar(timeZoneIdentifier: timeZoneIdentifier) }
 
     func currencySymbol(fallback: String) -> String {
-        switch currency?.uppercased() {
-        case "SEK", "NOK", "DKK": return "kr"
-        case "EUR": return "€"
-        case "GBP": return "£"
-        case let other? where !other.isEmpty: return other
-        default: return fallback
-        }
+        chargingCurrency(currency) ?? fallback
     }
 
     /// Tibber's level for the slot that covers `date`. `nil` for market prices and for a slot Tibber did not rate.
