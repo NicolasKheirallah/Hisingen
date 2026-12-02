@@ -2423,7 +2423,7 @@
 "The target vehicle could not be loaded." = "Het doelvoertuig kon niet worden geladen.";
 "Charging Planner" = "Laadplanner";
 "Smart Charging Planner" = "Slimme laadplanner";
-"Show the cheapest charging window to your charge limit, from Swedish spot prices" = "Toont het goedkoopste laadvenster tot je laadlimiet, op basis van Zweedse spotprijzen";
+"Show the cheapest charging window to your charge limit" = "Toont het goedkoopste laadvenster tot je laadlimiet";
 "Price Zone" = "Prijszone";
 "Spot-price area you live in" = "Spotprijsgebied waar je woont";
 "Charging Power" = "Laadvermogen";
@@ -3077,6 +3077,7 @@
 "Unknown Command" = "Onbekende opdracht";
 "Hisingen does not recognize that link." = "Hisingen herkent die link niet.";
 "No vehicle in Hisingen matches that name or VIN." = "Geen voertuig in Hisingen komt overeen met die naam of dat VIN.";
+"More than one vehicle in Hisingen matches that name. Use the full VIN instead." = "Meer dan één voertuig in Hisingen komt overeen met die naam. Gebruik in plaats daarvan het volledige VIN.";
 "Tab icon: Grid" = "Tabbladpictogram: Raster";
 "Tab icon: Electric car" = "Tabbladpictogram: Elektrische auto";
 "Tab icon: Car" = "Tabbladpictogram: Auto";
@@ -4425,11 +4426,32 @@
 // English fallback values pending translation
 "Vehicle %@" = "Voertuig %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ items worden verwijderd. Nieuwe verzoeken worden opnieuw vastgelegd zodra ze plaatsvinden.";
+"Estimated AC Efficiency" = "Geschat rendement bij AC-laden";
+"The range allows for the battery percentage to round to whole points. The estimated loss of %@ can include battery heating and power used by other vehicle systems." = "Het bereik houdt rekening met de afronding van het batterijniveau op hele procentpunten. Het geschatte verlies van %@ kan energie voor batterijverwarming en andere voertuigsystemen omvatten.";
 "Estimated session cost %@" = "Geschatte kosten van de laadsessie %@";
 "Estimated cost of priced energy %@" = "Geschatte kosten van energie met een bekend tarief %@";
 "Estimated savings vs. charging immediately %@" = "Geschatte besparing vergeleken met meteen laden %@";
 
 "Use HTTPS to protect your Home Assistant token." = "Gebruik HTTPS om je Home Assistant-token te beschermen.";
+"Database Backup" = "Databaseback-up";
+"Export Database Backup" = "Databaseback-up exporteren";
+"Restore from Backup…" = "Herstellen uit back-up…";
+"Restore this database backup?" = "Deze databaseback-up herstellen?";
+"This replaces local vehicle history, including saved locations. Accounts and credentials stay on this Mac." = "Hiermee worden de lokale voertuiggeschiedenis en opgeslagen locaties vervangen. Accounts en inloggegevens blijven op deze Mac.";
+"Database backup exported." = "Databaseback-up geëxporteerd.";
+"Database restored. Reopen Hisingen to reload cached vehicle readings." = "Database hersteld. Open Hisingen opnieuw om opgeslagen voertuiggegevens te laden.";
+"The backup could not be restored." = "De back-up kon niet worden hersteld.";
+
+"This file is not a Hisingen database backup." = "Dit bestand is geen Hisingen-databaseback-up.";
+"Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen kon geen veiligheidskopie van de huidige database opslaan, dus er is niets hersteld.";
+"Choose a different location. Hisingen cannot export over its own database file." = "Kies een andere locatie. Hisingen kan niet over zijn eigen databasebestand exporteren.";
+
+"The command outcome is unknown. Check the vehicle before retrying." = "Het resultaat van de opdracht is onbekend. Controleer het voertuig voordat je het opnieuw probeert.";
+"The Hisingen app is still working on another request. Try again in a moment." = "De Hisingen-app verwerkt nog een andere aanvraag. Probeer het zo opnieuw.";
+"The Hisingen app did not accept the request, so nothing was sent. Try again." = "De Hisingen-app heeft de aanvraag niet geaccepteerd, dus er is niets verzonden. Probeer het opnieuw.";
+"Waiting for the Hisingen app to finish the request." = "Wachten tot de Hisingen-app de aanvraag heeft afgerond.";
+"The running Hisingen app did not answer the refresh. Quit Hisingen to refresh from the saved session." = "De actieve Hisingen-app reageerde niet op de vernieuwingsaanvraag. Sluit Hisingen af om te vernieuwen vanuit de opgeslagen sessie.";
+
 // Solar charging advice.
 "Solar charging advice" = "Advies voor laden op zonne-energie";
 "Solar advice is available at the paired charger." = "Het zonneadvies is beschikbaar bij de gekoppelde lader.";
@@ -4454,3 +4476,7 @@
 "The cap filters suggested charging windows using past household demand. It does not control the charger." = "De limiet filtert voorgestelde laadmomenten op basis van eerder verbruik. De limiet stuurt de lader niet aan.";
 "%@ to %@ over %@ while conditioning was reported active." = "Van %@ naar %@ in %@ terwijl de voorconditionering als actief werd gemeld.";
 "Some apparent loss may reverse as the battery warms." = "Een deel van het schijnbare verlies kan verdwijnen als de accu opwarmt.";
+"ENTSO-E Transparency Platform" = "ENTSO-E-transparantieplatform";
+"ENTSO-E Transparency Platform · %@" = "ENTSO-E-transparantieplatform · %@";
+"ENTSO-E rejected this token. Check that the whole token was copied and that it is still active." = "ENTSO-E heeft dit token afgewezen. Controleer of het hele token is gekopieerd en nog actief is.";
+"ENTSO-E did not answer, so the token could not be checked. Nothing was saved; try again in a moment." = "ENTSO-E reageerde niet, waardoor het token niet kon worden gecontroleerd. Er is niets opgeslagen; probeer het zo nogmaals.";

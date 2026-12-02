@@ -252,6 +252,9 @@ final class LocalDataEraser {
             // The live-carbon token is account-wide too, so it goes with the other provider
             // secrets rather than with one vehicle's history.
             preferences.clearElectricityMapsKey()
+            try? preferences.keychain.deleteENTSOEToken()
+            preferences.europeanSpotZone = nil
+            Task { await ENTSOEDayAheadClient.shared.reset() }
         case .vehicle:
             guard let pairing = store.pairing, vehicles.covers(pairing.vin) else { return }
             store.clearPairing()

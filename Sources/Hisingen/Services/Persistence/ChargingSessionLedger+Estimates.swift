@@ -5,6 +5,42 @@ import Foundation
 /// cadence, and discarding its intervals would understate delivered energy for loss and
 /// cost purposes (where the estimate is explicitly provisional).
 extension ChargingSessionLedger {
+    struct WallboxACEfficiency: Equatable {
+        let efficiencyPct: Double
+        let roundingRangePct: ClosedRange<Double>
+        let lossKwh: Double
+    }
+
+    /// Uses reported AC rather than inferring charge type from the session's peak power.
+    static func wallboxACEfficiency(
+        for session: HistoricalChargingSession,
+        samples: [HistoricalChargingSample],
+        fallbackUsableCapacityKwh: Double
+    ) -> WallboxACEfficiency? {
+        guard session.endedAt != nil, let end = session.endSoc,
+              (0...100).contains(session.startSoc), (0...100).contains(end),
+              end - session.startSoc >= 15,
+              let meteredKwh = session.wallbox?.energyKwh, meteredKwh.isFinite, meteredKwh > 0 else { return nil }
+        let usableKwh = session.usableCapacityKwh ?? fallbackUsableCapacityKwh
+        guard usableKwh.isFinite, usableKwh > 0 else { return nil }
+
+        let reported = Set(samples.compactMap { $0.chargingType.flatMap(ChargingType.init(rawValue:)) })
+            .subtracting([.none, .unknown])
+        guard reported == [.ac] else { return nil }
+
+        // The two whole-percent readings can each round by half a point in opposite directions.
+        let lowestGain = max(0, end - 0.5) - min(100, session.startSoc + 0.5)
+        let highestGain = min(100, end + 0.5) - max(0, session.startSoc - 0.5)
+        func efficiency(_ gain: Double) -> Double {
+            min(100, max(0, gain * (usableKwh / meteredKwh)))
+        }
+        let estimate = efficiency(end - session.startSoc)
+        return WallboxACEfficiency(
+            efficiencyPct: estimate, roundingRangePct: efficiency(lowestGain)...efficiency(highestGain),
+            lossKwh: meteredKwh * (1 - estimate / 100)
+        )
+    }
+
     struct TariffCost: Equatable {
         let dayEnergyKwh: Double
         let nightEnergyKwh: Double

@@ -35,7 +35,8 @@ enum VehicleServiceError: Error, LocalizedError, Sendable {
         switch self {
         case .authenticationRequired(let provider, .invalidCredentials):
             return L10n.format("Sign in failed. Check your %@ ID and password.", provider.displayName)
-        case .authenticationRequired(let provider, .callbackRejected):
+        case .authenticationRequired(let provider, .callbackRejected),
+             .authenticationRequired(let provider, .additionalStepRequired):
             return L10n.format(
                 "%@ requested an additional or changed sign-in step. Open Settings and try again.",
                 provider.displayName
@@ -120,6 +121,7 @@ enum VehicleServiceError: Error, LocalizedError, Sendable {
         switch self {
         case .authenticationRequired(_, .invalidCredentials),
              .authenticationRequired(_, .callbackRejected),
+             .authenticationRequired(_, .additionalStepRequired),
              .authenticationRequired(_, .signInSystemChanged),
              .notConfigured,
              .appCredentialsRejected,

@@ -311,6 +311,13 @@ final class VehicleDatabase: @unchecked Sendable {
         }
     }
 
+    /// Runs the baseline DDL and any pending migrations against the open handle, exactly as
+    /// launch does. A restore installs the pages of a backup written by an older build, so it
+    /// calls this afterwards instead of waiting for the next launch to notice the gap.
+    func migrateToCurrentSchema() {
+        createTables()
+    }
+
     private func createTables() {
         let sql = """
         CREATE TABLE IF NOT EXISTS vehicle_snapshots (

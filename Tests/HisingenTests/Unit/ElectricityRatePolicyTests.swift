@@ -138,6 +138,7 @@ struct MarketCountryTests {
         let preferences = store("automatic")
         preferences.electricityRateMode = .automatic
         #expect(preferences.marketCountry == .sweden)
+        preferences.migrateMarketCountryOnce()
         preferences.electricityRateMode = .fixed
         #expect(preferences.marketCountry == .sweden)
     }

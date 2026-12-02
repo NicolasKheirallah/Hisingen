@@ -57,3 +57,29 @@ struct MaintenanceAndHealthSnapshot: Codable, Equatable, Sendable {
         self.rearBrakePadStatus = rearBrakePadStatus
     }
 }
+
+enum BrakePadStatus: Equatable {
+    case normal
+    case low
+    case unknown
+
+    init?(reportedValue: String?) {
+        guard let value = reportedValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !value.isEmpty else { return nil }
+        switch value.uppercased() {
+        case "OK", "NORMAL", "NO_WARNING": self = .normal
+        case "LOW": self = .low
+        default: self = .unknown
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .normal: L10n.text("Normal")
+        case .low: L10n.text("Low")
+        case .unknown: L10n.text("Unknown")
+        }
+    }
+
+    var needsAttention: Bool { self == .low }
+}
