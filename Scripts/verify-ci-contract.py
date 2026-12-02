@@ -134,8 +134,9 @@ class ChangeDetectionTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         self.assertIn("types: [opened, synchronize, reopened, ready_for_review]", workflow)
 
-    def test_pull_requests_skip_package_but_integration_events_keep_it(self):
+    def test_only_integration_events_package(self):
         self.assertFalse(self.changes.needs_package(True, "pull_request"))
+        self.assertFalse(self.changes.needs_package(True, "workflow_dispatch"))
         self.assertTrue(self.changes.needs_package(True, "merge_group"))
         self.assertTrue(self.changes.needs_package(True, "push"))
         self.assertFalse(self.changes.needs_package(False, "push"))
@@ -344,6 +345,15 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertNotIn("secrets.", workflow)
         self.assertIn("macos-15", workflow)
         self.assertIn("macos-26-intel", workflow)
+        self.assertIn("${{ github.event.pull_request.number || github.sha }}", workflow)
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", workflow)
+
+    def test_advisory_codeql_does_not_run_on_pull_requests(self):
+        workflow = (ROOT / ".github/workflows/security.yml").read_text()
+        self.assertNotIn("pull_request:", workflow)
+        self.assertIn("branches: [main]", workflow)
+        self.assertIn("schedule:", workflow)
+        self.assertIn("workflow_dispatch:", workflow)
 
     def test_gate_jobs_match_the_workflow_and_macos_jobs_honour_the_detector(self):
         import re

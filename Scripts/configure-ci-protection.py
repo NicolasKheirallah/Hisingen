@@ -30,8 +30,15 @@ def main_rule(current, aggregate):
             rules.append({"type": required})
     if not any(rule["type"] == "pull_request" for rule in rules):
         rules.append({"type": "pull_request", "parameters": {"required_approving_review_count": 0, "dismiss_stale_reviews_on_push": False, "require_code_owner_review": False, "require_last_push_approval": False, "required_review_thread_resolution": True}})
-    rules.append({"type": "required_status_checks", "parameters": {"strict_required_status_checks_policy": True, "do_not_enforce_on_create": False, "required_status_checks": [{"context": name, "integration_id": 15368} for name in (["ci-required"] if aggregate else LEGACY_CHECKS)]}})
+    rules.append({"type": "required_status_checks", "parameters": {"strict_required_status_checks_policy": False, "do_not_enforce_on_create": False, "required_status_checks": [{"context": name, "integration_id": 15368} for name in (["ci-required"] if aggregate else LEGACY_CHECKS)]}})
     return {"name": "protect-main", "target": "branch", "enforcement": "active", "bypass_actors": current.get("bypass_actors", []), "conditions": {"ref_name": {"include": ["refs/heads/main"], "exclude": []}}, "rules": rules}
+
+
+def environment_ref_policies(name):
+    allowed = {("main", "branch")}
+    if name == "github-pages":
+        allowed.update({("gh-pages", "branch"), ("v*", "tag")})
+    return allowed
 
 
 def read_environment_credentials(filename):
@@ -121,9 +128,7 @@ def main():
                     body["wait_timer"] = rule["wait_timer"]
             api(args.repo, f"environments/{name}", "PUT", body)
             policies = api(args.repo, f"environments/{name}/deployment-branch-policies?per_page=100")["branch_policies"]
-            allowed = {("main", "branch")} | ({("v*", "tag")} if name != "live-integration" else set())
-            if name == "github-pages":
-                allowed.add(("gh-pages", "branch"))
+            allowed = environment_ref_policies(name)
             for policy in policies:
                 if (policy["name"], policy.get("type", "branch")) not in allowed:
                     api(args.repo, f"environments/{name}/deployment-branch-policies/{policy['id']}", "DELETE")
@@ -149,7 +154,7 @@ def main():
         if not (env.get("deployment_branch_policy") or {}).get("custom_branch_policies"):
             raise RuntimeError(f"{name} has no custom ref restriction")
         actual = {(p["name"], p.get("type", "branch")) for p in api(args.repo, f"environments/{name}/deployment-branch-policies?per_page=100")["branch_policies"]}
-        expected = {("main", "branch")} | ({("v*", "tag")} if name != "live-integration" else set()) | ({("gh-pages", "branch")} if name == "github-pages" else set())
+        expected = environment_ref_policies(name)
         if actual != expected:
             raise RuntimeError(f"Unexpected {name} ref policies: {actual}")
     if args.enable_immutable and not api(args.repo, "immutable-releases")["enabled"]:
