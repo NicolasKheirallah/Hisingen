@@ -1,0 +1,1 @@
+- **The Windows tray icon shows its tooltip again after the icon changes.** Status and animation updates no longer hide the hover text.

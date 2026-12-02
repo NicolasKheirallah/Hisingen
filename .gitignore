@@ -25,6 +25,7 @@ docs/api/*
 docs/architecture/*
 !docs/architecture/polestar-trailers-2026-10-31.md
 !docs/architecture/home-charging.md
+!docs/windows/
 *.app
 *.dmg
 dmg-staging/

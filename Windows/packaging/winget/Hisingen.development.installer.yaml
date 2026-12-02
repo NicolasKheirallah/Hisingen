@@ -1,0 +1,33 @@
+# DEVELOPMENT TEMPLATE - NOT PUBLISHABLE. DO NOT SUBMIT TO winget-pkgs.
+#
+# This manifest is a development draft before real publisher identity, signing, hosted
+# package/feed infrastructure, hardware install/upgrade evidence and the distribution choice exist.
+# Every identity, URL and hash below is a placeholder; PackageVersion uses the
+# permitted 0.0.0 placeholder. ShortDescription comes from ../AppxManifest.xml and
+# License is MIT (see the repository LICENSE).
+#
+# winget validate IS EXPECTED TO FAIL until real installer values replace the
+# placeholders. Do not invent a hash: compute the real SHA-256 from the published
+# file with Get-FileHash -Algorithm SHA256.
+#
+# Rename this file to <Publisher>.<Product>.installer.yaml when the identity is
+# known. See README.md in this directory for the field checklist and the steps.
+
+PackageIdentifier: TBD
+PackageVersion: 0.0.0
+PackageLocale: en-US
+Publisher: TBD
+PackageName: Hisingen
+PublisherUrl: TBD
+PackageUrl: TBD
+License: MIT
+LicenseUrl: TBD
+ShortDescription: Hisingen vehicle companion for Windows
+InstallerType: msix
+# Add an ARM64 entry only after the signed ARM64 package passes physical-hardware install/upgrade.
+Installers:
+  - Architecture: x64
+    InstallerUrl: TBD
+    InstallerSha256: TBD
+ManifestType: installer
+ManifestVersion: 1.10.0

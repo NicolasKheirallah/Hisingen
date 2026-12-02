@@ -23,6 +23,9 @@ enum ElspotZone: String, CaseIterable, Codable, Sendable, Identifiable {
 /// One market price interval as published by elprisetjustnu.se. The JSON keys are the
 /// API's own; before 2025-10-01 each point covers an hour, after that a quarter – the
 /// planner treats points as arbitrary-duration slots, so both shapes work unchanged.
+/// One market price interval. The Swedish series publishes kronor, and a European day-ahead
+/// series can publish euro, kroner or zloty, so `sekPerKwh` is the series' own currency per kWh
+/// even though the field keeps the elprisetjustnu.se name it was first read from.
 struct ElectricityPricePoint: Codable, Equatable, Sendable {
     var startDate: Date
     var endDate: Date
@@ -47,12 +50,15 @@ struct ChargingPlan: Equatable, Sendable {
     /// so this is a fraction, not a whole number.
     var hours: Double
     var energyKwh: Double
-    /// SEK/kWh averaged over the window.
+    /// Average price per kWh over the window, in `currency`.
     var averagePrice: Double
-    /// SEK/kWh at the moment the plan was computed – the do-nothing baseline.
+    /// Price per kWh at the moment the plan was computed – the do-nothing baseline, in `currency`.
     var currentPrice: Double
-    /// Positive when waiting for the window beats charging immediately.
+    /// Positive when waiting for the window beats charging immediately, in `currency`.
     var savings: Double
+    /// ISO 4217 code of the price series the figures came from, e.g. "SEK" or "EUR", so a
+    /// caller never has to assume the plan was built from Swedish kronor.
+    var currency: String
 }
 
 enum ChargingPlanner {
@@ -63,14 +69,19 @@ enum ChargingPlanner {
     /// `granularity` is the shortest window the reader's price can express: an hour for an hourly
     /// contract, a quarter hour for a 15-minute one. The run length is rounded up to a whole number
     /// of steps, so a quarter-hourly plan can propose 1 h 15 min where an hourly one would say 2 h.
+    /// `currency` is the ISO 4217 code of `prices`, carried into the plan so its figures are never
+    /// assumed to be Swedish kronor. It defaults to SEK, which every Swedish series uses.
     static func cheapestWindow(
         prices: [ElectricityPricePoint],
         now: Date,
         energyKwh: Double,
         chargerPowerKw: Double,
-        granularity: TimeInterval = 3_600
+        granularity: TimeInterval = 3_600,
+        currency: String = "SEK",
+        canSchedule: (DateInterval) -> Bool = { _ in true }
     ) -> ChargingPlan? {
-        guard energyKwh > 0, chargerPowerKw > 0 else { return nil }
+        guard energyKwh.isFinite, energyKwh > 0, chargerPowerKw.isFinite, chargerPowerKw > 0,
+              granularity.isFinite else { return nil }
         let slots = prices
             .filter { $0.endDate > now }
             .sorted { $0.startDate == $1.startDate ? $0.endDate < $1.endDate : $0.startDate < $1.startDate }
@@ -80,6 +91,7 @@ enum ChargingPlanner {
         // prices, "02:00–04:00" at hourly ones.
         let step = max(60, granularity)
         let neededSeconds = (energyKwh / chargerPowerKw) * 3_600
+        guard neededSeconds.isFinite else { return nil }
         let targetSeconds = max(step, (neededSeconds / step).rounded(.up) * step)
         let hours = targetSeconds / 3_600
         let current = currentPrice(prices: prices, at: now) ?? slots[0].sekPerKwh
@@ -88,24 +100,26 @@ enum ChargingPlanner {
         var bestStart = Date.distantPast
 
         for start in slots.indices {
-            var accumulatedSeconds = 0.0
+            let windowStart = max(slots[start].startDate, now)
+            let window = DateInterval(start: windowStart, duration: targetSeconds)
+            var coveredUntil = windowStart
             var accumulatedCost = 0.0
             var index = start
-            while index < slots.count, accumulatedSeconds < targetSeconds {
+            while index < slots.count, coveredUntil < window.end {
                 let slot = slots[index]
-                let from = max(slot.startDate, now)
-                let seconds = slot.endDate.timeIntervalSince(from)
-                if seconds > 0 {
-                    accumulatedSeconds += seconds
-                    accumulatedCost += seconds * slot.sekPerKwh
+                if slot.startDate > coveredUntil { break }
+                let until = min(window.end, slot.endDate)
+                if until > coveredUntil, slot.sekPerKwh.isFinite {
+                    accumulatedCost += until.timeIntervalSince(coveredUntil) * slot.sekPerKwh
+                    coveredUntil = until
                 }
                 index += 1
             }
-            guard accumulatedSeconds >= targetSeconds else { continue }
-            let average = accumulatedCost / accumulatedSeconds
+            guard coveredUntil == window.end, canSchedule(window) else { continue }
+            let average = accumulatedCost / targetSeconds
             if bestAverage == nil || average < bestAverage! {
                 bestAverage = average
-                bestStart = max(slots[start].startDate, now)
+                bestStart = windowStart
             }
         }
 
@@ -119,7 +133,8 @@ enum ChargingPlanner {
             energyKwh: energyKwh,
             averagePrice: average,
             currentPrice: current,
-            savings: (current - average) * energyKwh
+            savings: (current - average) * energyKwh,
+            currency: currency
         )
     }
 

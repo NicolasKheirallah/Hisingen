@@ -1,0 +1,1 @@
+- **Windows refuses plain http Home Assistant addresses outside this computer.** The access token is sent as a bearer header, so an http address on the local network would expose it unencrypted. Use https for any Home Assistant host other than localhost, 127.0.0.1 or ::1.

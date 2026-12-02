@@ -1,0 +1,1 @@
+- **Remote-command confirmation now names the command and the vehicle.** Windows Hello prompts use a localized message with the command name and only the last four VIN characters, and a confirmation must complete within 120 seconds. Cancellation, timeout and failure never count as verified.

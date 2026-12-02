@@ -1,0 +1,218 @@
+<UserControl
+    x:Class="Hisingen.App.Views.NowChargingCard"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Hisingen.App.Views"
+    IsTabStop="False">
+    <Border
+        x:Name="CardSurface"
+        Background="{ThemeResource HisingenCanvasBrush}"
+        BorderBrush="{ThemeResource HisingenHairlineBrush}"
+        BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Rectangle
+                x:Name="LiveRule"
+                Height="2"
+                Fill="{ThemeResource HisingenHairlineBrush}"
+                Visibility="Collapsed"
+                IsHitTestVisible="False"
+                AutomationProperties.AccessibilityView="Raw" />
+            <StackPanel Grid.Row="1" Padding="20" Spacing="18">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid
+                        Width="36"
+                        Height="36"
+                        Background="{ThemeResource HisingenLiveWashBrush}">
+                        <FontIcon
+                            x:Name="ChargingIcon"
+                            FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                            FontSize="20"
+                            Glyph="&#xE945;"
+                            Foreground="{ThemeResource HisingenLiveBrush}"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            AutomationProperties.AccessibilityView="Raw" />
+                    </Grid>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                        <TextBlock
+                            x:Name="HeadingText"
+                            Style="{StaticResource HisSectionHeadingTextStyle}"
+                            AutomationProperties.HeadingLevel="Level2"
+                            TextWrapping="Wrap" />
+                        <StackPanel
+                            x:Name="StatusPanel"
+                            Orientation="Horizontal"
+                            Spacing="6"
+                            Visibility="Collapsed"
+                            AutomationProperties.LiveSetting="Polite">
+                            <Ellipse
+                                x:Name="StatusMark"
+                                Width="6"
+                                Height="6"
+                                VerticalAlignment="Center"
+                                Fill="{ThemeResource HisingenMutedBrush}"
+                                AutomationProperties.AccessibilityView="Raw" />
+                            <TextBlock
+                                x:Name="StatusText"
+                                Style="{StaticResource HisLabelTextStyle}"
+                                VerticalAlignment="Center"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+
+                <local:AdaptiveColumns
+                    x:Name="FiguresGrid"
+                    MaxColumns="2"
+                    MinColumnWidth="180"
+                    ColumnSpacing="24"
+                    RowSpacing="12"
+                    Visibility="Collapsed">
+                    <StackPanel x:Name="PowerFigure" Spacing="4" Visibility="Collapsed">
+                        <TextBlock
+                            x:Name="PowerText"
+                            FontSize="32"
+                            FontWeight="Normal"
+                            OpticalMarginAlignment="TrimSideBearings"
+                            Typography.NumeralAlignment="Tabular"
+                            TextWrapping="Wrap" />
+                        <TextBlock
+                            x:Name="PowerLabel"
+                            Style="{StaticResource HisLabelTextStyle}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel
+                        x:Name="TimeFigure"
+                        Spacing="4"
+                        Visibility="Collapsed">
+                        <TextBlock
+                            x:Name="TimeText"
+                            FontSize="28"
+                            FontWeight="Normal"
+                            OpticalMarginAlignment="TrimSideBearings"
+                            Typography.NumeralAlignment="Tabular"
+                            TextWrapping="Wrap" />
+                        <TextBlock
+                            x:Name="TimeLabel"
+                            Style="{StaticResource HisLabelTextStyle}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                </local:AdaptiveColumns>
+
+                <StackPanel x:Name="ProgressBlock" Spacing="8" Visibility="Collapsed">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock
+                                x:Name="BatteryValue"
+                                Style="{StaticResource HisBodyStrongTextStyle}"
+                                Typography.NumeralAlignment="Tabular" />
+                            <TextBlock
+                                x:Name="BatteryLabel"
+                                Style="{StaticResource HisLabelTextStyle}"
+                                VerticalAlignment="Center" />
+                        </StackPanel>
+                        <TextBlock
+                            x:Name="TargetValue"
+                            Grid.Column="1"
+                            Style="{StaticResource HisLabelTextStyle}"
+                            VerticalAlignment="Center"
+                            TextWrapping="Wrap" />
+                    </Grid>
+                    <Grid
+                        x:Name="ProgressTrack"
+                        Height="4"
+                        Visibility="Collapsed">
+                        <Rectangle Fill="{ThemeResource HisingenHairlineBrush}" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition x:Name="ProgressFillColumn" Width="0*" />
+                                <ColumnDefinition x:Name="ProgressRestColumn" Width="100*" />
+                            </Grid.ColumnDefinitions>
+                            <Rectangle
+                                x:Name="ProgressFill"
+                                Grid.Column="0"
+                                Fill="{ThemeResource HisingenLiveBrush}" />
+                        </Grid>
+                        <Grid
+                            IsHitTestVisible="False"
+                            AutomationProperties.AccessibilityView="Raw">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="25*" />
+                                <ColumnDefinition Width="25*" />
+                                <ColumnDefinition Width="25*" />
+                                <ColumnDefinition Width="25*" />
+                            </Grid.ColumnDefinitions>
+                            <Rectangle
+                                Grid.Column="0"
+                                Width="1"
+                                HorizontalAlignment="Right"
+                                Fill="{ThemeResource HisingenCanvasBrush}"
+                                Opacity="0.75" />
+                            <Rectangle
+                                Grid.Column="1"
+                                Width="1"
+                                HorizontalAlignment="Right"
+                                Fill="{ThemeResource HisingenCanvasBrush}"
+                                Opacity="0.75" />
+                            <Rectangle
+                                Grid.Column="2"
+                                Width="1"
+                                HorizontalAlignment="Right"
+                                Fill="{ThemeResource HisingenCanvasBrush}"
+                                Opacity="0.75" />
+                        </Grid>
+                        <Grid x:Name="TargetTrack" Visibility="Collapsed">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition x:Name="TargetBeforeColumn" Width="0*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition x:Name="TargetAfterColumn" Width="100*" />
+                            </Grid.ColumnDefinitions>
+                            <Rectangle
+                                Grid.Column="1"
+                                Width="2"
+                                VerticalAlignment="Stretch"
+                                Fill="{ThemeResource HisingenInkBrush}" />
+                        </Grid>
+                    </Grid>
+                </StackPanel>
+
+                <local:AdaptiveColumns
+                    x:Name="MetricsGrid"
+                    MaxColumns="3"
+                    MinColumnWidth="150"
+                    ColumnSpacing="20"
+                    RowSpacing="14"
+                    Visibility="Collapsed" />
+
+                <TextBlock
+                    x:Name="LastSessionText"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
+
+                <Button
+                    x:Name="OpenButton"
+                    Style="{StaticResource HisNavigationRowStyle}"
+                    Visibility="Collapsed"
+                    Click="OpenClick">
+                    <TextBlock
+                        x:Name="OpenButtonText"
+                        FontWeight="SemiBold"
+                        TextWrapping="Wrap" />
+                </Button>
+            </StackPanel>
+        </Grid>
+    </Border>
+</UserControl>

@@ -2416,7 +2416,7 @@
 "The target vehicle could not be loaded." = "Nie udało się wczytać docelowego pojazdu.";
 "Charging Planner" = "Planer ładowania";
 "Smart Charging Planner" = "Planer inteligentnego ładowania";
-"Show the cheapest charging window to your charge limit, from Swedish spot prices" = "Pokaż najtańsze okno ładowania do limitu, na podstawie szwedzkich cen spot";
+"Show the cheapest charging window to your charge limit" = "Pokaż najtańsze okno ładowania do limitu";
 "Price Zone" = "Strefa cenowa";
 "Spot-price area you live in" = "Strefa cenowa spot, w której mieszkasz";
 "Charging Power" = "Moc ładowania";
@@ -3070,6 +3070,7 @@
 "Unknown Command" = "Nieznane polecenie";
 "Hisingen does not recognize that link." = "Hisingen nie rozpoznaje tego linku.";
 "No vehicle in Hisingen matches that name or VIN." = "Żaden pojazd w Hisingen nie pasuje do tej nazwy ani numeru VIN.";
+"More than one vehicle in Hisingen matches that name. Use the full VIN instead." = "Więcej niż jeden pojazd w Hisingen pasuje do tej nazwy. Użyj pełnego numeru VIN.";
 "Tab icon: Grid" = "Ikona karty: Siatka";
 "Tab icon: Electric car" = "Ikona karty: Samochód elektryczny";
 "Tab icon: Car" = "Ikona karty: Samochód";
@@ -3222,6 +3223,7 @@
 "Vehicle Calculation. Share of the period's energy used for driving, climate, the battery and other systems." = "Obliczenie pojazdu. Udział energii w tym okresie zużytej na jazdę, klimatyzację, baterię i pozostałe systemy.";
 "Cold Battery" = "Zimna bateria";
 "Charging power may be limited while the battery is cold." = "Moc ładowania może być ograniczona, gdy bateria jest zimna.";
+"Possible DC taper" = "Możliwy spadek mocy ładowania DC";
 "Other" = "Inne";
 "Bulb failure" = "Awaria żarówki";
 "Include VIN and registration" = "Dołącz VIN i rejestrację";
@@ -4417,3 +4419,57 @@
 // English fallback values pending translation
 "Vehicle %@" = "Pojazd %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ wpisów zostanie usuniętych. Nowe żądania będą zapisywane na bieżąco.";
+"Estimated AC Efficiency" = "Szacowana sprawność ładowania AC";
+"The range allows for the battery percentage to round to whole points. The estimated loss of %@ can include battery heating and power used by other vehicle systems." = "Zakres uwzględnia zaokrąglanie poziomu naładowania do pełnych punktów procentowych. Szacowana strata %@ może obejmować energię na ogrzewanie akumulatora i zasilanie innych układów pojazdu.";
+"Estimated session cost %@" = "Szacowany koszt sesji %@";
+"Estimated cost of priced energy %@" = "Szacowany koszt energii o znanej cenie %@";
+"Estimated savings vs. charging immediately %@" = "Szacowana oszczędność względem natychmiastowego ładowania %@";
+
+"Use HTTPS to protect your Home Assistant token." = "Użyj HTTPS, aby chronić token Home Assistant.";
+"Database Backup" = "Kopia zapasowa bazy danych";
+"Export Database Backup" = "Eksportuj kopię bazy danych";
+"Restore from Backup…" = "Przywróć z kopii zapasowej…";
+"Restore this database backup?" = "Przywrócić tę kopię bazy danych?";
+"This replaces local vehicle history, including saved locations. Accounts and credentials stay on this Mac." = "Lokalna historia pojazdów i zapisane lokalizacje zostaną zastąpione. Konta i dane logowania pozostaną na tym Macu.";
+"Database backup exported." = "Wyeksportowano kopię bazy danych.";
+"Database restored. Reopen Hisingen to reload cached vehicle readings." = "Przywrócono bazę danych. Otwórz ponownie Hisingen, aby wczytać zapisane dane pojazdów.";
+"The backup could not be restored." = "Nie udało się przywrócić kopii zapasowej.";
+
+"This file is not a Hisingen database backup." = "Ten plik nie jest kopią zapasową bazy danych Hisingen.";
+"Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen nie mógł zapisać kopii bezpieczeństwa bieżącej bazy danych, więc nic nie zostało przywrócone.";
+"Choose a different location. Hisingen cannot export over its own database file." = "Wybierz inną lokalizację. Hisingen nie może eksportować na własny plik bazy danych.";
+
+"The command outcome is unknown. Check the vehicle before retrying." = "Wynik polecenia jest nieznany. Sprawdź samochód przed ponowną próbą.";
+"The Hisingen app is still working on another request. Try again in a moment." = "Aplikacja Hisingen nadal przetwarza inne żądanie. Spróbuj ponownie za chwilę.";
+"The Hisingen app did not accept the request, so nothing was sent. Try again." = "Aplikacja Hisingen nie przyjęła żądania, więc nic nie wysłano. Spróbuj ponownie.";
+"Waiting for the Hisingen app to finish the request." = "Czekam, aż aplikacja Hisingen zakończy przetwarzanie żądania.";
+"The running Hisingen app did not answer the refresh. Quit Hisingen to refresh from the saved session." = "Działająca aplikacja Hisingen nie odpowiedziała na odświeżenie. Zamknij Hisingen, aby odświeżyć z zapisanej sesji.";
+
+// Solar charging advice.
+"Solar charging advice" = "Wskazówka dotycząca ładowania z fotowoltaiki";
+"Solar advice is available at the paired charger." = "Wskazówka jest dostępna przy sparowanej ładowarce.";
+"Link a charger to a saved charge location to see solar advice." = "Przypisz ładowarkę do zapisanego miejsca ładowania, aby zobaczyć wskazówkę.";
+"Choose the paired charge location for this forecast." = "Wybierz sparowane miejsce ładowania dla tej prognozy.";
+"Solar advice needs a current battery reading and charge limit." = "Wskazówka wymaga aktualnego poziomu baterii i limitu ładowania.";
+"Waiting for a live grid reading with export data." = "Oczekiwanie na bieżący pomiar mocy oddawanej do sieci.";
+"Grid export" = "Oddawanie energii do sieci";
+"Estimated panel output" = "Szacowana moc paneli";
+"Grid export and forecast output cover the planned charging rate." = "Moc oddawana do sieci i prognozowana moc paneli pokrywają planowaną moc ładowania.";
+"Grid export or forecast output is below the planned charging rate." = "Moc oddawana do sieci lub prognozowana moc paneli jest mniejsza od planowanej mocy ładowania.";
+"Stronger sun forecast at %@." = "Prognoza silniejszego nasłonecznienia: %@.";
+"Any hour" = "Dowolna godzina";
+"One peak per day" = "Jeden szczyt dziennie";
+"One peak per day, half weight at night" = "Jeden szczyt dziennie, z połową wagi w nocy";
+"Monthly Demand Peaks" = "Miesięczne szczyty poboru mocy";
+"Demand rule" = "Zasada wyznaczania szczytów";
+"No completed meter hours available." = "Brak pełnych godzin pomiaru.";
+"Estimated household cap" = "Szacowany limit mocy gospodarstwa domowego";
+"Estimated household cap: %@" = "Szacowany limit mocy gospodarstwa domowego: %@";
+"No window fits the cap with available meter data." = "Przy dostępnych danych z licznika żaden przedział nie mieści się w limicie.";
+"The cap filters suggested charging windows using past household demand. It does not control the charger." = "Limit filtruje proponowane godziny ładowania na podstawie wcześniejszego zużycia w domu. Nie steruje ładowarką.";
+"%@ to %@ over %@ while conditioning was reported active." = "Od %@ do %@ w ciągu %@ przy zgłoszonym aktywnym przygotowaniu termicznym.";
+"Some apparent loss may reverse as the battery warms." = "Część pozornego ubytku może ustąpić po ogrzaniu akumulatora.";
+"ENTSO-E Transparency Platform" = "Platforma przejrzystości ENTSO-E";
+"ENTSO-E Transparency Platform · %@" = "Platforma przejrzystości ENTSO-E · %@";
+"ENTSO-E rejected this token. Check that the whole token was copied and that it is still active." = "ENTSO-E odrzuciło ten token. Sprawdź, czy skopiowano cały token i czy jest nadal aktywny.";
+"ENTSO-E did not answer, so the token could not be checked. Nothing was saved; try again in a moment." = "ENTSO-E nie odpowiedziało, więc nie można było sprawdzić tokenu. Niczego nie zapisano; spróbuj ponownie za chwilę.";

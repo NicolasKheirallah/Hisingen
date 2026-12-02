@@ -1,0 +1,1 @@
+- **Windows resumes interrupted vehicle history erases at startup.** Recovery also checks disconnected vehicle scopes and runs independently of trip-history cleanup.

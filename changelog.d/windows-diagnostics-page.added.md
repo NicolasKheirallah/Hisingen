@@ -1,0 +1,1 @@
+- **Windows Settings has a Diagnostics destination.** It shows provider status, last refresh and the reported rate limit, and exports the redacted log as a zip; missing host services are reported instead of shown as healthy.

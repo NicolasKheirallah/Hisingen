@@ -1,0 +1,1 @@
+- **The Windows app lets you choose the Polestar image angle and draws an outline without one.** Settings, Vehicle Presentation picks the studio render; Polestar 2, 3 and 4 show their outline until a render is downloaded.

@@ -1,0 +1,1 @@
+- **Windows Plan shows the full Home Charger card.** Its controls use the same verified charger action path as Now, and Now follows the saved summary or full presentation.

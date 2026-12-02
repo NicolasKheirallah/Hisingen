@@ -1,0 +1,1 @@
+- **Windows applies the saved temperature and tyre-pressure units.** Weather and other formatted temperature readings honor Celsius or Fahrenheit, while Now and Car convert measured and reference tyre pressures to kPa, bar or psi.

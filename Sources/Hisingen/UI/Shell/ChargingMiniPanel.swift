@@ -19,7 +19,7 @@ final class ChargingMiniPanelController {
 
     private var isEnabled: Bool { preferences.floatingChargingPanelEnabled }
 
-    func update(state: VehicleState?) {
+    func update(state: VehicleState?, homeCharging: HomeChargingModel?) {
         guard let state, isEnabled, state.isCharging else {
             close()
             return
@@ -29,7 +29,10 @@ final class ChargingMiniPanelController {
 
         let content = ChargingMiniPanelView(
             readout: VehicleChargingReadout(state: state),
-            onClose: { [weak self] in self?.hidePanel() }
+            state: state,
+            homeCharging: homeCharging,
+            onClose: { [weak self] in self?.hidePanel() },
+            onHeightChange: { [weak self] in self?.resizeVisiblePanel(height: $0) }
         )
         if let host {
             host.rootView = content
@@ -62,6 +65,16 @@ final class ChargingMiniPanelController {
                 panel.animator().alphaValue = 1
             }
         }
+    }
+
+    private func resizeVisiblePanel(height: CGFloat) {
+        guard let panel, panel.isVisible else { return }
+        let height = max(92, height.rounded(.up))
+        guard abs(height - panel.frame.height) >= 1 else { return }
+        var frame = panel.frame
+        frame.origin.y = max(panel.screen?.visibleFrame.minY ?? -.infinity, frame.maxY - height)
+        frame.size.height = height
+        panel.setFrame(frame, display: true)
     }
 
     func close() {
@@ -104,7 +117,7 @@ final class ChargingMiniPanelController {
     }
 
     private func makePanel() {
-        let panel = NSPanel(
+        let panel = ChargingReadoutPanel(
             contentRect: NSRect(x: 0, y: 0, width: 200, height: 120),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: false
@@ -129,10 +142,17 @@ final class ChargingMiniPanelController {
     }
 }
 
+private final class ChargingReadoutPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
 private struct ChargingMiniPanelView: View {
     let readout: VehicleChargingReadout
+    let state: VehicleState
+    let homeCharging: HomeChargingModel?
     /// Dismisses the panel from the panel. Nil when the host has no way to turn it off.
     var onClose: (() -> Void)? = nil
+    var onHeightChange: (CGFloat) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
@@ -198,16 +218,38 @@ private struct ChargingMiniPanelView: View {
             .foregroundStyle(HisingenTheme.inkMuted)
             EnergyLine(level: readout.batteryPercentage, target: nil, isCharging: readout.isLiveCharging)
                 .accessibilityHidden(true)
+            if let homeCharging {
+                LiveChargingCostGlance(state: state, model: homeCharging)
+            }
+            ChargingBottleneckView(state: state, homeCharging: homeCharging)
         }
         .padding(12)
         .frame(width: 200)
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeightChange($0) }
         // Flat and square like the main panel: the canvas, a hairline edge, no material. The
         // NSPanel supplies the window shadow.
         .background(HisingenTheme.canvas)
         .overlay(Rectangle().strokeBorder(contrast == .increased
                                           ? HisingenTheme.cardBoundaryIncreased : HisingenTheme.hairline,
                                           lineWidth: 1))
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.text("Charging status"))
+    }
+}
+
+@MainActor
+private struct LiveChargingCostGlance: View {
+    let state: VehicleState
+    @ObservedObject var model: HomeChargingModel
+
+    var body: some View {
+        if let input = model.cardInput(for: state), let cost = HomeChargingCardModel.make(input).sessionCostLine {
+            Text(cost)
+                .hisType(.caption)
+                .monospacedDigit()
+                .foregroundStyle(HisingenTheme.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }

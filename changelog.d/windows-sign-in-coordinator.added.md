@@ -1,0 +1,1 @@
+- **Added a Windows sign-in coordinator.** One-time callbacks, protected token storage, consent bridging and sign-out purging are connected with fakes.

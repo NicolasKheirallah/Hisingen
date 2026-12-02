@@ -1,0 +1,1 @@
+- **Plan keeps the last reported Polestar schedules when a timer service fails to answer.** Global charging timers and saved-location schedules refresh independently, so a successful reply from one service no longer drops schedules from the other.

@@ -1,0 +1,1 @@
+- **Diagnostics mask VINs and CSV exports stop spreadsheet formulas.** Startup diagnostics now mask 17-character VINs, and CSV and tab-separated exports prefix cells that start with `=`, `+`, `-`, `@`, tab or CR with a single quote, so a value cannot run as a formula when opened.

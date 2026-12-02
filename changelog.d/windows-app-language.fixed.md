@@ -1,0 +1,1 @@
+- **The saved interface language now selects app resources and page formatting.** Restart Hisingen after changing the language; the saved choice is applied before resource loading on the next launch.

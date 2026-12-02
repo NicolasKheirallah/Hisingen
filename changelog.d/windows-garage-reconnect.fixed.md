@@ -1,0 +1,1 @@
+- **Reconnect opens sign-in from the Windows Garage.** The app fills in the provider and account from the selected car, along with the VIN for Polestar.

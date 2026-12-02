@@ -1,0 +1,1 @@
+- **Added a fixture-driven Volvo provider adapter.** Sign-in, discovery and telemetry run through an injectable transport with scoped grants and partial-response semantics.

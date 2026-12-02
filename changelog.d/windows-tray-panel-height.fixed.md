@@ -1,0 +1,1 @@
+- **Vehicle cards in the Windows tray panel could be clipped by the footer.** The panel has room for the full cards and shows a scrollbar when the display has less space.

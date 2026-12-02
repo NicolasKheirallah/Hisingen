@@ -1,0 +1,1 @@
+- **Location, timer and on/off values from the command line reach the vehicle command.** Commands that need a location or timer identifier are refused when it is missing, and the optimised-charging and inactive-timer switches are sent explicitly.

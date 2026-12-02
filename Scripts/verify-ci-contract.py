@@ -53,9 +53,14 @@ class QueueCompatibilityTests(unittest.TestCase):
                 ci.normalize_queue_extension(invalid)
 
 
-def gate_results(native="true", **overrides):
+def gate_results(native="true", package_required="true", **overrides):
     results = {name: {"result": "success"} for name in ("portable-checks", "build-and-test", "package-arch", "package")}
-    results["changes"] = {"result": "success", "outputs": {"native": native}}
+    results["changes"] = {"result": "success", "outputs": {"native": native, "package": package_required}}
+    if native == "false":
+        results["build-and-test"]["result"] = "skipped"
+    if package_required == "false":
+        results["package-arch"]["result"] = "skipped"
+        results["package"]["result"] = "skipped"
     for name, result in overrides.items():
         results[name.replace("_", "-")] = {**results.get(name.replace("_", "-"), {}), "result": result}
     return results
@@ -71,17 +76,23 @@ class ResultGateTests(unittest.TestCase):
 
     def test_docs_only_changes_may_skip_the_macos_jobs_and_nothing_else(self):
         skipped = {name: "skipped" for name in ("build_and_test", "package_arch", "package")}
-        ci.require_ci_success(gate_results("false", **skipped))
+        ci.require_ci_success(gate_results("false", "false", **skipped))
         for name in skipped:
             for result in ("failure", "cancelled"):
                 with self.subTest(job=name, result=result), self.assertRaises(ValueError):
-                    ci.require_ci_success(gate_results("false", **{name: result}))
+                    ci.require_ci_success(gate_results("false", "false", **{name: result}))
         with self.assertRaises(ValueError):
-            ci.require_ci_success(gate_results("false", portable_checks="skipped", **skipped))
+            ci.require_ci_success(gate_results("false", "false", portable_checks="skipped", **skipped))
 
     def test_a_skipped_macos_job_fails_when_the_change_was_native(self):
         with self.assertRaises(ValueError):
             ci.require_ci_success(gate_results("true", package="skipped"))
+
+    def test_pull_requests_skip_only_packaging(self):
+        ci.require_ci_success(gate_results(package_required="false"))
+        for name in ("package_arch", "package"):
+            with self.subTest(job=name), self.assertRaises(ValueError):
+                ci.require_ci_success(gate_results(package_required="false", **{name: "success"}))
 
     def test_missing_detector_output_fails_closed(self):
         results = gate_results()
@@ -113,9 +124,22 @@ class ChangeDetectionTests(unittest.TestCase):
 
     def test_an_empty_or_unknown_diff_is_treated_as_native(self):
         self.assertTrue(self.changes.needs_native([]))
+        self.assertFalse(self.changes.needs_native([], draft=True))
+        self.assertFalse(self.changes.needs_native(["Sources/Hisingen/App.swift"], draft=True))
         self.assertIsNone(self.changes.changed_paths(""))
         self.assertIsNone(self.changes.changed_paths("0" * 40))
         self.assertIsNone(self.changes.changed_paths("not-a-commit-0123456789abcdef"))
+
+    def test_ready_for_review_is_an_explicit_pull_request_trigger(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        self.assertIn("types: [opened, synchronize, reopened, ready_for_review]", workflow)
+
+    def test_only_integration_events_package(self):
+        self.assertFalse(self.changes.needs_package(True, "pull_request"))
+        self.assertFalse(self.changes.needs_package(True, "workflow_dispatch"))
+        self.assertTrue(self.changes.needs_package(True, "merge_group"))
+        self.assertTrue(self.changes.needs_package(True, "push"))
+        self.assertFalse(self.changes.needs_package(False, "push"))
 
 
 class SoakBudgetTests(unittest.TestCase):
@@ -321,15 +345,27 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertNotIn("secrets.", workflow)
         self.assertIn("macos-15", workflow)
         self.assertIn("macos-26-intel", workflow)
+        self.assertIn("${{ github.event.pull_request.number || github.sha }}", workflow)
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", workflow)
+
+    def test_advisory_codeql_does_not_run_on_pull_requests(self):
+        workflow = (ROOT / ".github/workflows/security.yml").read_text()
+        self.assertNotIn("pull_request:", workflow)
+        self.assertIn("branches: [main]", workflow)
+        self.assertIn("schedule:", workflow)
+        self.assertIn("workflow_dispatch:", workflow)
 
     def test_gate_jobs_match_the_workflow_and_macos_jobs_honour_the_detector(self):
         import re
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         needs = re.search(r"ci-required:[\s\S]*?needs: \[([^\]]+)\]", workflow).group(1).split(", ")
-        self.assertEqual(set(needs), set(ci.ALWAYS_REQUIRED + ci.NATIVE_REQUIRED))
+        self.assertEqual(set(needs), set(ci.ALWAYS_REQUIRED + ci.NATIVE_REQUIRED + ci.PACKAGE_REQUIRED))
         for job in ci.NATIVE_REQUIRED:
             body = re.search(rf"\n  {job}:\n([\s\S]*?)(?=\n  [a-z-]+:\n)", workflow).group(1)
             self.assertIn("needs.changes.outputs.native == 'true'", body, job)
+        for job in ci.PACKAGE_REQUIRED:
+            body = re.search(rf"\n  {job}:\n([\s\S]*?)(?=\n  [a-z-]+:\n)", workflow).group(1)
+            self.assertIn("needs.changes.outputs.package == 'true'", body, job)
 
     def test_only_one_job_per_architecture_builds_the_release_binary_and_nothing_is_cached_by_release(self):
         ci_workflow = (ROOT / ".github/workflows/ci.yml").read_text()

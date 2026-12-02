@@ -15,7 +15,7 @@ must increase. Stable version baselines exclude malformed and unrelated tags.
 After successful CI for an upstream main push, Auto Release compares the tested
 SHA with current main and ignores stale runs. `[skip release]` on the triggering
 commit skips automation. If main already contains a new release version, it tags
-that tested commit and dispatches Release on that tag. Otherwise it prepares the
+that tested commit and dispatches Release from main with that tag. Otherwise it prepares the
 version/changelog pull request. After that PR passes checks and merges, the next
 successful main run tags the tested version.
 
@@ -40,9 +40,10 @@ Only the intended release tag is pushed; unrelated local tags are not published.
 
 ## Release window
 
-The release pull request starts from the main commit that passed CI. Since `main` requires
-an up-to-date branch, each subsequent merge to main can cost another full CI run for the
-release branch. Follow this order to avoid those reruns.
+The release pull request starts from the main commit that passed CI. `main` no longer
+requires a pull request to be on its latest tip, so unrelated merges do not force another
+release-branch run. Auto Release still merges a newer tested `main` when that changes
+the release contents or notes, and conflicts remain explicit.
 
 1. Merge every change that belongs in the release, and wait for CI to pass on the last main
    commit. Auto Release then opens the release pull request.
@@ -55,14 +56,19 @@ run summary before treating a green re-run as clean.
 
 ### Merge queue
 
-CI already runs on `merge_group`, so the repository can use GitHub's merge queue. Pull requests
-are then tested against the latest main plus the pull requests ahead of them and merged in order,
-which replaces "update the branch and wait again". Enabling it is a repository setting: add a
-`merge_queue` rule to the `protect-main` ruleset (squash or merge, grouping of one to five
-entries, `ci-required` as the required check) and keep `ci-required` as the required status
-check. `Scripts/configure-ci-protection.py` does not manage that rule, and it keeps the
-rule when it re-applies the others. Auto Release is unaffected, because queue merges still
-push to main and trigger the same CI run.
+CI already runs on `merge_group`, so it is ready if the repository moves to an organization.
+GitHub does not offer merge queues for public repositories owned by a personal account.
+Until then, enable auto-merge on reviewed pull requests and update branches one at a time
+after `main` advances. Drafts skip native jobs until they become ready. Ready pull requests
+run portable checks and both native test architectures without repeating release packaging,
+while the resulting `main` push still runs the complete validation matrix. Keep `ci-required`
+as the required status check.
+
+After an organization transfer, add a squash `merge_queue` rule to the `protect-main`
+ruleset, group up to five entries with `ci-required` as the required check, and preserve the
+existing required-status rule. `Scripts/configure-ci-protection.py` does not manage that
+rule. Queue merges still push to main and trigger the same complete CI run, so Auto Release
+is unaffected.
 
 ## Production stages
 
@@ -71,7 +77,7 @@ version guard also rejects distribution rollback, including reversed completion
 order. `queue: max` retains up to 100 pending runs rather than replacing the
 previous pending release. The monotonic guard remains necessary because queue
 arrival order can differ from dispatch order. An existing tag can be dispatched
-again on its own ref.
+again from main.
 
 1. **Validate:** require workflow ref, tag, checkout, plist version, changelog,
    increasing build number and main ancestry to agree. Run portable checks.
@@ -103,6 +109,38 @@ site artifact; it no longer needs the release bot to commit an appcast onto main
 The Pages deployment verifies served callback/feed bytes and referenced release
 assets over HTTPS. Homebrew hashes the published DMG and refuses a cask downgrade.
 Missing Homebrew credentials fail preflight instead of silently skipping a channel.
+
+## Windows artifacts and signing
+
+Windows validation and publication are part of the same Release transaction but keep separate
+evidence gates. `windows-build` reruns the locked x64 and ARM64 restore/build/test/format path,
+publishes the standalone x64 EXE, and generates an application-only SPDX SBOM. The complete
+`windows-required` check for the exact tag SHA remains mandatory for publication; Release-local
+tests never substitute for hosted macOS and Windows proof.
+
+The release signing mode determines the Windows asset matrix:
+
+| Mode | Published Windows assets |
+| --- | --- |
+| Unset or `unsigned` | `Hisingen-win-x64.exe` plus the matching SBOM |
+| `required` | The signed standalone EXE, signed x64 MSIX, stable App Installer descriptor and SBOM |
+
+Required signing is a separate narrow job with no build, test or application execution. It imports
+the PFX only after unsigned bytes are checkpointed, signs and verifies/timestamps the selected
+artifacts, checkpoints the final bytes and removes the certificate and private key. Production
+certificate, publisher, timestamp and descriptor inputs are environment-scoped requirements, not
+defaults. The package embeds the exact validated updater URI and package verification refuses
+missing, BOM, insecure, wrong-port or wrong-architecture values.
+
+The release stage first verifies the notarized macOS manifest and then extends it with the approved
+Windows set. It regenerates `SHA256SUMS`, uploads and downloads each asset, and compares every
+hash before publication. Manual and automatic releases both repeat the complete exact-SHA CI proof
+immediately before release API mutation. ARM64 remains blocked from publication until physical
+hardware evidence is recorded. A remote App Installer deployment, clean install/update/rollback,
+winget and Store submission remain operator evidence outside the repository workflow.
+
+See [the Windows release runbook](../windows/RELEASES.md) for signing inputs, package/feed
+requirements, rollback, and the captured hardware evidence required for future distribution.
 
 ## Retrying failures
 
@@ -136,8 +174,9 @@ in ignored local task state before applying them. Its transitional check set
 matches existing main CI and omits the retired macOS 14 context. Once the new
 workflow succeeds on main, `--aggregate` switches to `ci-required`.
 
-The production environment permits main dispatches and `v*` tag refs; Release
-itself requires dispatch on the requested tag. Pages permits main, gh-pages and
+The production environment permits only `main` workflow refs. The release workflow
+must be dispatched from trusted `main` code with a validated tag input; it then checks
+out that exact tag before production work begins. Pages permits main, gh-pages and
 `v*` tag refs so it can serve the reusable release job. Release tags cannot be
 updated or deleted. New immutable releases protect uploaded assets as well.
 

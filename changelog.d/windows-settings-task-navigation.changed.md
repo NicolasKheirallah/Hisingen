@@ -1,0 +1,1 @@
+- **Windows Settings are grouped by task.** Search opens the matching settings group, account and command access are together, and test notifications show their progress and result.

@@ -176,6 +176,69 @@ struct HistoryInsightsAggregatesTests {
         #expect(abs(loss - 0) <= 0.5)
     }
 
+    private func meteredSession(startSoc: Double = 40, endSoc: Double = 60, meteredKwh: Double? = 15,
+                                usableCapacityKwh: Double? = 60, completed: Bool = true) -> HistoricalChargingSession {
+        let wallbox = meteredKwh.map {
+            WallboxMeasurement(chargerID: "charger", sessionKey: "session", keyKind: "vendor", energyKwh: $0,
+                               energySource: "fixture", measuredAt: start, costAssumptions: [])
+        }
+        return HistoricalChargingSession(
+            id: "session", vin: "VIN", startedAt: start, endedAt: completed ? start.addingTimeInterval(3_600) : nil,
+            startSoc: startSoc, endSoc: endSoc, energyDeliveredKwh: 13, peakPowerKw: 11, averagePowerKw: 9,
+            locationName: "Home", createdAt: start, usableCapacityKwh: usableCapacityKwh, wallbox: wallbox)
+    }
+
+    @Test
+    func wallboxEfficiencyUsesRecordedCapacityAndAllowsForWholePercentRounding() throws {
+        let estimate = try #require(ChargingSessionLedger.wallboxACEfficiency(
+            for: meteredSession(), samples: [
+                chargingSample(1, minutesAfterStart: 0, soc: 40, powerKw: 11, chargingType: "ac"),
+                chargingSample(2, minutesAfterStart: 60, soc: 60, powerKw: nil, chargingType: "none")
+            ], fallbackUsableCapacityKwh: 40))
+        #expect(estimate.efficiencyPct == 80)
+        #expect(estimate.roundingRangePct == 76...84)
+        #expect(abs(estimate.lossKwh - 3) < 0.001)
+    }
+
+    @Test
+    func wallboxEfficiencyClampsToPhysicalBoundsAndHandlesFifteenPointGain() throws {
+        let ac = [chargingSample(1, minutesAfterStart: 0, soc: 85, powerKw: 11, chargingType: "ac")]
+        let threshold = try #require(ChargingSessionLedger.wallboxACEfficiency(
+            for: meteredSession(startSoc: 85, endSoc: 100, meteredKwh: 12, usableCapacityKwh: nil),
+            samples: ac, fallbackUsableCapacityKwh: 60))
+        #expect(threshold.efficiencyPct == 75)
+        #expect(threshold.roundingRangePct == 70...77.5)
+
+        let clipped = try #require(ChargingSessionLedger.wallboxACEfficiency(
+            for: meteredSession(meteredKwh: 10), samples: ac, fallbackUsableCapacityKwh: 60))
+        #expect(clipped.efficiencyPct == 100)
+        #expect(clipped.roundingRangePct == 100...100)
+        #expect(clipped.lossKwh == 0)
+    }
+
+    @Test
+    func wallboxEfficiencySkipsUnsupportedOrIncompleteInputs() {
+        let ac = chargingSample(1, minutesAfterStart: 0, soc: 40, powerKw: 11, chargingType: "ac")
+        let dc = chargingSample(2, minutesAfterStart: 15, soc: 45, powerKw: 60, chargingType: "dc")
+        let unknown = chargingSample(1, minutesAfterStart: 0, soc: 40, powerKw: 11)
+        let invalid = [
+            meteredSession(endSoc: 54.9),
+            meteredSession(meteredKwh: nil),
+            meteredSession(meteredKwh: 0),
+            meteredSession(meteredKwh: .infinity),
+            meteredSession(usableCapacityKwh: 0),
+            meteredSession(startSoc: -1),
+            meteredSession(completed: false)
+        ]
+        #expect(invalid.allSatisfy {
+            ChargingSessionLedger.wallboxACEfficiency(for: $0, samples: [ac], fallbackUsableCapacityKwh: 60) == nil
+        })
+        for samples in [[unknown], [dc], [ac, dc], []] {
+            #expect(ChargingSessionLedger.wallboxACEfficiency(
+                for: meteredSession(), samples: samples, fallbackUsableCapacityKwh: 60) == nil)
+        }
+    }
+
     @Test
     func testTariffAwareCostSplitsDayAndNightEnergy() throws {
         // Session starts at 23:00 UTC (night, per a 22:00-06:00 schedule) and runs 2 hours,

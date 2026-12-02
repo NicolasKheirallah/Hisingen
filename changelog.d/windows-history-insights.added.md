@@ -1,0 +1,1 @@
+- **Added Windows history insights and period reports.** Periods, groups, curves, cost attribution, fuel economy and CSV/text reports are ported with tests.

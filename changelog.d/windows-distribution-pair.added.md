@@ -1,0 +1,1 @@
+- **Windows can build an installer and a standalone executable together.** The distribution script combines the MSIX and single-file builds and requires an explicit signing or unsigned development choice.

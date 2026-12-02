@@ -1,13 +1,11 @@
 name: Release
-run-name: Release ${{ inputs.tag || github.ref_name }}
+run-name: Release ${{ inputs.tag }}
 
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing vMAJOR.MINOR.PATCH tag (run this workflow on the same tag ref)"
+        description: "Existing vMAJOR.MINOR.PATCH tag (run this workflow from main)"
         required: true
         type: string
 
@@ -21,7 +19,7 @@ concurrency:
   queue: max
 
 env:
-  TAG: ${{ inputs.tag || github.ref_name }}
+  TAG: ${{ inputs.tag }}
 
 jobs:
   validate:
@@ -31,11 +29,11 @@ jobs:
       sha: ${{ steps.identity.outputs.sha }}
       version: ${{ steps.identity.outputs.version }}
     steps:
-      - name: Require the requested tag ref
+      - name: Require the trusted workflow ref
         env:
           REQUEST_REF: ${{ github.ref }}
         run: |
-          test "$REQUEST_REF" = "refs/tags/$TAG" || { echo 'Dispatch Release on the requested tag ref'; exit 1; }
+          test "$REQUEST_REF" = "refs/heads/main" || { echo 'Dispatch Release from main'; exit 1; }
       - name: Check out release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.2
         with:
@@ -79,6 +77,7 @@ jobs:
     permissions:
       contents: read
       checks: read
+      actions: read
     outputs:
       proven: ${{ steps.proof.outputs.proven }}
     steps:
@@ -93,6 +92,29 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ needs.validate.outputs.sha }}
         run: echo "proven=$(python3 Scripts/release-support.py ci-proof "$SHA")" >> "$GITHUB_OUTPUT"
+
+  windows-ci-proof:
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - name: Check out exact validated commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ needs.validate.outputs.sha }}
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13.15'
+      - name: Require an exact-SHA green Windows CI aggregate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.validate.outputs.sha }}
+        run: python3 Scripts/release-support.py windows-ci-proof "$SHA"
 
   test:
     needs: [validate, ci-proof]
@@ -192,11 +214,10 @@ jobs:
           SPARKLE_PUBLIC_ED_KEY: ${{ secrets.SPARKLE_PUBLIC_ED_KEY }}
           SPARKLE_PRIVATE_ED_KEY: ${{ secrets.SPARKLE_PRIVATE_ED_KEY }}
           SPARKLE_TOOLS_SHA256: ${{ vars.SPARKLE_TOOLS_SHA256 }}
-          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
           python3 - <<'PY'
           import os
-          required = ('MACOS_CERT_P12', 'MACOS_CERT_PASSWORD', 'VOLVO_CLIENT_ID', 'VOLVO_CLIENT_SECRET', 'VOLVO_VCC_API_KEY', 'NOTARY_APPLE_ID', 'NOTARY_TEAM_ID', 'NOTARY_APP_PASSWORD', 'SPARKLE_PUBLIC_ED_KEY', 'SPARKLE_PRIVATE_ED_KEY', 'SPARKLE_TOOLS_SHA256', 'HOMEBREW_TAP_TOKEN')
+          required = ('MACOS_CERT_P12', 'MACOS_CERT_PASSWORD', 'VOLVO_CLIENT_ID', 'VOLVO_CLIENT_SECRET', 'VOLVO_VCC_API_KEY', 'NOTARY_APPLE_ID', 'NOTARY_TEAM_ID', 'NOTARY_APP_PASSWORD', 'SPARKLE_PUBLIC_ED_KEY', 'SPARKLE_PRIVATE_ED_KEY', 'SPARKLE_TOOLS_SHA256')
           missing = [name for name in required if not os.environ.get(name)]
           if missing: raise SystemExit('Missing production configuration: ' + ', '.join(missing))
           PY
@@ -313,9 +334,261 @@ jobs:
         if: always()
         run: sh Scripts/release-build.sh signing-cleanup
 
+  # Windows release uses the same locked restore, format, test, x64 publish and ARM64 build
+  # entry point as Windows CI. A green result here never substitutes for the exact-SHA Windows
+  # CI aggregate above. Signing and the App Installer channel are opt-in production controls;
+  # the x64 standalone remains explicit when no signing infrastructure is configured.
+  windows-build:
+    needs: [validate, windows-ci-proof]
+    if: ${{ !cancelled() && needs.validate.result == 'success' && needs.windows-ci-proof.result == 'success' }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    environment: production-release
+    outputs:
+      signing: ${{ steps.mode.outputs.mode }}
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: Windows
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      HISINGEN_BUILD_CONFIGURATION: fixture
+    steps:
+      - name: Check out exact validated commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ needs.validate.outputs.sha }}
+      - name: Set up .NET
+        uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d # v5.0.0
+        with:
+          global-json-file: Windows/global.json
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13.15'
+      - name: Select explicit Windows release mode
+        id: mode
+        env:
+          CONFIGURED_MODE: ${{ vars.WINDOWS_RELEASE_SIGNING }}
+        run: |
+          $mode = if ([string]::IsNullOrWhiteSpace($env:CONFIGURED_MODE)) {
+            'unsigned'
+          } else {
+            $env:CONFIGURED_MODE.Trim().ToLowerInvariant()
+          }
+          if ($mode -notin @('unsigned', 'required')) {
+            throw 'WINDOWS_RELEASE_SIGNING must be unsigned or required.'
+          }
+          "mode=$mode" >> $env:GITHUB_OUTPUT
+      - name: Require complete public signing metadata
+        if: steps.mode.outputs.mode == 'required'
+        env:
+          WINDOWS_SIGNING_PUBLISHER: ${{ vars.WINDOWS_SIGNING_PUBLISHER }}
+          WINDOWS_SIGNING_TIMESTAMP_URL: ${{ vars.WINDOWS_SIGNING_TIMESTAMP_URL }}
+          WINDOWS_APPINSTALLER_URL: ${{ vars.WINDOWS_APPINSTALLER_URL }}
+        run: |
+          $required = @(
+            'WINDOWS_SIGNING_PUBLISHER',
+            'WINDOWS_SIGNING_TIMESTAMP_URL',
+            'WINDOWS_APPINSTALLER_URL'
+          )
+          $missing = @($required | Where-Object {
+              [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($_))
+            })
+          if ($missing.Count -ne 0) {
+            throw "Missing configured Windows signing metadata: $($missing -join ', ')"
+          }
+      - name: Run shared validation in explicit unsigned mode
+        run: ./scripts/validate-ci.ps1 -Unsigned -Tag $env:TAG
+      - name: Prepare the release MSIX and stable App Installer descriptor without a key
+        if: steps.mode.outputs.mode == 'required'
+        env:
+          WINDOWS_SIGNING_PUBLISHER: ${{ vars.WINDOWS_SIGNING_PUBLISHER }}
+          WINDOWS_APPINSTALLER_URL: ${{ vars.WINDOWS_APPINSTALLER_URL }}
+        run: |
+          $version = $env:TAG.Substring(1) + '.0'
+          ./scripts/package-msix.ps1 -PrepareForSigning -Platform x64 -Version $version `
+            -Publisher $env:WINDOWS_SIGNING_PUBLISHER `
+            -AppInstallerUri $env:WINDOWS_APPINSTALLER_URL
+      - name: Bind pre-sign Windows artifact bytes to the exact tag
+        env:
+          WINDOWS_RELEASE_SIGNING_MODE: ${{ steps.mode.outputs.mode }}
+        run: |
+          $version = $env:TAG.Substring(1)
+          $files = @(
+            (Resolve-Path "artifacts/Hisingen-win-x64.exe").Path
+            (Resolve-Path "artifacts/Hisingen-windows-$version-sbom.spdx.json").Path
+          )
+          if ($env:WINDOWS_RELEASE_SIGNING_MODE -eq 'required') {
+            $files += (Resolve-Path "artifacts/Hisingen-win-x64-$version.0.msix").Path
+            $files += (Resolve-Path "artifacts/Hisingen-win-x64.appinstaller").Path
+          }
+          $support = (Resolve-Path '../Scripts/release-support.py').Path
+          python $support windows-manifest (
+            Join-Path $PWD 'artifacts/windows-build-checkpoint.json') $env:TAG @files
+      - name: Save pre-sign Windows release inputs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-windows-build-${{ env.TAG }}
+          path: |
+            Windows/artifacts/Hisingen-win-x64.exe
+            Windows/artifacts/Hisingen-windows-*-sbom.spdx.json
+            Windows/artifacts/Hisingen-win-x64-*.msix
+            Windows/artifacts/Hisingen-win-x64.appinstaller
+            Windows/artifacts/windows-build-checkpoint.json
+          retention-days: 14
+          if-no-files-found: error
+          overwrite: true
+
+  windows-sign:
+    needs: [validate, windows-build]
+    if: ${{ !cancelled() && needs.validate.result == 'success' && needs.windows-build.result == 'success' }}
+    runs-on: windows-2025
+    timeout-minutes: 15
+    environment: production-release
+    outputs:
+      signing: ${{ needs.windows-build.outputs.signing }}
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: Windows
+    steps:
+      - name: Check out exact validated commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ needs.validate.outputs.sha }}
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13.15'
+      - name: Restore pre-sign Windows release inputs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-windows-build-${{ env.TAG }}
+          path: Windows/artifacts
+      - name: Verify pre-sign checkpoint before importing a private key
+        env:
+          WINDOWS_RELEASE_SIGNING_MODE: ${{ needs.windows-build.outputs.signing }}
+        run: |
+          $version = $env:TAG.Substring(1)
+          $files = @(
+            (Resolve-Path "artifacts/Hisingen-win-x64.exe").Path
+            (Resolve-Path "artifacts/Hisingen-windows-$version-sbom.spdx.json").Path
+          )
+          if ($env:WINDOWS_RELEASE_SIGNING_MODE -eq 'required') {
+            $files += (Resolve-Path "artifacts/Hisingen-win-x64-$version.0.msix").Path
+            $files += (Resolve-Path "artifacts/Hisingen-win-x64.appinstaller").Path
+          }
+          $support = (Resolve-Path '../Scripts/release-support.py').Path
+          python $support verify-windows-manifest (
+            Join-Path $PWD 'artifacts/windows-build-checkpoint.json') $env:TAG @files
+      - name: Select the exact unsigned checkpoint
+        if: needs.windows-build.outputs.signing == 'unsigned'
+        run: Copy-Item artifacts/windows-build-checkpoint.json artifacts/windows-checkpoint.json
+      - name: Require complete release signing configuration
+        if: needs.windows-build.outputs.signing == 'required'
+        env:
+          WINDOWS_CODE_SIGNING_PFX_BASE64: ${{ secrets.WINDOWS_CODE_SIGNING_PFX_BASE64 }}
+          WINDOWS_CODE_SIGNING_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_PASSWORD }}
+          WINDOWS_SIGNING_PUBLISHER: ${{ vars.WINDOWS_SIGNING_PUBLISHER }}
+          WINDOWS_SIGNING_TIMESTAMP_URL: ${{ vars.WINDOWS_SIGNING_TIMESTAMP_URL }}
+          WINDOWS_APPINSTALLER_URL: ${{ vars.WINDOWS_APPINSTALLER_URL }}
+        run: |
+          $required = @(
+            'WINDOWS_CODE_SIGNING_PFX_BASE64',
+            'WINDOWS_CODE_SIGNING_PASSWORD',
+            'WINDOWS_SIGNING_PUBLISHER',
+            'WINDOWS_SIGNING_TIMESTAMP_URL',
+            'WINDOWS_APPINSTALLER_URL'
+          )
+          $missing = @($required | Where-Object {
+              [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($_))
+            })
+          if ($missing.Count -ne 0) {
+            throw "Missing configured Windows signing inputs: $($missing -join ', ')"
+          }
+      - name: Import production signing identity only for signing
+        id: signing
+        if: needs.windows-build.outputs.signing == 'required'
+        env:
+          WINDOWS_CODE_SIGNING_PFX_BASE64: ${{ secrets.WINDOWS_CODE_SIGNING_PFX_BASE64 }}
+          WINDOWS_CODE_SIGNING_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_PASSWORD }}
+        run: |
+          $thumbprint = ./scripts/import-signing-certificate.ps1
+          if ([string]::IsNullOrWhiteSpace($thumbprint)) {
+            throw 'The production signing identity was not imported.'
+          }
+          "thumbprint=$thumbprint" >> $env:GITHUB_OUTPUT
+      - name: Sign, verify and checkpoint exact final Windows bytes
+        if: needs.windows-build.outputs.signing == 'required'
+        env:
+          WINDOWS_SIGNING_PUBLISHER: ${{ vars.WINDOWS_SIGNING_PUBLISHER }}
+          WINDOWS_SIGNING_TIMESTAMP_URL: ${{ vars.WINDOWS_SIGNING_TIMESTAMP_URL }}
+          WINDOWS_APPINSTALLER_URL: ${{ vars.WINDOWS_APPINSTALLER_URL }}
+          WINDOWS_SIGNING_CERTIFICATE_THUMBPRINT: ${{ steps.signing.outputs.thumbprint }}
+        run: |
+          $version = $env:TAG.Substring(1)
+          ./scripts/sign-release-artifacts.ps1 -Tag $env:TAG `
+            -Executable artifacts/Hisingen-win-x64.exe `
+            -Package "artifacts/Hisingen-win-x64-$version.0.msix" `
+            -AppInstaller artifacts/Hisingen-win-x64.appinstaller `
+            -Sbom "artifacts/Hisingen-windows-$version-sbom.spdx.json" `
+            -SigningCertificateThumbprint $env:WINDOWS_SIGNING_CERTIFICATE_THUMBPRINT `
+            -Publisher $env:WINDOWS_SIGNING_PUBLISHER `
+            -TimestampUri $env:WINDOWS_SIGNING_TIMESTAMP_URL `
+            -AppInstallerUri $env:WINDOWS_APPINSTALLER_URL `
+            -Checkpoint artifacts/windows-checkpoint.json
+      - name: Save final Windows release checkpoint
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-windows-${{ env.TAG }}
+          path: |
+            Windows/artifacts/Hisingen-win-x64.exe
+            Windows/artifacts/Hisingen-windows-*-sbom.spdx.json
+            Windows/artifacts/Hisingen-win-x64-*.msix
+            Windows/artifacts/Hisingen-win-x64.appinstaller
+            Windows/artifacts/windows-checkpoint.json
+          retention-days: 14
+          if-no-files-found: error
+          overwrite: true
+      - name: Remove imported signing identity and private key
+        if: ${{ always() && steps.signing.outcome == 'success' }}
+        env:
+          WINDOWS_SIGNING_CERTIFICATE_THUMBPRINT: ${{ steps.signing.outputs.thumbprint }}
+        run: ./scripts/remove-signing-certificate.ps1 -Thumbprint $env:WINDOWS_SIGNING_CERTIFICATE_THUMBPRINT
+
+  publication-ci-proof:
+    needs: [validate, notarize, windows-sign]
+    if: ${{ !cancelled() && needs.validate.result == 'success' && needs.notarize.result == 'success' && needs.windows-sign.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read
+      actions: read
+    steps:
+      - name: Check out exact validated commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ needs.validate.outputs.sha }}
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13.15'
+      - name: Require complete exact-SHA macOS and Windows CI proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.validate.outputs.sha }}
+        run: python3 Scripts/release-support.py combined-ci-proof "$SHA"
+
   publish:
-    needs: [validate, notarize]
-    if: ${{ !cancelled() && needs.validate.result == 'success' && needs.notarize.result == 'success' }}
+    needs: [validate, notarize, windows-sign, publication-ci-proof]
+    if: ${{ !cancelled() && needs.validate.result == 'success' && needs.notarize.result == 'success' && needs.windows-sign.result == 'success' && needs.publication-ci-proof.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: production-release
@@ -323,6 +596,8 @@ jobs:
       contents: write
       attestations: write
       id-token: write
+      checks: read
+      actions: read
     steps:
       - name: Check out exact validated commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.2
@@ -343,6 +618,12 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.notarize.outputs.artifact }}
+      - name: Restore Windows release checkpoint
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-windows-${{ env.TAG }}
+      - name: Stage the approved Windows artifacts in the publication input
+        run: python3 Scripts/release-support.py stage-windows "$TAG" windows-checkpoint.json
       - name: Attest artifact provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v2.4.4
         with:
@@ -350,6 +631,15 @@ jobs:
             Hisingen.dmg
             Hisingen.app.zip
             SHA256SUMS
+            Hisingen-win-x64.exe
+            Hisingen-windows-${{ needs.validate.outputs.version }}-sbom.spdx.json
+      - name: Attest signed Windows package channel
+        if: needs.windows-sign.outputs.signing == 'required'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v2.4.4
+        with:
+          subject-path: |
+            Hisingen-win-x64-${{ needs.validate.outputs.version }}.0.msix
+            Hisingen-win-x64.appinstaller
       - name: Draft, upload, download-verify and publish release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -455,4 +745,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-        run: sh Scripts/release-publish.sh tap
+        run: |
+          test -n "$HOMEBREW_TAP_TOKEN" || { echo 'Missing production configuration: HOMEBREW_TAP_TOKEN'; exit 1; }
+          sh Scripts/release-publish.sh tap

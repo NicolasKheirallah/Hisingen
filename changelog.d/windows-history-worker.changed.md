@@ -1,0 +1,1 @@
+- **Windows loads Log history off the UI thread during vehicle refresh.** Settings updates reuse the history already on screen, and Now renders detail lines with a XAML template.

@@ -1,0 +1,1 @@
+- **Car combines the odometer and trip readings in one card.** When the trip service omits the odometer, the card uses the available telemetry reading and applies the saved distance unit to trip distances and average speeds.

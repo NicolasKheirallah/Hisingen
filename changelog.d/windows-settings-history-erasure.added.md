@@ -1,0 +1,1 @@
+- **Windows Settings adds account history erasure, location clearing, and sample pruning.** Each action confirms its scope, and an opt-in can erase the selected account’s history at sign-out.

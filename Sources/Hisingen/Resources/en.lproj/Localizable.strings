@@ -2518,7 +2518,7 @@
 
 "Charging Planner" = "Charging Planner";
 "Smart Charging Planner" = "Smart Charging Planner";
-"Show the cheapest charging window to your charge limit, from Swedish spot prices" = "Show the cheapest charging window to your charge limit, from Swedish spot prices";
+"Show the cheapest charging window to your charge limit" = "Show the cheapest charging window to your charge limit";
 "Price Zone" = "Price Zone";
 "Spot-price area you live in" = "Spot-price area you live in";
 "Charging Power" = "Charging Power";
@@ -3116,6 +3116,7 @@
 "Unknown Command" = "Unknown Command";
 "Hisingen does not recognize that link." = "Hisingen does not recognize that link.";
 "No vehicle in Hisingen matches that name or VIN." = "No vehicle in Hisingen matches that name or VIN.";
+"More than one vehicle in Hisingen matches that name. Use the full VIN instead." = "More than one vehicle in Hisingen matches that name. Use the full VIN instead.";
 "Tab icon: Grid" = "Grid icon";
 "Tab icon: Electric car" = "Electric car icon";
 "Tab icon: Car" = "Car icon";
@@ -3269,6 +3270,7 @@
 "Vehicle Calculation. Share of the period's energy used for driving, climate, the battery and other systems." = "Vehicle Calculation. Share of the period's energy used for driving, climate, the battery and other systems.";
 "Cold Battery" = "Cold Battery";
 "Charging power may be limited while the battery is cold." = "Charging power may be limited while the battery is cold.";
+"Possible DC taper" = "Possible DC taper";
 "Other" = "Other";
 "Bulb failure" = "Bulb failure";
 "Include VIN and registration" = "Include VIN and registration";
@@ -4433,3 +4435,57 @@
 "The GPX track could not be created." = "The GPX track could not be created.";
 "Selected Session Samples" = "Selected Session Samples";
 "Selected session" = "Selected session";
+"Estimated AC Efficiency" = "Estimated AC Efficiency";
+"The range allows for the battery percentage to round to whole points. The estimated loss of %@ can include battery heating and power used by other vehicle systems." = "The range allows for the battery percentage to round to whole points. The estimated loss of %@ can include battery heating and power used by other vehicle systems.";
+"Estimated session cost %@" = "Estimated session cost %@";
+"Estimated cost of priced energy %@" = "Estimated cost of priced energy %@";
+"Estimated savings vs. charging immediately %@" = "Estimated savings vs. charging immediately %@";
+
+"Use HTTPS to protect your Home Assistant token." = "Use HTTPS to protect your Home Assistant token.";
+"Database Backup" = "Database Backup";
+"Export Database Backup" = "Export Database Backup";
+"Restore from Backup…" = "Restore from Backup…";
+"Restore this database backup?" = "Restore this database backup?";
+"This replaces local vehicle history, including saved locations. Accounts and credentials stay on this Mac." = "This replaces local vehicle history, including saved locations. Accounts and credentials stay on this Mac.";
+"Database backup exported." = "Database backup exported.";
+"Database restored. Reopen Hisingen to reload cached vehicle readings." = "Database restored. Reopen Hisingen to reload cached vehicle readings.";
+"The backup could not be restored." = "The backup could not be restored.";
+
+"This file is not a Hisingen database backup." = "This file is not a Hisingen database backup.";
+"Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen could not save a safety copy of the current database, so nothing was restored.";
+"Choose a different location. Hisingen cannot export over its own database file." = "Choose a different location. Hisingen cannot export over its own database file.";
+
+"The command outcome is unknown. Check the vehicle before retrying." = "The command outcome is unknown. Check the vehicle before retrying.";
+"The Hisingen app is still working on another request. Try again in a moment." = "The Hisingen app is still working on another request. Try again in a moment.";
+"The Hisingen app did not accept the request, so nothing was sent. Try again." = "The Hisingen app did not accept the request, so nothing was sent. Try again.";
+"Waiting for the Hisingen app to finish the request." = "Waiting for the Hisingen app to finish the request.";
+"The running Hisingen app did not answer the refresh. Quit Hisingen to refresh from the saved session." = "The running Hisingen app did not answer the refresh. Quit Hisingen to refresh from the saved session.";
+
+// Solar charging advice.
+"Solar charging advice" = "Solar charging advice";
+"Solar advice is available at the paired charger." = "Solar advice is available at the paired charger.";
+"Link a charger to a saved charge location to see solar advice." = "Link a charger to a saved charge location to see solar advice.";
+"Choose the paired charge location for this forecast." = "Choose the paired charge location for this forecast.";
+"Solar advice needs a current battery reading and charge limit." = "Solar advice needs a current battery reading and charge limit.";
+"Waiting for a live grid reading with export data." = "Waiting for a live grid reading with export data.";
+"Grid export" = "Grid export";
+"Estimated panel output" = "Estimated panel output";
+"Grid export and forecast output cover the planned charging rate." = "Grid export and forecast output cover the planned charging rate.";
+"Grid export or forecast output is below the planned charging rate." = "Grid export or forecast output is below the planned charging rate.";
+"Stronger sun forecast at %@." = "Stronger sun forecast at %@.";
+"Any hour" = "Any hour";
+"One peak per day" = "One peak per day";
+"One peak per day, half weight at night" = "One peak per day, half weight at night";
+"Monthly Demand Peaks" = "Monthly Demand Peaks";
+"Demand rule" = "Demand rule";
+"No completed meter hours available." = "No completed meter hours available.";
+"Estimated household cap" = "Estimated household cap";
+"Estimated household cap: %@" = "Estimated household cap: %@";
+"No window fits the cap with available meter data." = "No window fits the cap with available meter data.";
+"The cap filters suggested charging windows using past household demand. It does not control the charger." = "The cap filters suggested charging windows using past household demand. It does not control the charger.";
+"%@ to %@ over %@ while conditioning was reported active." = "%@ to %@ over %@ while conditioning was reported active.";
+"Some apparent loss may reverse as the battery warms." = "Some apparent loss may reverse as the battery warms.";
+"ENTSO-E Transparency Platform" = "ENTSO-E Transparency Platform";
+"ENTSO-E Transparency Platform · %@" = "ENTSO-E Transparency Platform · %@";
+"ENTSO-E rejected this token. Check that the whole token was copied and that it is still active." = "ENTSO-E rejected this token. Check that the whole token was copied and that it is still active.";
+"ENTSO-E did not answer, so the token could not be checked. Nothing was saved; try again in a moment." = "ENTSO-E did not answer, so the token could not be checked. Nothing was saved; try again in a moment.";

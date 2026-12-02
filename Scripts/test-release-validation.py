@@ -33,6 +33,16 @@ class SourceValidationTests(unittest.TestCase):
 
 
 class ProtectionPolicyTests(unittest.TestCase):
+    def test_release_environment_accepts_main_workflow_only(self):
+        spec = importlib.util.spec_from_file_location("protection", ROOT / "Scripts/configure-ci-protection.py")
+        protection = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(protection)
+        self.assertEqual(protection.environment_ref_policies("production-release"), {("main", "branch")})
+        self.assertEqual(
+            protection.environment_ref_policies("github-pages"),
+            {("main", "branch"), ("gh-pages", "branch"), ("v*", "tag")},
+        )
+
     def test_rollout_removes_obsolete_context_and_keeps_app_binding(self):
         spec = importlib.util.spec_from_file_location("protection", ROOT / "Scripts/configure-ci-protection.py")
         protection = importlib.util.module_from_spec(spec)
@@ -41,7 +51,7 @@ class ProtectionPolicyTests(unittest.TestCase):
         for aggregate in (False, True):
             desired = protection.main_rule(current, aggregate)
             required = next(rule for rule in desired["rules"] if rule["type"] == "required_status_checks")["parameters"]
-            self.assertTrue(required["strict_required_status_checks_policy"])
+            self.assertFalse(required["strict_required_status_checks_policy"])
             self.assertEqual({row["context"] for row in required["required_status_checks"]}, {"ci-required"} if aggregate else set(protection.LEGACY_CHECKS))
             self.assertTrue(all(row["integration_id"] == 15368 for row in required["required_status_checks"]))
             self.assertEqual(desired["enforcement"], "active")

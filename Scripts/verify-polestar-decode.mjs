@@ -9,7 +9,7 @@ const failures = [];
 const require_ = (cond, msg) => { if (!cond) failures.push(msg); };
 
 // 1. Domain capture type exists and is Codable (persisted snapshots).
-const domain = ["VehicleDomainTypes", "VehicleRawWireField", "VehicleOTACapabilities"]
+const domain = ["VehicleDomainTypes", "VehicleRawWireField", "VehicleOTACapabilities", "VehicleSoftwareReadings"]
   .map(name => read(`Sources/Hisingen/Domain/${name}.swift`)).join("\n");
 require_(domain.includes("struct VehicleRawWireField"), "VehicleRawWireField missing in domain");
 require_(domain.includes("var unknownWireFields: [VehicleRawWireField]"), "BatteryDiagnostics.unknownWireFields missing");

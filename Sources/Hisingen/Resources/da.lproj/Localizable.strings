@@ -2423,7 +2423,7 @@
 "The target vehicle could not be loaded." = "Målkøretøjet kunne ikke indlæses.";
 "Charging Planner" = "Ladeplanlægger";
 "Smart Charging Planner" = "Smart ladeplanlægning";
-"Show the cheapest charging window to your charge limit, from Swedish spot prices" = "Viser det billigste ladevindue op til din ladegrænse, baseret på svenske spotpriser";
+"Show the cheapest charging window to your charge limit" = "Viser det billigste ladevindue op til din ladegrænse";
 "Price Zone" = "Priszone";
 "Spot-price area you live in" = "Elprisområde, du bor i";
 "Charging Power" = "Ladeeffekt";
@@ -3077,6 +3077,7 @@
 "Unknown Command" = "Ukendt kommando";
 "Hisingen does not recognize that link." = "Hisingen genkender ikke det link.";
 "No vehicle in Hisingen matches that name or VIN." = "Intet køretøj i Hisingen matcher det navn eller VIN-nummer.";
+"More than one vehicle in Hisingen matches that name. Use the full VIN instead." = "Mere end ét køretøj i Hisingen matcher det navn. Brug hele VIN-nummeret i stedet.";
 "Tab icon: Grid" = "Faneikon: Gitter";
 "Tab icon: Electric car" = "Faneikon: Elbil";
 "Tab icon: Car" = "Faneikon: Bil";
@@ -3229,6 +3230,7 @@
 "Vehicle Calculation. Share of the period's energy used for driving, climate, the battery and other systems." = "Køretøjsberegning. Andel af periodens energi, der går til kørsel, klima, batteri og andre systemer.";
 "Cold Battery" = "Koldt batteri";
 "Charging power may be limited while the battery is cold." = "Ladeeffekten kan være begrænset, mens batteriet er koldt.";
+"Possible DC taper" = "Mulig sænkning ved DC-opladning";
 "Other" = "Andet";
 "Bulb failure" = "Pære defekt";
 "Include VIN and registration" = "Medtag VIN og registrering";
@@ -4424,3 +4426,57 @@
 // English fallback values pending translation
 "Vehicle %@" = "Køretøj %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ poster slettes. Nye anmodninger registreres igen, efterhånden som de sker.";
+"Estimated AC Efficiency" = "Estimeret AC-virkningsgrad";
+"The range allows for the battery percentage to round to whole points. The estimated loss of %@ can include battery heating and power used by other vehicle systems." = "Intervallet tager højde for, at batteriniveauet afrundes til hele procentpoint. Det estimerede tab på %@ kan omfatte batteriopvarmning og strøm til andre systemer i bilen.";
+"Estimated session cost %@" = "Estimeret pris for sessionen %@";
+"Estimated cost of priced energy %@" = "Estimeret pris for den prissatte energi %@";
+"Estimated savings vs. charging immediately %@" = "Estimeret besparelse i forhold til at oplade med det samme %@";
+
+"Use HTTPS to protect your Home Assistant token." = "Brug HTTPS til at beskytte din Home Assistant-token.";
+"Database Backup" = "Sikkerhedskopi af database";
+"Export Database Backup" = "Eksportér databasesikkerhedskopi";
+"Restore from Backup…" = "Gendan fra sikkerhedskopi…";
+"Restore this database backup?" = "Gendan denne databasesikkerhedskopi?";
+"This replaces local vehicle history, including saved locations. Accounts and credentials stay on this Mac." = "Dette erstatter den lokale køretøjshistorik, herunder gemte placeringer. Konti og legitimationsoplysninger bliver på denne Mac.";
+"Database backup exported." = "Databasesikkerhedskopien blev eksporteret.";
+"Database restored. Reopen Hisingen to reload cached vehicle readings." = "Databasen er gendannet. Åbn Hisingen igen for at genindlæse gemte køretøjsdata.";
+"The backup could not be restored." = "Sikkerhedskopien kunne ikke gendannes.";
+
+"This file is not a Hisingen database backup." = "Denne fil er ikke en Hisingen-databasesikkerhedskopi.";
+"Hisingen could not save a safety copy of the current database, so nothing was restored." = "Hisingen kunne ikke gemme en sikkerhedskopi af den aktuelle database, så intet blev gendannet.";
+"Choose a different location. Hisingen cannot export over its own database file." = "Vælg en anden placering. Hisingen kan ikke eksportere oven i sin egen databasefil.";
+
+"The command outcome is unknown. Check the vehicle before retrying." = "Kommandoens resultat er ukendt. Kontrollér bilen, før du prøver igen.";
+"The Hisingen app is still working on another request. Try again in a moment." = "Hisingen-appen arbejder stadig på en anden forespørgsel. Prøv igen om et øjeblik.";
+"The Hisingen app did not accept the request, so nothing was sent. Try again." = "Hisingen-appen accepterede ikke forespørgslen, så intet blev sendt. Prøv igen.";
+"Waiting for the Hisingen app to finish the request." = "Venter på, at Hisingen-appen afslutter forespørgslen.";
+"The running Hisingen app did not answer the refresh. Quit Hisingen to refresh from the saved session." = "Den kørende Hisingen-app svarede ikke på opdateringen. Afslut Hisingen for at opdatere fra den gemte session.";
+
+// Solar charging advice.
+"Solar charging advice" = "Råd om solopladning";
+"Solar advice is available at the paired charger." = "Solråd vises ved den parrede lader.";
+"Link a charger to a saved charge location to see solar advice." = "Knyt en lader til et gemt ladested for at se solråd.";
+"Choose the paired charge location for this forecast." = "Vælg det parrede ladested for denne prognose.";
+"Solar advice needs a current battery reading and charge limit." = "Solråd kræver en aktuel batterimåling og en ladegrænse.";
+"Waiting for a live grid reading with export data." = "Venter på en aktuel måling med data om leveret strøm.";
+"Grid export" = "Levering til elnettet";
+"Estimated panel output" = "Anslået solcelleeffekt";
+"Grid export and forecast output cover the planned charging rate." = "Leveringen til elnettet og den forventede solcelleeffekt dækker den planlagte ladeeffekt.";
+"Grid export or forecast output is below the planned charging rate." = "Leveringen til elnettet eller den forventede solcelleeffekt er lavere end den planlagte ladeeffekt.";
+"Stronger sun forecast at %@." = "Kraftigere sol forventes ved %@.";
+"Any hour" = "Alle timer";
+"One peak per day" = "Én spids pr. dag";
+"One peak per day, half weight at night" = "Én spids pr. dag, halv vægt om natten";
+"Monthly Demand Peaks" = "Månedens effekttoppe";
+"Demand rule" = "Regel for effekttoppe";
+"No completed meter hours available." = "Ingen afsluttede målertimer tilgængelige.";
+"Estimated household cap" = "Anslået effektgrænse for boligen";
+"Estimated household cap: %@" = "Anslået effektgrænse for boligen: %@";
+"No window fits the cap with available meter data." = "Ingen tidsperiode holder sig under grænsen med de tilgængelige målerdata.";
+"The cap filters suggested charging windows using past household demand. It does not control the charger." = "Grænsen filtrerer ladeforslag ud fra tidligere forbrug. Den styrer ikke laderen.";
+"%@ to %@ over %@ while conditioning was reported active." = "Fra %@ til %@ på %@, mens forvarmning blev meldt aktiv.";
+"Some apparent loss may reverse as the battery warms." = "Noget af det viste tab kan forsvinde, når batteriet bliver varmere.";
+"ENTSO-E Transparency Platform" = "ENTSO-E-gennemsigtighedsplatform";
+"ENTSO-E Transparency Platform · %@" = "ENTSO-E-gennemsigtighedsplatform · %@";
+"ENTSO-E rejected this token. Check that the whole token was copied and that it is still active." = "ENTSO-E afviste dette token. Kontrollér, at hele tokenet blev kopieret, og at det stadig er aktivt.";
+"ENTSO-E did not answer, so the token could not be checked. Nothing was saved; try again in a moment." = "ENTSO-E svarede ikke, så tokenet kunne ikke kontrolleres. Intet blev gemt; prøv igen om lidt.";

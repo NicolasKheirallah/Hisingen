@@ -19,7 +19,7 @@ function walkSwift(dir) {
   return out;
 }
 const files = walkSwift(uiDir).map((p) => ({
-  rel: path.relative(root, p),
+  rel: path.relative(root, p).split(path.sep).join('/'),
   lines: fs.readFileSync(p, 'utf8').split(/\r?\n/),
 }));
 

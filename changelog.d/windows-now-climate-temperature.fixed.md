@@ -1,0 +1,1 @@
+- **Starting Polestar climate from Now uses the saved temperature.** Windows sends the configured setpoint, including half-degree steps.

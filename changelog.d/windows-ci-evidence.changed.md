@@ -1,0 +1,1 @@
+- **Improved Windows CI change detection and evidence.** Shared Swift domain inputs now trigger the Windows contract checks, and the workflow preserves test reports for review.

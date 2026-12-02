@@ -1,0 +1,1 @@
+- **The Windows Car page follows the redesigned layout.** The filter choices, model, car, VIN and figures come first, then parking and access, tyres, service, software and reading times, with the same data and commands as before.

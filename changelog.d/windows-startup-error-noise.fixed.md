@@ -1,0 +1,1 @@
+- **The recurring Windows high-contrast subscription, title-bar region and panel-hide errors no longer fill the log.** Changes before a window is bound are observed on the next appearance probe, and an already-released window is noted once instead.

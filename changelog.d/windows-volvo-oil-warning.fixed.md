@@ -1,0 +1,1 @@
+- **Windows shows Volvo low-oil warnings reported as `TOO_LOW`.** The warning reaches the same vehicle attention data as the other Volvo diagnostics.

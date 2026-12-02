@@ -1,0 +1,1 @@
+- **The Polestar password sign-in is no longer part of the production surface.** The mobile-client login and its live verifier are internal and reachable only from the test project.

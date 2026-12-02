@@ -1,0 +1,1 @@
+- **Windows explains why a Now control cannot send an action.** Controls without a current command show a refresh or authorization hint.

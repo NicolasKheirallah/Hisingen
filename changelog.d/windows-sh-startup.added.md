@@ -1,0 +1,1 @@
+- **Launch at login now works on Windows.** The setting adds Hisingen to your per-user startup entries, repairs the entry when the app moves to a new folder, and shows a message when Windows refuses the change.

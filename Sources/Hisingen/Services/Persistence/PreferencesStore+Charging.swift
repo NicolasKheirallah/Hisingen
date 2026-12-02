@@ -33,21 +33,40 @@ extension PreferencesStore {
         get { ElspotZone(rawValue: d.string(forKey: "electricity_price_zone") ?? "") ?? .se3 }
         set { d.set(newValue.rawValue, forKey: "electricity_price_zone") }
     }
-    /// Country for electricity pricing. Unset installs infer it once: anyone already using the
-    /// planner or automatic pricing is in Sweden by construction, otherwise the Mac's region
-    /// decides. An explicit pick always wins and is never overwritten.
+    /// Country for electricity pricing. An explicit pick wins; otherwise the saved ENTSO-E
+    /// zone, older planner and automatic-rate settings, then the Mac's region decide. The
+    /// getter never writes: it runs during SwiftUI body evaluation, and pinning a guess there
+    /// kept a removed zone from restoring the inferred market.
     var marketCountry: MarketCountry {
         get {
-            if let stored = MarketCountry(rawValue: d.string(forKey: "electricity_market_country") ?? "") { return stored }
-            if features.contains(.smartChargingPlanner) || d.string(forKey: "electricity_rate_mode") == ElectricityRateMode.automatic.rawValue {
-                // Pinned the first time it is inferred, so turning the planner off later
-                // cannot move an existing Swedish install to "Other country".
-                d.set(MarketCountry.sweden.rawValue, forKey: "electricity_market_country")
-                return .sweden
-            }
-            return Locale.current.region?.identifier == "SE" ? .sweden : .other
+            MarketCountry(rawValue: d.string(forKey: "electricity_market_country") ?? "")
+                ?? inferredMarketCountry
         }
         set { d.set(newValue.rawValue, forKey: "electricity_market_country") }
+    }
+
+    /// What an install that has never picked a country gets. A saved ENTSO-E zone is a
+    /// non-Swedish market; the planner and automatic rates imply Sweden; the region decides
+    /// the rest.
+    private var inferredMarketCountry: MarketCountry {
+        if europeanSpotZone != nil { return .other }
+        if features.contains(.smartChargingPlanner) || d.string(forKey: "electricity_rate_mode") == ElectricityRateMode.automatic.rawValue {
+            return .sweden
+        }
+        return Locale.current.region?.identifier == "SE" ? .sweden : .other
+    }
+
+    /// One-time pin of the inferred country for installations that predate the picker, so
+    /// turning the planner off later cannot move an existing Swedish install to "Other
+    /// country". A zone is deliberately not pinned: removing it must restore the inference.
+    func migrateMarketCountryOnce() {
+        let flagKey = "electricity_market_country_inferred_v1"
+        guard !d.bool(forKey: flagKey) else { return }
+        if MarketCountry(rawValue: d.string(forKey: "electricity_market_country") ?? "") == nil,
+           inferredMarketCountry == .sweden {
+            d.set(MarketCountry.sweden.rawValue, forKey: "electricity_market_country")
+        }
+        d.set(true, forKey: flagKey)
     }
     /// True when a Tibber home is connected. The home id is the non-secret marker; the token
     /// lives in the Keychain and `HomeChargingStore.clearTibber()` removes both together.
@@ -55,17 +74,29 @@ extension PreferencesStore {
         d.data(forKey: HomeChargingStore.tibberHomeKey) != nil
     }
 
-    /// Whether any price series can be read at all. The selected supplier decides it: Tibber when
-    /// the reader connected a home, otherwise the Swedish spot series. A supplier that publishes
-    /// no series leaves this false, and the planner and price UI stay off rather than showing a
-    /// number the app cannot source. This replaces the old "country is Sweden" question, which
-    /// hid the planner from a Tibber home in Norway even though Tibber already returned its prices.
+    /// A price source for automatic rates, price alerts and planner automation.
+    /// The selected Tibber home or Swedish spot series can supply one.
     var hasPriceSource: Bool {
         if electricityProvider == .tibber, hasConnectedTibberHome { return true }
         return marketCountry.offersMarketPricing
     }
 
     /// The planner needs a price series, so the feature switch alone is not enough.
+    var europeanSpotZone: EuropeanSpotZone? {
+        get { d.string(forKey: "european_spot_zone").flatMap(EuropeanSpotZone.init(rawValue:)) }
+        set { d.set(newValue?.rawValue, forKey: "european_spot_zone") }
+    }
+
+    var advisorySpotZone: EuropeanSpotZone? {
+        hasPriceSource ? nil : europeanSpotZone
+    }
+
+    var canConfigureChargingPlanner: Bool { hasPriceSource || europeanSpotZone != nil }
+
+    var chargingPlannerReadoutAvailable: Bool {
+        canConfigureChargingPlanner && features.contains(.smartChargingPlanner)
+    }
+
     var smartChargingPlannerAvailable: Bool {
         hasPriceSource && features.contains(.smartChargingPlanner)
     }
@@ -102,6 +133,16 @@ extension PreferencesStore {
             includesVAT: electricityIncludesVAT
         )
     }
+    var demandPeakRule: MonthlyDemandPeaks.Rule {
+        get { d.string(forKey: "demand_peak_rule").flatMap(MonthlyDemandPeaks.Rule.init(rawValue:)) ?? .distinctDays }
+        set { d.set(newValue.rawValue, forKey: "demand_peak_rule") }
+    }
+
+    var demandPlanCapKw: Double {
+        get { d.double(forKey: "demand_plan_cap_kw") }
+        set { d.set(newValue.isFinite ? max(0, min(newValue, 100)) : 0, forKey: "demand_plan_cap_kw") }
+    }
+
     /// Assumed charger output used to convert the energy still needed into whole
     /// charging hours when the vehicle is not reporting a live charging rate.
     var electricityChargerPowerKw: Double {

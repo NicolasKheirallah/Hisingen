@@ -1,0 +1,1 @@
+- **Windows Plan validates onboard schedules before enabling an edit.** Incomplete charging windows and invalid climate weekdays cannot be sent to the vehicle.

@@ -1,0 +1,1 @@
+- **Fixed duplicate generated XAML source warnings during Windows CI formatting.** The formatter checks the project without re-adding WinUI's generated sources.

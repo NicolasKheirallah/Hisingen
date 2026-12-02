@@ -67,6 +67,20 @@ struct ChargingPlannerTests {
         #expect(plan?.start == fixtureDate(2026, 2, 10, 4))
     }
 
+    @Test
+    func negativePricesDistinguishTheTwoRepeatedLocalHours() throws {
+        let first = try #require(ISO8601DateFormatter().date(from: "2026-10-25T00:00:00Z"))
+        let second = first.addingTimeInterval(3_600)
+        #expect(plannerFixtureCalendar.component(.hour, from: first) == 2)
+        #expect(plannerFixtureCalendar.component(.hour, from: second) == 2)
+        let points = fixtureSeries(startingAt: first, count: 3, slotHours: 1, prices: [0.2, -0.5, 0.3])
+        let plan = try #require(ChargingPlanner.cheapestWindow(
+            prices: points, now: first, energyKwh: 7, chargerPowerKw: 7
+        ))
+        #expect(plan.start == second)
+        #expect(plan.averagePrice == -0.5)
+    }
+
     // MARK: - Quarterly (kvart) prices
 
     @Test
@@ -457,7 +471,8 @@ struct ChargingPlannerDecisionsTests {
             energyKwh: 10,
             averagePrice: 0.5,
             currentPrice: 1.0,
-            savings: 5
+            savings: 5,
+            currency: "SEK"
         )
     }
 

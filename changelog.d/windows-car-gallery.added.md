@@ -1,0 +1,1 @@
+- **The Windows app shows every picture the image service has for your Polestar.** Settings, Vehicle Presentation downloads them into a gallery, and choosing one makes it the picture on Now and Car.

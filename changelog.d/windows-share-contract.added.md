@@ -1,0 +1,1 @@
+- **Log can share a period report through the Windows share sheet.** The Share button asks for confirmation, names what leaves the app, withholds the VIN, and includes coordinates only when location consent and a separate per-request choice both allow it.

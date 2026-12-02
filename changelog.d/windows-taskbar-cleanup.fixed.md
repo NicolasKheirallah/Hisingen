@@ -1,0 +1,1 @@
+- **Windows charging progress now clears when its taskbar service closes.** COM initialization is also balanced when Windows has already initialized the UI thread.

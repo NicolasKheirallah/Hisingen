@@ -1,0 +1,1 @@
+- **Added Polestar schedule command transport for Windows.** Supported cars can send daily charging and climate timer changes through the existing command authority.

@@ -1,0 +1,6 @@
+!src/Hisingen.App/
+**/bin/
+**/obj/
+**/TestResults/
+.vs/
+artifacts/

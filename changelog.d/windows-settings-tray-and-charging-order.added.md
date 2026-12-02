@@ -1,0 +1,1 @@
+- **Settings adds Tray and Charging Stat Order panels.** Control which details appear in the Windows tray and taskbar, and reorder the reported charging stats on Now.

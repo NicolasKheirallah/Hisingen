@@ -1,0 +1,1 @@
+- **Windows keeps sign-in tokens through renewals and failed writes.** A renewed Polestar refresh token is stored and presented next time, including after a restart. Credentials are replaced in one step, so an interrupted write keeps the previous one, and an unreadable file is no longer deleted. A sign-in that returns no refresh token stores nothing in its place.
