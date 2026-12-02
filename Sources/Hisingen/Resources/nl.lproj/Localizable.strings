@@ -3077,6 +3077,7 @@
 "Unknown Command" = "Onbekende opdracht";
 "Hisingen does not recognize that link." = "Hisingen herkent die link niet.";
 "No vehicle in Hisingen matches that name or VIN." = "Geen voertuig in Hisingen komt overeen met die naam of dat VIN.";
+"More than one vehicle in Hisingen matches that name. Use the full VIN instead." = "Meer dan één voertuig in Hisingen komt overeen met die naam. Gebruik in plaats daarvan het volledige VIN.";
 "Tab icon: Grid" = "Tabbladpictogram: Raster";
 "Tab icon: Electric car" = "Tabbladpictogram: Elektrische auto";
 "Tab icon: Car" = "Tabbladpictogram: Auto";

@@ -3069,6 +3069,7 @@
 "Unknown Command" = "未知命令";
 "Hisingen does not recognize that link." = "Hisingen 无法识别该链接。";
 "No vehicle in Hisingen matches that name or VIN." = "Hisingen 中没有与该名称或 VIN 匹配的车辆。";
+"More than one vehicle in Hisingen matches that name. Use the full VIN instead." = "Hisingen 中有多辆车辆与该名称匹配。请改用完整的 VIN。";
 "Tab icon: Grid" = "标签图标：网格";
 "Tab icon: Electric car" = "标签图标：电动汽车";
 "Tab icon: Car" = "标签图标：汽车";

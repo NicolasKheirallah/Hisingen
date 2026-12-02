@@ -143,13 +143,14 @@ final class CommandLineSession: CommandLineVehicleDirectory, CommandLineCommandS
     // MARK: - Sending
 
     func send(_ request: CommandLineSendRequest) async throws -> CommandLineSendReport {
-        guard let vin = resolvedVIN(request.vehicle) else {
-            if request.vehicle?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false {
-                // A name or VIN that matches nothing is an argument the surface cannot use, not a
-                // refusal by the car.
-                throw CommandLineUsageError(
-                    message: L10n.text("No vehicle in Hisingen matches that name or VIN."))
-            }
+        let resolution = resolveVehicle(request.vehicle)
+        if case .failure(let failure) = resolution,
+           request.vehicle?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false {
+            // A name or VIN that matches no car, or more than one, is an argument the surface
+            // cannot use, not a refusal by the car.
+            throw CommandLineUsageError(message: failure.message)
+        }
+        guard case .success(let vin) = resolution else {
             return CommandLineSendReport(
                 status: .refused, command: request.command.identifier, vin: nil, vehicle: nil,
                 outcome: nil,
@@ -203,9 +204,11 @@ final class CommandLineSession: CommandLineVehicleDirectory, CommandLineCommandS
     }
 
     /// Resolves a `--vin` value the same way Shortcuts resolves its vehicle argument: a VIN that
-    /// belongs to this Mac, a nickname, or a model name. Nil means the selected vehicle.
-    private func resolvedVIN(_ requested: String?) -> String? {
-        AutomationHandoff.resolveVIN(from: requested, preferences: preferences, stateStore: stateStore)
+    /// belongs to this Mac, a nickname, or a model name. A missing argument means the selected
+    /// vehicle; a name that matches nothing, or more than one car, is a usage error with its own
+    /// copy.
+    private func resolveVehicle(_ requested: String?) -> Result<String, VehicleLookupFailure> {
+        AutomationHandoff.resolveVehicle(from: requested, preferences: preferences, stateStore: stateStore)
     }
 
     /// Restores the account's session and asks the provider for a reading of this vehicle. The

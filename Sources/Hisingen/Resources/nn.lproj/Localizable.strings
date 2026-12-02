@@ -3069,6 +3069,7 @@
 "Unknown Command" = "Ukjend kommando";
 "Hisingen does not recognize that link." = "Hisingen kjenner ikkje att den lenkja.";
 "No vehicle in Hisingen matches that name or VIN." = "Ingen køyretøy i Hisingen samsvarer med det namnet eller VIN-nummeret.";
+"More than one vehicle in Hisingen matches that name. Use the full VIN instead." = "Meir enn eitt køyretøy i Hisingen samsvarar med det namnet. Bruk heile VIN-nummeret i staden.";
 "Tab icon: Grid" = "Faneikon: Rutenett";
 "Tab icon: Electric car" = "Faneikon: Elbil";
 "Tab icon: Car" = "Faneikon: Bil";
