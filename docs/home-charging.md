@@ -100,6 +100,13 @@ Hisingen asks Tibber's API (`api.tibber.com`) for 15-minute import prices (the s
 
 Live house power comes from a Tibber Pulse (or the older Watty) reader paired to the home's meter. Hisingen asks the home first whether one is paired, and only then opens the API's websocket stream (`wss://api.tibber.com/v1-beta/gql/subscriptions`, the `graphql-transport-ws` protocol Tibber's own .NET SDK speaks). The charging card shows the house load from it exactly as the Perific lines do, plus the production the stream reports while the home is producing, with the same last-known rule: a frame older than three minutes keeps its figure with its age, and the momentary lines are left out. With a Perific meter connected, its house lines stay (they also read phases and today's totals) and only the production line comes from Tibber, because a meter's HAN port sees no production. When the home reports no reader, the line stays absent, Settings → Electricity → Electricity Supplier says **No Pulse paired**, and the API itself would refuse the subscription with "no active pulse devices found in home". The token is sent once, in the stream's handshake, and nothing else goes out.
 
+Without Perific, open **House Meter** on the charging card to see the reported phase currents and
+voltages and the home's imported energy since midnight. Tibber also reports the cost since
+midnight for homes on an active Tibber power deal. When Tibber supplies the main-fuse rating,
+each phase with a current reading shows the spare amperage against that rating. The bar shows
+the share of the fuse capacity in use. A single-phase meter can report on L1, L2 or L3, and
+missing phases stay absent. [Tibber live measurement schema](https://developer.tibber.com/docs/reference#livemeasurement)
+
 It works with every charger connection, Home Assistant included: with Tibber connected, its own prices are used first and Home Assistant's `tibber.get_prices` is only the fallback.
 
 Live checks: confirm that the home list shows your home, that a recent session's cost matches the Tibber app within the network fee, and that the first import after connecting prices sessions older than a day (Hisingen reads up to about 40 days of prices; against a real account the cursor paging reached back to the start of the subscription). With a Pulse paired, confirm the charging card's House line tracks the Tibber app within a few seconds and that Settings says **Reading live**; without one, that Settings says **No Pulse paired**. With a production meter, confirm the **House Production** row against the Tibber app's production total for the same days. The live stream has not been checked against a real Pulse here: the frame shapes follow Tibber's .NET SDK and the schema reference on developer.tibber.com.
@@ -288,6 +295,11 @@ stable session id derived from its start, so importing twice cannot duplicate it
 show **Charger Energy** and, when it differs from the car's estimate, **Charger Cost**. The CSV
 exports and the handover pack include the charger columns.
 
+With location history enabled, sessions at a saved charge location use its name. Nearby
+coordinate-only sessions appear together in **Charging by Location**. Each charger price keeps
+its own currency. The location cost table shows known currencies on separate rows, and Log
+leaves a total blank when its prices use different currencies or a charger did not report one.
+
 Imports respect the privacy setting: with local charging history off, the app records nothing and
 the pairing shows that. A charger session that cannot be tied to a vehicle is kept unassigned and
 reported, rather than dropped or guessed onto the wrong car.
@@ -416,7 +428,9 @@ your rate.
 **Settings, Notifications, Price Threshold Alert** notifies you when the electricity price rises
 above a level you set. The switch appears when the electricity rate is set to **Automatic** and a
 price source is available, as described under [What works where](#what-works-where). Enter the
-**Price level** per kWh and a **Quiet period**. The alert posts once when the current or next
+**Price level** per kWh in the currency shown and a **Quiet period**. Swedish spot prices use
+SEK. A connected Tibber home uses its own currency, so switching currencies can require
+entering a new price level. The alert posts once when the current or next
 hour's price crosses the level, then stays quiet for the quiet period, so a price that moves
 around the level does not fill the notification list. The level is compared with the price you
 pay under Electricity settings, after your rate policy. Hisingen posts nothing when the price
