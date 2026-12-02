@@ -18,7 +18,7 @@ struct ChargingPlannerCard: View {
             .controlsChargingPlanner,
             state: state,
             enabledFeatures: preferences.features.enabled,
-            plannerAvailable: preferences.smartChargingPlannerAvailable
+            plannerAvailable: preferences.chargingPlannerReadoutAvailable
         ) == .drawable
     }
 
@@ -111,7 +111,9 @@ struct ChargingPlannerCard: View {
     }
 
     var body: some View {
-        if Self.isAvailable(state: state, preferences: preferences) {
+        if Self.isAvailable(state: state, preferences: preferences), let zone = preferences.advisorySpotZone {
+            EuropeanSpotPlannerCard(state: state, zone: zone, preferences: preferences)
+        } else if Self.isAvailable(state: state, preferences: preferences) {
             cardContent
             // Crossing the charge threshold in either direction must animate
             // the card's own insertion/removal, not snap it.

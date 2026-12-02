@@ -18,6 +18,7 @@ app. This file lists what that covers, where each part came from, and under whic
 | Open-Meteo | Weather data at runtime | CC BY 4.0 | Vehicle Weather |
 | CAMS European air quality forecasts, via Open-Meteo | Outdoor air-quality index at runtime | Copernicus; attribution required | Air quality line in the weather readout |
 | Elpriset just nu.se | Spot prices at runtime | Credit requested | Charging planner |
+| ENTSO-E Transparency Platform | Day-ahead prices read directly with the reader’s token | [Platform terms](https://transparency.entsoe.eu/content/static_content/download?path=%2FStatic+content%2Fterms+and+conditions%2F230309_ENTSOE_Transparency_Terms_Conditions_MC_APPROVED.pdf) | Optional European spot-price suggestions |
 | Electricity Maps | Grid carbon intensity at runtime, only with the reader's own key | Electricity Maps terms | Optional live carbon in the Charging Planner |
 | Tibber | Home name and 15-minute import prices at runtime | Tibber developer terms | Optional Tibber prices in Home Charging |
 | Perific (formerly Enegic) | Whole-house power and meter readings at runtime, read only | No public interface | Optional house meter in Home Charging |
@@ -2254,6 +2255,8 @@ Called at runtime. No code from them ships in Hisingen.
   frames follow the shapes of Tibber's own .NET SDK
   ([tibber/Tibber.SDK.NET](https://github.com/tibber/Tibber.SDK.NET)); Hisingen reimplements
   them in Swift and ships no code from it.
+* **[ENTSO-E Transparency Platform](https://web-api.tp.entsoe.eu/):** optional, direct day-ahead queries using the reader’s token. [Token setup](https://transparencyplatform.zendesk.com/hc/en-us/articles/12845911031188-How-to-get-security-token).
+
 * **[Electricity Maps](https://www.electricitymaps.com/):** optional live grid carbon intensity in
   the Charging Planner, from `api.electricitymap.org`, using the reader's own API token. The token
   stays in the macOS Keychain and is removed by Erase All Data; see [PRIVACY.md](PRIVACY.md). Only

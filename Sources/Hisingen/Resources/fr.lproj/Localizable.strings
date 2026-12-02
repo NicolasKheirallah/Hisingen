@@ -2415,7 +2415,7 @@
 "The target vehicle could not be loaded." = "Le véhicule cible n'a pas pu être chargé.";
 "Charging Planner" = "Planificateur de recharge";
 "Smart Charging Planner" = "Planificateur de charge intelligente";
-"Show the cheapest charging window to your charge limit, from Swedish spot prices" = "Affiche la plage de charge la moins chère jusqu'à votre limite, d'après les prix spot suédois";
+"Show the cheapest charging window to your charge limit" = "Affiche la plage de charge la moins chère jusqu’à votre limite";
 "Price Zone" = "Zone tarifaire";
 "Spot-price area you live in" = "Zone de prix spot où vous habitez";
 "Charging Power" = "Puissance de recharge";
@@ -4445,3 +4445,7 @@
 "The cap filters suggested charging windows using past household demand. It does not control the charger." = "La limite filtre les créneaux suggérés selon la consommation passée du foyer. Elle ne pilote pas le chargeur.";
 "%@ to %@ over %@ while conditioning was reported active." = "De %@ à %@ en %@ pendant que le conditionnement était signalé comme actif.";
 "Some apparent loss may reverse as the battery warms." = "Une partie de la perte apparente peut disparaître lorsque la batterie se réchauffe.";
+"ENTSO-E Transparency Platform" = "Plateforme de transparence ENTSO-E";
+"ENTSO-E Transparency Platform · %@" = "Plateforme de transparence ENTSO-E · %@";
+"ENTSO-E rejected this token. Check that the whole token was copied and that it is still active." = "ENTSO-E a rejeté ce jeton. Vérifiez que le jeton complet a été copié et qu’il est toujours actif.";
+"ENTSO-E did not answer, so the token could not be checked. Nothing was saved; try again in a moment." = "ENTSO-E n’a pas répondu, le jeton n’a donc pas pu être vérifié. Rien n’a été enregistré ; réessayez dans un instant.";
