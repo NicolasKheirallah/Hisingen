@@ -11,6 +11,10 @@ All notable changes to Hisingen are documented in this file. The project follows
   card to see the reported phase currents and voltages, available amps against the main fuse,
   and today's imported energy and Tibber cost when reported.
 
+- **Volvo now shows weather at the car.** With Vehicle Weather enabled and Volvo location access
+  granted, the dashboard shows current conditions and departure forecasts, including rain and
+  road-ice advice. Outdoor temperature is included with recorded trip telemetry.
+
 ### Changed
 
 - **Changelog entries are one small file per change.** Every change used to edit the same
@@ -31,6 +35,18 @@ All notable changes to Hisingen are documented in this file. The project follows
 - **The shared build lane clears itself.** `Scripts/build-lane.sh run` claims the lane
   for one command. It records the running processes and uses a lock so two callers
   cannot claim the lane at once while recovering from a crash.
+
+- **Pull-request CI now avoids redundant and premature work.** Drafts wait for the
+  ready-for-review transition, and ready pull requests no longer repeat release packaging.
+  Both native test architectures still run for ready code changes, while packaging remains
+  required for main and merge-group runs.
+
+- **Integration tests cover OAuth contention and repeated clock hours.** A subprocess exercises
+  the refresh lock, a planner fixture checks negative prices at the autumn clock change, and
+  Data Portal fixtures use a fixed request-budget clock.
+
+- **The vehicle API docs reflect the readings Hisingen uses.** They cover Polestar Data Portal
+  reads and document Volvo fuel, brake, warning, engine-status, and command fixtures.
 
 ### Fixed
 
@@ -85,6 +101,17 @@ All notable changes to Hisingen are documented in this file. The project follows
 - **Trip history recovers odometer distance after the Mac sleeps.** Trips keep using the same
   distance counter across brief stops to avoid double counting. Movement between odometer ticks
   can keep a trip open. The vehicle's long-term consumption average is excluded from individual trips.
+
+- **Charging history keeps nearby sessions and their prices together.** Saved charge locations
+  use their aliases, and nearby coordinate labels group under one location. Charger prices
+  retain their own currency, and totals skip costs that cannot be compared.
+
+- **Parked charge history marks active conditioning separately.** Charge drops observed during
+  cabin or battery conditioning have their own label. A drop while outdoor temperature falls
+  into cold conditions includes a note about possible charge recovery after warming.
+
+- **Vehicle weather stays aligned when the clocks change.** Departure forecasts and rain alerts
+  use UTC timestamps to distinguish repeated local hours and skip the spring clock gap.
 
 ## [3.0.3] - 2026-11-23
 
