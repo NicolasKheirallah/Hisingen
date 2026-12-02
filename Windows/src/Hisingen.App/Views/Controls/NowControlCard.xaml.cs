@@ -1,0 +1,513 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
+using Windows.System;
+
+namespace Hisingen.App.Views;
+
+public enum NowControlMotion
+{
+    Still,
+    Spin,
+    Breathe
+}
+
+/// <summary>
+/// One control card on Now. It only draws what it is given and raises <see cref="Click"/> and
+/// <see cref="EditClick"/>; the page decides which cards draw and what pressing one asks for.
+/// </summary>
+public sealed partial class NowControlCard : UserControl
+{
+    private Storyboard? ambientMotion;
+    private Storyboard? entranceMotion;
+    private Storyboard? symbolMotion;
+    private Storyboard? valueMotion;
+    private Storyboard? cardPressMotion;
+    private Storyboard? editPressMotion;
+    private bool active;
+    private bool ambientMotionAllowed = true;
+    private bool hasApplied;
+    private bool hasAction;
+    private bool reducedMotion;
+    private bool sending;
+    private bool waiting;
+    private double stateOpacity = 1d;
+    private int? entranceIndex;
+    private string iconKey = string.Empty;
+    private NowControlMotion motion;
+
+    public NowControlCard()
+    {
+        InitializeComponent();
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
+    }
+
+    /// <summary>Raised when the card itself is pressed. The sender is this card; its Tag names the control.</summary>
+    public event RoutedEventHandler? Click;
+
+    /// <summary>Raised when the pencil beside a limit card is pressed.</summary>
+    public event RoutedEventHandler? EditClick;
+
+    /// <summary>Shows the card's outline glyph named by key, such as "NowIconLocks".</summary>
+    public void Configure(string key) => SetIcon(key);
+
+    /// <summary>Shows or hides the card and plays one capped, reading-order entrance.</summary>
+    public void SetShown(bool shown, int order = 0)
+    {
+        var wasShown = Visibility == Visibility.Visible;
+        Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        if (!shown)
+        {
+            entranceMotion?.Stop();
+            entranceMotion = null;
+            entranceIndex = null;
+            MotionRoot.Opacity = 1d;
+            SyncMotion();
+            return;
+        }
+
+        if (wasShown)
+        {
+            return;
+        }
+
+        entranceIndex = order;
+        if (IsLoaded)
+        {
+            PlayEntrance();
+            SyncMotion();
+        }
+        else
+        {
+            MotionRoot.Opacity = 0d;
+        }
+    }
+
+    /// <summary>Stops all continuous motion while the hosting window or panel is hidden.</summary>
+    public void SetAmbientMotionAllowed(bool allowed)
+    {
+        ambientMotionAllowed = allowed;
+        if (!allowed)
+        {
+            entranceMotion?.Stop();
+            entranceMotion = null;
+            MotionRoot.Opacity = 1d;
+        }
+
+        SyncMotion();
+    }
+
+    /// <summary>Shows the one command currently being sent, without changing the authority path.</summary>
+    public void SetSending(bool value)
+    {
+        sending = value;
+        UpdateActionAvailability();
+        SyncMotion();
+    }
+
+    /// <summary>
+    /// Writes the card. A missing state is a muted dash, never blank and never zero. A verb means the
+    /// card acts and draws the arrow; a reason stands in its place, muted, when the card cannot act.
+    /// </summary>
+    public void Apply(
+        string title,
+        string? state,
+        string notReportedName,
+        string? sub,
+        string? verb,
+        string? reason,
+        bool isActive,
+        bool canEdit,
+        string helpText,
+        string editName,
+        bool reducedMotion,
+        NowControlMotion motion = NowControlMotion.Still,
+        bool isSending = false,
+        bool isWaiting = false,
+        string? symbolKey = null)
+    {
+        active = isActive;
+        this.motion = motion;
+        sending = isSending;
+        waiting = isWaiting;
+        this.reducedMotion = reducedMotion;
+
+        var iconChanged = !string.IsNullOrWhiteSpace(symbolKey) && SetIcon(symbolKey);
+        var missing = string.IsNullOrWhiteSpace(state);
+        var stateText = missing ? "—" : state!.Trim();
+        stateOpacity = missing ? 0.72d : 1d;
+        TitleText.Text = title;
+        ApplyState(stateText);
+
+        var verbText = verb?.Trim() ?? string.Empty;
+        var subText = sub?.Trim() ?? string.Empty;
+        if (missing && subText.Length == 0)
+        {
+            subText = notReportedName;
+        }
+
+        var restingNote = verbText.Length == 0 && !isActive
+            && (reason is null || reason.Trim().Length == 0);
+        var footNote = restingNote && subText.Length > 0 ? subText : string.Empty;
+        if (restingNote)
+        {
+            subText = string.Empty;
+        }
+
+        SubText.Text = subText;
+        SubText.Visibility = subText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        var reasonText = verbText.Length > 0
+            ? string.Empty
+            : reason?.Trim() is { Length: > 0 } blocked ? blocked : footNote;
+        VerbText.Text = verbText;
+        VerbText.Visibility = verbText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ArrowText.Visibility = verbText.Length > 0 && !sending ? Visibility.Visible : Visibility.Collapsed;
+        ReasonText.Text = reasonText;
+        ReasonText.Visibility = reasonText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        FootRow.Visibility = verbText.Length > 0 || reasonText.Length > 0
+            ? Visibility.Visible : Visibility.Collapsed;
+        hasAction = verbText.Length > 0;
+        EditButton.Visibility = canEdit ? Visibility.Visible : Visibility.Collapsed;
+        EditButton.IsEnabled = canEdit && !sending;
+        AutomationProperties.SetName(EditButton, editName);
+        UpdateActionAvailability();
+        AutomationProperties.SetItemStatus(
+            CardButton, CardButton.IsEnabled ? string.Empty : reasonText);
+
+        var parts = new List<string> { title, missing ? notReportedName : stateText };
+        if (verbText.Length > 0)
+        {
+            parts.Add(verbText);
+        }
+
+        AutomationProperties.SetName(CardButton, string.Join(", ", parts));
+        AutomationProperties.SetHelpText(CardButton, helpText);
+
+        var key = isActive ? "NowActiveCardStyle" : "NowCardStyle";
+        if (Resources[key] is Style style && !ReferenceEquals(CardButton.Style, style))
+        {
+            CardButton.Style = style;
+        }
+
+        if (iconChanged && hasApplied)
+        {
+            PlaySymbolChange();
+        }
+        else
+        {
+            SyncMotion();
+        }
+
+        hasApplied = true;
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        if (entranceIndex is not null && Visibility == Visibility.Visible)
+        {
+            PlayEntrance();
+        }
+        else
+        {
+            MotionRoot.Opacity = 1d;
+        }
+
+        SyncMotion();
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        ambientMotion?.Stop();
+        ambientMotion = null;
+        entranceMotion?.Stop();
+        entranceMotion = null;
+        symbolMotion?.Stop();
+        symbolMotion = null;
+        valueMotion?.Stop();
+        valueMotion = null;
+        ResetPress(CardPressScale, ref cardPressMotion);
+        ResetPress(EditPressScale, ref editPressMotion);
+        SendingRing.IsActive = false;
+        PreviousStateText.Visibility = Visibility.Collapsed;
+        StateMotion.Y = 0d;
+        StateIcon.Opacity = 1d;
+        StateIconRotation.Angle = 0d;
+    }
+
+    private bool SetIcon(string key)
+    {
+        var changed = !string.Equals(iconKey, key, StringComparison.Ordinal);
+        iconKey = key;
+        foreach (var (name, glyph) in new (string Key, Microsoft.UI.Xaml.Shapes.Path Glyph)[]
+        {
+            ("NowIconLocks", IconLocks), ("NowIconLocksOpen", IconLocksOpen),
+            ("NowIconClimate", IconClimate), ("NowIconCharging", IconCharging),
+            ("NowIconChargeLimit", IconChargeLimit), ("NowIconCurrentLimit", IconCurrentLimit),
+            ("NowIconHonkFlash", IconHonkFlash), ("NowIconAirCleaning", IconAirCleaning),
+            ("NowIconWindows", IconWindows), ("NowIconTailgate", IconTailgate)
+        })
+        {
+            glyph.Visibility = name == key ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        return changed;
+    }
+
+    private void ApplyState(string next)
+    {
+        valueMotion?.Stop();
+        valueMotion = null;
+        PreviousStateText.Visibility = Visibility.Collapsed;
+        PreviousStateMotion.Y = 0d;
+        StateMotion.Y = 0d;
+
+        var previous = StateText.Text;
+        var previousOpacity = StateText.Opacity;
+        var unchanged = string.Equals(previous, next, StringComparison.Ordinal)
+            && Math.Abs(previousOpacity - stateOpacity) < 0.001d;
+        StateText.Text = next;
+        StateText.Opacity = stateOpacity;
+        if (!hasApplied || !IsLoaded || unchanged || !NowMotion.AllowsMotion(reducedMotion))
+        {
+            return;
+        }
+
+        PreviousStateText.Text = previous;
+        PreviousStateText.Opacity = previousOpacity;
+        PreviousStateText.Visibility = Visibility.Visible;
+        PreviousStateMotion.Y = 0d;
+        StateText.Opacity = 0d;
+        StateMotion.Y = 7d;
+
+        var previousOpacityAnimation = Animation(PreviousStateText, "Opacity", previousOpacity, 0d);
+        var previousOffsetAnimation = Animation(PreviousStateMotion, "Y", 0d, -7d);
+        var nextOpacityAnimation = Animation(StateText, "Opacity", 0d, stateOpacity);
+        var nextOffsetAnimation = Animation(StateMotion, "Y", 7d, 0d);
+        var storyboard = new Storyboard();
+        storyboard.Children.Add(previousOpacityAnimation);
+        storyboard.Children.Add(previousOffsetAnimation);
+        storyboard.Children.Add(nextOpacityAnimation);
+        storyboard.Children.Add(nextOffsetAnimation);
+        storyboard.Completed += (_, _) =>
+        {
+            if (ReferenceEquals(valueMotion, storyboard))
+            {
+                valueMotion = null;
+                PreviousStateText.Visibility = Visibility.Collapsed;
+                StateText.Opacity = stateOpacity;
+                StateMotion.Y = 0d;
+            }
+        };
+        valueMotion = storyboard;
+        storyboard.Begin();
+    }
+
+    private static DoubleAnimation Animation(
+        DependencyObject target,
+        string property,
+        double from,
+        double to)
+    {
+        var animation = new DoubleAnimation
+        {
+            From = from,
+            To = to,
+            Duration = new Duration(NowMotion.Standard),
+            EnableDependentAnimation = true,
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        Storyboard.SetTarget(animation, target);
+        Storyboard.SetTargetProperty(animation, property);
+        return animation;
+    }
+
+    private void PlayEntrance()
+    {
+        entranceMotion?.Stop();
+        if (!entranceIndex.HasValue)
+        {
+            MotionRoot.Opacity = 1d;
+            return;
+        }
+
+        if (!NowMotion.AllowsMotion(reducedMotion))
+        {
+            entranceMotion = null;
+            MotionRoot.Opacity = 1d;
+            return;
+        }
+
+        MotionRoot.Opacity = 0d;
+        var storyboard = NowMotion.CreateEntrance(MotionRoot, entranceIndex.Value);
+        entranceMotion = storyboard;
+        storyboard.Begin();
+    }
+
+    private void PlaySymbolChange()
+    {
+        StopAmbientMotion();
+        symbolMotion?.Stop();
+        symbolMotion = null;
+        if (sending || !NowMotion.AllowsMotion(reducedMotion) || !IsLoaded)
+        {
+            StateIcon.Opacity = 1d;
+            SyncMotion();
+            return;
+        }
+
+        StateIcon.Opacity = 0.35d;
+        var storyboard = NowMotion.CreateStateFade(StateIcon);
+        storyboard.Completed += (_, _) =>
+        {
+            if (ReferenceEquals(symbolMotion, storyboard))
+            {
+                symbolMotion = null;
+                StateIcon.Opacity = 1d;
+                SyncMotion();
+            }
+        };
+        symbolMotion = storyboard;
+        storyboard.Begin();
+    }
+
+    private void SyncMotion()
+    {
+        StopAmbientMotion();
+        StateIcon.Visibility = sending ? Visibility.Collapsed : Visibility.Visible;
+        SendingRing.Visibility = sending ? Visibility.Visible : Visibility.Collapsed;
+        SendingRing.IsActive = sending && IsLoaded && ambientMotionAllowed
+            && NowMotion.AllowsMotion(reducedMotion);
+        if (sending || symbolMotion is not null || Visibility != Visibility.Visible
+            || !IsLoaded || !ambientMotionAllowed
+            || !NowMotion.AllowsMotion(reducedMotion))
+        {
+            return;
+        }
+
+        if (waiting)
+        {
+            ambientMotion = NowMotion.CreateBreath(
+                StateIcon, TimeSpan.FromMilliseconds(600), 0.38d);
+        }
+        else if (motion == NowControlMotion.Spin && active)
+        {
+            ambientMotion = NowMotion.CreateSpin(StateIconRotation, TimeSpan.FromSeconds(1.4));
+        }
+        else if (motion == NowControlMotion.Breathe && active)
+        {
+            ambientMotion = NowMotion.CreateBreath(
+                StateIcon, TimeSpan.FromSeconds(1.6), 0.45d);
+        }
+
+        ambientMotion?.Begin();
+    }
+
+    private void StopAmbientMotion()
+    {
+        ambientMotion?.Stop();
+        ambientMotion = null;
+        StateIcon.Opacity = 1d;
+        StateIconRotation.Angle = 0d;
+    }
+
+    private void UpdateActionAvailability()
+    {
+        CardButton.IsEnabled = hasAction && !sending;
+        EditButton.IsEnabled = EditButton.Visibility == Visibility.Visible && !sending;
+        ArrowText.Visibility = hasAction && !sending ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnCardClick(object sender, RoutedEventArgs e)
+    {
+        ResetPress(CardPressScale, ref cardPressMotion);
+        Click?.Invoke(this, e);
+    }
+
+    private void OnEditClick(object sender, RoutedEventArgs e)
+    {
+        ResetPress(EditPressScale, ref editPressMotion);
+        EditClick?.Invoke(this, e);
+    }
+
+    private void OnCardPointerPressed(object sender, PointerRoutedEventArgs e) =>
+        Press(ref cardPressMotion, CardPressScale, true);
+
+    private void OnCardPointerReleased(object sender, PointerRoutedEventArgs e) =>
+        Press(ref cardPressMotion, CardPressScale, false);
+
+    private void OnCardPointerEnded(object sender, PointerRoutedEventArgs e) =>
+        Press(ref cardPressMotion, CardPressScale, false);
+
+    private void OnEditPointerPressed(object sender, PointerRoutedEventArgs e) =>
+        Press(ref editPressMotion, EditPressScale, true);
+
+    private void OnEditPointerReleased(object sender, PointerRoutedEventArgs e) =>
+        Press(ref editPressMotion, EditPressScale, false);
+
+    private void OnEditPointerEnded(object sender, PointerRoutedEventArgs e) =>
+        Press(ref editPressMotion, EditPressScale, false);
+
+    private void OnCardKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (IsActivationKey(e.Key))
+        {
+            Press(ref cardPressMotion, CardPressScale, true);
+        }
+    }
+
+    private void OnCardKeyUp(object sender, KeyRoutedEventArgs e)
+    {
+        if (IsActivationKey(e.Key))
+        {
+            Press(ref cardPressMotion, CardPressScale, false);
+        }
+    }
+
+    private void OnEditKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (IsActivationKey(e.Key))
+        {
+            Press(ref editPressMotion, EditPressScale, true);
+        }
+    }
+
+    private void OnEditKeyUp(object sender, KeyRoutedEventArgs e)
+    {
+        if (IsActivationKey(e.Key))
+        {
+            Press(ref editPressMotion, EditPressScale, false);
+        }
+    }
+
+    private static bool IsActivationKey(VirtualKey key) =>
+        key is VirtualKey.Enter or VirtualKey.Space;
+
+    private void Press(ref Storyboard? current, ScaleTransform target, bool pressed)
+    {
+        current?.Stop();
+        current = null;
+        if (!NowMotion.AllowsMotion(reducedMotion))
+        {
+            target.ScaleX = 1d;
+            target.ScaleY = 1d;
+            return;
+        }
+
+        var storyboard = NowMotion.CreatePress(target, pressed);
+        current = storyboard;
+        storyboard.Begin();
+    }
+
+    private static void ResetPress(ScaleTransform target, ref Storyboard? storyboard)
+    {
+        storyboard?.Stop();
+        storyboard = null;
+        target.ScaleX = 1d;
+        target.ScaleY = 1d;
+    }
+}

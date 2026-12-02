@@ -197,6 +197,9 @@ actor PolestarAugmentedProvider: VehicleProviding, VehicleLiveStreaming {
                 }
             }
             try Task.checkCancellation()
+            if state.softwareInfo != nil {
+                state.freshness.unavailableFeatures.removeAll { $0 == .softwareUpdates }
+            }
             return state
         } catch let primaryError {
             try rethrowIfCancelled(primaryError)

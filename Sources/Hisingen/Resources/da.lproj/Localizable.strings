@@ -4432,6 +4432,7 @@
 "Estimated cost of priced energy %@" = "Estimeret pris for den prissatte energi %@";
 "Estimated savings vs. charging immediately %@" = "Estimeret besparelse i forhold til at oplade med det samme %@";
 
+"Use HTTPS to protect your Home Assistant token." = "Brug HTTPS til at beskytte din Home Assistant-token.";
 "Database Backup" = "Sikkerhedskopi af database";
 "Export Database Backup" = "Eksportér databasesikkerhedskopi";
 "Restore from Backup…" = "Gendan fra sikkerhedskopi…";

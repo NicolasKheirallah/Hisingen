@@ -141,7 +141,9 @@ struct PolestarConsumerSnapshotAssembler {
                 tyres: details?.tyres ?? [],
                 warnings: warnings,
                 reportedWarnings: reportedWarnings,
-                lightFailures: details?.lightFailures ?? []
+                lightFailures: details?.lightFailures ?? [],
+                unnamedLightFailureIds: details?.unnamedLightFailureIds ?? [],
+                unknownWireFields: details?.unknownWireFields
             )
         }()
 
@@ -218,7 +220,8 @@ struct PolestarConsumerSnapshotAssembler {
             climateTimers: climateTimers.value ?? [],
             tripComputer: TripComputerSnapshot(
                 manualTripKm: trips.value?.manualTripKm,
-                automaticTripKm: trips.value?.automaticTripKm
+                automaticTripKm: trips.value?.automaticTripKm,
+                unknownWireFields: trips.value?.unknownWireFields
             ),
             connectivity: connectivity.value,
             airQuality: air.value,

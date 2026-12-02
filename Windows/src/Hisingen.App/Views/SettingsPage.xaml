@@ -1,0 +1,469 @@
+<UserControl
+    x:Class="Hisingen.App.Views.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Hisingen.App.Views">
+
+    <UserControl.Resources>
+        <!--
+            Settings fields are text-only: a select, a text box and a password box carry a 1px ink
+            rule beneath them and no fill, and every stock button here is the outlined square button.
+        -->
+        <Style TargetType="Button" BasedOn="{StaticResource HisOutlinedButtonStyle}" />
+        <StaticResource x:Key="TextControlBorderBrush" ResourceKey="HisingenInkBrush" />
+        <StaticResource x:Key="TextControlElevationBorderBrush" ResourceKey="HisingenInkBrush" />
+        <Thickness x:Key="TextControlBorderThemeThickness">0,0,0,1</Thickness>
+        <StaticResource x:Key="TextControlBorderBrushPointerOver" ResourceKey="HisingenInkBrush" />
+        <StaticResource x:Key="TextControlBorderBrushFocused" ResourceKey="HisingenInkBrush" />
+        <StaticResource x:Key="TextControlElevationBorderFocusedBrush" ResourceKey="HisingenInkBrush" />
+        <Thickness x:Key="TextControlBorderThemeThicknessFocused">0,0,0,2</Thickness>
+        <Style TargetType="ComboBox">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{ThemeResource HisingenInkBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource HisingenInkBrush}" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="Padding" Value="0,6,0,6" />
+            <Setter Property="MinHeight" Value="36" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FocusVisualMargin" Value="-2" />
+            <Setter Property="UseSystemFocusVisuals" Value="True" />
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{ThemeResource HisingenInkBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource HisingenInkBrush}" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="Padding" Value="0,6,0,6" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FocusVisualMargin" Value="-2" />
+            <Setter Property="UseSystemFocusVisuals" Value="True" />
+        </Style>
+        <Style TargetType="PasswordBox">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{ThemeResource HisingenInkBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource HisingenInkBrush}" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="Padding" Value="0,6,0,6" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FocusVisualMargin" Value="-2" />
+            <Setter Property="UseSystemFocusVisuals" Value="True" />
+        </Style>
+
+        <!-- Section headers in the sidebar: a muted label, never selectable, no divider. -->
+        <Style x:Key="SettingsGroupHeaderStyle" TargetType="ListViewHeaderItem">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="14,16,12,4" />
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListViewHeaderItem">
+                        <ContentPresenter
+                            Padding="{TemplateBinding Padding}"
+                            Background="{TemplateBinding Background}"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!--
+            Sidebar destinations: text only. Ink carries the chosen row with its 2px ink bar; the
+            other rows are muted by opacity so the label keeps the ink colour and the template's
+            states stay the shared ones.
+        -->
+        <Style x:Key="SettingsSidebarItemStyle" TargetType="ListViewItem">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{ThemeResource HisingenInkBrush}" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Padding" Value="14,8,12,8" />
+            <Setter Property="MinHeight" Value="36" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="TabNavigation" Value="Local" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="UseSystemFocusVisuals" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListViewItem">
+                        <Grid x:Name="Root" Background="{TemplateBinding Background}">
+                            <VisualStateManager.VisualStateGroups>
+                                <VisualStateGroup x:Name="CommonStates">
+                                    <VisualState x:Name="Normal">
+                                        <VisualState.Setters>
+                                            <Setter Target="ContentPresenter.Opacity" Value="0.6" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="PointerOver">
+                                        <VisualState.Setters>
+                                            <Setter Target="Root.Background" Value="{ThemeResource HisingenStudioBrush}" />
+                                            <Setter Target="ContentPresenter.Opacity" Value="0.8" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="Pressed">
+                                        <VisualState.Setters>
+                                            <Setter Target="Root.Background" Value="{ThemeResource HisingenHairlineBrush}" />
+                                            <Setter Target="ContentPresenter.Opacity" Value="0.8" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="Selected">
+                                        <VisualState.Setters>
+                                            <Setter Target="SelectionBar.Opacity" Value="1" />
+                                            <Setter Target="ContentPresenter.Opacity" Value="1" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="PointerOverSelected">
+                                        <VisualState.Setters>
+                                            <Setter Target="Root.Background" Value="{ThemeResource HisingenStudioBrush}" />
+                                            <Setter Target="SelectionBar.Opacity" Value="1" />
+                                            <Setter Target="ContentPresenter.Opacity" Value="1" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="PressedSelected">
+                                        <VisualState.Setters>
+                                            <Setter Target="Root.Background" Value="{ThemeResource HisingenHairlineBrush}" />
+                                            <Setter Target="SelectionBar.Opacity" Value="1" />
+                                            <Setter Target="ContentPresenter.Opacity" Value="1" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                </VisualStateGroup>
+                                <VisualStateGroup x:Name="DisabledStates">
+                                    <VisualState x:Name="Enabled" />
+                                    <VisualState x:Name="Disabled">
+                                        <VisualState.Setters>
+                                            <Setter Target="Root.Opacity" Value="0.5" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                </VisualStateGroup>
+                            </VisualStateManager.VisualStateGroups>
+                            <Rectangle x:Name="SelectionBar" Width="2" HorizontalAlignment="Left" VerticalAlignment="Stretch"
+                                Fill="{ThemeResource HisingenInkBrush}" Opacity="0" IsHitTestVisible="False" />
+                            <ContentPresenter x:Name="ContentPresenter"
+                                Padding="{TemplateBinding Padding}"
+                                Foreground="{TemplateBinding Foreground}"
+                                Content="{TemplateBinding Content}"
+                                ContentTemplate="{TemplateBinding ContentTemplate}"
+                                ContentTransitions="{TemplateBinding ContentTransitions}"
+                                HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                                AutomationProperties.AccessibilityView="Raw" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!--
+            Square switch, applied to every ToggleSwitch on this page: a 1px ink frame with a square
+            knob, ink-filled when on. Ink frame and knob, canvas knob on the ink fill when on.
+        -->
+        <Style TargetType="ToggleSwitch">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{ThemeResource HisingenInkBrush}" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="UseSystemFocusVisuals" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleSwitch">
+                        <Grid x:Name="Root" Background="Transparent">
+                            <VisualStateManager.VisualStateGroups>
+                                <VisualStateGroup x:Name="CommonStates">
+                                    <VisualState x:Name="Normal" />
+                                    <VisualState x:Name="PointerOver">
+                                        <VisualState.Setters>
+                                            <Setter Target="SwitchFrame.Opacity" Value="0.7" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="Pressed">
+                                        <VisualState.Setters>
+                                            <Setter Target="SwitchFrame.Opacity" Value="0.5" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="Disabled">
+                                        <VisualState.Setters>
+                                            <Setter Target="Root.Opacity" Value="0.5" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                </VisualStateGroup>
+                                <VisualStateGroup x:Name="ToggleStates">
+                                    <VisualState x:Name="Off">
+                                        <VisualState.Setters>
+                                            <Setter Target="SwitchFrame.Background" Value="Transparent" />
+                                            <Setter Target="SwitchKnob.HorizontalAlignment" Value="Left" />
+                                            <Setter Target="SwitchKnob.Background" Value="{ThemeResource HisingenInkBrush}" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="On">
+                                        <VisualState.Setters>
+                                            <Setter Target="SwitchFrame.Background" Value="{ThemeResource HisingenInkBrush}" />
+                                            <Setter Target="SwitchKnob.HorizontalAlignment" Value="Right" />
+                                            <Setter Target="SwitchKnob.Background" Value="{ThemeResource HisingenCanvasBrush}" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                </VisualStateGroup>
+                            </VisualStateManager.VisualStateGroups>
+                            <Border x:Name="SwitchFrame" Width="40" Height="20" Padding="2"
+                                BorderBrush="{ThemeResource HisingenInkBrush}" BorderThickness="1"
+                                Background="Transparent">
+                                <Grid x:Name="SwitchKnobBounds">
+                                    <Border x:Name="SwitchKnob" Width="14" Height="14" VerticalAlignment="Center"
+                                        HorizontalAlignment="Left" Background="{ThemeResource HisingenInkBrush}" />
+                                </Grid>
+                            </Border>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <local:PageCanvas Background="{ThemeResource HisingenCanvasBrush}">
+    <Grid
+        x:Name="SettingsLayout"
+        Padding="{StaticResource HisPagePadding}"
+        Background="{ThemeResource HisingenCanvasBrush}">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="208" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup x:Name="NavigationLayouts">
+                <VisualState x:Name="WideNavigation">
+                    <VisualState.StateTriggers>
+                        <AdaptiveTrigger MinWindowWidth="720" />
+                    </VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="NavigationRegion.Margin" Value="0,0,20,0" />
+                        <Setter Target="NavigationRegion.(Grid.ColumnSpan)" Value="1" />
+                        <Setter Target="NavigationRegion.(Grid.RowSpan)" Value="2" />
+                        <Setter Target="DestinationList.Visibility" Value="Visible" />
+                        <Setter Target="CompactDestinationPicker.Visibility" Value="Collapsed" />
+                        <Setter Target="CompactNavigationRule.Visibility" Value="Collapsed" />
+                        <Setter Target="WideNavigationRule.Visibility" Value="Visible" />
+                        <Setter Target="DetailScroll.Margin" Value="28,0,0,0" />
+                        <Setter Target="DetailScroll.(Grid.Column)" Value="1" />
+                        <Setter Target="DetailScroll.(Grid.ColumnSpan)" Value="1" />
+                        <Setter Target="DetailScroll.(Grid.Row)" Value="0" />
+                        <Setter Target="DetailScroll.(Grid.RowSpan)" Value="2" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="CompactNavigation">
+                    <VisualState.StateTriggers>
+                        <AdaptiveTrigger MinWindowWidth="0" />
+                    </VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="NavigationRegion.Margin" Value="0,0,0,16" />
+                        <Setter Target="NavigationRegion.(Grid.ColumnSpan)" Value="2" />
+                        <Setter Target="NavigationRegion.(Grid.RowSpan)" Value="1" />
+                        <Setter Target="DestinationList.Visibility" Value="Collapsed" />
+                        <Setter Target="CompactDestinationPicker.Visibility" Value="Visible" />
+                        <Setter Target="CompactNavigationRule.Visibility" Value="Visible" />
+                        <Setter Target="WideNavigationRule.Visibility" Value="Collapsed" />
+                        <Setter Target="DetailScroll.Margin" Value="0" />
+                        <Setter Target="DetailScroll.(Grid.Column)" Value="0" />
+                        <Setter Target="DetailScroll.(Grid.ColumnSpan)" Value="2" />
+                        <Setter Target="DetailScroll.(Grid.Row)" Value="1" />
+                        <Setter Target="DetailScroll.(Grid.RowSpan)" Value="1" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+
+        <Grid
+            x:Name="NavigationRegion"
+            Grid.Column="0"
+            RowSpacing="8"
+            Margin="0,0,20,0"
+            AutomationProperties.LandmarkType="Navigation">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Keyboard entry: Ctrl+F focuses here, Enter selects the first hit, Down enters the list. -->
+            <AutoSuggestBox
+                x:Name="SearchBox"
+                x:Uid="SettingsSearchField"
+                Grid.Row="0"
+                Padding="0,6,0,6"
+                Background="Transparent"
+                BorderThickness="0,0,0,1"
+                TabIndex="0"
+                FocusVisualMargin="-2"
+                UseSystemFocusVisuals="True"
+                QueryIcon="Find"
+                PreviewKeyDown="OnSearchKeyDown"
+                TextChanged="OnSearchTextChanged">
+                <!-- The field draws the one ink rule itself, focused or not, never the system accent. -->
+                <AutoSuggestBox.Resources>
+                    <StaticResource x:Key="TextControlBorderBrush" ResourceKey="HisingenInkBrush" />
+                    <StaticResource x:Key="TextControlElevationBorderBrush" ResourceKey="HisingenInkBrush" />
+                    <Thickness x:Key="TextControlBorderThemeThickness">0,0,0,1</Thickness>
+                    <StaticResource x:Key="TextControlBorderBrushPointerOver" ResourceKey="HisingenInkBrush" />
+                    <StaticResource x:Key="TextControlBorderBrushFocused" ResourceKey="HisingenInkBrush" />
+                    <StaticResource x:Key="TextControlElevationBorderFocusedBrush" ResourceKey="HisingenInkBrush" />
+                    <Thickness x:Key="TextControlBorderThemeThicknessFocused">0,0,0,2</Thickness>
+                </AutoSuggestBox.Resources>
+            </AutoSuggestBox>
+
+            <ComboBox
+                x:Name="CompactDestinationPicker"
+                Grid.Row="1"
+                TabIndex="1"
+                AutomationProperties.LandmarkType="Navigation"
+                DisplayMemberPath="Title"
+                HorizontalAlignment="Stretch"
+                SelectionChanged="OnCompactNavigationSelectionChanged">
+                <ComboBox.Resources>
+                    <StaticResource x:Key="TextControlBorderBrushFocused" ResourceKey="HisingenInkBrush" />
+                </ComboBox.Resources>
+            </ComboBox>
+
+            <ListView
+                x:Name="DestinationList"
+                x:Uid="SettingsDestinationList"
+                Grid.Row="2"
+                TabIndex="1"
+                AutomationProperties.LandmarkType="Navigation"
+                ItemContainerStyle="{StaticResource SettingsSidebarItemStyle}"
+                SelectionChanged="OnSelectionChanged"
+                SelectionMode="Single">
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="local:SettingsRow">
+                        <TextBlock Style="{StaticResource HisBodyTextStyle}" Text="{x:Bind Title}" TextWrapping="Wrap" />
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+                <ListView.GroupStyle>
+                    <GroupStyle HidesIfEmpty="True" HeaderContainerStyle="{StaticResource SettingsGroupHeaderStyle}">
+                        <GroupStyle.HeaderTemplate>
+                            <DataTemplate x:DataType="local:SettingsGroup">
+                                <TextBlock
+                                    AutomationProperties.HeadingLevel="Level2"
+                                    Style="{StaticResource HisLabelTextStyle}"
+                                    Text="{x:Bind Title}"
+                                    Visibility="{x:Bind HeaderVisibility}" />
+                            </DataTemplate>
+                        </GroupStyle.HeaderTemplate>
+                    </GroupStyle>
+                </ListView.GroupStyle>
+            </ListView>
+
+            <TextBlock
+                x:Uid="SettingsNoResults"
+                Grid.Row="2"
+                VerticalAlignment="Top"
+                Margin="14,0,12,0"
+                Foreground="{ThemeResource HisingenMutedBrush}"
+                Style="{StaticResource HisBodyTextStyle}"
+                Text="No matching settings"
+                Visibility="{Binding EmptyVisibility}" />
+
+            <Rectangle
+                x:Name="CompactNavigationRule"
+                Grid.Row="3"
+                Height="1"
+                Fill="{ThemeResource HisingenHairlineBrush}"
+                IsHitTestVisible="False" />
+        </Grid>
+
+        <!-- Hairline on the sidebar's right edge. -->
+        <Rectangle
+            x:Name="WideNavigationRule"
+            Grid.Column="0"
+            Grid.RowSpan="2"
+            Width="1"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Stretch"
+            Fill="{ThemeResource HisingenHairlineBrush}"
+            IsHitTestVisible="False" />
+
+        <ScrollViewer
+            x:Name="DetailScroll"
+            Grid.Column="1"
+            Grid.RowSpan="2"
+            Margin="28,0,0,0"
+            HorizontalScrollBarVisibility="Disabled"
+            IsTabStop="False"
+            VerticalScrollBarVisibility="Auto">
+            <!-- Setting rows pair a label with a control at the far edge, so the column stops at a
+                 width where the pair still reads together. -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MaxWidth="880" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Spacing="{StaticResource HisSectionSpacing}">
+                    <!-- Figure over label: the destination reads first, its section beneath a hairline. -->
+                    <Border
+                        x:Name="SelectedDetailCard"
+                        x:Uid="SettingsDetailCard"
+                        >
+                        <StackPanel Spacing="4">
+                            <TextBlock
+                                AutomationProperties.HeadingLevel="Level1"
+                                Style="{StaticResource HisFigureTextStyle}"
+                                Text="{Binding SelectedLabel}"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                Style="{StaticResource HisLabelTextStyle}"
+                                Text="{Binding SelectedSectionLabel}"
+                                TextWrapping="Wrap" />
+                            <Rectangle Style="{StaticResource HisHairline}" />
+                        </StackPanel>
+                    </Border>
+
+                    <StackPanel x:Name="DestinationPanel" Spacing="{StaticResource HisSectionSpacing}" />
+
+                    <StackPanel Spacing="12" Visibility="{Binding ResetRowVisibility}">
+                        <!-- Settings row: name and description on the left, the control on the right. -->
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource HisBodyTextStyle}" Text="{Binding ResetButtonName}" />
+                                <TextBlock
+                                    x:Uid="SettingsResetNote"
+                                    Style="{StaticResource HisLabelTextStyle}"
+                                    Text="Only transferable preferences are reset. Accounts and consent are kept." />
+                            </StackPanel>
+                            <Button
+                                x:Name="ResetButton"
+                                x:Uid="SettingsResetConfirmButton"
+                                Grid.Column="1"
+                                TabIndex="32000"
+                                VerticalAlignment="Center"
+                                AutomationProperties.Name="{Binding ResetButtonName}"
+                                Click="OnResetClick"
+                                Style="{StaticResource HisOutlinedButtonStyle}" />
+                        </Grid>
+                        <Rectangle Style="{StaticResource HisHairline}" />
+                        <TextBlock
+                            x:Name="ResetNoticeText"
+                            AutomationProperties.LiveSetting="Polite"
+                            Style="{StaticResource HisBodyTextStyle}"
+                            Text="{Binding ResetResultText}"
+                            Visibility="{Binding ResetNoticeVisibility}" />
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+    </Grid>
+    </local:PageCanvas>
+</UserControl>

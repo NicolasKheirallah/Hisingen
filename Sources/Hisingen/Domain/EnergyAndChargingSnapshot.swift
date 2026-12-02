@@ -28,6 +28,7 @@ struct TripComputerSnapshot: Codable, Equatable, Sendable {
     var regeneratedEnergyKwh: Double?
     var sinceChargeTripKm: Double? = nil
     var sinceChargeAverageSpeedKmH: Int? = nil
+    var unknownWireFields: [VehicleRawWireField]? = nil
 }
 
 struct EnergyAndChargingSnapshot: Codable, Equatable, Sendable {

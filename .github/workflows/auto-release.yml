@@ -21,11 +21,12 @@ jobs:
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 45
     permissions:
       contents: write
       actions: write
       pull-requests: write
+      checks: read
     steps:
       - name: Check out tested main commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.2
@@ -41,6 +42,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CI_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          CI_PROOF_TIMEOUT_SECONDS: '2400'
+          CI_PROOF_POLL_SECONDS: '20'
         run: |
           gh auth setup-git
           # `git tag -a` needs a committer identity; the checkout action does not set one.

@@ -617,10 +617,7 @@ extension StatusItemController {
     }
 
     @objc func contextToggleClimate() {
-        onRemoteCommand(Self.climateCommand(
-            for: latestState,
-            temperatureCelsius: preferences.remoteClimateTemperature
-        ))
+        onRemoteCommand(Self.climateCommand(for: latestState, preferences: preferences))
     }
 
     @objc private func contextToggleWindows() {

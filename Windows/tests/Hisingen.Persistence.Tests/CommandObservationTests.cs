@@ -1,0 +1,148 @@
+using Hisingen.Domain;
+using Hisingen.Persistence.Commands;
+using Hisingen.Persistence.Providers;
+using Hisingen.Persistence.Refresh;
+using Hisingen.Persistence.Trips;
+using Microsoft.Data.Sqlite;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace Hisingen.Persistence.Tests;
+
+[TestClass]
+public sealed class CommandObservationTests
+{
+    private static readonly DateTimeOffset Issued = new(2026, 8, 1, 12, 0, 0, TimeSpan.Zero);
+    private static readonly TripHistoryScope Vehicle = new("polestar", "account-1", "VIN-1");
+
+    private static ReadingSnapshot Reading(DateTimeOffset fetched, params (string Key, double Value)[] values) =>
+        new(fetched, values.ToDictionary(item => item.Key, item => (double?)item.Value), Array.Empty<string>());
+
+    private static CommandReceiptRecord Receipt(CommandCase command, int? requested = null) =>
+        new("r", command, Issued, RequestedValue: requested);
+
+    [TestMethod]
+    public void ALimitIsProvedOnlyByALaterFetchThatShowsTheRequestedValue()
+    {
+        var receipt = Receipt(CommandCase.SetChargeTarget, 90);
+        var later = Issued.AddSeconds(30);
+
+        Assert.AreEqual(later, CommandObservation.ProofTime(receipt,
+            Reading(later, (VolvoProvider.TargetChargeLevelKey, 90))));
+        Assert.IsNull(CommandObservation.ProofTime(receipt,
+            Reading(later, (VolvoProvider.TargetChargeLevelKey, 100))));
+        Assert.IsNull(CommandObservation.ProofTime(receipt, Reading(later)));
+        Assert.IsNull(CommandObservation.ProofTime(receipt,
+            Reading(Issued.AddSeconds(-1), (VolvoProvider.TargetChargeLevelKey, 90))));
+        // A receipt filed before the value was stored can never be matched by guesswork.
+        Assert.IsNull(CommandObservation.ProofTime(Receipt(CommandCase.SetChargeTarget),
+            Reading(later, (VolvoProvider.TargetChargeLevelKey, 90))));
+        Assert.AreEqual(later, CommandObservation.ProofTime(Receipt(CommandCase.SetAmpLimit, 16),
+            Reading(later, (VolvoProvider.ChargingCurrentLimitKey, 16))));
+    }
+
+    [TestMethod]
+    public void ClimateNeedsTheCarsOwnReportTimeAfterTheCommand()
+    {
+        var receipt = Receipt(CommandCase.StartClimate);
+        var fetched = Issued.AddMinutes(2);
+        double Seconds(DateTimeOffset at) => at.ToUnixTimeSeconds();
+
+        Assert.IsNull(CommandObservation.ProofTime(receipt, Reading(fetched,
+            (TraySignals.ClimateActiveKey, 1))));
+        Assert.IsNull(CommandObservation.ProofTime(receipt, Reading(fetched,
+            (TraySignals.ClimateActiveKey, 1),
+            (NowTelemetry.ClimateReportedAt, Seconds(Issued.AddSeconds(-10))))));
+        Assert.AreEqual(Issued.AddMinutes(1), CommandObservation.ProofTime(receipt, Reading(fetched,
+            (TraySignals.ClimateActiveKey, 1),
+            (NowTelemetry.ClimateReportedAt, Seconds(Issued.AddMinutes(1))))));
+    }
+
+    [TestMethod]
+    public void AnUnrelatedOpeningCannotConfirmATailgateAction()
+    {
+        var receipt = Receipt(CommandCase.CloseTailgate);
+        var fresh = Issued.AddSeconds(30);
+        var tailgate = NowTelemetry.OpeningReportedAt("tailgate");
+        Assert.IsNull(CommandObservation.ProofTime(receipt, Reading(fresh,
+            ("tailgate", (int)DomainOpeningState.Closed),
+            (tailgate, Issued.AddSeconds(-1).ToUnixTimeSeconds()),
+            ("openingsReportedAtUnixSeconds", fresh.ToUnixTimeSeconds()))));
+        Assert.AreEqual(fresh, CommandObservation.ProofTime(receipt, Reading(fresh,
+            ("tailgate", (int)DomainOpeningState.Closed), (tailgate, fresh.ToUnixTimeSeconds()))));
+    }
+
+    [TestMethod]
+    public void CommandsWithNoReadingAreNeverAwaitingProof()
+    {
+        Assert.IsFalse(CommandObservation.CanObserve(CommandCase.HonkAndFlash));
+        Assert.IsFalse(CommandObservation.CanObserve(CommandCase.UnlockTrunk));
+        Assert.IsTrue(CommandObservation.CanObserve(CommandCase.SetChargeTarget));
+        Assert.AreEqual(90, CommandObservation.RequestedValue(CommandCase.SetChargeTarget,
+            new Dictionary<string, string> { ["percent"] = "90" }));
+        Assert.IsNull(CommandObservation.RequestedValue(CommandCase.Lock,
+            new Dictionary<string, string> { ["percent"] = "90" }));
+    }
+
+    [TestMethod]
+    public void ConfirmationPollingRunsOnlyForPendingObservableReceiptsInsideTheWindow()
+    {
+        var pending = Receipt(CommandCase.Lock);
+        var delay = CommandObservation.ConfirmationPollDelay(
+            [pending, Receipt(CommandCase.HonkAndFlash)], Issued.AddSeconds(1));
+
+        Assert.AreEqual(TimeSpan.FromSeconds(2), CommandObservation.ConfirmationInitialPollDelay);
+        Assert.AreEqual(CommandObservation.ConfirmationPollInterval, delay);
+        Assert.IsNull(CommandObservation.ConfirmationPollDelay(
+            [pending], pending.ConfirmationDeadline));
+        Assert.IsNull(CommandObservation.ConfirmationPollDelay(
+            [pending with { State = CommandReceiptStatus.Confirmed, ObservedAt = Issued }], Issued));
+        Assert.IsNull(CommandObservation.ConfirmationPollDelay(
+            [Receipt(CommandCase.HonkAndFlash)], Issued.AddSeconds(1)));
+    }
+
+    [TestMethod]
+    public void SettlementFollowsTheStoredStateAndTheWindow()
+    {
+        var pending = Receipt(CommandCase.Lock);
+        Assert.AreEqual(CommandSettlement.Awaiting,
+            CommandObservation.Settlement(pending, Issued.AddMinutes(4)));
+        Assert.AreEqual(CommandSettlement.Unconfirmed,
+            CommandObservation.Settlement(pending, pending.ConfirmationDeadline));
+        Assert.AreEqual(CommandSettlement.Confirmed, CommandObservation.Settlement(
+            pending with { State = CommandReceiptStatus.Confirmed, ObservedAt = Issued },
+            Issued.AddHours(1)));
+    }
+
+    [TestMethod]
+    public void AVersionTwoStoreKeepsItsReceiptsAndStoresTheRequestedValue()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"hisingen-observation-{Guid.NewGuid():N}.sqlite3");
+        try
+        {
+            new CommandReceiptStore(path, () => Issued)
+                .Save(Vehicle, CommandReceiptRecord.Create("older", CommandCase.Lock, Issued));
+            using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText =
+                    "ALTER TABLE command_receipts DROP COLUMN requested_value; PRAGMA user_version = 2;";
+                command.ExecuteNonQuery();
+            }
+
+            var upgraded = new CommandReceiptStore(path, () => Issued);
+            new CommandReceiptLifecycle(upgraded, () => Issued).File(Vehicle,
+                new CommandResult(CommandStatus.Delivered, "limit", Issued), CommandCase.SetChargeTarget, 90);
+
+            Assert.IsNull(upgraded.Read(Vehicle, "older")!.RequestedValue);
+            Assert.AreEqual(90, new CommandReceiptStore(path, () => Issued).Read(Vehicle, "limit")!.RequestedValue);
+        }
+        finally
+        {
+            foreach (var file in new[] { path, path + "-wal", path + "-shm" })
+            {
+                File.Delete(file);
+            }
+        }
+    }
+}

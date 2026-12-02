@@ -23,6 +23,7 @@ struct VehicleConnectivity: Codable, Equatable, Sendable {
     let updatedAt: Date?
     let signalBars: Int?
     let wakeReason: String?
+    let unknownWireFields: [VehicleRawWireField]?
 
     init(
         state: ConnectivityState,
@@ -30,7 +31,8 @@ struct VehicleConnectivity: Codable, Equatable, Sendable {
         signalStrength: String? = nil,
         updatedAt: Date? = nil,
         signalBars: Int? = nil,
-        wakeReason: String? = nil
+        wakeReason: String? = nil,
+        unknownWireFields: [VehicleRawWireField]? = nil
     ) {
         self.state = state
         self.networkType = networkType
@@ -38,6 +40,7 @@ struct VehicleConnectivity: Codable, Equatable, Sendable {
         self.updatedAt = updatedAt
         self.signalBars = signalBars
         self.wakeReason = wakeReason
+        self.unknownWireFields = unknownWireFields
     }
 }
 

@@ -4425,6 +4425,7 @@
 "Estimated cost of priced energy %@" = "Costo stimato dell’energia con prezzo noto %@";
 "Estimated savings vs. charging immediately %@" = "Risparmio stimato rispetto alla ricarica immediata %@";
 
+"Use HTTPS to protect your Home Assistant token." = "Usa HTTPS per proteggere il tuo token di Home Assistant.";
 "Database Backup" = "Backup del database";
 "Export Database Backup" = "Esporta backup del database";
 "Restore from Backup…" = "Ripristina da backup…";

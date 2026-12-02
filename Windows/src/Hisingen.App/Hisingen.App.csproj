@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.22000.0</SupportedOSPlatformVersion>
+    <TargetPlatformMinVersion>10.0.22000.0</TargetPlatformMinVersion>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <Platforms>x64;ARM64</Platforms>
+    <Platform Condition="'$(Platform)' == '' Or '$(Platform)' == 'AnyCPU'">x64</Platform>
+    <RuntimeIdentifier Condition="'$(Platform)' == 'x64'">win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(Platform)' == 'ARM64'">win-arm64</RuntimeIdentifier>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <UseWinUI>true</UseWinUI>
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets/Hisingen.ico</ApplicationIcon>
+    <DefaultLanguage>en-US</DefaultLanguage>
+    <ProjectPriFileName Condition="'$(HisingenStandaloneName)' != ''">$(HisingenStandaloneName).pri</ProjectPriFileName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Update="Assets/Hisingen.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets/Tray/*.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets/Tray/Light/*.ico" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The car outlines are the macOS app's own files, linked rather than copied. -->
+    <Content Include="../../../Sources/Hisingen/Resources/polestar_outline.svg;../../../Sources/Hisingen/Resources/Polestar3silhouette.svg;../../../Sources/Hisingen/Resources/Polestar4silhouette.svg" Link="Assets/Cars/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" />
+    <ProjectReference Include="../Hisingen.Domain/Hisingen.Domain.csproj" />
+    <ProjectReference Include="../Hisingen.Persistence/Hisingen.Persistence.csproj" />
+  </ItemGroup>
+  <!--
+    The Polestar render-service key, embedded at build time from the POLESTAR_IMAGE_API_KEY
+    environment variable or the untracked .env.secrets at the repository root, as the macOS build
+    does. Fixture builds embed nothing. The key is never written into tracked source.
+  -->
+  <PropertyGroup Condition="'$(HISINGEN_BUILD_CONFIGURATION)' != 'fixture'">
+    <HisingenImageKey>$(POLESTAR_IMAGE_API_KEY)</HisingenImageKey>
+    <HisingenSecretsFile>$(MSBuildThisFileDirectory)../../../.env.secrets</HisingenSecretsFile>
+    <HisingenImageKey Condition="'$(HisingenImageKey)' == '' And Exists('$(HisingenSecretsFile)')">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(HisingenSecretsFile)')), `(?&lt;=(?:^|\n)[ \t]*(?:export[ \t]+)?POLESTAR_IMAGE_API_KEY=[\x22\x27]?)[A-Za-z0-9_\-]+`).Value)</HisingenImageKey>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(HisingenImageKey)' != ''">
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>PolestarImageApiKey</_Parameter1>
+      <_Parameter2>$(HisingenImageKey)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+</Project>

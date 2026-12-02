@@ -1,0 +1,429 @@
+<?xml version='1.0' encoding='utf-8'?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <data name="CliReplyChannelUnavailable" xml:space="preserve">
+    <value>The running app could not be given a private reply channel. Nothing was sent.</value>
+  </data>
+  <data name="CliLaunchRegistrationFailed" xml:space="preserve">
+    <value>The app could not register this launch. The outcome of the command is unknown.</value>
+  </data>
+  <data name="CliUnreadableReply" xml:space="preserve">
+    <value>The running app sent an unreadable reply. Check the app before trying the command again.</value>
+  </data>
+  <data name="CliHandoffUnavailable" xml:space="preserve">
+    <value>The running Hisingen app did not accept the command. Nothing was sent.</value>
+  </data>
+  <data name="CliHandoffInterrupted" xml:space="preserve">
+    <value>The app could not confirm the command outcome. Check it before trying again.</value>
+  </data>
+  <data name="NotificationRegistrationUnavailable" xml:space="preserve">
+    <value>Windows notifications could not be registered. The app remains usable, but banner activation is unavailable.</value>
+  </data>
+  <data name="NotificationActivationFallback" xml:space="preserve">
+    <value>This notification could not be opened at its destination. Hisingen opened Now instead.</value>
+  </data>
+  <data name="ProtocolActivationUnavailable" xml:space="preserve">
+    <value>That sign-in link could not be used because no matching sign-in is waiting. Open sign-in in Hisingen and try again.</value>
+  </data>
+  <data name="SignInBrowserCleanupFailed" xml:space="preserve">
+    <value>The saved browser session could not be removed. Close any sign-in window and try again.</value>
+  </data>
+  <data name="QuickControlAlreadyPending" xml:space="preserve">
+    <value>Another vehicle command is still pending. Check its status before trying again.</value>
+  </data>
+  <data name="AccountCarsUnreadable" xml:space="preserve">
+    <value>Signed in, but the car list could not be read.</value>
+  </data>
+  <data name="AccountCarsUnreadableStatus" xml:space="preserve">
+    <value>Signed in, but the car list could not be read. (HTTP {0})</value>
+  </data>
+  <data name="AccountStorageUnavailable" xml:space="preserve">
+    <value>Signed in, but local storage could not be opened, so no car can be read.</value>
+  </data>
+  <data name="AccountNoVehicles" xml:space="preserve">
+    <value>Signed in, but this account lists no car.</value>
+  </data>
+  <data name="AccountSignInRequired" xml:space="preserve">
+    <value>The sign-in has expired. Sign in again.</value>
+  </data>
+  <data name="NowChargerActionPending" xml:space="preserve">
+    <value>A charger action is still pending. Check its status before trying again.</value>
+  </data>
+  <data name="NowChargerActionUnavailable" xml:space="preserve">
+    <value>The charger command is unavailable. Check Home Charging settings and remote-command authorization.</value>
+  </data>
+  <data name="NowChargerSelectionChanged" xml:space="preserve">
+    <value>The selected car, account or authorization changed. Nothing was sent to the charger.</value>
+  </data>
+  <data name="NowChargerHelloUnavailable" xml:space="preserve">
+    <value>Windows Hello is unavailable on this device. Nothing was sent.</value>
+  </data>
+  <data name="NowChargerHelloCancelled" xml:space="preserve">
+    <value>Owner verification was cancelled. Nothing was sent.</value>
+  </data>
+  <data name="NowChargerHelloFailed" xml:space="preserve">
+    <value>Windows Hello could not be completed. Nothing was sent.</value>
+  </data>
+  <data name="NowChargerHelloRefused" xml:space="preserve">
+    <value>Owner verification did not complete. Nothing was sent.</value>
+  </data>
+  <data name="NowChargerCannotAct" xml:space="preserve">
+    <value>The charger is not ready for that action. Its latest state is still shown.</value>
+  </data>
+  <data name="NowChargerActionRefused" xml:space="preserve">
+    <value>The charger service refused the action. Nothing is confirmed.</value>
+  </data>
+  <data name="NowChargerActionUncertain" xml:space="preserve">
+    <value>The request may have reached the charger. Check its state before trying again.</value>
+  </data>
+  <data name="NowChargerControlsUnavailable" xml:space="preserve">
+    <value>This charger does not expose a verified control. Its readings remain available.</value>
+  </data>
+  <data name="NowChargerAuthorizationRequired" xml:space="preserve">
+    <value>Turn on remote commands in Settings before controlling this charger.</value>
+  </data>
+  <data name="Settings.Account.Pending" xml:space="preserve">
+    <value>An account action is already pending. Check its status before trying again.</value>
+  </data>
+  <data name="Settings.Account.Updating" xml:space="preserve">
+    <value>Updating this account…</value>
+  </data>
+  <data name="Settings.Account.Failed" xml:space="preserve">
+    <value>The account action could not be completed. Check its status before trying again.</value>
+  </data>
+  <data name="Settings.Account.ActionsUnavailable" xml:space="preserve">
+    <value>Account actions are not available in this build.</value>
+  </data>
+  <data name="Settings.Account.SignInUnavailable" xml:space="preserve">
+    <value>Account sign-in is not available in this build.</value>
+  </data>
+  <data name="Settings.Account.HiddenIdentifier" xml:space="preserve">
+    <value>Connected account</value>
+  </data>
+  <data name="Settings.RemoteFeatures.Pending" xml:space="preserve">
+    <value>A remote authorization is already pending. Finish or cancel it before trying again.</value>
+  </data>
+  <data name="Settings.HomeCharging.ActionsUnavailable" xml:space="preserve">
+    <value>Connect Home Assistant before reconnecting, discovering or pairing a charger.</value>
+  </data>
+  <data name="Settings.HomeCharging.NoChargers" xml:space="preserve">
+    <value>The configured connection has not discovered a charger.</value>
+  </data>
+  <data name="Settings.HomeCharging.ChargerReady" xml:space="preserve">
+    <value>The selected charger can be paired with the entity mapping below.</value>
+  </data>
+  <data name="Settings.HomeCharging.Pending" xml:space="preserve">
+    <value>A Home Assistant action is pending. Check its status before trying again.</value>
+  </data>
+  <data name="Settings.HomeCharging.PendingConnect" xml:space="preserve">
+    <value>Connecting to Home Assistant…</value>
+  </data>
+  <data name="Settings.HomeCharging.PendingRefresh" xml:space="preserve">
+    <value>Refreshing charger discovery…</value>
+  </data>
+  <data name="Settings.HomeCharging.PendingErase" xml:space="preserve">
+    <value>Erasing the Home Assistant connection…</value>
+  </data>
+  <data name="Settings.HomeCharging.PendingPair" xml:space="preserve">
+    <value>Pairing the selected charger…</value>
+  </data>
+  <data name="PlanClimateChoicesUnavailable" xml:space="preserve">
+    <value>Climate controls are not available for this car and account.</value>
+  </data>
+  <data name="LogPeriodQuarter.Text" xml:space="preserve">
+    <value>90 days</value>
+  </data>
+  <data name="LogExportNoWindow" xml:space="preserve">
+    <value>No window is available for export.</value>
+  </data>
+  <data name="LogHistoryChartName" xml:space="preserve">
+    <value>History chart</value>
+  </data>
+  <data name="LogHistoryChartEmpty" xml:space="preserve">
+    <value>No readings are available.</value>
+  </data>
+  <data name="LogChartViewText" xml:space="preserve">
+    <value>View as text</value>
+  </data>
+  <data name="LogChartViewChart" xml:space="preserve">
+    <value>View as chart</value>
+  </data>
+  <data name="LogChartNoText" xml:space="preserve">
+    <value>No readings to list.</value>
+  </data>
+  <data name="LogSessionChartTitle" xml:space="preserve">
+    <value>Charging power and price</value>
+  </data>
+  <data name="LogNotReported" xml:space="preserve">
+    <value>Not reported by this vehicle</value>
+  </data>
+  <data name="LogChartNotReported" xml:space="preserve">
+    <value>Not reported by this vehicle</value>
+  </data>
+  <data name="LogSessionSearchPlaceholder" xml:space="preserve">
+    <value>Place or date</value>
+  </data>
+  <data name="LogTripSearchPlaceholder" xml:space="preserve">
+    <value>Date, distance or place</value>
+  </data>
+  <data name="LogFilterPlace" xml:space="preserve">
+    <value>Place</value>
+  </data>
+  <data name="LogFilterMonth" xml:space="preserve">
+    <value>Month</value>
+  </data>
+  <data name="LogFilterTime" xml:space="preserve">
+    <value>Time of day</value>
+  </data>
+  <data name="LogFilterPrice" xml:space="preserve">
+    <value>Price</value>
+  </data>
+  <data name="LogUnknownLocation" xml:space="preserve">
+    <value>Location not reported</value>
+  </data>
+  <data name="LogPeakPower" xml:space="preserve">
+    <value>Peak power</value>
+  </data>
+  <data name="LogChargeAdded" xml:space="preserve">
+    <value>Charge added</value>
+  </data>
+  <data name="LogNoteLabel" xml:space="preserve">
+    <value>Note</value>
+  </data>
+  <data name="LogOverstayFee" xml:space="preserve">
+    <value>Overstay fee</value>
+  </data>
+  <data name="LogAnomalies" xml:space="preserve">
+    <value>Anomalies</value>
+  </data>
+  <data name="LogChargeLevelFor" xml:space="preserve">
+    <value>Charge level for {0}</value>
+  </data>
+  <data name="LogChargeLevelCaption" xml:space="preserve">
+    <value>Battery at the start and end of the session</value>
+  </data>
+  <data name="LogStateOfCharge" xml:space="preserve">
+    <value>State of charge</value>
+  </data>
+  <data name="LogSessionCurveNote" xml:space="preserve">
+    <value>The curve uses only reported charger readings.</value>
+  </data>
+  <data name="LogPausedBand" xml:space="preserve">
+    <value>Paused</value>
+  </data>
+  <data name="LogPeriodLabel" xml:space="preserve">
+    <value>Period</value>
+  </data>
+  <data name="LogDurationLabel" xml:space="preserve">
+    <value>Duration</value>
+  </data>
+  <data name="LogAverageSpeed" xml:space="preserve">
+    <value>Average speed</value>
+  </data>
+  <data name="LogAmbientTemperature" xml:space="preserve">
+    <value>Ambient temperature</value>
+  </data>
+  <data name="LogEstimatedEnergy" xml:space="preserve">
+    <value>Estimated energy</value>
+  </data>
+  <data name="LogPurposeLabel" xml:space="preserve">
+    <value>Trip purpose</value>
+  </data>
+  <data name="LogPurposeCommute" xml:space="preserve">
+    <value>Commute</value>
+  </data>
+  <data name="LogPurposeErrand" xml:space="preserve">
+    <value>Errand</value>
+  </data>
+  <data name="LogPurposeLeisure" xml:space="preserve">
+    <value>Leisure</value>
+  </data>
+  <data name="LogPurposeBusiness" xml:space="preserve">
+    <value>Business</value>
+  </data>
+  <data name="LogEfficiencyTrend" xml:space="preserve">
+    <value>Efficiency trend</value>
+  </data>
+  <data name="LogChargingEnergyByMonth" xml:space="preserve">
+    <value>Charging energy by month</value>
+  </data>
+  <data name="LogMonthlyEnergySummary" xml:space="preserve">
+    <value>Monthly charging energy</value>
+  </data>
+  <data name="LogDistanceOverTime" xml:space="preserve">
+    <value>Distance over time</value>
+  </data>
+  <data name="LogWeeklyDistance" xml:space="preserve">
+    <value>Weekly distance</value>
+  </data>
+  <data name="LogDailyDistance" xml:space="preserve">
+    <value>Daily distance</value>
+  </data>
+  <data name="LogDrivingPattern" xml:space="preserve">
+    <value>Driving pattern</value>
+  </data>
+  <data name="LogTripsSeries" xml:space="preserve">
+    <value>Trips</value>
+  </data>
+  <data name="LogTripsUnit" xml:space="preserve">
+    <value>trips</value>
+  </data>
+  <data name="LogDrivingPatternSummary" xml:space="preserve">
+    <value>Trip count and distance by day</value>
+  </data>
+  <data name="LogExportJsonLabel" xml:space="preserve">
+    <value>Export JSON</value>
+  </data>
+  <data name="LogExportGpxLabel" xml:space="preserve">
+    <value>Export GPX</value>
+  </data>
+  <data name="LogExportTextLabel" xml:space="preserve">
+    <value>Export text</value>
+  </data>
+  <data name="LogExportCsvLabel" xml:space="preserve">
+    <value>Export CSV</value>
+  </data>
+  <data name="Car.Info.NotReported" xml:space="preserve">
+    <value>Not reported by this vehicle</value>
+  </data>
+  <data name="Car.Info.Unavailable" xml:space="preserve">
+    <value>Unavailable</value>
+  </data>
+  <data name="Car.Info.NoImage" xml:space="preserve">
+    <value>No vehicle image is available.</value>
+  </data>
+  <data name="Car.Info.Redacted" xml:space="preserve">
+    <value>VIN withheld — privacy redaction is on</value>
+  </data>
+  <data name="Car.Info.Reading" xml:space="preserve">
+    <value>Reading</value>
+  </data>
+  <data name="Car.Info.ReadingReasonMissing" xml:space="preserve">
+    <value>No report reason was supplied</value>
+  </data>
+  <data name="Car.Info.ReadingReason" xml:space="preserve">
+    <value>Reason: {0}</value>
+  </data>
+  <data name="Car.Info.ReadingSource" xml:space="preserve">
+    <value>Source: {0}</value>
+  </data>
+  <data name="Car.Info.ReadingReported" xml:space="preserve">
+    <value>Reported {0}</value>
+  </data>
+  <data name="Car.Info.ReportTimeMissing" xml:space="preserve">
+    <value>Report time not supplied</value>
+  </data>
+  <data name="Car.Info.ReadingHelp" xml:space="preserve">
+    <value>Reading details</value>
+  </data>
+  <data name="Car.Info.ReadingMissingHelp" xml:space="preserve">
+    <value>This vehicle did not report this reading.</value>
+  </data>
+  <data name="Car.Info.ProvenanceMissing" xml:space="preserve">
+    <value>No provenance is available.</value>
+  </data>
+  <data name="Car.Info.Details" xml:space="preserve">
+    <value>Details</value>
+  </data>
+  <data name="Car.Info.RedactionWithheld" xml:space="preserve">
+    <value>Withheld — privacy redaction is on</value>
+  </data>
+  <data name="Car.Info.OpenMapsFor" xml:space="preserve">
+    <value>Open maps for {0}</value>
+  </data>
+  <data name="Car.Info.SectionHelp" xml:space="preserve">
+    <value>Jump to this specification section.</value>
+  </data>
+  <data name="Car.Info.State.Loading" xml:space="preserve">
+    <value>Loading vehicle details…</value>
+  </data>
+  <data name="Car.Info.State.Unreadable" xml:space="preserve">
+    <value>Vehicle details could not be read.</value>
+  </data>
+  <data name="Car.Info.State.Empty" xml:space="preserve">
+    <value>No vehicle details are available.</value>
+  </data>
+  <data name="Car.Info.OpeningsMissing" xml:space="preserve">
+    <value>Opening status was not reported.</value>
+  </data>
+  <data name="Car.Info.ParkingMissing" xml:space="preserve">
+    <value>Parking location was not reported.</value>
+  </data>
+  <data name="Car.Info.CapabilitySupported" xml:space="preserve">
+    <value>Supported</value>
+  </data>
+  <data name="Car.Info.CapabilityNotSupported" xml:space="preserve">
+    <value>Not reported as supported</value>
+  </data>
+  <data name="Car.Info.CapabilitySource" xml:space="preserve">
+    <value>Provider capability report</value>
+  </data>
+  <data name="Car.Info.CapabilityReason" xml:space="preserve">
+    <value>This capability was not reported by the provider.</value>
+  </data>
+  <data name="Car.Info.Scope.Loading" xml:space="preserve">
+    <value>Loading capabilities…</value>
+  </data>
+  <data name="Car.Info.Scope.Unreadable" xml:space="preserve">
+    <value>Capabilities could not be read.</value>
+  </data>
+  <data name="Car.Info.Scope.Empty" xml:space="preserve">
+    <value>No capabilities were reported.</value>
+  </data>
+  <data name="Car.Info.Scope.Missing" xml:space="preserve">
+    <value>Capability scope is unavailable.</value>
+  </data>
+  <data name="Car.Info.DataWarningReason" xml:space="preserve">
+    <value>A reported reading needs attention.</value>
+  </data>
+  <data name="Car.Info.ExportHeaders" xml:space="preserve">
+    <value>Export headings</value>
+  </data>
+  <data name="Car.Info.ExportVin" xml:space="preserve">
+    <value>VIN: </value>
+  </data>
+  <data name="Car.Info.ExportGenerated" xml:space="preserve">
+    <value>Generated: </value>
+  </data>
+  <data name="Car.Info.ExportRedaction" xml:space="preserve">
+    <value>Privacy redaction: </value>
+  </data>
+  <data name="Car.Info.On" xml:space="preserve">
+    <value>On</value>
+  </data>
+  <data name="Car.Info.Off" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="Car.Info.ExportHandoverHeading" xml:space="preserve">
+    <value>HANDOVER PACK</value>
+  </data>
+  <data name="Car.Info.OpenControls" xml:space="preserve">
+    <value>Open controls</value>
+  </data>
+  <data name="Car.Info.OpenCapabilityMatrix" xml:space="preserve">
+    <value>Open capability matrix</value>
+  </data>
+  <data name="NowStatusPartial.Text" xml:space="preserve">
+    <value>Some readings are missing</value>
+  </data>
+  <data name="CliDispatchPending" xml:space="preserve">
+    <value>Another command is still pending. Check its status before trying again.</value>
+  </data>
+  <data name="PlanScheduleTimedOut" xml:space="preserve">
+    <value>The schedule request did not receive a final reply. Check the car before trying again.</value>
+  </data>
+  <data name="CliRegistrationUnavailable" xml:space="preserve">
+    <value>Command-line handoff is unavailable. The app can still be used from its window.</value>
+  </data>
+  <data name="QuickControlProviderUnavailable" xml:space="preserve">
+    <value>The selected car service cannot send this command in this build. Nothing will be sent.</value>
+  </data>
+  <data name="Settings.HomeCharging.MappingRequired" xml:space="preserve">
+    <value>Map {0} before pairing.</value>
+  </data>
+</root>

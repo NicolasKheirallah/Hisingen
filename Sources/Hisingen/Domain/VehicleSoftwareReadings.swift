@@ -133,6 +133,7 @@ struct VehicleSoftwareInfo: Codable, Equatable, Sendable {
     /// Minutes-until-installation from `SchedulerService/GetSchedule` field 2
     /// (`relative_time`). The backend encodes "idle/no schedule" as -2 on this field.
     var scheduleRelativeMinutes: Int? = nil
+    var unknownWireFields: [VehicleRawWireField]? = nil
 
     var statusDisplayName: String {
         if statusNotReported == true { return L10n.text("Update status not reported") }

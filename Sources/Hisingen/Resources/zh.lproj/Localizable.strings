@@ -4425,6 +4425,7 @@
 "Estimated cost of priced energy %@" = "已计价电量的预计费用 %@";
 "Estimated savings vs. charging immediately %@" = "与立即充电相比预计节省 %@";
 
+"Use HTTPS to protect your Home Assistant token." = "请使用 HTTPS 保护你的 Home Assistant 令牌。";
 "Database Backup" = "数据库备份";
 "Export Database Backup" = "导出数据库备份";
 "Restore from Backup…" = "从备份恢复…";

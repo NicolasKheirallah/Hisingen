@@ -230,7 +230,10 @@ extension TripComputerSnapshot {
             sinceChargeTripKm: sinceChargeTripKm ?? (policy.features.contains(.tripMeters) ? previous.sinceChargeTripKm : nil),
             // Same reading, same feature gate: an average speed without its trip distance
             // would render a never-refreshing half-row when .tripMeters is disabled.
-            sinceChargeAverageSpeedKmH: sinceChargeAverageSpeedKmH ?? (policy.features.contains(.tripMeters) ? previous.sinceChargeAverageSpeedKmH : nil)
+            sinceChargeAverageSpeedKmH: sinceChargeAverageSpeedKmH ?? (policy.features.contains(.tripMeters) ? previous.sinceChargeAverageSpeedKmH : nil),
+            unknownWireFields: unknownWireFields ?? (
+                policy.keep(.tripMeters) || policy.keep(.vehicleHealth) ? previous.unknownWireFields : nil
+            )
         )
     }
 }

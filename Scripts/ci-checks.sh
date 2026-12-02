@@ -76,6 +76,7 @@ case "$phase" in
         node Scripts/verify-ui-discipline.mjs
         node Scripts/verify-l10n-usage.mjs
         node Scripts/audit-l10n-literals.mjs
+        python3 Scripts/verify-windows-l10n.py
         python3 Scripts/test-repository-checks.py
         python3 Scripts/changelog.py check
         python3 Scripts/test-changelog.py

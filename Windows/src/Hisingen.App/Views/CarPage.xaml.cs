@@ -1,0 +1,1284 @@
+using Hisingen.App.Platform;
+using System;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Globalization;
+using System.Linq;
+using System.Threading.Tasks;
+using Hisingen.App.Views.Car;
+using Hisingen.Domain;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.Windows.ApplicationModel.Resources;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Foundation;
+using Windows.System;
+
+namespace Hisingen.App.Views;
+
+/// <summary>
+/// Read-only Car surface. The model and year are the title; each Info section is a group of
+/// figure-over-label rows with its source and age beneath. A field the car did not report is an
+/// explicit absence with a reason, never a zero or a guessed date. The provenance notice, reading
+/// status expander and jump menu stay available in every filter.
+/// </summary>
+public sealed partial class CarPage : Page
+{
+    private enum TyreLayoutTag
+    {
+        Wide,
+        Stacked
+    }
+
+    private readonly ObservableCollection<CarSpecificationRow> rows = [];
+    private readonly ObservableCollection<CarInfoSection> sectionItems = [];
+    private readonly ObservableCollection<CarSpecFigure> specFigures = [];
+    private IReadOnlyList<CarInfoSection> allSections = [];
+    private CarInfoDetails? details;
+    private CarInfoSegment segment = CarInfoSegment.All;
+    private string heroView = "exterior";
+    private bool isLoading;
+    private bool reduceMotion;
+    private bool rebuildQueued;
+    private DateTimeOffset? nowOverride;
+    private FormatPolicy format = CreateFormat();
+    private string reportNoticeText = string.Empty;
+    private Func<Uri, Task<bool>>? uriLauncher;
+
+    public CarPage()
+    {
+        InitializeComponent();
+        try
+        {
+            reduceMotion = !new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
+        }
+        catch (Exception)
+        {
+            reduceMotion = false;
+        }
+
+        AutomationProperties.SetName(NoVehiclePanel, Text("NoVehicleSelected.Text", "No vehicle selected"));
+        SectionJump.Content = Text("Car.Info.JumpTo", "Jump to");
+        AutomationProperties.SetName(SectionJump, Text("CarSectionJump.AutomationProperties.Name", "Jump to a specification section"));
+        AutomationProperties.SetHelpText(SectionJump, JumpHelpText);
+        ReportMenu.Content = Text("Car.Info.Report", "Report");
+
+        AutomationProperties.SetName(HeroPanel, Text("Car.Info.Hero.Name", "Vehicle presentation"));
+        AutomationProperties.SetName(CopyVinButton, Text("Car.Info.CopyVin", "Copy VIN"));
+        CopyVinButton.Content = Text("Car.Info.CopyVin", "Copy VIN");
+        AutomationProperties.SetHelpText(CopyVinButton,
+            Text("Car.Info.CopyVin.Help", "Copies the VIN unless privacy redaction withholds it"));
+        VinLabel.Text = Text("Car.Info.VinLabel", "VIN · shown in full when copied");
+        AutomationProperties.SetName(CopyReportButton, Text("Car.Info.CopyReport", "Copy vehicle report"));
+        AutomationProperties.SetName(CopyHandoverButton, Text("Car.Info.HandoverPack", "Copy handover pack"));
+        AutomationProperties.SetName(ExportPassportButton, Text("Car.Info.ExportPassport", "Copy factory passport CSV"));
+        AutomationProperties.SetName(ExportAwardButton, Text("Car.Info.ExportAward", "Copy award passport CSV"));
+        CopyReportButton.Text = Text("Car.Info.CopyReport", "Copy report");
+        CopyHandoverButton.Text = Text("Car.Info.HandoverPack", "Copy handover pack");
+        ExportPassportButton.Text = Text("Car.Info.ExportPassport", "Passport CSV");
+        ExportAwardButton.Text = Text("Car.Info.ExportAward", "Award CSV");
+        AllSegmentButton.Content = Text("Car.Filter.All", "All");
+        AccessSegmentButton.Content = Text("Car.Filter.Access", "Access");
+        TyresSegmentButton.Content = Text("Car.Filter.Tyres", "Tyres");
+        BatterySegmentButton.Content = Text("Car.Filter.Battery", "Battery");
+        SoftwareSegmentButton.Content = Text("Car.Filter.Software", "Software");
+        AutomationProperties.SetName(AllSegmentButton, Text("Car.Info.Segment.All", "All sections"));
+        AutomationProperties.SetName(AccessSegmentButton, Text("Car.Info.Segment.Access", "Access"));
+        AutomationProperties.SetName(TyresSegmentButton, Text("Car.Info.Segment.Tyres", "Tyres"));
+        AutomationProperties.SetName(BatterySegmentButton, Text("Car.Info.Segment.Battery", "Battery"));
+        AutomationProperties.SetName(SoftwareSegmentButton, Text("Car.Info.Segment.Software", "Software"));
+        AutomationProperties.SetName(HeroExteriorButton, Text("Car.Info.View.Exterior", "Exterior view"));
+        AutomationProperties.SetName(HeroInteriorButton, Text("Car.Info.View.Interior", "Interior view"));
+        HeroExteriorButton.Content = Text("Car.Info.View.Exterior", "Exterior");
+        HeroInteriorButton.Content = Text("Car.Info.View.Interior", "Interior");
+
+        UpdateSegmentVisuals();
+        SizeChanged += OnPageSizeChanged;
+        Rebuild();
+    }
+
+    private static FormatPolicy CreateFormat() =>
+        new(LocaleCatalog.Resolve(CultureInfo.CurrentUICulture.Name));
+
+    /// <summary>Applies the locale and clock preference before any time is formatted.</summary>
+    public void ApplyFormatPolicy(FormatPolicy? policy)
+    {
+        format = policy ?? CreateFormat();
+        QueueRebuild();
+    }
+
+    /// <summary>Static fallbacks keep the page readable until the resource dictionaries ship.</summary>
+    internal static string Text(string key, string? fallback, params object?[] arguments)
+    {
+        var value = AppStrings.Find(key) ?? fallback ?? string.Empty;
+        return arguments.Length == 0
+            ? value
+            : string.Format(CultureInfo.CurrentCulture, value, arguments);
+    }
+
+    internal static string Text(string key) => Text(key, null);
+
+    public static readonly DependencyProperty SignedInProperty = DependencyProperty.Register(
+        nameof(SignedIn), typeof(bool), typeof(CarPage), new PropertyMetadata(false, OnContextChanged));
+
+    public static readonly DependencyProperty FeaturesEnabledProperty = DependencyProperty.Register(
+        nameof(FeaturesEnabled), typeof(bool), typeof(CarPage), new PropertyMetadata(false, OnContextChanged));
+
+    public static readonly DependencyProperty CapabilitySupportedProperty = DependencyProperty.Register(
+        nameof(CapabilitySupported), typeof(bool), typeof(CarPage), new PropertyMetadata(false, OnContextChanged));
+
+    public static readonly DependencyProperty SupportedCategoriesProperty = DependencyProperty.Register(
+        nameof(SupportedCategories), typeof(IReadOnlySet<SpecificationCategory>), typeof(CarPage),
+        new PropertyMetadata(null, OnContextChanged));
+
+    public static readonly DependencyProperty VehicleSleepingProperty = DependencyProperty.Register(
+        nameof(VehicleSleeping), typeof(bool), typeof(CarPage), new PropertyMetadata(false, OnContextChanged));
+
+    public static readonly DependencyProperty PrivacyRedactionEnabledProperty = DependencyProperty.Register(
+        nameof(PrivacyRedactionEnabled), typeof(bool), typeof(CarPage), new PropertyMetadata(false, OnContextChanged));
+
+    public static readonly DependencyProperty LocationConsentEnabledProperty = DependencyProperty.Register(
+        nameof(LocationConsentEnabled), typeof(bool), typeof(CarPage), new PropertyMetadata(false, OnContextChanged));
+
+    /// <summary>Host-supplied account state. No gate flag defaults to permissive.</summary>
+    public bool SignedIn
+    {
+        get => (bool)GetValue(SignedInProperty);
+        set => SetValue(SignedInProperty, value);
+    }
+
+    public bool FeaturesEnabled
+    {
+        get => (bool)GetValue(FeaturesEnabledProperty);
+        set => SetValue(FeaturesEnabledProperty, value);
+    }
+
+    /// <summary>Fallback capability answer used when the host supplies no per-category set.</summary>
+    public bool CapabilitySupported
+    {
+        get => (bool)GetValue(CapabilitySupportedProperty);
+        set => SetValue(CapabilitySupportedProperty, value);
+    }
+
+    public IReadOnlySet<SpecificationCategory>? SupportedCategories
+    {
+        get => (IReadOnlySet<SpecificationCategory>?)GetValue(SupportedCategoriesProperty);
+        set => SetValue(SupportedCategoriesProperty, value);
+    }
+
+    /// <summary>Set by the host when the car is asleep, so old readings are labelled, not refreshed.</summary>
+    public bool VehicleSleeping
+    {
+        get => (bool)GetValue(VehicleSleepingProperty);
+        set => SetValue(VehicleSleepingProperty, value);
+    }
+
+    /// <summary>When on, VIN, registration and precise location never reach text or the clipboard.</summary>
+    public bool PrivacyRedactionEnabled
+    {
+        get => (bool)GetValue(PrivacyRedactionEnabledProperty);
+        set => SetValue(PrivacyRedactionEnabledProperty, value);
+    }
+
+    /// <summary>Maps handoffs are only offered when the reader consented to location use.</summary>
+    public bool LocationConsentEnabled
+    {
+        get => (bool)GetValue(LocationConsentEnabledProperty);
+        set => SetValue(LocationConsentEnabledProperty, value);
+    }
+
+    /// <summary>The instant relative ages count from. It follows the clock unless a host fixes it, as tests do.</summary>
+    public DateTimeOffset Now
+    {
+        get => nowOverride ?? DateTimeOffset.UtcNow;
+        set => nowOverride = value;
+    }
+
+    private static void OnContextChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
+    {
+        if (sender is CarPage page)
+        {
+            page.QueueRebuild();
+        }
+    }
+
+    /// <summary>
+    /// Several properties usually change together, so the page is rebuilt once, after they have.
+    /// Without a dispatcher (no window yet) the rebuild runs at once.
+    /// </summary>
+    private void QueueRebuild()
+    {
+        if (rebuildQueued)
+        {
+            return;
+        }
+
+        rebuildQueued = true;
+        if (DispatcherQueue is { } queue && queue.TryEnqueue(RunQueuedRebuild))
+        {
+            return;
+        }
+
+        RunQueuedRebuild();
+    }
+
+    private void RunQueuedRebuild()
+    {
+        rebuildQueued = false;
+        Rebuild();
+    }
+
+    /// <summary>Convenience for a host that has all of the flags at once.</summary>
+    public void ApplyContext(
+        bool signedIn,
+        bool featuresEnabled,
+        bool capabilitySupported,
+        IReadOnlySet<SpecificationCategory>? supportedCategories = null,
+        bool vehicleSleeping = false)
+    {
+        SignedIn = signedIn;
+        FeaturesEnabled = featuresEnabled;
+        CapabilitySupported = capabilitySupported;
+        SupportedCategories = supportedCategories;
+        VehicleSleeping = vehicleSleeping;
+        QueueRebuild();
+    }
+
+    /// <summary>
+    /// Supplies the detail cards, warranty/service/battery records and release notes a host already
+    /// holds. A null detail leaves every card in its explicit unavailable state.
+    /// </summary>
+    public void ApplyDetails(CarInfoDetails? supplied)
+    {
+        details = supplied;
+        if (supplied?.LocationConsent is { } consent)
+        {
+            LocationConsentEnabled = consent;
+        }
+
+        QueueRebuild();
+    }
+
+    /// <summary>PreferenceKeys.PrivacyRedactionEnabled reaches the page through this seam.</summary>
+    public void ApplyPrivacy(bool redact) => PrivacyRedactionEnabled = redact;
+
+    /// <summary>PreferenceKeys.PersistLocationHistory reaches the page through this seam.</summary>
+    public void ApplyLocationConsent(bool consent) => LocationConsentEnabled = consent;
+
+    /// <summary>Optional launcher seam; the default hands maps URIs to the OS browser.</summary>
+    public void SetUriLauncher(Func<Uri, Task<bool>>? launcher) => uriLauncher = launcher;
+
+    public ViewNavigation Navigation { get; private set; } = ViewNavigation.Initial;
+
+    public event EventHandler<ViewSurface>? NavigateRequested;
+
+    public event EventHandler<string>? SettingsRequested;
+
+    public VehicleSpecifications? Specifications { get; private set; }
+
+    public FactoryBuild? Build { get; private set; }
+
+    public bool IsLoading
+    {
+        get => isLoading;
+        set
+        {
+            if (isLoading == value)
+            {
+                return;
+            }
+
+            isLoading = value;
+            Rebuild();
+        }
+    }
+
+    /// <summary>A snapshot or a build is needed before any specification or status row is shown.</summary>
+    private bool HasContent => !isLoading && (Specifications is not null || Build is not null);
+
+    public Visibility LoadingVisibility => isLoading ? Visibility.Visible : Visibility.Collapsed;
+
+    // With no snapshot, a supplied build means a selected car with no readings; no build at all
+    // means no car selected. The two notices are mutually exclusive.
+    public Visibility EmptyVisibility =>
+        isLoading || Specifications is not null || Build is null ? Visibility.Collapsed : Visibility.Visible;
+
+    public Visibility NoVehicleVisibility =>
+        isLoading || Specifications is not null || Build is not null ? Visibility.Collapsed : Visibility.Visible;
+
+    private bool CanExposeIdentity =>
+        FunctionalUxPresentation.CanExposeCarIdentity(
+            HasContent, Verdict(SpecificationCategory.Identity));
+
+    private CarIdentityProjection IdentityProjection =>
+        FunctionalUxPresentation.ProjectCarIdentity(
+            CanExposeIdentity,
+            PrivacyRedactionEnabled,
+            Build?.ModelName,
+            Build?.ModelYear,
+            Build?.RegistrationNumber,
+            Specifications?.Vin ?? Build?.Vin);
+
+    // The title and VIN are identity readings, so they pass the same gate as the identity section.
+    public Visibility HeaderVisibility =>
+        VisibleWhen(CanExposeIdentity);
+
+    public Visibility SectionRowsVisibility => VisibleWhen(HasContent && sectionItems.Count > 0);
+
+    public Visibility JumpVisibility => VisibleWhen(HasContent && sectionItems.Count > 0);
+
+    public Visibility AvailabilityVisibility => VisibleWhen(HasContent);
+
+    public Visibility ProvenanceVisibility =>
+        VisibleWhen(ProvenanceTextValue.Length > 0 && !isLoading);
+
+    public Visibility GateNoticeVisibility => VisibleWhen(StatusSummaryText.Length > 0 && !isLoading);
+
+    public Visibility HeroVisibility => VisibleWhen(CanExposeIdentity);
+
+    public Visibility SegmentVisibility => VisibleWhen(HasContent);
+
+    public Visibility ReportActionsVisibility => VisibleWhen(CanExposeIdentity);
+
+    public Visibility RedactionNoteVisibility =>
+        VisibleWhen(PrivacyRedactionEnabled && HasContent);
+
+    public Visibility ConsentNoteVisibility =>
+        VisibleWhen(!LocationConsentEnabled && HasContent);
+
+    public Visibility CopyVinVisibility =>
+        VisibleWhen(CanExposeIdentity && VinTextValue.Length > 0);
+
+    private static Visibility VisibleWhen(bool visible) =>
+        visible ? Visibility.Visible : Visibility.Collapsed;
+
+    public string JumpHelpText => Text("CarSectionJump.HelpText", "Choose a section to jump to");
+
+    public IReadOnlyList<SpecificationSection> Sections => SpecificationCatalog.Sections;
+
+    /// <summary>The drawn sections in the active filter, in catalog order.</summary>
+    public ObservableCollection<CarInfoSection> SectionItems => sectionItems;
+
+    /// <summary>
+    /// The model, with its reported year when the build supplied one. With no model, a VIN is an
+    /// identifier rather than a title, so redaction replaces it with a neutral marker before it
+    /// can reach UI, hero or report text.
+    /// </summary>
+    public string TitleTextValue
+    {
+        get
+        {
+            var identity = IdentityProjection;
+            if (!CanExposeIdentity || identity.ModelName.Length == 0 && identity.Vin.Length == 0)
+            {
+                if (CanExposeIdentity && PrivacyRedactionEnabled)
+                {
+                    return CarInfoText.Redacted;
+                }
+
+                return string.Empty;
+            }
+
+            if (identity.ModelName.Length > 0)
+            {
+                return identity.ModelYear.Length == 0
+                    ? identity.ModelName
+                    : $"{identity.ModelName} {identity.ModelYear}";
+            }
+
+            return identity.Vin;
+        }
+    }
+
+    public string VinTextValue
+    {
+        get
+        {
+            if (!CanExposeIdentity)
+            {
+                return string.Empty;
+            }
+
+            return PrivacyRedactionEnabled
+                ? CarInfoText.Redacted
+                : IdentityProjection.Vin;
+        }
+    }
+
+    /// <summary>
+    /// The VIN as the page draws it: the first five and last four characters, the middle masked.
+    /// Copy and the exports still take the full VIN from <see cref="VinTextValue"/>.
+    /// </summary>
+    public string VinDisplayText
+    {
+        get
+        {
+            if (!CanExposeIdentity)
+            {
+                return string.Empty;
+            }
+
+            return PrivacyRedactionEnabled
+                ? CarInfoText.Redacted
+                : IdentityProjection.DisplayVin;
+        }
+    }
+
+    public string HeroTitle => CanExposeIdentity
+        ? TitleTextValue
+        : Text("Car.Info.HeroIdle", "Vehicle presentation");
+
+    public string HeroSubtitle
+    {
+        get
+        {
+            if (!CanExposeIdentity)
+            {
+                return string.Empty;
+            }
+
+            var parts = new[] { Build?.ModelYear, Build?.Market }.Where(part => !string.IsNullOrWhiteSpace(part));
+            return parts.Any() ? string.Join(" · ", parts) : Text("Car.Info.NoBuild", "No factory build reported");
+        }
+    }
+
+    public string HeroColourText
+    {
+        get
+        {
+            if (!CanExposeIdentity)
+            {
+                return string.Empty;
+            }
+
+            var parts = new[] { Build?.ExteriorColour, Build?.Upholstery }
+                .Where(part => !string.IsNullOrWhiteSpace(part));
+            return parts.Any()
+                ? string.Join(" · ", parts)
+                : Text("Car.Info.NoColour", "No colour or upholstery reported");
+        }
+    }
+
+    public string HeroUnavailableText => HasStudioImages
+        ? string.Empty
+        : CarInfoText.NoImage;
+
+    public Visibility HeroUnavailableVisibility =>
+        VisibleWhen(HeroUnavailableText.Length > 0 && CanExposeIdentity);
+
+    public bool HeroSelectorEnabled => CanExposeIdentity && HasStudioImages;
+
+    public string HeroViewText => HasStudioImages
+        ? heroView
+        : string.Empty;
+
+    private bool HasStudioImages =>
+        CanExposeIdentity
+        && !PrivacyRedactionEnabled
+        && details?.StudioImages is { Count: > 0 };
+
+    public string RedactionNoteText => PrivacyRedactionEnabled
+        ? Text("Car.Info.RedactionNote", "Privacy redaction is on. VIN, registration and precise location are withheld.")
+        : string.Empty;
+
+    public string ConsentNoteText => LocationConsentEnabled
+        ? string.Empty
+        : Text("Car.Info.ConsentNote", "Location consent is off. Maps links are withheld.");
+
+    public string ReportNoticeText => reportNoticeText;
+
+    public Visibility ReportNoticeVisibility =>
+        VisibleWhen(reportNoticeText.Length > 0 && CanExposeIdentity);
+
+    /// <summary>The model name alone; the year is drawn beside it in muted text.</summary>
+    public string ModelNameText
+    {
+        get
+        {
+            if (!CanExposeIdentity)
+            {
+                return string.Empty;
+            }
+
+            return HasModelName
+                ? IdentityProjection.ModelName
+                : TitleTextValue;
+        }
+    }
+
+    public string ModelYearValue => CanExposeIdentity && HasModelName
+        ? IdentityProjection.ModelYear
+        : string.Empty;
+
+    private bool HasModelName =>
+        CanExposeIdentity && IdentityProjection.ModelName.Length > 0;
+
+    /// <summary>Figures the factory build reports. A figure the car did not report is left out.</summary>
+    public ObservableCollection<CarSpecFigure> SpecFigures => specFigures;
+
+    public Visibility SpecFigureVisibility =>
+        VisibleWhen(CanExposeIdentity && specFigures.Count > 0);
+
+    public bool HeroExteriorChecked => heroView == "exterior";
+
+    public bool HeroInteriorChecked => heroView == "interior";
+
+    public string ReadingTimesNoteText => Text("CarReadingTimesNote.Text",
+        "Readings come from the car service. A missing reading is shown as not reported, never as zero.");
+
+    /// <summary>One gate explanation, not a guessed reading. The provenance note covers freshness.</summary>
+    public string StatusSummaryText
+    {
+        get
+        {
+            if (!HasContent)
+            {
+                return string.Empty;
+            }
+
+            if (!SignedIn)
+            {
+                return Text("Car.Availability.NotSignedIn", "Not signed in");
+            }
+
+            if (!FeaturesEnabled)
+            {
+                return Text("Car.Availability.SwitchedOff", "Switched off");
+            }
+
+            if (SupportedCategories is { Count: 0 } || (SupportedCategories is null && !CapabilitySupported))
+            {
+                return Text("Car.Availability.NotSupported", "Not supported");
+            }
+
+            return string.Empty;
+        }
+    }
+
+    /// <summary>One availability row per catalog category, shown in the Reading status expander.</summary>
+    public ObservableCollection<CarSpecificationRow> Rows => rows;
+
+    /// <summary>
+    /// A line for the notice under the title when the readings are an offline copy, from a sleeping
+    /// car or stale. Empty when they are current, since the footer already covers that.
+    /// </summary>
+    public string ProvenanceTextValue
+    {
+        get
+        {
+            if (Specifications is not { } snapshot)
+            {
+                return string.Empty;
+            }
+
+            if (VehicleSleeping)
+            {
+                return Text("Car.Provenance.Sleeping", "Vehicle asleep — showing last known readings");
+            }
+
+            if (snapshot.IsCached)
+            {
+                return Text("Car.Provenance.OfflineCopy", "Offline copy — the car has not reported since this copy was saved");
+            }
+
+            var reportedAt = snapshot.VehicleReportedAt ?? snapshot.FetchedAt;
+            return VehicleFreshness.IsFresh(reportedAt, snapshot.IsCached, Now)
+                ? string.Empty
+                : Text("Car.Provenance.Stale", "Stale — the last reading is older than the freshness window");
+        }
+    }
+
+    /// <summary>Applies a snapshot through the same gate the sections use.</summary>
+    public void ApplySpecifications(VehicleSpecifications? specifications, FactoryBuild? build = null)
+    {
+        Specifications = specifications;
+        Build = build;
+        QueueRebuild();
+    }
+
+    /// <summary>Rebuilds the bound rows and sections, then refreshes every page binding once.</summary>
+    private void Rebuild()
+    {
+        RebuildRows();
+        // OrderBy is stable, so sections keep their builder order inside a presentation rank.
+        allSections = CarInfoBuilder.Build(
+            Specifications, Build, details,
+            SignedIn, FeaturesEnabled, CapabilitySupported, SupportedCategories,
+            VehicleSleeping, LocationConsentEnabled, PrivacyRedactionEnabled,
+            Now, AgeWithTime, (key, fallback) => Text(key, fallback))
+            .OrderBy(PresentationRank)
+            .ToArray();
+
+        foreach (var section in allSections)
+        {
+            section.TitleOverride = PresentationTitle(section.AnchorId);
+            section.InfoText = string.Equals(section.AnchorId, "timestamp-details", StringComparison.Ordinal)
+                ? ReadingTimesNoteText
+                : string.Empty;
+            section.ApplyRedaction(PrivacyRedactionEnabled);
+            if (string.Equals(section.AnchorId, "parking", StringComparison.Ordinal))
+            {
+                section.Link = LocationConsentEnabled && !PrivacyRedactionEnabled
+                    ? details?.Card("parking")?.Link
+                    : null;
+                section.LinkLabel = Text("Car.Info.OpenMaps", "Open in Maps");
+                section.AlwaysShowLink = true;
+                section.NavigationDestination = ViewSurface.Now;
+                section.NavigationLabel = Text("Car.Info.OpenControls", "Open controls in Now");
+            }
+            else if (string.Equals(section.AnchorId, "capabilities", StringComparison.Ordinal))
+            {
+                section.SettingsDestination = SettingsCatalog.VehicleCapabilitiesId;
+                section.NavigationLabel = Text(
+                    "Car.Info.OpenCapabilityMatrix", "Open capability matrix");
+            }
+
+            foreach (var row in section.Rows)
+            {
+                row.Detail = row.DetailText(Now, AgeWithTime);
+                row.CornerLabel = row.IsLow
+                    ? row.Label + " · " + Text("CarTyreLow.Text", "low")
+                    : row.Label;
+            }
+        }
+
+        RebuildSpecFigures();
+        ApplyFigureWidths();
+        RebuildSections();
+        RebuildMenu();
+        ShowHeroImage();
+        Refresh();
+    }
+
+    /// <summary>
+    /// Presentation order only: parking and access, tyres, service and software come first, the
+    /// remaining groups follow in their workflow order, and reading times close the page.
+    /// </summary>
+    private static int PresentationRank(CarInfoSection section) => section.AnchorId switch
+    {
+        "parking" => 0,
+        "tyres" => 2,
+        "service" => 3,
+        "ota" => 4,
+        "battery-health" => 5,
+        "battery-diagnostics" => 6,
+        "timestamp-details" => 100,
+        _ => 10 + CarInfoText.GroupIndex(section.Group)
+    };
+
+    /// <summary>The spec headings for the sections the car page names. Other sections keep their catalogue title.</summary>
+    private string? PresentationTitle(string anchorId) => anchorId switch
+    {
+        "parking" => Text("CarSectionParking.Text", "Parking and access"),
+        "service" => Text("CarSectionService.Text", "Service"),
+        "ota" => Text("CarSectionSoftware.Text", "Software"),
+        "timestamp-details" => Text("CarSectionReadingTimes.Text", "Reading times"),
+        _ => null
+    };
+
+    /// <summary>
+    /// Six figures in a fixed order. A figure the car did not report reads "Unavailable" rather than
+    /// leaving the grid short, and a withheld registration reads "Withheld", never a zero.
+    /// </summary>
+    private void RebuildSpecFigures()
+    {
+        specFigures.Clear();
+        if (!CanExposeIdentity || Build is null && Specifications is null)
+        {
+            return;
+        }
+
+        var build = Build;
+        var unavailable = CarInfoText.Unavailable;
+        var registration = PrivacyRedactionEnabled
+            ? Text("Car.Info.Withheld", "Withheld")
+            : FigureValue(IdentityProjection.Registration);
+
+        var batteryUsable = (details?.ConfiguredUsableBatteryCapacityKwh ?? details?.HealthState?.ReportedBatteryCapacityKwh) is { } capacity
+            ? string.Format(CultureInfo.CurrentCulture, "{0:0.#} kWh", capacity)
+            : unavailable;
+
+        var odometer = details?.Warranty?.OdometerKm is { } km
+            ? string.Format(CultureInfo.CurrentCulture, "{0:N0} km", km)
+            : details?.Card("trip-computer")?.Rows
+                .FirstOrDefault(row => row.Label.Contains("odometer", StringComparison.OrdinalIgnoreCase))?.Value
+              ?? unavailable;
+
+        var power = build?.EnginePowerKw is { } kilowatts
+            ? string.Format(CultureInfo.CurrentCulture, "{0:0} kW", kilowatts)
+            : unavailable;
+
+        specFigures.Add(new CarSpecFigure(registration, Text("CarFigureRegistration.Text", "Registration")));
+        if (batteryUsable != unavailable)
+            specFigures.Add(new CarSpecFigure(batteryUsable, Text("CarFigureBattery.Text", "Battery, usable")));
+        else if (details?.RatedBatteryCapacityKwh is { } rated)
+            specFigures.Add(new CarSpecFigure(string.Format(CultureInfo.CurrentCulture, "{0:0.#} kWh", rated),
+                Text("CarFigureRatedBattery", "Battery capacity")));
+        specFigures.Add(new CarSpecFigure(power, Text("CarFigurePower.Text", "Power")));
+        specFigures.Add(new CarSpecFigure(odometer, Text("CarFigureOdometer.Text", "Odometer")));
+        specFigures.Add(new CarSpecFigure(FigureValue(build?.ExteriorColour), Text("CarFigureExterior.Text", "Exterior")));
+        specFigures.Add(new CarSpecFigure(FigureValue(build?.DriveType), Text("CarFigureDrive.Text", "Drive")));
+    }
+
+    private static string FigureValue(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? CarInfoText.Unavailable : value.Trim();
+
+    /// <summary>
+    /// Three figures a line in the identity column, two when it is narrow, each with a 16 DIP
+    /// trailing margin.
+    /// </summary>
+    private void ApplyFigureWidths()
+    {
+        if (VinPanel is not { ActualWidth: > 0 } panel)
+        {
+            return;
+        }
+
+        var textScale = Math.Max(1d, NowMotion.TextScaleFactor);
+        var columns = panel.ActualWidth >= 380d * textScale
+            ? 3
+            : panel.ActualWidth >= 220d * textScale ? 2 : 1;
+        var figure = Math.Max(0, Math.Floor((panel.ActualWidth - 16 * columns) / columns) - 1);
+        foreach (var item in specFigures)
+        {
+            item.ColumnWidth = figure;
+        }
+    }
+
+    private void OnVinPanelSizeChanged(object sender, SizeChangedEventArgs e) => ApplyFigureWidths();
+
+    private void OnPageSizeChanged(object sender, SizeChangedEventArgs e) => Refresh();
+
+    /// <summary>
+    /// Tyre readouts use the four-corner drawing while each side has room. Narrow sections keep the
+    /// drawing, then list the same readings as wrapped specification rows below it.
+    /// </summary>
+    private void OnTyreLayoutSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (sender is not Grid host || e.NewSize.Width <= 0)
+        {
+            return;
+        }
+
+        var stacked = e.NewSize.Width < 420d * Math.Max(1d, NowMotion.TextScaleFactor);
+        foreach (var child in host.Children.OfType<FrameworkElement>())
+        {
+            var tag = child.Tag?.ToString();
+            child.Visibility =
+                string.Equals(
+                    tag, TyreLayoutTag.Wide.ToString(), StringComparison.OrdinalIgnoreCase)
+                    ? VisibleWhen(!stacked)
+                    : string.Equals(
+                        tag, TyreLayoutTag.Stacked.ToString(), StringComparison.OrdinalIgnoreCase)
+                        ? VisibleWhen(stacked)
+                        : child.Visibility;
+        }
+    }
+
+    /// <summary>Moves the filter actions below the section choices before either group is squeezed.</summary>
+    private void OnToolbarPanelSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.NewSize.Width <= 0 || ToolbarPanel is null || ToolbarActions is null)
+        {
+            return;
+        }
+
+        var stacked = e.NewSize.Width < 620d * Math.Max(1d, NowMotion.TextScaleFactor);
+        ToolbarPanel.RowSpacing = stacked ? 8d : 0d;
+        Grid.SetRow(SegmentPanel, 0);
+        Grid.SetColumn(SegmentPanel, 0);
+        Grid.SetColumnSpan(SegmentPanel, stacked ? 2 : 1);
+        Grid.SetRow(ToolbarActions, stacked ? 1 : 0);
+        Grid.SetColumn(ToolbarActions, stacked ? 0 : 1);
+        Grid.SetColumnSpan(ToolbarActions, stacked ? 2 : 1);
+        ToolbarActions.HorizontalAlignment = stacked
+            ? HorizontalAlignment.Left
+            : HorizontalAlignment.Right;
+    }
+
+    private void RebuildRows()
+    {
+        rows.Clear();
+        for (var index = 0; index < SpecificationCatalog.Sections.Count; index++)
+        {
+            rows.Add(CreateRow(SpecificationCatalog.Sections[index], 4 + index));
+        }
+    }
+
+    /// <summary>Only sections in the active filter are drawn; group headings open each group.</summary>
+    private void RebuildSections()
+    {
+        sectionItems.Clear();
+        string? previousGroup = null;
+        foreach (var section in allSections.Where(MatchesSegment).Where(section =>
+            CanExposeIdentity || !FunctionalUxPresentation.IsCarIdentitySection(section.AnchorId)))
+        {
+            section.ShowsGroupHeading = !string.Equals(section.Group, previousGroup, StringComparison.Ordinal);
+            previousGroup = section.Group;
+            sectionItems.Add(section);
+        }
+    }
+
+    private bool MatchesSegment(CarInfoSection section) => segment switch
+    {
+        CarInfoSegment.Access => string.Equals(section.Group, "Access", StringComparison.Ordinal)
+                                 && !string.Equals(section.AnchorId, "tyres", StringComparison.Ordinal),
+        CarInfoSegment.Tyres => string.Equals(section.AnchorId, "tyres", StringComparison.Ordinal),
+        CarInfoSegment.Battery => string.Equals(section.Group, "Battery", StringComparison.Ordinal),
+        CarInfoSegment.Software => string.Equals(section.AnchorId, "ota", StringComparison.Ordinal),
+        _ => true
+    };
+
+    /// <summary>The jump menu lists the sections that are drawn in the current filter.</summary>
+    private void RebuildMenu()
+    {
+        SectionMenu.Items.Clear();
+        foreach (var section in sectionItems)
+        {
+            var entry = new MenuFlyoutItem { Text = section.HeadingText, Tag = section.AnchorId };
+            AutomationProperties.SetName(entry, section.AutomationName);
+            AutomationProperties.SetHelpText(entry, section.AutomationHelpText);
+            entry.Click += OnJumpItemClick;
+            SectionMenu.Items.Add(entry);
+        }
+    }
+
+    private CarSpecificationRow DataRow(SpecificationSection section, string label, string value) =>
+        new(section.AnchorId, label, value, Verdict(section.Category).CodeText, string.Empty, 0);
+
+    /// <summary>One availability row per category. The state is the only thing in the value.</summary>
+    private CarSpecificationRow CreateRow(SpecificationSection section, int tabIndex)
+    {
+        var verdict = Verdict(section.Category);
+        var value = verdict.Code switch
+        {
+            SpecificationAvailabilityCode.Cached => Text("Car.Availability.Cached", "Offline copy"),
+            SpecificationAvailabilityCode.NotSignedIn => Text("Car.Availability.NotSignedIn", "Not signed in"),
+            SpecificationAvailabilityCode.SwitchedOff => Text("Car.Availability.SwitchedOff", "Switched off"),
+            SpecificationAvailabilityCode.NotSupported => Text("Car.Availability.NotSupported", "Not supported"),
+            SpecificationAvailabilityCode.NotReported => Text("Car.Availability.NotReported", "Not reported"),
+            _ => Text("Car.Availability.Available", "Available")
+        };
+        return new CarSpecificationRow(
+            section.AnchorId, section.Title, value, verdict.CodeText, string.Empty, tabIndex);
+    }
+
+    private SpecificationAvailabilityVerdict Verdict(SpecificationCategory category)
+    {
+        var observed = Specifications?.Observation(category) is not null
+            || HasSuppliedEvidence(category);
+        var cached = Specifications?.IsCached ?? false;
+        return FunctionalUxPresentation.EvaluateCarSpecification(
+            category,
+            FeaturesEnabled,
+            observed,
+            cached,
+            SignedIn,
+            CapabilitySupported,
+            SupportedCategories);
+    }
+
+    private bool HasSuppliedEvidence(SpecificationCategory category) => category switch
+    {
+        SpecificationCategory.Identity => Build is { HasIdentity: true },
+        SpecificationCategory.Powertrain => Build?.DriveType is not null
+            || Build?.EnginePowerKw is not null
+            || Build?.GrossWeightKg is not null
+            || details?.Card("powertrain") is { Rows.Count: > 0 },
+        SpecificationCategory.Exterior => !string.IsNullOrWhiteSpace(Build?.ExteriorColour)
+            || details?.Card("exterior") is { Rows.Count: > 0 },
+        SpecificationCategory.Interior => !string.IsNullOrWhiteSpace(Build?.Upholstery)
+            || Build?.NumberOfSeats is not null
+            || details?.Card("interior") is { Rows.Count: > 0 },
+        SpecificationCategory.Parking => details?.Card("parking") is { Rows.Count: > 0 },
+        SpecificationCategory.Openings => details?.Card("openings") is { Rows.Count: > 0 },
+        SpecificationCategory.Tyres => details?.Card("tyres") is { Rows.Count: > 0 },
+        SpecificationCategory.Fluids => details?.Card("fluids") is { Rows.Count: > 0 },
+        SpecificationCategory.Lighting => details?.Card("lighting") is { Rows.Count: > 0 },
+        SpecificationCategory.Connectivity => details?.Card("connectivity") is { Rows.Count: > 0 },
+        SpecificationCategory.Service => details?.Service is not null,
+        SpecificationCategory.Warranty => details?.Warranty is not null,
+        SpecificationCategory.Ota => !string.IsNullOrWhiteSpace(Build?.SoftwareVersion)
+            || details?.Card("software") is { Rows.Count: > 0 }
+            || details?.ReleaseNotes is not null,
+        _ => false
+    };
+
+    private bool IsSupported(SpecificationCategory category) =>
+        FunctionalUxPresentation.IsCarSpecificationSupported(
+            category, CapabilitySupported, SupportedCategories);
+
+    /// <summary>Time of day in the reader's clock cycle, in the machine's time zone.</summary>
+    private string When(DateTimeOffset instant)
+    {
+        var clock = format.EffectiveClock == ClockCycle.TwelveHour ? "h:mm tt" : "HH:mm";
+        return instant.ToLocalTime().ToString(clock, CultureInfo.CurrentCulture);
+    }
+
+    /// <summary>A reading's age in the largest whole unit, so a long wait reads "3 h ago", not "187m ago".</summary>
+    private static string HumanAge(TimeSpan age)
+    {
+        var minutes = Math.Max(0, (int)age.TotalMinutes);
+        if (minutes < 1)
+        {
+            return Text("CarAgeNow", "Just now");
+        }
+
+        if (minutes < 60)
+        {
+            return string.Format(CultureInfo.CurrentCulture, Text("CarAgeMinutes", "{0} min ago"), minutes);
+        }
+
+        var hours = minutes / 60;
+        return hours < 24
+            ? string.Format(CultureInfo.CurrentCulture, Text("CarAgeHours", "{0} h ago"), hours)
+            : string.Format(CultureInfo.CurrentCulture, Text("CarAgeDays", "{0} d ago"), hours / 24);
+    }
+
+    private string AgeWithTime(DateTimeOffset reportedAt, DateTimeOffset now) =>
+        HumanAge(now - reportedAt) + " · " + When(reportedAt);
+
+    private void Refresh() => Bindings.Update();
+
+    private void SegmentClick(object sender, RoutedEventArgs e)
+    {
+        var key = (sender as FrameworkElement)?.Tag as string;
+        segment = key switch
+        {
+            "access" => CarInfoSegment.Access,
+            "tyres" => CarInfoSegment.Tyres,
+            "battery" => CarInfoSegment.Battery,
+            "software" => CarInfoSegment.Software,
+            _ => CarInfoSegment.All
+        };
+        UpdateSegmentVisuals();
+        RebuildSections();
+        RebuildMenu();
+        if (RootScroll is not null)
+        {
+            RootScroll.ChangeView(null, 0, null, reduceMotion);
+        }
+
+        Refresh();
+    }
+
+    private void UpdateSegmentVisuals()
+    {
+        SelectSegment(AllSegmentButton, CarInfoSegment.All);
+        SelectSegment(AccessSegmentButton, CarInfoSegment.Access);
+        SelectSegment(TyresSegmentButton, CarInfoSegment.Tyres);
+        SelectSegment(BatterySegmentButton, CarInfoSegment.Battery);
+        SelectSegment(SoftwareSegmentButton, CarInfoSegment.Software);
+    }
+
+    private void SelectSegment(RadioButton? button, CarInfoSegment candidate)
+    {
+        if (button is null)
+        {
+            return;
+        }
+
+        button.IsChecked = segment == candidate;
+    }
+
+    private void OnJumpItemClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuFlyoutItem { Tag: string anchorId })
+        {
+            JumpTo(anchorId);
+        }
+    }
+
+    /// <summary>Scrolls to a drawn section. Animation follows the reduced-motion setting.</summary>
+    private void JumpTo(string anchorId)
+    {
+        var index = -1;
+        for (var position = 0; position < sectionItems.Count; position++)
+        {
+            if (string.Equals(sectionItems[position].AnchorId, anchorId, StringComparison.Ordinal))
+            {
+                index = position;
+                break;
+            }
+        }
+
+        if (index < 0 || RootScroll is null || SpecificationRows?.ContainerFromIndex(index) is not UIElement element)
+        {
+            return;
+        }
+
+        try
+        {
+            var anchor = element.TransformToVisual(RootScroll).TransformPoint(new Point(0, 0));
+            RootScroll.ChangeView(null, RootScroll.VerticalOffset + anchor.Y, null, reduceMotion);
+        }
+        catch (Exception)
+        {
+            // A jump is a convenience; a layout that is not realised yet must not fail the page.
+        }
+    }
+
+    private void HeroViewClick(object sender, RoutedEventArgs e)
+    {
+        if (!HasStudioImages)
+        {
+            reportNoticeText = CarInfoText.NoImage;
+            Refresh();
+            return;
+        }
+
+        heroView = (sender as FrameworkElement)?.Tag as string ?? "exterior";
+        ShowHeroImage();
+        Refresh();
+    }
+
+    /// <summary>The supplied studio image for the chosen view, or the model's outline without one.</summary>
+    private void ShowHeroImage()
+    {
+        if (!CanExposeIdentity)
+        {
+            CarPicture.ModelName = null;
+            CarPicture.Image = null;
+            return;
+        }
+
+        CarPicture.ModelName = ModelNameText;
+        CarPicture.Image = HasStudioImages && details?.StudioImages is { } images
+            && images.TryGetValue(heroView, out var uri)
+                ? uri
+                : null;
+    }
+
+    /// <summary>The view choice only appears when studio images exist for the car.</summary>
+    public Visibility HeroSelectorVisibility =>
+        VisibleWhen(CanExposeIdentity && HasStudioImages);
+
+    private void CopyVinClick(object sender, RoutedEventArgs e)
+    {
+        if (!CanExposeIdentity)
+        {
+            return;
+        }
+
+        var value = PrivacyRedactionEnabled
+            ? Text("Car.Info.CopyVin.Redacted", CarInfoText.Redacted)
+            : VinTextValue;
+        CopyToClipboard(value,
+            PrivacyRedactionEnabled
+                ? Text("Car.Info.CopyVin.NoticeRedacted", "The VIN was withheld — privacy redaction is on")
+                : Text("Car.Info.CopyVin.Notice", "VIN copied to clipboard"));
+    }
+
+    private void CopyReportClick(object sender, RoutedEventArgs e)
+    {
+        if (!CanExposeIdentity)
+        {
+            return;
+        }
+
+        var text = CarInfoExporter.VehicleReport(
+            TitleTextValue, VinTextValue,
+            allSections, Now, AgeWithTime, PrivacyRedactionEnabled);
+        CopyToClipboard(text, Text("Car.Info.Report.Copied", "Vehicle report copied to clipboard"));
+    }
+
+    private void CopyHandoverClick(object sender, RoutedEventArgs e)
+    {
+        if (!CanExposeIdentity)
+        {
+            return;
+        }
+
+        var text = CarInfoExporter.HandoverPack(
+            TitleTextValue, VinTextValue,
+            allSections, Now, AgeWithTime, PrivacyRedactionEnabled);
+        CopyToClipboard(text, Text("Car.Info.Handover.Copied", "Handover pack copied to clipboard"));
+    }
+
+    private void ExportPassportClick(object sender, RoutedEventArgs e)
+    {
+        if (!CanExposeIdentity)
+        {
+            return;
+        }
+
+        var section = allSections.FirstOrDefault(candidate =>
+            string.Equals(candidate.AnchorId, "factory-passport", StringComparison.Ordinal));
+        if (section is null)
+        {
+            reportNoticeText = Text("Car.Info.Passport.None", "No factory passport was reported");
+            Refresh();
+            return;
+        }
+
+        var csv = CarInfoExporter.PassportCsv(section.Title, section.Rows, Now, AgeWithTime, PrivacyRedactionEnabled);
+        CopyToClipboard(csv, Text("Car.Info.Passport.Copied", "Factory passport CSV copied to clipboard"));
+    }
+
+    private void ExportAwardClick(object sender, RoutedEventArgs e)
+    {
+        if (!CanExposeIdentity)
+        {
+            return;
+        }
+
+        var section = allSections.FirstOrDefault(candidate =>
+            string.Equals(candidate.AnchorId, "award-passport", StringComparison.Ordinal));
+        if (section is null || section.Rows.All(row => !row.HasValue))
+        {
+            reportNoticeText = Text("Car.Info.Award.None", "No award passport was reported");
+            Refresh();
+            return;
+        }
+
+        var csv = CarInfoExporter.PassportCsv(section.Title, section.Rows, Now, AgeWithTime, PrivacyRedactionEnabled);
+        CopyToClipboard(csv, Text("Car.Info.Award.Copied", "Award passport CSV copied to clipboard"));
+    }
+
+    private void OpenSectionLinkClick(object sender, RoutedEventArgs e)
+    {
+        var anchor = (sender as Button)?.Tag as string;
+        var section = allSections.FirstOrDefault(candidate =>
+            string.Equals(candidate.AnchorId, anchor, StringComparison.Ordinal));
+        if (section?.Link is not { } uri)
+        {
+            return;
+        }
+
+        if (!LocationConsentEnabled || PrivacyRedactionEnabled)
+        {
+            reportNoticeText = ConsentNoteText.Length > 0
+                ? ConsentNoteText
+                : RedactionNoteText;
+            Refresh();
+            return;
+        }
+
+        _ = Launch(uri);
+    }
+
+    private void OpenSectionNavigationClick(object sender, RoutedEventArgs e)
+    {
+        var anchor = (sender as Button)?.Tag as string;
+        var section = allSections.FirstOrDefault(candidate =>
+            string.Equals(candidate.AnchorId, anchor, StringComparison.Ordinal));
+        if (section?.SettingsDestination is { } settings)
+        {
+            SettingsRequested?.Invoke(this, settings);
+        }
+        else if (section?.NavigationDestination is { } destination)
+        {
+            Request(destination);
+        }
+    }
+
+    private async Task Launch(Uri uri)
+    {
+        try
+        {
+            var accepted = uriLauncher is not null
+                ? await uriLauncher(uri)
+                : await Launcher.LaunchUriAsync(uri);
+            reportNoticeText = accepted
+                ? Text("Car.Info.Maps.Opened", "Maps link opened")
+                : Text("Car.Info.Maps.Rejected", "The operating system did not open the maps link");
+        }
+        catch (Exception)
+        {
+            reportNoticeText = Text("Car.Info.Maps.Failed", "The maps link could not be opened");
+        }
+
+        Refresh();
+    }
+
+    private void CopyToClipboard(string value, string notice)
+    {
+        try
+        {
+            var package = new DataPackage();
+            package.SetText(value);
+            Clipboard.SetContent(package);
+            reportNoticeText = notice;
+        }
+        catch (Exception)
+        {
+            reportNoticeText = Text("Car.Info.Copy.Failed", "Copy failed — nothing was changed");
+        }
+
+        Refresh();
+    }
+
+    private void OpenNowClick(object sender, RoutedEventArgs e) => Request(ViewSurface.Now);
+
+    private void OpenLogClick(object sender, RoutedEventArgs e) => Request(ViewSurface.Log);
+
+    private void Request(ViewSurface surface)
+    {
+        Navigation = Navigation.SelectTab(surface);
+        NavigateRequested?.Invoke(this, surface);
+    }
+}
+
+/// <summary>One figure-over-label specification row, keyed to its stable section anchor.</summary>
+public sealed class CarSpecificationRow
+{
+    public CarSpecificationRow(
+        string anchorId,
+        string label,
+        string value,
+        string stateText,
+        string freshnessText,
+        int tabIndex)
+    {
+        AnchorId = anchorId;
+        Label = label;
+        Value = value;
+        StateText = stateText;
+        FreshnessText = freshnessText;
+        TabIndex = tabIndex;
+        AutomationText = $"{label}, {value}";
+    }
+
+    public string AnchorId { get; }
+    public string Label { get; }
+    public string Value { get; }
+    public string StateText { get; }
+    public string FreshnessText { get; }
+    public int TabIndex { get; }
+    public string AutomationText { get; }
+}
+
+/// <summary>One figure over its muted label, drawn in the three-column figure grid under the VIN.</summary>
+public sealed class CarSpecFigure : INotifyPropertyChanged
+{
+    private double columnWidth = double.NaN;
+
+    public CarSpecFigure(string value, string label)
+    {
+        Value = value;
+        Label = label;
+    }
+
+    public string Value { get; }
+    public string Label { get; }
+
+    /// <summary>Width the page gives the figure; NaN lets the layout size it.</summary>
+    public double ColumnWidth
+    {
+        get => columnWidth;
+        set
+        {
+            if (columnWidth.Equals(value))
+            {
+                return;
+            }
+
+            columnWidth = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ColumnWidth)));
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+}
