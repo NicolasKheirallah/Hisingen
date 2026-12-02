@@ -412,5 +412,66 @@ extension VehicleDatabase {
                 logger.error("Manual-cost schema migration remains incomplete; it will retry next launch")
             }
         }
+
+        // v12: durable monthly summaries and odometer anchors survive source-row retention.
+        if version == 11 {
+            do {
+                try db.withTransaction {
+                    try db.execute(sql: """
+                        CREATE TABLE IF NOT EXISTS monthly_vehicle_rollups (
+                            vin TEXT NOT NULL,
+                            month TEXT NOT NULL,
+                            payload BLOB NOT NULL,
+                            PRIMARY KEY (vin, month)
+                        );
+                        CREATE TABLE IF NOT EXISTS monthly_odometer_anchors (
+                            vin TEXT NOT NULL PRIMARY KEY,
+                            archived_before REAL NOT NULL,
+                            odometer_km REAL NOT NULL
+                        );
+                        PRAGMA user_version = 12;
+                        """)
+                }
+                version = 12
+            } catch {
+                logger.error("Monthly history migration failed; it will retry next launch: \(error, privacy: .public)")
+            }
+        }
+
+        // v13: preserve currency provenance for price-bearing history records.
+        if version == 12 {
+            do {
+                try db.withTransaction {
+                    try addCurrencyColumns()
+                    try db.execute(sql: "PRAGMA user_version = 13;")
+                }
+                version = 13
+            } catch {
+                logger.error("History currency migration failed; it will retry next launch: \(error, privacy: .public)")
+            }
+        }
+
+        // The original v13 branch added charging_sessions.currency_code after its first v13
+        // migration had already shipped locally. Reconcile the complete v13 shape idempotently.
+        if version == 13 {
+            do {
+                try db.withTransaction {
+                    try addCurrencyColumns()
+                }
+            } catch {
+                logger.error("Schema 13 currency reconciliation failed; it will retry next launch: \(error, privacy: .public)")
+            }
+        }
+    }
+
+    private func addCurrencyColumns() throws {
+        for table in [
+            "charging_sessions",
+            "fuel_entries",
+            "maintenance_entries",
+            "vehicle_ownership"
+        ] where !columnExists(table: table, column: "currency_code") {
+            try db.execute(sql: "ALTER TABLE \(table) ADD COLUMN currency_code TEXT;")
+        }
     }
 }

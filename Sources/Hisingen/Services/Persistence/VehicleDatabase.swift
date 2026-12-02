@@ -96,7 +96,7 @@ final class VehicleDatabase: @unchecked Sendable {
 
     /// The highest `PRAGMA user_version` this build knows how to migrate to. Bump it in
     /// lockstep with a new block in `runMigrations(from:)`.
-    static let latestSchemaVersion = 11
+    static let latestSchemaVersion = 13
 
     /// A store on disk whose `PRAGMA user_version` is past this build's ceiling. It was written
     /// by a newer Hisingen, so its tables and columns are not what this build's SQL assumes.
@@ -381,7 +381,8 @@ final class VehicleDatabase: @unchecked Sendable {
             summary_version INTEGER NOT NULL DEFAULT 2,
             pending_stop_count INTEGER NOT NULL DEFAULT 0,
             estimated_cost REAL,
-            cost_manually_edited INTEGER NOT NULL DEFAULT 0
+            cost_manually_edited INTEGER NOT NULL DEFAULT 0,
+            currency_code TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_charging_sessions_vin ON charging_sessions(vin, started_at DESC);
 
@@ -481,7 +482,8 @@ final class VehicleDatabase: @unchecked Sendable {
             date REAL NOT NULL,
             liters REAL NOT NULL,
             price_per_liter REAL NOT NULL,
-            odometer_km REAL
+            odometer_km REAL,
+            currency_code TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_fuel_vin ON fuel_entries(vin, date DESC);
 
@@ -496,7 +498,8 @@ final class VehicleDatabase: @unchecked Sendable {
             kind TEXT NOT NULL,
             title TEXT NOT NULL,
             notes TEXT,
-            cost REAL
+            cost REAL,
+            currency_code TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_maintenance_vin ON maintenance_entries(vin, date DESC);
 
@@ -507,7 +510,20 @@ final class VehicleDatabase: @unchecked Sendable {
             vin TEXT PRIMARY KEY NOT NULL,
             purchase_price REAL NOT NULL,
             purchase_date REAL NOT NULL,
-            annual_decline_percent REAL NOT NULL
+            annual_decline_percent REAL NOT NULL,
+            currency_code TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS monthly_vehicle_rollups (
+            vin TEXT NOT NULL,
+            month TEXT NOT NULL,
+            payload BLOB NOT NULL,
+            PRIMARY KEY (vin, month)
+        );
+        CREATE TABLE IF NOT EXISTS monthly_odometer_anchors (
+            vin TEXT NOT NULL PRIMARY KEY,
+            archived_before REAL NOT NULL,
+            odometer_km REAL NOT NULL
         );
 
         CREATE TABLE IF NOT EXISTS air_quality_history (

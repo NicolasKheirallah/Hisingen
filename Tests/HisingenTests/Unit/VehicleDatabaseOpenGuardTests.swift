@@ -112,6 +112,23 @@ struct VehicleDatabaseOpenGuardTests {
         #expect(database.snapshots.loadSnapshot(for: "GUARD-CURRENT-VIN")?.energy.batteryPercentage == 61)
     }
 
+    @Test func aSchema13StoreWrittenByTheOwnershipCostBranchOpens() throws {
+        let raw = try SQLiteDatabase.inMemory()
+        try raw.execute(sql: "PRAGMA user_version = 13;")
+
+        let database = VehicleDatabase(database: raw)
+
+        #expect(database.storageAvailable)
+        #expect(database.schemaIncompatibility == nil)
+        #expect(database.schemaVersion() == 13)
+        let hasCurrency = try raw.query(sql: """
+            SELECT COUNT(*) FROM pragma_table_info('charging_sessions') WHERE name = 'currency_code';
+            """) { _ in } process: { statement -> Bool in
+            try statement.stepOrThrow() && (statement.columnInt64(at: 0) ?? 0) == 1
+        }
+        #expect(hasCurrency)
+    }
+
     // MARK: - Corruption quarantine
 
     @Test func aDatabaseThatFailsQuickCheckIsMovedAsideNotDeleted() throws {
