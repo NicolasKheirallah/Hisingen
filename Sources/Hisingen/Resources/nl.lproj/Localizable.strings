@@ -2423,7 +2423,7 @@
 "The target vehicle could not be loaded." = "Het doelvoertuig kon niet worden geladen.";
 "Charging Planner" = "Laadplanner";
 "Smart Charging Planner" = "Slimme laadplanner";
-"Show the cheapest charging window to your charge limit, from Swedish spot prices" = "Toont het goedkoopste laadvenster tot je laadlimiet, op basis van Zweedse spotprijzen";
+"Show the cheapest charging window to your charge limit" = "Toont het goedkoopste laadvenster tot je laadlimiet";
 "Price Zone" = "Prijszone";
 "Spot-price area you live in" = "Spotprijsgebied waar je woont";
 "Charging Power" = "Laadvermogen";
@@ -4453,3 +4453,7 @@
 "The cap filters suggested charging windows using past household demand. It does not control the charger." = "De limiet filtert voorgestelde laadmomenten op basis van eerder verbruik. De limiet stuurt de lader niet aan.";
 "%@ to %@ over %@ while conditioning was reported active." = "Van %@ naar %@ in %@ terwijl de voorconditionering als actief werd gemeld.";
 "Some apparent loss may reverse as the battery warms." = "Een deel van het schijnbare verlies kan verdwijnen als de accu opwarmt.";
+"ENTSO-E Transparency Platform" = "ENTSO-E-transparantieplatform";
+"ENTSO-E Transparency Platform · %@" = "ENTSO-E-transparantieplatform · %@";
+"ENTSO-E rejected this token. Check that the whole token was copied and that it is still active." = "ENTSO-E heeft dit token afgewezen. Controleer of het hele token is gekopieerd en nog actief is.";
+"ENTSO-E did not answer, so the token could not be checked. Nothing was saved; try again in a moment." = "ENTSO-E reageerde niet, waardoor het token niet kon worden gecontroleerd. Er is niets opgeslagen; probeer het zo nogmaals.";

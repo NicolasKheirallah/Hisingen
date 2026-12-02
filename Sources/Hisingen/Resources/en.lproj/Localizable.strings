@@ -2517,7 +2517,7 @@
 
 "Charging Planner" = "Charging Planner";
 "Smart Charging Planner" = "Smart Charging Planner";
-"Show the cheapest charging window to your charge limit, from Swedish spot prices" = "Show the cheapest charging window to your charge limit, from Swedish spot prices";
+"Show the cheapest charging window to your charge limit" = "Show the cheapest charging window to your charge limit";
 "Price Zone" = "Price Zone";
 "Spot-price area you live in" = "Spot-price area you live in";
 "Charging Power" = "Charging Power";
@@ -4461,3 +4461,7 @@
 "The cap filters suggested charging windows using past household demand. It does not control the charger." = "The cap filters suggested charging windows using past household demand. It does not control the charger.";
 "%@ to %@ over %@ while conditioning was reported active." = "%@ to %@ over %@ while conditioning was reported active.";
 "Some apparent loss may reverse as the battery warms." = "Some apparent loss may reverse as the battery warms.";
+"ENTSO-E Transparency Platform" = "ENTSO-E Transparency Platform";
+"ENTSO-E Transparency Platform · %@" = "ENTSO-E Transparency Platform · %@";
+"ENTSO-E rejected this token. Check that the whole token was copied and that it is still active." = "ENTSO-E rejected this token. Check that the whole token was copied and that it is still active.";
+"ENTSO-E did not answer, so the token could not be checked. Nothing was saved; try again in a moment." = "ENTSO-E did not answer, so the token could not be checked. Nothing was saved; try again in a moment.";

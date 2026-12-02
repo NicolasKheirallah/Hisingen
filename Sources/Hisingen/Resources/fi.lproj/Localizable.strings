@@ -2415,7 +2415,7 @@
 "The target vehicle could not be loaded." = "Kohdeajoneuvoa ei voitu ladata.";
 "Charging Planner" = "Lataussuunnittelija";
 "Smart Charging Planner" = "Älykäs lataussuunnittelu";
-"Show the cheapest charging window to your charge limit, from Swedish spot prices" = "Näyttää halvimman latausikkunan latausrajaasi asti Ruotsin spot-hintojen perusteella";
+"Show the cheapest charging window to your charge limit" = "Näyttää halvimman latausikkunan latausrajaasi asti";
 "Price Zone" = "Hinta-alue";
 "Spot-price area you live in" = "Sähkönhinta-alue, jossa asut";
 "Charging Power" = "Latausteho";
@@ -4445,3 +4445,7 @@
 "The cap filters suggested charging windows using past household demand. It does not control the charger." = "Raja suodattaa latausehdotuksia kodin aiemman kulutuksen perusteella. Se ei ohjaa laturia.";
 "%@ to %@ over %@ while conditioning was reported active." = "Varaus laski tasolta %@ tasolle %@ ajassa %@, kun esilämmitys ilmoitettiin aktiiviseksi.";
 "Some apparent loss may reverse as the battery warms." = "Osa näennäisestä häviöstä voi palautua akun lämmetessä.";
+"ENTSO-E Transparency Platform" = "ENTSO-E-läpinäkyvyysalusta";
+"ENTSO-E Transparency Platform · %@" = "ENTSO-E-läpinäkyvyysalusta · %@";
+"ENTSO-E rejected this token. Check that the whole token was copied and that it is still active." = "ENTSO-E hylkäsi tämän tunnuksen. Tarkista, että koko tunnus kopioitiin ja että se on edelleen aktiivinen.";
+"ENTSO-E did not answer, so the token could not be checked. Nothing was saved; try again in a moment." = "ENTSO-E ei vastannut, joten tunnusta ei voitu tarkistaa. Mitään ei tallennettu; yritä hetken kuluttua uudelleen.";

@@ -471,7 +471,8 @@ struct ChargingPlannerDecisionsTests {
             energyKwh: 10,
             averagePrice: 0.5,
             currentPrice: 1.0,
-            savings: 5
+            savings: 5,
+            currency: "SEK"
         )
     }
 

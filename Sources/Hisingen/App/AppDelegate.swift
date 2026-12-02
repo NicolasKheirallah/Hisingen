@@ -81,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
         )
         preferences.migrateLegacyDefaults()
         preferences.migrateRenamedThemeIdentifiersOnce()
+        preferences.migrateMarketCountryOnce()
         preferences.migrateLegacyPassword()
         // Applied after the legacy-defaults migration: on the one launch that carries the
         // old domain's keys over, the migrated appearance is the one that must take effect.
