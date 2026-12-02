@@ -3229,6 +3229,7 @@
 "Vehicle Calculation. Share of the period's energy used for driving, climate, the battery and other systems." = "Voertuigberekening. Aandeel van de energie in de periode die is gebruikt voor rijden, klimaat, de accu en andere systemen.";
 "Cold Battery" = "Koude accu";
 "Charging power may be limited while the battery is cold." = "Het laadvermogen kan beperkt zijn zolang de accu koud is.";
+"Possible DC taper" = "Mogelijke afname van DC-laadvermogen";
 "Other" = "Overig";
 "Bulb failure" = "Lampdefect";
 "Include VIN and registration" = "VIN en registratie opnemen";
@@ -4430,5 +4431,28 @@
 "The Hisingen app did not accept the request, so nothing was sent. Try again." = "De Hisingen-app heeft de aanvraag niet geaccepteerd, dus er is niets verzonden. Probeer het opnieuw.";
 "Waiting for the Hisingen app to finish the request." = "Wachten tot de Hisingen-app de aanvraag heeft afgerond.";
 "The running Hisingen app did not answer the refresh. Quit Hisingen to refresh from the saved session." = "De actieve Hisingen-app reageerde niet op de vernieuwingsaanvraag. Sluit Hisingen af om te vernieuwen vanuit de opgeslagen sessie.";
+
+// Solar charging advice.
+"Solar charging advice" = "Advies voor laden op zonne-energie";
+"Solar advice is available at the paired charger." = "Het zonneadvies is beschikbaar bij de gekoppelde lader.";
+"Link a charger to a saved charge location to see solar advice." = "Koppel een lader aan een opgeslagen laadlocatie om zonneadvies te zien.";
+"Choose the paired charge location for this forecast." = "Kies de gekoppelde laadlocatie voor deze prognose.";
+"Solar advice needs a current battery reading and charge limit." = "Voor zonneadvies zijn een recente accustand en een laadlimiet nodig.";
+"Waiting for a live grid reading with export data." = "Wachten op een actuele meting van teruglevering aan het stroomnet.";
+"Grid export" = "Teruglevering aan het net";
+"Estimated panel output" = "Geschat zonnevermogen";
+"Grid export and forecast output cover the planned charging rate." = "De teruglevering en het verwachte zonnevermogen dekken het geplande laadvermogen.";
+"Grid export or forecast output is below the planned charging rate." = "De teruglevering of het verwachte zonnevermogen ligt onder het geplande laadvermogen.";
+"Stronger sun forecast at %@." = "Meer zon verwacht om %@.";
+"Any hour" = "Elk uur";
+"One peak per day" = "Eén piek per dag";
+"One peak per day, half weight at night" = "Eén piek per dag, ’s nachts half gewogen";
+"Monthly Demand Peaks" = "Maandelijkse vermogenspieken";
+"Demand rule" = "Regel voor vermogenspieken";
+"No completed meter hours available." = "Geen volledige meeturen beschikbaar.";
+"Estimated household cap" = "Geschatte vermogenslimiet van het huishouden";
+"Estimated household cap: %@" = "Geschatte vermogenslimiet van het huishouden: %@";
+"No window fits the cap with available meter data." = "Met de beschikbare metergegevens past geen tijdvak binnen de limiet.";
+"The cap filters suggested charging windows using past household demand. It does not control the charger." = "De limiet filtert voorgestelde laadmomenten op basis van eerder verbruik. De limiet stuurt de lader niet aan.";
 "%@ to %@ over %@ while conditioning was reported active." = "Van %@ naar %@ in %@ terwijl de voorconditionering als actief werd gemeld.";
 "Some apparent loss may reverse as the battery warms." = "Een deel van het schijnbare verlies kan verdwijnen als de accu opwarmt.";
