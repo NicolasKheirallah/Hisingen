@@ -1,0 +1,1 @@
+- **Windows Log calculates period results outside the page.** Range filtering, trends and empty states now share a testable presentation model.

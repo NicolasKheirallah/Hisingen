@@ -1,0 +1,1 @@
+- **Corrected the Windows charge-port fixture.** The expected side now matches the provider ordinal and the macOS decoder.

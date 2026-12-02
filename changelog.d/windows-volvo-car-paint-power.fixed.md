@@ -1,0 +1,1 @@
+- **Car shows Volvo paint and power when vehicle details supply them.** Windows carries the same fields as the macOS decoder into the Car overview.

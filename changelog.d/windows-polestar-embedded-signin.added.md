@@ -1,0 +1,1 @@
+- **Polestar sign-in can now use an embedded browser.** The Windows app opens the authorization page in a WebView2 window that intercepts the redirect before it navigates, so the callback does not have to be pasted back. If WebView2 is unavailable or fails, the app falls back to the system browser and the existing paste handoff; no cookies, codes or tokens are logged.

@@ -1,0 +1,237 @@
+<UserControl
+    x:Class="Hisingen.App.Views.HomeChargerCard"
+    x:Uid="HomeChargerCardRoot"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Hisingen.App.Views">
+    <StackPanel Spacing="12">
+        <Grid ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <FontIcon
+                x:Name="ChargingMark"
+                VerticalAlignment="Center"
+                FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                FontSize="18"
+                Foreground="{ThemeResource HisingenLiveBrush}"
+                Glyph="&#xE945;"
+                Visibility="{x:Bind Visible(ViewModel.IsCharging), Mode=OneWay}"
+                AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock
+                Grid.Column="1"
+                Style="{StaticResource HisSectionHeadingTextStyle}"
+                Text="{x:Bind ViewModel.TitleText, Mode=OneWay}"
+                TextWrapping="Wrap"
+                AutomationProperties.HeadingLevel="Level2"
+                AutomationProperties.Name="{x:Bind ViewModel.TitleAutomationName, Mode=OneWay}" />
+        </Grid>
+
+        <StackPanel
+            x:Uid="HomeChargerSignInPanel"
+            Spacing="4"
+            Visibility="{x:Bind Visible(ViewModel.NeedsSavedLogin), Mode=OneWay}">
+            <TextBlock
+                x:Uid="HomeChargerSignInRequired"
+                Style="{StaticResource HisBodyStrongTextStyle}"
+                Text="Sign in required" />
+            <TextBlock
+                x:Uid="HomeChargerSignInHint"
+                Style="{StaticResource HisLabelTextStyle}"
+                Text="Sign in to the charger's service in Settings to show this card." />
+            <Button
+                x:Uid="HomeChargerSignInButton"
+                Style="{StaticResource HisNavigationRowStyle}"
+                Click="SignInClick">
+                <TextBlock
+                    x:Uid="HomeChargerSignInButtonLabel"
+                    FontWeight="Medium"
+                    Text="Open sign-in settings" />
+            </Button>
+        </StackPanel>
+
+        <Border
+            Style="{StaticResource HisNoticeStyle}"
+            Visibility="{x:Bind RejectedVisible(ViewModel.LoginRejected, ViewModel.NeedsSavedLogin), Mode=OneWay}">
+            <TextBlock
+                x:Uid="HomeChargerLoginRejected"
+                Style="{StaticResource HisBodyTextStyle}"
+                Text="The saved login was rejected. Sign in again in Settings." />
+        </Border>
+
+        <StackPanel Spacing="12" Visibility="{x:Bind MainVisible(ViewModel.NeedsSavedLogin), Mode=OneWay}">
+            <StackPanel Spacing="2">
+                <TextBlock
+                    Style="{StaticResource HisLabelTextStyle}"
+                    Text="{x:Bind ViewModel.VehicleLineText, Mode=OneWay}"
+                    AutomationProperties.Name="{x:Bind ViewModel.VehicleAutomationName, Mode=OneWay}" />
+                <TextBlock
+                    x:Uid="HomeChargerLastKnown"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    Text="Last known readings"
+                    Visibility="{x:Bind Visible(ViewModel.IsStale), Mode=OneWay}" />
+            </StackPanel>
+
+            <Grid
+                ColumnSpacing="24"
+                Visibility="{x:Bind FullVisible(IsSummary), Mode=OneWay}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Spacing="4">
+                    <TextBlock
+                        Style="{StaticResource HisFigureTextStyle}"
+                        Foreground="{ThemeResource HisingenInkBrush}"
+                        Opacity="{x:Bind FigureOpacity(ViewModel.WallPowerText), Mode=OneWay}"
+                        Text="{x:Bind Figure(ViewModel.WallPowerText), Mode=OneWay}"
+                        TextWrapping="Wrap"
+                        AutomationProperties.Name="{x:Bind FigureName(ViewModel.WallPowerText, ViewModel.WallPowerAutomationName, 'HomeChargerWallPowerLabel', 'Wall power'), Mode=OneWay}" />
+                    <TextBlock
+                        Style="{StaticResource HisLabelTextStyle}"
+                        Text="{x:Bind WallPowerLabel(ViewModel.IsWallPowerMeasured), Mode=OneWay}" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="4">
+                    <TextBlock
+                        Style="{StaticResource HisFigureTextStyle}"
+                        Opacity="{x:Bind FigureOpacity(ViewModel.SessionEnergyText), Mode=OneWay}"
+                        Text="{x:Bind Figure(ViewModel.SessionEnergyText), Mode=OneWay}"
+                        TextWrapping="Wrap"
+                        AutomationProperties.Name="{x:Bind FigureName(ViewModel.SessionEnergyText, ViewModel.SessionEnergyAutomationName, 'HomeChargerSessionEnergyLabel', 'Session energy'), Mode=OneWay}" />
+                    <TextBlock
+                        Style="{StaticResource HisLabelTextStyle}"
+                        Text="{x:Bind SessionEnergyLabel(ViewModel.IsSessionEnergyMeasured), Mode=OneWay}" />
+                </StackPanel>
+            </Grid>
+
+            <TextBlock
+                Style="{StaticResource HisLabelTextStyle}"
+                Text="{x:Bind ViewModel.PhaseLineText, Mode=OneWay}"
+                Visibility="{x:Bind PhaseVisible(ViewModel.HasPhaseLine, IsSummary), Mode=OneWay}" />
+
+            <StackPanel>
+                <Rectangle
+                    Style="{StaticResource HisHairline}"
+                    Visibility="{x:Bind FullVisible(IsSummary), Mode=OneWay}" />
+                <StackPanel Spacing="2" Padding="0,10">
+                    <TextBlock
+                        x:Name="ChargerStateValue"
+                        Style="{StaticResource HisValueTextStyle}"
+                        FontSize="{x:Bind StateFontSize(IsSummary), Mode=OneWay}"
+                        Text="{x:Bind ViewModel.ChargerStateText, Mode=OneWay}"
+                        TextWrapping="Wrap"
+                        AutomationProperties.Name="{x:Bind ViewModel.ChargerAutomationName, Mode=OneWay}" />
+                    <TextBlock
+                        x:Uid="HomeChargerStateLabel"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        Text="Charger"
+                        Visibility="{x:Bind FullVisible(IsSummary), Mode=OneWay}" />
+                    <TextBlock
+                        Style="{StaticResource HisLabelTextStyle}"
+                        Text="{x:Bind ViewModel.ConnectionEvidenceText, Mode=OneWay}"
+                        Visibility="{x:Bind Visible(ViewModel.HasConnectionEvidence), Mode=OneWay}" />
+                </StackPanel>
+                <Rectangle Style="{StaticResource HisHairline}" Visibility="{x:Bind PlanRuleVisible(ViewModel.HasPlan, IsSummary), Mode=OneWay}" />
+                <StackPanel
+                    Spacing="2"
+                    Padding="0,10"
+                    Visibility="{x:Bind Visible(ViewModel.HasPlan), Mode=OneWay}">
+                    <TextBlock
+                        Style="{StaticResource HisValueTextStyle}"
+                        FontSize="{x:Bind PlanFontSize(IsSummary), Mode=OneWay}"
+                        Foreground="{x:Bind PlanBrush(IsSummary), Mode=OneWay}"
+                        Text="{x:Bind ViewModel.PlanText, Mode=OneWay}"
+                        TextWrapping="Wrap"
+                        AutomationProperties.Name="{x:Bind ViewModel.PlanAutomationName, Mode=OneWay}" />
+                    <TextBlock
+                        x:Uid="HomeChargerPlanLabel"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        Text="Plan"
+                        Visibility="{x:Bind FullVisible(IsSummary), Mode=OneWay}" />
+                </StackPanel>
+                <Rectangle
+                    Style="{StaticResource HisHairline}"
+                    Visibility="{x:Bind FullVisible(IsSummary), Mode=OneWay}" />
+            </StackPanel>
+
+            <Border
+                x:Uid="HomeChargerNoticePanel"
+                Style="{StaticResource HisNoticeStyle}"
+                Visibility="{x:Bind Visible(ViewModel.HasNotice), Mode=OneWay}">
+                <StackPanel Spacing="2">
+                    <TextBlock
+                        Style="{StaticResource HisBodyTextStyle}"
+                        Text="{x:Bind ViewModel.NoticeText, Mode=OneWay}" />
+                    <TextBlock
+                        Style="{StaticResource HisLabelTextStyle}"
+                        Text="{x:Bind ViewModel.NoticeDetailText, Mode=OneWay}"
+                        Visibility="{x:Bind Visible(ViewModel.HasNoticeDetail), Mode=OneWay}" />
+                </StackPanel>
+            </Border>
+
+            <TextBlock
+                Style="{StaticResource HisCaptionTextStyle}"
+                Text="{x:Bind ViewModel.FreshnessText, Mode=OneWay}"
+                Visibility="{x:Bind Visible(ViewModel.HasFreshness), Mode=OneWay}" />
+
+            <local:NowWrapPanel
+                x:Uid="HomeChargerActionsPanel"
+                Visibility="{x:Bind FullVisible(IsSummary), Mode=OneWay}">
+                <Button
+                    x:Uid="HomeChargerChargeNowButton"
+                    Style="{StaticResource HisOutlinedButtonStyle}"
+                    IsEnabled="{x:Bind ViewModel.CanSendCommands, Mode=OneWay}"
+                    Click="ChargeNowClick"
+                    Visibility="{x:Bind Visible(ViewModel.ShowChargeNow), Mode=OneWay}">
+                    <TextBlock x:Uid="HomeChargerChargeNowLabel" Text="Charge Now" />
+                </Button>
+                <Button
+                    x:Uid="HomeChargerPauseButton"
+                    Style="{StaticResource HisOutlinedButtonStyle}"
+                    IsEnabled="{x:Bind ViewModel.CanSendCommands, Mode=OneWay}"
+                    Click="PauseClick"
+                    Visibility="{x:Bind Visible(ViewModel.ShowPause), Mode=OneWay}">
+                    <TextBlock x:Uid="HomeChargerPauseLabel" Text="Pause" />
+                </Button>
+                <Button
+                    x:Uid="HomeChargerResumeButton"
+                    Style="{StaticResource HisOutlinedButtonStyle}"
+                    IsEnabled="{x:Bind ViewModel.CanSendCommands, Mode=OneWay}"
+                    Click="ResumeClick"
+                    Visibility="{x:Bind Visible(ViewModel.ShowResume), Mode=OneWay}">
+                    <TextBlock x:Uid="HomeChargerResumeLabel" Text="Resume" />
+                </Button>
+                <Button
+                    x:Uid="HomeChargerEditPlanButton"
+                    Style="{StaticResource HisOutlinedButtonStyle}"
+                    IsEnabled="{x:Bind ViewModel.CanEditPlan, Mode=OneWay}"
+                    Click="EditPlanClick"
+                    Visibility="{x:Bind Visible(ViewModel.ShowEditPlan), Mode=OneWay}">
+                    <TextBlock x:Uid="HomeChargerEditPlanLabel" Text="Edit plan" />
+                </Button>
+            </local:NowWrapPanel>
+            <TextBlock
+                Style="{StaticResource HisLabelTextStyle}"
+                Text="{x:Bind PendingText(ViewModel.IsStartPending, ViewModel.IsPausePending), Mode=OneWay}"
+                Visibility="{x:Bind PendingVisible(ViewModel.IsStartPending, ViewModel.IsPausePending, IsSummary), Mode=OneWay}" />
+
+            <Button
+                x:Uid="OpenInPlanFromChargerButton"
+                Style="{StaticResource HisNavigationRowStyle}"
+                Click="OpenPlanClick"
+                Visibility="{x:Bind OpenPlanVisible(ViewModel.ShowsScheduleActions, IsSummary), Mode=OneWay}">
+                <StackPanel Spacing="2">
+                    <TextBlock
+                        x:Uid="OpenInPlanFromChargerLabel"
+                        FontWeight="Medium"
+                        Text="Open in Plan" />
+                    <TextBlock
+                        x:Uid="OpenInPlanFromChargerDetail"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        Text="Home charger, schedule and limits" />
+                </StackPanel>
+            </Button>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

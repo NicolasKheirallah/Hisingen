@@ -1,0 +1,1 @@
+- **The Windows tray icon shows charging only when the flyout does.** Without a current charging power it shows the plug or the car instead of the bolt, and does not claim that charging completed.

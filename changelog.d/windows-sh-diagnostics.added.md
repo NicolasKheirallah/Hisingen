@@ -1,0 +1,1 @@
+- **Windows keeps a log file and can export it.** Startup failures and unhandled exceptions are written to a size-limited log with VINs and tokens masked, and Settings → Privacy exports it as a zip file.

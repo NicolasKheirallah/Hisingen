@@ -1,0 +1,1 @@
+- **Windows Settings runs large storage operations off the UI thread.** Settings archives, preference resets, privacy diagnostics exports and Log reloads after history erasure run on a worker.

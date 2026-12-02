@@ -1,0 +1,1 @@
+- **The Windows in-app sign-in browser keeps its profile under per-user local state instead of beside the executable.** A read-only install or a copied app can no longer inherit a browser session left by another directory.

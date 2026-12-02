@@ -1,0 +1,1 @@
+- **Kept the Windows sign-in browser profile in local user data.** Account sign-out clears the browser session, and an interrupted cleanup is retried before the embedded browser opens again.

@@ -1,0 +1,1 @@
+- **Car and Plan share one Polestar charge-location read per refresh.** Saved locations and their schedules now come from the same reply, and Car can display a reported wake reason even when modem and signal readings are missing.

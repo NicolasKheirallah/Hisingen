@@ -1,0 +1,1 @@
+- **Volvo command failures retain uncertain outcomes.** A lost or incomplete response is held against an unsafe retry, and command transports reject read-only grants.

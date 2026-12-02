@@ -1,0 +1,1 @@
+- **Car can open the reported parking spot on a map without storing location history.** The overview uses reported battery capacity when usable capacity is missing.

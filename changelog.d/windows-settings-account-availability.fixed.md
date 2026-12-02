@@ -1,0 +1,1 @@
+- **Windows account settings show which actions are available.** Sign-in uses the existing onboarding flow, and sign-out confirms the whole account instead of offering unsupported vehicle-only sign-out.

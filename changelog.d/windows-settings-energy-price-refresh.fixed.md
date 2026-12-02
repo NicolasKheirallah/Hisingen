@@ -1,0 +1,1 @@
+- **Windows refreshes planner prices after energy settings change.** Changing the price area or Tibber home requests the matching prices without waiting for another vehicle refresh.

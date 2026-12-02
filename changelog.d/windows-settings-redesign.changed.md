@@ -1,0 +1,1 @@
+- **Windows Settings and the welcome and sign-in pages use the Hisingen layout.** Settings has a text-only 220 DIP sidebar with an ink search rule, rows that sit under hairlines with square switches, and the welcome and sign-in pages share a centred 560 DIP column with a larger wordmark and an independence note.

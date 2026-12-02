@@ -1,0 +1,1 @@
+- **The Windows charging planner prices only the part of each interval used.** A charge ending partway through an interval uses the matching fraction when comparing charging windows.

@@ -1,0 +1,1 @@
+- **Diagnostic redaction also masks lower-case VINs echoed by a provider.** Server-supplied refusal detail can no longer reintroduce a vehicle identifier through a case change.

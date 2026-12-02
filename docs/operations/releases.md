@@ -104,6 +104,38 @@ The Pages deployment verifies served callback/feed bytes and referenced release
 assets over HTTPS. Homebrew hashes the published DMG and refuses a cask downgrade.
 Missing Homebrew credentials fail preflight instead of silently skipping a channel.
 
+## Windows artifacts and signing
+
+Windows validation and publication are part of the same Release transaction but keep separate
+evidence gates. `windows-build` reruns the locked x64 and ARM64 restore/build/test/format path,
+publishes the standalone x64 EXE, and generates an application-only SPDX SBOM. The complete
+`windows-required` check for the exact tag SHA remains mandatory for publication; Release-local
+tests never substitute for hosted macOS and Windows proof.
+
+The release signing mode determines the Windows asset matrix:
+
+| Mode | Published Windows assets |
+| --- | --- |
+| Unset or `unsigned` | `Hisingen-win-x64.exe` plus the matching SBOM |
+| `required` | The signed standalone EXE, signed x64 MSIX, stable App Installer descriptor and SBOM |
+
+Required signing is a separate narrow job with no build, test or application execution. It imports
+the PFX only after unsigned bytes are checkpointed, signs and verifies/timestamps the selected
+artifacts, checkpoints the final bytes and removes the certificate and private key. Production
+certificate, publisher, timestamp and descriptor inputs are environment-scoped requirements, not
+defaults. The package embeds the exact validated updater URI and package verification refuses
+missing, BOM, insecure, wrong-port or wrong-architecture values.
+
+The release stage first verifies the notarized macOS manifest and then extends it with the approved
+Windows set. It regenerates `SHA256SUMS`, uploads and downloads each asset, and compares every
+hash before publication. Manual and automatic releases both repeat the complete exact-SHA CI proof
+immediately before release API mutation. ARM64 remains blocked from publication until physical
+hardware evidence is recorded. A remote App Installer deployment, clean install/update/rollback,
+winget and Store submission remain operator evidence outside the repository workflow.
+
+See [the Windows release runbook](../windows/RELEASES.md) for signing inputs, package/feed
+requirements, rollback, and the captured hardware evidence required for future distribution.
+
 ## Retrying failures
 
 Use **Re-run failed jobs** to preserve successful build checkpoints. A publication

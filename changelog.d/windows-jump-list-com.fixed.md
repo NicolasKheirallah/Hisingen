@@ -1,0 +1,1 @@
+- **Windows jump list updates now balance COM initialization.** Repeated refreshes no longer leave an extra initialization on an already initialized thread.

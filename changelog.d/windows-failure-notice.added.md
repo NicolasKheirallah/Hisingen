@@ -1,0 +1,1 @@
+- **Windows surfaces actionable failures in the window.** Refresh, sign-in, restore and hotkey failures now appear in the existing notice area instead of existing only in the log, and the refresh catch handles only expected transport, storage and data errors.

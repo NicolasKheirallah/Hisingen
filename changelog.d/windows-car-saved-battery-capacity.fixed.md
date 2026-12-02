@@ -1,0 +1,1 @@
+- **Car uses the saved usable battery capacity.** The vehicle specification entered in Settings appears in the overview even when the provider supplies no usable capacity.

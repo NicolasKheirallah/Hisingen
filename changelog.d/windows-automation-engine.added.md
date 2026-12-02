@@ -1,0 +1,1 @@
+- **Added Windows automation contracts.** Schedules, geofences, calendar and price triggers, routines and per-rule deduplication are ported with tests.

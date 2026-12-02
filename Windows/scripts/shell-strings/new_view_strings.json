@@ -1,0 +1,23 @@
+{
+  "SetupPassTitle.Text": "Set up Hisingen",
+  "SetupPassAccountSummary.Text": "Pick a starting point. Everything here can be changed later in Settings.",
+  "SetupPassQuickSetup.Text": "Quick setup",
+  "SetupPassRecommended.Content": "Recommended",
+  "SetupPassSafe.Content": "Enable All Safe Features",
+  "SetupPassRemote.Content": "Enable Remote Controls",
+  "SetupPassRemoteHeading.Text": "Remote commands",
+  "SetupPassPolestarHint.Text": "Polestar remote controls run through a separate one-time browser authorization.",
+  "SetupPassAuthorize.Content": "Authorize Remote Commands",
+  "SetupPassDone.Content": "Done",
+  "SetupPassConfirmTitle.Text": "Enable every remote-control feature?",
+  "SetupPassConfirmMessage.Text": "Remote features can change charging, climate, locks, windows, and vehicle software. Each command still requires an explicit action.",
+  "SetupPassConfirmEnable.Content": "Enable Remote Controls",
+  "SetupPassConfirmCancel.Content": "Cancel",
+  "Account": "Account",
+  "NowControlHelp.not-chosen": "Choose the setting in Car first. Nothing was sent.",
+  "NowControlHelp.unsupported": "Not supported by this vehicle.",
+  "NowIdentityRedacted.Text": "Vehicle identity withheld",
+  "NowUnavailable.Text": "Not available",
+  "PlanActionNoHost": "This action needs a connected vehicle. Nothing was sent.",
+  "PlanOwnerVerificationNeeded": "Confirm device ownership before sending this command."
+}

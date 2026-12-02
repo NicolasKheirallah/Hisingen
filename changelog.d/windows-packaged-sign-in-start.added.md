@@ -1,0 +1,1 @@
+- **Installed Windows builds can launch at sign-in.** The General setting controls the Windows startup task for MSIX installs and keeps the existing behavior for standalone builds.

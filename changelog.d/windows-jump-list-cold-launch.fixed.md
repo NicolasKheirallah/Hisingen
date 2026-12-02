@@ -1,0 +1,1 @@
+- **Windows jump list shortcuts work after a cold launch.** Refresh and switch-car shortcuts wait for saved accounts to finish loading.

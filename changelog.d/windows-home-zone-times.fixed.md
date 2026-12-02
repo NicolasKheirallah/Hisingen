@@ -1,0 +1,1 @@
+- **Times and schedules follow the home time zone on Windows.** Times were shown and scheduled in UTC, so Swedish users saw them one or two hours off. Start times, departures and report weeks and months now use the local clock across daylight saving changes.

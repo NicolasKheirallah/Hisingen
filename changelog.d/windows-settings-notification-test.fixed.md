@@ -1,0 +1,1 @@
+- **Windows Settings can send a test notification.** The test respects the master switch and quiet hours without consuming a vehicle alert or scheduling a delayed test.

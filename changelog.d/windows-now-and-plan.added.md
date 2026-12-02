@@ -1,0 +1,1 @@
+- **Added Windows Now and Plan contracts.** Quick controls, card placement, schedule occurrence and cheapest-window planning are ported with tests.

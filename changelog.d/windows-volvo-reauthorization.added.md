@@ -1,0 +1,1 @@
+- **Windows Settings can start Volvo remote command authorization.** The app requests scopes for commands the selected Volvo reports, then verifies the Volvo account when the callback is submitted.

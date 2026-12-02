@@ -1,0 +1,399 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Hisingen.Persistence.Export;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace Hisingen.Persistence.Tests;
+
+/// <summary>Checks the settings archive and the read-only history backup gate against the source rules.</summary>
+[TestClass]
+public sealed class SettingsTransferTests
+{
+    private static Dictionary<string, string> Parsed(string archive)
+    {
+        using var document = JsonDocument.Parse(archive);
+        return document.RootElement.EnumerateObject()
+            .ToDictionary(property => property.Name, property => property.Value.GetString()!, StringComparer.Ordinal);
+    }
+
+    private static JsonObject ValidBackup()
+    {
+        var root = new JsonObject
+        {
+            ["schema"] = HistoryBackupValidator.Schema,
+            ["exportedAt"] = "2026-02-10T08:00:00.0000000+00:00",
+            ["includesCoordinates"] = false,
+            ["provenance"] = HistoryBackupValidator.MacOsProvenance
+        };
+        foreach (var collection in HistoryBackupValidator.Collections)
+        {
+            root[collection] = new JsonArray();
+        }
+
+        return root;
+    }
+
+    private static HistoryBackupValidationResult Validate(JsonObject backup, bool allowLocation = false) =>
+        HistoryBackupValidator.Validate(
+            backup.ToJsonString(), new HistoryBackupValidationOptions { AllowLocation = allowLocation });
+
+    [TestMethod]
+    public void ExportKeepsOnlyAllowlistedKeysAndDropsForbiddenFragments()
+    {
+        var prefs = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["distance_unit"] = "miles",
+            ["history_page_sizes"] = "[20,50]",
+            ["notify_charge_complete"] = "true",
+            ["electricity_price_per_kwh"] = "3.5",
+            ["theme_for_Y"] = "circuitBlue",
+            ["polestar-email"] = "someone@example.com",
+            ["theme_for_vin"] = "circuitBlue",
+            ["api_key"] = "secret",
+            ["session_token"] = "secret",
+            ["nickname"] = "Car",
+            ["volvo_session_identity"] = "legacy",
+            ["persist_location_history"] = "true",
+            ["first_launch_complete"] = "true",
+            ["charging_sessions_v1"] = "[]"
+        };
+
+        var values = Parsed(SettingsTransfer.Export(prefs));
+
+        CollectionAssert.AreEquivalent(
+            new[]
+            {
+                "distance_unit", "history_page_sizes", "notify_charge_complete",
+                "electricity_price_per_kwh", "theme_for_Y"
+            },
+            values.Keys.ToArray());
+        Assert.AreEqual("miles", values["distance_unit"]);
+        Assert.AreEqual("true", values["notify_charge_complete"]);
+        Assert.AreEqual("circuitBlue", values["theme_for_Y"]);
+    }
+
+    [TestMethod]
+    public void ExportRemovesRemoteFeatureGrantsFromTheFeaturesArray()
+    {
+        var prefs = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["enabled_features_v2"] =
+                "[\"notifications\",\"remote-locks\",\"remote-climate\",\"smart-charging-planner\",\"unknown-feature\"]"
+        };
+
+        var archive = SettingsTransfer.Export(prefs);
+        using var features = JsonDocument.Parse(Parsed(archive)["enabled_features_v2"]);
+        var ids = features.RootElement.EnumerateArray().Select(item => item.GetString()).ToArray();
+
+        CollectionAssert.AreEqual(new[] { "notifications", "smart-charging-planner" }, ids);
+    }
+
+    [TestMethod]
+    public void ExportRoundTripsThroughImportWithoutTouchingNonTransferableKeys()
+    {
+        var prefs = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["distance_unit"] = "miles",
+            ["app_theme"] = "hisingen",
+            ["persist_location_history"] = "true"
+        };
+        var archive = SettingsTransfer.Export(prefs);
+        var target = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["panel_size"] = "wide",
+            ["persist_location_history"] = "false",
+            ["volvo_session_identity"] = "volvoID"
+        };
+
+        SettingsTransfer.Import(archive, target);
+
+        Assert.AreEqual("miles", target["distance_unit"]);
+        Assert.AreEqual("hisingen", target["app_theme"]);
+        Assert.IsFalse(target.ContainsKey("panel_size"), "Transferable keys are reset on import.");
+        Assert.AreEqual("false", target["persist_location_history"]);
+        Assert.AreEqual("volvoID", target["volvo_session_identity"]);
+        Assert.AreEqual("miles", SettingsTransfer.Import(archive)["distance_unit"]);
+    }
+
+    [TestMethod]
+    public void ImportRefusesAnOversizedArchiveBeforeParsing()
+    {
+        var target = new Dictionary<string, string>(StringComparer.Ordinal) { ["distance_unit"] = "miles" };
+        var archive = "{\"filler\":\"" + new string('x', SettingsTransfer.MaximumArchiveBytes) + "\"}";
+
+        Assert.ThrowsExactly<InvalidDataException>(() => SettingsTransfer.Import(archive, target));
+        Assert.AreEqual("miles", target["distance_unit"]);
+    }
+
+    [TestMethod]
+    public void ImportRefusesCredentialKeysWithoutPartialWrites()
+    {
+        var target = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["distance_unit"] = "miles",
+            ["persist_location_history"] = "false"
+        };
+        var archive = "{\"distance_unit\":\"kilometers\",\"polestar-email\":\"someone@example.com\"}";
+
+        Assert.ThrowsExactly<InvalidDataException>(() => SettingsTransfer.Import(archive, target));
+        Assert.AreEqual("miles", target["distance_unit"]);
+        Assert.AreEqual("false", target["persist_location_history"]);
+    }
+
+    [TestMethod]
+    public void ImportSkipsNonTransferableKeysFromAMixedArchive()
+    {
+        var target = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["persist_location_history"] = "false",
+            ["onboarding_complete"] = "false",
+            ["automation_enabled"] = "false",
+            ["polestar_connection_mode"] = "polestarID",
+            ["panel_size"] = "wide"
+        };
+        const string archive = """
+            {"distance_unit":"miles","onboarding_complete":true,"automation_enabled":true,
+             "persist_location_history":true,"polestar_connection_mode":"dataPortal","explicit_sign_out":true}
+            """;
+
+        SettingsTransfer.Import(archive, target);
+
+        Assert.AreEqual("miles", target["distance_unit"]);
+        Assert.IsFalse(target.ContainsKey("panel_size"), "Transferable keys are reset on import.");
+        Assert.AreEqual("false", target["persist_location_history"]);
+        Assert.AreEqual("false", target["onboarding_complete"]);
+        Assert.AreEqual("false", target["automation_enabled"]);
+        Assert.AreEqual("polestarID", target["polestar_connection_mode"]);
+        Assert.IsFalse(target.ContainsKey("explicit_sign_out"));
+    }
+
+    [TestMethod]
+    public void ExportNeverCarriesConsentAutomationOrIdentityKeys()
+    {
+        var prefs = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["distance_unit"] = "miles",
+            ["onboarding_complete"] = "true",
+            ["automation_enabled"] = "true",
+            ["persist_location_history"] = "true",
+            ["require_biometrics_for_remote_controls"] = "true",
+            ["polestar_connection_mode"] = "dataPortal"
+        };
+
+        var values = Parsed(SettingsTransfer.Export(prefs));
+
+        CollectionAssert.AreEqual(new[] { "distance_unit" }, values.Keys.ToArray());
+    }
+
+    [TestMethod]
+    public void ResetAndImportUseTheSameTransferableKeySet()
+    {
+        var target = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["distance_unit"] = "miles",
+            ["panel_size"] = "wide",
+            ["notify_charge_complete"] = "true",
+            ["persist_location_history"] = "false",
+            ["onboarding_complete"] = "false"
+        };
+
+        SettingsTransfer.Import("{\"time_format\":\"12h\"}", target);
+
+        CollectionAssert.AreEquivalent(
+            new[] { "time_format", "persist_location_history", "onboarding_complete" },
+            target.Keys.ToArray());
+    }
+
+    [TestMethod]
+    public void ImportRejectsMalformedArchivesAndUnsupportedValuesAtomically()
+    {
+        var target = new Dictionary<string, string>(StringComparer.Ordinal) { ["app_theme"] = "hisingen" };
+        string[] archives =
+        [
+            "not json",
+            "[]",
+            "{\"time_format\":null}",
+            "{\"time_format\":[1,2]}",
+            "{\"time_format\":{\"value\":\"12h\"}}"
+        ];
+
+        foreach (var archive in archives)
+        {
+            Assert.ThrowsExactly<InvalidDataException>(() => SettingsTransfer.Import(archive, target));
+            Assert.AreEqual("hisingen", target["app_theme"], archive);
+        }
+    }
+
+    [TestMethod]
+    public void ImportResetsTransferableKeysThatAreAbsentFromTheArchive()
+    {
+        var target = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["app_theme"] = "charcoalGold",
+            ["panel_size"] = "grand",
+            ["notify_low_battery"] = "true",
+            ["persist_location_history"] = "false"
+        };
+
+        SettingsTransfer.Import("{\"distance_unit\":\"miles\"}", target);
+
+        Assert.IsFalse(target.ContainsKey("app_theme"));
+        Assert.IsFalse(target.ContainsKey("panel_size"));
+        Assert.IsFalse(target.ContainsKey("notify_low_battery"));
+        Assert.AreEqual("miles", target["distance_unit"]);
+        Assert.AreEqual("false", target["persist_location_history"]);
+    }
+
+    [TestMethod]
+    public void ImportMigratesRenamedThemeIdentifiersFromOlderArchives()
+    {
+        var target = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["vehicle_themes_v1"] = "{\"Y\":\"swedishGold\"}"
+        };
+        var archive = "{\"app_theme\":\"swedishGold\",\"theme_for_car\":\"\\\"cyanRacing\\\"\"}";
+
+        SettingsTransfer.Import(archive, target);
+
+        Assert.AreEqual("charcoalGold", target["app_theme"]);
+        Assert.AreEqual("\"circuitBlue\"", target["theme_for_car"]);
+        Assert.AreEqual("{\"Y\":\"charcoalGold\"}", target["vehicle_themes_v1"]);
+    }
+
+    [TestMethod]
+    public void ImportFiltersRemoteFeaturesFromIncomingArchive()
+    {
+        var target = new Dictionary<string, string>(StringComparer.Ordinal);
+        var archive = "{\"enabled_features_v2\":\"[\\\"notifications\\\",\\\"remote-locks\\\"]\"}";
+
+        SettingsTransfer.Import(archive, target);
+
+        using var features = JsonDocument.Parse(target["enabled_features_v2"]);
+        var ids = features.RootElement.EnumerateArray().Select(item => item.GetString()).ToArray();
+        CollectionAssert.AreEqual(new[] { "notifications" }, ids);
+    }
+
+    [TestMethod]
+    public void ValidBackupWithThirteenCollectionsAndMacOsProvenancePasses()
+    {
+        var backup = ValidBackup();
+
+        var result = Validate(backup);
+
+        Assert.IsTrue(result.IsValid, string.Join("; ", result.Errors));
+        Assert.AreEqual(0, result.Errors.Count);
+        Assert.AreEqual(13, result.Collections.Count);
+        Assert.AreEqual(HistoryBackupValidator.MacOsProvenance, result.Provenance);
+        Assert.IsFalse(result.IncludesCoordinates);
+
+        backup.Remove("provenance");
+        Assert.IsTrue(Validate(backup).IsValid, "The source format predates the provenance field.");
+    }
+
+    [TestMethod]
+    public void ForwardAndUnknownBackupSchemaVersionsAreRefused()
+    {
+        var backup = ValidBackup();
+        backup["schema"] = "hisingen-backup-v2";
+        var forward = Validate(backup);
+        Assert.IsFalse(forward.IsValid);
+        StringAssert.Contains(string.Join("; ", forward.Errors), "newer schema version");
+
+        backup["schema"] = "hisingen-backup-v0";
+        Assert.IsFalse(Validate(backup).IsValid);
+
+        backup["schema"] = "hisingen-export-v1";
+        Assert.IsFalse(Validate(backup).IsValid);
+    }
+
+    [TestMethod]
+    public void MissingMalformedOrUnknownBackupFieldsAreRefused()
+    {
+        var backup = ValidBackup();
+        backup.Remove("telemetry");
+        Assert.IsFalse(Validate(backup).IsValid);
+
+        backup = ValidBackup();
+        backup["chargingSamples"] = new JsonObject();
+        Assert.IsFalse(Validate(backup).IsValid);
+
+        backup = ValidBackup();
+        backup["tripTags"] = new JsonArray();
+        Assert.IsFalse(Validate(backup).IsValid);
+
+        backup = ValidBackup();
+        backup["exportedAt"] = "not-a-timestamp";
+        Assert.IsFalse(Validate(backup).IsValid);
+    }
+
+    [TestMethod]
+    public void LocationDataRequiresExplicitConsent()
+    {
+        var backup = ValidBackup();
+        backup["includesCoordinates"] = true;
+        backup["telemetry"] = new JsonArray(new JsonObject
+        {
+            ["latitude"] = 57.7,
+            ["longitude"] = 11.9
+        });
+
+        var refused = Validate(backup);
+        Assert.IsFalse(refused.IsValid);
+        StringAssert.Contains(string.Join("; ", refused.Errors), "explicit location consent");
+
+        var accepted = Validate(backup, allowLocation: true);
+        Assert.IsTrue(accepted.IsValid, string.Join("; ", accepted.Errors));
+        Assert.IsTrue(accepted.IncludesCoordinates);
+    }
+
+    [TestMethod]
+    public void LocationDataIsRefusedWhenTheExportFlagSaysNo()
+    {
+        var backup = ValidBackup();
+        backup["chargingSessions"] = new JsonArray(new JsonObject { ["locationName"] = "Home/Garage" });
+
+        var result = Validate(backup, allowLocation: true);
+
+        Assert.IsFalse(result.IsValid);
+        StringAssert.Contains(string.Join("; ", result.Errors), "without an export consent flag");
+    }
+
+    [TestMethod]
+    public void CredentialFieldsInBackupCollectionsAreRejected()
+    {
+        var backup = ValidBackup();
+        backup["remoteCommands"] = new JsonArray(new JsonObject { ["accessToken"] = "abc" });
+
+        var result = Validate(backup, allowLocation: true);
+
+        Assert.IsFalse(result.IsValid);
+        StringAssert.Contains(string.Join("; ", result.Errors), "credential material");
+    }
+
+    [TestMethod]
+    public void OnlyMacOsMigrationProvenanceIsAccepted()
+    {
+        var backup = ValidBackup();
+        backup["provenance"] = "windows";
+        Assert.IsFalse(Validate(backup).IsValid);
+
+        backup["provenance"] = "macos-to-windows";
+        var result = Validate(backup);
+        Assert.IsTrue(result.IsValid, string.Join("; ", result.Errors));
+        Assert.AreEqual(HistoryBackupValidator.MigrationProvenance, result.Provenance);
+    }
+
+    [TestMethod]
+    public void OversizedMalformedAndWrongRootBackupsAreRefused()
+    {
+        var oversized = HistoryBackupValidator.Validate(
+            ValidBackup().ToJsonString(),
+            new HistoryBackupValidationOptions { MaximumBytes = Encoding.UTF8.GetByteCount("{}") });
+        Assert.IsFalse(oversized.IsValid);
+
+        Assert.IsFalse(HistoryBackupValidator.Validate("not json").IsValid);
+        Assert.IsFalse(HistoryBackupValidator.Validate("[]").IsValid);
+        Assert.IsFalse(HistoryBackupValidator.Validate(null!).IsValid);
+    }
+}

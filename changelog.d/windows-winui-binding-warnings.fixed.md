@@ -1,0 +1,1 @@
+- **Fixed WinUI binding warnings in Car and Tabs & Cards.** Car columns now follow the window width, and the tab card checkboxes read from each rebuilt row.

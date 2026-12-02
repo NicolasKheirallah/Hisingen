@@ -1,0 +1,740 @@
+using System.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
+using Windows.Foundation;
+using Windows.System;
+
+namespace Hisingen.App.Views.History;
+
+/// <summary>How the values of one chart are encoded.</summary>
+public enum HistoryChartKind
+{
+    Line,
+    Bars,
+    Points
+}
+
+/// <summary>A shape used for series markers. Auto keeps a stable per-series default.</summary>
+public enum HistoryChartMarkerShape
+{
+    Auto,
+    Circle,
+    Square,
+    Triangle,
+    Diamond,
+    None
+}
+
+/// <summary>One plotted value. X is a chart-space value; a timestamp is kept for the readout.</summary>
+public readonly record struct HistoryChartPoint(double X, double Y, DateTimeOffset? Timestamp = null);
+
+/// <summary>A named series distinguished by colour, dash pattern, and marker shape.</summary>
+public sealed record HistoryChartSeries(
+    string Title,
+    IReadOnlyList<HistoryChartPoint> Points,
+    bool Dashed = false,
+    bool SquareMarker = false,
+    double? MaxGapX = null,
+    HistoryChartMarkerShape MarkerShape = HistoryChartMarkerShape.Auto);
+
+/// <summary>A shaded interval behind the series, such as a cheapest slot or a paused band.</summary>
+public readonly record struct HistoryChartBand(double From, double To, string Label);
+
+/// <summary>Everything the chart draws and reads aloud, assembled from real readings.</summary>
+public sealed record HistoryChartSpec(
+    string Name,
+    string Description,
+    HistoryChartKind Kind,
+    IReadOnlyList<HistoryChartSeries> Series,
+    IReadOnlyList<HistoryChartBand> Bands,
+    Func<double, string> FormatX,
+    Func<double, string> FormatY,
+    string DataTableText,
+    double? MaxGapX = null,
+    string? XAxisLabel = null,
+    string? YAxisLabel = null,
+    bool Loading = false);
+
+/// <summary>
+/// A no-animation WinUI chart with grid, unit labels, legend, accessible summary/table text, and
+/// pointer/keyboard scrubbing.
+/// </summary>
+public sealed class HistoryChart : Canvas
+{
+    private const double DataChartHeight = 224;
+    private const double EmptyChartHeight = 82;
+    private const double LeftMargin = 58;
+    private const double RightMargin = 14;
+    private const double TopMargin = 52;
+    private const double BottomMargin = 42;
+
+    private HistoryChartSpec? spec;
+    private readonly Line cursor = new();
+    private readonly Border callout = new();
+    private readonly TextBlock calloutText = new();
+    private readonly List<(HistoryChartSeries Series, HistoryChartPoint Point)> scrubPoints = new();
+    private IReadOnlyList<double> xTicks = Array.Empty<double>();
+    private double plotLeft;
+    private double plotTop;
+    private double plotWidth;
+    private double plotHeight;
+    private double minX;
+    private double maxX;
+    private double minY;
+    private double maxY;
+    private int scrubIndex = -1;
+    private bool hasPlot;
+
+    public HistoryChart()
+    {
+        Height = EmptyChartHeight;
+        MinWidth = 220;
+        HorizontalAlignment = HorizontalAlignment.Stretch;
+        IsTabStop = true;
+        PointerMoved += OnPointerMoved;
+        PointerPressed += OnPointerPressed;
+        PointerExited += OnPointerExited;
+        KeyDown += OnKeyDown;
+        SizeChanged += (_, args) => Draw(args.NewSize.Width, args.NewSize.Height);
+        cursor.IsHitTestVisible = false;
+        callout.IsHitTestVisible = false;
+        callout.Background = Brush("HisingenCanvasBrush");
+        callout.BorderBrush = Brush("HisingenHairlineBrush");
+        callout.BorderThickness = new Thickness(1);
+        callout.Padding = new Thickness(5, 3, 5, 3);
+        callout.Child = calloutText;
+        calloutText.FontSize = 11;
+        calloutText.Foreground = Brush("HisingenInkBrush");
+        calloutText.TextWrapping = TextWrapping.Wrap;
+        AutomationProperties.SetLiveSetting(this, AutomationLiveSetting.Polite);
+        SetAccessibleState(null);
+    }
+
+    /// <summary>Replaces the whole drawing. Null and loading specs render explicit unavailable states.</summary>
+    public void Render(HistoryChartSpec? value)
+    {
+        spec = value;
+        Height = HasData(value) ? DataChartHeight : EmptyChartHeight;
+        SetAccessibleState(value);
+        if (ActualWidth > 0)
+        {
+            Draw(ActualWidth, Height);
+        }
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        base.MeasureOverride(availableSize);
+        var width = double.IsFinite(availableSize.Width) ? availableSize.Width : MinWidth;
+        return new Size(Math.Max(MinWidth, width), Height);
+    }
+
+    private void Draw(double width, double height)
+    {
+        Children.Clear();
+        ResetCursor();
+        hasPlot = false;
+        scrubPoints.Clear();
+        plotLeft = LeftMargin;
+        plotTop = TopMargin;
+        plotWidth = Math.Max(1, width - LeftMargin - RightMargin);
+        plotHeight = Math.Max(1, height - TopMargin - BottomMargin);
+
+        if (spec is { Loading: true })
+        {
+            DrawState(Text("LogChartLoading", "Loading chart…"));
+            return;
+        }
+
+        if (!HasData(spec))
+        {
+            DrawState(Text("LogChartNotReported", "Not reported by this vehicle"));
+            return;
+        }
+
+        var points = spec!.Series.SelectMany(series => series.Points)
+            .Where(point => double.IsFinite(point.X) && double.IsFinite(point.Y))
+            .ToArray();
+        if (points.Length == 0)
+        {
+            DrawState(Text("LogChartNotReported", "Not reported by this vehicle"));
+            return;
+        }
+
+        minX = points.Min(point => point.X);
+        maxX = points.Max(point => point.X);
+        if (Math.Abs(maxX - minX) < 1e-12)
+        {
+            minX -= 0.5;
+            maxX += 0.5;
+        }
+
+        var yScale = HistoryChartRendering.Scale(
+            points.Select(point => point.Y),
+            includeZero: spec.Kind == HistoryChartKind.Bars,
+            targetIntervals: plotHeight < 100 ? 3 : 4);
+        minY = yScale.Minimum;
+        maxY = yScale.Maximum;
+        xTicks = HistoryChartRendering.XTicks(points.Select(point => point.X), width < 440 ? 3 : 5);
+        hasPlot = true;
+        IsTabStop = true;
+
+        DrawBands();
+        DrawGrid(yScale.Ticks);
+        for (var index = 0; index < spec.Series.Count; index++)
+        {
+            var series = spec.Series[index];
+            var colour = HistoryChartRendering.SeriesBrush(index);
+            var valid = series.Points.Where(point => double.IsFinite(point.X) && double.IsFinite(point.Y));
+            if (spec.Kind == HistoryChartKind.Bars)
+            {
+                DrawBars(series, index, valid, colour);
+            }
+            else
+            {
+                DrawLineOrPoints(series, index, valid, colour);
+            }
+        }
+
+        DrawXAxis();
+        DrawAxisTitles();
+        DrawLegend();
+        DrawCursor();
+
+        scrubPoints.AddRange(spec.Series
+            .SelectMany(series => series.Points
+                .Where(point => double.IsFinite(point.X) && double.IsFinite(point.Y))
+                .Select(point => (series, point))));
+        scrubPoints.Sort(static (left, right) =>
+        {
+            var x = left.Point.X.CompareTo(right.Point.X);
+            return x != 0 ? x : StringComparer.Ordinal.Compare(left.Series.Title, right.Series.Title);
+        });
+    }
+
+    private void DrawState(string text)
+    {
+        IsTabStop = false;
+        var label = new TextBlock
+        {
+            Text = text,
+            Foreground = Brush("HisingenMutedBrush"),
+            FontSize = 13,
+            TextWrapping = TextWrapping.Wrap,
+            MaxWidth = Math.Max(120, plotWidth),
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        Canvas.SetLeft(label, plotLeft);
+        Canvas.SetTop(label, TopMargin / 2);
+        Children.Add(label);
+    }
+
+    private void DrawBands()
+    {
+        foreach (var band in spec!.Bands)
+        {
+            if (!double.IsFinite(band.From) || !double.IsFinite(band.To) || band.To <= band.From)
+            {
+                continue;
+            }
+
+            var from = X(Math.Clamp(band.From, minX, maxX));
+            var to = X(Math.Clamp(band.To, minX, maxX));
+            if (to <= from)
+            {
+                continue;
+            }
+
+            var shade = new Rectangle
+            {
+                Width = Math.Max(1, to - from),
+                Height = plotHeight,
+                Fill = Brush("HisingenLiveWashBrush"),
+                Opacity = 0.72
+            };
+            Canvas.SetLeft(shade, from);
+            Canvas.SetTop(shade, plotTop);
+            Children.Add(shade);
+        }
+    }
+
+    private void DrawGrid(IReadOnlyList<double> ticks)
+    {
+        foreach (var value in ticks)
+        {
+            var y = Y(value);
+            var major = Math.Abs(value) < minY - 1 ? false : Math.Abs(value) < 1e-12;
+            AddRule(plotLeft, y, plotLeft + plotWidth, y, major ? 1.25 : 1, major ? 0.42 : 0.18);
+            AddYAxisLabel(spec!.FormatY(value), y);
+            var guide = plotTop + plotHeight * 0.5;
+            if (Math.Abs(y - guide) < 1.5 || ticks.Count <= 4)
+            {
+                AddRule(plotLeft, y - 0.5, plotLeft + plotWidth, y - 0.5, 0.5, 0.08);
+            }
+        }
+
+        foreach (var value in xTicks)
+        {
+            var x = X(value);
+            AddRule(x, plotTop, x, plotTop + plotHeight, 0.75, 0.1);
+        }
+    }
+
+    private void DrawLineOrPoints(
+        HistoryChartSeries series,
+        int index,
+        IEnumerable<HistoryChartPoint> points,
+        Brush brush)
+    {
+        var gap = series.MaxGapX ?? spec!.MaxGapX;
+        var segments = HistoryChartRendering.Segments(points, gap);
+        var shape = HistoryChartRendering.MarkerShape(series, index);
+        var pattern = HistoryChartRendering.LinePattern(index, series.Dashed);
+        foreach (var segment in segments)
+        {
+            if (segment.Count == 0)
+            {
+                continue;
+            }
+
+            if (spec!.Kind == HistoryChartKind.Line && segment.Count > 1)
+            {
+                var figure = new PathFigure
+                {
+                    StartPoint = new Point(X(segment[0].X), Y(segment[0].Y)),
+                    IsClosed = false
+                };
+                for (var pointIndex = 1; pointIndex < segment.Count; pointIndex++)
+                {
+                    figure.Segments.Add(new LineSegment
+                    {
+                        Point = new Point(X(segment[pointIndex].X), Y(segment[pointIndex].Y))
+                    });
+                }
+
+                var geometry = new PathGeometry();
+                geometry.Figures.Add(figure);
+                var path = new Microsoft.UI.Xaml.Shapes.Path
+                {
+                    Data = geometry,
+                    Stroke = brush,
+                    StrokeThickness = 2,
+                    StrokeLineJoin = PenLineJoin.Round,
+                    StrokeDashArray = ToCollection(pattern)
+                };
+                Children.Add(path);
+            }
+
+            var markerLimit = spec.Kind == HistoryChartKind.Points ? 500 : 80;
+            var markerStride = Math.Max(1, (int)Math.Ceiling(segment.Count / (double)markerLimit));
+            for (var pointIndex = 0; pointIndex < segment.Count; pointIndex += markerStride)
+            {
+                var point = segment[pointIndex];
+                HistoryChartRendering.Marker(
+                    this, new Point(X(point.X), Y(point.Y)), shape, brush,
+                    spec.Kind == HistoryChartKind.Points ? 6 : 4.75);
+            }
+
+            if (segment.Count > 0 && (segment.Count - 1) % markerStride != 0)
+            {
+                var last = segment[^1];
+                HistoryChartRendering.Marker(
+                    this, new Point(X(last.X), Y(last.Y)), shape, brush,
+                    spec.Kind == HistoryChartKind.Points ? 6 : 4.75);
+            }
+        }
+    }
+
+    private void DrawBars(
+        HistoryChartSeries series,
+        int seriesIndex,
+        IEnumerable<HistoryChartPoint> points,
+        Brush brush)
+    {
+        var groups = points.OrderBy(point => point.X).ToArray();
+        if (groups.Length == 0)
+        {
+            return;
+        }
+
+        var allX = spec!.Series.SelectMany(item => item.Points)
+            .Select(point => point.X)
+            .Where(double.IsFinite)
+            .Distinct()
+            .Order()
+            .ToArray();
+        var groupWidth = plotWidth / Math.Max(1, allX.Length);
+        var seriesWidth = groupWidth * 0.76 / Math.Max(1, spec.Series.Count);
+        var barWidth = Math.Max(2, Math.Min(24, seriesWidth));
+        var baseline = Y(0);
+        var drawSeries = spec.Series.Where(item => item.Points.Count > 0).ToList();
+        var drawIndex = drawSeries.IndexOf(series);
+        foreach (var point in groups)
+        {
+            if (point.Y == 0)
+            {
+                continue;
+            }
+
+            var top = Math.Min(baseline, Y(point.Y));
+            var bottom = Math.Max(baseline, Y(point.Y));
+            var x = X(point.X);
+            if (drawSeries.Count > 1)
+            {
+                x += (drawIndex - (drawSeries.Count - 1) / 2d) * Math.Max(2, barWidth + 1);
+            }
+
+            var bar = new Rectangle
+            {
+                Width = barWidth,
+                Height = Math.Max(1, bottom - top),
+                Fill = brush,
+                Opacity = 0.88,
+                RadiusX = 0,
+                RadiusY = 0
+            };
+            Canvas.SetLeft(bar, x - barWidth / 2);
+            Canvas.SetTop(bar, top);
+            Children.Add(bar);
+        }
+
+        _ = seriesIndex;
+    }
+
+    private void DrawXAxis()
+    {
+        if (xTicks.Count > 0)
+        {
+            for (var index = 0; index < xTicks.Count; index++)
+            {
+                var value = xTicks[index];
+                AddXLabel(
+                    spec!.FormatX(value),
+                    index == 0 ? TextAlignment.Left : index == xTicks.Count - 1
+                        ? TextAlignment.Right
+                        : TextAlignment.Center,
+                    X(value));
+            }
+        }
+    }
+
+    private void DrawAxisTitles()
+    {
+        if (!string.IsNullOrWhiteSpace(spec!.YAxisLabel))
+        {
+            var yLabel = new TextBlock
+            {
+                Text = spec.YAxisLabel,
+                FontSize = 10.5,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Foreground = Brush("HisingenMutedBrush"),
+                TextAlignment = TextAlignment.Left,
+                Width = Math.Max(80, plotWidth)
+            };
+            Canvas.SetLeft(yLabel, 0);
+            Canvas.SetTop(yLabel, 2);
+            Children.Add(yLabel);
+        }
+
+        if (!string.IsNullOrWhiteSpace(spec.XAxisLabel))
+        {
+            var xLabel = new TextBlock
+            {
+                Text = spec.XAxisLabel,
+                FontSize = 10.5,
+                Foreground = Brush("HisingenMutedBrush"),
+                TextAlignment = TextAlignment.Right,
+                Width = Math.Min(180, plotWidth)
+            };
+            Canvas.SetLeft(xLabel, plotLeft + plotWidth - xLabel.Width);
+            Canvas.SetTop(xLabel, plotTop + plotHeight + 23);
+            Children.Add(xLabel);
+        }
+    }
+
+    private void DrawLegend()
+    {
+        var entries = new List<HistoryChartLegendItem>();
+        var kind = spec!.Kind switch
+        {
+            HistoryChartKind.Bars => HistoryChartLegendKind.Bars,
+            HistoryChartKind.Points => HistoryChartLegendKind.Points,
+            _ => HistoryChartLegendKind.Line
+        };
+        for (var index = 0; index < spec.Series.Count; index++)
+        {
+            var series = spec.Series[index];
+            if (string.IsNullOrWhiteSpace(series.Title) || series.Points.Count == 0)
+            {
+                continue;
+            }
+
+            entries.Add(new HistoryChartLegendItem(
+                series.Title,
+                HistoryChartRendering.SeriesBrush(index),
+                kind,
+                HistoryChartRendering.MarkerShape(series, index),
+                HistoryChartRendering.LinePattern(index, series.Dashed)));
+        }
+
+        foreach (var band in spec.Bands.Where(band => !string.IsNullOrWhiteSpace(band.Label)))
+        {
+            entries.Add(new HistoryChartLegendItem(
+                band.Label,
+                Brush("HisingenLiveWashBrush"),
+                HistoryChartLegendKind.Band));
+        }
+
+        HistoryChartRendering.DrawLegend(this, entries, plotLeft, 26, plotWidth);
+    }
+
+    private void DrawCursor()
+    {
+        cursor.Stroke = Brush("HisingenInkBrush");
+        cursor.StrokeThickness = 1;
+        cursor.Opacity = 0.65;
+        cursor.Visibility = Visibility.Collapsed;
+        Children.Add(cursor);
+        callout.Visibility = Visibility.Collapsed;
+        Children.Add(callout);
+    }
+
+    private void AddYAxisLabel(string text, double y)
+    {
+        var label = new TextBlock
+        {
+            Text = text,
+            FontSize = 10,
+            Foreground = Brush("HisingenMutedBrush"),
+            TextAlignment = TextAlignment.Right,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Width = LeftMargin - 9,
+            MaxLines = 1
+        };
+        Canvas.SetLeft(label, 0);
+        Canvas.SetTop(label, y - 7);
+        Children.Add(label);
+    }
+
+    private void AddXLabel(string text, TextAlignment alignment, double x)
+    {
+        const double width = 94;
+        var left = alignment switch
+        {
+            TextAlignment.Left => x,
+            TextAlignment.Right => x - width,
+            _ => x - width / 2
+        };
+        var label = new TextBlock
+        {
+            Text = text,
+            FontSize = 10,
+            Foreground = Brush("HisingenMutedBrush"),
+            TextAlignment = alignment,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxLines = 1,
+            Width = width
+        };
+        Canvas.SetLeft(label, Math.Clamp(left, plotLeft, plotLeft + plotWidth - width));
+        Canvas.SetTop(label, plotTop + plotHeight + 5);
+        Children.Add(label);
+    }
+
+    private void AddRule(double x1, double y1, double x2, double y2, double thickness, double opacity)
+    {
+        Children.Add(new Line
+        {
+            X1 = x1,
+            X2 = x2,
+            Y1 = y1,
+            Y2 = y2,
+            Stroke = Brush("HisingenHairlineBrush"),
+            StrokeThickness = thickness,
+            Opacity = opacity
+        });
+    }
+
+    private void OnPointerPressed(object sender, PointerRoutedEventArgs args)
+    {
+        if (hasPlot)
+        {
+            Focus(FocusState.Pointer);
+            ScrubToX(args.GetCurrentPoint(this).Position.X);
+            args.Handled = true;
+        }
+    }
+
+    private void OnPointerMoved(object sender, PointerRoutedEventArgs args)
+    {
+        if (hasPlot)
+        {
+            ScrubToX(args.GetCurrentPoint(this).Position.X);
+        }
+    }
+
+    private void OnPointerExited(object sender, PointerRoutedEventArgs args)
+    {
+        HideCursor();
+    }
+
+    private void OnKeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (!hasPlot || scrubPoints.Count == 0)
+        {
+            return;
+        }
+
+        var next = args.Key switch
+        {
+            VirtualKey.Left => Math.Max(0, (scrubIndex < 0 ? scrubPoints.Count : scrubIndex) - 1),
+            VirtualKey.Right => Math.Min(scrubPoints.Count - 1,
+                (scrubIndex < 0 ? -1 : scrubIndex) + 1),
+            VirtualKey.Home => 0,
+            VirtualKey.End => scrubPoints.Count - 1,
+            _ => -1
+        };
+        if (next < 0)
+        {
+            return;
+        }
+
+        args.Handled = true;
+        Scrub(next);
+    }
+
+    private void ScrubToX(double x)
+    {
+        if (scrubPoints.Count == 0)
+        {
+            return;
+        }
+
+        var target = scrubPoints
+            .Select((entry, index) => (index, distance: Math.Abs(X(entry.Point.X) - x)))
+            .MinBy(entry => entry.distance);
+        Scrub(target.index);
+    }
+
+    private void Scrub(int index)
+    {
+        if ((uint)index >= (uint)scrubPoints.Count || spec is null)
+        {
+            return;
+        }
+
+        scrubIndex = index;
+        var selected = scrubPoints[index];
+        var atX = X(selected.Point.X);
+        var atY = Y(selected.Point.Y);
+        cursor.X1 = atX;
+        cursor.X2 = atX;
+        cursor.Y1 = plotTop;
+        cursor.Y2 = plotTop + plotHeight;
+        cursor.Visibility = Visibility.Visible;
+        calloutText.Text = Readout(selected);
+        callout.MaxWidth = Math.Max(100, plotWidth * 0.72);
+        callout.Measure(new Size(Math.Max(100, plotWidth), ActualHeight));
+        var width = Math.Max(96, callout.DesiredSize.Width);
+        Canvas.SetLeft(callout, Math.Clamp(
+            atX - width / 2, plotLeft, Math.Max(plotLeft, plotLeft + plotWidth - width)));
+        Canvas.SetTop(callout, Math.Clamp(
+            atY - callout.DesiredSize.Height - 7,
+            plotTop + 4,
+            plotTop + plotHeight - Math.Max(18, callout.DesiredSize.Height)));
+        callout.Visibility = Visibility.Visible;
+        AutomationProperties.SetItemStatus(
+            this,
+            calloutText.Text + ". " + Text(
+                "LogChartScrubHelp",
+                "Use Left and Right arrows to inspect readings; Home and End jump to the edges."));
+    }
+
+    private string Readout((HistoryChartSeries Series, HistoryChartPoint Point) selected)
+    {
+        var text = new StringBuilder();
+        if (selected.Point.Timestamp is { } timestamp)
+        {
+            text.Append(timestamp.ToString("g", System.Globalization.CultureInfo.CurrentCulture));
+        }
+        else
+        {
+            text.Append(spec!.FormatX(selected.Point.X));
+        }
+
+        text.Append(" · ");
+        text.Append(selected.Series.Title);
+        text.Append(": ");
+        text.Append(spec!.FormatY(selected.Point.Y));
+        return text.ToString();
+    }
+
+    private void HideCursor()
+    {
+        cursor.Visibility = Visibility.Collapsed;
+        callout.Visibility = Visibility.Collapsed;
+        scrubIndex = -1;
+        AutomationProperties.SetItemStatus(this, string.Empty);
+    }
+
+    private void ResetCursor()
+    {
+        scrubIndex = -1;
+        cursor.Visibility = Visibility.Collapsed;
+        callout.Visibility = Visibility.Collapsed;
+    }
+
+    private void SetAccessibleState(HistoryChartSpec? value)
+    {
+        if (value is null)
+        {
+            AutomationProperties.SetName(this, Text("LogHistoryChartName", "History chart"));
+            AutomationProperties.SetHelpText(
+                this,
+                JoinAccessible(
+                    Text("LogHistoryChartEmpty", "No readings are available."),
+                    Text("LogChartScrubHelp",
+                        "Use Left and Right arrows to inspect readings; Home and End jump to the edges.")));
+            return;
+        }
+
+        AutomationProperties.SetName(this, value.Name);
+        AutomationProperties.SetHelpText(
+            this,
+            JoinAccessible(
+                value.Description,
+                value.DataTableText,
+                Text("LogChartScrubHelp",
+                    "Use Left and Right arrows to inspect readings; Home and End jump to the edges.")));
+    }
+
+    private double X(double value) =>
+        plotLeft + (value - minX) / (maxX - minX) * plotWidth;
+
+    private double Y(double value) =>
+        plotTop + plotHeight - (value - minY) / (maxY - minY) * plotHeight;
+
+    private static bool HasData(HistoryChartSpec? value) =>
+        value is { Loading: false }
+        && value.Series.Count > 0
+        && value.Series.Any(series => series.Points.Any(point =>
+            double.IsFinite(point.X) && double.IsFinite(point.Y)));
+
+    private static DoubleCollection? ToCollection(IReadOnlyList<double> pattern) =>
+        pattern.Count == 0 ? null : HistoryChartRendering.DoubleCollectionFrom(pattern);
+
+    private static string JoinAccessible(params string?[] values) =>
+        string.Join(". ", values.Where(value => !string.IsNullOrWhiteSpace(value)));
+
+    private static Brush Brush(string key) =>
+        HistoryChartRendering.Brush(
+            key,
+            key is "HisingenCanvasBrush" ? (byte)0xff : (byte)0xff);
+
+    private static string Text(string key, string fallback) =>
+        Platform.AppStrings.Get(key, fallback);
+}

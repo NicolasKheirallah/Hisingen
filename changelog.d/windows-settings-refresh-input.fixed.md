@@ -1,0 +1,1 @@
+- **Windows keeps the open Settings form intact while vehicle readings refresh.** Entered values and focus are preserved during background updates.

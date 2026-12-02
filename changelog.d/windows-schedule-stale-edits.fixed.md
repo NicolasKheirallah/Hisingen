@@ -1,0 +1,1 @@
+- **Windows rechecks onboard schedules before changing them.** Climate timer edits and deletions require a recent, complete timer reading and are refused if the reported schedule changed while the editor was open.

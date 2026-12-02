@@ -1,0 +1,1 @@
+- **Windows Settings can export recent trips or erase the selected vehicle's history.** Exports exclude precise location and identify the recent-data limit; erasure uses the scoped history barriers.

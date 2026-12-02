@@ -1,0 +1,1 @@
+- **Windows Now uses the display units for range and temperature.** Parking shows its report time when available, and Polestar tyre readings include the car’s reported reference pressures.

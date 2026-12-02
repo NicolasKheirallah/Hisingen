@@ -1,0 +1,988 @@
+<Page
+    x:Class="Hisingen.App.Views.LogPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
+    xmlns:local="using:Hisingen.App.Views"
+    xmlns:history="using:Hisingen.App.Views.History"
+    Background="{ThemeResource HisingenCanvasBrush}">
+    <Page.Resources>
+        <!-- The period figure is 64 DIP over a 72 DIP line; a real zero or a missing value reads muted. -->
+        <Style x:Key="LogPeriodFigureStyle" TargetType="TextBlock" BasedOn="{StaticResource HisDisplayFigureTextStyle}">
+            <Setter Property="FontSize" Value="64" />
+            <Setter Property="LineHeight" Value="72" />
+        </Style>
+        <Style x:Key="LogMutedDisplayStyle" TargetType="TextBlock" BasedOn="{StaticResource LogPeriodFigureStyle}">
+            <Setter Property="Foreground" Value="{ThemeResource HisingenMutedBrush}" />
+        </Style>
+        <!-- Comparison figures are 20 DIP over muted labels. -->
+        <Style x:Key="LogComparisonFigureStyle" TargetType="TextBlock" BasedOn="{StaticResource HisFigureTextStyle}">
+            <Setter Property="FontSize" Value="20" />
+            <Setter Property="LineHeight" Value="24" />
+        </Style>
+        <Style x:Key="LogMutedComparisonStyle" TargetType="TextBlock" BasedOn="{StaticResource LogComparisonFigureStyle}">
+            <Setter Property="Foreground" Value="{ThemeResource HisingenMutedBrush}" />
+        </Style>
+        <!-- The selected session's total price is a 44 DIP figure. -->
+        <Style x:Key="LogSessionPriceMutedStyle" TargetType="TextBlock" BasedOn="{StaticResource HisDisplayFigureTextStyle}">
+            <Setter Property="Foreground" Value="{ThemeResource HisingenMutedBrush}" />
+        </Style>
+        <Style x:Key="LogMutedBodyStyle" TargetType="TextBlock" BasedOn="{StaticResource HisBodyTextStyle}">
+            <Setter Property="Foreground" Value="{ThemeResource HisingenMutedBrush}" />
+        </Style>
+        <Style x:Key="LogMutedValueStyle" TargetType="TextBlock" BasedOn="{StaticResource HisSpecValueTextStyle}">
+            <Setter Property="Foreground" Value="{ThemeResource HisingenMutedBrush}" />
+        </Style>
+        <!-- A session row is plain text in a table: no chevron, no box. The selected row takes the studio fill. -->
+        <Style x:Key="LogSessionRowStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="8,12" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+        </Style>
+    </Page.Resources>
+    <ScrollViewer x:Name="RootScrollViewer">
+        <local:PageCanvas>
+        <Border Padding="{StaticResource HisPagePadding}">
+        <local:AdaptiveColumns
+            MaxColumns="2"
+            MinColumnWidth="520"
+            RowSpacing="{StaticResource HisSectionSpacing}">
+
+            <!-- Period and section group: two underlined rows. The full-history note sits at the trailing edge of the section row. -->
+            <StackPanel Spacing="4" local:AdaptiveColumns.FullSpan="True">
+                <ItemsRepeater
+                    x:Name="PeriodChoices"
+                    ItemsSource="{x:Bind PeriodChoiceItems}">
+                    <FlyoutBase.AttachedFlyout>
+                        <Flyout x:Name="CustomRangeFlyout" Opening="OnCustomRangeOpening">
+                            <StackPanel Spacing="8" Width="280">
+                                <TextBlock
+                                    x:Uid="LogCustomRangeTitle"
+                                    Style="{StaticResource HisBodyStrongTextStyle}"
+                                    Text="Custom range" />
+                                <DatePicker
+                                    x:Name="CustomFromPicker"
+                                    x:Uid="LogCustomFrom"
+                                    Header="From"
+                                    SelectedDateChanged="OnCustomDatesChanged" />
+                                <DatePicker
+                                    x:Name="CustomToPicker"
+                                    x:Uid="LogCustomTo"
+                                    Header="To"
+                                    SelectedDateChanged="OnCustomDatesChanged" />
+                                <TextBlock
+                                    x:Name="CustomRangeError"
+                                    x:Uid="LogCustomRangeInvalid"
+                                    Style="{StaticResource HisLabelTextStyle}"
+                                    Text="The start date must not be after the end date."
+                                    Visibility="Collapsed" />
+                                <Button
+                                    x:Name="CustomApplyButton"
+                                    x:Uid="LogCustomApplyButton"
+                                    Style="{StaticResource HisPrimaryButtonStyle}"
+                                    HorizontalAlignment="Left"
+                                    Content="Apply"
+                                    Click="CustomApplyClick" />
+                            </StackPanel>
+                        </Flyout>
+                    </FlyoutBase.AttachedFlyout>
+                    <ItemsRepeater.Layout>
+                        <muxc:StackLayout Orientation="Horizontal" Spacing="24" />
+                    </ItemsRepeater.Layout>
+                    <ItemsRepeater.ItemTemplate>
+                        <DataTemplate x:DataType="local:LogChoice">
+                            <RadioButton
+                                Style="{StaticResource HisUnderlinedChoiceStyle}"
+                                GroupName="LogPeriod"
+                                Content="{x:Bind Title}"
+                                IsChecked="{x:Bind IsSelected, Mode=OneWay}"
+                                Click="OnPeriodChoiceClick" />
+                        </DataTemplate>
+                    </ItemsRepeater.ItemTemplate>
+                </ItemsRepeater>
+                <Rectangle Style="{StaticResource HisHairline}" />
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ScrollViewer
+                        HorizontalScrollMode="Enabled"
+                        HorizontalScrollBarVisibility="Auto"
+                        VerticalScrollMode="Disabled"
+                        VerticalScrollBarVisibility="Hidden">
+                        <ItemsRepeater
+                            x:Name="GroupChoices"
+                            ItemsSource="{x:Bind GroupChoiceItems}">
+                            <ItemsRepeater.Layout>
+                                <muxc:StackLayout Orientation="Horizontal" Spacing="24" />
+                            </ItemsRepeater.Layout>
+                            <ItemsRepeater.ItemTemplate>
+                                <DataTemplate x:DataType="local:LogChoice">
+                                    <RadioButton
+                                        Style="{StaticResource HisUnderlinedChoiceStyle}"
+                                        GroupName="LogGroup"
+                                        Content="{x:Bind Title}"
+                                        IsChecked="{x:Bind IsSelected, Mode=OneWay}"
+                                        Click="OnGroupChoiceClick" />
+                                </DataTemplate>
+                            </ItemsRepeater.ItemTemplate>
+                        </ItemsRepeater>
+                    </ScrollViewer>
+                    <Button
+                        x:Name="FullHistoryNoteButton"
+                        x:Uid="LogFullHistoryNoteButton"
+                        Grid.Column="1"
+                        Style="{StaticResource HisTextButtonStyle}"
+                        VerticalAlignment="Center"
+                        Padding="8,4">
+                        <FontIcon Glyph="&#xE946;" FontSize="16" />
+                        <Button.Flyout>
+                            <Flyout>
+                                <TextBlock
+                                    x:Uid="LogFullHistoryNoteText"
+                                    Style="{StaticResource HisBodyTextStyle}"
+                                    MaxWidth="280"
+                                    TextWrapping="Wrap"
+                                    Text="Battery health, odometer totals and lifetime cost always use full history, regardless of the range above." />
+                            </Flyout>
+                        </Button.Flyout>
+                    </Button>
+                </Grid>
+                <Rectangle Style="{StaticResource HisHairline}" />
+            </StackPanel>
+
+            <!-- Read-state strips. These sit above the figures so a stale or unreadable history is never mistaken for a quiet one. -->
+            <Border
+                x:Name="StaleStrip"
+                local:AdaptiveColumns.FullSpan="True"
+                Style="{StaticResource HisNoticeStyle}"
+                Visibility="Collapsed">
+                <TextBlock
+                    x:Name="StaleStripText"
+                    Style="{StaticResource HisBodyTextStyle}"
+                    TextWrapping="Wrap" />
+            </Border>
+
+            <Border
+                x:Name="TruncationNotice"
+                local:AdaptiveColumns.FullSpan="True"
+                Style="{StaticResource HisNoticeStyle}"
+                Visibility="Collapsed">
+                <TextBlock
+                    x:Name="TruncationText"
+                    Style="{StaticResource HisBodyTextStyle}"
+                    TextWrapping="Wrap" />
+            </Border>
+
+            <TextBlock
+                x:Name="FreshnessText"
+                local:AdaptiveColumns.FullSpan="True"
+                x:Uid="LogFreshness"
+                Style="{StaticResource LogMutedBodyStyle}"
+                TextWrapping="Wrap"
+                Visibility="Collapsed" />
+
+            <!-- Loading is a phase, not a claim about the data. -->
+            <StackPanel
+                x:Name="LoadingPanel"
+                local:AdaptiveColumns.FullSpan="True"
+                Orientation="Horizontal"
+                Spacing="12"
+                Visibility="Collapsed">
+                <ProgressRing Width="20" Height="20" IsActive="True" />
+                <TextBlock
+                    x:Uid="LogLoading"
+                    Style="{StaticResource LogMutedBodyStyle}"
+                    VerticalAlignment="Center"
+                    Text="Loading history" />
+            </StackPanel>
+
+            <!-- Terminal states that replace the figures: never recorded, unreadable. An empty period is drawn in the summary. -->
+            <Border
+                x:Name="NeverRecordedPanel"
+                local:AdaptiveColumns.FullSpan="True"
+                Style="{StaticResource HisNoticeStyle}"
+                Visibility="Collapsed">
+                <StackPanel Spacing="4">
+                    <TextBlock
+                        x:Uid="LogNeverRecordedTitle"
+                        Style="{StaticResource HisBodyStrongTextStyle}"
+                        TextWrapping="Wrap"
+                        Text="No history recorded yet" />
+                    <TextBlock
+                        x:Uid="LogNeverRecordedReason"
+                        Style="{StaticResource HisBodyTextStyle}"
+                        Text="Hisingen records meaningful odometer changes, charging sessions and remote-command outcomes locally as new telemetry arrives." />
+                </StackPanel>
+            </Border>
+            <Border
+                x:Name="UnreadablePanel"
+                local:AdaptiveColumns.FullSpan="True"
+                Style="{StaticResource HisCriticalNoticeStyle}"
+                Visibility="Collapsed">
+                <StackPanel Spacing="6">
+                    <TextBlock
+                        x:Uid="LogUnreadableTitle"
+                        Style="{StaticResource HisBodyStrongTextStyle}"
+                        TextWrapping="Wrap"
+                        Text="History could not be read" />
+                    <TextBlock
+                        x:Name="UnreadableReason"
+                        x:Uid="LogUnreadableReason"
+                        Style="{StaticResource HisBodyTextStyle}"
+                        Text="Hisingen could not read the local history database. Nothing has been deleted; this is a read failure, not an empty history." />
+                    <Button
+                        x:Name="RefreshHistoryButton"
+                        x:Uid="LogRefreshHistoryButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        HorizontalAlignment="Left"
+                        Content="Refresh history"
+                        Click="RefreshHistoryClick" />
+                </StackPanel>
+            </Border>
+
+            <!-- Summary: one large period figure over its label, the ruled daily chart, and three figures compared with the previous month. -->
+            <local:AdaptiveColumns
+                x:Name="SummaryPanel"
+                local:AdaptiveColumns.FullSpan="True"
+                MaxColumns="2"
+                MinColumnWidth="520"
+                ColumnSpacing="48"
+                RowSpacing="24"
+                Visibility="Collapsed">
+                <StackPanel Spacing="24">
+                    <StackPanel Spacing="2">
+                        <TextBlock
+                            x:Name="PeriodFigure"
+                            Style="{StaticResource LogPeriodFigureStyle}" />
+                        <TextBlock
+                            x:Name="PeriodLabel"
+                            Style="{StaticResource HisLabelTextStyle}" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="0">
+                        <local:AdaptiveColumns
+                            Margin="0,0,0,20"
+                            MaxColumns="3"
+                            MinColumnWidth="120"
+                            ColumnSpacing="24"
+                            RowSpacing="12">
+                            <StackPanel Spacing="2">
+                                <TextBlock
+                                    x:Name="CostFigure"
+                                    Style="{StaticResource LogComparisonFigureStyle}" />
+                                <TextBlock
+                                    x:Name="CostLabel"
+                                    Style="{StaticResource HisLabelTextStyle}"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Spacing="2">
+                                <TextBlock
+                                    x:Name="RateFigure"
+                                    Style="{StaticResource LogComparisonFigureStyle}" />
+                                <TextBlock
+                                    x:Name="RateLabel"
+                                    Style="{StaticResource HisLabelTextStyle}"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Spacing="2">
+                                <TextBlock
+                                    x:Name="PerHundredFigure"
+                                    Style="{StaticResource LogComparisonFigureStyle}" />
+                                <TextBlock
+                                    x:Name="PerHundredLabel"
+                                    Style="{StaticResource HisLabelTextStyle}"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                        </local:AdaptiveColumns>
+                        <Rectangle Style="{StaticResource HisHairline}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <history:HistoryChart x:Name="DailyEnergyChart" />
+
+                <!-- An empty period says so plainly and offers the month, as the empty-Log state does. -->
+                <StackPanel
+                    x:Name="EmptyPeriodPanel"
+                    local:AdaptiveColumns.FullSpan="True"
+                    Spacing="12"
+                    Visibility="Collapsed">
+                    <TextBlock
+                        x:Uid="LogNoSessions"
+                        Style="{StaticResource HisBodyTextStyle}"
+                        Text="No charging sessions in this period." />
+                    <TextBlock
+                        x:Name="EmptyRangeDetail"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        TextWrapping="Wrap"
+                        Visibility="Collapsed" />
+                    <Button
+                        x:Name="ShowAllHistoryButton"
+                        Style="{StaticResource HisTextButtonStyle}"
+                        HorizontalAlignment="Left"
+                        Visibility="Collapsed"
+                        Click="ShowAllHistoryClick" />
+                </StackPanel>
+            </local:AdaptiveColumns>
+
+            <!-- Charging sessions: the table is the record, and a selected row opens its price and power. -->
+            <local:AdaptiveColumns
+                x:Name="SessionsSection"
+                local:AdaptiveColumns.FullSpan="True"
+                MaxColumns="2"
+                MinColumnWidth="500"
+                ColumnSpacing="40"
+                RowSpacing="24"
+                Visibility="Collapsed">
+                <StackPanel local:AdaptiveColumns.FullSpan="True" Spacing="8">
+                    <TextBlock
+                        x:Uid="LogChargingSessionsHeading"
+                        Style="{StaticResource HisSectionHeadingTextStyle}"
+                        Text="Charging sessions"
+                        AutomationProperties.HeadingLevel="Level2" />
+                    <Rectangle Style="{StaticResource HisHairline}" />
+                </StackPanel>
+
+                <StackPanel Spacing="0">
+                    <TextBlock
+                        x:Name="SessionsEmpty"
+                        x:Uid="LogNoSessions"
+                        Style="{StaticResource LogMutedBodyStyle}"
+                        Padding="0,10"
+                        Text="No charging sessions in this period."
+                        Visibility="Collapsed" />
+                    <ItemsControl x:Name="SessionItems" IsTabStop="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="local:LogSessionRow">
+                                <StackPanel>
+                                    <Button
+                                        Style="{StaticResource LogSessionRowStyle}"
+                                        Click="OnSessionRowClick">
+                                        <Grid>
+                                            <Rectangle
+                                                Fill="{ThemeResource HisingenStudioBrush}"
+                                                Visibility="{x:Bind SelectedVisibility}" />
+                                            <Grid ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="104" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="72" />
+                                                    <ColumnDefinition Width="92" />
+                                                    <ColumnDefinition Width="76" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock
+                                                    Style="{StaticResource HisBodyTextStyle}"
+                                                    Text="{x:Bind Date}"
+                                                    TextTrimming="CharacterEllipsis" />
+                                                <TextBlock
+                                                    Grid.Column="1"
+                                                    Style="{StaticResource HisBodyTextStyle}"
+                                                    Text="{x:Bind Place}"
+                                                    TextTrimming="CharacterEllipsis" />
+                                                <TextBlock
+                                                    Grid.Column="2"
+                                                    Style="{StaticResource HisBodyTextStyle}"
+                                                    Text="{x:Bind Energy}" />
+                                                <TextBlock
+                                                    Grid.Column="3"
+                                                    Style="{StaticResource HisBodyTextStyle}"
+                                                    Text="{x:Bind Time}" />
+                                                <TextBlock
+                                                    Grid.Column="4"
+                                                    Style="{StaticResource HisBodyTextStyle}"
+                                                    HorizontalAlignment="Right"
+                                                    TextAlignment="Right"
+                                                    Text="{x:Bind Price}"
+                                                    Visibility="{x:Bind PricedVisibility}" />
+                                                <TextBlock
+                                                    Grid.Column="4"
+                                                    Style="{StaticResource LogMutedBodyStyle}"
+                                                    HorizontalAlignment="Right"
+                                                    TextAlignment="Right"
+                                                    Text="{x:Bind Price}"
+                                                    Visibility="{x:Bind UnpricedVisibility}" />
+                                            </Grid>
+                                        </Grid>
+                                    </Button>
+                                    <Rectangle Style="{StaticResource HisHairline}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button
+                        x:Name="SessionMoreButton"
+                        Style="{StaticResource HisNavigationRowStyle}"
+                        Click="SessionMoreClick">
+                        <StackPanel>
+                            <TextBlock
+                                x:Uid="LogShowMore"
+                                FontWeight="Medium"
+                                Text="Show more" />
+                            <TextBlock
+                                x:Name="SessionMoreCount"
+                                Style="{StaticResource HisLabelTextStyle}" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+
+                <!-- The selected session sits beside the record, with its total price and curve leading. -->
+                <Border
+                    x:Name="SessionDetailPanel"
+                    Padding="24,0,0,0"
+                    BorderBrush="{ThemeResource HisingenHairlineBrush}"
+                    BorderThickness="1,0,0,0"
+                    Visibility="Collapsed">
+                    <StackPanel Spacing="8">
+                        <TextBlock
+                            x:Uid="LogSessionDetailHeading"
+                            Style="{StaticResource HisBodyStrongTextStyle}"
+                            Text="Selected session" />
+                        <StackPanel Spacing="2">
+                            <TextBlock
+                                x:Name="SessionPriceFigure"
+                                Style="{StaticResource HisDisplayFigureTextStyle}" />
+                            <TextBlock
+                                x:Name="SessionPriceLabel"
+                                Style="{StaticResource HisLabelTextStyle}"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                        <TextBlock
+                            x:Name="SessionChartSummary"
+                            Style="{StaticResource HisLabelTextStyle}"
+                            TextWrapping="Wrap"
+                            Margin="0,8,0,0" />
+                        <Button
+                            x:Name="SessionChartTextButton"
+                            Style="{StaticResource HisTextButtonStyle}"
+                            HorizontalAlignment="Left"
+                            Visibility="Collapsed"
+                            Click="OnSessionChartTextClick" />
+                        <history:SessionPowerPriceChart
+                            x:Name="SessionPowerPriceChart"
+                            Margin="0,4,0,0" />
+                        <ScrollViewer
+                            x:Name="SessionChartTextScroller"
+                            MaxHeight="220"
+                            HorizontalScrollMode="Disabled"
+                            HorizontalScrollBarVisibility="Disabled"
+                            VerticalScrollMode="Enabled"
+                            VerticalScrollBarVisibility="Auto"
+                            Visibility="Collapsed">
+                            <TextBlock
+                                x:Name="SessionChartTextAlternative"
+                                Style="{StaticResource HisLabelTextStyle}"
+                                IsTextSelectionEnabled="True"
+                                TextWrapping="Wrap" />
+                        </ScrollViewer>
+                        <local:NowWrapPanel
+                            HorizontalSpacing="20"
+                            VerticalSpacing="6">
+                            <TextBlock
+                                x:Name="SessionPowerLegend"
+                                Style="{StaticResource HisLabelTextStyle}" />
+                            <TextBlock
+                                x:Name="SessionPriceLegend"
+                                Style="{StaticResource HisLabelTextStyle}" />
+                            <TextBlock
+                                x:Name="SessionBandLegend"
+                                Style="{StaticResource HisLabelTextStyle}" />
+                        </local:NowWrapPanel>
+                        <Rectangle Style="{StaticResource HisHairline}" />
+                        <ItemsControl x:Name="SessionDetailRows" IsTabStop="False" />
+                        <ContentControl x:Name="SessionCurveCard" HorizontalContentAlignment="Stretch" />
+                        <ContentControl x:Name="SessionCurrentCard" HorizontalContentAlignment="Stretch" />
+                        <ContentControl x:Name="SessionVoltageCard" HorizontalContentAlignment="Stretch" />
+                        <Button
+                            x:Name="SessionDetailClose"
+                            x:Uid="LogSessionDetailClose"
+                            Style="{StaticResource HisTextButtonStyle}"
+                            HorizontalAlignment="Left"
+                            Content="Close session"
+                            Click="OnSessionDetailClose" />
+                    </StackPanel>
+                </Border>
+            </local:AdaptiveColumns>
+
+            <!-- Monthly and longer-term charts, drawn from the same filtered snapshot as the figures and lists. -->
+            <StackPanel
+                x:Name="ChartsSection"
+                local:AdaptiveColumns.FullSpan="True"
+                Spacing="{StaticResource HisSectionSpacing}"
+                Visibility="Collapsed">
+                <ContentControl x:Name="MonthlyEnergyChartCard" HorizontalContentAlignment="Stretch" />
+                <ContentControl x:Name="MonthlyCostChartCard" HorizontalContentAlignment="Stretch" />
+                <ContentControl x:Name="PeakPowerChartCard" HorizontalContentAlignment="Stretch" />
+                <ContentControl x:Name="ChargingTimeChartCard" HorizontalContentAlignment="Stretch" />
+                <ContentControl x:Name="LocationEnergyChartCard" HorizontalContentAlignment="Stretch" />
+                <ContentControl x:Name="EfficiencyChartCard" HorizontalContentAlignment="Stretch" />
+                <ContentControl x:Name="ConsumptionTemperatureChartCard" HorizontalContentAlignment="Stretch" />
+                <Grid x:Name="DistanceChartControls" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock
+                        x:Uid="LogDistanceChartHeading"
+                        Style="{StaticResource HisBodyStrongTextStyle}"
+                        VerticalAlignment="Center"
+                        Text="Distance over time" />
+                    <ComboBox
+                        x:Name="DistanceGranularityBox"
+                        Grid.Column="1"
+                        MinWidth="110"
+                        SelectionChanged="OnDistanceGranularityChanged" />
+                </Grid>
+                <ContentControl x:Name="DistanceChartCard" HorizontalContentAlignment="Stretch" />
+                <ContentControl x:Name="OdometerChartCard" HorizontalContentAlignment="Stretch" />
+                <ContentControl x:Name="MonthlyMileageChartCard" HorizontalContentAlignment="Stretch" />
+                <ContentControl x:Name="DrivingPatternChartCard" HorizontalContentAlignment="Stretch" />
+                <ContentControl x:Name="BatteryHealthChartCard" HorizontalContentAlignment="Stretch" />
+            </StackPanel>
+
+            <!-- Search and filters for the session table. They narrow the rows above, so they follow the designed content. -->
+            <StackPanel x:Name="SessionFilterPanel" Spacing="8" Visibility="Collapsed">
+                <Grid ColumnSpacing="12" Padding="0,10,0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox
+                        x:Name="SessionSearchBox"
+                        x:Uid="LogSessionSearch"
+                        Header="Search sessions"
+                        TextChanged="OnSessionSearchChanged" />
+                    <TextBlock
+                        x:Name="SessionSearchCount"
+                        Grid.Column="1"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        VerticalAlignment="Bottom"
+                        MinWidth="72"
+                        TextAlignment="Right" />
+                    <Button
+                        x:Name="SessionSearchClear"
+                        x:Uid="LogSessionSearchClear"
+                        Grid.Column="2"
+                        Style="{StaticResource HisTextButtonStyle}"
+                        VerticalAlignment="Bottom"
+                        Content="Clear"
+                        Click="OnSessionSearchClear" />
+                </Grid>
+
+                <TextBlock x:Name="SessionPlaceLabel" Style="{StaticResource HisLabelTextStyle}" />
+                <ItemsControl x:Name="SessionPlaceChips" IsTabStop="False">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <local:NowWrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="history:LogFilterChip">
+                            <RadioButton
+                                Style="{StaticResource HisUnderlinedChoiceStyle}"
+                                GroupName="SessionPlace"
+                                Content="{x:Bind Title}"
+                                IsChecked="{x:Bind IsSelected, Mode=OneWay}"
+                                Click="OnSessionPlaceChipClick" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock x:Name="SessionMonthLabel" Style="{StaticResource HisLabelTextStyle}" />
+                <ItemsControl x:Name="SessionMonthChips" IsTabStop="False">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <local:NowWrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="history:LogFilterChip">
+                            <RadioButton
+                                Style="{StaticResource HisUnderlinedChoiceStyle}"
+                                GroupName="SessionMonth"
+                                Content="{x:Bind Title}"
+                                IsChecked="{x:Bind IsSelected, Mode=OneWay}"
+                                Click="OnSessionMonthChipClick" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="0">
+                        <TextBlock x:Name="SessionTimeLabel" Style="{StaticResource HisLabelTextStyle}" />
+                        <ItemsControl x:Name="SessionTimeChips" IsTabStop="False">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <local:NowWrapPanel />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="history:LogFilterChip">
+                                    <RadioButton
+                                        Style="{StaticResource HisUnderlinedChoiceStyle}"
+                                        GroupName="SessionTime"
+                                        Content="{x:Bind Title}"
+                                        IsChecked="{x:Bind IsSelected, Mode=OneWay}"
+                                        Click="OnSessionTimeChipClick" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="0">
+                        <TextBlock x:Name="SessionPriceFilterLabel" Style="{StaticResource HisLabelTextStyle}" />
+                        <ItemsControl x:Name="SessionPeakChips" IsTabStop="False">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <local:NowWrapPanel />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="history:LogFilterChip">
+                                    <RadioButton
+                                        Style="{StaticResource HisUnderlinedChoiceStyle}"
+                                        GroupName="SessionPeak"
+                                        Content="{x:Bind Title}"
+                                        IsChecked="{x:Bind IsSelected, Mode=OneWay}"
+                                        Click="OnSessionPeakChipClick" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+
+            <!-- Jump and activity controls: extras that follow the designed content. -->
+            <Grid ColumnSpacing="12" local:AdaptiveColumns.FullSpan="True" MaxWidth="720" HorizontalAlignment="Left">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <ComboBox
+                    x:Name="SectionJumpBox"
+                    x:Uid="LogJumpToSection"
+                    Header="Jump to section"
+                    DisplayMemberPath="Title"
+                    MinWidth="240"
+                    HorizontalAlignment="Stretch"
+                    SelectionChanged="OnSectionJumpChanged" />
+                <ComboBox
+                    x:Name="ActivityFilterBox"
+                    x:Uid="LogActivityFilter"
+                    Grid.Column="1"
+                    Header="Activity type"
+                    MinWidth="240"
+                    HorizontalAlignment="Stretch"
+                    SelectionChanged="OnActivityFilterChanged" />
+            </Grid>
+
+            <StackPanel x:Name="TripsSection" Visibility="Collapsed">
+                <TextBlock
+                    x:Uid="LogTripsHeading"
+                    Style="{StaticResource HisSectionHeadingTextStyle}"
+                    Text="Trips"
+                    Margin="0,0,0,8"
+                    AutomationProperties.HeadingLevel="Level2" />
+                <Rectangle Style="{StaticResource HisHairline}" />
+
+                <Grid ColumnSpacing="12" Padding="0,10,0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox
+                        x:Name="TripSearchBox"
+                        x:Uid="LogTripSearch"
+                        Header="Search trips"
+                        TextChanged="OnTripSearchChanged" />
+                    <TextBlock
+                        x:Name="TripSearchCount"
+                        Grid.Column="1"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        VerticalAlignment="Bottom"
+                        MinWidth="72"
+                        TextAlignment="Right" />
+                    <Button
+                        x:Name="TripSearchClear"
+                        x:Uid="LogTripSearchClear"
+                        Grid.Column="2"
+                        Style="{StaticResource HisTextButtonStyle}"
+                        VerticalAlignment="Bottom"
+                        Content="Clear"
+                        Click="OnTripSearchClear" />
+                    <ComboBox
+                        x:Name="TripSortBox"
+                        x:Uid="LogTripSort"
+                        Grid.Column="3"
+                        Header="Sort"
+                        MinWidth="120"
+                        SelectionChanged="OnTripSortChanged" />
+                </Grid>
+
+                <TextBlock
+                    x:Name="TripsEmpty"
+                    x:Uid="LogNoTrips"
+                    Style="{StaticResource LogMutedBodyStyle}"
+                    Padding="0,10"
+                    Text="No trips in this period."
+                    Visibility="Collapsed" />
+                <ItemsControl x:Name="TripItems" IsTabStop="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="local:LogValueRow">
+                            <StackPanel>
+                                <Button
+                                    Style="{StaticResource HisNavigationRowStyle}"
+                                    HorizontalContentAlignment="Stretch"
+                                    Click="OnTripRowClick">
+                                <Grid Padding="0,10" ColumnSpacing="16">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="2">
+                                        <Grid>
+                                            <TextBlock
+                                                Style="{StaticResource HisSpecValueTextStyle}"
+                                                Text="{x:Bind Figure}"
+                                                Visibility="{x:Bind FigureVisibility}" />
+                                            <TextBlock
+                                                Style="{StaticResource LogMutedValueStyle}"
+                                                Text="—"
+                                                Visibility="{x:Bind MissingVisibility}" />
+                                        </Grid>
+                                        <TextBlock
+                                            Style="{StaticResource HisSpecLabelTextStyle}"
+                                            Text="{x:Bind Label}" />
+                                    </StackPanel>
+                                    <StackPanel
+                                        Grid.Column="1"
+                                        Spacing="2"
+                                        Visibility="{x:Bind TrailingVisibility}">
+                                        <TextBlock
+                                            Style="{StaticResource HisSpecValueTextStyle}"
+                                            TextAlignment="Right"
+                                            Text="{x:Bind Trailing}" />
+                                        <TextBlock
+                                            Style="{StaticResource HisSpecLabelTextStyle}"
+                                            TextAlignment="Right"
+                                            Text="{x:Bind TrailingLabel}" />
+                                    </StackPanel>
+                                </Grid>
+                                </Button>
+                                <Rectangle Style="{StaticResource HisHairline}" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <StackPanel
+                    x:Name="TripDetailPanel"
+                    Spacing="8"
+                    Visibility="Collapsed">
+                    <TextBlock
+                        x:Uid="LogTripDetailHeading"
+                        Style="{StaticResource HisBodyStrongTextStyle}"
+                        Text="Selected trip" />
+                    <ItemsControl x:Name="TripDetailRows" IsTabStop="False" />
+                    <ItemsRepeater x:Name="TripPurposeChoices" IsTabStop="False">
+                        <ItemsRepeater.Layout>
+                            <muxc:StackLayout Orientation="Horizontal" Spacing="4" />
+                        </ItemsRepeater.Layout>
+                        <ItemsRepeater.ItemTemplate>
+                            <DataTemplate x:DataType="history:LogFilterChip">
+                                <RadioButton
+                                    Style="{StaticResource HisUnderlinedChoiceStyle}"
+                                    GroupName="TripPurpose"
+                                    Content="{x:Bind Title}"
+                                    IsChecked="{x:Bind IsSelected, Mode=OneWay}"
+                                    Click="OnTripPurposeClick" />
+                            </DataTemplate>
+                        </ItemsRepeater.ItemTemplate>
+                    </ItemsRepeater>
+                    <TextBlock
+                        x:Name="TripPurposeNote"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        TextWrapping="Wrap"
+                        Visibility="Collapsed" />
+                    <Button
+                        x:Name="TripMapButton"
+                        x:Uid="LogTripOpenInMaps"
+                        Style="{StaticResource HisNavigationRowStyle}"
+                        Content="Open in maps"
+                        Visibility="Collapsed"
+                        Click="OnTripMapClick" />
+                    <Button
+                        x:Name="TripHideButton"
+                        x:Uid="LogTripHide"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        HorizontalAlignment="Left"
+                        Content="Hide this trip"
+                        Click="OnTripHideClick" />
+                    <Button
+                        x:Name="TripRestoreButton"
+                        x:Uid="LogTripRestore"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        HorizontalAlignment="Left"
+                        Content="Restore trips"
+                        Visibility="Collapsed"
+                        Click="OnTripRestoreClick" />
+                </StackPanel>
+                <Button
+                    x:Name="TripMoreButton"
+                    Style="{StaticResource HisNavigationRowStyle}"
+                    Click="TripMoreClick">
+                    <StackPanel>
+                        <TextBlock
+                            x:Uid="LogShowMore"
+                            FontWeight="Medium"
+                            Text="Show more" />
+                        <TextBlock
+                            x:Name="TripMoreCount"
+                            Style="{StaticResource HisLabelTextStyle}" />
+                    </StackPanel>
+                </Button>
+                <TextBlock
+                    x:Uid="LogTripsInferredNote"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    Margin="0,8,0,0"
+                    Text="Trips are inferred from consecutive odometer or trip-meter changes. They are not a provider trip log and may combine journeys when telemetry is sparse." />
+            </StackPanel>
+
+            <!-- Sections whose values only exist when the host supplies them. Each says so plainly. -->
+            <local:AdaptiveColumns
+                x:Name="ObservedSections"
+                local:AdaptiveColumns.FullSpan="True"
+                MaxColumns="3"
+                MinColumnWidth="420"
+                RowSpacing="{StaticResource HisSectionSpacing}">
+                <ContentControl x:Name="FuelSection" HorizontalContentAlignment="Stretch" />
+                <ContentControl x:Name="WarningsSection" HorizontalContentAlignment="Stretch" />
+                <ContentControl x:Name="AirCleaningSection" HorizontalContentAlignment="Stretch" />
+                <ContentControl x:Name="ActivitySection" HorizontalContentAlignment="Stretch" />
+                <ContentControl x:Name="BatteryLevelSection" HorizontalContentAlignment="Stretch" />
+                <ContentControl x:Name="TyrePressureSection" HorizontalContentAlignment="Stretch" />
+                <ContentControl x:Name="AirQualitySection" HorizontalContentAlignment="Stretch" />
+                <ContentControl x:Name="CabinTemperatureSection" HorizontalContentAlignment="Stretch" />
+                <ContentControl x:Name="OtherSection" HorizontalContentAlignment="Stretch" />
+                <ContentControl x:Name="OdometerSection" HorizontalContentAlignment="Stretch" />
+                <ContentControl x:Name="BatteryHealthSection" HorizontalContentAlignment="Stretch" />
+                <ContentControl x:Name="AuditSection" HorizontalContentAlignment="Stretch" />
+                <ContentControl x:Name="CoverageSection" HorizontalContentAlignment="Stretch" />
+                <ContentControl x:Name="ConfidenceSection" HorizontalContentAlignment="Stretch" />
+            </local:AdaptiveColumns>
+
+            <!-- Exports use the tested exporter; the picker needs the host window handle. -->
+            <StackPanel x:Name="ExportSection" Spacing="8" Visibility="Collapsed">
+                <TextBlock
+                    x:Uid="LogExportHeading"
+                    Style="{StaticResource HisSectionHeadingTextStyle}"
+                    AutomationProperties.HeadingLevel="Level2"
+                    Text="Export history" />
+                <Rectangle Style="{StaticResource HisHairline}" />
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ComboBox
+                        x:Name="ExportScopeBox"
+                        x:Uid="LogExportScope"
+                        Header="Scope"
+                        HorizontalAlignment="Stretch"
+                        SelectionChanged="OnExportScopeChanged" />
+                    <ComboBox
+                        x:Name="ExportFormatBox"
+                        x:Uid="LogExportFormat"
+                        Grid.Column="1"
+                        Header="Format"
+                        HorizontalAlignment="Stretch"
+                        SelectionChanged="OnExportFormatChanged" />
+                </Grid>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button
+                        x:Name="ExportSaveButton"
+                        x:Uid="LogExportSave"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Save to file…"
+                        Click="OnExportSaveClick" />
+                    <Button
+                        x:Name="ExportCopyButton"
+                        x:Uid="LogExportCopy"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Copy summary"
+                        Click="OnExportCopyClick" />
+                </StackPanel>
+                <TextBlock
+                    x:Name="ExportAvailability"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
+                <TextBlock
+                    x:Name="ExportLocationNote"
+                    x:Uid="LogExportLocationNote"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
+                    Text="Precise coordinates are excluded until location sharing is allowed." />
+                <TextBlock
+                    x:Name="ExportStatus"
+                    Style="{StaticResource HisBodyTextStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
+            </StackPanel>
+
+            <TextBlock
+                x:Name="GroupEmpty"
+                local:AdaptiveColumns.FullSpan="True"
+                x:Uid="LogGroupEmpty"
+                Style="{StaticResource LogMutedBodyStyle}"
+                Text="Nothing from this group is recorded on this page."
+                Visibility="Collapsed" />
+
+            <StackPanel>
+                <Button
+                    x:Uid="PlanOpenNow"
+                    Style="{StaticResource HisNavigationRowStyle}"
+                    FontWeight="Medium"
+                    Content="Open Now"
+                    Click="OpenNowClick" />
+                <Button
+                    x:Uid="LogOpenPlan"
+                    Style="{StaticResource HisNavigationRowStyle}"
+                    FontWeight="Medium"
+                    Content="Open Plan"
+                    Click="OpenPlanClick" />
+            </StackPanel>
+
+            <!-- Footer: the retention note and the way to the export section. -->
+            <Grid local:AdaptiveColumns.FullSpan="True" Margin="0,8,0,0" Padding="0,12,0,0" ColumnSpacing="16" BorderBrush="{ThemeResource HisingenHairlineBrush}" BorderThickness="0,1,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock
+                    x:Name="RetentionText"
+                    Style="{StaticResource LogMutedBodyStyle}"
+                    FontSize="12"
+                    TextWrapping="Wrap"
+                    VerticalAlignment="Center" />
+                <Button
+                    x:Name="FooterExportButton"
+                    x:Uid="LogFooterExport"
+                    Grid.Column="1"
+                    Style="{StaticResource HisTextButtonStyle}"
+                    FontSize="12"
+                    Padding="0"
+                    Click="OnFooterExportClick" />
+            </Grid>
+        </local:AdaptiveColumns>
+        </Border>
+        </local:PageCanvas>
+    </ScrollViewer>
+</Page>

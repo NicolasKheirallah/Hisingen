@@ -1,0 +1,1 @@
+- **Enabling new vehicle readings starts a refresh.** Turning on all vehicle data applies the choices together and requests the readings once.

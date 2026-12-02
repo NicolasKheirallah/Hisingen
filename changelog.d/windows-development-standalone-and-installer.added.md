@@ -1,0 +1,1 @@
+- **The Windows development publish now produces a standalone executable and an installer too.** Alongside the self-contained archive, `publish-development.ps1` writes a single-file EXE and an unsigned development MSIX with SHA-256 sidecars, so one command prepares all three local artifacts without a release tag or signing certificate.
