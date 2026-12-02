@@ -5,7 +5,7 @@ Hisingen integrates with two vehicle providers, Polestar and Volvo, through diff
 The most important distinction is:
 
 - **Volvo** provides documented developer APIs intended for third-party applications.
-- **Polestar** does not currently provide a supported public third-party vehicle API for this use case, so Hisingen relies on undocumented vehicle-cloud interfaces derived from first-party behaviour and compatibility testing.
+- **Polestar** provides owner-authorized read access through the [Data Portal](polestar-developer-portal.md). Hisingen also uses consumer vehicle-cloud interfaces for additional telemetry and remote commands.
 
 Because of that difference, the two integrations have different stability and support characteristics.
 
@@ -17,7 +17,7 @@ This document describes the public architecture of those integrations.
 
 | Provider | Integration model | Stability |
 | --- | --- | --- |
-| Polestar | Undocumented vehicle-cloud integration | Can change without notice |
+| Polestar | Data Portal and consumer vehicle-cloud integration | Owner permission and consumer service coverage |
 | Volvo | Documented Volvo Cars Developer APIs | API-version and permission dependent |
 
 Both providers are translated into the same Hisingen vehicle domain so the rest of the application does not need to understand provider-specific response formats.
@@ -34,9 +34,7 @@ endpoints.
 
 ## Integration model
 
-Polestar does not currently publish a supported public third-party vehicle API covering the functionality Hisingen provides.
-
-Hisingen therefore integrates with several vehicle-cloud services based on observed first-party behaviour and testing.
+The [Data Portal](polestar-developer-portal.md) supplies owner-permitted telemetry. The consumer integration covers additional telemetry and commands through vehicle-cloud services based on observed first-party behaviour and testing.
 
 These services provide functionality such as:
 
