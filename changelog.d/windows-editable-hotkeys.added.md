@@ -1,1 +1,0 @@
-- **Windows global shortcuts are editable.** Settings → Language & Units offers navigation, refresh and panel shortcuts; invalid values are rejected and the field reverts to the last working shortcut, and conflicts name the combination while the previous shortcut keeps working.

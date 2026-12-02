@@ -1,1 +1,0 @@
-- **Windows Diagnostics shows the provider retry delay.** A Volvo rate limit remains visible even when the app has to show cached readings.

@@ -1,1 +1,0 @@
-- **Slow Settings actions report that their outcome is pending.** The status no longer claims nothing changed when a backend request may still be running.

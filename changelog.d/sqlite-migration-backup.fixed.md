@@ -1,1 +1,0 @@
-- **Migration backups now include committed SQLite write-ahead log data.** The database guard uses SQLite's online backup API instead of copying only the main database file.

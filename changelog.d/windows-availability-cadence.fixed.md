@@ -1,1 +1,0 @@
-- **Windows refresh follows vehicle availability.** Reported unavailable or stale availability slows idle polling, while charging and climate retain their active cadence.

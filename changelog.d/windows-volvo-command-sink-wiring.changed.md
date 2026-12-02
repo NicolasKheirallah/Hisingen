@@ -1,1 +1,0 @@
-- **Connected the Volvo command transport to the Windows command router.** Windows still requires a Volvo write grant and per-vehicle capabilities before dispatch.

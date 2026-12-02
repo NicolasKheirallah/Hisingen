@@ -1,1 +1,0 @@
-- **Windows rejects vehicle reads started before location privacy changed.** A late response cannot put cleared coordinates back in the refresh cache, and trip recording uses the privacy revision from before the provider request.

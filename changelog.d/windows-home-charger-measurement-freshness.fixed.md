@@ -1,1 +1,0 @@
-- **Windows checks each Home Assistant measurement’s timestamp.** A fresh charger status cannot make old power, energy or current-limit readings appear live.

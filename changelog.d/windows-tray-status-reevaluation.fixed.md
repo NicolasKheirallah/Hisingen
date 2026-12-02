@@ -1,1 +1,0 @@
-- **The Windows tray icon keeps the car's state when the window opens, closes or gains focus.** It no longer falls back to the resting car, and a car that is still charging no longer shows Charging complete.

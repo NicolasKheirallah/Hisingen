@@ -1,1 +1,0 @@
-- **Diagnostics now redact OAuth codes, verifiers and local file paths.** Authorization callback codes and code verifiers are masked in file logs, and absolute or spaced stack-source paths are replaced with a marker while line numbers and method names remain readable for support.

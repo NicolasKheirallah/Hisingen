@@ -1,1 +1,0 @@
-- **The Windows low-battery notice uses the threshold set in Settings.** Both readiness warnings and change notifications read the stored preference instead of assuming 20 percent.

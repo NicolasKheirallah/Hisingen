@@ -1,1 +1,0 @@
-- **Windows uses the report time of the specific lock, window, or tailgate.** A fresh report for another opening cannot confirm an action or make old state available for a state-dependent control.

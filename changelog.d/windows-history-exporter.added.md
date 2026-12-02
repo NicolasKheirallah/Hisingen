@@ -1,1 +1,0 @@
-- **Added Windows history export.** CSV, GPX, JSON, text and spreadsheet-compatible output honour location consent, provenance and VIN redaction.

@@ -1,1 +1,0 @@
-- **Charging and climate readings keep their fast refresh cadence when availability is stale.** Only the idle cadence stretches to the asleep interval; an active charge or climate session continues to poll every two minutes.

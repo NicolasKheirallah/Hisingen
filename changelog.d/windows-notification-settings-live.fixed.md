@@ -1,1 +1,0 @@
-- **Windows notification settings take effect without restarting.** New and deferred notifications are evaluated against the current settings.

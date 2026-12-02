@@ -1,1 +1,0 @@
-- **Windows tray commands use their matching remote-control permission.** Climate, charging, schedules and other actions no longer use the lock permission by mistake.

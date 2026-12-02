@@ -1,1 +1,0 @@
-- **Quiet-hours alerts are delivered later and offline alerts stop repeating.** A banner held for quiet hours is posted when its window ends instead of being dropped, and an offline alert is not posted again while the same outage is already reported.

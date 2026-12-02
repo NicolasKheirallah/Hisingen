@@ -1,1 +1,0 @@
-- **Windows binds saved Home Assistant credentials to the validated endpoint.** Failed setup leaves the current connection usable. Existing unbound credentials require reconnecting once to establish the endpoint binding.

@@ -1,1 +1,0 @@
-- **The Windows tray could show stale status or open on the wrong screen.** The compact panel follows the tray icon's monitor, charge and command indicators expire on time, and tray actions show their result in the main window.

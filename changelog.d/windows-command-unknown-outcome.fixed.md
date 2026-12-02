@@ -1,1 +1,0 @@
-- **A command that timed out after the send began is no longer reported as not sent.** It now reads as an unknown outcome, cannot be re-sent for the receipt window, and can still be confirmed by a later observation. Undo closes thirty seconds after delivery.

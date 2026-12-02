@@ -1,1 +1,0 @@
-- **Home Assistant setup and charger discovery are implemented as a library seam on Windows.** The session host validates an address and token on a fresh client, discovers chargers, and publishes only after both succeed; a failure drops the transport and any stored grant. Until an app surface supplies an address and token, the host stays unconfigured and opens no socket.

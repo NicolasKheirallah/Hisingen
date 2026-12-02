@@ -1,1 +1,0 @@
-- **Charging progress now appears on the Windows taskbar button.** While a car charges, the window's taskbar button shows a progress bar and a small battery overlay with no vehicle or location data. The indicator clears when charging ends, the window hides or the user signs out.

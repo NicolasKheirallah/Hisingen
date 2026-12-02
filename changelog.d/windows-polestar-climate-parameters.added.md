@@ -1,1 +1,0 @@
-- **Windows Polestar climate commands accept seat and steering-wheel heating settings.** Temperature supports half-degree steps and omitted heating settings remain unchanged.

@@ -1,1 +1,0 @@
-- **The Windows tray panel exposes Quick Controls to assistive technology.** Use the keyboard or a screen reader to refresh, control locks and climate, manage available vehicle timers or software, and name a charge location on supported vehicles.

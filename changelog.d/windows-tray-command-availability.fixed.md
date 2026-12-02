@@ -1,1 +1,0 @@
-- **Windows tray commands show their actual availability.** Unsupported commands, missing grants and commands needing a value stay disabled with a reason before selection.

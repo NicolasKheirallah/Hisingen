@@ -1,1 +1,0 @@
-- **Build a Windows development MSIX from the self-contained app output.** The packaging script validates package structure and can sign with a supplied certificate already present in the current-user store.

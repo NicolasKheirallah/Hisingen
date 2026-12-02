@@ -1,1 +1,0 @@
-- **Added Windows tab and card composition.** All 80 persistent identifiers, aliases, placement modes, migration and feature gating are ported with tests.

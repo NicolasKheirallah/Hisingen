@@ -1,1 +1,0 @@
-- **Added Windows refresh scheduling.** Cadence, jitter, failure backoff and rate-limit windows follow the macOS refresh policy, and refresh pauses across sleep and network loss and resumes on wake or network return.

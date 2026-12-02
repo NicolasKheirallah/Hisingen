@@ -1,1 +1,0 @@
-- **Windows MSIX builds accept an explicit publisher.** Release builders can match the package identity to their signing certificate while keeping the development publisher as the default.

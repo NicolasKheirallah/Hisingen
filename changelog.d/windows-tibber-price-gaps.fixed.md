@@ -1,1 +1,0 @@
-- **Keep missing Tibber slots uncovered.** Limit each received price to its 15-minute slot so planners do not stretch earlier prices across gaps.

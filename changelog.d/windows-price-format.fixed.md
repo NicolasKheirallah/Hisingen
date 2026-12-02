@@ -1,1 +1,0 @@
-- **The electricity price field no longer shows a forced trailing zero.** Prices use the current culture's decimal separator and drop insignificant trailing zeros, so `1.5` renders as `1,5` in Swedish rather than `1,50`.

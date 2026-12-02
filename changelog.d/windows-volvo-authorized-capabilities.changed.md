@@ -1,1 +1,0 @@
-- **Windows checks both the selected Volvo and its account grant for remote controls.** A command must appear in the vehicle’s command list and have a matching granted scope.

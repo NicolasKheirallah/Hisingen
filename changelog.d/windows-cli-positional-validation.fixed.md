@@ -1,1 +1,0 @@
-- **CLI commands validate positional values and normalize the charge-target alias.** Every command declares its positional parameter names; too few or too many values are refused with an explicit message. The `soc` alias is mapped to `percent` for charge-target cases so the shared parameter schema accepts it.

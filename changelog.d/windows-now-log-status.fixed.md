@@ -1,1 +1,0 @@
-- **Now shows refresh errors and loading, and every Log group says what it holds.** The Now page shows a refresh error in its empty state when no car is selected. Log filter groups without trips or charging sessions show the muted line that their group has no records on this page, instead of doing nothing.

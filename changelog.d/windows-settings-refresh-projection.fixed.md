@@ -1,1 +1,0 @@
-- **Windows applies electricity, time and distance changes when they are saved.** Updated settings refresh the displayed vehicle and planner values, and switching cars in Garage requests a refresh.

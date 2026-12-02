@@ -1,1 +1,0 @@
-- **Windows uses Garage nicknames and per-car themes.** A saved nickname appears across vehicle selectors and the tray. Selecting a car applies its shipped or custom theme, with the app theme as the fallback.

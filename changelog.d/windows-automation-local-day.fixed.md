@@ -1,1 +1,0 @@
-- **Stored Windows automations evaluate against the reader's local day.** A wall-clock schedule no longer shifts with the UTC offset, and a fired rule is stamped with the local date.

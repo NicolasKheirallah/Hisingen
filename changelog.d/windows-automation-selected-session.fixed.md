@@ -1,1 +1,0 @@
-- **Windows automation uses the selected car's current command permissions.** Rules are evaluated only with fresh capabilities and a matching grant, and a vehicle switch rebinds the command host.

@@ -1,1 +1,0 @@
-- **Escaped line breaks in diagnostics are no longer swallowed by secret redaction.** A password or token followed by a newline keeps the visible `\\n` marker instead of having the rest of the line masked, while each entry stays on one disk line.

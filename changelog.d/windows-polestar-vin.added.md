@@ -1,1 +1,0 @@
-- **New Polestar sign-ins now require the car's VIN.** The reader enters it on the sign-in page, it is normalized to a 17-character ISO-form value, and the account must actually list that car. A mismatch reports an explicit failure instead of selecting a different vehicle; only a SHA-256 hash of the VIN is stored for later restore.

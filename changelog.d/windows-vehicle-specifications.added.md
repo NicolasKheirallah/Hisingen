@@ -1,1 +1,0 @@
-- **Added Windows vehicle specification contracts.** Category order, availability precedence, provenance, warranty and service forecasts are ported with tests.

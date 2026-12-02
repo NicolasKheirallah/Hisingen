@@ -1,1 +1,0 @@
-- **Completed Windows browser callback routing.** Volvo returns automatically to Hisingen, and the embedded Polestar sign-in checks the callback state in a private browser session.

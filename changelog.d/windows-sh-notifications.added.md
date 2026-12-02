@@ -1,1 +1,0 @@
-- **Added Windows vehicle notification rules for charging start, charging complete and low battery.** Each alert is decided from the previous and current reading, so an unchanged state repeats nothing, a missing reading never triggers, and the VIN stays out of banner text.

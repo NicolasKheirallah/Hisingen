@@ -1,1 +1,0 @@
-- **Windows shows the reported 12 V battery warning.** The warning remains visible when lamp diagnostics are unavailable.

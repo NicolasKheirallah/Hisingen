@@ -1,1 +1,0 @@
-- **The remaining Settings actions have host handlers.** Grid API keys are stored in protected per-user storage, saved rules can be run through the shared command authority, and the update-check button is disabled with a stated reason until a real updater exists.

@@ -1,1 +1,0 @@
-- **The tray flyout now uses the Windows acrylic material when the system allows it.** Mica stays on the main window. Battery saver and contrast themes fall back to a solid canvas, and no backdrop takes an accent tint.

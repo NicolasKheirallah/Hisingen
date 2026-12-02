@@ -1,1 +1,0 @@
-- **Plan can set the temperature for the next Polestar climate start.** Adjusting it saves the preferred setpoint in Hisingen without sending a command to the vehicle.

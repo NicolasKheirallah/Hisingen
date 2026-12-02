@@ -1,1 +1,0 @@
-- **Made Windows charts more readable and connected more of the available history data.** NOW, Plan and Log now use clearer axes, labels, legends, scrubbing and text alternatives; Log adds odometer, mileage, peak-power, time-of-day, consumption/temperature, battery-health, current and voltage charts when those readings exist.

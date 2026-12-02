@@ -1,1 +1,0 @@
-- **A Polestar callback carrying an inert `uid` parameter is accepted.** PingFederate can append a terms subject after login; the callback authority and the paste parser now ignore that value without weakening state, code or grant binding. Duplicate keys and other unlisted parameters are still refused.

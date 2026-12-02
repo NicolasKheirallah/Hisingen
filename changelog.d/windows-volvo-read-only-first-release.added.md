@@ -1,1 +1,0 @@
-- **Volvo ships read-only in the first Windows release.** The command transport stays empty and the shared authority grants no Volvo write capabilities, so Now, Plan and tray command controls stay disabled until a registered account and a reviewed command transport exist.

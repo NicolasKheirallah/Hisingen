@@ -1,1 +1,0 @@
-- **Windows App Installer packages can check for updates.** Settings and the tray use the registered HTTPS channel, and Windows verifies and installs signed packages. The package script can generate the channel descriptor.

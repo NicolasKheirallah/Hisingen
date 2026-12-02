@@ -1,1 +1,0 @@
-- **The Windows Plan page follows the new layout.** It leads with the departure time, then the day ruler, timers, charging, the price planner and climate settings.

@@ -1,1 +1,0 @@
-- **Windows Polestar telemetry no longer calls an unverified gRPC endpoint.** The extra request used a path that the macOS app does not use, and any failure from it discarded the GraphQL reading. Telemetry now comes from GraphQL alone, and target charge limit stays unavailable until the real gRPC client is ported.

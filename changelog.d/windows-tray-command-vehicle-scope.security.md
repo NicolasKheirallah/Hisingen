@@ -1,1 +1,0 @@
-- **Windows pins tray and compact commands to the car shown when the control was selected.** Switching cars before dispatch cancels that action. A receipt from an in-flight send stays with its original vehicle.

@@ -1,1 +1,0 @@
-- **Price Perific energy by hourly use.** Calculate imported and exported consumption from cumulative register changes, and leave resets, missing readings, and long gaps unpriced.

@@ -1,1 +1,0 @@
-- **Windows uses the .NET HTTP client factory.** Named clients keep their existing timeout, proxy and retry rules.

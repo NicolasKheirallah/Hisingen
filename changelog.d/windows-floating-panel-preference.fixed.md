@@ -1,1 +1,0 @@
-- **The Windows floating charging panel setting now takes effect immediately.** Turning it on or off updates the panel while the car is charging.

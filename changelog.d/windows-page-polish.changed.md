@@ -1,1 +1,0 @@
-- **Polished every Windows page around a responsive native layout.** Now, Plan, Log, Car, Settings and sign-in now reflow sooner, use clearer loading and empty states, expose better keyboard and screen-reader summaries, and avoid oversized desktop scaling.

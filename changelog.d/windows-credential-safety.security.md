@@ -1,1 +1,0 @@
-- **Protect Windows credentials per user.** Use per-install entropy, preserve unreadable files for recovery, and persist refresh tokens only.

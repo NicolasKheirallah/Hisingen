@@ -1,1 +1,0 @@
-- **Settings puts remote consent and account authorization together.** After allowing commands on the PC, authorize the selected car’s account in the same panel. Settings waits for the sign-in result instead of reporting failure after ten seconds.

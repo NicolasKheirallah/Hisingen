@@ -1,1 +1,0 @@
-- **Windows charging estimates use the configured home power and electricity charges.** Swedish spot estimates apply markup, other charges, VAT and the selected price resolution. The chart includes available next-day prices, negative prices and both hours when clocks go back.

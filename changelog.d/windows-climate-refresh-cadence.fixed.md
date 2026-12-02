@@ -1,1 +1,0 @@
-- **Windows refresh follows active climate control.** The scheduler uses the active cadence when the vehicle reports that climate is running.

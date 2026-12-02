@@ -1,1 +1,0 @@
-- **The Settings tab now loads instead of silently disappearing on Windows.** A resource entry used the bare `.HelpText` suffix on an `x:Uid`, which WinUI cannot resolve on a `ListView`; the parse exception was swallowed by shell composition, leaving four tabs. The key was renamed to the correct `.AutomationProperties.HelpText` form in all 15 locales, restoring the fifth tab.

@@ -1,1 +1,0 @@
-- **Remote-command consent moved from Windows onboarding to Settings.** Settings → Remote Controls holds the feature preset and an off-by-default permission that asks for confirmation; choosing the Safe preset turns it off.

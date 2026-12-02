@@ -1,1 +1,0 @@
-- **Unattended routines and rules pass the same gates as manual commands.** Routine steps need the automation opt-in and their capability, security-sensitive commands are never sent unattended, and a scheduled rule fires once per day even after a relaunch.

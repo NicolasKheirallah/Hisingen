@@ -1,1 +1,0 @@
-- **Added the Windows tab and card layout editor.** Settings → Tabs & Cards shows, hides, orders, adds and resets cards and custom tabs, and saves each change. The main window does not use the saved layout yet.

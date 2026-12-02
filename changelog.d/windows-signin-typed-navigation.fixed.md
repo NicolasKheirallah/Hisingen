@@ -1,1 +1,0 @@
-- **Windows binds the sign-in browser's navigation events with typed handlers.** A WebView2 projection change now fails the build instead of silently disabling the guard that keeps the callback out of the page.

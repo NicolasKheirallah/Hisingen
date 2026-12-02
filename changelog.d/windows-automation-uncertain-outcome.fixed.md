@@ -1,1 +1,0 @@
-- **Kept Windows automation claims through midnight and uncertain delivery.** A scheduled action cannot be replayed when a restart crosses midnight or its previous delivery could not be determined.

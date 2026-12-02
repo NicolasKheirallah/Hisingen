@@ -1,1 +1,0 @@
-- **The Windows tray icon now shows each vehicle state with its own artwork.** Every tray state had been drawn with the bundled app icon because its per-state icon files were missing. The icons load at the small size for the display scale, and the tray menu now includes Settings.

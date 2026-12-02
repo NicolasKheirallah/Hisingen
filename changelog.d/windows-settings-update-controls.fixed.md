@@ -1,1 +1,0 @@
-- **Settings removes update controls that have no updater behind them.** Development builds explain their update limits without saving choices that cannot take effect.

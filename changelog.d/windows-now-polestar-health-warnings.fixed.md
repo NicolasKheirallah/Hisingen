@@ -1,1 +1,0 @@
-- **Now shows failed lamps and 12 V battery warnings reported by Polestar.** The Needs attention card includes these readings when the corresponding data features are enabled.

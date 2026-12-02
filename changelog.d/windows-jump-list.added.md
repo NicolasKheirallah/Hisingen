@@ -1,1 +1,0 @@
-- **The Windows app now offers jump-list tasks for refresh, Plan and car switching.** The taskbar jump list is built with Win32 `ICustomDestinationList` so unpackaged development builds work without package identity. Tasks carry only fixed navigation tokens and a car index; no provider, account or VIN is written into shell storage.

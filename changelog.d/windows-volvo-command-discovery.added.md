@@ -1,1 +1,0 @@
-- **Windows can discover the commands a Volvo reports for a selected vehicle.** Unsupported commands remain unavailable, and command writes remain gated until authorization is verified.

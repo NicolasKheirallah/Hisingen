@@ -1,1 +1,0 @@
-- **Garage honors vehicle identifier redaction.** The vehicle heading and saved nickname field mask VINs when redaction is enabled.

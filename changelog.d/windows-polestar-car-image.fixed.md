@@ -1,1 +1,0 @@
-- **The Windows app shows the Polestar car picture.** The build supplies the image service key from the environment or `.env.secrets`, so Now and Car can download the studio render.

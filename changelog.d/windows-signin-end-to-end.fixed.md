@@ -1,1 +1,0 @@
-- **Signing in on Windows now leads to your car.** A completed sign-in lists the account's cars, selects one and reads it, and the account is restored at the next launch. Polestar readings were requested without the car's identifier and decoded in the wrong shape, so none could appear. A sign-in that stops now says so, and the log records which pages the sign-in window visited.

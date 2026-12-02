@@ -1,1 +1,0 @@
-- **Added a car summary, quick controls and car switching to the Windows tray menu.** The menu shows car, battery, range and reading age, and the tooltip adds the charge finish time.

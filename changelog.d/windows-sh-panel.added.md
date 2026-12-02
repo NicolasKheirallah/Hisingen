@@ -1,1 +1,0 @@
-- **Control+Alt+P now opens and closes the Windows compact panel from any app.** If another app already owns the combination, Hisingen leaves it alone.

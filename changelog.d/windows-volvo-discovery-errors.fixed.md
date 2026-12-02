@@ -1,1 +1,0 @@
-- **Windows Volvo discovery reports sign-in and connection failures instead of showing an empty garage.** A refused, rate-limited, failed or unreadable vehicle list now stops discovery with an error, so an expired sign-in no longer looks like having no cars.

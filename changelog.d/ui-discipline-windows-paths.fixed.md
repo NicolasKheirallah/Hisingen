@@ -1,1 +1,0 @@
-- **Fixed the UI discipline check on Windows.** The check now uses the same relative path separators on every platform.

@@ -1,1 +1,0 @@
-- **Windows refresh respects Volvo's retry delay.** The app delays its next scheduled request when Volvo reports a rate limit, including when some readings succeeded.

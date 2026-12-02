@@ -1,1 +1,0 @@
-- **Credential-like preference keys are excluded from transfer and reset.** Saved language choices can now resolve through the Windows system locale.

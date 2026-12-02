@@ -1,1 +1,0 @@
-- **Windows rechecks remote command permissions after owner confirmation.** Changing cars during a send preserves its receipt, and a cancellation after dispatch reports that the command may have reached the car.

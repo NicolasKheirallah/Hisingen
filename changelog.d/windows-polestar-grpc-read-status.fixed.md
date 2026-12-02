@@ -1,1 +1,0 @@
-- **Windows checks the final gRPC status on Polestar vehicle reads that require it.** A content frame followed by a service refusal no longer supplies vehicle readings or capabilities.

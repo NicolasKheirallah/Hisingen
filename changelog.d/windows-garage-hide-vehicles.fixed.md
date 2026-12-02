@@ -1,1 +1,0 @@
-- **Garage can hide a car from the Windows vehicle selectors.** Hidden cars stay in Garage for restoration. If you hide the active car, Hisingen selects another visible car or clears the selection.

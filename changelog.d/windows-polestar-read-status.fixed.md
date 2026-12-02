@@ -1,1 +1,0 @@
-- **Polestar reads that arrive with an unclassifiable or deadline gRPC status now yield a safe refusal.** Commands without a settled reply still keep an unknown outcome and are never reported as unsent.

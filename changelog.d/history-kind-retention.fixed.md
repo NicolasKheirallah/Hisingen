@@ -1,1 +1,0 @@
-- **History now applies retention independently to each record kind.** Startup pruning includes persisted scopes that are no longer in the current fleet and keeps rows configured for indefinite retention.

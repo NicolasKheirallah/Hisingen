@@ -1,1 +1,0 @@
-- **The Windows Now page follows the redesigned layout.** Weather sits at the top edge, notices come before the model name, the car render shows when the car provides one, and each control card carries its state in words with its action at the foot.

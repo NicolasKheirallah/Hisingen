@@ -1,1 +1,0 @@
-- **Fixed Windows Polestar command sign-in when the redirect address has no path.** The callback accepts the root slash added by URI parsing while still checking the registered address.

@@ -1,1 +1,0 @@
-- **Declared all shipped Windows languages in the MSIX manifest.** Windows can identify the package's supported languages during installation.

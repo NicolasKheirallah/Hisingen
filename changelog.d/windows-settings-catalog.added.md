@@ -1,1 +1,0 @@
-- **Added a Windows settings catalog.** All 28 searchable destinations, ordering, gating and the transfer allowlist are ported with tests.
