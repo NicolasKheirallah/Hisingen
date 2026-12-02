@@ -4427,3 +4427,7 @@
 
 "%@ to %@ over %@ while conditioning was reported active." = "Van %@ naar %@ in %@ terwijl de voorconditionering als actief werd gemeld.";
 "Some apparent loss may reverse as the battery warms." = "Een deel van het schijnbare verlies kan verdwijnen als de accu opwarmt.";
+"ENTSO-E Transparency Platform" = "ENTSO-E-transparantieplatform";
+"ENTSO-E Transparency Platform · %@" = "ENTSO-E-transparantieplatform · %@";
+"ENTSO-E rejected this token. Check that the whole token was copied and that it is still active." = "ENTSO-E heeft dit token afgewezen. Controleer of het hele token is gekopieerd en nog actief is.";
+"ENTSO-E did not answer, so the token could not be checked. Nothing was saved; try again in a moment." = "ENTSO-E reageerde niet, waardoor het token niet kon worden gecontroleerd. Er is niets opgeslagen; probeer het zo nogmaals.";

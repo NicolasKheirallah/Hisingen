@@ -4419,3 +4419,7 @@
 
 "%@ to %@ over %@ while conditioning was reported active." = "Od %@ do %@ w ciągu %@ przy zgłoszonym aktywnym przygotowaniu termicznym.";
 "Some apparent loss may reverse as the battery warms." = "Część pozornego ubytku może ustąpić po ogrzaniu akumulatora.";
+"ENTSO-E Transparency Platform" = "Platforma przejrzystości ENTSO-E";
+"ENTSO-E Transparency Platform · %@" = "Platforma przejrzystości ENTSO-E · %@";
+"ENTSO-E rejected this token. Check that the whole token was copied and that it is still active." = "ENTSO-E odrzuciło ten token. Sprawdź, czy skopiowano cały token i czy jest nadal aktywny.";
+"ENTSO-E did not answer, so the token could not be checked. Nothing was saved; try again in a moment." = "ENTSO-E nie odpowiedziało, więc nie można było sprawdzić tokenu. Niczego nie zapisano; spróbuj ponownie za chwilę.";

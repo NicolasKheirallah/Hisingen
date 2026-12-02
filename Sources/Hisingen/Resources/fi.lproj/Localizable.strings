@@ -4419,3 +4419,7 @@
 
 "%@ to %@ over %@ while conditioning was reported active." = "Varaus laski tasolta %@ tasolle %@ ajassa %@, kun esilämmitys ilmoitettiin aktiiviseksi.";
 "Some apparent loss may reverse as the battery warms." = "Osa näennäisestä häviöstä voi palautua akun lämmetessä.";
+"ENTSO-E Transparency Platform" = "ENTSO-E-läpinäkyvyysalusta";
+"ENTSO-E Transparency Platform · %@" = "ENTSO-E-läpinäkyvyysalusta · %@";
+"ENTSO-E rejected this token. Check that the whole token was copied and that it is still active." = "ENTSO-E hylkäsi tämän tunnuksen. Tarkista, että koko tunnus kopioitiin ja että se on edelleen aktiivinen.";
+"ENTSO-E did not answer, so the token could not be checked. Nothing was saved; try again in a moment." = "ENTSO-E ei vastannut, joten tunnusta ei voitu tarkistaa. Mitään ei tallennettu; yritä hetken kuluttua uudelleen.";

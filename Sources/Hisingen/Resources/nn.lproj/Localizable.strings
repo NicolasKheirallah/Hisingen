@@ -4419,3 +4419,7 @@
 
 "%@ to %@ over %@ while conditioning was reported active." = "Frå %@ til %@ på %@ medan førehandsoppvarming vart meldt aktiv.";
 "Some apparent loss may reverse as the battery warms." = "Noko av det tilsynelatande tapet kan forsvinne når batteriet blir varmare.";
+"ENTSO-E Transparency Platform" = "ENTSO-E-openheitsplattform";
+"ENTSO-E Transparency Platform · %@" = "ENTSO-E-openheitsplattform · %@";
+"ENTSO-E rejected this token. Check that the whole token was copied and that it is still active." = "ENTSO-E avviste dette tokenet. Kontroller at heile tokenet vart kopiert, og at det framleis er aktivt.";
+"ENTSO-E did not answer, so the token could not be checked. Nothing was saved; try again in a moment." = "ENTSO-E svarte ikkje, så tokenet kunne ikkje kontrollerast. Ingenting vart lagra; prøv igjen om litt.";
