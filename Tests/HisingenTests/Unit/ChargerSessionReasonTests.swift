@@ -92,16 +92,16 @@ struct ChargerSessionReasonTests {
                                energySource: "nexblue_session_api", measuredAt: base, costAssumptions: [],
                                startReason: start, stopReason: stop)
         }
-        let routine = WallboxSessionPresentation(measurement(start: "Schedule", stop: "EVDisconnected"), currencyFallback: "kr")
+        let routine = WallboxSessionPresentation(measurement(start: "Schedule", stop: "EVDisconnected"))
         #expect(routine.startedBy == L10n.text("By schedule"))
         #expect(routine.endedBy == L10n.text("Cable unplugged"))
         #expect(!routine.endedByNeedsAttention)
 
-        let outage = WallboxSessionPresentation(measurement(start: "Remote", stop: "PowerLoss"), currencyFallback: "kr")
+        let outage = WallboxSessionPresentation(measurement(start: "Remote", stop: "PowerLoss"))
         #expect(outage.endedBy == L10n.text("Power loss"))
         #expect(outage.endedByNeedsAttention)
 
-        let unknown = WallboxSessionPresentation(measurement(start: "_None", stop: "SomethingNew"), currencyFallback: "kr")
+        let unknown = WallboxSessionPresentation(measurement(start: "_None", stop: "SomethingNew"))
         #expect(unknown.startedBy == nil)
         #expect(unknown.endedBy == nil)
     }
