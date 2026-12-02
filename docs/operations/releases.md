@@ -55,14 +55,19 @@ run summary before treating a green re-run as clean.
 
 ### Merge queue
 
-CI already runs on `merge_group`, so the repository can use GitHub's merge queue. Pull requests
-are then tested against the latest main plus the pull requests ahead of them and merged in order,
-which replaces "update the branch and wait again". Enabling it is a repository setting: add a
-`merge_queue` rule to the `protect-main` ruleset (squash or merge, grouping of one to five
-entries, `ci-required` as the required check) and keep `ci-required` as the required status
-check. `Scripts/configure-ci-protection.py` does not manage that rule, and it keeps the
-rule when it re-applies the others. Auto Release is unaffected, because queue merges still
-push to main and trigger the same CI run.
+CI already runs on `merge_group`, so it is ready if the repository moves to an organization.
+GitHub does not offer merge queues for public repositories owned by a personal account.
+Until then, enable auto-merge on reviewed pull requests and update branches one at a time
+after `main` advances. Drafts skip native jobs until they become ready. Ready pull requests
+run portable checks and both native test architectures without repeating release packaging,
+while the resulting `main` push still runs the complete validation matrix. Keep `ci-required`
+as the required status check.
+
+After an organization transfer, add a squash `merge_queue` rule to the `protect-main`
+ruleset, group up to five entries with `ci-required` as the required check, and preserve the
+existing required-status rule. `Scripts/configure-ci-protection.py` does not manage that
+rule. Queue merges still push to main and trigger the same complete CI run, so Auto Release
+is unaffected.
 
 ## Production stages
 

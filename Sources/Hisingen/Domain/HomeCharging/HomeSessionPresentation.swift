@@ -13,7 +13,7 @@ struct WallboxSessionPresentation: Equatable {
     var endedBy: String?
     var endedByNeedsAttention: Bool
 
-    init(_ wallbox: WallboxMeasurement, currencyFallback: String) {
+    init(_ wallbox: WallboxMeasurement) {
         startedBy = ChargerSessionStart(token: wallbox.startReason)?.text
         let end = ChargerSessionEnd(token: wallbox.stopReason)
         endedBy = end?.text
@@ -25,7 +25,7 @@ struct WallboxSessionPresentation: Equatable {
         } else {
             energyInfo = L10n.format("Metered by the charger and read from Home Assistant. Last charger reading %@.", measuredAt)
         }
-        let currency = wallbox.currency ?? currencyFallback
+        let currency = chargingCurrency(wallbox.currency)
         if let cost = wallbox.cost {
             costValue = Format.currency(cost, symbol: currency)
             costLabel = wallbox.isEstimatedCost ? L10n.text("Estimated Electricity Cost") : L10n.text("Electricity Cost")

@@ -156,12 +156,12 @@ final class HistoryWorkspace {
     func updateChargingSession(
         id: String, vin: String, startedAt: Date, endedAt: Date, locationName: String?,
         place: ChargingSessionPlace, energyKwh: Double, totalCost: Double?,
-        pricePerKwh: Double?
+        pricePerKwh: Double?, priceChanged: Bool
     ) {
         database.charging.updateChargingSessionDetails(
             id: id, vin: vin, startedAt: startedAt, endedAt: endedAt,
             locationName: locationName, place: place, energyKwh: energyKwh,
-            totalCost: totalCost, pricePerKwh: pricePerKwh
+            totalCost: totalCost, pricePerKwh: pricePerKwh, priceChanged: priceChanged
         )
     }
 
@@ -378,11 +378,12 @@ extension HistoryWorkspace {
                     priceUsedFallback: price.usedFallback)
             }
             let charges = snapshot.chargingSessions.map { session in
-                PeriodReportCharge(
+                let price = session.resolvedCostAndCurrency(
+                    policy: policy, fallbackPricePerKwh: fallbackPricePerKwh, fallbackCurrency: currencySymbol)
+                return PeriodReportCharge(
                     startedAt: session.startedAt,
                     energyKwh: session.energyDeliveredKwh,
-                    cost: session.resolvedCost(
-                        policy: policy, fallbackPricePerKwh: fallbackPricePerKwh).amount)
+                    cost: price.currency == chargingCurrency(currencySymbol) ? price.amount : nil)
             }
             let maintenance = database.maintenanceEntries(for: vin)
                 .filter { period.contains($0.date) }
