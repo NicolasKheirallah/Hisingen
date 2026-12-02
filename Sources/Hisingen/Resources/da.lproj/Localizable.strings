@@ -4425,6 +4425,8 @@
 // English fallback values pending translation
 "Vehicle %@" = "Køretøj %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ poster slettes. Nye anmodninger registreres igen, efterhånden som de sker.";
+"Estimated AC Efficiency" = "Estimeret AC-virkningsgrad";
+"The range allows for the battery percentage to round to whole points. The estimated loss of %@ can include battery heating and power used by other vehicle systems." = "Intervallet tager højde for, at batteriniveauet afrundes til hele procentpoint. Det estimerede tab på %@ kan omfatte batteriopvarmning og strøm til andre systemer i bilen.";
 "Estimated session cost %@" = "Estimeret pris for sessionen %@";
 "Estimated cost of priced energy %@" = "Estimeret pris for den prissatte energi %@";
 "Estimated savings vs. charging immediately %@" = "Estimeret besparelse i forhold til at oplade med det samme %@";

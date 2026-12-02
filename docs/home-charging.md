@@ -311,6 +311,11 @@ stable session id derived from its start, so importing twice cannot duplicate it
 show **Charger Energy** and, when it differs from the car's estimate, **Charger Cost**. The CSV
 exports and the handover pack include the charger columns.
 
+In **Log**, a finished session with reported AC charging, a charger energy reading and a gain
+of at least 15 battery percentage points shows **Estimated AC Efficiency**. Hisingen compares
+the charger's energy with the battery gain using the configured usable pack capacity. The range
+reflects rounding at both battery readings. The estimated difference can include energy used
+for battery heating and other vehicle systems.
 With location history enabled, sessions at a saved charge location use its name. Nearby
 coordinate-only sessions appear together in **Charging by Location**. Each charger price keeps
 its own currency. The location cost table shows known currencies on separate rows, and Log

@@ -4418,6 +4418,8 @@
 // English fallback values pending translation
 "Vehicle %@" = "Pojazd %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ wpisów zostanie usuniętych. Nowe żądania będą zapisywane na bieżąco.";
+"Estimated AC Efficiency" = "Szacowana sprawność ładowania AC";
+"The range allows for the battery percentage to round to whole points. The estimated loss of %@ can include battery heating and power used by other vehicle systems." = "Zakres uwzględnia zaokrąglanie poziomu naładowania do pełnych punktów procentowych. Szacowana strata %@ może obejmować energię na ogrzewanie akumulatora i zasilanie innych układów pojazdu.";
 "Estimated session cost %@" = "Szacowany koszt sesji %@";
 "Estimated cost of priced energy %@" = "Szacowany koszt energii o znanej cenie %@";
 "Estimated savings vs. charging immediately %@" = "Szacowana oszczędność względem natychmiastowego ładowania %@";

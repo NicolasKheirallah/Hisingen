@@ -4418,6 +4418,8 @@
 // English fallback values pending translation
 "Vehicle %@" = "Ajoneuvo %@";
 "%@ entries will be discarded. New requests are recorded again as they happen." = "%@ merkintää poistetaan. Uudet pyynnöt kirjataan taas, kun ne tapahtuvat.";
+"Estimated AC Efficiency" = "Arvioitu AC-latauksen hyötysuhde";
+"The range allows for the battery percentage to round to whole points. The estimated loss of %@ can include battery heating and power used by other vehicle systems." = "Vaihteluväli huomioi akun varaustason pyöristyksen kokonaisiin prosenttiyksiköihin. Arvioitu %@:n häviö voi sisältää akun lämmitykseen ja ajoneuvon muihin järjestelmiin käytetyn energian.";
 "Estimated session cost %@" = "Latauksen arvioitu hinta %@";
 "Estimated cost of priced energy %@" = "Hinnoitellun energian arvioitu hinta %@";
 "Estimated savings vs. charging immediately %@" = "Arvioitu säästö välittömään lataukseen verrattuna %@";
