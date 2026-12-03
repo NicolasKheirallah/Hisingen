@@ -512,6 +512,24 @@ class WindowsAssetTests(unittest.TestCase):
             "release-manifest.json", "v1.1.0",
             list(release.MACOS_MANIFEST_FILES))
 
+    def test_windows_checkpoint_reads_utf8_changelog_with_legacy_default_encoding(self):
+        with repository():
+            Path("CHANGELOG.md").write_bytes(
+                "# Changelog\n\n## [1.1.0]\n\n- \u205d\n".encode("utf-8"))
+            subprocess.run(["git", "add", "CHANGELOG.md"], check=True)
+            subprocess.run(["git", "commit", "-qm", "unicode changelog"], check=True)
+            subprocess.run(["git", "tag", "-f", "v1.1.0"], check=True, stdout=subprocess.PIPE)
+            subprocess.run(["git", "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
+            Path("Hisingen-win-x64.exe").write_bytes(b"single file bytes")
+            read_text = Path.read_text
+
+            def read_with_legacy_default(path, encoding=None, errors=None):
+                return read_text(path, encoding=encoding or "cp1252", errors=errors)
+
+            with patch.object(Path, "read_text", read_with_legacy_default):
+                release.create_windows_manifest("windows-checkpoint.json", "v1.1.0", "Hisingen-win-x64.exe")
+                release.verify_windows_manifest("windows-checkpoint.json", "v1.1.0", "Hisingen-win-x64.exe")
+
     def test_windows_checkpoint_binds_the_exe_to_the_tag(self):
         with repository():
             Path("Hisingen-win-x64.exe").write_bytes(b"single file bytes")

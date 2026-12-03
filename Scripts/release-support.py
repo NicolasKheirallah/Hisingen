@@ -126,7 +126,7 @@ def validate(tag):
     plist = plist_at()
     if plist["CFBundleShortVersionString"] != tag[1:]:
         raise ValueError("Tag and Info.plist versions differ")
-    if not re.search(rf"^## \[{re.escape(tag[1:])}\](?:\s|$)", Path("CHANGELOG.md").read_text(), re.M):
+    if not re.search(rf"^## \[{re.escape(tag[1:])}\](?:\s|$)", Path("CHANGELOG.md").read_text(encoding="utf-8"), re.M):
         raise ValueError("CHANGELOG.md does not contain this release")
     earlier = [t for t in run("git", "tag", "--merged", "HEAD", "--list", "v*").stdout.splitlines() if VERSION.fullmatch(t[1:]) and semver(t) < semver(tag)]
     previous = max(earlier, key=semver) if earlier else None
@@ -170,7 +170,7 @@ def prepare(bump):
     if not existing:
         current["CFBundleShortVersionString"] = version
         current["CFBundleVersion"] = str(int(current["CFBundleVersion"]) + 1)
-        text = Path("CHANGELOG.md").read_text()
+        text = Path("CHANGELOG.md").read_text(encoding="utf-8")
         heading = f"## [{version}] - {datetime.now(timezone.utc).date()}"
         if not re.search(rf"^## \[{re.escape(version)}\](?:\s|$)", text, re.M):
             if "## [Unreleased]" in text:
@@ -189,7 +189,7 @@ def prepare(bump):
                 text = text[:pos] + entry + text[pos:]
         run("git", "checkout", "-b", branch)
         Path("Resources/Info.plist").write_bytes(plistlib.dumps(current, sort_keys=False))
-        Path("CHANGELOG.md").write_text(text)
+        Path("CHANGELOG.md").write_text(text, encoding="utf-8")
         changelog.assemble(version, Path("CHANGELOG.md"), Path("changelog.d"))
         run("git", "config", "user.name", "github-actions[bot]")
         run("git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")

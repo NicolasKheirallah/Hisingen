@@ -7,6 +7,9 @@ All notable changes to Hisingen are documented in this file. The project follows
 
 ### Fixed
 
+- **Windows release checkpointing could fail on Unicode changelog entries.** Release validation
+  now reads the changelog as UTF-8 regardless of the system's default encoding.
+
 - **App Intents packaging could select the wrong module's compiler flags.** Metadata generation
   now matches the complete module name and refreshes flags captured by the old selector.
 
