@@ -270,7 +270,10 @@ extension HistoricalChargingSession {
         // The charger's metered cost is the wall-side figure the bill sees, so it outranks every
         // battery-side estimate unless the user explicitly overrode the session cost.
         if let measured = wallbox?.cost {
-            return ResolvedChargingCost(amount: measured, currency: chargingCurrency(wallbox?.currency))
+            return ResolvedChargingCost(
+                amount: measured,
+                currency: chargingCurrency(wallbox?.currency) ?? ownCurrency
+            )
         }
         if wallbox != nil, energyDeliveredKwh <= 0 { return nil }
         if let own = ownSessionCost(policy: policy, place: place, isManuallyEdited: costManuallyEdited,
