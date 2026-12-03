@@ -36,7 +36,8 @@ def main() -> int:
             return None
         if not argv or pathlib.Path(argv[0]).name not in {"swiftc", "swift-frontend"}:
             return None
-        if f"-module-name {module}" not in f" {' '.join(argv)} ":
+        if not any(arg == "-module-name" and next_arg == module
+                   for arg, next_arg in zip(argv, argv[1:])):
             return None
         return command
 
