@@ -44,7 +44,14 @@ COMBINED_CI_PROOF_CHECKS = (*CI_PROOF_CHECKS, *WINDOWS_CI_PROOF_CHECKS)
 
 
 def run(*args, check=True, input=None):
-    result = subprocess.run(args, text=True, input=input, capture_output=True, timeout=180)
+    result = subprocess.run(
+        args,
+        text=True,
+        input=input,
+        capture_output=True,
+        timeout=180,
+        encoding="utf-8",
+    )
     if check and result.returncode:
         raise RuntimeError(f"{args[0]} {args[1]} failed: {result.stderr.strip()}")
     return result
@@ -53,7 +60,7 @@ def run(*args, check=True, input=None):
 def run_bytes(*args, check=True):
     result = subprocess.run(args, capture_output=True, timeout=180)
     if check and result.returncode:
-        error = result.stderr.decode(errors="replace").strip()
+        error = result.stderr.decode("utf-8", errors="replace").strip()
         raise RuntimeError(f"{args[0]} {args[1]} failed: {error}")
     return result
 
@@ -126,7 +133,8 @@ def validate(tag):
     plist = plist_at()
     if plist["CFBundleShortVersionString"] != tag[1:]:
         raise ValueError("Tag and Info.plist versions differ")
-    if not re.search(rf"^## \[{re.escape(tag[1:])}\](?:\s|$)", Path("CHANGELOG.md").read_text(), re.M):
+    release_notes = Path("CHANGELOG.md").read_text(encoding="utf-8")
+    if not re.search(rf"^## \[{re.escape(tag[1:])}\](?:\s|$)", release_notes, re.M):
         raise ValueError("CHANGELOG.md does not contain this release")
     earlier = [t for t in run("git", "tag", "--merged", "HEAD", "--list", "v*").stdout.splitlines() if VERSION.fullmatch(t[1:]) and semver(t) < semver(tag)]
     previous = max(earlier, key=semver) if earlier else None
@@ -170,7 +178,7 @@ def prepare(bump):
     if not existing:
         current["CFBundleShortVersionString"] = version
         current["CFBundleVersion"] = str(int(current["CFBundleVersion"]) + 1)
-        text = Path("CHANGELOG.md").read_text()
+        text = Path("CHANGELOG.md").read_text(encoding="utf-8")
         heading = f"## [{version}] - {datetime.now(timezone.utc).date()}"
         if not re.search(rf"^## \[{re.escape(version)}\](?:\s|$)", text, re.M):
             if "## [Unreleased]" in text:
@@ -189,7 +197,7 @@ def prepare(bump):
                 text = text[:pos] + entry + text[pos:]
         run("git", "checkout", "-b", branch)
         Path("Resources/Info.plist").write_bytes(plistlib.dumps(current, sort_keys=False))
-        Path("CHANGELOG.md").write_text(text)
+        Path("CHANGELOG.md").write_text(text, encoding="utf-8")
         changelog.assemble(version, Path("CHANGELOG.md"), Path("changelog.d"))
         run("git", "config", "user.name", "github-actions[bot]")
         run("git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
@@ -284,11 +292,11 @@ def create_manifest(path, tag, files):
     if toolchain["developer_dir"]:
         toolchain.update(xcode=run("xcodebuild", "-version").stdout.strip(), swift=run("swift", "--version").stdout.strip(), sdk=run("xcrun", "--sdk", "macosx", "--show-sdk-version").stdout.strip())
     data = {"schema": 1, "tag": tag, "source_sha": sha, "version": tag[1:], "build": str(plist_at()["CFBundleVersion"]), "files": {str(f): digest(f) for f in files}, "toolchain": toolchain}
-    Path(path).write_text(json.dumps(data, indent=2) + "\n")
+    Path(path).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
 def verify_manifest(path, tag):
-    data = json.loads(Path(path).read_text())
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
     if data["schema"] != 1 or data["tag"] != tag or data["source_sha"] != validate(tag):
         raise ValueError("Checkpoint identity does not match the release source")
     if data["build"] != str(plist_at()["CFBundleVersion"]) or data["version"] != tag[1:]:
@@ -361,12 +369,12 @@ def create_windows_manifest(path, tag, *files):
         "arm64_release_policy": "blocked pending recorded real-hardware validation",
         "toolchain": {"architecture": platform.machine()},
     }
-    Path(path).write_text(json.dumps(data, indent=2) + "\n")
+    Path(path).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
 def verify_windows_manifest(path, tag, *files):
     """Check that staged Windows artifacts are the ones built from the validated tag."""
-    data = json.loads(Path(path).read_text())
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
     if data.get("schema") != 2 or data.get("tag") != tag or data.get("source_sha") != validate(tag) or data.get("version") != tag[1:]:
         raise ValueError("Windows checkpoint identity does not match the release source")
     names = tuple(data.get("files", {}))
@@ -392,7 +400,7 @@ def verify_windows_manifest(path, tag, *files):
 def verify_macos_checksum_file(path):
     """Verify the notarized checkpoint's two-line macOS checksum file."""
     entries = []
-    for line in Path(path).read_text().splitlines():
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
         if not line:
             raise ValueError("SHA256SUMS contains a blank line")
         match = re.fullmatch(r"([0-9a-f]{64})  ([^/\\\\]+)", line)
@@ -436,7 +444,7 @@ def stage_windows(tag, checkpoint):
     if missing:
         raise ValueError("Missing publication assets: " + ", ".join(missing))
     lines = [f"{digest(name)}  {Path(name).name}" for name in checksummed]
-    Path("SHA256SUMS").write_text("\n".join(lines) + "\n")
+    Path("SHA256SUMS").write_text("\n".join(lines) + "\n", encoding="utf-8")
     final = dict(macos)
     final["files"] = dict(macos["files"])
     final["files"]["SHA256SUMS"] = digest("SHA256SUMS")
@@ -454,7 +462,10 @@ def stage_windows(tag, checkpoint):
         "arm64_release_policy": data["arm64_release_policy"],
         "signed_msix_channel": "enabled" if WINDOWS_APPINSTALLER in windows_assets else "disabled",
     }
-    Path("release-manifest.json").write_text(json.dumps(final, indent=2) + "\n")
+    Path("release-manifest.json").write_text(
+        json.dumps(final, indent=2) + "\n",
+        encoding="utf-8",
+    )
     verify_manifest("release-manifest.json", tag)
     absent = [name for name in final["public_assets"] if name not in final["files"]]
     if absent:
@@ -772,7 +783,13 @@ def notarize(artifact):
 
     def request(operation, *values):
         try:
-            result = subprocess.run(["xcrun", "notarytool", operation, *values, *auth, "--output-format", "json"], capture_output=True, text=True, timeout=180)
+            result = subprocess.run(
+                ["xcrun", "notarytool", operation, *values, *auth, "--output-format", "json"],
+                capture_output=True,
+                text=True,
+                timeout=180,
+                encoding="utf-8",
+            )
         except subprocess.TimeoutExpired:
             return subprocess.CompletedProcess([], 124, "", "network timeout"), {}
         try:
@@ -781,7 +798,7 @@ def notarize(artifact):
             payload = {}
         return result, payload
 
-    state = json.loads(state_file.read_text()) if state_file.exists() else {}
+    state = json.loads(state_file.read_text(encoding="utf-8")) if state_file.exists() else {}
     if artifact.is_file() and state.get("accepted_sha256") == archive_sha:
         run("sh", "Scripts/stapler-validate.sh", str(artifact))
         run("spctl", "--assess", "--type", "open", "--context", "context:primary-signature", "--verbose=2", str(artifact))
@@ -794,7 +811,10 @@ def notarize(artifact):
             result, payload = request("submit", str(archive))
             if payload.get("id"):
                 state["id"] = payload["id"]
-                state_file.write_text(json.dumps(state, indent=2) + "\n")
+                state_file.write_text(
+                    json.dumps(state, indent=2) + "\n",
+                    encoding="utf-8",
+                )
                 break
             transient = any(word in result.stderr.lower() for word in ("network", "connection", "timed out", "temporarily", "http 5"))
             if not transient or attempt == 2:
@@ -807,13 +827,19 @@ def notarize(artifact):
         result, payload = request("info", request_id)
         status = payload.get("status")
         if status:
-            (state_dir / f"{artifact.name}-status.json").write_text(json.dumps(payload, indent=2) + "\n")
+            (state_dir / f"{artifact.name}-status.json").write_text(
+                json.dumps(payload, indent=2) + "\n",
+                encoding="utf-8",
+            )
         if status == "Accepted":
             break
         if status in ("Invalid", "Rejected"):
             log_result, log = request("log", request_id)
             if log_result.returncode == 0:
-                (state_dir / f"{artifact.name}-rejection.json").write_text(json.dumps(log, indent=2) + "\n")
+                (state_dir / f"{artifact.name}-rejection.json").write_text(
+                    json.dumps(log, indent=2) + "\n",
+                    encoding="utf-8",
+                )
             raise ValueError(f"Apple rejected notarization request {request_id}; see notary diagnostics")
         if result.returncode and not any(word in result.stderr.lower() for word in ("network", "connection", "timed out", "temporarily", "http 5")):
             raise RuntimeError(f"Notary request lookup failed for {request_id}")
@@ -826,7 +852,7 @@ def notarize(artifact):
     else:
         run("spctl", "--assess", "--type", "open", "--context", "context:primary-signature", "--verbose=2", str(artifact))
         state["accepted_sha256"] = digest(artifact)
-        state_file.write_text(json.dumps(state, indent=2) + "\n")
+        state_file.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
     print(f"Notarized and assessed: {artifact}")
 
 
