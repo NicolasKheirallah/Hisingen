@@ -3,6 +3,42 @@
 All notable changes to Hisingen are documented in this file. The project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.1.0] - 2026-12-03
+
+### Fixed
+
+- **App Intents packaging could select the wrong module's compiler flags.** Metadata generation
+  now matches the complete module name and refreshes flags captured by the old selector.
+
+- **`make app` could fail while generating App Intents metadata with Xcode 26.3.** SwiftPM now
+  logs a `swiftc` driver command with a response file instead of a direct `swift-frontend`
+  invocation. The metadata step now captures and expands that command safely, so local and CI
+  package builds continue to produce `Metadata.appintents`.
+
+- **The Car category filter could cut off its last choice at narrow window widths.** The category
+  strip now takes the remaining toolbar width while the jump and report menus retain compact
+  icon-sized hit targets.
+
+- **CI can now package a universal app after retrying failed jobs.** Architecture artifacts keep
+  stable names, so a packaging retry downloads the successful ARM64 and Intel builds instead of
+  searching for a retry-numbered pair that was never rebuilt.
+
+- **Release builds no longer expose or activate demo mode.** A development toggle cannot carry
+  sample telemetry into an installed app: production builds ignore and remove the persisted demo
+  flag, and the account settings switch is available only in debug builds.
+
+- **A newer development build could make the installed app show empty history.** Schema 12
+  monthly rollups and schema 13 currency provenance came from a side branch that was not in
+  `main`. Current builds now migrate and open schema 1 through 13, including the early schema 13
+  variant whose charging currency column was added after its version bump.
+
+- **A trip no longer splits when the available distance counter changes.** Hisingen keeps one
+  journey across odometer, automatic-trip and manual-trip readings, and uses the reported
+  consumption samples without counting a parked duplicate.
+
+- **Windows release checkpoints can read an earlier app version reliably.** Historical plist
+  bytes now stay binary until parsing, so the release job no longer depends on the runner locale.
+
 ## [3.0.4]
 
 ### Added
