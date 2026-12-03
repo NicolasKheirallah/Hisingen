@@ -259,6 +259,7 @@ struct MultiCarFleetSwitchingTests {
             defaults: defaults,
             keychain: KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID().uuidString)")
         )
+        preferences.activeBrand = .volvo
         preferences.setVin(Self.volvoVin1, for: .volvo)
         let stateStore = VehicleStateStore(database: .inMemory())
         #expect(AutomationHandoff.resolveVehicle(from: nil, preferences: preferences,

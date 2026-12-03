@@ -414,7 +414,8 @@ struct SharedDomainCalculationV2Tests {
                             priceSource: nil,
                             costAssumptions: [],
                             missingKwh: nil,
-                            currency: fields["currency"]?.stringValue,
+                            currency: fields["currency"]?.stringValue
+                                ?? input["defaultCurrency"]?.stringValue,
                             attribution: nil,
                             startReason: nil,
                             stopReason: nil
