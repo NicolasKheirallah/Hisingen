@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Regression checks for localization safety, Git path parsing, packaging order and App Intents flag capture."""
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -149,7 +150,7 @@ class AppIntentsFlagCaptureTests(unittest.TestCase):
         "-module-name Fake -O @/tmp/Fake.SwiftFileList -o /tmp/fake.o"
     )
 
-    def run_capture(self, silent_builds):
+    def run_capture(self, silent_builds, stale_cache=False):
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
             (root / "Scripts").mkdir()
@@ -165,6 +166,12 @@ class AppIntentsFlagCaptureTests(unittest.TestCase):
             bin_dir.mkdir()
             counter = root / "swift-calls"
             (root / "scratch").mkdir()  # SwiftPM creates this on a real build
+            if stale_cache:
+                graph = hashlib.sha256(b"").hexdigest()
+                (root / "scratch" / "hisingen-appintents-flags-Fake.txt").write_text(
+                    f"graph={graph}\nmodule=Fake\nsources=Sources/Fake\n"
+                    "swift-frontend -c -module-name FakeIntents -filelist /tmp/fake.filelist\n"
+                )
             stubs = {
                 "xcrun": "echo /sdk\n",
                 "defaults": "echo 1\n",
@@ -211,6 +218,32 @@ class AppIntentsFlagCaptureTests(unittest.TestCase):
         self.assertEqual(cached, "")
         self.assertIn("could not read the Fake module compile command", result.stderr)
         self.assertIn("another build in this checkout", result.stderr)
+
+    def test_old_flag_cache_is_recaptured(self):
+        result, builds, cached = self.run_capture(silent_builds=0, stale_cache=True)
+        self.assertEqual(builds, 1, result.stderr)
+        self.assertIn("capture=exact-module-v1\n", cached)
+        self.assertIn(self.COMPILE_LINE, cached)
+
+    def test_module_name_must_match_exactly(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = pathlib.Path(directory) / "build.log"
+            dependency = "swiftc -module-name HisingenIntents -O @/tmp/intents.SwiftFileList"
+            app = "swiftc -module-name Hisingen -O @/tmp/app.SwiftFileList"
+            for lines, expected in (([dependency, app], app), ([dependency], None)):
+                with self.subTest(lines=lines):
+                    log.write_text("\n".join(lines) + "\n")
+                    result = subprocess.run(
+                        ["python3", "Scripts/appintents-capture-flags.py",
+                         str(log), "Hisingen", "Sources/Hisingen"],
+                        cwd=ROOT, capture_output=True, text=True,
+                    )
+                    if expected:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(result.stdout.strip(), expected)
+                    else:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn("no Hisingen module compile command found", result.stderr)
 
     def test_swift_driver_log_lines_are_normalized_to_swiftc_commands(self):
         with tempfile.TemporaryDirectory() as directory:

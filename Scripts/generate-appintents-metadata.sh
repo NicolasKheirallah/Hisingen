@@ -97,6 +97,7 @@ flags_are_current() {
     head -n 1 "$FLAGS_CACHE" | grep -qx "graph=$GRAPH_KEY" || return 1
     head -n 2 "$FLAGS_CACHE" | tail -n 1 | grep -qx "module=$MODULE" || return 1
     head -n 3 "$FLAGS_CACHE" | tail -n 1 | grep -qx "sources=$SOURCE_DIRECTORY" || return 1
+    head -n 4 "$FLAGS_CACHE" | tail -n 1 | grep -qx "capture=exact-module-v1" || return 1
     return 0
 }
 
@@ -135,6 +136,7 @@ if ! flags_are_current; then
         printf 'graph=%s\n' "$GRAPH_KEY"
         printf 'module=%s\n' "$MODULE"
         printf 'sources=%s\n' "$SOURCE_DIRECTORY"
+        printf 'capture=exact-module-v1\n'
         printf '%s\n' "$COMMAND"
     } >"$FLAGS_CACHE"
 fi
