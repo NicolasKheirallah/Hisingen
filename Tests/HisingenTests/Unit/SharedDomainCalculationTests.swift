@@ -27,10 +27,10 @@ struct SharedDomainCalculationTests {
             case "regression":
                 let fit = Statistics.linearRegression(labeledPoints(input["points"]))
                 if isNull(expected) {
-                    #expect(fit == nil, name)
+                    #expect(fit == nil, Comment(rawValue: name))
                 } else {
-                    #expect(fit?.slope == (expected["slope"] as! NSNumber).doubleValue, name)
-                    #expect(fit?.intercept == (expected["intercept"] as! NSNumber).doubleValue, name)
+                    #expect(fit?.slope == (expected["slope"] as! NSNumber).doubleValue, Comment(rawValue: name))
+                    #expect(fit?.intercept == (expected["intercept"] as! NSNumber).doubleValue, Comment(rawValue: name))
                 }
             case "theil-sen":
                 expect(Statistics.theilSenSlope(points(input["points"])), expected, name)
@@ -40,7 +40,7 @@ struct SharedDomainCalculationTests {
                 let actual = Statistics.movingAverage(numbers(input["values"]),
                                                        windowSize: (input["windowSize"] as! NSNumber).intValue)
                 let wanted = numbers(expected["values"])
-                #expect(actual == wanted, name)
+                #expect(actual == wanted, Comment(rawValue: name))
             case "limit-size":
                 let step = LimitStep(rawValue: (input["step"] as! NSNumber).intValue)!
                 expectAsDouble(LimitStepping.size(upperBound: (input["upperBound"] as! NSNumber).intValue, step: step),
@@ -60,7 +60,7 @@ struct SharedDomainCalculationTests {
                 let pressed = LimitStepping.pressed((input["current"] as! NSNumber).intValue,
                                                     within: range(input), step: step)
                 expectAsDouble(pressed.value, expected, name)
-                #expect(pressed.restarts == (expected["restarts"] as! Bool), name)
+                #expect(pressed.restarts == (expected["restarts"] as! Bool), Comment(rawValue: name))
             case "limit-entry":
                 let text = input["text"] as! String
                 expectAsDouble(LimitStepping.entry(text, within: range(input)), expected, name)
@@ -99,9 +99,9 @@ struct SharedDomainCalculationTests {
 
     private func expect(_ actual: Double?, _ expected: [String: Any], _ name: String) {
         if isNull(expected) {
-            #expect(actual == nil, name)
+            #expect(actual == nil, Comment(rawValue: name))
         } else {
-            #expect(actual == (expected["value"] as! NSNumber).doubleValue, name)
+            #expect(actual == (expected["value"] as! NSNumber).doubleValue, Comment(rawValue: name))
         }
     }
 

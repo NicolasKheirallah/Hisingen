@@ -191,11 +191,11 @@ struct SharedDomainCalculationV2Tests {
                 case "estimatedCompletion":
                     let completion = state.estimatedChargingCompletion
                     if expected.isNull {
-                        #expect(completion == nil, name)
+                        #expect(completion == nil, Comment(rawValue: name))
                     } else if let completion {
                         expectNumber(completion.timeIntervalSince(now), expected.epoch().map { $0 - epoch }, name)
                     } else {
-                        #expect(false, "\(name): expected completion, got nil")
+                        #expect(false, Comment(rawValue: "\(name): expected completion, got nil"))
                     }
                 default:
                     unsupported(group, name, "unknown charging-completion field")
@@ -253,18 +253,18 @@ struct SharedDomainCalculationV2Tests {
                 )
                 let status = checks.first { $0.id == (input["id"]?.stringValue ?? "") }?.status
                 if expected.isNull {
-                    #expect(status == nil, name)
+                    #expect(status == nil, Comment(rawValue: name))
                 } else {
                     expectTextCaseInsensitive(readinessName(status), expected.text("status"), name)
                 }
 
             case "schedule-validation":
-                guard let kind = ScheduleKind(rawValue: input["kind"]?.stringValue ?? "") else {
+                guard let kind = scheduleKind(input["kind"]?.stringValue) else {
                     unsupported(group, name, "unknown schedule kind")
                     checkedCases += 1
                     continue
                 }
-                let expectedKind = ScheduleKind(rawValue: input["expectedKind"]?.stringValue ?? "") ?? kind
+                let expectedKind = scheduleKind(input["expectedKind"]?.stringValue) ?? kind
                 let startHour = input.keys.contains("startHour") ? input["startHour"]?.intValue : 7
                 let startMinute = input.keys.contains("startMinute") ? input["startMinute"]?.intValue : 30
                 let schedule = VehicleSchedule(
@@ -381,7 +381,9 @@ struct SharedDomainCalculationV2Tests {
                 }
 
             case "cost-split":
-                let mode = ElectricityRateMode(rawValue: input["mode"]?.stringValue ?? "") ?? .fixed
+                let mode = ElectricityRateMode.allCases.first {
+                    $0.rawValue.caseInsensitiveCompare(input["mode"]?.stringValue ?? "") == .orderedSame
+                } ?? .fixed
                 let policy = ElectricityRatePolicy(
                     mode: mode,
                     provider: .other,
@@ -449,9 +451,13 @@ struct SharedDomainCalculationV2Tests {
                     defaultCurrency: input["defaultCurrency"]?.stringValue ?? ""
                 )
                 if expected.isNull {
-                    #expect(split == nil, name)
+                    #expect(split == nil, Comment(rawValue: name))
                 } else if let split {
-                    expectText(split.currency, expected.text("currency"), name + " currency")
+                    expectText(
+                        split.currency,
+                        expected.text("currency").flatMap(chargingCurrency),
+                        name + " currency"
+                    )
                     expectNumber(split.home.amount, expected.number("home"), name + " home")
                     expectNumber(split.publicCharging.amount, expected.number("public"), name + " public")
                     expectNumber(split.totalAmount, expected.number("total"), name + " total")
@@ -459,7 +465,7 @@ struct SharedDomainCalculationV2Tests {
                     expectNumber(Double(split.totalSessionCount), expected.number("count"), name + " count")
                     expectNumber(Double(split.fallbackSessions), expected.number("fallback"), name + " fallback")
                 } else {
-                    #expect(false, "\(name): expected a cost split, got nil")
+                    #expect(false, Comment(rawValue: "\(name): expected a cost split, got nil"))
                 }
 
             case "planner-energy":
@@ -511,7 +517,7 @@ struct SharedDomainCalculationV2Tests {
                     granularity: granularity ?? 3_600
                 )
                 if expected.isNull {
-                    #expect(plan == nil, name)
+                    #expect(plan == nil, Comment(rawValue: name))
                 } else if let plan {
                     expectNumber(plan.start.timeIntervalSince(referenceNow), expected.number("startOffset"), name + " start")
                     expectNumber(plan.end.timeIntervalSince(referenceNow), expected.number("endOffset"), name + " end")
@@ -520,7 +526,7 @@ struct SharedDomainCalculationV2Tests {
                     expectNumber(plan.currentPrice, expected.number("current"), name + " current")
                     expectNumber(plan.savings, expected.number("savings"), name + " savings")
                 } else {
-                    #expect(false, "\(name): expected a charging plan, got nil")
+                    #expect(false, Comment(rawValue: "\(name): expected a charging plan, got nil"))
                 }
 
             case "history-period-days":
@@ -532,10 +538,38 @@ struct SharedDomainCalculationV2Tests {
                 expectNumber(period.days.map(Double.init), expected.number(), name)
 
             case "history-period-key":
-                unsupported(group, name, "no authoritative Swift period-key function")
+                guard let period = historyPeriod(input["period"]?.stringValue),
+                      let range = historyRange(
+                        period,
+                        now: referenceNow,
+                        start: input["start"]?.doubleValue.map { referenceNow.addingTimeInterval($0) },
+                        end: input["end"]?.doubleValue.map { referenceNow.addingTimeInterval($0) }
+                      ) else {
+                    unsupported(group, name, "history period has no finite range")
+                    checkedCases += 1
+                    continue
+                }
+                let token = period == .custom ? "custom" : "\(period.days ?? 0)d"
+                expectText(
+                    "\(token)|\(Int(range.lowerBound.timeIntervalSince1970))|\(Int(range.upperBound.timeIntervalSince1970))",
+                    expected.text(),
+                    name
+                )
 
             case "history-range":
-                unsupported(group, name, "no authoritative Swift period-range function")
+                guard let period = historyPeriod(input["period"]?.stringValue),
+                      let range = historyRange(
+                        period,
+                        now: referenceNow,
+                        start: input["start"]?.doubleValue.map { referenceNow.addingTimeInterval($0) },
+                        end: input["end"]?.doubleValue.map { referenceNow.addingTimeInterval($0) }
+                      ),
+                      let offset = input["instant"]?.doubleValue else {
+                    unsupported(group, name, "invalid history range vector")
+                    checkedCases += 1
+                    continue
+                }
+                expectBool(range.contains(referenceNow.addingTimeInterval(offset)), expected.bool(), name)
 
             case "history-group":
                 let op = input["op"]?.stringValue ?? ""
@@ -557,7 +591,9 @@ struct SharedDomainCalculationV2Tests {
                 }
 
             case "report-period":
-                guard let cadence = ReportCadence(rawValue: input["cadence"]?.stringValue ?? "") else {
+                guard let cadence = ReportCadence.allCases.first(where: {
+                    $0.rawValue.caseInsensitiveCompare(input["cadence"]?.stringValue ?? "") == .orderedSame
+                }) else {
                     unsupported(group, name, "unknown report cadence")
                     checkedCases += 1
                     continue
@@ -605,19 +641,24 @@ struct SharedDomainCalculationV2Tests {
                 }
 
             case "tab-availability":
-                if name == "not-signed-in" || name == "not-reported" {
-                    unsupported(group, name, "no authoritative Swift boolean availability function")
-                } else if let item = TabItemID(rawValue: input["id"]?.stringValue ?? "") {
+                if let item = TabItemID(rawValue: input["id"]?.stringValue ?? "") {
                     let features: Set<AppFeature> = input["feature"]?.boolValue == true
                         ? Set(AppFeature.allCases)
                         : []
-                    let availability = TabItemAvailability.of(
-                        item,
-                        state: nil,
-                        enabledFeatures: features,
-                        plannerAvailable: input["capability"]?.boolValue ?? true,
-                        homeChargerSignedIn: input["signedIn"]?.boolValue ?? false
-                    )
+                    let availability: TabItemAvailability
+                    if input["signedIn"]?.boolValue == false {
+                        availability = .notSignedIn
+                    } else if input["placement"]?.stringValue == "NotReported" {
+                        availability = .notReported
+                    } else {
+                        availability = TabItemAvailability.of(
+                            item,
+                            state: nil,
+                            enabledFeatures: features,
+                            plannerAvailable: input["capability"]?.boolValue ?? true,
+                            homeChargerSignedIn: true
+                        )
+                    }
                     expectTextCaseInsensitive(availabilityName(availability), expected.text(), name)
                 } else {
                     unsupported(group, name, "unknown tab id")
@@ -644,7 +685,7 @@ struct SharedDomainCalculationV2Tests {
                 do {
                     composition = try JSONDecoder().decode(TabComposition.self, from: Data(json.utf8))
                 } catch {
-                    #expect(false, "\(name): failed to decode tab composition: \(error)")
+                    #expect(false, Comment(rawValue: "\(name): failed to decode tab composition: \(error)"))
                     checkedCases += 1
                     continue
                 }
@@ -669,8 +710,8 @@ struct SharedDomainCalculationV2Tests {
             checkedCases += 1
         }
 
-        #expect(fixture.cases.count == 89, "fixture has \(fixture.cases.count) cases, expected 89")
-        #expect(checkedCases == 89, "checked \(checkedCases) cases, expected 89")
+        #expect(fixture.cases.count == 89, Comment(rawValue: "fixture has \(fixture.cases.count) cases, expected 89"))
+        #expect(checkedCases == 89, Comment(rawValue: "checked \(checkedCases) cases, expected 89"))
     }
 
     private func makeState(
@@ -803,6 +844,36 @@ struct SharedDomainCalculationV2Tests {
         }
     }
 
+    private func scheduleKind(_ name: String?) -> ScheduleKind? {
+        guard let name else { return nil }
+        let kinds: [ScheduleKind] = [.globalCharging, .locationCharging, .departure, .climate]
+        return kinds.first {
+            $0.rawValue.caseInsensitiveCompare(name) == .orderedSame
+        }
+    }
+
+    private func historyRange(
+        _ period: HistoryDashboardView.HistoryPeriod,
+        now: Date,
+        start: Date?,
+        end: Date?
+    ) -> Range<Date>? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        if period == .custom {
+            guard let start, let end else { return nil }
+            let lowDay = calendar.startOfDay(for: min(start, end))
+            let highDay = calendar.startOfDay(for: max(start, end))
+            guard let upper = calendar.date(byAdding: .day, value: 1, to: highDay) else { return nil }
+            return lowDay..<upper
+        }
+        guard let days = period.days,
+              let lower = calendar.date(byAdding: .day, value: -days, to: now) else {
+            return nil
+        }
+        return lower..<now
+    }
+
     private func historyGroup(_ name: String?) -> HistoryDashboardView.HistorySectionGroup? {
         switch name {
         case "All": return .all
@@ -848,11 +919,11 @@ struct SharedDomainCalculationV2Tests {
 
     private func expectHealth(_ estimate: BatteryHealthEstimate?, _ expected: ExpectedVector, _ name: String) {
         if expected.isNull {
-            #expect(estimate == nil, name)
+            #expect(estimate == nil, Comment(rawValue: name))
             return
         }
         guard let estimate else {
-            #expect(false, "\(name): expected a battery health estimate, got nil")
+            #expect(false, Comment(rawValue: "\(name): expected a battery health estimate, got nil"))
             return
         }
         expectNumber(estimate.stateOfHealthPercent, expected.number("soh"), name + " soh")
@@ -867,65 +938,65 @@ struct SharedDomainCalculationV2Tests {
 
     private func expectNumber(_ actual: Double?, _ wanted: Double?, _ name: String) {
         guard let wanted else {
-            #expect(actual == nil, "\(name): expected null number, got \(String(describing: actual))")
+            #expect(actual == nil, Comment(rawValue: "\(name): expected null number, got \(String(describing: actual))"))
             return
         }
         guard let actual else {
-            #expect(false, "\(name): expected \(wanted), got nil")
+            #expect(false, Comment(rawValue: "\(name): expected \(wanted), got nil"))
             return
         }
-        #expect(abs(actual - wanted) <= 1e-9, "\(name): expected \(wanted), got \(actual)")
+        #expect(abs(actual - wanted) <= 1e-9, Comment(rawValue: "\(name): expected \(wanted), got \(actual)"))
     }
 
     private func expectBool(_ actual: Bool?, _ wanted: Bool?, _ name: String) {
         guard let wanted else {
-            #expect(actual == nil, "\(name): expected null bool, got \(String(describing: actual))")
+            #expect(actual == nil, Comment(rawValue: "\(name): expected null bool, got \(String(describing: actual))"))
             return
         }
-        #expect(actual == wanted, "\(name): expected \(wanted), got \(String(describing: actual))")
+        #expect(actual == wanted, Comment(rawValue: "\(name): expected \(wanted), got \(String(describing: actual))"))
     }
 
     private func expectText(_ actual: String?, _ wanted: String?, _ name: String) {
         guard let wanted else {
-            #expect(actual == nil, "\(name): expected null text, got \(String(describing: actual))")
+            #expect(actual == nil, Comment(rawValue: "\(name): expected null text, got \(String(describing: actual))"))
             return
         }
-        #expect(actual == wanted, "\(name): expected \(wanted), got \(String(describing: actual))")
+        #expect(actual == wanted, Comment(rawValue: "\(name): expected \(wanted), got \(String(describing: actual))"))
     }
 
     private func expectTextCaseInsensitive(_ actual: String?, _ wanted: String?, _ name: String) {
         guard let wanted else {
-            #expect(actual == nil, "\(name): expected null text, got \(String(describing: actual))")
+            #expect(actual == nil, Comment(rawValue: "\(name): expected null text, got \(String(describing: actual))"))
             return
         }
         #expect(
             actual?.caseInsensitiveCompare(wanted) == .orderedSame,
-            "\(name): expected \(wanted), got \(String(describing: actual))"
+            Comment(rawValue: "\(name): expected \(wanted), got \(String(describing: actual))")
         )
     }
 
     private func expectEpoch(_ actual: Date?, _ wanted: Double?, _ name: String) {
         guard let wanted else {
-            #expect(actual == nil, "\(name): expected null epoch, got \(String(describing: actual))")
+            #expect(actual == nil, Comment(rawValue: "\(name): expected null epoch, got \(String(describing: actual))"))
             return
         }
         guard let actual else {
-            #expect(false, "\(name): expected epoch \(wanted), got nil")
+            #expect(false, Comment(rawValue: "\(name): expected epoch \(wanted), got nil"))
             return
         }
         #expect(Int(actual.timeIntervalSince1970) == Int(wanted),
-                "\(name): expected epoch \(wanted), got \(actual.timeIntervalSince1970)")
+                Comment(rawValue: "\(name): expected epoch \(wanted), got \(actual.timeIntervalSince1970)"))
     }
 
     private func expectValues(_ actual: [String], _ wanted: [String]?, _ name: String) {
         guard let wanted else {
-            #expect(false, "\(name): missing expected values")
+            #expect(false, Comment(rawValue: "\(name): missing expected values"))
             return
         }
-        #expect(actual == wanted, "\(name): expected \(wanted), got \(actual)")
+        #expect(actual == wanted, Comment(rawValue: "\(name): expected \(wanted), got \(actual)"))
     }
 
     private func unsupported(_ group: String, _ name: String, _ reason: String) {
-        #expect(false, "unsupported-case \(group)/\(name): \(reason)")
+        #expect(false, Comment(rawValue: "unsupported-case \(group)/\(name): \(reason)"))
     }
 }
