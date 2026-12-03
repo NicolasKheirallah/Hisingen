@@ -164,10 +164,11 @@ jobs:
       - name: Preserve the ${{ matrix.arch }} build for packaging
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: arch-${{ matrix.arch }}-${{ github.run_attempt }}
+          name: arch-${{ matrix.arch }}
           path: ${{ env.HISINGEN_CI_OUTPUT_DIR }}/arch-${{ matrix.arch }}.tar
           if-no-files-found: error
           retention-days: 1
+          overwrite: true
 
   package:
     needs: [package-arch, changes]
@@ -197,7 +198,7 @@ jobs:
       - name: Restore both architecture builds
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: arch-*-${{ github.run_attempt }}
+          pattern: arch-*
           merge-multiple: true
           path: arch-builds
       - name: Merge, bundle, package and validate the universal app
