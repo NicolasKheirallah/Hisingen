@@ -195,7 +195,7 @@ struct SharedDomainCalculationV2Tests {
                     } else if let completion {
                         expectNumber(completion.timeIntervalSince(now), expected.epoch().map { $0 - epoch }, name)
                     } else {
-                        #expect(false, Comment(rawValue: "\(name): expected completion, got nil"))
+                        #expect(Bool(false), Comment(rawValue: "\(name): expected completion, got nil"))
                     }
                 default:
                     unsupported(group, name, "unknown charging-completion field")
@@ -465,7 +465,7 @@ struct SharedDomainCalculationV2Tests {
                     expectNumber(Double(split.totalSessionCount), expected.number("count"), name + " count")
                     expectNumber(Double(split.fallbackSessions), expected.number("fallback"), name + " fallback")
                 } else {
-                    #expect(false, Comment(rawValue: "\(name): expected a cost split, got nil"))
+                    #expect(Bool(false), Comment(rawValue: "\(name): expected a cost split, got nil"))
                 }
 
             case "planner-energy":
@@ -526,7 +526,7 @@ struct SharedDomainCalculationV2Tests {
                     expectNumber(plan.currentPrice, expected.number("current"), name + " current")
                     expectNumber(plan.savings, expected.number("savings"), name + " savings")
                 } else {
-                    #expect(false, Comment(rawValue: "\(name): expected a charging plan, got nil"))
+                    #expect(Bool(false), Comment(rawValue: "\(name): expected a charging plan, got nil"))
                 }
 
             case "history-period-days":
@@ -685,7 +685,7 @@ struct SharedDomainCalculationV2Tests {
                 do {
                     composition = try JSONDecoder().decode(TabComposition.self, from: Data(json.utf8))
                 } catch {
-                    #expect(false, Comment(rawValue: "\(name): failed to decode tab composition: \(error)"))
+                    #expect(Bool(false), Comment(rawValue: "\(name): failed to decode tab composition: \(error)"))
                     checkedCases += 1
                     continue
                 }
@@ -923,7 +923,7 @@ struct SharedDomainCalculationV2Tests {
             return
         }
         guard let estimate else {
-            #expect(false, Comment(rawValue: "\(name): expected a battery health estimate, got nil"))
+            #expect(Bool(false), Comment(rawValue: "\(name): expected a battery health estimate, got nil"))
             return
         }
         expectNumber(estimate.stateOfHealthPercent, expected.number("soh"), name + " soh")
@@ -942,7 +942,7 @@ struct SharedDomainCalculationV2Tests {
             return
         }
         guard let actual else {
-            #expect(false, Comment(rawValue: "\(name): expected \(wanted), got nil"))
+            #expect(Bool(false), Comment(rawValue: "\(name): expected \(wanted), got nil"))
             return
         }
         #expect(abs(actual - wanted) <= 1e-9, Comment(rawValue: "\(name): expected \(wanted), got \(actual)"))
@@ -981,7 +981,7 @@ struct SharedDomainCalculationV2Tests {
             return
         }
         guard let actual else {
-            #expect(false, Comment(rawValue: "\(name): expected epoch \(wanted), got nil"))
+            #expect(Bool(false), Comment(rawValue: "\(name): expected epoch \(wanted), got nil"))
             return
         }
         #expect(Int(actual.timeIntervalSince1970) == Int(wanted),
@@ -990,13 +990,13 @@ struct SharedDomainCalculationV2Tests {
 
     private func expectValues(_ actual: [String], _ wanted: [String]?, _ name: String) {
         guard let wanted else {
-            #expect(false, Comment(rawValue: "\(name): missing expected values"))
+            #expect(Bool(false), Comment(rawValue: "\(name): missing expected values"))
             return
         }
         #expect(actual == wanted, Comment(rawValue: "\(name): expected \(wanted), got \(actual)"))
     }
 
     private func unsupported(_ group: String, _ name: String, _ reason: String) {
-        #expect(false, Comment(rawValue: "unsupported-case \(group)/\(name): \(reason)"))
+        #expect(Bool(false), Comment(rawValue: "unsupported-case \(group)/\(name): \(reason)"))
     }
 }
