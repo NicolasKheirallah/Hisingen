@@ -50,6 +50,38 @@ def repository(version="1.1.0", build="2"):
             os.chdir(previous)
 
 
+def commit_unicode_release_notes():
+    changelog = Path("CHANGELOG.md")
+    changelog.write_text(
+        changelog.read_text(encoding="utf-8").replace(
+            "- Tested", "- Tested \u201drelease notes\u201d"),
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", "CHANGELOG.md"], check=True)
+    subprocess.run(["git", "commit", "--amend", "-qm", "test release"], check=True)
+    subprocess.run(["git", "tag", "-f", "v1.1.0"], check=True)
+    subprocess.run(
+        ["git", "update-ref", "refs/remotes/origin/main", "HEAD"],
+        check=True,
+    )
+
+
+@contextmanager
+def ascii_default_path_reads():
+    original = Path.read_text
+
+    def read_text(path, encoding=None, errors=None, newline=None):
+        return original(
+            path,
+            encoding=encoding or "ascii",
+            errors=errors,
+            newline=newline,
+        )
+
+    with patch.object(Path, "read_text", read_text):
+        yield
+
+
 class VersionTests(unittest.TestCase):
     def test_manual_bump_is_preserved(self):
         self.assertEqual(release.next_version("v1.2.3", "2.0.0"), "2.0.0")
@@ -76,6 +108,12 @@ class VersionTests(unittest.TestCase):
 
 
 class IdentityTests(unittest.TestCase):
+    def test_command_output_uses_utf8_decoding(self):
+        completed = subprocess.CompletedProcess([], 0, "\u201d", "")
+        with patch.object(release.subprocess, "run", return_value=completed) as process:
+            release.run("git", "status")
+        self.assertEqual(process.call_args.kwargs["encoding"], "utf-8")
+
     def test_historical_plist_is_loaded_without_text_decoding(self):
         payload = plistlib.dumps({
             "CFBundleShortVersionString": "1.0.0",
@@ -96,6 +134,12 @@ class IdentityTests(unittest.TestCase):
             subprocess.run(["git", "commit", "-qm", "different source"], check=True)
             subprocess.run(["git", "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
             with self.assertRaisesRegex(ValueError, "does not equal"):
+                release.validate("v1.1.0")
+
+    def test_validation_reads_unicode_release_notes_as_utf8(self):
+        with repository():
+            commit_unicode_release_notes()
+            with ascii_default_path_reads():
                 release.validate("v1.1.0")
 
     def test_tag_cannot_name_an_unrelated_main_history(self):
@@ -511,6 +555,17 @@ class WindowsAssetTests(unittest.TestCase):
         release.create_manifest(
             "release-manifest.json", "v1.1.0",
             list(release.MACOS_MANIFEST_FILES))
+
+    def test_windows_checkpoint_reads_release_notes_as_utf8(self):
+        with repository():
+            commit_unicode_release_notes()
+            Path("Hisingen-win-x64.exe").write_bytes(b"single file bytes")
+            with ascii_default_path_reads():
+                release.create_windows_manifest(
+                    "windows-checkpoint.json",
+                    "v1.1.0",
+                    "Hisingen-win-x64.exe",
+                )
 
     def test_windows_checkpoint_binds_the_exe_to_the_tag(self):
         with repository():
