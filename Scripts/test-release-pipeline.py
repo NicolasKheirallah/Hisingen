@@ -76,6 +76,18 @@ class VersionTests(unittest.TestCase):
 
 
 class IdentityTests(unittest.TestCase):
+    def test_historical_plist_is_loaded_without_text_decoding(self):
+        payload = plistlib.dumps({
+            "CFBundleShortVersionString": "1.0.0",
+            "CFBundleVersion": "1",
+            "ReleaseMarker": "\u205d",
+        })
+        completed = subprocess.CompletedProcess([], 0, payload, b"")
+        with patch.object(release.subprocess, "run", return_value=completed) as process:
+            plist = release.plist_at("v1.0.0")
+        self.assertEqual(plist["ReleaseMarker"], "\u205d")
+        self.assertFalse(process.call_args.kwargs.get("text", False))
+
     def test_tag_and_head_must_be_identical(self):
         with repository():
             release.validate("v1.1.0")
