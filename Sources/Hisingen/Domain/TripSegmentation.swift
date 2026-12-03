@@ -34,6 +34,8 @@ enum TripSegmentation {
         var distanceSource: DistanceSource?
         var temperatureTotal = 0.0
         var temperatureCount = 0
+        var consumptionTotal = 0.0
+        var consumptionCount = 0
 
         func finishSegment() {
             if let start = segmentStart, let end = segmentEnd, segmentDistance >= minimumDistanceKm {
@@ -42,7 +44,9 @@ enum TripSegmentation {
                     startedAt: start.timestamp, endedAt: end.timestamp,
                     distanceKm: segmentDistance,
                     // The ledger's consumption column carries the vehicle's long-term average.
-                    averageConsumption: nil,
+                    averageConsumption: consumptionCount > 0
+                        ? consumptionTotal / Double(consumptionCount)
+                        : nil,
                     ambientTemperatureCelsius: temperatureCount > 0 ? temperatureTotal / Double(temperatureCount) : nil,
                     startLatitude: start.latitude, startLongitude: start.longitude,
                     endLatitude: end.latitude, endLongitude: end.longitude
@@ -53,6 +57,8 @@ enum TripSegmentation {
             segmentDistance = 0
             temperatureTotal = 0
             temperatureCount = 0
+            consumptionTotal = 0
+            consumptionCount = 0
         }
 
         for (start, end) in zip(records, records.dropFirst()) {
@@ -110,10 +116,6 @@ enum TripSegmentation {
                 return (source, value)
             }
             let continued = deltas.first { $0.source == distanceSource }
-            if distanceSource != nil, continued == nil {
-                finishSegment()
-                distanceSource = nil
-            }
             let movement = continued ?? deltas.first { $0.distance >= minimumDistanceKm }
             let counterAdvanced = (movement?.distance ?? 0) >= minimumDistanceKm
             // A finer trip meter can show movement before the integer odometer ticks.
@@ -132,6 +134,10 @@ enum TripSegmentation {
             if segmentStart == nil { segmentStart = start }
             segmentEnd = end
             if counterAdvanced { segmentDistance += movement.distance }
+            if let consumption = end.averageConsumption {
+                consumptionTotal += consumption
+                consumptionCount += 1
+            }
             if gap == 0 { continue }
             if let value = end.ambientTemperatureCelsius ?? start.ambientTemperatureCelsius {
                 temperatureTotal += value
