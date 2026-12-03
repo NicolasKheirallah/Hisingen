@@ -36,6 +36,7 @@ enum TripSegmentation {
         var temperatureCount = 0
         var consumptionTotal = 0.0
         var consumptionCount = 0
+        var hasCounterTransition = false
 
         func finishSegment() {
             if let start = segmentStart, let end = segmentEnd, segmentDistance >= minimumDistanceKm {
@@ -44,7 +45,7 @@ enum TripSegmentation {
                     startedAt: start.timestamp, endedAt: end.timestamp,
                     distanceKm: segmentDistance,
                     // The ledger's consumption column carries the vehicle's long-term average.
-                    averageConsumption: consumptionCount > 0
+                    averageConsumption: hasCounterTransition && consumptionCount > 0
                         ? consumptionTotal / Double(consumptionCount)
                         : nil,
                     ambientTemperatureCelsius: temperatureCount > 0 ? temperatureTotal / Double(temperatureCount) : nil,
@@ -59,6 +60,7 @@ enum TripSegmentation {
             temperatureCount = 0
             consumptionTotal = 0
             consumptionCount = 0
+            hasCounterTransition = false
         }
 
         for (start, end) in zip(records, records.dropFirst()) {
@@ -118,6 +120,16 @@ enum TripSegmentation {
             let continued = deltas.first { $0.source == distanceSource }
             let movement = continued ?? deltas.first { $0.distance >= minimumDistanceKm }
             let counterAdvanced = (movement?.distance ?? 0) >= minimumDistanceKm
+            if let previous = distanceSource, let movement, previous != movement.source {
+                let fallbackMovesAwayFromOdometer = previous == .odometer
+                let switchesTripMeters = previous != .odometer && movement.source != .odometer
+                if fallbackMovesAwayFromOdometer || switchesTripMeters {
+                    hasCounterTransition = true
+                } else {
+                    finishSegment()
+                    distanceSource = nil
+                }
+            }
             // A finer trip meter can show movement before the integer odometer ticks.
             let movingBetweenOdometerTicks = movement?.source == .odometer && deltas.contains {
                 $0.source != .odometer && $0.distance >= minimumDistanceKm
