@@ -50,6 +50,14 @@ def run(*args, check=True, input=None):
     return result
 
 
+def run_bytes(*args, check=True):
+    result = subprocess.run(args, capture_output=True, timeout=180)
+    if check and result.returncode:
+        error = result.stderr.decode(errors="replace").strip()
+        raise RuntimeError(f"{args[0]} {args[1]} failed: {error}")
+    return result
+
+
 def semver(value):
     value = value.removeprefix("v")
     if not VERSION.fullmatch(value):
@@ -87,7 +95,7 @@ def latest_tag():
 
 
 def plist_at(ref=None):
-    data = run("git", "show", f"{ref}:Resources/Info.plist").stdout.encode() if ref else Path("Resources/Info.plist").read_bytes()
+    data = run_bytes("git", "show", f"{ref}:Resources/Info.plist").stdout if ref else Path("Resources/Info.plist").read_bytes()
     return plistlib.loads(data)
 
 
