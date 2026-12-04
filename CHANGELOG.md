@@ -3,6 +3,13 @@
 All notable changes to Hisingen are documented in this file. The project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.1.1] - 2026-12-03
+
+### Fixed
+
+- **Windows release stages now use deterministic UTF-8 for release metadata.** Changelogs,
+  manifests, checksums, notarization state and command output no longer depend on the runner locale.
+
 ## [3.1.0] - 2026-12-03
 
 ### Fixed
