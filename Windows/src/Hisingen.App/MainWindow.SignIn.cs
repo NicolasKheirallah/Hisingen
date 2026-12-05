@@ -1,0 +1,370 @@
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using Hisingen.Persistence.Diagnostics;
+using Hisingen.Persistence.History;
+using Hisingen.Persistence.Lifecycle;
+using Hisingen.App.Platform;
+using Hisingen.App.Views;
+using Hisingen.App.Views.History;
+using Hisingen.App.Views.Settings;
+using Hisingen.Domain;
+using Hisingen.Persistence.Auth;
+using Hisingen.Persistence.Automation;
+using Hisingen.Persistence.Commands;
+using Hisingen.Persistence.Energy;
+using Hisingen.Persistence.Preferences;
+using Hisingen.Persistence.Providers;
+using Hisingen.Persistence.Refresh;
+using Hisingen.Persistence.Security;
+using Hisingen.Persistence.Trips;
+using Microsoft.UI;
+using Microsoft.UI.Input;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.Windows.ApplicationModel.Resources;
+using Windows.Graphics;
+using Windows.System;
+using WinRT.Interop;
+
+namespace Hisingen.App;
+
+public sealed partial class MainWindow
+{
+    private void OnSignInRequested(object? sender, WelcomePage.VehicleBrandChoice brand) =>
+        OnSignInRequested(sender, brand, null);
+
+    private void OnSignInRequested(object? sender, WelcomePage.VehicleBrandChoice brand, string? vin)
+    {
+        if (!onboardingActive || onboardingFlow is null)
+        {
+            return;
+        }
+
+        if (brand == WelcomePage.VehicleBrandChoice.None)
+        {
+            // Add account has no provider to open until a brand is chosen. Nothing is guessed.
+            ShowOnboardingNotice(Localized("WelcomeChooseBrand", "Choose a car brand first."));
+            return;
+        }
+
+        try
+        {
+            if (signInPage is null)
+            {
+                var page = new SignInPage(onboardingFlow, vin);
+                page.ConnectRequested += OnConnectRequested;
+                page.CallbackPasteRequested += OnCallbackPasteRequested;
+                page.DisconnectRequested += OnDisconnectRequested;
+                page.RetryRequested += OnOnboardingRetry;
+                page.BackRequested += OnBackRequested;
+                signInPage = page;
+            }
+
+            HideOnboardingNotice();
+            OnboardingHost.Content = signInPage;
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("onboarding-signin", exception);
+        }
+    }
+
+    private async void OnConnectRequested(object? sender, SignInPage.SignInRequest request)
+    {
+        try
+        {
+            var account = string.IsNullOrWhiteSpace(request.AccountLabel)
+                ? AccountSessions.DefaultAccountId : request.AccountLabel.Trim();
+            pendingAccountId = account;
+            AbandonSignIn();
+            if (request.Variant == WelcomePage.SignInVariantChoice.DataPortal)
+            {
+                RefuseSignIn("OnboardingDeveloperUnavailable",
+                    "Developer account sign-in is not available on Windows yet. Choose Regular account.");
+                return;
+            }
+
+            if (request.Brand == WelcomePage.VehicleBrandChoice.Polestar)
+            {
+                if (AccountSessions.NormalizePolestarVin(request.PolestarVin) is not { } vin)
+                {
+                    RefuseSignIn("SignInNeedPolestarVin", "Enter your Polestar’s 17-character VIN.");
+                    return;
+                }
+
+                if (interactiveSignIn is not { } polestar)
+                {
+                    RefuseSignIn("OnboardingPolestarUnavailable", "Polestar sign-in could not start.");
+                    return;
+                }
+
+                pendingPolestarVin = vin;
+                polestar.Begin(account, PolestarMode.Consumer, CredentialGrant.Read);
+                var url = polestar.AuthorizationUrl!;
+                signInPage?.ShowCallbackState(
+                    StateOf(url), polestar.ExpiresAt ?? DateTimeOffset.UtcNow.AddMinutes(10),
+                    DateTimeOffset.UtcNow);
+                LogSignIn("polestar sign-in started");
+                // The embedded window intercepts the callback; without WebView2 it falls back to
+                // the system browser and the paste field.
+                TryOpenEmbeddedSignIn(url);
+                return;
+            }
+
+            if (volvoSignIn is not { } volvo)
+            {
+                RefuseSignIn("OnboardingVolvoUnavailable",
+                    "Volvo sign-in needs VOLVO_CLIENT_ID, VOLVO_CLIENT_SECRET and VOLVO_VCC_API_KEY.");
+                return;
+            }
+
+            var volvoUrl = volvo.Begin(account);
+            signInPage?.ShowCallbackState(
+                StateOf(volvoUrl), volvo.ExpiresAt ?? DateTimeOffset.UtcNow.AddMinutes(10),
+                DateTimeOffset.UtcNow);
+            LogSignIn("volvo sign-in started");
+            if (!await uriLauncher.Open(volvoUrl))
+            {
+                signInPage?.ReportFailure(WelcomePage.OnboardingFailure.ConnectionUnavailable);
+            }
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("signin-begin", exception);
+            signInPage?.ReportFailure(WelcomePage.OnboardingFailure.ConnectionUnavailable);
+        }
+    }
+
+    private void RefuseSignIn(string key, string fallback)
+    {
+        LogSignIn("refused: " + key);
+        signInPage?.ReportFailure(WelcomePage.OnboardingFailure.ConnectionUnavailable);
+        ShowOnboardingNotice(Localized(key, fallback));
+    }
+
+    private void LogSignIn(string message) => diagnostics?.Info("signin", message);
+
+    /// <summary>The host and path of a sign-in page. Long segments are session identifiers and are
+    /// dropped, as are the query and fragment.</summary>
+    private static string PageOf(Uri address) =>
+        address.Scheme + "://" + address.Host + string.Join('/',
+            address.AbsolutePath.Split('/').Select(part => part.Length > 24 ? "..." : part));
+
+    /// <summary>Opens the embedded sign-in window; a browser failure falls back to the system browser
+    /// and the paste field. The callback is never logged or stored here.</summary>
+    private async void TryOpenEmbeddedSignIn(Uri url)
+    {
+        try
+        {
+            var browser = new SignInBrowserWindow(url, new Uri(PolestarFlows.Read.RedirectUri));
+            browser.Navigating += (_, address) => LogSignIn("page " + PageOf(address));
+            browser.CallbackCaptured += (_, callback) =>
+            {
+                signInBrowser = null;
+                LogSignIn("callback captured");
+                _ = CompleteSignInAsync(callback);
+            };
+            browser.BrowserUnavailable += async (_, _) =>
+            {
+                signInBrowser = null;
+                LogSignIn("embedded browser unavailable");
+                try
+                {
+                    if (!await uriLauncher.Open(url))
+                    {
+                        signInPage?.ReportFailure(WelcomePage.OnboardingFailure.ConnectionUnavailable);
+                    }
+                }
+                catch (Exception exception)
+                {
+                    StartupLog.Write("signin-browser-fallback", exception);
+                    signInPage?.ReportFailure(WelcomePage.OnboardingFailure.ConnectionUnavailable);
+                }
+            };
+            browser.Cancelled += (_, _) =>
+            {
+                if (!ReferenceEquals(signInBrowser, browser))
+                {
+                    return;
+                }
+
+                signInBrowser = null;
+                interactiveSignIn?.Cancel();
+                LogSignIn("sign-in window closed before a callback");
+                signInPage?.ReportFailure(WelcomePage.OnboardingFailure.SignInFailed);
+                ShowOnboardingNotice(Localized("OnboardingWindowClosed",
+                    "The sign-in window closed before sign-in finished."));
+            };
+            signInBrowser = browser;
+            browser.Show();
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("signin-browser", exception);
+            signInBrowser = null;
+            try
+            {
+                if (!await uriLauncher.Open(url))
+                {
+                    DispatcherQueue.TryEnqueue(() => signInPage?.ReportFailure(
+                        WelcomePage.OnboardingFailure.ConnectionUnavailable));
+                }
+            }
+            catch (Exception fallbackException)
+            {
+                StartupLog.Write("signin-browser-fallback", fallbackException);
+                DispatcherQueue.TryEnqueue(() => signInPage?.ReportFailure(
+                    WelcomePage.OnboardingFailure.ConnectionUnavailable));
+            }
+        }
+    }
+
+    internal async Task<bool> HandleProtocolActivationAsync(Uri callback)
+    {
+        if (remoteAuthorizationInProgress
+            && remoteProtocolCallback is { } pending
+            && volvoSignIn?.MatchesPendingCallback(callback) == true)
+        {
+            return pending.TrySetResult(callback);
+        }
+
+        return volvoSignIn is { HasPending: true } active && active.Handles(callback)
+            ? await CompleteSignInAsync(callback)
+            : false;
+    }
+
+    private async Task<bool> CompleteSignInAsync(Uri callback)
+    {
+        if (remoteAuthorizationInProgress && volvoSignIn?.Handles(callback) == true)
+        {
+            return false;
+        }
+
+        try
+        {
+            string provider;
+            string account = pendingAccountId;
+            string? vin = null;
+            if (volvoSignIn is { } volvo && volvo.Handles(callback))
+            {
+                var result = await volvo.CompleteAsync(callback);
+                if (result.RetryUrl is { } retry)
+                {
+                    LogSignIn("volvo asks for narrower scopes");
+                    signInPage?.ShowCallbackState(
+                        StateOf(retry), volvo.ExpiresAt ?? DateTimeOffset.UtcNow.AddMinutes(10),
+                        DateTimeOffset.UtcNow);
+                    if (!await uriLauncher.Open(retry))
+                    {
+                        FailSignIn(SignInReason(
+                            "retry-launch-failed", "retry launch failed"));
+                    }
+
+                    return true;
+                }
+
+                if (!result.Accepted)
+                {
+                    FailSignIn(result.Reason);
+                    return true;
+                }
+
+                provider = ProviderRegistry.VolvoProviderName;
+                account = result.Account?.AccountId ?? account;
+            }
+            else if (interactiveSignIn is { } polestar)
+            {
+                vin = pendingPolestarVin;
+                var result = await polestar.CompleteAsync(callback);
+                if (!result.Accepted)
+                {
+                    FailSignIn(result.Reason);
+                    return true;
+                }
+
+                provider = ProviderRegistry.PolestarProviderName;
+            }
+            else
+            {
+                FailSignIn("no-sign-in-host");
+                return false;
+            }
+
+            LogSignIn("accepted for " + provider);
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                try
+                {
+                    HideOnboardingNotice();
+                    signInPage?.ShowCallbackState(string.Empty, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+                    onboardingFlow?.Complete();
+                    pendingPolestarVin = null;
+                    AccountSignedIn?.Invoke(provider, account, vin);
+                    OnOnboardingComplete(this, EventArgs.Empty);
+                }
+                catch (Exception exception)
+                {
+                    StartupLog.Write("signin-finish", exception);
+                }
+            });
+            return true;
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("signin-complete", exception);
+            FailSignIn("error");
+            return true;
+        }
+    }
+
+    /// <summary>Provider reasons name a refusal kind, never a code, state or token.</summary>
+    private void FailSignIn(string? reason) => DispatcherQueue.TryEnqueue(() =>
+    {
+        LogSignIn("failed: " + (reason ?? "unknown"));
+        signInPage?.ReportFailure(WelcomePage.OnboardingFailure.SignInFailed);
+        ShowOnboardingNotice(Localized("OnboardingSignInRefused", "Sign-in did not finish.")
+            + " (" + (reason ?? "unknown") + ")");
+    });
+
+    private async void OnCallbackPasteRequested(object? sender, string callback)
+    {
+        if (!Uri.TryCreate(callback.Trim(), UriKind.Absolute, out var uri))
+        {
+            FailSignIn("not-an-address");
+            return;
+        }
+
+        _ = await CompleteSignInAsync(uri);
+    }
+
+    /// <summary>Reads only the state query value for display; nothing is logged or persisted.</summary>
+    private static string StateOf(Uri url)
+    {
+        var value = url.Query.TrimStart('?').Split('&')
+            .FirstOrDefault(part => part.StartsWith("state=", StringComparison.Ordinal));
+        return value is null ? string.Empty : Uri.UnescapeDataString(value["state=".Length..]);
+    }
+
+    private void OnDisconnectRequested(object? sender, EventArgs args)
+    {
+        AbandonSignIn();
+        HideOnboardingNotice();
+    }
+
+    /// <summary>Drops any started flow, so the next attempt gets a fresh request.</summary>
+    private void AbandonSignIn()
+    {
+        pendingPolestarVin = null;
+        interactiveSignIn?.Cancel();
+        remoteSignIn?.Cancel();
+        volvoSignIn?.Cancel();
+        var browser = signInBrowser;
+        signInBrowser = null;
+        browser?.Close();
+    }
+}
