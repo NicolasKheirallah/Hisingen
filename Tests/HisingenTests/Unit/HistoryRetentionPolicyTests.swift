@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The unattended prune: trip tags age out, and the full-file `VACUUM` only runs when the file is
 /// mostly free space.

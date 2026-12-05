@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The optional feeds' fetch: the body is capped while it streams, and the carbon answer is
 /// reused for a while instead of being requested on every redraw.
