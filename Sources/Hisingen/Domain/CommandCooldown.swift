@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// The shortest gap between two sends of the same command to the same vehicle.
 ///

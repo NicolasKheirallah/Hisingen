@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 extension RefreshCoordinator {
     /// Switches the active vehicle. Idempotence is decided HERE and nowhere else.

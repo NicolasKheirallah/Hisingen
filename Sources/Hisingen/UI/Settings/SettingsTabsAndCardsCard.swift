@@ -1,6 +1,8 @@
 import CoreTransferable
 import SwiftUI
 import UniformTypeIdentifiers
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Settings editor for tab order, card placement, and visibility.
 @MainActor

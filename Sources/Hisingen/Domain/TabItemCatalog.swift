@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// One addressable piece of the interface: a card, a section, a banner, or a tab header.
 ///

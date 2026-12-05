@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Typed accessors over the raw wire strings and codes the domain types keep. The raw fields
 /// stay as they were; these pin how each token and code maps onto its enum and onto the

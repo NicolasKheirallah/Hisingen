@@ -1,5 +1,7 @@
 import AppKit
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The Info tab. The card bodies are split across `InfoTabView+*.swift` (Hero, Capabilities,
 /// Diagnostics, BatteryHealth, Location, Specs); this file keeps the section list, the nav

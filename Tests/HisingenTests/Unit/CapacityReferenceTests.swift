@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The two reference-capacity rules are separate on purpose: money figures use the configured
 /// reference and never the provider's report, while health and the capacity display prefer the

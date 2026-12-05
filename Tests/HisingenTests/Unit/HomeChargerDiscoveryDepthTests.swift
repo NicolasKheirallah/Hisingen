@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// S15 — discovery beyond NexBlue's `<device>_charging_state` shape. A device registry groups
 /// an Easee-style charger into one device; the status sensor anchors it and the switch is only

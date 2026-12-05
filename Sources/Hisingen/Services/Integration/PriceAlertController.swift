@@ -1,5 +1,7 @@
 import Foundation
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The price series the threshold alert reads. `PlannerPriceProvider` is the app's source; tests
 /// supply a fixed series so no evaluation touches the network.

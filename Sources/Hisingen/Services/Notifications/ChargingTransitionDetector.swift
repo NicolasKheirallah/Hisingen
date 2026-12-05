@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 enum ChargingEvent: Equatable, Sendable {
     case started

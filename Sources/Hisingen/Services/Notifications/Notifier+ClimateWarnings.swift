@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension Notifier {
     /// Climate warnings that get a notice. The others only appear in the Needs Attention card.

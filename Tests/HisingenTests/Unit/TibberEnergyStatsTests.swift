@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 private let day0 = Date(timeIntervalSince1970: 1_794_182_400)   // a UTC midnight
 private let utcCalendar = Calendar(identifier: .gregorian)

@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The house's part of the home charger section: what the whole house draws, and while the car
 /// charges, how that splits between the car and the rest. A Perific meter draws it when one is

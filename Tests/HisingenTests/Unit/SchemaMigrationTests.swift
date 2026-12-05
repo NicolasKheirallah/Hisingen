@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The migration machinery had no direct test: a fresh store's schema version, a
 /// close/re-open round-trip over a real file, and a re-run of the migrator at the latest

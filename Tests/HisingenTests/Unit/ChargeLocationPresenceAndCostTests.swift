@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Presence at a saved charge location is a proximity check against the saved coordinates, and
 /// the charge cost by location groups sessions by place and currency without adding currencies.

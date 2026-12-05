@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 private let t0 = Date(timeIntervalSince1970: 1_780_000_000)
 private let credentials = DirectChargerCredentials(username: "owner@example.se", password: "p+ss word&1")

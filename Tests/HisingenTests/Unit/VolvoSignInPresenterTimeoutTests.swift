@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Stands in for the presenter's wall-clock timer. Each armed timeout waits here until the test
 /// fires it, so the order in which timeouts expire is the test's choice rather than the speed of

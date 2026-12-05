@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 enum ChargingSessionLifecycleState: String, Codable, Equatable, Sendable {
     case active
@@ -425,4 +426,11 @@ struct RemoteCommandAuditRecord: Codable, Equatable, Identifiable, Sendable {
     let executedAt: Date
     let durationMs: Int?
     let errorMessage: String?
+}
+
+extension RemoteCommandAuditRecord {
+    /// Audit statuses that count as a command having worked. `confirmed` is the vehicle's own
+    /// proof, `acknowledged` the coordinator's, and `completed` the vehicle's outcome. History
+    /// statistics read this set so their success rate matches what the command ledger writes.
+    static let successStatuses: Set<String> = ["completed", "confirmed", "acknowledged"]
 }

@@ -1,5 +1,7 @@
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The declared rule, in one place: a catalogued card draws only when the reader has switched its
 /// data on. Nothing here is about whether data has arrived yet — that stays with the cards.

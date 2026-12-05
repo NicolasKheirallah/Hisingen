@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// The country whose grid operator bills the transfer fee on top of Tibber's price.
 ///

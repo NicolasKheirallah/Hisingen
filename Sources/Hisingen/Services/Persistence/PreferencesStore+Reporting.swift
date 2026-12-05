@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension PreferencesStore {
     /// Which window the recurring report covers. Off until the reader asks for it: a periodic

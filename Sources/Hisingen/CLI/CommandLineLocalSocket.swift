@@ -1,6 +1,7 @@
 import Darwin
 import Dispatch
 import Foundation
+@testable import HisingenSupport
 
 struct CommandLineLocalReply: Codable, Sendable {
     /// What one frame means. A host that predates this field sends only replies, so a missing

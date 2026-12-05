@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Surfacing gates for the raw-output coverage review: pending charge settings, setting
 /// source, climate start reason, ventilation, sub-kilometre odometer, per-domain ingest

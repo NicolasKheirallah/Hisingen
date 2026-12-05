@@ -4,6 +4,8 @@ import NIOPosix
 import Sparkle
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The update feed path end to end, with no internet: a loopback HTTP server serves one
 /// fixture appcast, the real Sparkle updater fetches and parses it against a throwaway host

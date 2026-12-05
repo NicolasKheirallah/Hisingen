@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// The charger columns every charging-history export appends after its own, so the four exports
 /// carry the same measured-energy, source and cost-method fields under the same names.

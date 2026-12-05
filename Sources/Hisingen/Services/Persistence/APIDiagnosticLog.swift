@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 enum APILogProvider: String, Codable, CaseIterable, Sendable {
     case volvo

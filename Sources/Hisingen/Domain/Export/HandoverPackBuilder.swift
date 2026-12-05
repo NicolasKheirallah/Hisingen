@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// The plain values a handover pack is written from. The Info tab fills this from the live
 /// vehicle state and history reads, so the builder never touches a store, a panel or a file.

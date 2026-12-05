@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// NexBlue's owner OpenAPI uses a separate refresh grant for myNexBlue accounts.
 struct NexBlueProvider: DirectChargerProvider {

@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Settings → Electricity. The country decides what is offered: Sweden unlocks market-linked
 /// pricing (zone, contract, provider) and, as a sibling card, the charging planner; any other

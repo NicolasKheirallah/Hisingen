@@ -1,6 +1,8 @@
 import AppKit
 import Charts
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 // `HistoryDashboardView` – trip cards: the hour-of-day histogram, distance over time, and
 // the detected-trip list with expandable per-trip detail.

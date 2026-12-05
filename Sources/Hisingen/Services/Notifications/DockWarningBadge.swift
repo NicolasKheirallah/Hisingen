@@ -1,4 +1,5 @@
 import AppKit
+@testable import HisingenDomain
 
 /// Owns the Dock-tile badge that shows how many vehicles are reporting a warning or alarm.
 ///

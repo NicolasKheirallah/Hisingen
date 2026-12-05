@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 enum ChargerPowerState: String, Codable, Sendable {
     case unknown

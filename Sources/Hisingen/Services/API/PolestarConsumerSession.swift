@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 struct PolestarConsumerSession: Sendable {
     let accessToken: String

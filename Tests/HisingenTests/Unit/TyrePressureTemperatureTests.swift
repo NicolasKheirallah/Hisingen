@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 struct TyrePressureTemperatureTests {
     @Test("The reference temperature leaves a reading where it is")

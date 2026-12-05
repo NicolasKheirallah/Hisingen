@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 /// Read-time estimate policies tolerate much wider polling gaps than the authoritative
 /// summary: a long, slow AC session polled only once an hour is a perfectly ordinary

@@ -1,6 +1,7 @@
 import Foundation
 import OSLog
 import SQLite3
+@testable import HisingenSupport
 
 /// Error types thrown during SQLite operations.
 enum SQLiteError: Error, LocalizedError, Sendable {

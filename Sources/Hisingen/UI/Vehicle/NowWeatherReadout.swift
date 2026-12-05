@@ -1,5 +1,7 @@
 import EventKit
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 struct NowWeatherButton: View {
     let state: VehicleState

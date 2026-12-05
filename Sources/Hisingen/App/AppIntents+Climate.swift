@@ -1,5 +1,6 @@
 import AppIntents
 import Foundation
+@testable import HisingenDomain
 
 struct StartClimateIntent: AppIntent {
     static let title: LocalizedStringResource = "Start Cabin Climate"

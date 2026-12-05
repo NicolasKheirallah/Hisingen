@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// Where the user buys electricity. Market-linked pricing (spot zones, retailers, the charging
 /// planner) is built for the Swedish market, so it is offered only for Sweden; every other
@@ -92,7 +93,7 @@ enum ElectricityPriceContract: String, CaseIterable, Codable, Sendable, Identifi
     /// The price series as this contract bills it. Quarter-hour keeps the published
     /// intervals. Hourly folds sub-hour slots into time-weighted hour averages; an hour the
     /// series only partly covers keeps its original slots rather than inventing an average.
-    func settle(_ points: [ElectricityPricePoint], calendar: Calendar = ElectricityPriceService.stockholmCalendar) -> [ElectricityPricePoint] {
+    func settle(_ points: [ElectricityPricePoint], calendar: Calendar = MarketCalendar.stockholm) -> [ElectricityPricePoint] {
         guard self == .hourly else { return points }
         var buckets: [Date: [ElectricityPricePoint]] = [:]
         var passthrough: [ElectricityPricePoint] = []
@@ -326,7 +327,7 @@ extension ChargingSession {
 extension ElectricityPriceContract {
     /// The same folding for an all-in series such as Tibber's: hourly contracts bill the hour's
     /// time-weighted average, quarter-hour contracts keep the slots as published.
-    func settle(_ points: [HomePricePoint], calendar: Calendar = ElectricityPriceService.stockholmCalendar) -> [HomePricePoint] {
+    func settle(_ points: [HomePricePoint], calendar: Calendar = MarketCalendar.stockholm) -> [HomePricePoint] {
         guard self == .hourly else { return points }
         let folded = settle(points.map { ElectricityPricePoint(startDate: $0.start, endDate: $0.end, sekPerKwh: $0.pricePerKwh) },
                             calendar: calendar)

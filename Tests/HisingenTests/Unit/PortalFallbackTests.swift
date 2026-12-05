@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// S20: `.dataPortal` had no fallback at all. These tests exercise the composition with the
 /// saved portal telemetry fixtures: a portal refresh that succeeds still gets the consumer-only

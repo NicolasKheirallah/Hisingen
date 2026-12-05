@@ -2,6 +2,8 @@ import AppKit
 import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension InfoTabView {
     var hasVehiclePhotos: Bool {

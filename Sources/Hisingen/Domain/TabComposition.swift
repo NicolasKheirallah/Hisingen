@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// The tabs Hisingen ships with. Settings is deliberately not composable — it is the surface
 /// where composition is managed, so a reader who hid it would have no way back.

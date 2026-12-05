@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// End-to-end backfill: completed sessions inside spot-price coverage get priced exactly
 /// once; uncovered sessions stay uncosted and are retried by a later, wider pass.

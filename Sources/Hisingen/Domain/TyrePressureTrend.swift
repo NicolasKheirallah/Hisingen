@@ -22,7 +22,7 @@ enum TyrePressureTrend {
     /// The first tyre, in position order, that fits the slow-leak pattern in the trailing window.
     /// The other three must each have at least two samples in the window, so a tyre that went
     /// silent cannot count as stable.
-    static func slowLeak(in records: [VehicleDatabase.TyrePressureRecord]) -> SlowLeak? {
+    static func slowLeak(in records: [TyrePressureRecord]) -> SlowLeak? {
         guard records.count >= minimumSamples, let latest = records.map(\.timestamp).max() else { return nil }
         let windowStart = latest.addingTimeInterval(-window)
         let recent = records.filter { $0.timestamp >= windowStart }

@@ -1,11 +1,13 @@
 import Charts
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 // `HistoryDashboardView` – tyre pressure over the selected period. Only numeric readings are
 // drawn. Vehicles that report warning levels alone (indirect TPMS) store no rows here, so the
 // card stays hidden for them rather than showing an empty chart.
 extension HistoryDashboardView {
-    var tyreRecords: [VehicleDatabase.TyrePressureRecord] { snapshot.tyrePressureRecords }
+    var tyreRecords: [TyrePressureRecord] { snapshot.tyrePressureRecords }
 
     /// The four tyres in a fixed order, with theme chart colours. Four series is the most the
     /// palette can separate, so no further hues are introduced here.

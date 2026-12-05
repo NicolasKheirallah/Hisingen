@@ -1,4 +1,5 @@
 import AppKit
+@testable import HisingenSupport
 
 /// Builds and installs the app's main menu – the menu-bar strip: the app menu ("Check for
 /// Updates…", "Quit Hisingen") and a standard Edit menu.

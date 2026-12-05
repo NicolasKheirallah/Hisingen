@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The accessibility pass: the chart rotor has numbers to read, the controls that step values
 /// are adjustable without a pointer, the keyboard stops follow the visual order, and motion in

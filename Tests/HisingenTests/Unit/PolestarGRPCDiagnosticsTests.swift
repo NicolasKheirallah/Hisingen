@@ -2,6 +2,8 @@ import Foundation
 import Synchronization
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The gRPC transport carries `grpc-status`/`grpc-message` as structured diagnostic fields
 /// instead of folding them into the operation label, so one logical operation stays one

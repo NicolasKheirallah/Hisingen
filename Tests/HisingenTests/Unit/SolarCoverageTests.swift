@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// How much of a planned charge the reader's own panels could supply. The figure describes the
 /// window the planner chose; it never moves it, and it is nil whenever it would be a guess.

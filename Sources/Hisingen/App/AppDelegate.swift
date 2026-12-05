@@ -3,6 +3,8 @@ import CoreSpotlight
 import HisingenIntents
 import SwiftUI
 import UniformTypeIdentifiers
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatching {

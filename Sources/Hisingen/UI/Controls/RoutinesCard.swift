@@ -1,5 +1,7 @@
 import AppKit
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Saved sequences of commands, run against the selected vehicle. Each step goes through the same
 /// dispatch as the cards above, so the gate and authorization apply to every step, not only the

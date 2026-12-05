@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 enum LiveStreamFailureAction: Equatable, Sendable {
     case retry(after: TimeInterval)

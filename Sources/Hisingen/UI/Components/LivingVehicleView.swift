@@ -1,4 +1,5 @@
 import SwiftUI
+@testable import HisingenDomain
 
 /// The living layer over the hero render: the car's actual state drawn on the car.
 ///

@@ -1,5 +1,7 @@
 import AppKit
 import LocalAuthentication
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 @MainActor
 protocol RemoteActionAuthorizing: AnyObject {

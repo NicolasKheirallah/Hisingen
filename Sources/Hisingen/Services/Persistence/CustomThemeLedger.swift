@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+@testable import HisingenSupport
 
 /// Owns the `custom_themes` table: the durable copy of every theme the reader made.
 ///

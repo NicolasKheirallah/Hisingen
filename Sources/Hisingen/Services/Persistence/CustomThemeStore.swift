@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 /// A theme the reader made: a name and three colours. Everything else in its palette is derived
 /// by ``Palette/custom(_:)``, which also adjusts the colours until text and accent stay readable.

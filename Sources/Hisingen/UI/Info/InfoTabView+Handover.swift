@@ -1,5 +1,7 @@
 import AppKit
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension InfoTabView {
     /// Writes the handover folder for a sale or trade. The save panel's checkbox is the only way

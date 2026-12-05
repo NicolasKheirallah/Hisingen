@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// One action the reader attached to the car arriving at, or leaving, a saved charge location.
 ///

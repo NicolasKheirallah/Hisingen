@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Covers the aggregate/statistical computations added to `HistoryInsights` beyond the
 /// original charging-curve/efficiency/odometer trio – battery health trend, charging-session

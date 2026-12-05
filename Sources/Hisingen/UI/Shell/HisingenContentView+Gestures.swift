@@ -1,5 +1,6 @@
 import Observation
 import SwiftUI
+@testable import HisingenSupport
 
 /// Per-frame drag and scroll state for the panel's pull-to-refresh and tab swipe.
 ///

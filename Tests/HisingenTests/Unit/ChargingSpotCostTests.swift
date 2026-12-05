@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Pins the market-price session estimator: trapezoidal sample energy priced by the hourly
 /// (or quarterly) spot series at each interval's midpoint, scaled to the authoritative

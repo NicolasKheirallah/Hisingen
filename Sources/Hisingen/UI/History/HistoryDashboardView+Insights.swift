@@ -1,5 +1,7 @@
 import Charts
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 // `HistoryDashboardView` – sections that draw what the app already stored but the Log never
 // showed: battery level and parked drain, what charging saved, consumption against temperature,

@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Chronos and OTA reads answer and then hold the stream open until the client deadline, the
 /// same shape `PolestarCommandDeadlineTests` covers for commands. Logged on 2.0.12: GetTargetSoc,

@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Settings → Features → "Remote Controls": one feature toggle per
 /// remote command, greyed out where the vehicle's capability profile or the provider API

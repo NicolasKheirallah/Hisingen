@@ -2,6 +2,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 private let trailerCaptureEnabled = ProcessInfo.processInfo.environment["HISINGEN_ENABLE_TRAILER_CAPTURE"] == "1"
 

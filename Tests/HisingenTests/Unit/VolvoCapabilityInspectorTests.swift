@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// S19: the capability inspector must show what the Volvo authorization actually granted, and
 /// must carry the provider's own `status`/`unavailableReason` for a field it could not answer

@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 enum VehicleLightCoverage {
     static func name(_ value: UInt64) -> String {

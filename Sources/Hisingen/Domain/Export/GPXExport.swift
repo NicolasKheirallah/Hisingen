@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// GPX 1.1 for the trip history. Each trip with a recorded start or end position becomes one
 /// track segment; a trip with neither becomes no track at all, never a placeholder point at

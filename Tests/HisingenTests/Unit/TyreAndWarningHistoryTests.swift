@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The tyre-pressure trend rule over stored samples, and the two local history tables it reads:
 /// round trips through the ledger, the recorder's health-report path, retention, per-VIN erase,
@@ -13,16 +15,16 @@ struct TyreAndWarningHistoryTests {
 
     // MARK: - Slow-leak rule
 
-    private func sample(_ position: TyrePosition, _ kilopascals: Double, atDay days: Double) -> VehicleDatabase.TyrePressureRecord {
-        VehicleDatabase.TyrePressureRecord(
+    private func sample(_ position: TyrePosition, _ kilopascals: Double, atDay days: Double) -> TyrePressureRecord {
+        TyrePressureRecord(
             id: 0, vin: vin, timestamp: start.addingTimeInterval(days * day),
             position: position, kilopascals: kilopascals, referenceKilopascals: 250)
     }
 
     /// Eight evenly spaced samples per tyre. Each tyre moves linearly from 250 kPa by its drop.
     private func series(drops: [TyrePosition: Double], count: Int = 8, spacingDays: Double = 0.4,
-                        omitting omitted: Set<TyrePosition> = []) -> [VehicleDatabase.TyrePressureRecord] {
-        var records: [VehicleDatabase.TyrePressureRecord] = []
+                        omitting omitted: Set<TyrePosition> = []) -> [TyrePressureRecord] {
+        var records: [TyrePressureRecord] = []
         for step in 0..<count {
             let fraction = Double(step) / Double(max(count - 1, 1))
             for position in TyrePosition.allCases where !omitted.contains(position) {

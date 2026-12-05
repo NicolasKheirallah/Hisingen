@@ -4,6 +4,7 @@ import Darwin
 import Foundation
 import OSLog
 import Security
+@testable import HisingenSupport
 
 enum KeychainError: Error, LocalizedError {
     case status(OSStatus)

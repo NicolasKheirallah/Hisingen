@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Every branch of `RemoteActionAuthorizer.authorize(_:vehicle:)`, with the confirmation alert and
 /// the `LAContext` prompt replaced by recorders so nothing blocks the test host.

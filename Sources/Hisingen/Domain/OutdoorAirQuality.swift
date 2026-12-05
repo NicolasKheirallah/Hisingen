@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// The air outside the car, from the CAMS European air-quality forecast that Open-Meteo serves.
 /// It is the model's value for the car's grid cell, not a measurement at the car: the cabin

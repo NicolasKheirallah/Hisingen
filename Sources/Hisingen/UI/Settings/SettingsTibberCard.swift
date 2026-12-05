@@ -1,5 +1,7 @@
 import Charts
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Settings, Electricity: the electricity supplier. A Tibber access token prices charger sessions and
 /// the charging planner from Tibber's own 15-minute prices, with no Home Assistant and no charger

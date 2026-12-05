@@ -1,4 +1,5 @@
 import SwiftUI
+@testable import HisingenSupport
 
 /// Reported charge on a straight scale. Missing readings leave the track empty.
 struct EnergyLine: View {

@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The projection row that sits under the charge-target slider: while the reader drags, it
 /// shows what the car itself implies the draft target costs in time and range, and when the

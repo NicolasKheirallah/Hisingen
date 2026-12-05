@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 /// Zaptec's cloud API (docs.zaptec.com), used with the owner's Zaptec account.
 ///

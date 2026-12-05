@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Electricity Maps' live carbon intensity for one Swedish price zone. The reader supplies the
 /// token: without one nothing is requested and nothing is drawn. The API's zone names are the

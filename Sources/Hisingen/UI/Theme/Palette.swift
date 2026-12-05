@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+@testable import HisingenSupport
 
 /// A theme's complete token set: colours, metadata, chart tokens, and interaction states.
 ///

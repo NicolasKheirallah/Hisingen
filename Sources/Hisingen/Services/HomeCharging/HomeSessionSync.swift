@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 /// Tibber import prices through Home Assistant's `tibber.get_prices` action.
 enum HomeTibberPrices {

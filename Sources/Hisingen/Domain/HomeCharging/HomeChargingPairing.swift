@@ -1,5 +1,6 @@
 import Foundation
 import Network
+@testable import HisingenSupport
 
 /// The explicit link between one Home Assistant charger and one Hisingen vehicle.
 ///

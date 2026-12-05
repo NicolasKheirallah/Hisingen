@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// The column values of the trip and charging-session CSV exports, in the order of
 /// `CSV.tripHistoryHeader` and `CSV.chargingHistoryHeader`.

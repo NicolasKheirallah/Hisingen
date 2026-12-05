@@ -1,6 +1,8 @@
 import Testing
 import Foundation
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 @Suite("SQLite Database & Vehicle Telemetry Tests")
 struct SQLiteDatabaseTests {

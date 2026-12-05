@@ -1,5 +1,7 @@
 import Charts
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension HistoryDashboardView {
     var awardHistoryOverview: some View {

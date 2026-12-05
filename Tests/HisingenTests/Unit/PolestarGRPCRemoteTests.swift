@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Wire-level coverage for the request builders and result decoders in `PolestarGRPCRemote`
 /// that the existing remote-command suites do not already pin: the lock, tailgate, window, honk,

@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// Why a charger session began or ended, worded for the history list.
 ///

@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Tabs, cards and items: the catalog, the reader's composition, and the migration that seeds
 /// a layout from the feature toggles an existing installation already made.

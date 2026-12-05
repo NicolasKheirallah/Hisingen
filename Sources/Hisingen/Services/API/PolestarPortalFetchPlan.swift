@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 struct PolestarPortalFetchPlan: Sendable {
     private enum Endpoint: CaseIterable {

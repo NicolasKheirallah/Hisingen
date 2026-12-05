@@ -2,6 +2,8 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Renders the house meter on the charger card and its Settings card in the panel and settings
 /// widths, light and dark. Off unless `HISINGEN_PANEL_RENDERS` names an output folder:

@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+@testable import HisingenDomain
 
 extension RefreshCoordinator {
     func refreshNow() {

@@ -1,4 +1,5 @@
 import SwiftUI
+@testable import HisingenSupport
 
 /// A small "Add Reminder" action with its own result feedback, for cards that report
 /// a state worth acting on later (service due, tyre warnings, low battery). Each row

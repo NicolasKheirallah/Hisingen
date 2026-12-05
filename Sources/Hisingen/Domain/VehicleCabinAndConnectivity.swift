@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 enum ConnectivityState: String, Codable, Sendable {
     case unknown

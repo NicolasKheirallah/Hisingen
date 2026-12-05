@@ -2,6 +2,8 @@ import AppKit
 import Foundation
 import Network
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 struct DiagnosticsSnapshot: Sendable {
     let lastSuccess: Date?

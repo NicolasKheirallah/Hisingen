@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Pins `PolestarCommandSignInPresenter.sessionEndOutcome` — the total function whose
 /// exhaustive switch at the completion site guarantees every callback-less session end

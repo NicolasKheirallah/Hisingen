@@ -1,5 +1,7 @@
 import Foundation
 import HisingenIntents
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The app side of the shared widget-intent seam.
 ///

@@ -1,6 +1,7 @@
 import Foundation
 import OSLog
 import SwiftUI
+@testable import HisingenDomain
 
 extension PreferencesStore {
     static let historyPageSizesKey = "history_page_sizes"

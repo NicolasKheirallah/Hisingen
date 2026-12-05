@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The house meter: live whole-house power from a Perific monitor, today's import, and the hourly
 /// import history that the car-share rows read when Tibber is not connected.

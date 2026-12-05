@@ -2,6 +2,8 @@ import Foundation
 import HisingenIntents
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 @testable import HisingenWidget
 
 /// The per-car widget's data contract: the app's garage enumeration, the widget's

@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Settings, Electricity: the house meter. A Perific monitor on the electricity meter's HAN port
 /// gives live whole-house power, so the charging card can set the car against the rest of the

@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The diagnostic bundle's `OSLogStore` query filters on one subsystem string. A file
 /// that instantiates its own `Logger(subsystem: …)` would log fine yet vanish from

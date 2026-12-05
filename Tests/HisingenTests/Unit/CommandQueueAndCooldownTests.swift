@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The unattended command lane: one send at a time, a duplicate while one is in flight is refused
 /// instead of doubled, and a command inside its cooldown is refused with the wait spelled out.

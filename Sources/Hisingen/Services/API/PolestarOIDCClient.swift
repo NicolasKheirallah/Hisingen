@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 struct PolestarOIDCConfiguration: Sendable {
     let tokenEndpoint: URL

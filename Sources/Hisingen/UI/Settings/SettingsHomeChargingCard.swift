@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Settings, Electricity: the optional Home Charging integration. Enter the Home Assistant address
 /// and a long-lived access token, pick the charger, and pair it with one vehicle and one saved

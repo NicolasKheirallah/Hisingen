@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// `VehicleState.batteryLevel` is the one threshold answer the hero gauge, the menu bar and
 /// the fleet list read, so the thresholds are pinned here rather than through any renderer.

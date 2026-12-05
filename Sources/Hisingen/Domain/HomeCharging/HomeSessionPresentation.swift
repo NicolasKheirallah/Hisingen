@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// The wording for the charger's side of a session: what it measured, when, and how its cost was reached.
 struct WallboxSessionPresentation: Equatable {

@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 /// Outcome of resolving a Polestar command-client (`lp8dyrd_10`) access token for a remote
 /// command. Distinguishes the two failure modes so callers can say the right thing:

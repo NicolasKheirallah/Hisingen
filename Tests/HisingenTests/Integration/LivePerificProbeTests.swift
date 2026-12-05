@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Opt-in, read-only probe of the real Perific cloud with the reader's own account. It needs
 /// `HISINGEN_ENABLE_PERIFIC_PROBES=1`, `PERIFIC_USERNAME` and `PERIFIC_PASSWORD` in the process

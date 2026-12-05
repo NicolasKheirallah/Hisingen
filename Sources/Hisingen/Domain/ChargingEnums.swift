@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// The part of `chargingStatusV2` that `ChargingState` collapses. "Scheduled" alone hides
 /// whether the plan can finish; these three tokens are the answer, and the car reports them

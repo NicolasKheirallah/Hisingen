@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 /// Perific's cloud (formerly Enegic), read with the owner's own Perific account.
 ///

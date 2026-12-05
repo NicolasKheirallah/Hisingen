@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// S16 — live grid carbon from Electricity Maps. The solar forecast half of this feature is
 /// covered in SolarForecastTests. The parser is pinned against fixture payloads; every malformed

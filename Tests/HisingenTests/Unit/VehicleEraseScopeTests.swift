@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// D11: erasing a vehicle means everything keyed to that VIN – all twelve `UserDefaults`
 /// stores, the SQLite rows, the image tier and the in-memory caches. D12: the fleet-wide erase

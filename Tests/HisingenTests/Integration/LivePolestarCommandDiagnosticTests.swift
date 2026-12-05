@@ -2,6 +2,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Opt-in local diagnostic for the Polestar remote-command path. It is deliberately not part
 /// of the default suite: it signs in with the stored session, spends a command-client grant,

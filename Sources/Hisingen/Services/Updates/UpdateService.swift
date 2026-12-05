@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import OSLog
 @preconcurrency import Sparkle
+@testable import HisingenSupport
 
 /// The small application-facing boundary around Sparkle. Sparkle owns appcast parsing,
 /// download progress, Ed25519 verification, safe replacement, permission prompts and

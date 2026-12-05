@@ -1,5 +1,7 @@
 import AppKit
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The Notifications section of Settings – the master switch plus every per-event alert
 /// toggle and its threshold picker. Extracted from `SettingsView`; binds through

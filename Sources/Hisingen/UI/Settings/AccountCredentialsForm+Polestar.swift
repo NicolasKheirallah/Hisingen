@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The Polestar section of the account card: sign-in option choice, the Polestar ID and
 /// Developer Portal fields, and the save and test actions.

@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Shortcut timer fields are free text, so the parse decides whether the car gets the window the
 /// person meant. A refusal is acceptable; a silently shifted hour is not.

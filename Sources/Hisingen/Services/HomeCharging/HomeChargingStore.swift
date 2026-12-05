@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Where Home Charging keeps what the reader configured. The access token lives in the Keychain
 /// alone; everything else is non-secret and stays out of the settings archive because none of

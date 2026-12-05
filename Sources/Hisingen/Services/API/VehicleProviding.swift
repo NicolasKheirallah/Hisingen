@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 
 protocol VehicleProviding: RemoteCommandExecuting {
@@ -62,12 +63,6 @@ extension VehicleProviding {
     func consumerTelemetryOverlay(for vin: String, features: FeatureSelection) async -> ConsumerTelemetryOverlay? {
         await (self as? any VehicleMetadataProviding)?.consumerTelemetryOverlay(for: vin, features: features)
     }
-}
-
-enum VehicleLiveUpdate: Equatable, Sendable {
-    case connected(activeTransportStreams: Int)
-    case battery(VehicleBatteryReading)
-    case exterior(ExteriorSnapshot, reportedAt: Date?)
 }
 
 enum VehicleLiveStreamPurpose: Equatable, Sendable {

@@ -1,6 +1,7 @@
 import Foundation
 import OSLog
 import SwiftUI
+@testable import HisingenDomain
 
 extension PreferencesStore {
     /// Set once the first successful sign-in's setup pass is finished (or skipped). The key

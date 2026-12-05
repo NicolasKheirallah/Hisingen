@@ -1,5 +1,7 @@
 import Charts
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 // `HistoryDashboardView` – fuel cards for combustion / PHEV vehicles: the fill-up sheet,
 // the tank-to-tank economy chart, and the recent fill-ups list.

@@ -1,5 +1,7 @@
 import Foundation
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// TESTS-06 discipline: every test that needs a `PreferencesStore` takes one backed by a
 /// UUID-scoped UserDefaults domain that is removed when this holder deallocates, and a

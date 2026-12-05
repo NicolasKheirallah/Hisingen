@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The renderer contract: every tab view's list and the catalogue are the same inventory.
 /// These are the tests that would have caught the pane and the panel drifting apart.

@@ -1,4 +1,6 @@
 import AppKit
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// What the URL router needs from the app shell. The router owns URL parsing and the dispatch
 /// table; every actual effect (selecting a vehicle, toggling the popover, sending a command)

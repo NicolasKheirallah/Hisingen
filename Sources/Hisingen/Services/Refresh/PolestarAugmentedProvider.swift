@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// An augmented provider combining the Polestar Developer Portal (EU Data Act M2M)
 /// for robust, non-expiring background telemetry with the Polestar ID consumer adapter
