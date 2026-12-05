@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Wiring tests for the Backend Reporting group: the report-support booleans (Car 20, 22,
 /// 26, 29, 53 and Charging 35.5, 35.7, 35.27), the notification-kind message (Car 51) and

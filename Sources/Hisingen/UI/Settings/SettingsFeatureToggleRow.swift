@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// One row in Settings → Features / Remote Controls: an icon, a title (with an optional
 /// "not supported here" badge), a description, and a switch bound to one `AppFeature` in

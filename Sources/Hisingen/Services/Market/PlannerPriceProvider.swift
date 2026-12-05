@@ -1,5 +1,7 @@
 import Foundation
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Where a price series came from. The two are not the same quantity: a Tibber price is the
 /// all-in price per kWh (energy, taxes, Tibber's markup), a market price is the bare spot price

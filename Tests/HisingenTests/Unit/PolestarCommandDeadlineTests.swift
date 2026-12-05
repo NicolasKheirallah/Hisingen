@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Climate and charge-target commands get a complete reply and then no closing status: the stream
 /// stays open until the client's own deadline fires (logged successes ended at 10-15 s). The reply

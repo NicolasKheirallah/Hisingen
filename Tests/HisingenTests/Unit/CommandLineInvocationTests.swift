@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The command-line surface's argument grammar. Parsing is pure, so these run without a database,
 /// a keychain or a provider — which is the point: a mistyped invocation must fail before any of

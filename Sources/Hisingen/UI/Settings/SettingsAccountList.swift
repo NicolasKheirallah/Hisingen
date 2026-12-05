@@ -1,4 +1,5 @@
 import SwiftUI
+@testable import HisingenSupport
 
 /// Accounts for the active brand, plus the demo switch. The list is deliberately small: one
 /// row per account with its own Switch action, and Add Account that starts the existing sign-in

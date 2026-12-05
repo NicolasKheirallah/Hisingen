@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 struct PolestarPortalTelemetryBundle: Sendable {
     let battery: PolestarDataPortalBatteryDTO?

@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 private let root = "/third_party/openapi"
 

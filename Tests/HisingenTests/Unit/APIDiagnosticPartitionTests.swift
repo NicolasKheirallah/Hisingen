@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The diagnostic log used to be one ring shared by every car. These tests pin the partition
 /// contract: a vehicle's traffic is filed under that vehicle, a busy car cannot evict another

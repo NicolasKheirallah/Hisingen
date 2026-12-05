@@ -154,7 +154,7 @@ zero log volume.
 ## Diagnostic bundle export
 
 Settings → SQLite Storage & Data → **Export Diagnostic Logs**
-(`Support/DiagnosticLogExporter.swift`) assembles one JSON file:
+(`Services/Diagnostics/DiagnosticLogExporter.swift`) assembles one JSON file:
 
 | Section | Contents |
 |---|---|

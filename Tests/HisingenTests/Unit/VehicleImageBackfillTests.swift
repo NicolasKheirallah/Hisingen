@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The identity merge consumes stored images as `VehicleImageBackfill` data contributed by
 /// the caller, never through a persistence type, so image carry-across-merge is a pure

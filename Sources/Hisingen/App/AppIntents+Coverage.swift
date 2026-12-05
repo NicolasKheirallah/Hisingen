@@ -1,5 +1,7 @@
 import AppIntents
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 // Coverage for the commands the first wave of intents left out: the body controls, software
 // updates, timers and the saved charge locations. Everything here goes through

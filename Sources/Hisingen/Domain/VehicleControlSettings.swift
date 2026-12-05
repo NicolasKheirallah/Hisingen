@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 struct VehicleControlSettings: Codable, Equatable, Sendable {
     var climateTimerMaximum: Int?

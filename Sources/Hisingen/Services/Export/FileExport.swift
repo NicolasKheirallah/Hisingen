@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import UniformTypeIdentifiers
+@testable import HisingenSupport
 
 /// The save-panel half every export shares: ask where, write the bytes atomically, report the
 /// outcome. What a success or a failure looks like to the reader stays with the caller.

@@ -1,5 +1,7 @@
 import Foundation
 import LocalAuthentication
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The answer the command line gives where the app shows its confirmation alert.
 ///

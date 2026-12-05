@@ -1,5 +1,7 @@
 import Foundation
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Fires the reader's actions when the car arrives at, or leaves, a saved charge location.
 ///

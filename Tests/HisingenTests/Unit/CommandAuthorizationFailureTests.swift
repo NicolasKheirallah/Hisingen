@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The report was "Settings → Features → Remote Controls → Authorize, doesn't do anything". The
 /// flow was running: it opened a browser, took the callback, and failed afterwards, reporting only

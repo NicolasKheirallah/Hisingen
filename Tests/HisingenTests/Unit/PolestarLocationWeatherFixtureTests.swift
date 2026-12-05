@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 struct PolestarLocationWeatherFixtureTests {
     private func fixture(_ name: String) throws -> Data {

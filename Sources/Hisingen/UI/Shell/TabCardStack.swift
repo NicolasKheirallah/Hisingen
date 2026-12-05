@@ -1,5 +1,7 @@
 import AppKit
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The cards a reader can place on a tab of their own, drawn by the same views the shipped
 /// tabs use.

@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension VolvoAPI {
     func fetchVehicleStateImplementation(vin: String, features: FeatureSelection) async throws -> VehicleState {

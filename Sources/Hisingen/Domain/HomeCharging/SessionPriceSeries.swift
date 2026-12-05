@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// The price per kWh through one charging session, slot by slot, on the same basis the session's
 /// cost was worked out on.

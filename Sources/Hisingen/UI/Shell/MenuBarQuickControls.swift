@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The rows the status-item menu can offer for timers, software updates and saved charge
 /// locations.

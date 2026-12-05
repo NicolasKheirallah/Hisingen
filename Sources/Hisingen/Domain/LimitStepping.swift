@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// How far one press on a limit card raises its limit, as a share of the highest value the car
 /// allows. Five or ten percent of a 100 % charge target is five or ten points; of a 32 A cap it is

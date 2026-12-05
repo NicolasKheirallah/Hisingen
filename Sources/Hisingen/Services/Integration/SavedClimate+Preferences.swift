@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 extension AutomationCommandPolicy.SavedClimate {
     /// The climate the reader saved for remote starts. Calendar preconditioning, schedules and

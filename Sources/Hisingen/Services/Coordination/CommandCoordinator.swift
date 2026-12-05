@@ -1,6 +1,8 @@
 import Foundation
 import OSLog
 import UserNotifications
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Who asked for a command. `.userInitiated` goes through the normal interactive
 /// authorization (confirmation sheet / device-owner prompt). `.automation` is a

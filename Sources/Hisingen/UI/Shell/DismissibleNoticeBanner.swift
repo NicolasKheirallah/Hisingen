@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Shared chrome for the panel's dismissible notice banners (first-launch welcome,
 /// retained-data notice): leading icon, combined title/detail/footnote text block, and a

@@ -2,6 +2,8 @@ import Foundation
 import HisingenIntents
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The awaited dispatch seam: URL routes, Shortcuts intents, and the Controls tab must all
 /// get the same answer for the same Remote Command – the brand policy lives in

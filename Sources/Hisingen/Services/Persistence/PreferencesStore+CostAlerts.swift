@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension PreferencesStore {
     /// Reader-set parking-style fees. A JSON list rather than a database table: the rules are

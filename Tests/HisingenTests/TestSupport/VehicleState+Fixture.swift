@@ -1,5 +1,7 @@
 import Foundation
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension VehicleState {
     init(

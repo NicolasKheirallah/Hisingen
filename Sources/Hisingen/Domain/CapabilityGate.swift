@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 enum CommandAvailability: Equatable, Sendable {
     case available
@@ -137,8 +138,8 @@ struct CapabilityGate: Sendable {
         if commandCatalog.brand == .volvo, requiresVolvoApproval {
             // A command the mapping does not know yet has no scope to ask about, so it
             // takes the flag answer rather than slipping past the approval check.
-            let granted = VolvoAPI.requiredScope(for: command).flatMap {
-                VolvoAPI.hasGranted($0, in: volvoGrantedScopes)
+            let granted = VolvoScopeGrants.requiredScope(for: command).flatMap {
+                VolvoScopeGrants.hasGranted($0, in: volvoGrantedScopes)
             } ?? volvoRestrictedScopesEnabled
             if !granted { return .requiresAccountApproval }
         }

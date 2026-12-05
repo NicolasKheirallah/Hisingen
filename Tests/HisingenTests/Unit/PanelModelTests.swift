@@ -2,6 +2,8 @@ import Foundation
 import SwiftUI
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The panel's push path is one observed model: the app layer updates `display`
 /// wholesale, the actions seam stays fixed, and the view reads everything from the model.

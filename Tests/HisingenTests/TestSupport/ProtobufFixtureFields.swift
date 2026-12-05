@@ -1,5 +1,7 @@
 import Foundation
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 // Fixture-side encoders for wire types production code only decodes. Requests the app
 // builds never carry doubles, so `Protobuf.doubleField` lives here with the tests that

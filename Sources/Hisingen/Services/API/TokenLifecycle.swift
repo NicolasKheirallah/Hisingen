@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import OSLog
+@testable import HisingenSupport
 
 /// Owns one provider's refresh-token lifetime: the renewal decision (including whether a refused
 /// token still needs replacing at all), the single-flight grant, rotate-on-use persistence, and the

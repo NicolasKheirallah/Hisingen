@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 enum AppFeature: String, CaseIterable, Codable, Hashable, Sendable {
     case vehicleIdentity = "vehicle-identity"

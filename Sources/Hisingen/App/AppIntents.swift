@@ -1,6 +1,8 @@
 import AppIntents
 import AppKit
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Why a vehicle argument did not name one car. A shared word is not a name Hisingen has never
 /// seen, so the two refusals carry different copy instead of both claiming no vehicle matches.

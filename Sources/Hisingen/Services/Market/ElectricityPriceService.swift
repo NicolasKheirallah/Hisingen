@@ -1,5 +1,7 @@
 import Foundation
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Fetches Swedish spot prices from the free elprisetjustnu.se API – one static JSON
 /// file per zone and day, `https://www.elprisetjustnu.se/api/v1/prices/{YYYY}/{MM-DD}_{ZONE}.json`.
@@ -63,11 +65,7 @@ actor ElectricityPriceService {
     // MARK: - Date math (pure, unit-tested)
 
     /// Spot prices are set the day before; 14:15 Stockholm time is the safe retrieval moment.
-    static let stockholmCalendar: Calendar = {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Europe/Stockholm") ?? .current
-        return calendar
-    }()
+    static let stockholmCalendar: Calendar = MarketCalendar.stockholm
 
     /// The next daily publication moment at or after the given date, in Stockholm time.
     static func nextFetchDate(after date: Date, calendar: Calendar = ElectricityPriceService.stockholmCalendar) -> Date {

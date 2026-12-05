@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The reader's own solar panels, optional. With a size, tilt and direction the planner's solar
 /// line also estimates output from the radiation on the panels. The size stays on this Mac; only

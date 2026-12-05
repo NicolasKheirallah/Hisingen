@@ -1,3 +1,6 @@
+@testable import HisingenDomain
+@testable import HisingenSupport
+
 extension AppDelegate {
     func performRemoteCommand(_ command: RemoteCommand) {
         // Interactive surfaces stay fire-and-forget: the banner/notification presentation

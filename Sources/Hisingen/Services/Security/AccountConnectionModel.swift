@@ -1,6 +1,8 @@
 import Combine
 import Foundation
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// A live connectivity check's outcome, named so the sign-in surfaces can branch on the
 /// typed failure kind instead of the message text.
@@ -134,7 +136,7 @@ final class AccountConnectionModel: ObservableObject {
         private(set) var enablePolestarID: Bool
         private(set) var enableDataPortal: Bool
 
-        init(mode: PreferencesStore.PolestarConnectionMode) {
+        init(mode: PolestarConnectionMode) {
             switch mode {
             case .polestarID:
                 (enablePolestarID, enableDataPortal) = (true, false)
@@ -145,7 +147,7 @@ final class AccountConnectionModel: ObservableObject {
             }
         }
 
-        var mode: PreferencesStore.PolestarConnectionMode {
+        var mode: PolestarConnectionMode {
             if enablePolestarID && enableDataPortal {
                 return .augmented
             } else if enableDataPortal {

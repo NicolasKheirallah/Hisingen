@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension VolvoAPI {
     /// `tier` selects how wide a scope set to request. The caller cascades `.full` →

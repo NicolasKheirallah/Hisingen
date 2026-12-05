@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 enum ClimateActivity: String, Codable, Sendable {
     case unknown

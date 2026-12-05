@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The reader's unattended actions: what runs at a time, what runs when the car arrives or
 /// leaves a saved charge location, and one command sent to every vehicle at once.

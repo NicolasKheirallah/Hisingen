@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 extension ChargingSessionLedger {
     private static let eligibleForSpotCost = """

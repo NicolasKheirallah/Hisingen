@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The recurring report posts once per completed window, never for the window the reader is still
 /// living in, and never twice for the same one – including after a relaunch.

@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 /// One open Tibber websocket. The production type wraps `URLSessionWebSocketTask` with the
 /// `graphql-transport-ws` subprotocol; tests script it.
@@ -56,32 +57,6 @@ struct TibberLiveStream: Equatable, Sendable {
     var realTimeEnabled: Bool
     /// The subscription address the API names, when it answers one.
     var url: URL?
-}
-
-/// One frame of the live stream, reduced to what the card reads. `power` is the grid meter's
-/// momentary import in watts and `powerProduction` the production metering point's momentary net
-/// production in watts; both are documented on `liveMeasurement` (developer.tibber.com).
-struct TibberLiveMeasurement: Equatable, Sendable {
-    /// A reading older than this is shown as last known, the same rule the Perific lines use.
-    static let staleAfter: TimeInterval = 180
-
-    /// When the meter took the reading, from the frame and not from arrival.
-    var observedAt: Date
-    var powerW: Double
-    /// Net production at the moment, in watts. `nil` when the frame carried none.
-    var productionW: Double?
-    /// A single-phase home can report on L2 or L3. Keep the meter's phase numbers.
-    var phaseCurrentsAmps: [Int: Double] = [:]
-    var phaseVoltages: [Int: Double] = [:]
-    var accumulatedConsumptionKwh: Double?
-    var accumulatedCost: Double?
-    var currency: String?
-
-    var importKw: Double { max(0, powerW) / 1_000 }
-    var productionKw: Double? { productionW.map { max(0, $0) / 1_000 } }
-
-    func age(now: Date) -> TimeInterval { max(0, now.timeIntervalSince(observedAt)) }
-    func isCurrent(now: Date) -> Bool { age(now: now) <= Self.staleAfter }
 }
 
 /// Tibber's live-measurement subscription over wss, in the shape of `HomeAssistantSocket`. The

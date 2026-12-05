@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The dock badge used to be offerable while the Dock icon itself stayed hidden, so a reader
 /// could turn on a switch that painted nothing. The gating order now names the Dock icon

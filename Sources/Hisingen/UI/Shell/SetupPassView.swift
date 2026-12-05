@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The one-time panel shown after the first successful sign-in. Offers the same feature
 /// presets as Settings → Features plus the Polestar command authorization, then never

@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The durable provider stand-downs: one owner for both adapters, injected rather than reached
 /// through `UserDefaults.standard`, and named by the erasure regime so a wipe can find them.

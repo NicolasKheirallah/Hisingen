@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Dashboard card for the opt-in Smart Charging Planner. Reads (via the shared price
 /// provider – cached, one fetch per day after publication) today's and tomorrow's prices

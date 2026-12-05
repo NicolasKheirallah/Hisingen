@@ -1,4 +1,6 @@
 // MARK: - VehicleSessionControllerContext
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension AppDelegate: VehicleSessionControllerContext {
     func sessionStateDidChange() {

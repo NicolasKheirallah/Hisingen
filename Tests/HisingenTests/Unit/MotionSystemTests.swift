@@ -1,6 +1,8 @@
 import SwiftUI
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The shared motion token system: that the tokens are ordered the way the
 /// design language describes (interaction < state < ambient), that Reduce Motion

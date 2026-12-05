@@ -1,6 +1,7 @@
 import Foundation
 import OSLog
 import ServiceManagement
+@testable import HisingenSupport
 
 /// Reconciles the macOS login-item registration with the user's stored intent.
 ///

@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 /// The one authority for "which adapter backs this brand", and for the facts about that adapter a
 /// caller cannot ask `VehicleProviding` for.

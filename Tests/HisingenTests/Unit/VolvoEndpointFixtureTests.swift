@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// S31: every Volvo GET resource the adapter calls has one sanitized fixture that proves the
 /// adapter's own decoding path, the live sweep iterates the same case list, and the endpoints

@@ -2,93 +2,9 @@
 
 import Foundation
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
-
-enum AppTimeFormat: String, CaseIterable, Sendable {
-    case twentyFourHour = "24h"
-    case twelveHour = "12h"
-
-    static let storageKey = "time_format"
-
-    static var current: Self {
-        UserDefaults.standard.string(forKey: storageKey).flatMap(Self.init(rawValue:)) ?? .twentyFourHour
-    }
-
-    var title: String {
-        switch self {
-        case .twentyFourHour: L10n.text("24-hour")
-        case .twelveHour: L10n.text("12-hour (AM/PM)")
-        }
-    }
-
-    func locale(basedOn locale: Locale) -> Locale {
-        var components = Locale.Components(locale: locale)
-        components.hourCycle = self == .twentyFourHour ? .zeroToTwentyThree : .oneToTwelve
-        return Locale(components: components)
-    }
-}
-
-enum InterfaceLanguage: String, CaseIterable {
-    case system
-    case english
-    case swedish
-    case german
-    case norwegian
-    case danish
-    case dutch
-    case french
-    case spanish
-    case italian
-    case finnish
-    case portuguese
-    case polish
-    case chinese
-    case korean
-
-    var languageCode: String? {
-        switch self {
-        case .system: return nil
-        case .english: return "en"
-        case .swedish: return "sv"
-        case .german: return "de"
-        case .norwegian: return "nb"
-        case .danish: return "da"
-        case .dutch: return "nl"
-        case .french: return "fr"
-        case .spanish: return "es"
-        case .italian: return "it"
-        case .finnish: return "fi"
-        case .portuguese: return "pt"
-        case .polish: return "pl"
-        case .chinese: return "zh"
-        case .korean: return "ko"
-        }
-    }
-
-    var title: String {
-        switch self {
-        case .system: return L10n.text("System Default")
-        case .english: return L10n.text("English")
-        case .swedish: return L10n.text("Swedish")
-        case .german: return L10n.text("German")
-        case .norwegian: return L10n.text("Norwegian")
-        case .danish: return L10n.text("Danish")
-        case .dutch: return L10n.text("Dutch")
-        case .french: return L10n.text("French")
-        case .spanish: return L10n.text("Spanish")
-        case .italian: return L10n.text("Italian")
-        case .finnish: return L10n.text("Finnish")
-        case .portuguese: return L10n.text("Portuguese")
-        case .polish: return L10n.text("Polish")
-        case .chinese: return L10n.text("Chinese (Simplified)")
-        case .korean: return L10n.text("Korean")
-        }
-    }
-
-    var effectiveLanguageCode: String {
-        languageCode ?? Locale.preferredLanguages.first.map { String($0.prefix(2)) } ?? "en"
-    }
-}
 
 /// Selectable size presets for the menu bar dropdown panel. Width and height are
 /// applied live: the popover's contentSize and every SwiftUI frame read through
@@ -339,40 +255,6 @@ enum NowReadingsPosition: String, CaseIterable, Sendable {
     }
 }
 
-/// A control card the reader can place under the car on Now. Each one still needs its remote
-/// feature switched on, and a vehicle that reports the capability, before it draws.
-enum NowQuickControl: String, CaseIterable, Sendable {
-    case locks, climate, charging, chargeLimit, currentLimit, airCleaning, windows, locate, tailgate
-
-    static let defaults: [NowQuickControl] = [.locks, .climate, .charging]
-
-    var title: String {
-        switch self {
-        case .locks: return L10n.text("Locks")
-        case .climate: return L10n.text("Climate")
-        case .charging: return L10n.text("Charging")
-        case .chargeLimit: return L10n.text("Charge Limit")
-        case .currentLimit: return L10n.text("Current Limit")
-        case .airCleaning: return L10n.text("Air Cleaning")
-        case .windows: return L10n.text("Windows")
-        case .locate: return L10n.text("Honk & Flash")
-        case .tailgate: return L10n.text("Tailgate")
-        }
-    }
-
-    /// The feature switch the control's commands belong to.
-    var feature: AppFeature {
-        switch self {
-        case .locks, .tailgate: return .remoteLocks
-        case .climate: return .remoteClimate
-        case .charging, .chargeLimit, .currentLimit: return .remoteCharging
-        case .airCleaning: return .remotePreCleaning
-        case .windows: return .remoteWindows
-        case .locate: return .remoteHonkFlash
-        }
-    }
-}
-
 enum NowFirstReading: String, CaseIterable, Sendable {
     case battery, range
 
@@ -418,26 +300,6 @@ enum RegistrationNumberBadgePosition: String, CaseIterable, Codable, Sendable {
         case .topRightOverlay: return L10n.text("Over Vehicle Image (Top Right)")
         case .topLeftOverlay: return L10n.text("Over Vehicle Image (Top Left)")
         case .hidden: return L10n.text("Hidden")
-        }
-    }
-}
-
-enum VehicleLabelFormat: String, CaseIterable, Codable, Sendable {
-    case registration = "registration"
-    case nickname = "nickname"
-    case modelAndYear = "model-and-year"
-    case modelOnly = "model-only"
-    case nicknameAndRegistration = "nickname-and-registration"
-    case registrationAndModel = "registration-and-model"
-
-    var title: String {
-        switch self {
-        case .registration: return L10n.text("Registration / License Plate")
-        case .nickname: return L10n.text("Nickname")
-        case .modelAndYear: return L10n.text("Model Name & Year")
-        case .modelOnly: return L10n.text("Model Name Only")
-        case .nicknameAndRegistration: return L10n.text("Nickname & Registration")
-        case .registrationAndModel: return L10n.text("Registration & Model")
         }
     }
 }
@@ -587,127 +449,6 @@ enum AppTheme: Hashable, Sendable, RawRepresentable, CaseIterable, Codable {
     var previewHexColors: [String] { HisingenTheme.palette(for: self).swatches }
 }
 
-enum DistanceUnit: String, CaseIterable, Codable, Sendable {
-    case kilometers = "kilometers"
-    case miles = "miles"
-
-    var title: String {
-        self == .kilometers ? L10n.text("Kilometers (km)") : L10n.text("Miles (mi)")
-    }
-
-    var suffix: String { self == .kilometers ? "km" : "mi" }
-
-    func convert(km: Int) -> Int {
-        self == .kilometers ? km : Int((Double(km) * UnitConversion.kilometersPerMile).rounded())
-    }
-
-    func convert(km: Double) -> Double {
-        self == .kilometers ? km : km * UnitConversion.kilometersPerMile
-    }
-}
-
-enum TemperatureUnit: String, CaseIterable, Codable, Sendable {
-    case celsius
-    case fahrenheit
-
-    var title: String {
-        self == .celsius ? L10n.text("Celsius (°C)") : L10n.text("Fahrenheit (°F)")
-    }
-
-    var suffix: String { self == .celsius ? "°C" : "°F" }
-
-    func convert(celsius: Double) -> Double {
-        self == .celsius ? celsius : (celsius * 9 / 5) + 32
-    }
-}
-
-enum PressureUnit: String, CaseIterable, Codable, Sendable {
-    case kilopascals
-    case psi
-
-    var title: String {
-        self == .kilopascals ? L10n.text("Kilopascals (kPa)") : L10n.text("PSI")
-    }
-
-    var suffix: String { self == .kilopascals ? "kPa" : "psi" }
-
-    func convert(kilopascals: Double) -> Double {
-        self == .kilopascals ? kilopascals : kilopascals * 0.145037738
-    }
-}
-
-enum FuelVolumeUnit: String, CaseIterable, Codable, Sendable {
-    case liters = "liters"
-    case gallonsUS = "gallons_us"
-    case gallonsUK = "gallons_uk"
-
-    var title: String {
-        switch self {
-        case .liters: return L10n.text("Liters (L)")
-        case .gallonsUS: return L10n.text("Gallons US (gal)")
-        case .gallonsUK: return L10n.text("Gallons Imperial (UK gal)")
-        }
-    }
-
-    var suffix: String {
-        switch self {
-        case .liters: return "L"
-        case .gallonsUS: return "gal"
-        case .gallonsUK: return "UK gal"
-        }
-    }
-
-    func convert(liters: Double) -> Double {
-        switch self {
-        case .liters: return liters
-        case .gallonsUS: return liters * 0.264172052
-        case .gallonsUK: return liters * 0.219969248
-        }
-    }
-}
-
-enum FuelEconomyUnit: String, CaseIterable, Codable, Sendable {
-    case litersPer100Km = "l_per_100km"
-    case milesPerGallonUS = "mpg_us"
-    case milesPerGallonUK = "mpg_uk"
-    case kmPerLiter = "km_per_l"
-
-    var title: String {
-        switch self {
-        case .litersPer100Km: return L10n.text("L/100 km")
-        case .milesPerGallonUS: return L10n.text("MPG (US)")
-        case .milesPerGallonUK: return L10n.text("MPG (UK)")
-        case .kmPerLiter: return L10n.text("km/L")
-        }
-    }
-
-    var suffix: String {
-        switch self {
-        case .litersPer100Km: return "L/100km"
-        case .milesPerGallonUS: return "mpg"
-        case .milesPerGallonUK: return "mpg (UK)"
-        case .kmPerLiter: return "km/L"
-        }
-    }
-
-    func format(lPer100Km: Double) -> String {
-        guard lPer100Km > 0 else { return "– \(suffix)" }
-        switch self {
-        case .litersPer100Km:
-            return L10n.format("%@ L/100km", Format.number(lPer100Km, decimals: 1))
-        case .milesPerGallonUS:
-            let mpg = 235.214583 / lPer100Km
-            return L10n.format("%@ mpg", Format.number(mpg, decimals: 1))
-        case .milesPerGallonUK:
-            let mpg = 282.481 / lPer100Km
-            return L10n.format("%@ mpg (UK)", Format.number(mpg, decimals: 1))
-        case .kmPerLiter:
-            let kml = 100.0 / lPer100Km
-            return L10n.format("%@ km/L", Format.number(kml, decimals: 1))
-        }
-    }
-}
-
 /// How often Sparkle automatically consults the signed update feed while Hisingen runs.
 /// Raw values are the stored UserDefaults strings; changing them would silently reset
 /// existing installations' selections.
@@ -736,32 +477,6 @@ enum UpdateCheckInterval: String, CaseIterable, Codable, Sendable {
         case .daily: return 86400
         case .weekly: return 604800
         case .monthly: return 2592000
-        }
-    }
-}
-
-enum EnergyConsumptionUnit: String, CaseIterable, Codable, Sendable {
-    case kwhPer100Km = "kwh_per_100km"
-    case kwhPer100Miles = "kwh_per_100mi"
-    case milesPerKwh = "mi_per_kwh"
-
-    var title: String {
-        switch self {
-        case .kwhPer100Km: return L10n.text("kWh/100 km")
-        case .kwhPer100Miles: return L10n.text("kWh/100 mi")
-        case .milesPerKwh: return L10n.text("mi/kWh")
-        }
-    }
-
-    func format(kwhPer100Km value: Double) -> String {
-        guard value > 0 else { return "–" }
-        switch self {
-        case .kwhPer100Km:
-            return L10n.format("%@ kWh/100 km", Format.number(value, decimals: 1))
-        case .kwhPer100Miles:
-            return L10n.format("%@ kWh/100 mi", Format.number(value * 1.609344, decimals: 1))
-        case .milesPerKwh:
-            return L10n.format("%@ mi/kWh", Format.number(62.1371192 / value, decimals: 2))
         }
     }
 }

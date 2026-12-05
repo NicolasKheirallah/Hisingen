@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Contract checks against Volvo's published specifications, added with the fixes that came out of
 /// reading them: command statuses that used to fall through to "accepted", the subscription

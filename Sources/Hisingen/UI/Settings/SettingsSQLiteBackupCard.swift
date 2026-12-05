@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+@testable import HisingenSupport
 
 @MainActor
 struct SettingsSQLiteBackupCard: View {

@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// What a sign-out will actually remove. A connected account with another car on it keeps its
 /// session and only hides the car being signed out; the account itself is revoked only when no
@@ -74,7 +76,7 @@ final class VehicleSessionController {
     /// the coordinator would keep polling the previous adapter until relaunch. Seeded from the
     /// injected store in init rather than the global default so isolated test suites stay
     /// isolated.
-    private var currentPolestarMode: PreferencesStore.PolestarConnectionMode
+    private var currentPolestarMode: PolestarConnectionMode
 
     /// Session-derived display state. The shell reads these back when it renders.
     private(set) var latest: VehicleState?

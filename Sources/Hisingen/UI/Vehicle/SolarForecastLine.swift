@@ -1,5 +1,7 @@
 import Charts
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The arithmetic and wording behind the solar chart, kept apart from the view so it can be tested.
 enum SolarForecastChart {

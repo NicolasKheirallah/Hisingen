@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 struct PolestarBatteryDescriptorTests {
     @Test(arguments: zip(1...16, [ChargingState.charging, .complete, .charging, .charging, .idle,

@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The last-known banner must clear when fresh data arrives. It used to pin forever on domains a
 /// provider structurally never serves, because those are reported unavailable on every refresh and

@@ -1,6 +1,8 @@
 import AppKit
 import Foundation
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// What the sign-in flows need back from the app shell. Everything brand- and
 /// session-state related (adopting the newly authorized brand, resuming its session,

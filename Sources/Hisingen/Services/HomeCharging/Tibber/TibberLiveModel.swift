@@ -1,5 +1,7 @@
 import Foundation
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The live stream's part of the charging card, resolved to words the Perific lines already use.
 struct TibberLivePresentation: Equatable {

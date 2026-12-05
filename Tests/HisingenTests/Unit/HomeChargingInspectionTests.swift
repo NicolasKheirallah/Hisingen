@@ -2,6 +2,8 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Renders the home charger section of the charging card at the panel's normal width, in every
 /// state the card has, light and dark. Off unless `HISINGEN_PANEL_RENDERS` names an output folder:

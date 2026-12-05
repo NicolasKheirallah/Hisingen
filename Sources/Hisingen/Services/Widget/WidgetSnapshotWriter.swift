@@ -3,6 +3,8 @@ import HisingenIntents
 import OSLog
 import os
 import WidgetKit
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Writes the desktop widget's snapshot into the App Group container after each completed
 /// vehicle refresh, and asks WidgetKit to reload the timelines.

@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 /// One row → one record, defined once per history table.
 ///
@@ -131,14 +132,14 @@ enum HistoryRowDecoder {
         )
     }
 
-    static func tyrePressure(_ stmt: SQLiteStatement) -> VehicleDatabase.TyrePressureRecord? {
+    static func tyrePressure(_ stmt: SQLiteStatement) -> TyrePressureRecord? {
         guard let id = stmt.columnInt64(at: 0),
               let vin = stmt.columnText(at: 1),
               let timestamp = stmt.columnDate(at: 2),
               let rawPosition = stmt.columnText(at: 3),
               let position = TyrePosition(rawValue: rawPosition),
               let kilopascals = stmt.columnDouble(at: 4) else { return nil }
-        return VehicleDatabase.TyrePressureRecord(
+        return TyrePressureRecord(
             id: id, vin: vin, timestamp: timestamp, position: position,
             kilopascals: kilopascals, referenceKilopascals: stmt.columnDouble(at: 5)
         )

@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Which bundled Hisingen artwork the menu bar shows for a set of signals –
 /// the drawable half of `MenuBarIconState`'s priority machine. The PNGs

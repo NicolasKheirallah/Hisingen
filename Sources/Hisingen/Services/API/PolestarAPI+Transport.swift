@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 extension PolestarAPI {
     /// `scope` names the partition of the diagnostic log this exchange belongs to. Every caller

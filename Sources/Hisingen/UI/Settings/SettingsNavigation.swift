@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Stable settings sidebar sections and search destinations.
 enum SettingsSection: String, CaseIterable, Identifiable {

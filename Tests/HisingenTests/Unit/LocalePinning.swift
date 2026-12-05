@@ -1,5 +1,7 @@
 import Foundation
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Pins the interface language for the duration of `body`, then restores whatever was there.
 ///

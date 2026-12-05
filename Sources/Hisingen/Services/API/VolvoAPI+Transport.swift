@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 /// One W3C Trace Context header plus the matching Volvo transaction id.
 ///

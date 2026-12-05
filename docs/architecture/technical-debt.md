@@ -25,11 +25,21 @@ modifier gating, dead `Preferences` removal) landed in code.
    capabilities and images. Correct per endpoint, but a refresh coordinator-level budget or
    stagger would protect against future rate-limit tightening.
 
-4. **Test coverage gaps.** Auth/token-refresh and old-schema migration paths now have direct
+4. **The Domain and Support layers are still `internal`.** They build as their own SwiftPM
+   modules ([ADR 0014](../adr/0014-compiler-enforced-module-layers.md)), but the app and tests
+   read them through `@testable import` with `-enable-testing` set in `Package.swift`, because
+   promoting ~20,000 lines to `package` access means writing explicit initializers for every
+   struct the app constructs. Next step: promote one subsystem at a time (start with
+   `Domain/Export` and the history records, which have the fewest external constructors), then
+   remove `-enable-testing` from a layer once no source file `@testable`-imports it.
+   Services and UI are still one target, so UI can still reach provider DTOs; splitting them
+   starts with a narrow protocol over the `PreferencesStore` reads the views make.
+
+5. **Test coverage gaps.** Auth/token-refresh and old-schema migration paths now have direct
    regression coverage. Still missing: Notifier privacy-body branches, Sparkle end-to-end
    signed-feed staging coverage, and AppIntents dialogs.
 
-5. **Localization of Shortcuts dialogs.** MAINT-02 is resolved for in-code strings: intent
+6. **Localization of Shortcuts dialogs.** MAINT-02 is resolved for in-code strings: intent
    titles, descriptions, parameter titles and dialogs, the Focus filter's display strings and
    the Shortcuts short titles now resolve through `L10n` like every other surface, with keys
    and translations in all 14 locales. What remains is `AppShortcuts.strings` — the Siri

@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The Car tab reads its artwork as one bundle off the main thread, so `body` never queries
 /// the image tier. These pin what that bundle contains.

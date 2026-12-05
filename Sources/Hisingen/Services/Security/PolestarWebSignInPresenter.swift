@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import WebKit
+@testable import HisingenSupport
 
 /// Authorizes the Polestar web client (`l3oopkc_10`) through an in-app `WKWebView` window
 /// when the headless scripted PingFederate form-fill is rejected with an interactive challenge

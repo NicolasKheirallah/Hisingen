@@ -1,4 +1,5 @@
 import SwiftUI
+@testable import HisingenSupport
 
 /// Shared settings row scaffolding: icon, title, detail and a trailing switch.
 /// Generalized from SettingsNotificationsCard's notificationRow so other

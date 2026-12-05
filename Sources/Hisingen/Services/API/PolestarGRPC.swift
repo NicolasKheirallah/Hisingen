@@ -1,6 +1,8 @@
 
 
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Availability, usage mode and the remaining raw wire context.
 struct GrpcAvailabilityReport: Equatable, Sendable {

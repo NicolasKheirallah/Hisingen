@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Wiring tests for the equipment/configuration facts decoded out of the retained raw set:
 /// Car 17 (parking assistance), 38 (in-car account linking), 63 (trip reporting),

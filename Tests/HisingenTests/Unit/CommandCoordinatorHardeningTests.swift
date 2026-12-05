@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Regressions from the whole-project review: a deep link must be confirmed even for a routine
 /// command, a VIN-targeted request must not be redirected to another loaded vehicle, and a

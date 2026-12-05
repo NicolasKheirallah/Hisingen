@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Proves the previously-unmapped Polestar wire fields now decode, and – as positive
 /// controls – that every field already known before this change still decodes correctly.

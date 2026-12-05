@@ -1,5 +1,7 @@
 import Foundation
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Owns the live-stream connection lifecycle: the connection task, the reconnect loop with
 /// the backoff policy's retry/circuit/authorization-recovery decisions, and stream metrics.

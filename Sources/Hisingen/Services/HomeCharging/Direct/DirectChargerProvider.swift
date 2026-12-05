@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Why a vendor cloud request did not produce a usable answer. Descriptions never carry the
 /// account, the password, a token or a request header.

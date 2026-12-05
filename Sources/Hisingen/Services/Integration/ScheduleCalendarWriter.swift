@@ -1,5 +1,7 @@
 import EventKit
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Pure event content for the calendar write-back, so tests can pin the title, the
 /// note that carries the dedupe key, and the start/end derivation without EventKit.

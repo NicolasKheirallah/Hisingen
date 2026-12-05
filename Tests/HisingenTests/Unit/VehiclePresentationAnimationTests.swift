@@ -3,6 +3,8 @@ import Foundation
 import ImageIO
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Covers the control logic around the vehicle roll-in: what counts as a change
 /// worth animating, which way a transition travels, and what state the layers are

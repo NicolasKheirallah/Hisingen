@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 enum HTTPExchange {
     /// Performs one bounded HTTP exchange and records its redacted diagnostic outcome. The

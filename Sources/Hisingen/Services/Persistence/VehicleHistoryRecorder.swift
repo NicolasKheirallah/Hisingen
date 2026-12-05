@@ -1,5 +1,7 @@
 import Foundation
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Owns the complete persistence workflow for one fresh vehicle snapshot.
 ///

@@ -1,4 +1,5 @@
 import SwiftUI
+@testable import HisingenSupport
 
 /// The close mark on a notice, banner or receipt. One size, weight and target everywhere, so a
 /// reader meets the same control on every message the panel shows.

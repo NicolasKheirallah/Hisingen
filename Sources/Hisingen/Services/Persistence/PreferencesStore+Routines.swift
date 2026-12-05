@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 extension PreferencesStore {
     static let commandRoutinesKey = "command_routines_v1"

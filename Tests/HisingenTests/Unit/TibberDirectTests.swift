@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 private let base = Date(timeIntervalSince1970: 1_794_000_000)   // a quarter-hour boundary
 private let t0 = base

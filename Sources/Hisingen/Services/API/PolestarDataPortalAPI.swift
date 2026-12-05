@@ -8,6 +8,8 @@
 import AppKit
 import Foundation
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Get/set pair over the quota counter's backing store, so a test can isolate the
 /// process-global defaults from concurrent suite traffic.

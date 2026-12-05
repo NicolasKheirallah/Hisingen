@@ -1,5 +1,7 @@
 import AppKit
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The command-line surface's live wiring: the app's own stores, providers, session and command
 /// coordinator, reached from a process that has no shell.

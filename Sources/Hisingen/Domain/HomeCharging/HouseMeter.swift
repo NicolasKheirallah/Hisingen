@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// A whole-house electricity meter Hisingen reads, as the reader picks it during setup. Today that is
 /// a Perific (formerly Enegic) monitor on the meter's HAN port. The meter is read only: Hisingen never

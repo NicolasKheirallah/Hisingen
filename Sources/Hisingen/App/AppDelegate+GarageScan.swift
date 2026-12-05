@@ -1,4 +1,5 @@
 // MARK: - GarageScanContext
+@testable import HisingenDomain
 
 extension AppDelegate: GarageScanContext {
     var commandPipelineIsBusy: Bool { commandCoordinator.isInProgress }

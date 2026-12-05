@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// What an unattended path may send.
 ///

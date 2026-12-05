@@ -1,5 +1,7 @@
 import Foundation
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 // Storage ledgers extracted from `VehicleDatabase`. Each owns one family's SQL so the
 // repository's own interface stays lifecycle-shaped: schema, migrations, wipe, prune,

@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 /// How a routine run ended and how far it got.
 struct CommandRoutineReport: Equatable, Sendable {

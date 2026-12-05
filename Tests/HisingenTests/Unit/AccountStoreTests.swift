@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The multi-account store and its upgrade path. Serialized because a store writes the
 /// account records into the scoped defaults domain it is given, and the migration path is

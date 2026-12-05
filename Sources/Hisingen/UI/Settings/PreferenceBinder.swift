@@ -1,4 +1,5 @@
 import SwiftUI
+@testable import HisingenDomain
 
 /// What the reader asked the sign-out button to do when an account has more than one car.
 /// The automatic path prefers a sibling; this only matters when they deliberately choose the

@@ -1,5 +1,7 @@
 import Foundation
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Scrubbing rules shared by everything that leaves the process for support purposes.
 /// Applied defensively even to unified-log text, which is already privacy-annotated at

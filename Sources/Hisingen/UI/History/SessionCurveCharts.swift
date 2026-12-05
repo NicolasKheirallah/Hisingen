@@ -1,5 +1,7 @@
 import Charts
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The recorded curves of one charging session: charge level, power, the price per kWh, current
 /// and voltage on one shared time axis, with one scrub cursor running through all of them.

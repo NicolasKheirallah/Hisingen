@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// How often a report is produced. The cadence owns both the reporting window and the words the
 /// reader sees for it, so a weekly report and a weekly summary notification cannot disagree about

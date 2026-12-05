@@ -1,4 +1,5 @@
 import SwiftUI
+@testable import HisingenDomain
 
 struct CapabilityBadge: View {
     let title: String

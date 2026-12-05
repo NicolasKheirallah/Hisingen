@@ -1,6 +1,8 @@
 import AppKit
 import Foundation
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// What the garage scanner needs from the app shell. The scanner owns loop timing,
 /// re-entrancy, and every "is it safe to run right now" interlock; the shell only reports

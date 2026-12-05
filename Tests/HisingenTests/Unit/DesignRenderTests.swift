@@ -2,6 +2,8 @@ import SwiftUI
 import AppKit
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Renders a reference composition so a theme change has to reach real pixels, not just a resolved
 /// token. A palette can resolve correctly while the drawn composition still shows the old one, and

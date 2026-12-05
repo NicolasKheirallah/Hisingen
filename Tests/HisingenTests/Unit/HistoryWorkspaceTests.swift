@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The workspace's interface is the test surface: every query, edit and export drives an
 /// in-memory database through the same seam the panel views use, with no `VehicleDatabase`

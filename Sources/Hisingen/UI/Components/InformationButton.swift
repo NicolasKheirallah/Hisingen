@@ -1,4 +1,5 @@
 import SwiftUI
+@testable import HisingenSupport
 
 struct InformationButton: View {
     let message: String

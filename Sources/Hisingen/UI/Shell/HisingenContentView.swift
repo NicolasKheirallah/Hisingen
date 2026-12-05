@@ -1,6 +1,8 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Identifies one continuous last-known-data incident. A dismissal survives ordinary view
 /// refreshes for that incident, while a different source timestamp or affected category gets

@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// A provider that can never serve a domain again (the Developer Portal has no software or
 /// connectivity endpoints) must not hold ageing readings up as last-known forever: carried

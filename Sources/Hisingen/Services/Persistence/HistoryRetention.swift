@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+@testable import HisingenSupport
 
 /// Automatic, time-boxed history pruning.
 ///

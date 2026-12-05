@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 struct MonthlyDemandPeaks: Sendable {
     enum Rule: String, CaseIterable, Identifiable, Sendable {
@@ -30,7 +31,7 @@ struct MonthlyDemandPeaks: Sendable {
     let calendar: Calendar
 
     init(hours: [TibberConsumptionHour], rule: Rule, now: Date,
-         calendar: Calendar = ElectricityPriceService.stockholmCalendar) {
+         calendar: Calendar = MarketCalendar.stockholm) {
         self.calendar = calendar
         let valid = Self.completedHours(hours, now: now, calendar: calendar)
         let month = calendar.dateInterval(of: .month, for: now)

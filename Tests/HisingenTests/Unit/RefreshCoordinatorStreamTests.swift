@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Behavioral coverage for the coordinator's live-stream lifecycle: one stream per vehicle
 /// and purpose, reconnects that carry no token grants, the authorization-recovery-then-circuit

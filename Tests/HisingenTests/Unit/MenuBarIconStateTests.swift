@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The menu-bar / tray icon's priority machine: which condition wins when
 /// several are true at once, when a completion is allowed to show, and how the

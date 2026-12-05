@@ -1,5 +1,7 @@
 import Foundation
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// What one unattended send ended as. Deliberately its own type rather than
 /// `RemoteCommandDispatchOutcome`: the queue adds two answers the coordinator cannot give

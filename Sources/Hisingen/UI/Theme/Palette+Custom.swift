@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+@testable import HisingenSupport
 
 /// sRGB components in 0...1, with the WCAG arithmetic a reader-made theme is held to.
 struct ThemeRGB: Hashable, Sendable {

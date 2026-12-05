@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 enum VehicleReadingSource: String, Codable, Sendable {
     case polestarGraphQL, polestarGRPC, polestarPortal, liveStream, weather, volvo

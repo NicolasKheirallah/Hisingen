@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 
 
 enum Format {
@@ -54,42 +54,6 @@ enum Format {
     static func pressure(kilopascals: Double, unit: PressureUnit) -> String {
         let decimals = unit == .kilopascals ? 0 : 1
         return L10n.format("%@ %@", decimal(unit.convert(kilopascals: kilopascals), decimals: decimals), unit.suffix)
-    }
-
-    static func icon(for data: VehicleState?, includeConnection: Bool = true) -> String {
-        guard let data else { return "car" }
-        if data.powertrain.isCombustionOnly {
-            return "fuelpump.fill"
-        }
-        if data.powertrain.isHybrid {
-            if includeConnection, data.isCharging { return "bolt.car.fill" }
-            if data.fuelSystem.isEngineRunning == true { return "engine.combustion.fill" }
-            return "bolt.and.leaf.fill"
-        }
-        if includeConnection, data.isCharging { return "bolt.car.fill" }
-        if includeConnection, data.isPluggedIn == true { return "bolt.car" }
-        return "car"
-    }
-
-    /// SF-Symbol stand-in for a custom menu-bar glyph. Only used when the bundled
-    /// Hisingen artwork is unavailable (e.g. `swift run` outside the repository).
-    static func symbolFallback(for glyph: MenuBarGlyph) -> String {
-        switch glyph {
-        case .normal: return "car"
-        case .pluggedIn: return "bolt.car"
-        case .charging: return "bolt.car.fill"
-        case .fullyCharged: return "bolt.car.fill"
-        case .climateActive: return "thermometer.sun.fill"
-        case .warning: return "exclamationmark.triangle.fill"
-        case .offline: return "zzz"
-        }
-    }
-
-    /// A crisp SF Symbol for the security state. Keeping this separate from the menu-bar
-    /// text lets AppKit render a real template image instead of a tiny, ambiguous emoji.
-    static func lockStatusSymbol(for data: VehicleState?) -> String? {
-        guard let isLocked = data?.exteriorStatus?.isLocked else { return nil }
-        return isLocked ? "lock.fill" : "lock.open.fill"
     }
 
     static func completionTime(from minutes: Int, baseDate: Date = Date(), timeZone: TimeZone = .current) -> String {
@@ -311,85 +275,4 @@ enum Format {
         localizedDateFormatter(timeZone: timeZone).string(from: date)
     }
 
-    static func scheduleText(_ schedule: VehicleSchedule) -> String {
-        guard let hour = schedule.startHour, let minute = schedule.startMinute else { return L10n.text("Active") }
-        let start = clockTime(hour: hour, minute: minute)
-        let window: String
-        if let endHour = schedule.endHour, let endMinute = schedule.endMinute {
-            window = "\(start)–\(clockTime(hour: endHour, minute: endMinute))"
-        } else { window = start }
-        guard !schedule.weekdays.isEmpty else { return window }
-        return "\(schedule.weekdays.map(\.shortName).joined(separator: ", ")) · \(window)"
-    }
-
-    static func barTitle(
-        for data: VehicleState?,
-        style: MenuBarStyle,
-        unit: DistanceUnit,
-        includeChargingContext: Bool = true
-    ) -> String {
-        guard let data else { return "--" }
-        let primaryPct: String? = {
-            if data.powertrain.isCombustionOnly {
-                return data.fuelSystem.levelPercent.map { String(format: "%.0f%%", $0) }
-            }
-            return data.energy.batteryPercentage.map { String(format: "%.0f%%", $0) } ?? data.fuelSystem.levelPercent.map { String(format: "%.0f%%", $0) }
-        }()
-        let primaryRange: String? = {
-            if let km = data.totalCombinedRangeKm ?? data.energy.rangeKm ?? data.fuelSystem.rangeKm {
-                return "\(unit.convert(km: km)) \(unit.suffix)"
-            }
-            return nil
-        }()
-
-        switch style {
-        case .battery:
-            return primaryPct ?? "--"
-
-        case .batteryAndRange:
-            return [primaryPct, primaryRange].compactMap { $0 }.joined(separator: " · ").nilIfEmpty ?? "--"
-
-        case .range:
-            return primaryRange ?? "--"
-
-        case .chargingAware:
-            if includeChargingContext, data.isCharging {
-                // Prefer time-to-TARGET when a sub-100 % target is set; fall back to the
-                // backend's time-to-full. Renders as "⚡72→80 · 25m" so the menu bar answers
-                // "when do I unplug" rather than "when is it 100 %".
-                let minutes = data.energy.diagnostics?.timeToTargetMinutes
-                    ?? data.energy.estimatedTimeToFullMinutes
-                if let minutes, minutes > 0 {
-                    let arrow = (data.energy.targetPercentage.map { $0 < 100 } ?? false)
-                        ? "→\(data.energy.targetPercentage!)" : ""
-                    let head = [primaryPct ?? "", arrow].filter { !$0.isEmpty }.joined(separator: "")
-                    return "\(head) · \(Format.shortDuration(minutes: minutes))"
-                }
-            }
-            return [primaryPct, primaryRange].compactMap { $0 }.joined(separator: " · ").nilIfEmpty ?? "--"
-
-        case .compactCharging:
-            if includeChargingContext, data.isCharging,
-               let minutes = data.energy.estimatedTimeToFullMinutes, minutes > 0 {
-                return "\(primaryPct ?? "--") (\(Format.shortDuration(minutes: minutes)))"
-            }
-            return primaryPct ?? "--"
-
-        case .batteryAndPower:
-            if includeChargingContext, data.isCharging,
-               let power = data.energy.powerWatts, power > 0 {
-                return [primaryPct, Format.kilowatts(watts: power)].compactMap { $0 }.joined(separator: " · ")
-            }
-            return [primaryPct, primaryRange].compactMap { $0 }.joined(separator: " · ").nilIfEmpty ?? "--"
-
-        case .iconOnly:
-            return ""
-
-        case .lockAndBattery:
-            // StatusItemController and the settings preview render the lock as a native
-            // SF Symbol. The title remains text-only so it is never mistaken for a lock
-            // emoji with a nearly invisible open shackle.
-            return primaryPct ?? "--"
-        }
-    }
 }

@@ -1,5 +1,7 @@
 import Foundation
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 
 actor VolvoAPI {
@@ -81,12 +83,9 @@ actor VolvoAPI {
         return Set(raw.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\n" }).map(String.init))
     }
 
-    /// Whether `scope` is in the recorded grant set. Nil when the set is empty — a session
-    /// from before grants were recorded — so callers fall back to the whole opt-in flag
-    /// instead of reading absence as refusal. Pure; the actor wraps it below.
+    /// Whether `scope` is in the recorded grant set; see `VolvoScopeGrants.hasGranted`.
     static func hasGranted(_ scope: String, in granted: Set<String>) -> Bool? {
-        guard !granted.isEmpty else { return nil }
-        return granted.contains(scope)
+        VolvoScopeGrants.hasGranted(scope, in: granted)
     }
 
     /// Whether the session's recorded grant set answers `scope`. Nil with nothing recorded.
@@ -95,17 +94,9 @@ actor VolvoAPI {
         return Self.hasGranted(scope, in: Set(granted))
     }
 
-    /// The restricted scope a remote command's dispatch needs on the token; nil for commands
-    /// outside the restricted tier (cabin climate rides on `conve:climatization_start_stop`,
-    /// which no application approval gates). One mapping, so every gate answers identically.
+    /// The restricted scope a remote command's dispatch needs; see `VolvoScopeGrants`.
     static func requiredScope(for command: RemoteCommand) -> String? {
-        switch command {
-        case .lock, .lockReducedGuard: "conve:lock"
-        case .unlock: "conve:unlock"
-        case .honkAndFlash, .flashLights, .honkHorn: "conve:honk_flash"
-        case .startEngine, .stopEngine: "conve:engine_start_stop"
-        default: nil
-        }
+        VolvoScopeGrants.requiredScope(for: command)
     }
 
     /// Persists the scope set this token actually carries. Both the authorization-code

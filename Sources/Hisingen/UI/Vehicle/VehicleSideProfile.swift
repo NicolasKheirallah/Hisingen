@@ -1,5 +1,7 @@
 import SwiftUI
 import AppKit
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Loads the bundled silhouette assets, one per model, on demand.
 ///

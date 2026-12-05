@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 final class ENTSOEDayAheadXML: NSObject, XMLParserDelegate {
     /// The client asks for two local delivery days in one A44 call, and a delivery day runs 23

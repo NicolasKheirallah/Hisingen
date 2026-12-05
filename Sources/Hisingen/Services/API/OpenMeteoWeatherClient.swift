@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 /// Third-party weather behind `.vehicleWeather`: Open-Meteo's free forecast API, keyed by
 /// vehicle coordinates. Neither vehicle provider exposes a weather resource, so this client

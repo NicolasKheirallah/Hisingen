@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Retry-After parsing lives in one classifier for all three providers. The portal's
 /// seconds-only copy once silently dropped HTTP-date support, so both header forms are

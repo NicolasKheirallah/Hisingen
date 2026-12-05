@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 extension PreferencesStore {
     /// The reader's scheduled actions, in the order they were created. A value that fails to

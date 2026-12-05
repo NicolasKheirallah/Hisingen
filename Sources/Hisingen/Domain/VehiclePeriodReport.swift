@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// One trip as a report shows it: when, how far, how much energy the car's own consumption figure
 /// implies, and what that energy cost at the report's price.

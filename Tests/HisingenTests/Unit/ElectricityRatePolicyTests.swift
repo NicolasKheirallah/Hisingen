@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 private let stockholm: Calendar = {
     var calendar = Calendar(identifier: .gregorian)

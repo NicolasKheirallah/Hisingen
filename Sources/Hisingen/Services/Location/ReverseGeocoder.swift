@@ -1,6 +1,7 @@
 import Foundation
 import CoreLocation
 import OSLog
+@testable import HisingenSupport
 
 actor ReverseGeocoder {
     private let logger = AppLog.logger("geocoder")

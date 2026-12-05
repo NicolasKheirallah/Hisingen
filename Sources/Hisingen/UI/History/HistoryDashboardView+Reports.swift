@@ -1,6 +1,8 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// One period's report: what the car drove, what that cost at the reader's rate, what was spent on
 /// maintenance, and what the ownership assumption says the car lost in value.

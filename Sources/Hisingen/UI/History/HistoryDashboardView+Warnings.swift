@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 // `HistoryDashboardView` – when each vehicle warning appeared and when a report stopped showing
 // it. An entry is open while the warning is still active; it closes only on a report that covers

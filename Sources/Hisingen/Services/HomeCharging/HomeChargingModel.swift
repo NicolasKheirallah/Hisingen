@@ -2,6 +2,8 @@ import AppKit
 import Foundation
 import OSLog
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// What the plan sensor is called for a charger. The Home Assistant component builds the same
 /// name from the same rule, so neither side has to ask the other.
@@ -60,14 +62,7 @@ struct HomeChargingChargerSnapshot: Equatable, Sendable {
 /// reached the rest of the app keeps working from the vehicle's own data.
 @MainActor
 final class HomeChargingModel: ObservableObject {
-    enum Link: Equatable, Sendable {
-        case notConfigured
-        case connecting
-        case live
-        case reconnecting
-        case unreachable(String)
-        case unauthorized
-    }
+    typealias Link = HomeChargingLink
 
     enum SyncState: Equatable {
         case idle

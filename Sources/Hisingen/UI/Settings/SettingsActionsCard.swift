@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
+@testable import HisingenSupport
 
 @MainActor
 struct SettingsActionsCard: View {

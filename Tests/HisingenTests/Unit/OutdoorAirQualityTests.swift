@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 struct OutdoorAirQualityTests {
     @Test("Index bands end at 20, 40, 60, 80 and 100, and anything above 100 is extremely poor")

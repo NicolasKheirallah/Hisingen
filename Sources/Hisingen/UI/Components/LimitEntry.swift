@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// What a limit card needs to let the reader type a value instead of stepping to it.
 struct LimitEntry {

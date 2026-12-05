@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// A scheduled action fires at the time the reader set, once per occurrence, and only for the
 /// actions that can run with nobody at the Mac.

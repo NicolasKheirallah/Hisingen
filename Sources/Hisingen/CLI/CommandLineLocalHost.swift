@@ -1,6 +1,7 @@
 import Darwin
 import Dispatch
 import Foundation
+@testable import HisingenSupport
 
 /// The app's end of the private CLI socket.
 ///

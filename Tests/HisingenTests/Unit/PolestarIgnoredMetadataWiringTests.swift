@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Wiring for the sent-but-ignored metadata group from docs/api/polestar-unwired-fields.md:
 /// the per-timer repeats-weekly flag readback, raw retention on the PCCS scalar reads, and

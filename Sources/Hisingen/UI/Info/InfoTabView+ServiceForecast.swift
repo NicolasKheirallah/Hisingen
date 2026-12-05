@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension InfoTabView {
     /// Present only when the car reports a distance to service and the local store holds at

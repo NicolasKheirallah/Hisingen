@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Log, Charging Trends: how much of the house's metered electricity the car used, from the house
 /// meter's hourly readings (Tibber, or Perific when Tibber is not connected) and the home charger's

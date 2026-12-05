@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 enum TyrePosition: String, Codable, CaseIterable, Sendable {
     case frontLeft

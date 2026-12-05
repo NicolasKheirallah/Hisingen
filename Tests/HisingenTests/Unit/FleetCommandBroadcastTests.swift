@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// A broadcast is only useful if it either reaches every configured vehicle or says which one it
 /// did not reach. These tests pin both halves, including that one failure does not stop the rest.
