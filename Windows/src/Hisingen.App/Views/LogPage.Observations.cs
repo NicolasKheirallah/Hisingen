@@ -1,0 +1,191 @@
+using Hisingen.App.Platform;
+using System.ComponentModel;
+using System.Globalization;
+using Hisingen.App.Views.History;
+using Hisingen.Domain;
+using Hisingen.Domain.Trips;
+using Hisingen.Persistence.Export;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+
+namespace Hisingen.App.Views;
+
+public sealed partial class LogPage
+{
+    // ------------------------------------------------------------- observations and audit rows
+
+    private void RefreshObservedSections()
+    {
+        var observations = context.Observations
+            .Where(item => currentRange.Contains(item.Timestamp)
+                && ObservationMatchesGroup(item.Kind)
+                && ActivityMatches(item.Kind))
+            .OrderByDescending(item => item.Timestamp)
+            .ToArray();
+        var observedBySection = new Dictionary<string, List<LogValueRow>>(StringComparer.Ordinal);
+        foreach (var kind in Enum.GetValues<LogObservationKind>())
+        {
+            var rows = observations.Where(item => item.Kind == kind)
+                .Select(item => new LogValueRow(
+                    item.Value ?? string.Empty,
+                    When(item.Timestamp) + " · " + item.Title,
+                    item.Note ?? string.Empty))
+                .ToList();
+            var id = SectionId(kind);
+            observedBySection[id] = rows;
+            if (id is "fuel" or "health")
+            {
+                // Both sections also carry store records; set them once below with both sources
+                // concatenated so neither the observation nor the meter row is overwritten.
+                continue;
+            }
+
+            SetObserved(id, rows.ToArray());
+        }
+
+        var fills = context.FuelFills.Where(item => currentRange.Contains(item.Date))
+            .OrderByDescending(item => item.Date).ToArray();
+        var fuelRows = fills.Select(fill => new LogValueRow(
+            fill.Liters.ToString("0.0", CultureInfo.CurrentCulture) + " L",
+            When(fill.Date) + " · Fuel fill",
+            fill.OdometerKm is { } odo ? format.FormatDistance(odo) : string.Empty)).ToList();
+        foreach (var economy in HistoryInsights.FuelEconomyBetweenFills(fills))
+        {
+            fuelRows.Add(new LogValueRow(
+                economy.LitersPer100Km.ToString("0.0", CultureInfo.CurrentCulture) + " L/100 km",
+                When(economy.Date) + " · Fuel economy",
+                format.FormatCurrency(economy.PricePerLiter) + "/L"));
+        }
+
+        var showFuel = GroupIncludes(HistoryGroup.All, HistoryGroup.EnergyAndFuel);
+        SetObserved("fuel", showFuel
+            ? observedBySection.GetValueOrDefault("fuel", new List<LogValueRow>())
+                .Concat(fuelRows).ToArray()
+            : Array.Empty<LogValueRow>());
+
+        IReadOnlyList<OdometerPoint> odometer = context.OdometerSamples
+            .Where(item => currentRange.Contains(item.Timestamp))
+            .ToArray() is { Length: > 1 } readings
+                ? HistoryInsights.OdometerTrend(readings)
+                : Array.Empty<OdometerPoint>();
+        var odometerRows = odometer.Select(point =>
+            new LogValueRow(format.FormatDistance(point.OdometerKm), When(point.Timestamp))).ToList();
+        if (HistoryInsights.DistanceCovered(odometer) is { } covered)
+        {
+            odometerRows.Add(new LogValueRow(format.FormatDistance(covered), "Distance covered"));
+        }
+
+        if (HistoryInsights.AverageKmPerDay(odometer) is { } perDay)
+        {
+            odometerRows.Add(new LogValueRow(format.FormatDistance(perDay), "Average per day"));
+        }
+
+        SetObserved("odometer", GroupIncludes(HistoryGroup.All, HistoryGroup.Driving, HistoryGroup.Status)
+            ? odometerRows.ToArray()
+            : Array.Empty<LogValueRow>());
+
+        var healthRows = context.BatteryHealthReadings.Where(item => currentRange.Contains(item.Timestamp))
+            .OrderByDescending(item => item.Timestamp)
+            .Select(item => new LogValueRow(
+                item.Value.ToString("0.0", CultureInfo.CurrentCulture) + " " + item.Unit,
+                When(item.Timestamp),
+                item.Note ?? string.Empty));
+        var showHealth = GroupIncludes(HistoryGroup.All, HistoryGroup.Status);
+        SetObserved("health", showHealth
+            ? observedBySection.GetValueOrDefault("health", new List<LogValueRow>())
+                .Concat(healthRows).ToArray()
+            : Array.Empty<LogValueRow>());
+
+        var audit = context.CommandAudit.Where(item => currentRange.Contains(item.Timestamp))
+            .OrderByDescending(item => item.Timestamp).ToArray();
+        var auditRows = new List<LogValueRow>();
+        if (audit.Length > 0)
+        {
+            var successes = audit.Count(item => item.Outcome.Equals("success", StringComparison.OrdinalIgnoreCase));
+            var latencies = audit.Where(item => item.LatencyMs is { } value && double.IsFinite(value))
+                .Select(item => item.LatencyMs!.Value).ToArray();
+            auditRows.Add(new LogValueRow(
+                successes + " / " + audit.Length,
+                Text("LogAuditSuccessRate", "Success rate")));
+            if (latencies.Length > 0)
+            {
+                auditRows.Add(new LogValueRow(
+                    latencies.Average().ToString("0", CultureInfo.CurrentCulture) + " ms",
+                    Text("LogAuditLatency", "Average latency")));
+            }
+
+            auditRows.AddRange(audit.Take(5).Select(item => new LogValueRow(
+                item.Outcome,
+                When(item.Timestamp) + " · " + item.Command,
+                item.Failure ?? string.Empty)));
+        }
+
+        SetObserved("audit", GroupIncludes(HistoryGroup.All, HistoryGroup.Status)
+            ? auditRows.ToArray()
+            : Array.Empty<LogValueRow>());
+
+        if (GroupIncludes(HistoryGroup.All, HistoryGroup.Status) && context.Coverage is { } coverage)
+        {
+            SetObserved("coverage", new[]
+            {
+                new LogValueRow(When(coverage.From), Text("LogCoverageFrom", "From")),
+                new LogValueRow(When(coverage.To), Text("LogCoverageTo", "To")),
+                new LogValueRow(coverage.SampledDays + " / " + coverage.ExpectedDays,
+                    Text("LogCoverageDays", "Days with readings")),
+                new LogValueRow(coverage.ConfidenceNote ?? string.Empty,
+                    Text("LogCoverageNote", "Note"))
+            });
+        }
+        else
+        {
+            SetObserved("coverage", Array.Empty<LogValueRow>());
+        }
+
+        SetObserved("confidence", !GroupIncludes(HistoryGroup.All, HistoryGroup.Status)
+            || string.IsNullOrWhiteSpace(context.DataConfidenceNote)
+            ? Array.Empty<LogValueRow>()
+            : new LogValueRow[] { new(context.DataConfidenceNote!, Text("LogConfidenceNote", "Note")) });
+    }
+
+    private static string SectionId(LogObservationKind kind) => kind switch
+    {
+        LogObservationKind.Fuel => "fuel",
+        LogObservationKind.Warning => "warning",
+        LogObservationKind.AirCleaning => "air-cleaning",
+        LogObservationKind.Activity => "activity",
+        LogObservationKind.Tyre => "tyre",
+        LogObservationKind.AirQuality => "air-quality",
+        LogObservationKind.CabinTemperature => "cabin",
+        LogObservationKind.Health => "health",
+        _ => "other"
+    };
+
+    private bool ActivityMatches(LogObservationKind kind) => activityFilter switch
+    {
+        "fuel" => kind == LogObservationKind.Fuel,
+        "warnings" => kind == LogObservationKind.Warning,
+        "health" => kind == LogObservationKind.Health,
+        "cabin" => kind is LogObservationKind.AirCleaning or LogObservationKind.AirQuality
+            or LogObservationKind.CabinTemperature,
+        "activity" => kind is LogObservationKind.Activity or LogObservationKind.Warning,
+        "other" => kind is LogObservationKind.Tyre or LogObservationKind.Other,
+        "charging" or "trips" => false,
+        _ => true
+    };
+
+    private void SetObserved(string id, IReadOnlyList<LogValueRow> rows)
+    {
+        if (!observedSections.TryGetValue(id, out var section))
+        {
+            return;
+        }
+
+        section.Visibility = rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (rows.Count > 0)
+        {
+            section.SetContent(string.IsNullOrEmpty(section.Title) ? id : section.Title, rows, string.Empty);
+        }
+    }
+}

@@ -1,0 +1,865 @@
+using Hisingen.App.Platform;
+using System.ComponentModel;
+using System.Globalization;
+using Hisingen.App.Views.History;
+using Hisingen.Domain;
+using Hisingen.Domain.Trips;
+using Hisingen.Persistence.Export;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+
+namespace Hisingen.App.Views;
+
+public sealed partial class LogPage
+{
+    // ------------------------------------------------------------------------ daily energy chart
+
+    /// <summary>
+    /// One bar per day of the period, quiet days left empty. A period longer than about three months
+    /// is grouped into seven-day bars so the bars stay legible.
+    /// </summary>
+    private void RefreshDailyChart()
+    {
+        var chartVisible = FunctionalUxPresentation.IsHistoryChartVisible(
+            group, FunctionalUxSectionIds.ChargingHistory,
+            rangeSessions.Any(session => session.HasKnownEnergy));
+        DailyEnergyChart.Visibility = chartVisible
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        if (!chartVisible)
+        {
+            DailyEnergyChart.Render(null);
+            return;
+        }
+
+        HistoryChartSpec? spec = null;
+        DateTime startDay;
+        DateTime endDay;
+        if (period == HistoryPeriod.All)
+        {
+            if (rangeSessions.Count > 0)
+            {
+                startDay = rangeSessions.Min(session => TimeZoneInfo.ConvertTime(session.StartedAt, format.HomeZone).Date);
+                endDay = rangeSessions.Max(session => TimeZoneInfo.ConvertTime(session.StartedAt, format.HomeZone).Date);
+            }
+            else
+            {
+                DailyEnergyChart.Render(null);
+                return;
+            }
+        }
+        else
+        {
+            startDay = TimeZoneInfo.ConvertTime(currentRange.Start, format.HomeZone).Date;
+            endDay = TimeZoneInfo.ConvertTime(currentRange.End.AddTicks(-1), format.HomeZone).Date;
+        }
+
+        var days = (endDay - startDay).Days + 1;
+        if (days > 0)
+        {
+            var weekly = days > 92;
+            var step = weekly ? 7 : 1;
+            var buckets = new double[(days + step - 1) / step];
+            foreach (var session in rangeSessions)
+            {
+                if (!session.HasKnownEnergy)
+                {
+                    continue;
+                }
+
+                var offset = (TimeZoneInfo.ConvertTime(session.StartedAt, format.HomeZone).Date - startDay).Days;
+                if (offset < 0 || offset >= days)
+                {
+                    continue;
+                }
+
+                buckets[offset / step] += HistoryInsights.SessionEnergy(session).Kwh;
+            }
+
+            var points = buckets.Select((value, index) => new HistoryChartPoint(index, value)).ToArray();
+            spec = new HistoryChartSpec(
+                Text(weekly ? "LogWeeklyEnergyName.Text" : "LogDailyEnergyName.Text",
+                    weekly ? "Energy charged per week" : "Energy charged per day"),
+                Text(weekly ? "LogWeeklyEnergyCaption.Text" : "LogDailyEnergyCaption.Text",
+                    weekly
+                        ? "Each bar is the energy charged in seven days from the start of the period."
+                        : "Each bar is the energy charged that day. Days without a session are empty."),
+                HistoryChartKind.Bars,
+                new HistoryChartSeries[] { new(Text("LogEnergyLabel.Text", "Energy charged"), points) },
+                Array.Empty<HistoryChartBand>(),
+                index => startDay.AddDays(Math.Round(index) * step).ToString("d MMM", CultureInfo.CurrentCulture),
+                value => format.FormatEnergy(value),
+                string.Join("\n", points.Select(point => startDay.AddDays(Math.Round(point.X) * step)
+                    .ToString("d", CultureInfo.CurrentCulture) + " · " + format.FormatEnergy(point.Y))));
+        }
+
+        DailyEnergyChart.Render(spec);
+    }
+
+    // --------------------------------------------------------------------------------- charts
+
+    private void RefreshCharts()
+    {
+        var hasData = !isLoading && terminalState == LogPeriodStatus.HasData;
+        var chargingGroup = group is HistoryGroup.All or HistoryGroup.Charging;
+        var drivingGroup = group is HistoryGroup.All or HistoryGroup.Driving;
+        var energyGroup = group is HistoryGroup.All or HistoryGroup.EnergyAndFuel;
+        var statusGroup = group is HistoryGroup.All or HistoryGroup.Status;
+        var peakData = filteredSessions.Any(session =>
+            context.SessionDetails.Any(detail =>
+                detail.SessionId == session.Id && detail.PeakPowerKw is > 0));
+        var knownEnergy = filteredSessions.Where(session => session.HasKnownEnergy).ToArray();
+        var odometer = HistoryInsights.OdometerTrend(
+            FunctionalUxPresentation.FilterHistoryRange(
+                context.OdometerSamples, currentRange, sample => sample.Timestamp));
+        var temperatureConsumption = filteredSamples.Any(sample =>
+            sample.AverageConsumption is not null
+            && !string.Equals(sample.AverageConsumptionUnit, "l", StringComparison.Ordinal)
+            && sample.AmbientTemperatureCelsius is not null);
+        var peakVisible = hasData && chargingGroup && peakData;
+        var chargingTimeVisible = hasData && chargingGroup && knownEnergy.Length > 0;
+        var consumptionTemperatureVisible = hasData && energyGroup && temperatureConsumption;
+        var efficiencyVisible = FunctionalUxPresentation.IsHistoryChartVisible(
+            group, FunctionalUxSectionIds.Efficiency, hasData && trend.Count > 0);
+        var monthlyVisible = FunctionalUxPresentation.IsHistoryChartVisible(
+            group, FunctionalUxSectionIds.MonthlyCharging, hasData && knownEnergy.Length > 0);
+        var monthlyCostVisible = hasData && chargingGroup
+            && filteredSessions.Any(session => ResolvedCost(session, format.CurrencySymbol) is not null);
+        var locationEnergyVisible = hasData && chargingGroup
+            && filteredSessions.Any(session =>
+                session.HasKnownEnergy && !string.IsNullOrWhiteSpace(session.LocationName));
+        var distanceVisible = FunctionalUxPresentation.IsHistoryChartVisible(
+            group, FunctionalUxSectionIds.Distance, hasData
+                && (odometer.Count > 1 || rangeTrips.Count > 0));
+        var odometerVisible = hasData && drivingGroup && odometer.Count > 1;
+        var monthlyMileageVisible = hasData && drivingGroup && HistoryInsights.MonthlyMileage(
+            odometer, format.HomeZone).Count > 0;
+        var drivingVisible = FunctionalUxPresentation.IsHistoryChartVisible(
+            group, FunctionalUxSectionIds.DrivingPatterns, hasData && rangeTrips.Count >= 4);
+        var batteryHealthVisible = hasData && statusGroup
+            && context.BatteryHealthReadings.Any(reading => currentRange.Contains(reading.Timestamp));
+        ChartsSection.Visibility =
+            efficiencyVisible || monthlyVisible || peakVisible || chargingTimeVisible
+                || consumptionTemperatureVisible || distanceVisible || odometerVisible
+                || monthlyCostVisible || locationEnergyVisible || monthlyMileageVisible
+                || drivingVisible || batteryHealthVisible
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        MonthlyEnergyChartCard.Visibility = monthlyVisible
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        MonthlyCostChartCard.Visibility = monthlyCostVisible ? Visibility.Visible : Visibility.Collapsed;
+        LocationEnergyChartCard.Visibility = locationEnergyVisible
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        EfficiencyChartCard.Visibility = efficiencyVisible
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        PeakPowerChartCard.Visibility = peakVisible ? Visibility.Visible : Visibility.Collapsed;
+        ChargingTimeChartCard.Visibility = chargingTimeVisible ? Visibility.Visible : Visibility.Collapsed;
+        ConsumptionTemperatureChartCard.Visibility = consumptionTemperatureVisible
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        DistanceChartControls.Visibility = distanceVisible
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        DistanceChartCard.Visibility = distanceVisible
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        OdometerChartCard.Visibility = odometerVisible ? Visibility.Visible : Visibility.Collapsed;
+        MonthlyMileageChartCard.Visibility = monthlyMileageVisible
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        DrivingPatternChartCard.Visibility = drivingVisible
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        BatteryHealthChartCard.Visibility = batteryHealthVisible ? Visibility.Visible : Visibility.Collapsed;
+        if (ChartsSection.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        EfficiencyChartCard.Content = efficiencyCard;
+        MonthlyEnergyChartCard.Content = monthlyEnergyCard;
+        MonthlyCostChartCard.Content = monthlyCostCard;
+        LocationEnergyChartCard.Content = locationEnergyCard;
+        DistanceChartCard.Content = distanceCard;
+        PeakPowerChartCard.Content = peakPowerCard;
+        ChargingTimeChartCard.Content = chargingTimeCard;
+        ConsumptionTemperatureChartCard.Content = consumptionTemperatureCard;
+        OdometerChartCard.Content = odometerCard;
+        MonthlyMileageChartCard.Content = monthlyMileageCard;
+        DrivingPatternChartCard.Content = drivingPatternCard;
+        BatteryHealthChartCard.Content = batteryHealthCard;
+
+        if (efficiencyVisible)
+        {
+            RefreshEfficiencyChart();
+        }
+
+        if (monthlyVisible)
+        {
+            RefreshMonthlyEnergyChart();
+        }
+
+        if (monthlyCostVisible)
+        {
+            RefreshMonthlyCostChart();
+        }
+
+        if (peakVisible)
+        {
+            RefreshPeakPowerChart();
+        }
+
+        if (chargingTimeVisible)
+        {
+            RefreshChargingTimeChart();
+        }
+
+        if (locationEnergyVisible)
+        {
+            RefreshLocationEnergyChart();
+        }
+
+        if (consumptionTemperatureVisible)
+        {
+            RefreshConsumptionTemperatureChart();
+        }
+
+        if (distanceVisible)
+        {
+            RefreshDistanceChart();
+        }
+
+        if (odometerVisible)
+        {
+            RefreshOdometerChart();
+        }
+
+        if (monthlyMileageVisible)
+        {
+            RefreshMonthlyMileageChart();
+        }
+
+        if (drivingVisible)
+        {
+            RefreshDrivingPatternChart();
+        }
+
+        if (batteryHealthVisible)
+        {
+            RefreshBatteryHealthChart();
+        }
+    }
+
+    private void RefreshEfficiencyChart()
+    {
+        var ordered = trend.OrderBy(point => point.Timestamp).ToArray();
+        HistoryChartSpec? spec = null;
+        var caption = Text("LogEfficiencyChartCaption",
+            "The heavy line is a five-point average; the light line is each reported reading.");
+        if (ordered.Length > 0)
+        {
+            var first = ordered[0].Timestamp;
+            var reported = ordered.Select(point => new HistoryChartPoint(
+                (point.Timestamp - first).TotalDays, point.KwhPer100Km, point.Timestamp)).ToArray();
+            var smoothedValues = Statistics.MovingAverage(reported.Select(point => point.Y).ToArray(), 5);
+            var smoothed = smoothedValues.Select((value, index) => new HistoryChartPoint(
+                reported[index].X, value, reported[index].Timestamp)).ToArray();
+            var slope = HistoryInsights.EfficiencyTrendSlopePerDay(trend);
+            if (slope is not null)
+            {
+                caption += " " + string.Format(CultureInfo.CurrentCulture,
+                    Text("LogEfficiencySlope", "Trend: {0:+0.00;-0.00;0.00} kWh/100 km per day."), slope);
+            }
+
+            spec = new HistoryChartSpec(
+                Text("LogEfficiencyTrend", "Efficiency trend"),
+                caption,
+                HistoryChartKind.Line,
+                new HistoryChartSeries[]
+                {
+                    new(Text("LogSeriesReported", "Reported"), reported, Dashed: true, SquareMarker: true),
+                    new(Text("LogSeriesAverage", "5-point average"), smoothed)
+                },
+                Array.Empty<HistoryChartBand>(),
+                days => days.ToString("0", CultureInfo.CurrentCulture) + " d",
+                value => value.ToString("0.0", CultureInfo.CurrentCulture) + " kWh/100 km",
+                string.Join("\n", ordered.Select(point => When(point.Timestamp) + " · "
+                    + point.KwhPer100Km.ToString("0.0", CultureInfo.CurrentCulture) + " kWh/100 km")),
+                MaxGapX: 3,
+                XAxisLabel: Text("LogChartAxisDate", "Days"),
+                YAxisLabel: Text("LogChartAxisEfficiency", "kWh / 100 km"));
+        }
+        else
+        {
+            caption = NotReported + ".";
+        }
+
+        efficiencyCard.SetContent(Text("LogEfficiencyHeading", "Efficiency"), caption, spec, spec?.DataTableText ?? string.Empty);
+    }
+
+    private void RefreshMonthlyEnergyChart()
+    {
+        var months = filteredSessions
+            .Where(session => session.HasKnownEnergy)
+            .GroupBy(MonthKey)
+            .OrderBy(group => group.Key, StringComparer.Ordinal)
+            .Select(group => (Key: group.Key,
+                Energy: group.Sum(session => HistoryInsights.SessionEnergy(session).Kwh)))
+            .Where(entry => entry.Energy > 0)
+            .ToArray();
+        HistoryChartSpec? spec = null;
+        if (months.Length > 0)
+        {
+            var points = months.Select((entry, index) =>
+                new HistoryChartPoint(index, entry.Energy)).ToArray();
+            var labels = months.ToDictionary(entry => (double)Array.IndexOf(months, entry), entry => MonthTitle(entry.Key));
+            spec = new HistoryChartSpec(
+                Text("LogChargingEnergyByMonth", "Charging energy by month"),
+                Text("LogMonthlyEnergyCaption", "Metered energy outranks the car's estimate; both carry their source label."),
+                HistoryChartKind.Bars,
+                new HistoryChartSeries[]
+                {
+                    new(Text("LogSeriesEnergy", "Energy charged"), points)
+                },
+                Array.Empty<HistoryChartBand>(),
+                index => labels.TryGetValue(Math.Round(index), out var label) ? label : string.Empty,
+                value => format.FormatEnergy(value),
+                string.Join("\n", months.Select(entry => MonthTitle(entry.Key) + " · " + format.FormatEnergy(entry.Energy))),
+                XAxisLabel: Text("LogChartAxisMonth", "Month"),
+                YAxisLabel: Text("LogChartAxisEnergy", "Energy"));
+        }
+
+        monthlyEnergyCard.SetContent(
+            Text("LogMonthlyEnergyHeading", "Charging by month"),
+            spec is null
+                ? NotReported + "."
+                : Text("LogMonthlyEnergySummary",
+                    "Energy is summed from sessions in the selected period."),
+            spec,
+            spec?.DataTableText ?? string.Empty);
+    }
+
+    private void RefreshMonthlyCostChart()
+    {
+        var priced = filteredSessions
+            .Select(session => (Session: session, Cost: ResolvedCost(session, format.CurrencySymbol)))
+            .Where(entry => entry.Cost is not null)
+            .Select(entry => (entry.Session, Cost: entry.Cost!.Value))
+            .ToArray();
+        var currencyGroup = priced
+            .GroupBy(entry => entry.Cost.Currency, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(group => string.Equals(
+                group.Key, format.CurrencySymbol, StringComparison.OrdinalIgnoreCase))
+            .ThenByDescending(group => group.Count())
+            .FirstOrDefault();
+        HistoryChartSpec? spec = null;
+        var currencyFormat = format;
+        if (currencyGroup is not null)
+        {
+            currencyFormat = format with { CurrencySymbol = currencyGroup.Key };
+            var months = currencyGroup
+                .GroupBy(entry => MonthKey(entry.Session))
+                .OrderBy(group => group.Key, StringComparer.Ordinal)
+                .Select(group => (Key: group.Key, Cost: group.Sum(entry => entry.Cost.Amount)))
+                .ToArray();
+            if (months.Length > 0)
+            {
+                var points = months.Select((entry, index) =>
+                    new HistoryChartPoint(index, entry.Cost)).ToArray();
+                var omittedCurrencies = priced
+                    .Select(entry => entry.Cost.Currency)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Where(currency => !string.Equals(currency, currencyGroup.Key, StringComparison.OrdinalIgnoreCase))
+                    .ToArray();
+                var caption = Text("LogMonthlyCostCaption",
+                    "Only resolved session costs are included; unmapped or fallback-priced sessions are excluded.");
+                if (omittedCurrencies.Length > 0)
+                {
+                    caption += " " + string.Format(
+                        CultureInfo.CurrentCulture,
+                        Text("LogMonthlyCostOtherCurrencies",
+                            "This chart shows {0}; other currencies are listed separately in the data table below."),
+                        currencyGroup.Key);
+                }
+
+                var dataRows = months.Select(entry =>
+                    MonthTitle(entry.Key) + " · " + currencyFormat.FormatCurrency(entry.Cost)).ToList();
+                if (omittedCurrencies.Length > 0)
+                {
+                    dataRows.Add(string.Empty);
+                    dataRows.Add(Text("LogMonthlyCostOtherCurrencyHeading", "Other currencies"));
+                    dataRows.AddRange(priced
+                        .Where(entry => omittedCurrencies.Contains(
+                            entry.Cost.Currency, StringComparer.OrdinalIgnoreCase))
+                        .GroupBy(entry => (MonthKey(entry.Session), entry.Cost.Currency))
+                        .OrderBy(group => group.Key.Item1, StringComparer.Ordinal)
+                        .ThenBy(group => group.Key.Currency, StringComparer.Ordinal)
+                        .Select(group => MonthTitle(group.Key.Item1) + " · "
+                            + (format with { CurrencySymbol = group.Key.Currency })
+                                .FormatCurrency(group.Sum(entry => entry.Cost.Amount))));
+                }
+
+                spec = new HistoryChartSpec(
+                    Text("LogMonthlyCostChartName", "Charging cost by month"),
+                    caption,
+                    HistoryChartKind.Bars,
+                    new HistoryChartSeries[]
+                    {
+                        new(currencyGroup.Key, points)
+                    },
+                    Array.Empty<HistoryChartBand>(),
+                    index =>
+                    {
+                        var position = (int)Math.Round(index);
+                        return position >= 0 && position < months.Length
+                            ? MonthTitle(months[position].Key)
+                            : string.Empty;
+                    },
+                    value => currencyFormat.FormatCurrency(value),
+                    string.Join("\n", dataRows),
+                    XAxisLabel: Text("LogChartAxisMonth", "Month"),
+                    YAxisLabel: Text("LogChartAxisCost", "Cost"));
+            }
+        }
+
+        monthlyCostCard.SetContent(
+            Text("LogMonthlyCostChartTitle", "Cost by month"),
+            spec?.Description ?? NotReported + ".",
+            spec,
+            spec?.DataTableText ?? string.Empty);
+    }
+
+    private void RefreshPeakPowerChart()
+    {
+        var details = context.SessionDetails
+            .Where(detail => detail.PeakPowerKw is > 0)
+            .GroupBy(detail => detail.SessionId, StringComparer.Ordinal)
+            .ToDictionary(
+                group => group.Key,
+                group => group.Max(detail => detail.PeakPowerKw!.Value),
+                StringComparer.Ordinal);
+        var sessions = filteredSessions
+            .Where(session => details.ContainsKey(session.Id))
+            .OrderBy(session => session.StartedAt)
+            .ToArray();
+        var points = sessions.Select((session, index) =>
+            new HistoryChartPoint(index, details[session.Id], session.StartedAt)).ToArray();
+        HistoryChartSpec? spec = points.Length == 0
+            ? null
+            : new HistoryChartSpec(
+                Text("LogPeakPowerChartName", "Peak charging power"),
+                Text("LogPeakPowerChartCaption", "Highest reported vehicle charging power for each session."),
+                HistoryChartKind.Points,
+                new HistoryChartSeries[]
+                {
+                    new(Text("LogPeakPower", "Peak power"), points,
+                        MarkerShape: HistoryChartMarkerShape.Diamond)
+                },
+                Array.Empty<HistoryChartBand>(),
+                index =>
+                {
+                    var position = (int)Math.Round(index);
+                    return position >= 0 && position < sessions.Length
+                        ? DayText(sessions[position].StartedAt)
+                        : string.Empty;
+                },
+                value => value.ToString("0.#", CultureInfo.CurrentCulture) + " kW",
+                string.Join("\n", sessions.Select(session =>
+                    When(session.StartedAt) + " · " + details[session.Id].ToString(
+                        "0.#", CultureInfo.CurrentCulture) + " kW")),
+                XAxisLabel: Text("LogChartAxisSession", "Session"),
+                YAxisLabel: "kW");
+        peakPowerCard.SetContent(
+            Text("LogPeakPowerChartTitle", "Peak power by session"),
+            spec?.Description ?? NotReported + ".",
+            spec,
+            spec?.DataTableText ?? string.Empty);
+    }
+
+    private void RefreshChargingTimeChart()
+    {
+        const int bucketHours = 3;
+        const int bucketCount = 24 / bucketHours;
+        var energy = new double[bucketCount];
+        foreach (var session in filteredSessions.Where(session => session.HasKnownEnergy))
+        {
+            var local = TimeZoneInfo.ConvertTime(session.StartedAt, format.HomeZone);
+            energy[local.Hour / bucketHours] += HistoryInsights.SessionEnergy(session).Kwh;
+        }
+
+        var points = energy.Select((value, index) =>
+            new HistoryChartPoint(index, value)).ToArray();
+        var hasData = points.Any(point => point.Y > 0);
+        var labels = Enumerable.Range(0, bucketCount)
+            .Select(index => $"{index * bucketHours:00}–{(index + 1) * bucketHours:00}")
+            .ToArray();
+        HistoryChartSpec? spec = hasData
+            ? new HistoryChartSpec(
+                Text("LogChargingTimeChartName", "Energy by time of day"),
+                Text("LogChargingTimeChartCaption", "Charging energy grouped into three-hour local-time windows."),
+                HistoryChartKind.Bars,
+                new HistoryChartSeries[] { new(Text("LogEnergyLabel.Text", "Energy charged"), points) },
+                Array.Empty<HistoryChartBand>(),
+                index =>
+                {
+                    var position = (int)Math.Round(index);
+                    return position >= 0 && position < labels.Length ? labels[position] : string.Empty;
+                },
+                value => format.FormatEnergy(value),
+                string.Join("\n", labels.Select((label, index) =>
+                    label + " · " + format.FormatEnergy(energy[index]))),
+                XAxisLabel: Text("LogChartAxisLocalTime", "Local time"),
+                YAxisLabel: Text("LogChartAxisEnergy", "Energy"))
+            : null;
+        chargingTimeCard.SetContent(
+            Text("LogChargingTimeChartTitle", "When the car charges"),
+            spec?.Description ?? NotReported + ".",
+            spec,
+            spec?.DataTableText ?? string.Empty);
+    }
+
+    private void RefreshLocationEnergyChart()
+    {
+        var locations = filteredSessions
+            .Where(session => session.HasKnownEnergy && !string.IsNullOrWhiteSpace(session.LocationName))
+            .GroupBy(session => session.LocationName!.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Select(group => new
+            {
+                Name = group.First().LocationName!.Trim(),
+                SessionCount = group.Count(),
+                Energy = group.Sum(session => HistoryInsights.SessionEnergy(session).Kwh)
+            })
+            .OrderByDescending(location => location.Energy)
+            .ThenBy(location => location.Name, StringComparer.Ordinal)
+            .ToArray();
+        HistoryChartSpec? spec = null;
+        if (locations.Length > 0)
+        {
+            var points = locations.Select((location, index) =>
+                new HistoryChartPoint(index, location.Energy)).ToArray();
+            spec = new HistoryChartSpec(
+                Text("LogLocationEnergyChartName", "Charging energy by location"),
+                Text("LogLocationEnergyCaption",
+                    "Energy from sessions with a reported location, ranked from the highest total."),
+                HistoryChartKind.Bars,
+                new HistoryChartSeries[]
+                {
+                    new(Text("LogSeriesEnergy", "Energy charged"), points)
+                },
+                Array.Empty<HistoryChartBand>(),
+                index =>
+                {
+                    var position = (int)Math.Round(index);
+                    if (position < 0 || position >= locations.Length)
+                    {
+                        return string.Empty;
+                    }
+
+                    var name = locations[position].Name;
+                    return name.Length <= 14 ? name : name[..13] + "…";
+                },
+                value => format.FormatEnergy(value),
+                string.Join("\n", locations.Select(location =>
+                    string.Format(
+                        CultureInfo.CurrentCulture,
+                        Text("LogLocationEnergyRow", "{0} · {1} · {2} sessions"),
+                        location.Name,
+                        format.FormatEnergy(location.Energy),
+                        location.SessionCount))),
+                XAxisLabel: Text("LogChartAxisLocation", "Location"),
+                YAxisLabel: Text("LogChartAxisEnergy", "Energy"));
+        }
+
+        locationEnergyCard.SetContent(
+            Text("LogLocationEnergyChartTitle", "Energy by location"),
+            spec?.Description ?? NotReported + ".",
+            spec,
+            spec?.DataTableText ?? string.Empty);
+    }
+
+    private void RefreshConsumptionTemperatureChart()
+    {
+        var points = filteredSamples
+            .Where(sample => sample.AverageConsumption is > 0
+                && !string.Equals(sample.AverageConsumptionUnit, "l", StringComparison.Ordinal)
+                && sample.AmbientTemperatureCelsius is { } temperature
+                && double.IsFinite(temperature))
+            .Select(sample => new HistoryChartPoint(
+                sample.AmbientTemperatureCelsius!.Value,
+                sample.AverageConsumption!.Value,
+                sample.Timestamp))
+            .OrderBy(point => point.X)
+            .ToArray();
+        HistoryChartSpec? spec = points.Length == 0
+            ? null
+            : new HistoryChartSpec(
+                Text("LogConsumptionTemperatureChartName", "Consumption and temperature"),
+                Text("LogConsumptionTemperatureChartCaption",
+                    "One point per reported electric-consumption reading. The vertical and horizontal positions use the reported values."),
+                HistoryChartKind.Points,
+                new HistoryChartSeries[]
+                {
+                    new(Text("LogConsumptionSeries", "Reported consumption"), points,
+                        MarkerShape: HistoryChartMarkerShape.Circle)
+                },
+                Array.Empty<HistoryChartBand>(),
+                value => format.FormatTemperature(value),
+                value => value.ToString("0.0", CultureInfo.CurrentCulture) + " kWh/100 km",
+                string.Join("\n", points.Select(point =>
+                    When(point.Timestamp!.Value) + " · " + format.FormatTemperature(point.X) + " · "
+                    + point.Y.ToString("0.0", CultureInfo.CurrentCulture) + " kWh/100 km")),
+                XAxisLabel: Text("LogChartAxisTemperature", "Temperature"),
+                YAxisLabel: Text("LogChartAxisConsumption", "Consumption"));
+        consumptionTemperatureCard.SetContent(
+            Text("LogConsumptionTemperatureChartTitle", "Consumption by temperature"),
+            spec?.Description ?? NotReported + ".",
+            spec,
+            spec?.DataTableText ?? string.Empty);
+    }
+
+    private void RefreshDistanceChart()
+    {
+        var weekly = distanceGranularity == 1;
+        var rangeOdometer = FunctionalUxPresentation.FilterHistoryRange(
+            context.OdometerSamples, currentRange, sample => sample.Timestamp);
+        IReadOnlyList<OdometerPoint> odometer = rangeOdometer.Count > 1
+            ? HistoryInsights.OdometerTrend(rangeOdometer)
+            : Array.Empty<OdometerPoint>();
+        var buckets = new Dictionary<DateTimeOffset, double>();
+        string source;
+        if (odometer.Count > 1)
+        {
+            for (var index = 1; index < odometer.Count; index++)
+            {
+                var delta = odometer[index].OdometerKm - odometer[index - 1].OdometerKm;
+                if (!(delta > 0))
+                {
+                    continue;
+                }
+
+                var bucket = BucketStart(odometer[index].Timestamp, weekly);
+                buckets[bucket] = buckets.GetValueOrDefault(bucket) + delta;
+            }
+
+            source = Text("LogDistanceFromOdometer", "Distance is the positive change between reported odometer readings.");
+        }
+        else
+        {
+            foreach (var trip in filteredTrips)
+            {
+                var bucket = BucketStart(trip.EndedAt, weekly);
+                buckets[bucket] = buckets.GetValueOrDefault(bucket) + trip.DistanceKm;
+            }
+
+            source = Text("LogDistanceFromTrips", "Distance is the sum of inferred trips; it is not a provider odometer log.");
+        }
+
+        var ordered = buckets.OrderBy(entry => entry.Key).ToArray();
+        HistoryChartSpec? spec = null;
+        if (ordered.Length > 0)
+        {
+            var first = ordered[0].Key;
+            var points = ordered.Select(entry =>
+                new HistoryChartPoint((entry.Key - first).TotalDays, entry.Value)).ToArray();
+            spec = new HistoryChartSpec(
+                Text("LogDistanceOverTime", "Distance over time"),
+                source,
+                HistoryChartKind.Bars,
+                new HistoryChartSeries[]
+                {
+                    new(weekly
+                        ? Text("LogWeeklyDistance", "Weekly distance")
+                        : Text("LogDailyDistance", "Daily distance"), points)
+                },
+                Array.Empty<HistoryChartBand>(),
+                days => first.AddDays(days).ToString(weekly ? "MMM d" : "d MMM", CultureInfo.CurrentCulture),
+                value => format.FormatDistance(value),
+                string.Join("\n", ordered.Select(entry => entry.Key.ToString("d", CultureInfo.CurrentCulture)
+                    + " · " + format.FormatDistance(entry.Value))),
+                XAxisLabel: Text("LogChartAxisDate", "Date"),
+                YAxisLabel: Text("LogChartAxisDistance", "Distance"));
+        }
+
+        distanceCard.SetContent(
+            Text("LogDistanceHeading", "Distance over time"),
+            spec is null ? NotReported + "." : source,
+            spec,
+            spec?.DataTableText ?? string.Empty);
+    }
+
+    private void RefreshOdometerChart()
+    {
+        var points = HistoryInsights.OdometerTrend(
+                FunctionalUxPresentation.FilterHistoryRange(
+                    context.OdometerSamples, currentRange, sample => sample.Timestamp))
+            .OrderBy(point => point.Timestamp)
+            .ToArray();
+        var first = points.Length > 0 ? points[0].Timestamp : DateTimeOffset.MinValue;
+        var chartPoints = points.Select(point =>
+            new HistoryChartPoint((point.Timestamp - first).TotalDays, point.OdometerKm, point.Timestamp)).ToArray();
+        HistoryChartSpec? spec = points.Length < 2
+            ? null
+            : new HistoryChartSpec(
+                Text("LogOdometerChartName", "Odometer progression"),
+                Text("LogOdometerChartCaption",
+                    "Reported odometer readings. Gaps and resets stay open instead of being connected."),
+                HistoryChartKind.Line,
+                new HistoryChartSeries[]
+                {
+                    new(Text("LogOdometerSeries", "Odometer"), chartPoints, MaxGapX: 14)
+                },
+                Array.Empty<HistoryChartBand>(),
+                days => first.AddDays(days).ToString("d MMM", CultureInfo.CurrentCulture),
+                value => format.FormatDistance(value),
+                string.Join("\n", points.Select(point =>
+                    When(point.Timestamp) + " · " + format.FormatDistance(point.OdometerKm))),
+                MaxGapX: 14,
+                XAxisLabel: Text("LogChartAxisDate", "Date"),
+                YAxisLabel: Text("LogChartAxisDistance", "Distance"));
+        odometerCard.SetContent(
+            Text("LogOdometerChartTitle", "Odometer"),
+            spec?.Description ?? NotReported + ".",
+            spec,
+            spec?.DataTableText ?? string.Empty);
+    }
+
+    private void RefreshMonthlyMileageChart()
+    {
+        var odometer = HistoryInsights.OdometerTrend(
+            FunctionalUxPresentation.FilterHistoryRange(
+                context.OdometerSamples, currentRange, sample => sample.Timestamp));
+        var months = HistoryInsights.MonthlyMileage(odometer, format.HomeZone);
+        var points = months.Select((month, index) =>
+            new HistoryChartPoint(index, month.DistanceKm, month.Month)).ToArray();
+        HistoryChartSpec? spec = points.Length == 0
+            ? null
+            : new HistoryChartSpec(
+                Text("LogMonthlyMileageChartName", "Monthly mileage"),
+                Text("LogMonthlyMileageChartCaption",
+                    "Positive changes between reported odometer readings, attributed to the later reading's local month."),
+                HistoryChartKind.Bars,
+                new HistoryChartSeries[] { new(Text("LogMonthlyMileageSeries", "Distance"), points) },
+                Array.Empty<HistoryChartBand>(),
+                index =>
+                {
+                    var position = (int)Math.Round(index);
+                    return position >= 0 && position < months.Count
+                        ? months[position].Month.ToString("MMM yyyy", CultureInfo.CurrentCulture)
+                        : string.Empty;
+                },
+                value => format.FormatDistance(value),
+                string.Join("\n", months.Select(month =>
+                    month.Month.ToString("MMMM yyyy", CultureInfo.CurrentCulture)
+                    + " · " + format.FormatDistance(month.DistanceKm))),
+                XAxisLabel: Text("LogChartAxisMonth", "Month"),
+                YAxisLabel: Text("LogChartAxisDistance", "Distance"));
+        monthlyMileageCard.SetContent(
+            Text("LogMonthlyMileageChartTitle", "Mileage by month"),
+            spec?.Description ?? NotReported + ".",
+            spec,
+            spec?.DataTableText ?? string.Empty);
+    }
+
+    private DateTimeOffset BucketStart(DateTimeOffset stamp, bool weekly)
+    {
+        var local = TimeZoneInfo.ConvertTime(stamp, format.HomeZone);
+        var day = new DateTimeOffset(local.Year, local.Month, local.Day, 0, 0, 0, local.Offset);
+        if (!weekly)
+        {
+            return day;
+        }
+
+        while (day.DayOfWeek != DayOfWeek.Monday)
+        {
+            day = day.AddDays(-1);
+        }
+
+        return day;
+    }
+
+    private void RefreshDrivingPatternChart()
+    {
+        var counts = new int[24];
+        foreach (var trip in rangeTrips.Where(trip =>
+                     !hiddenTripIds.Contains(trip.Id) && currentRange.Contains(trip.EndedAt)))
+        {
+            var local = TimeZoneInfo.ConvertTime(trip.StartedAt, format.HomeZone);
+            counts[local.Hour]++;
+        }
+
+        var points = counts.Select((count, index) => new HistoryChartPoint(index, count)).ToArray();
+        var spec = rangeTrips.Count == 0
+            ? null
+            : new HistoryChartSpec(
+                Text("LogDrivingPattern", "Driving pattern"),
+                Text("LogDrivingPatternCaption",
+                    "Departure counts are grouped by the hour they begin in the reader's local time."),
+                HistoryChartKind.Bars,
+                new HistoryChartSeries[]
+                {
+                    new(Text("LogTripsSeries", "Trips"), points)
+                },
+                Array.Empty<HistoryChartBand>(),
+                index => index is >= 0 and < 24 ? ((int)Math.Round(index)).ToString("00", CultureInfo.InvariantCulture) : string.Empty,
+                value => value.ToString("0", CultureInfo.CurrentCulture),
+                string.Join("\n", counts.Select((count, index) =>
+                    index.ToString("00", CultureInfo.InvariantCulture) + ":00 · "
+                    + count + " " + Text("LogTripsUnit", "trips"))),
+                XAxisLabel: Text("LogChartAxisHour", "Departure hour"),
+                YAxisLabel: Text("LogTripsUnit", "Trips"));
+        drivingPatternCard.SetContent(
+            Text("LogDrivingPatternHeading", "Driving pattern"),
+            spec is null
+                ? NotReported + "."
+                : Text("LogDrivingPatternSummary", "When trips begin, grouped by local hour."),
+            spec,
+            spec?.DataTableText ?? string.Empty);
+    }
+
+    private void RefreshBatteryHealthChart()
+    {
+        var readings = context.BatteryHealthReadings
+            .Where(reading => currentRange.Contains(reading.Timestamp))
+            .OrderBy(reading => reading.Timestamp)
+            .ToArray();
+        var first = readings.Length > 0 ? readings[0].Timestamp : DateTimeOffset.MinValue;
+        var points = readings.Select(reading =>
+            new HistoryChartPoint(
+                (reading.Timestamp - first).TotalDays,
+                reading.Value,
+                reading.Timestamp)).ToArray();
+        var unit = readings.Select(reading => reading.Unit)
+            .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ?? "%";
+        HistoryChartSpec? spec = points.Length == 0
+            ? null
+            : new HistoryChartSpec(
+                Text("LogBatteryHealthChartName", "Battery health trend"),
+                Text("LogBatteryHealthChartCaption",
+                    "Reported health and state-of-health readings over the selected period."),
+                HistoryChartKind.Line,
+                new HistoryChartSeries[]
+                {
+                    new(Text("LogBatteryHealthSeries", "Battery health"), points, MaxGapX: 90)
+                },
+                Array.Empty<HistoryChartBand>(),
+                days => first.AddDays(days).ToString("d MMM", CultureInfo.CurrentCulture),
+                value => value.ToString("0.#", CultureInfo.CurrentCulture) + " " + unit,
+                string.Join("\n", readings.Select(reading =>
+                    When(reading.Timestamp) + " · "
+                    + reading.Value.ToString("0.#", CultureInfo.CurrentCulture)
+                    + " " + reading.Unit)),
+                MaxGapX: 90,
+                XAxisLabel: Text("LogChartAxisDate", "Date"),
+                YAxisLabel: unit);
+        batteryHealthCard.SetContent(
+            Text("LogBatteryHealthChartTitle", "Battery health"),
+            spec?.Description ?? NotReported + ".",
+            spec,
+            spec?.DataTableText ?? string.Empty);
+    }
+}
