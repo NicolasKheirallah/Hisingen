@@ -8,10 +8,10 @@ locale. This audit covers ``Windows/src/Hisingen.App`` only.
 
 C# string arguments to the sanctioned lookup helpers are fallbacks for a real resource key, so
 they are not findings. Calls to local ``(key, fallback)`` wrappers are detected from their
-declarations in the same file and masked too. Everything else with two or more word characters
-and a space is a user-visible literal. XAML uses ``x:Uid`` with an English fallback for the same
-purpose: ``Text``, ``Content`` and ``Header`` on an element with ``x:Uid`` are masked, as are
-markup extensions starting with ``{``.
+declarations in the same file, or in the other partial files of the same class, and masked too.
+Everything else with two or more word characters and a space is a user-visible literal. XAML
+uses ``x:Uid`` with an English fallback for the same purpose: ``Text``, ``Content`` and ``Header``
+on an element with ``x:Uid`` are masked, as are markup extensions starting with ``{``.
 
 Diagnostic event names, redaction templates, JSON payloads, date formats and other identifiers
 are not copy either, so logging and telemetry sinks are masked by call name and their value
@@ -286,11 +286,29 @@ def call_spans(syntax: str, names: set[str]):
     return paren_spans(syntax, re.compile(r"\b(?:" + alternatives + r")\s*\("))
 
 
+def partial_group(path: Path) -> list[Path]:
+    """The files that declare one partial class: same folder, same name before the first dot.
+
+    ``App.Accounts.cs`` and ``App.xaml.cs`` are both ``App``. A wrapper declared in one partial
+    file masks its calls in the others, as it does at compile time.
+    """
+    stem = path.name.split(".")[0]
+    return [other for other in path.parent.glob(stem + ".*cs") if other.name.split(".")[0] == stem]
+
+
+def wrapper_names(path: Path) -> set[str]:
+    names: set[str] = set()
+    for member in partial_group(path):
+        _, syntax = scan_csharp(member.read_text(encoding="utf-8", errors="replace"))
+        names.update(WRAPPER_DECL_RE.findall(syntax))
+    return names
+
+
 def audit_csharp(path: Path, findings: dict[str, list[str]]) -> None:
     text = path.read_text(encoding="utf-8", errors="replace")
     literals, syntax = scan_csharp(text)
     names = set(SANCTIONED_CALLS)
-    names.update(WRAPPER_DECL_RE.findall(syntax))
+    names.update(wrapper_names(path))
     spans = call_spans(syntax, names)
     spans.extend(paren_spans(syntax, LOCAL_LOG_CALL_RE))
     spans.extend(paren_spans(syntax, DIAGNOSTIC_RECEIVER_RE))
