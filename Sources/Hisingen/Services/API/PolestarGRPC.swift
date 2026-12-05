@@ -321,7 +321,7 @@ actor PolestarGRPC {
         } else if session != nil {
             self.transport = URLSessionPolestarGRPCTransport(requestSession: requestSession)
         } else {
-            self.transport = PolestarHTTP2Transport()
+            self.transport = PolestarHTTP2Transport(pool: .shared)
         }
         let now = now()
         let expirations = (defaults.dictionary(forKey: Self.unimplementedReadPathsKey)

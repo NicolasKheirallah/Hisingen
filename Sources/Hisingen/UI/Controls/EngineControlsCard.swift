@@ -40,6 +40,7 @@ struct EngineControlsCard: View {
                         Text(L10n.format("%d min", 10)).tag(10)
                         Text(L10n.format("%d min", 15)).tag(15)
                     }
+                    .accessibilityLabel(L10n.text("Runtime"))
                     .pickerStyle(.segmented)
                     .controlSize(.small)
                     .frame(width: 170)

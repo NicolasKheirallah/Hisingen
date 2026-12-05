@@ -1,16 +1,16 @@
 # Testing Strategy
 
-Hisingen migrated its entire test suite to Apple's **Swift Testing** framework (not XCTest; XCTest isn't usable under standalone Command Line Tools, which this project supports as a first-class toolchain). Every test run uses `swift test --disable-xctest --enable-swift-testing`. `Tests/HisingenTests/Unit/TestingAssertions.swift` is not a test file; it's a shim reimplementing XCTest-style assertions (`XCTAssertEqual`, `XCTUnwrap`, etc.) on top of Swift Testing's `Issue.record`, so the rest of the suite could keep familiar call sites through that migration.
+Hisingen's test suite uses Apple's **Swift Testing** framework (`@Test`, `#expect`), not XCTest. `Scripts/test.sh` builds once and runs the deterministic suite, skipping the `Live` suites.
 
 ## Layers
 
-**Unit tests** (`Tests/HisingenTests/Unit/`, 18 files): no network, no real Keychain access except where explicitly testing Keychain isolation itself (with per-test unique service names). Covers formatting, model/capability logic, error mapping, request construction (asserting exact wire format without sending it), and regression cases for specific past bugs.
+**Unit tests** (`Tests/HisingenTests/Unit/`, over 300 files): no network, no real Keychain access except where explicitly testing Keychain isolation itself (with per-test unique service names). Covers formatting, model/capability logic, error mapping, request construction (asserting exact wire format without sending it), and regression cases for specific past bugs.
 
 **Fixture-based decode tests**: a subset of the unit tests (`GraphQLDecodingTests`, `VehicleCapabilityParsingTests`, `VolvoDecodingTests`) that decode real (sanitized) API response shapes from `Tests/HisingenTests/Fixtures/` rather than hand-built JSON strings, so decoding logic is tested against response shapes that actually occurred, including partial/error/edge-case variants
 
-**Integration tests** (`Tests/HisingenTests/Integration/`, 2 files): real network calls against the live Polestar and Volvo backends. Gated by a **runtime** Swift Testing `.disabled(if:)` trait checking for required environment variables, not a compile-time flag; the files always compile, they just self-skip when credentials aren't present. `ci.yml`'s regular test step additionally passes `--skip Live` as defense-in-depth (so these suites are excluded by name, not just by their own credential gate), and they're only actually exercised via the separate `workflow_dispatch`-triggered `live-integration.yml`, or locally with real credentials. See [live integration tests](#live-integration-tests) below and [operations/ci.md](../operations/ci.md).
+**Integration tests** (`Tests/HisingenTests/Integration/`, ten `Live*` files): real network calls against the live Polestar and Volvo backends. Gated by a **runtime** Swift Testing `.disabled(if:)` trait checking for required environment variables, not a compile-time flag; the files always compile, they just self-skip when credentials aren't present. `ci.yml`'s regular test step additionally passes `--skip Live` as defense-in-depth (so these suites are excluded by name, not just by their own credential gate), and they're only actually exercised via the separate `workflow_dispatch`-triggered `live-integration.yml`, or locally with real credentials. See [live integration tests](#live-integration-tests) below and [operations/ci.md](../operations/ci.md).
 
-**UI tests**: none. There's no `XCUITest`/UI-automation target in this project; UI correctness is verified manually (see the root README's screenshots) rather than automated.
+**UI tests**: there is no `XCUITest` target. `FeatureRenderTests`, `DesignRenderTests` and `TabRenderContractTests` render the real SwiftUI views and assert on their output, and `Scripts/verify-ui-discipline.mjs`, `verify-surface-discipline.mjs` and the contrast and localization checks gate layout rules in CI. Interaction on a real desktop is still checked by hand.
 
 **Regression tests** (`RegressionFixTests.swift`): named after specific past bugs (update-checker URL pointing at the right fork, "available" vs. "installed" software-version semantics not being conflated, Digital Twin climate-off never misreported as ventilating/heating, service warnings surviving a transient health-fetch failure but clearing on a genuinely clean response, rain/evening-unlocked condition detection). This is where "we broke this once, don't break it again" lives.
 
@@ -42,11 +42,12 @@ Hisingen migrated its entire test suite to Apple's **Swift Testing** framework (
 | Desktop widget snapshot (writer, reader, staleness) | ✓ (`WidgetSnapshotWriterTests`, `WidgetSnapshotRoundTripTests`) | | | |
 | SQLite schema parity, downgrade and corruption guards | ✓ (`VehicleDatabaseSchemaParityTests`, `VehicleDatabaseOpenGuardTests`) | ✓ (`legacy-database-v0.sql`, `database-schema.txt`) | | |
 | Sparkle update feed (newer and malformed appcast) | ✓ (`SparkleFeedTests`, loopback fixture server) | ✓ (`appcast-newer.xml`, `appcast-malformed.xml`) | | |
-| UI rendering | | | | none, manual verification only |
+| UI rendering | ✓ (`FeatureRenderTests`, `DesignRenderTests`, `TabRenderContractTests`) | | | none; interaction is checked by hand |
 
 ## Known gaps
 
-- **No UI test coverage at all.** Verified manually before release, not automated.
+- **No UI-automation coverage.** Rendering is asserted, but clicks, focus order and window behaviour are verified by hand before release.
+- **No Windows coverage gate.** `.github/coverage-floor.json` gates the macOS layers only; the Windows port's tests are not measured.
 - **No cross-version cache-migration test**: nothing in the suite loads an old-format `VehicleStateStore` cache and asserts graceful degradation; the behavior is understood from reading the code (`try?` decode → silent cold start) but not pinned by a test. See [architecture/persistence.md](../architecture/persistence.md#cache-design-vehiclestatestore).
 - **Production Keychain integration behavior** still relies primarily on the
   Security framework itself; unit tests use isolated service names and verify
@@ -68,7 +69,7 @@ mapping are exercised without internet access.
 
 ## Live integration tests
 
-Two files, both real network calls, both gated to be read-only by design and by CI configuration:
+Ten `Live*` files make real network calls. The two below are the read-only suites that CI runs. The others are probes that each need their own opt-in variable (for example `HISINGEN_ENABLE_POLESTAR_READ_PROBE=1`, or `HISINGEN_LIVE_CONTROLS=1` for the control probes that act on a real vehicle) and run only by hand. The two read-only suites are gated to stay read-only by design and by CI configuration:
 
 - **`LivePolestarIntegrationTests.swift`**: `LivePolestarReadOnlyIntegrationTests` is the complete Polestar live suite: authenticate, discover, fetch, restore a session, and sign out. It contains no remote commands, API probing, schema introspection, or sensitive diagnostic output.
 - **`LiveVolvoIntegrationTests.swift`**: `LiveVolvoReadOnlyIntegrationTests`, purely read-only (resumes a session from a pre-obtained refresh token, discovers vehicles, fetches state, verifies Keychain persistence round-trips).

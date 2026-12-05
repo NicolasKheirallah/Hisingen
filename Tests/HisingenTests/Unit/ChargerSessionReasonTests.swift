@@ -165,6 +165,25 @@ struct HomeChargerElectricalCardTests {
         #expect(model.details.contains { $0.label == L10n.text("Cable Rating") })
     }
 
+    @Test("The charger details show the cable lock while it is fresh and the lifetime energy once known")
+    func cableLockAndLifetimeEnergyAreShown() throws {
+        var fresh = telemetry()
+        let freshAt = now.addingTimeInterval(-5)
+        fresh.cableLocked = HomeChargerReading(value: true, timestamp: freshAt)
+        fresh.lifetimeEnergyKwh = HomeChargerReading(value: 4_321.4, timestamp: freshAt)
+        let details = card(fresh).details
+        #expect(details.first { $0.label == L10n.text("Cable lock") }?.value == L10n.text("Locked"))
+        #expect(details.first { $0.label == L10n.text("Lifetime energy") }?.value == Format.energyKwh(4_321.4, decimals: 0))
+
+        var old = telemetry(age: HomeChargerTelemetry.defaultStaleAfter + 60)
+        let oldAt = now.addingTimeInterval(-(HomeChargerTelemetry.defaultStaleAfter + 60))
+        old.cableLocked = HomeChargerReading(value: true, timestamp: oldAt)
+        old.lifetimeEnergyKwh = HomeChargerReading(value: 4_321.4, timestamp: oldAt)
+        let stale = card(old).details
+        #expect(!stale.contains { $0.label == L10n.text("Cable lock") })
+        #expect(stale.contains { $0.label == L10n.text("Lifetime energy") })
+    }
+
     @Test("The limit row names what binds: the setting, the cable or the circuit fuse")
     func limitBinding() throws {
         func limitRow(_ model: HomeChargingCardModel) throws -> HomeChargingCardModel.Detail {

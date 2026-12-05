@@ -4161,6 +4161,7 @@
 "Add location trigger" = "Lisää sijaintilaukaisin";
 "Compares the position Hisingen already reads from the car with the charge locations you saved. No Location Services permission is asked for, and triggers only fire while Hisingen is running." = "Vertaa sijaintia, jonka Hisingen lukee autosta, tallentamiisi latauspaikkoihin. Sijaintipalveluiden lupaa ei pyydetä, ja laukaisimet toimivat vain, kun Hisingen on käynnissä.";
 "No arrival or departure triggers yet." = "Ei vielä saapumis- tai lähtölaukaisimia.";
+"Arrive or leave" = "Saapuminen tai lähtö";
 "Arrive" = "Saapuu";
 "Leave" = "Lähtee";
 "Any saved charge location" = "Mikä tahansa tallennettu latauspaikka";
@@ -4222,6 +4223,8 @@
 "Value at End" = "Arvo kauden lopussa";
 "Loss in Period" = "Lasku kaudella";
 "Maintenance Log" = "Huoltoloki";
+"No maintenance entries recorded by Hisingen." = "Hisingen ei ole tallentanut huoltomerkintöjä.";
+"Maintenance entries recorded" = "Tallennetut huoltomerkinnät";
 "Costs are estimates from your electricity rate; depreciation is arithmetic on the figures you entered." = "Kustannukset ovat arvioita sähkötariffistasi; arvonlasku on laskettu antamistasi luvuista.";
 "%@ driven · %@ energy used · %@ estimated cost" = "%@ ajettu · %@ energiaa käytetty · %@ arvioitu kustannus";
 "%@ report · %@" = "%@ raportti · %@";

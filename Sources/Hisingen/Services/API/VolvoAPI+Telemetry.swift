@@ -233,8 +233,12 @@ extension VolvoAPI {
         /// as a fresh one. Carrying each endpoint's own `updatedAt` per reading lets every card
         /// report the age of the value it actually shows.
         var readingDates: [VehicleReading: Date] = [:]
-        if let date = energy?.batteryChargeLevel?.updatedAt { readingDates[.battery] = date }
-        if let date = energy?.electricRange?.updatedAt { readingDates[.range] = date }
+        if let date = (energy?.batteryChargeLevel ?? fuel?.batteryChargeLevel)?.updatedAt {
+            readingDates[.battery] = date
+        }
+        if let date = (energy?.electricRange?.updatedAt ?? statistics?.distanceToEmptyBattery?.updatedAt) {
+            readingDates[.range] = date
+        }
         if let date = (energy?.chargingStatus ?? energy?.chargingSystemStatus
                         ?? energy?.chargerConnectionStatus)?.updatedAt {
             readingDates[.charging] = date
@@ -243,6 +247,7 @@ extension VolvoAPI {
         if let date = exteriorReportedAt { readingDates[.openings] = date }
         if let date = odometer?.odometer?.updatedAt { readingDates[.odometer] = date }
         if let date = [diagnostics?.serviceWarning?.updatedAt, tyres?.frontLeft?.updatedAt,
+                       tyres?.frontRight?.updatedAt, tyres?.rearLeft?.updatedAt, tyres?.rearRight?.updatedAt,
                        brakes?.frontBrakePadStatus?.updatedAt,
                        engineDiagnostics?.oilLevelWarning?.updatedAt]
             .compactMap({ $0 }).max() {
@@ -498,20 +503,6 @@ extension VolvoAPI {
         state.maintenance.service.preferredWorkshopID = diagnostics?.workshopId?.value.volvoMeaningful
         state.maintenance.service.preferredWorkshopName = diagnostics?.workshopName?.value.volvoMeaningful
         state.energy.estimatedTimeToTargetMinutes = estMinutes
-        state.freshness.readingDates[.battery] = energy?.batteryChargeLevel?.updatedAt ?? fuel?.batteryChargeLevel?.updatedAt
-        state.freshness.readingDates[.range] = energy?.electricRange?.updatedAt ?? statistics?.distanceToEmptyBattery?.updatedAt
-        state.freshness.readingDates[.charging] = energy?.chargingSystemStatus?.updatedAt ?? energy?.chargingStatus?.updatedAt
-        state.freshness.readingDates[.locks] = doors?.centralLock?.updatedAt
-        state.freshness.readingDates[.openings] = [doors?.frontLeftDoor?.updatedAt, doors?.frontRightDoor?.updatedAt,
-                                       doors?.rearLeftDoor?.updatedAt, doors?.rearRightDoor?.updatedAt,
-                                       windows?.frontLeftWindow?.updatedAt, windows?.frontRightWindow?.updatedAt,
-                                       windows?.rearLeftWindow?.updatedAt, windows?.rearRightWindow?.updatedAt]
-            .compactMap { $0 }.min()
-        state.freshness.readingDates[.health] = [diagnostics?.serviceWarning?.updatedAt, tyres?.frontLeft?.updatedAt,
-                                     tyres?.frontRight?.updatedAt, tyres?.rearLeft?.updatedAt, tyres?.rearRight?.updatedAt]
-            .compactMap { $0 }.min()
-        state.freshness.readingDates[.odometer] = odometer?.odometer?.updatedAt
-        state.freshness.readingDates[.fuel] = fuel?.fuelLevelPercent?.updatedAt ?? fuel?.fuelAmount?.updatedAt
         // Scope evidence is persisted with the grant; the refresh only reads it back. Attaching
         // it here keeps the inspector's answer travelling with the snapshot the reader is
         // looking at, including one restored from the offline copy.

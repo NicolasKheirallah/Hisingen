@@ -26,7 +26,7 @@ enum AutomationHandoff {
     /// Installed by `AppDelegate` once composition is complete. Shortcuts intents await
     /// this, so a shortcut that fires while the app is still launching dispatches as soon
     /// as the shell is wired – no URL round-trip, no polling the command audit table.
-    private static var waiters: [UUID: CheckedContinuation<any RemoteCommandDispatching, Never>] = [:]
+    private static var waiters: [UUID: CheckedContinuation<(any RemoteCommandDispatching)?, Never>] = [:]
     private(set) static var context: (any RemoteCommandDispatching)?
 
     /// One store shared by every Shortcuts entry point, so per-invocation instances cannot drift
@@ -42,12 +42,26 @@ enum AutomationHandoff {
         for continuation in pending.values { continuation.resume(returning: context) }
     }
 
-    static func waitForContext() async -> any RemoteCommandDispatching {
+    /// The dispatch context, waiting for composition when the shortcut fired during launch.
+    /// Nil when the waiting task is cancelled first, so a cancelled shortcut stops waiting and
+    /// leaves no continuation behind for the next install to resume.
+    static func waitForContext() async -> (any RemoteCommandDispatching)? {
         if let context { return context }
-        return await withCheckedContinuation { continuation in
-            waiters[UUID()] = continuation
+        let id = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<(any RemoteCommandDispatching)?, Never>) in
+                if Task.isCancelled {
+                    continuation.resume(returning: nil)
+                } else {
+                    waiters[id] = continuation
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in waiters.removeValue(forKey: id)?.resume(returning: nil) }
         }
     }
+
+    static var pendingContextWaiterCount: Int { waiters.count }
 
     /// Installed by `AppDelegate` next to the dispatch context. A refresh is not a remote
     /// command, so it rides its own action; a shortcut firing before composition reports
@@ -71,8 +85,11 @@ enum AutomationHandoff {
     /// resolve it through the shell's awaited target-selection boundary, and describe the
     /// provider acknowledgement without claiming telemetry confirmation.
     static func send(_ command: RemoteCommand, vehicle: String?,
-                     preferences: PreferencesStore = .shared) async -> String {
-        let context = await waitForContext()
+                     preferences: PreferencesStore = .shared,
+                     origin: RemoteCommandOrigin = .userInitiated) async -> String {
+        guard let context = await waitForContext() else {
+            return L10n.text("Hisingen is still launching. Try again in a moment.")
+        }
         let targetVin: String?
         if vehicle?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false {
             // A named vehicle that matches no car, or more than one, is refused here, before any
@@ -87,7 +104,7 @@ enum AutomationHandoff {
         let outcome = await context.perform(
             command,
             targetVIN: targetVin,
-            origin: .userInitiated
+            origin: origin
         )
         switch outcome {
         case .sent: return L10n.text("Command accepted; waiting for the vehicle to report the result.")

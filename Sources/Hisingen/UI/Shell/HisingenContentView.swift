@@ -948,7 +948,7 @@ struct HisingenContentView: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.pressable)
+                .buttonStyle(.pressableOutlined)
                 .focusEffectDisabled()
                 .help(title)
                 .accessibilityLabel(title)
@@ -985,9 +985,14 @@ struct HisingenContentView: View {
                     .foregroundStyle(HisingenTheme.ink)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                Button(L10n.text("Refresh Now")) { onRefresh() }
-                    .buttonStyle(.hisProminent)
-                    .controlSize(.small)
+                HStack(spacing: 8) {
+                    Button(L10n.text("Refresh Now")) { onRefresh() }
+                        .buttonStyle(.hisProminent)
+                    // The header's gear already owns ⌘, ; a second binding here would be ambiguous.
+                    Button(L10n.text("Open Settings")) { onSettings() }
+                        .buttonStyle(.hisSecondary)
+                }
+                .controlSize(.small)
             } else {
                 ProgressView()
                     .controlSize(.regular)

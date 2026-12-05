@@ -108,6 +108,16 @@ struct NexBlueProviderTests {
         #expect(transport.requests(path: root + "/account/refresh_token").count == 1)
     }
 
+    @Test("An unclassified vendor failure keeps the vendor's own text")
+    func unclassifiedFailureKeepsVendorMessage() async {
+        let transport = cloud()
+        let listPath = root + "/chargers"
+        transport.route("GET", listPath, .json(#"{"message":"Service is under maintenance"}"#, status: 503))
+        await #expect(throws: DirectChargerError.rejected(status: 503, message: "Service is under maintenance")) {
+            _ = try await provider(transport).chargers()
+        }
+    }
+
     @Test(arguments: [HomeChargerStatus.unplugged, .pluggedIn, .charging, .finished, .error,
                       .waitingForPower, .delayedStart, .waitingForVehicle].enumerated().map { ($0.offset, $0.element) })
     func mapsChargerStatus(code: Int, expected: HomeChargerStatus) async throws {

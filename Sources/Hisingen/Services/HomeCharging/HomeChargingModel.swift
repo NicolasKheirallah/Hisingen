@@ -125,7 +125,9 @@ final class HomeChargingModel: ObservableObject {
     /// Bumped whenever a sync changed history, so the charging card reloads its sessions.
     @Published private(set) var historyRevision = 0
     @Published private var liveSessionPrices: SessionPriceSeries?
-    /// Ticks while connected so ages ("updated 14 min ago") and staleness keep moving.
+    /// Advances once a minute while connected so ages ("updated 14 min ago") and staleness keep
+    /// moving. It is published, so a finer tick would redraw every observing view for no change on
+    /// screen; the 15-second task still feeds the command observer the real time.
     @Published private(set) var clock = Date()
 
     // MARK: Internals
@@ -174,6 +176,7 @@ final class HomeChargingModel: ObservableObject {
     private var timerWriteInFlight = false
     private var pairingRevision = 0
     private var wakeObserver: (any NSObjectProtocol)?
+    private var sleepObserver: (any NSObjectProtocol)?
     private var eraseObserver: (any NSObjectProtocol)?
 
     static let pollInterval: TimeInterval = 60
@@ -273,6 +276,8 @@ final class HomeChargingModel: ObservableObject {
         directProvider = nil
         if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
         wakeObserver = nil
+        if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver) }
+        sleepObserver = nil
         link = pairing == nil ? .notConfigured : .reconnecting
     }
 
@@ -298,6 +303,15 @@ final class HomeChargingModel: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor in self?.refreshNow() }
         }
+        // Nothing reads the clock while the Mac sleeps, and the wake handler above relaunches it.
+        sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.clockTask?.cancel()
+                self?.clockTask = nil
+            }
+        }
     }
 
     private func launchLoop() {
@@ -315,8 +329,9 @@ final class HomeChargingModel: ObservableObject {
     }
 
     private func tick() {
-        clock = dependencies.now()
-        command.observe(telemetry, now: clock)
+        let now = dependencies.now()
+        if Int(now.timeIntervalSince1970 / 60) != Int(clock.timeIntervalSince1970 / 60) { clock = now }
+        command.observe(telemetry, now: now)
     }
 
     // MARK: - Connection loop

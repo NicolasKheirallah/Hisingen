@@ -13,14 +13,14 @@ Security vulnerabilities must be reported privately via [SECURITY.md](SECURITY.m
 
 ## Development setup
 
-Requirements: macOS 15+, Xcode 16 (or a compatible toolchain), Git.
+Requirements: macOS 15+, full Xcode with Swift 6 (CI pins the version in `.github/ci-toolchain.json`; `make doctor` checks yours), Git.
 
 ```bash
 git clone https://github.com/NicolasKheirallah/Hisingen.git
 cd Hisingen
 make hooks    # install the pre-commit checks (once per clone)
 make doctor   # check your environment
-make test     # run the test suite
+make test     # run the deterministic suite (fixture credentials, serialized)
 make ci       # run the same validation CI performs
 make app      # build releases/Hisingen.app
 ```

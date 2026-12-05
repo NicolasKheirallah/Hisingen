@@ -78,12 +78,34 @@ struct RemoteCommandDispatchTests {
     @MainActor
     func waitersResumeWhenTheShellInstallsLater() async {
         AutomationHandoff.resetForTesting()
-        async let awaited: any RemoteCommandDispatching = AutomationHandoff.waitForContext()
+        async let awaited: (any RemoteCommandDispatching)? = AutomationHandoff.waitForContext()
         try? await Task.sleep(for: .milliseconds(10))
         let late = DispatchMock(enabledFeatures: [.remoteLocks], vin: vin)
         AutomationHandoff.install(late)
         let resolved = await awaited
         #expect(resolved === late)
+    }
+
+    /// A shortcut that is cancelled while it waits for launch stops waiting and leaves no
+    /// continuation behind.
+    @Test
+    @MainActor
+    func cancellingAWaitingShortcutReleasesItsWaiter() async {
+        AutomationHandoff.resetForTesting()
+        let waiting = Task { @MainActor in await AutomationHandoff.waitForContext() }
+        await eventually { AutomationHandoff.pendingContextWaiterCount == 1 }
+        waiting.cancel()
+        let result = await waiting.value
+        await eventually { AutomationHandoff.pendingContextWaiterCount == 0 }
+        #expect(result == nil)
+        #expect(AutomationHandoff.pendingContextWaiterCount == 0)
+
+        let alreadyCancelled = Task { @MainActor in
+            await Task.yield()
+            return await AutomationHandoff.waitForContext()
+        }
+        alreadyCancelled.cancel()
+        #expect(await alreadyCancelled.value == nil)
     }
 
     /// The intents' full path: resolve → select → dispatch → dialog copy.

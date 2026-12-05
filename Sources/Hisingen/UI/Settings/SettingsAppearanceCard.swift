@@ -650,6 +650,7 @@ struct SettingsAppearanceCard: View {
                         Text(size.title).tag(size)
                     }
                 }
+                .accessibilityLabel(L10n.text("Panel Size"))
                 .labelsHidden()
                 .controlSize(.small)
                 .frame(maxWidth: 160)
@@ -718,6 +719,7 @@ struct SettingsAppearanceCard: View {
                         Text(density.title).tag(density)
                     }
                 }
+                .accessibilityLabel(L10n.text("Content Density"))
                 .labelsHidden()
                 .controlSize(.small)
                 .frame(maxWidth: 160)

@@ -329,6 +329,7 @@ private struct LocationTriggersCard: View {
                     Text(L10n.text("Arrive")).tag(LocationTrigger.Event.arrival)
                     Text(L10n.text("Leave")).tag(LocationTrigger.Event.departure)
                 }
+                .accessibilityLabel(L10n.text("Arrive or leave"))
                 .labelsHidden()
                 .controlSize(.small)
                 .frame(width: 92)
@@ -469,6 +470,7 @@ private struct RecurringReportCard: View {
                             Text(cadence.title).tag(cadence)
                         }
                     }
+                    .accessibilityLabel(L10n.text("Recurring report"))
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .controlSize(.small)

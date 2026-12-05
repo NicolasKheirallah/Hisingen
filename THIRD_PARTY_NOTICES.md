@@ -14,6 +14,7 @@ app. This file lists what that covers, where each part came from, and under whic
 | pypolestar, polestar_api | API knowledge | MIT, Copyright (c) 2023 Tuen Lee | Polestar API support |
 | unofficial-polestar-api | API knowledge and two header values | MIT, Copyright (c) 2025 | Polestar API gRPC and app-backend support |
 | Sparkle | Bundled library | MIT, plus bundled components | Signed in-app updates |
+| Microsoft.Data.Sqlite, Microsoft.Extensions.Http, Windows App SDK | Linked libraries in the Windows port only | MIT for the two .NET packages; Windows App SDK under the Microsoft license terms shipped in its package | Windows local storage, HTTP and WinUI shell |
 | 20 gRPC Swift, SwiftNIO and Swift packages | Linked libraries | Apache 2.0; BoringSSL inside swift-nio-ssl and swift-crypto is ISC and OpenSSL | Polestar gRPC connections |
 | Open-Meteo | Weather data at runtime | CC BY 4.0 | Vehicle Weather |
 | CAMS European air quality forecasts, via Open-Meteo | Outdoor air-quality index at runtime | Copernicus; attribution required | Air quality line in the weather readout |
@@ -131,6 +132,17 @@ Sparkle's license file also covers four bundled components under their own terms
 The full text is
 [Sparkle's LICENSE at 2.10.1](https://github.com/sparkle-project/Sparkle/blob/2.10.1/LICENSE).
 Built apps also carry a copy as `Sparkle-LICENSE.txt` in `Contents/Resources`.
+
+### Windows port NuGet packages
+
+The Windows 11 port (`Windows/`) links these packages, pinned in `Windows/Directory.Packages.props`.
+They are not part of the macOS app.
+
+* `Microsoft.Data.Sqlite`, MIT License, Copyright (c) .NET Foundation and Contributors. It brings
+  SQLitePCLRaw (Apache 2.0) and SQLite, which is in the public domain.
+* `Microsoft.Extensions.Http`, MIT License, Copyright (c) .NET Foundation and Contributors.
+* `Microsoft.WindowsAppSDK.WinUI` and `Microsoft.WindowsAppSDK.Runtime`, under the Microsoft
+  Software License Terms that each package includes.
 
 ### gRPC Swift and SwiftNIO
 

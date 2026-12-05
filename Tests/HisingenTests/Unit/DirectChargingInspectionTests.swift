@@ -43,7 +43,7 @@ struct DirectChargingInspectionTests {
                 transport: transport, socketConnector: nil, now: { date },
                 wait: { _ in try await Task.sleep(for: .seconds(3_600)) }, spotPrices: { _ in [] }, observesWake: false))
         model.start()
-        for _ in 0..<300 where model.link == .connecting || model.link == .notConfigured { try await Task.sleep(for: .milliseconds(10)) }
+        await eventually { !(model.link == .connecting || model.link == .notConfigured) }
         return (model, preferences, defaults)
     }
 

@@ -41,6 +41,36 @@ struct HandoverPackBuilderTests {
             == "Hisingen Handover Polestar 2 2026-10-31")
     }
 
+    @Test("Maintenance entries are exported oldest first, with the VIN only when identifiers are allowed")
+    func maintenanceLogIsExportedAndGated() throws {
+        let later = MaintenanceEntry(vin: vin, date: generatedAt, odometerKm: 48_000, kind: .tyres,
+                                     title: "Winter tyres", notes: "Fitted, \"balanced\"", cost: 4_200)
+        let earlier = MaintenanceEntry(vin: vin, date: generatedAt.addingTimeInterval(-86_400 * 200),
+                                       odometerKm: 30_000, kind: .service, title: "First service",
+                                       notes: nil, cost: nil)
+
+        let anonymous = HandoverPackBuilder.build(input(maintenance: [later, earlier]))
+        #expect(anonymous.files.map(\.name).contains(HandoverPackBuilder.maintenanceFileName))
+        let csv = try contents(of: HandoverPackBuilder.maintenanceFileName, in: anonymous)
+        let lines = csv.split(separator: "\n").map(String.init)
+        #expect(lines.count == 3)
+        #expect(lines[1].contains("First service"))
+        #expect(lines[2].contains("Winter tyres") && lines[2].contains("4200.00"))
+        #expect(!csv.contains(vin))
+        let summary = try contents(of: "summary.html", in: anonymous)
+        #expect(summary.contains("Maintenance entries recorded"))
+
+        let identified = HandoverPackBuilder.build(input(maintenance: [later], includesIdentifiers: true))
+        #expect(try contents(of: HandoverPackBuilder.maintenanceFileName, in: identified).contains(vin))
+    }
+
+    @Test("With no maintenance entries the pack has no empty log file and the summary says so")
+    func emptyMaintenanceLogWritesNoFile() throws {
+        let pack = HandoverPackBuilder.build(input())
+        #expect(!pack.files.map(\.name).contains(HandoverPackBuilder.maintenanceFileName))
+        #expect(try contents(of: "summary.html", in: pack).contains("No maintenance entries recorded by Hisingen."))
+    }
+
     @Test("A calculated battery estimate is labelled as Hisingen's estimate, never as a measurement")
     func batteryEstimateIsLabelled() throws {
         let pack = HandoverPackBuilder.build(input(battery: estimate()))
@@ -173,6 +203,7 @@ struct HandoverPackBuilderTests {
 
     private func input(
         battery: BatteryHealthEstimate? = nil,
+        maintenance: [MaintenanceEntry] = [],
         includesIdentifiers: Bool = false
     ) -> HandoverPackInput {
         HandoverPackInput(
@@ -219,6 +250,7 @@ struct HandoverPackBuilderTests {
                     endLatitude: 57.6900, endLongitude: 11.9400
                 )
             ],
+            maintenance: maintenance,
             lastReadingAt: generatedAt.addingTimeInterval(-600),
             generatedAt: generatedAt
         )

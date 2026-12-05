@@ -43,8 +43,10 @@ extension InfoTabView {
         Task { @MainActor in
             let sessions = await history.persistentChargingSessions(vin: vin, state: state)
             let trips = await history.tripHistory(vin: vin)
+            let maintenance = history.maintenanceEntries(for: vin)
             let pack = HandoverPackBuilder.build(
-                handoverInput(sessions: sessions, trips: trips, includesIdentifiers: includesIdentifiers)
+                handoverInput(sessions: sessions, trips: trips, maintenance: maintenance,
+                              includesIdentifiers: includesIdentifiers)
             )
             do {
                 try Self.writeHandoverPack(pack, into: destination)
@@ -57,6 +59,7 @@ extension InfoTabView {
     private func handoverInput(
         sessions: [ChargingSession],
         trips: [TripHistoryEntry],
+        maintenance: [MaintenanceEntry],
         includesIdentifiers: Bool
     ) -> HandoverPackInput {
         let identity = state.identity
@@ -84,6 +87,7 @@ extension InfoTabView {
             service: state.maintenance.service,
             chargingSessions: sessions,
             trips: trips,
+            maintenance: maintenance,
             lastReadingAt: state.dataTimestamp,
             generatedAt: Date()
         )

@@ -155,12 +155,6 @@ private final class ModelHarness {
     }
 }
 
-@MainActor
-private func eventually(timeout: TimeInterval = 4, _ condition: @MainActor () -> Bool) async {
-    let deadline = Date().addingTimeInterval(timeout)
-    while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(10)) }
-}
-
 private func planReply(phase: String = "scheduled", planID: String = "plan-1") -> MockHomeAssistantTransport.Reply {
     .json("""
     {"changed_states": [], "service_response": {"state": "\(phase)", "attributes": {

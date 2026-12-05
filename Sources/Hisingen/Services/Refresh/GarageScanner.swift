@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import OSLog
 
@@ -27,6 +28,10 @@ protocol GarageScanContext: AnyObject {
 /// Runs a first pass ~45 s after launch and every 5 min after that, plus a one-shot pass ~8 s
 /// after each session is established. Extracted from `AppDelegate`; the interlocks that stop a
 /// scan from doubling per-account request volume into a provider rate limit all live here now.
+///
+/// A pass also stands down while the Mac sleeps or has no network path, and a car whose last
+/// reading was old (it reports itself asleep) is asked about at most every `asleepInterval`:
+/// waking a parked car's telemetry link every five minutes costs requests and gains nothing.
 @MainActor
 final class GarageScanner {
     private let logger = AppLog.logger("garage-scan")
@@ -45,6 +50,21 @@ final class GarageScanner {
     private let restoreDormantSession: (VehicleBrand) async throws -> Void
     private let diagnosticsStore: GarageScanDiagnosticsStore
     private weak var context: (any GarageScanContext)?
+    /// Whether the network is usable. Injected so a test does not depend on the host's link.
+    private let isNetworkReachable: () -> Bool
+    private let now: () -> Date
+    /// The shortest gap between background fetches of a car whose last reading was old.
+    private let asleepInterval: TimeInterval
+    private let observesSystemSleep: Bool
+    private var isSystemSleeping = false
+    private var sleepObservers: [any NSObjectProtocol] = []
+
+    /// When each car was last fetched, and whether it looked asleep then.
+    private struct FetchRecord {
+        var at: Date
+        var asleep: Bool
+    }
+    private var lastFetch: [String: FetchRecord] = [:]
 
     /// Cadence knobs, injectable so tests do not wait real minutes.
     private let initialDelay: TimeInterval
@@ -72,7 +92,11 @@ final class GarageScanner {
          diagnosticsStore: GarageScanDiagnosticsStore = .shared,
          initialDelay: TimeInterval = 45,
          loopInterval: TimeInterval = 5 * 60,
-         interruptionCheckInterval: TimeInterval = 0.25) {
+         interruptionCheckInterval: TimeInterval = 0.25,
+         asleepInterval: TimeInterval = 30 * 60,
+         isNetworkReachable: @escaping () -> Bool = { true },
+         observesSystemSleep: Bool = false,
+         now: @escaping () -> Date = Date.init) {
         self.context = context
         self.preferences = preferences
         self.provider = provider
@@ -83,10 +107,15 @@ final class GarageScanner {
         self.initialDelay = initialDelay
         self.loopInterval = loopInterval
         self.interruptionCheckInterval = interruptionCheckInterval
+        self.asleepInterval = asleepInterval
+        self.isNetworkReachable = isNetworkReachable
+        self.observesSystemSleep = observesSystemSleep
+        self.now = now
     }
 
     /// Starts the periodic loop, cancelling any previous one first.
     func startLoop() {
+        installSleepObservers()
         loopTask?.cancel()
         let initialDelay = self.initialDelay
         let loopInterval = self.loopInterval
@@ -120,6 +149,33 @@ final class GarageScanner {
         loopTask = nil
         for task in scheduledPasses.values { task.cancel() }
         scheduledPasses.removeAll()
+        for observer in sleepObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+        sleepObservers.removeAll()
+        isSystemSleeping = false
+    }
+
+    /// A pass that starts while the Mac is going to sleep or waking has nothing to talk to, and
+    /// its failures would be logged against every car. The observers deliver on the main queue,
+    /// which is why they may touch this class's state directly.
+    private func installSleepObservers() {
+        guard observesSystemSleep, sleepObservers.isEmpty else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        sleepObservers.append(center.addObserver(
+            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.isSystemSleeping = true }
+        })
+        sleepObservers.append(center.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.isSystemSleeping = false
+                // The network takes a moment to come back; the fleet list should not wait five
+                // minutes for the next loop tick once it has.
+                self.schedulePass(after: 20)
+            }
+        })
     }
 
     /// Runs one scan pass immediately. Public so the one-shot scheduler and tests can force one.
@@ -130,6 +186,8 @@ final class GarageScanner {
         // roughly doubles per-account request volume, which both extends the 429 backoff
         // window and starves the interactive paths (refresh, vehicle switching).
         guard !context.refreshPipelineIsBusy, !context.refreshPipelineIsRateLimited else { return }
+        // Nothing to scan with: skip quietly rather than record a failed pass per brand.
+        guard !isSystemSleeping, isNetworkReachable() else { return }
         scanInProgress = true
         defer { scanInProgress = false }
 
@@ -196,6 +254,9 @@ final class GarageScanner {
             if preferences.vin(for: brand) != selectedVIN { return .abort }
             if isVehicleDetached(car.vin) { continue }
             if brand == originalBrand && car.vin == selectedVIN { continue }
+            // A car that looked asleep at the last fetch answers with the same old reading.
+            if let record = lastFetch[car.vin], record.asleep,
+               now().timeIntervalSince(record.at) < asleepInterval { continue }
             // The checks above run before the request leaves. A command, a refresh or a vehicle
             // switch can start while it is in flight, so the request itself yields to them.
             guard let state = try await fetchYieldingToInteractiveWork(
@@ -206,6 +267,7 @@ final class GarageScanner {
                   preferences.vin(for: brand) == selectedVIN,
                   !context.commandPipelineIsBusy else { return .abort }
             vehiclesScannedThisPass += 1
+            lastFetch[car.vin] = FetchRecord(at: now(), asleep: state.hasOldData(at: now()))
             context.garageScanDidCaptureState(state)
         }
         return .completed

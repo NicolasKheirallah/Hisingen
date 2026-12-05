@@ -113,12 +113,6 @@ private final class DirectHarness {
     }
 }
 
-@MainActor
-private func eventually(timeout: TimeInterval = 4, _ condition: @MainActor () -> Bool) async {
-    let deadline = Date().addingTimeInterval(timeout)
-    while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(10)) }
-}
-
 @Suite("Direct charger model (Easee)", .serialized)
 @MainActor
 struct DirectChargerModelTests {

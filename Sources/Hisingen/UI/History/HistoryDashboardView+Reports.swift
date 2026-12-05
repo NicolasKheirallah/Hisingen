@@ -88,6 +88,7 @@ struct PeriodReportCard: View {
                         Text(option.title).tag(option)
                     }
                 }
+                .accessibilityLabel(L10n.text("Report period"))
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .controlSize(.small)

@@ -1,0 +1,1 @@
+- **Polestar refreshes reuse one connection.** Each read used to open and tear down its own TLS connection; the app now keeps one HTTP/2 connection to Polestar open between calls, drops it after a failed call, and closes it after a minute without one.

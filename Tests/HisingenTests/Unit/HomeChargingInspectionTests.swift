@@ -88,11 +88,11 @@ struct HomeChargingInspectionTests {
                 transport: transport, socketConnector: nil, now: { date },
                 wait: { _ in try await Task.sleep(for: .seconds(3_600)) }, spotPrices: { _ in [] }, observesWake: false))
         model.start()
-        for _ in 0..<300 where model.lastContact == nil { try await Task.sleep(for: .milliseconds(10)) }
+        await eventually { !(model.lastContact == nil) }
         if scenario.unreachable {
             transport.unreachable = true
             model.refreshNow()
-            for _ in 0..<300 where model.link == .live { try await Task.sleep(for: .milliseconds(10)) }
+            await eventually { !(model.link == .live) }
         }
         if scenario.sendStart { await model.send(.start) }
         return (model, preferences, defaults)

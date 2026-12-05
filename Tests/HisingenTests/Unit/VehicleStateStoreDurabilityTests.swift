@@ -2,12 +2,13 @@ import Foundation
 import Testing
 @testable import Hisingen
 
-/// The durable half of `VehicleStateStore.save(_:)`.
+/// The read-after-write contract of `VehicleStateStore.save(_:)`.
 ///
-/// These assertions are the point of the split: a read straight after a save has to see what
-/// was saved, with no polling helper and no race window. Before the split the snapshot write
-/// sat behind a coalescing utility queue, so every read-after-write in the suite had to poll
-/// for up to five seconds — an interface whose contract its own tests could not state.
+/// A read straight after a save has to see what was saved, with no polling helper and no race
+/// window. The snapshot write itself runs on the history writer, off the main actor, so the store
+/// answers from a pending overlay until the row lands; `drainHistory()` is the point after which
+/// the database holds it. The tests below pin both halves, including that `save` never waits on
+/// a database lock a background pass is holding.
 @MainActor
 struct VehicleStateStoreDurabilityTests {
     private struct Fixture {
@@ -41,10 +42,62 @@ struct VehicleStateStoreDurabilityTests {
 
         fixture.store.save(state)
 
-        // No await, no awaitStored: the authoritative row is written before `save` returned.
+        // No await: the pending overlay answers until the queued row lands.
         let read = try #require(fixture.store.snapshot(for: "YSM-DURABLE"))
         #expect(read.identity.vin == state.identity.vin)
         #expect(read.energy.batteryPercentage == 64)
+    }
+
+    /// `DispatchSemaphore.wait` is unavailable in an async test body; a synchronous helper is not.
+    private nonisolated static func waitSynchronously(for semaphore: DispatchSemaphore) -> Bool {
+        semaphore.wait(timeout: .now() + 5) == .success
+    }
+
+    @Test
+    func saveDoesNotWaitForTheHistoryBarrier() async throws {
+        let fixture = try makeStore()
+        defer { cleanUp(fixture) }
+        let database = fixture.database
+        let held = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        // A background pass holding the barrier, as a history write or retention `VACUUM` does.
+        // The watchdog frees it after five seconds, so a regression fails instead of hanging.
+        DispatchQueue.global(qos: .utility).async {
+            database.eraseWithHistoryBarrier {
+                held.signal()
+                _ = release.wait(timeout: .now() + 5)
+            }
+        }
+        defer { release.signal() }
+        #expect(Self.waitSynchronously(for: held))
+
+        let started = ContinuousClock.now
+        fixture.store.save(vehicle(vin: "YSM-BARRIER", battery: 72, brand: .polestar))
+        let elapsed = ContinuousClock.now - started
+
+        #expect(elapsed < .seconds(2), "save blocked on the history barrier for \(elapsed)")
+        // The overlay answers while the write is parked behind the barrier.
+        #expect(fixture.store.snapshot(for: "YSM-BARRIER")?.energy.batteryPercentage == 72)
+
+        release.signal()
+        await fixture.store.drainHistory()
+        #expect(database.snapshots.loadSnapshot(for: "YSM-BARRIER")?.energy.batteryPercentage == 72)
+    }
+
+    @Test
+    func anEraseLeavesNoSnapshotWhetherOrNotItsWriteHadRun() async throws {
+        let fixture = try makeStore()
+        defer { cleanUp(fixture) }
+
+        fixture.store.save(vehicle(vin: "YSM-ERASED", battery: 55, brand: .polestar))
+        // The queued write may or may not have run yet. Either way the erase must win: the
+        // overlay is dropped, and a write that had not run is refused by its stale history token.
+        fixture.store.detach(vin: "YSM-ERASED")
+        #expect(fixture.store.snapshot(for: "YSM-ERASED") == nil)
+
+        await fixture.store.drainHistory()
+        #expect(fixture.store.snapshot(for: "YSM-ERASED") == nil)
+        #expect(fixture.database.snapshots.loadSnapshot(for: "YSM-ERASED") == nil)
     }
 
     @Test

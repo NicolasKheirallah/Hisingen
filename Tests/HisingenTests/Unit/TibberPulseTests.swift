@@ -261,12 +261,6 @@ private final class WallClock: @unchecked Sendable {
 }
 
 @MainActor
-private func eventually(timeout: TimeInterval = 4, _ condition: @MainActor () -> Bool) async {
-    let deadline = Date().addingTimeInterval(timeout)
-    while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(10)) }
-}
-
-@MainActor
 private final class LiveHarness {
     let scoped = ScopedPreferences(label: "tibber-live")
     let transport = MockHomeAssistantTransport()

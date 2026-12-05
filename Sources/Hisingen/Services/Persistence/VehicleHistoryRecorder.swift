@@ -8,14 +8,17 @@ import OSLog
 /// implies. Keeping those decisions together prevents a new history stream from being wired
 /// into only some refresh paths or applied after the snapshot it must compare against.
 ///
-/// The workflow is two halves with different durability, because the readers differ:
+/// The workflow has two halves, and `save(_:)` queues both on the one writer so the main actor
+/// never takes a database lock:
 ///
-/// - `saveAuthoritative(_:)` writes the snapshot and its activity rows synchronously, so a
-///   read straight after it sees what was just saved. The activity rows have to be derived
-///   here: they compare against the previous snapshot and would read the new one otherwise.
-/// - `record(_:)` queues the derived history tiers (`persistHistory(_:)`). Nothing reads them
-///   back through `VehicleStateStore`, so they coalesce per VIN on a utility queue and wait
-///   behind `drain()`.
+/// - the authoritative half writes the snapshot and its activity rows. The activity rows compare
+///   against the previous snapshot, so they are derived in the same job, before it is replaced.
+///   `VehicleStateStore` answers reads from an in-memory overlay until the job lands.
+/// - the derived half (`persistHistory(_:)`) follows in the same job, and only when the
+///   authoritative half was admitted.
+///
+/// `saveAuthoritative(_:)` and `record(_:)` remain as the synchronous and queued-only entry points
+/// for tests and tools that need exactly one half.
 @MainActor
 final class VehicleHistoryRecorder {
     private let database: VehicleDatabase
@@ -55,6 +58,15 @@ final class VehicleHistoryRecorder {
         let inputs: RecordingInputs
         let database: VehicleDatabase
         let generation: VehicleDatabase.HistoryToken
+        /// Present when the job also owns the authoritative snapshot write.
+        var authoritative: AuthoritativeWrite?
+    }
+
+    private struct AuthoritativeWrite: Sendable {
+        let parkedChargeLossActivity: VehicleActivity?
+        /// Called on the writer queue once the write was admitted (`true`) or refused because an
+        /// erase invalidated its token (`false`).
+        let completion: @Sendable (Bool) -> Void
     }
 
     /// The derived history passes, delivered in order on one long-lived utility queue.
@@ -135,6 +147,16 @@ final class VehicleHistoryRecorder {
                 lock.unlock()
                 for request in batch {
                     beforePersist?()
+                    if let authoritative = request.authoritative {
+                        let saved = request.database.recordHistory(ifCurrent: request.generation) {
+                            VehicleHistoryRecorder.recordActivitiesAndSnapshot(
+                                request.state,
+                                parkedChargeLossActivity: authoritative.parkedChargeLossActivity,
+                                into: request.database)
+                        }
+                        authoritative.completion(saved)
+                        guard saved else { continue }
+                    }
                     request.database.recordHistory(ifCurrent: request.generation) {
                         VehicleHistoryRecorder.persistHistory(request)
                     }
@@ -143,15 +165,30 @@ final class VehicleHistoryRecorder {
         }
     }
 
-    /// Write the authoritative snapshot for one observation, synchronously, so the caller can
-    /// read it back immediately. Also derives the activity rows, which compare against the
-    /// previous snapshot and therefore have to read it before it is replaced.
-    func save(_ state: VehicleState) {
-        guard let token = database.historyToken(for: state.identity.vin),
-              saveAuthoritative(state, token: token) else { return }
-        record(state, token: token)
+    /// Queue one observation: the authoritative snapshot, its activity rows and the derived
+    /// history, in that order on the writer queue. Nothing here touches SQLite or the history
+    /// barrier, so a background writer or a `VACUUM` holding those locks cannot stall the main
+    /// actor. Returns the history token the job runs under, or `nil` when an erase is in progress
+    /// and nothing was queued. An erase that begins later invalidates the token, which is how the
+    /// writer refuses the job and how a reader can tell the queued copy is no longer wanted.
+    ///
+    /// `snapshotPersisted` runs on the writer queue after the snapshot write finished or was
+    /// refused; the store uses it to retire its in-memory overlay.
+    @discardableResult
+    func save(
+        _ state: VehicleState, snapshotPersisted: @escaping @Sendable (Bool) -> Void = { _ in }
+    ) -> VehicleDatabase.HistoryToken? {
+        guard let token = database.historyToken(for: state.identity.vin) else { return nil }
+        record(
+            state, token: token,
+            authoritative: AuthoritativeWrite(
+                parkedChargeLossActivity: parkedChargeLoss(for: state), completion: snapshotPersisted))
+        return token
     }
 
+    /// Write the authoritative snapshot for one observation synchronously, deriving the activity
+    /// rows in the same step. It blocks on the database locks, so production saves use
+    /// `save(_:snapshotPersisted:)`; this is for callers that must read the row straight back.
     func saveAuthoritative(_ state: VehicleState) {
         guard let token = database.historyToken(for: state.identity.vin) else { return }
         _ = saveAuthoritative(state, token: token)
@@ -169,7 +206,9 @@ final class VehicleHistoryRecorder {
         record(state, token: token)
     }
 
-    private func record(_ state: VehicleState, token: VehicleDatabase.HistoryToken) {
+    private func record(
+        _ state: VehicleState, token: VehicleDatabase.HistoryToken, authoritative: AuthoritativeWrite? = nil
+    ) {
         // Main-actor-owned preference values resolved once so the storage pass can run on the
         // utility queue without capturing the non-Sendable `PreferencesStore`.
         let storeChargingHistory = preferences.storeChargingHistory
@@ -187,7 +226,8 @@ final class VehicleHistoryRecorder {
                 ? chargingPlace(for: state) : .home
         )
         writer.enqueue(RecordingRequest(
-            state: state, inputs: inputs, database: database, generation: token
+            state: state, inputs: inputs, database: database, generation: token,
+            authoritative: authoritative
         ))
     }
 

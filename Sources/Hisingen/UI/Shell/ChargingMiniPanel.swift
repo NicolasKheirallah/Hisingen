@@ -176,6 +176,7 @@ private struct ChargingMiniPanelView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.pressable)
+                    .keyboardShortcut(.cancelAction)
                     .help(L10n.text("Hide this panel"))
                     .accessibilityLabel(L10n.text("Hide this panel"))
                 }

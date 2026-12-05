@@ -32,6 +32,9 @@ struct HandoverPackInput: Sendable {
     var service: ServiceSnapshot
     var chargingSessions: [ChargingSession]
     var trips: [TripHistoryEntry]
+    /// The owner's own maintenance log. It is the service history a buyer asks for first, and
+    /// nothing else in the pack records it.
+    var maintenance: [MaintenanceEntry] = []
     var lastReadingAt: Date?
     var generatedAt: Date
 }
@@ -57,6 +60,7 @@ enum HandoverPackBuilder {
     static let summaryFileName = "summary.html"
     static let chargingSessionsFileName = "charging-sessions.csv"
     static let tripsFileName = "trips.csv"
+    static let maintenanceFileName = "maintenance-log.csv"
     static let passportFileName = "factory-passport.csv"
 
     static func build(_ input: HandoverPackInput) -> HandoverPack {
@@ -65,6 +69,9 @@ enum HandoverPackBuilder {
             HandoverPack.File(name: chargingSessionsFileName, contents: chargingSessionsCSV(input)),
             HandoverPack.File(name: tripsFileName, contents: tripsCSV(input))
         ]
+        if !input.maintenance.isEmpty {
+            files.append(HandoverPack.File(name: maintenanceFileName, contents: maintenanceCSV(input)))
+        }
         if let passport = passportCSV(input) {
             files.append(HandoverPack.File(name: passportFileName, contents: passport))
         }
@@ -117,6 +124,7 @@ enum HandoverPackBuilder {
             serviceSection(input.service, unit: input.distanceUnit),
             chargingSection(input.chargingSessions),
             tripsSection(input.trips, unit: input.distanceUnit),
+            maintenanceSection(input.maintenance),
             checklistSection()
         ]
 
@@ -231,6 +239,24 @@ enum HandoverPackBuilder {
         ])
     }
 
+    private static func maintenanceSection(_ entries: [MaintenanceEntry]) -> String {
+        guard !entries.isEmpty else {
+            return section(L10n.text("Maintenance Log"), [
+                note(L10n.text("No maintenance entries recorded by Hisingen."))
+            ])
+        }
+        let first = entries.map(\.date).min() ?? Date()
+        let last = entries.map(\.date).max() ?? first
+        return section(L10n.text("Maintenance Log"), [
+            row(L10n.text("Maintenance entries recorded"), "\(entries.count)"),
+            row(L10n.text("Period covered"), L10n.format(
+                "%@ to %@",
+                Format.dateTimeFormatter.string(from: first),
+                Format.dateTimeFormatter.string(from: last)
+            ))
+        ])
+    }
+
     private static func checklistSection() -> String {
         let items: [(String, String)] = [
             (
@@ -329,6 +355,28 @@ enum HandoverPackBuilder {
                 trip.ambientTemperatureCelsius.map { String(format: "%.1f", $0) } ?? ""
             ]
             if input.includesIdentifiers { fields.insert(trip.vin, at: 1) }
+            lines.append(fields.map { CSV.field($0) }.joined(separator: ","))
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// The owner's maintenance log, oldest first. The cost carries no currency because the log
+    /// never stored one.
+    private static func maintenanceCSV(_ input: HandoverPackInput) -> String {
+        var header = ["Entry ID", "Date", "Odometer (km)", "Kind", "Title", "Notes", "Cost"]
+        if input.includesIdentifiers { header.insert("VIN", at: 1) }
+        var lines = [header.joined(separator: ",")]
+        for entry in input.maintenance.sorted(by: { $0.date < $1.date }) {
+            var fields = [
+                entry.id,
+                Format.iso8601.string(from: entry.date),
+                entry.odometerKm.map(String.init) ?? "",
+                entry.kind.rawValue,
+                entry.title,
+                entry.notes ?? "",
+                entry.cost.map { String(format: "%.2f", $0) } ?? ""
+            ]
+            if input.includesIdentifiers { fields.insert(entry.vin, at: 1) }
             lines.append(fields.map { CSV.field($0) }.joined(separator: ","))
         }
         return lines.joined(separator: "\n") + "\n"

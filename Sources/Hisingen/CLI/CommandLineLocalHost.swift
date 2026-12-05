@@ -42,7 +42,7 @@ final class CommandLineLocalHost: @unchecked Sendable {
             source.resume()
         } catch {
             Self.logger.error(
-                "The live CLI session is unavailable, so the terminal will run standalone: \(String(describing: error), privacy: .public)")
+                "The live CLI session is unavailable, so the terminal will run standalone: \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
             return nil
         }
     }

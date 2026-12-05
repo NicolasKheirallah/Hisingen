@@ -1,0 +1,1 @@
+- **More controls work without a mouse.** The vehicle image on the Info tab opens full size with Return when focused, vehicle opening zones answer VoiceOver's activate action, shortcuts cancelled while Hisingen is still launching stop waiting, and Escape hides the floating charging panel when it has focus.

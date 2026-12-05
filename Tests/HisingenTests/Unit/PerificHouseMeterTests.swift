@@ -460,12 +460,6 @@ private final class Cloud: @unchecked Sendable {
     func set(latest: String) { lock.withLock { latestBody = latest } }
 }
 
-@MainActor
-private func eventually(timeout: TimeInterval = 4, _ condition: @MainActor () -> Bool) async {
-    let deadline = Date().addingTimeInterval(timeout)
-    while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(10)) }
-}
-
 /// A clock the test moves forward, so cache expiry can be observed without waiting.
 private final class WallClock: @unchecked Sendable {
     private let lock = NSLock()

@@ -106,8 +106,8 @@ struct ChargeHistoryRegressionTests {
         // Whole seconds only: the SQLite date roundtrip truncates sub-second precision.
         let startedAt = Date(timeIntervalSince1970: Double(Int(Date().timeIntervalSince1970) - 7_200))
 
-        // The authoritative snapshot is durable when `save` returns, so the timeline order is
-        // guaranteed without polling. The ledger ingest is one of the coalesced derived passes,
+        // `save` answers reads through the store at once, so the timeline order is guaranteed
+        // without polling. The ledger ingest is one of the coalesced derived passes,
         // so drain once after the timeline before reading the sessions it produced.
         let timeline: [(soc: Double, charging: Bool, powerWatts: Int?, at: Date)] = [
             (40, true, nil, startedAt),
@@ -124,7 +124,7 @@ struct ChargeHistoryRegressionTests {
                 powerWatts: observation.powerWatts, at: observation.at
             ))
             #expect(
-                database.snapshots.loadSnapshot(for: vin)?.freshness.fetchedAt == observation.at,
+                store.snapshot(for: vin)?.freshness.fetchedAt == observation.at,
                 "observation at \(observation.at) was not readable straight after save"
             )
         }
