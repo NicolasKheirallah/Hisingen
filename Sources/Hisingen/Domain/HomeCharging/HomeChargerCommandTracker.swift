@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 enum HomeChargerCommandKind: String, Codable, Equatable, Sendable {
     case start

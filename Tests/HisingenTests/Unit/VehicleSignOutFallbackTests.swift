@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Sign-out is account-level in the providers, but the app should not drop a reader at the
 /// login panel while another car is registered. These cover the three-way decision: a sibling

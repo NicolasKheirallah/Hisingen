@@ -18,6 +18,33 @@ extension VehicleDatabase {
         try vacuumOrThrow()
     }
 
+    /// Whether a prune pass ends with a full-file rewrite.
+    enum VacuumPolicy: Sendable {
+        /// Interactive maintenance: the reader asked for compaction and sees its result.
+        case always
+        /// The unattended weekly pass: `VACUUM` holds the one writer lock for the whole rewrite,
+        /// so it only runs once enough of the file is free space to repay that stall.
+        case whenFragmented
+    }
+
+    /// Free pages are worth a rewrite once they make up a quarter of the file or 16 MB.
+    private static let fragmentedFreeFraction = 0.25
+    private static let fragmentedFreeBytes: Int64 = 16 * 1_024 * 1_024
+
+    /// True when the free-page share of the file justifies a `VACUUM`. Unreadable counters
+    /// answer `false`: skipping one compaction costs disk space, a needless one costs a stall.
+    func isFragmentedEnoughToVacuum() -> Bool {
+        func pragma(_ name: String) -> Int64? {
+            try? db.query(sql: "PRAGMA \(name);") { _ in } process: { stmt -> Int64? in
+                try stmt.stepOrThrow() ? stmt.columnInt64(at: 0) : nil
+            }
+        }
+        guard let free = pragma("freelist_count"), let total = pragma("page_count"),
+              let pageSize = pragma("page_size"), total > 0, free > 0 else { return false }
+        return Double(free) / Double(total) >= Self.fragmentedFreeFraction
+            || free * pageSize >= Self.fragmentedFreeBytes
+    }
+
     /// The horizon the storage card states next to the sample-retention picker, so the two
     /// numbers the reader compares come from one place.
     static let sessionRetentionDays = 730
@@ -47,7 +74,9 @@ extension VehicleDatabase {
         cabinClimateOlderThanDays: Int = 180,
         vehicleImagesOlderThanDays: Int = 120,
         vehicleImagesHardCap: Int = 24,
-        sampleRetentionDays: Int? = nil
+        tripTagsOlderThanDays: Int = 365,
+        sampleRetentionDays: Int? = nil,
+        vacuum: VacuumPolicy = .always
     ) throws {
         var cutoffs: [(sql: String, column: String, days: Int)] = [
             ("DELETE FROM charging_sessions WHERE started_at < ?;", "started_at", chargingSessionsOlderThanDays),
@@ -68,7 +97,11 @@ extension VehicleDatabase {
             // The render-image cache stores a full-resolution PNG plus a thumbnail per
             // (vin, angle) and was never pruned – it is the single biggest contributor to a
             // multi-megabyte database on accounts that have tried several render angles.
-            ("DELETE FROM vehicle_images WHERE updated_at < ?;", "updated_at", vehicleImagesOlderThanDays)
+            ("DELETE FROM vehicle_images WHERE updated_at < ?;", "updated_at", vehicleImagesOlderThanDays),
+            // A tag outlives its trip once the activity and metric rows the trip was detected from
+            // are pruned, and nothing else ever removed it. Tagging a trip refreshes `updated_at`,
+            // so only tags untouched for the whole horizon go.
+            ("DELETE FROM trip_tags WHERE updated_at < ?;", "updated_at", tripTagsOlderThanDays)
         ]
         if let sampleRetentionDays {
             cutoffs += [
@@ -93,6 +126,9 @@ extension VehicleDatabase {
                 try stmt.executeUpdate()
             } process: { _ in }
         }
-        try vacuumOrThrow()
+        switch vacuum {
+        case .always: try vacuumOrThrow()
+        case .whenFragmented: if isFragmentedEnoughToVacuum() { try vacuumOrThrow() }
+        }
     }
 }

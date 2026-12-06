@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 struct VehicleActivityTests {
     private func state(at date: Date, odometer: Int = 1000) -> VehicleState {

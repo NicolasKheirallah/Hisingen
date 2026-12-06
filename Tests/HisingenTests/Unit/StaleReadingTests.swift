@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Volvo refreshes each resource on its own schedule, so one successful refresh can carry today's
 /// doors and a day-old odometer. `hasOldData()` judges the whole snapshot by its newest timestamp,

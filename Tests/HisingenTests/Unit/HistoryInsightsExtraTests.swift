@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Covers the History-dashboard analytics added alongside the dashboard rebuild: session
 /// peak-anomaly scanning, month/year-to-date windows, monthly charging energy, per-location

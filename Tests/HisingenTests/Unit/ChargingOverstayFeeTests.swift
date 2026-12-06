@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 private func at(_ hour: Int, _ minute: Int = 0) -> Date {
     var calendar = Calendar(identifier: .gregorian)

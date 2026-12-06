@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The arithmetic a period report stands on: declining-balance depreciation from the reader's own
 /// assumption, and trip cost from distance × reported consumption × the rate policy's price.

@@ -4161,6 +4161,7 @@
 "Add location trigger" = "Ajouter un déclencheur de lieu";
 "Compares the position Hisingen already reads from the car with the charge locations you saved. No Location Services permission is asked for, and triggers only fire while Hisingen is running." = "Compare la position que Hisingen lit déjà depuis la voiture aux lieux de recharge enregistrés. Aucune autorisation de service de localisation n'est demandée, et les déclencheurs ne s'exécutent que pendant que Hisingen tourne.";
 "No arrival or departure triggers yet." = "Aucun déclencheur d'arrivée ou de départ pour l'instant.";
+"Arrive or leave" = "Arrivée ou départ";
 "Arrive" = "À l'arrivée";
 "Leave" = "Au départ";
 "Any saved charge location" = "N'importe quel lieu de recharge enregistré";
@@ -4222,6 +4223,8 @@
 "Value at End" = "Valeur en fin";
 "Loss in Period" = "Perte sur la période";
 "Maintenance Log" = "Journal d'entretien";
+"No maintenance entries recorded by Hisingen." = "Aucune entrée d'entretien enregistrée par Hisingen.";
+"Maintenance entries recorded" = "Entrées d'entretien enregistrées";
 "Costs are estimates from your electricity rate; depreciation is arithmetic on the figures you entered." = "Les coûts sont des estimations d'après votre tarif d'électricité ; la dépréciation est un calcul sur les chiffres saisis.";
 "%@ driven · %@ energy used · %@ estimated cost" = "%@ parcourus · %@ d'énergie utilisée · %@ de coût estimé";
 "%@ report · %@" = "Rapport %@ · %@";

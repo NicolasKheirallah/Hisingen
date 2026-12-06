@@ -1,6 +1,8 @@
 import Foundation
 import OSLog
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension PreferencesStore {
     /// Banner when the planned cheap-charging window opens. Respects quiet hours like

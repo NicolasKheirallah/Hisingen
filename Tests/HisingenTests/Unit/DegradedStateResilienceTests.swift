@@ -2,6 +2,8 @@ import Foundation
 import Security
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 private struct MissingTestKeychainSecurity: KeychainSecurity {
     func copy(_ query: [String: Any]) -> (OSStatus, Data?) { (errSecItemNotFound, nil) }

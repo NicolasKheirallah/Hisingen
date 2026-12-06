@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Requested heater levels (0 off, 1-3 intensity). Missing requests stay unknown;
 /// the vehicle can apply automatic heating independently.

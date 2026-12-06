@@ -1,5 +1,7 @@
 import Charts
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 // `HistoryDashboardView` – charging cards: the selected-session curve, the sessions list,
 // charging-by-month, the per-location breakdown, and the aggregate trends card.

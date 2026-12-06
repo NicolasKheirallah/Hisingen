@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// What kind of work a maintenance entry records. The list is short on purpose: it holds the
 /// things a service book actually has separate lines for, and everything else is "Other" with the

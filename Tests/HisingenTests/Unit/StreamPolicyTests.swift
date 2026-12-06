@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Unit coverage for the live-stream decision policy: the charging-only gate,
 /// the exponential backoff ladder with jitter and Retry-After, and the circuit breakers.

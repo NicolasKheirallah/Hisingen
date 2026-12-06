@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 // MARK: - Mock Home Assistant
 
@@ -153,12 +155,6 @@ private final class ModelHarness {
         if presence { state.chargeLocationPresence = ChargeLocationPresence(locationID: "home-loc", alias: "Home", since: nil, source: .proximity) }
         return state
     }
-}
-
-@MainActor
-private func eventually(timeout: TimeInterval = 4, _ condition: @MainActor () -> Bool) async {
-    let deadline = Date().addingTimeInterval(timeout)
-    while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(10)) }
 }
 
 private func planReply(phase: String = "scheduled", planID: String = "plan-1") -> MockHomeAssistantTransport.Reply {

@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension RefreshCoordinator {
     /// Switches the active vehicle. Idempotence is decided HERE and nowhere else.
@@ -143,10 +145,12 @@ extension RefreshCoordinator {
                 guard requestGeneration == generation, !Task.isCancelled else { return }
                 let providerCars = await api.cars
                 guard requestGeneration == generation, !Task.isCancelled else { return }
+                let detached = preferences.detachedVehicleVINs(for: api.brand)
+                let visibleCars = providerCars.filter { !detached.contains($0.vin.normalizedVIN) }
                 task = nil
                 requestedSelectionVIN = nil
                 selectionRetryCount = 0
-                cars = providerCars
+                cars = visibleCars
                 onEvent?(.selectionChanged(vin))
                 // Selection does not establish a session or schedule a garage scan.
                 apply(state, latency: max(0, now().timeIntervalSince(started)))

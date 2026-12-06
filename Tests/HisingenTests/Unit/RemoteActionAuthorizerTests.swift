@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Every branch of `RemoteActionAuthorizer.authorize(_:vehicle:)`, with the confirmation alert and
 /// the `LAContext` prompt replaced by recorders so nothing blocks the test host.
@@ -151,6 +153,34 @@ struct RemoteActionAuthorizerTests {
         #expect(recorder.confirmations == [.lock, .closeWindows, .stopClimate, .setChargeTarget(30)])
         // The sheet is the whole requirement for a routine command; no owner check is added.
         #expect(recorder.authenticationReasons.isEmpty)
+    }
+
+    @Test("A widget or Control Center control asks for confirmation even for a routine command")
+    func widgetRoutineCommandAsksForConfirmation() async {
+        let scoped = preferences("authorizer-widget-routine", biometrics: false)
+        let recorder = Recorder()
+
+        for command in [RemoteCommand.lock, .flashLights, .stopClimate] {
+            #expect(command.risk == .routine)
+            let allowed = await recorder.authorizer(preferences: scoped.store)
+                .authorize(command, vehicle: "Test Car", origin: .widget)
+            #expect(allowed)
+        }
+        #expect(recorder.confirmations == [.lock, .flashLights, .stopClimate])
+        #expect(recorder.authenticationReasons.isEmpty)
+    }
+
+    @Test("A declined widget confirmation refuses the command")
+    func declinedWidgetConfirmationIsRefused() async {
+        let scoped = preferences("authorizer-widget-declined", biometrics: false)
+        let recorder = Recorder()
+        recorder.confirmAnswer = false
+
+        let allowed = await recorder.authorizer(preferences: scoped.store)
+            .authorize(.lock, vehicle: "Test Car", origin: .widget)
+
+        #expect(!allowed)
+        #expect(recorder.confirmations == [.lock])
     }
 
     @Test("A declined deep-link confirmation refuses the command")

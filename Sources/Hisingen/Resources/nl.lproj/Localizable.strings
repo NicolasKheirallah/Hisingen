@@ -4169,6 +4169,7 @@
 "Add location trigger" = "Locatietrigger toevoegen";
 "Compares the position Hisingen already reads from the car with the charge locations you saved. No Location Services permission is asked for, and triggers only fire while Hisingen is running." = "Vergelijkt de positie die Hisingen al uit de auto leest met de opgeslagen laadlocaties. Er wordt geen toestemming voor Locatievoorzieningen gevraagd, en triggers werken alleen terwijl Hisingen draait.";
 "No arrival or departure triggers yet." = "Nog geen aankomst- of vertrektriggers.";
+"Arrive or leave" = "Aankomst of vertrek";
 "Arrive" = "Komt aan";
 "Leave" = "Vertrekt";
 "Any saved charge location" = "Elke opgeslagen laadlocatie";
@@ -4230,6 +4231,8 @@
 "Value at End" = "Waarde aan het eind";
 "Loss in Period" = "Verlies in de periode";
 "Maintenance Log" = "Onderhoudslogboek";
+"No maintenance entries recorded by Hisingen." = "Hisingen heeft geen onderhoudsregistraties vastgelegd.";
+"Maintenance entries recorded" = "Vastgelegde onderhoudsregistraties";
 "Costs are estimates from your electricity rate; depreciation is arithmetic on the figures you entered." = "Kosten zijn schattingen op basis van je stroomtarief; de afschrijving is rekenwerk met de cijfers die je invoerde.";
 "%@ driven · %@ energy used · %@ estimated cost" = "%@ gereden · %@ energie verbruikt · %@ geschatte kosten";
 "%@ report · %@" = "%@ rapport · %@";

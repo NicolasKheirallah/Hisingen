@@ -85,8 +85,10 @@ Signing is two steps on purpose: the `.appex` signs first with
 `Resources/HisingenWidget.entitlements`, then the app signs with
 `Resources/Hisingen.entitlements`, both without `--deep`, because `codesign --deep` applies
 every signing option to all nested content and would stamp the app's entitlements over the
-extension's. Sparkle keeps its own valid signature instead of being re-signed. The final
-`codesign --verify --deep --strict` still checks the whole tree.
+extension's. Sparkle arrives ad-hoc signed, so a Developer ID build re-signs each of its
+nested executables, the framework and then the app, innermost first, with the hardened runtime
+and a secure timestamp, which the notary requires. An ad-hoc build leaves Sparkle as it is.
+The final `codesign --verify --deep --strict` still checks the whole tree.
 
 Both the app and the extension carry `Metadata.appintents`: the app's bundle is built from
 its own module, and the extension's folds in the shared `HisingenIntents` module, where the

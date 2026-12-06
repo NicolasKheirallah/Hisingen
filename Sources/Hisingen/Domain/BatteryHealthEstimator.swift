@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 struct BatteryHealthEstimate: Equatable, Sendable {
     let stateOfHealthPercent: Double

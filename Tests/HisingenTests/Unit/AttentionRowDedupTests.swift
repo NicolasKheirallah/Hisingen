@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// One fault, one row. The service flag and the health warnings list both report a service
 /// warning, and the tyre list and the warnings list both report low pressure; the attention

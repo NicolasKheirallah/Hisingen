@@ -1,5 +1,7 @@
 import Charts
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension InfoTabView {
     /// Data identity for the connectivity history chart, so a refresh that lands new

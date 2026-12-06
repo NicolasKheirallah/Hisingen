@@ -1,5 +1,7 @@
 import AppIntents
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 struct GetChargingStatusIntent: AppIntent {
     static let title: LocalizedStringResource = "Get Charging Status"

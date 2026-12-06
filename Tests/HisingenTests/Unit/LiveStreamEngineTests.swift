@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Connection-lifecycle coverage for `LiveStreamEngine` with a scripted transport: the connected
 /// transition, duplicate-frame suppression, a coordinator rejecting a frame, the purpose guard,

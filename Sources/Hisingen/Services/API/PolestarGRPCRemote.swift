@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension PolestarGRPC {
     // C3, not PCCS. `pccs.invocation.v1.InvocationService` exists but answers every write

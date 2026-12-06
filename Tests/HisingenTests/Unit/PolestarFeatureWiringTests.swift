@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Wiring tests for the feature set added on top of the decoded Polestar surface: factory
 /// passport export, the owner command gate, the pre-clean toggle availability, and the cabin

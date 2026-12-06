@@ -2,6 +2,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Opt-in, read-only probe for M7: does the C3 backend expose a read for the charge-schedule
 /// override? The Polestar ID path can write one and cannot read it back, so the app can only say

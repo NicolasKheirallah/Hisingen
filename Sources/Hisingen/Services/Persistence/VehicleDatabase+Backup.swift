@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension VehicleDatabase {
     /// A four-byte marker this app writes into a file it exported, and the only thing that ties

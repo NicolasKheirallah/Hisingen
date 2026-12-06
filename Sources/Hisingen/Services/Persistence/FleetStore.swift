@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// A render-ready fleet. Live state takes precedence over retained and persisted snapshots.
 struct FleetSnapshot {

@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension PolestarAPI {
     /// Returns the model-derived capability profile used by command and telemetry gates.

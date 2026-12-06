@@ -1,6 +1,8 @@
 import Foundation
 import OSLog
 import UserNotifications
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Who asked for a command. `.userInitiated` goes through the normal interactive
 /// authorization (confirmation sheet / device-owner prompt). `.automation` is a
@@ -9,6 +11,9 @@ import UserNotifications
 /// `.deepLink` is a `hisingen://` URL opened by another app or a web page. Nothing shows that
 /// the person at the Mac asked for it, so it always gets the confirmation sheet, even for a
 /// routine command.
+/// `.widget` is a desktop-widget or Control Center control. A control surface the person may have
+/// tapped by accident or left on a shared screen sends nothing without the confirmation sheet,
+/// matching what the README promises.
 /// `.commandLine` is `hisingen cli send` in a terminal. The person typed it, so the risk table
 /// decides what needs confirming exactly as it does for a click in the app; the confirmation
 /// itself is the `--confirm` flag, which the authorizer the terminal installs reads.
@@ -16,6 +21,7 @@ enum RemoteCommandOrigin: Sendable {
     case userInitiated
     case automation
     case deepLink
+    case widget
     case commandLine
 }
 
@@ -249,7 +255,7 @@ final class CommandCoordinator {
         let approved: Bool
         isAuthorizing = true
         switch origin {
-        case .userInitiated, .deepLink, .commandLine:
+        case .userInitiated, .deepLink, .widget, .commandLine:
             approved = await self.authorizer.authorize(
                 adapted,
                 vehicle: vehicle.isEmpty ? L10n.text("the selected vehicle") : vehicle,

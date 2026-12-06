@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The one-time panel shown after the first successful sign-in. Offers the same feature
 /// presets as Settings → Features plus the Polestar command authorization, then never
@@ -40,13 +42,13 @@ struct SetupPassView: View {
                                      symbol: "checkmark.seal.fill",
                                      title: L10n.text("Recommended"),
                                      prominent: true) {
-                            apply(FeatureSelection.default)
+                            apply(FeatureSelection.default, presetID: "recommended")
                         }
                         presetButton(id: "safe",
                                      symbol: "checkmark.circle",
                                      title: L10n.text("Enable All Safe Features"),
                                      prominent: false) {
-                            apply(FeatureSelection(enabled: Set(AppFeature.safeBulkEnableCases)))
+                            apply(FeatureSelection(enabled: Set(AppFeature.safeBulkEnableCases)), presetID: "safe")
                         }
                         presetButton(id: "remote",
                                      symbol: "key.horizontal",

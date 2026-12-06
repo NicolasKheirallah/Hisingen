@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// Which log a recorded API exchange belongs to.
 ///

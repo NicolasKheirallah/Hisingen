@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Settings, Electricity: what the grid company charges per kWh on top of Tibber's price. Optional. It
 /// shows only with Tibber connected, because Tibber's price is the one that leaves the grid fee out.

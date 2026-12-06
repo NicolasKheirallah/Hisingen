@@ -2,6 +2,8 @@ import Foundation
 import HisingenIntents
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The app side of the widget snapshot: which display values a completed refresh publishes.
 /// The wire round trip with the widget target's reader lives in HisingenWidgetTests

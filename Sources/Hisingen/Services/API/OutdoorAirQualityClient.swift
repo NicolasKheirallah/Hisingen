@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 /// Open-Meteo's air-quality forecast for one place, used for a single line in the weather readout.
 /// It asks only for the index and fine particles, rounds the coordinates like every other

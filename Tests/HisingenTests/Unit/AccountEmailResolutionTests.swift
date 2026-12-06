@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The coordinator reads the signed-in account's email off the main thread at launch, so it can
 /// tell a changed account from the same one. The read used to be dropped when the coordinator's

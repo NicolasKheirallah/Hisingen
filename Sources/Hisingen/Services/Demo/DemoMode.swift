@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 /// The local sample vehicle used when the reader turns on demo mode. Every value is invented
 /// for the demo and never presented as a real car: the VIN is obviously synthetic, the title

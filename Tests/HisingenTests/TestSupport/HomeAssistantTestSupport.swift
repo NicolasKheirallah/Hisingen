@@ -1,5 +1,7 @@
 import Foundation
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// A mock Home Assistant endpoint: requests are answered from a route table, and every request
 /// is recorded so a test can assert on the method, path, query and headers the client sent.

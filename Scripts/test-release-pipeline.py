@@ -784,6 +784,15 @@ class WindowsAssetTests(unittest.TestCase):
         self.assertIn("Resolve-HisingenWindowsSdkTool", package)
         self.assertNotIn("Resolve-WindowsSdkTool 'makeappx' $Platform", package)
 
+    def test_seed_sync_job_names_the_release_tag_not_the_branch(self):
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        match = re.search(r"\n  seed-sync:\n(.*?)(?=\n  [a-z][a-z-]*:\n)", workflow, re.S)
+        self.assertIsNotNone(match, "seed-sync job not found")
+        # A job-level `TAG: github.ref_name` resolves to `main` on a workflow_dispatch run and
+        # names the seed branch and PR after it, so the job must inherit `inputs.tag`.
+        self.assertNotIn("github.ref_name", match.group(1))
+        self.assertIn("TAG: ${{ inputs.tag }}", workflow)
+
     def test_windows_ci_and_release_share_the_complete_validation_entrypoint(self):
         windows = (ROOT / ".github/workflows/windows.yml").read_text()
         release_workflow = (ROOT / ".github/workflows/release.yml").read_text()

@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Volvo reports two "nothing to report" values depending on the endpoint: `NO_WARNING`
 /// and `UNSPECIFIED`. Both mean the car did not report a fault; only a real enum value is

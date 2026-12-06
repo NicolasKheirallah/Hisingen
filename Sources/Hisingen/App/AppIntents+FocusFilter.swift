@@ -1,5 +1,7 @@
 import AppIntents
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// How a Focus treats the chosen vehicle's notifications. The raw values are what the
 /// system stores per Focus; the display representations are what Focus settings show.

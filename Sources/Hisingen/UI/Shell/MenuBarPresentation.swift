@@ -1,4 +1,6 @@
 import AppKit
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 // MARK: - What the icon is saying
 

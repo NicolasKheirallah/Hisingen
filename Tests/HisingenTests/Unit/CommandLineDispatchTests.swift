@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// A provider stand-in that records what reached it. The point of these tests is that a refused
 /// command leaves this empty.

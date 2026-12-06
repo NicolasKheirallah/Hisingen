@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 enum EuropeanSpotZone: String, CaseIterable, Identifiable, Sendable {
     case no1 = "NO1", no2 = "NO2", no3 = "NO3", no4 = "NO4", no5 = "NO5"

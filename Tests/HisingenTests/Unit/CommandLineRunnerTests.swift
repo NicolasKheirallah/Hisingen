@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Records what a test's surface printed. The output closures are `@Sendable` because the live
 /// ones write to the process's handles, so the box they append to serializes itself.

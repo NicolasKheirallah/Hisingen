@@ -3,6 +3,8 @@ import Foundation
 import Testing
 import SwiftUI
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// `VehicleOutlineSpecTests` proves the hotspot numbers are self-consistent. This proves they land
 /// on the car each asset actually draws, which is the failure that matters: a zone traced a few

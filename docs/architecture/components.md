@@ -79,6 +79,8 @@ byte-stream path because buffering would change cancellation and delivery semant
 
 ## Domain model (`Domain/*.swift`)
 
+`Domain/` builds as the SwiftPM target `HisingenDomain`, on top of `HisingenSupport` (`Support/`). Neither can import `Services/`, the provider DTOs or UI; see [ADR 0014](../adr/0014-compiler-enforced-module-layers.md) and the module layers in [repository-layout.md](../development/repository-layout.md#module-layers).
+
 **Purpose:** the shared vocabulary: `VehicleState`, `VehicleCapabilityProfile`/`VehicleProbedCapabilities`, `RemoteCommand`, `AppFeature`, `VehicleModelFamily`.
 
 **Main types:** see [domain/vehicle.md](../domain/vehicle.md) for the full model.

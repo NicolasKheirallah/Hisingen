@@ -1,5 +1,7 @@
 import Combine
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 @MainActor
 struct VehicleChargingCard: View {

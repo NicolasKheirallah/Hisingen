@@ -29,6 +29,18 @@ extension RefreshCoordinator {
         }
         if deferRecoveryForRateLimit() { publishDiagnostics(); return }
         resumeCommandConfirmationIfNeeded()
+        if wakeSettleDelay > 0 {
+            let settleDelay = wakeSettleDelay
+            nextRefresh = now().addingTimeInterval(settleDelay)
+            publishDiagnostics()
+            scheduler.scheduleOnce(after: settleDelay) { [weak self] in
+                guard let self, !self.sleeping, self.networkAvailable else { return }
+                if self.deferRecoveryForRateLimit() { self.publishDiagnostics(); return }
+                if self.sessionReady { self.refresh(trigger: .wake) }
+                else { self.beginSession(preferredVIN: self.preferences.vin.nilIfEmpty) }
+            }
+            return
+        }
         if sessionReady { refresh(trigger: .wake) }
         else { beginSession(preferredVIN: preferences.vin.nilIfEmpty) }
     }

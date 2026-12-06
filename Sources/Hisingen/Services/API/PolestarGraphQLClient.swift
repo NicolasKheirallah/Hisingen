@@ -1,5 +1,7 @@
 import Foundation
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 struct PolestarGraphQLClient: Sendable {
     let endpoint: URL

@@ -1,0 +1,1 @@
+- **Widget and Control Center commands skipped the confirmation sheet.** Lock, climate and other routine controls tapped on the desktop widget or in Control Center ran as if they came from the app. They now carry their own `.widget` origin and always ask you to confirm before anything is sent, as the README describes.

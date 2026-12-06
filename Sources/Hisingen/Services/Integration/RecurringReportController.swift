@@ -1,5 +1,7 @@
 import Foundation
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The banner a recurring report posts. `Notifier` conforms in its own file; tests supply a fake.
 @MainActor

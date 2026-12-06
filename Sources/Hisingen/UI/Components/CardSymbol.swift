@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The symbol on a Now control card, with the one motion its state earns.
 ///

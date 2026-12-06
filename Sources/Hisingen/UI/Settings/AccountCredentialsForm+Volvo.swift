@@ -1,4 +1,5 @@
 import SwiftUI
+@testable import HisingenSupport
 
 /// The Volvo section of the account card: developer-app credentials, the VIN, and the
 /// Volvo ID sign-in handoff.

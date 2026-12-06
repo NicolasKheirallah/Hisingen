@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// A receipt's whole life, asserted through one interface and one fake clock: filed against the
 /// right vehicle, accepted, superseded, confirmed by telemetry, suspended across a sleep, timed

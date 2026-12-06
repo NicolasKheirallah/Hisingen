@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Per-scope Volvo grants: the token response's `scope` echo is parsed and recorded per
 /// session, the `invalid_scope` cascade gets one drop-location retry, and the gates answer

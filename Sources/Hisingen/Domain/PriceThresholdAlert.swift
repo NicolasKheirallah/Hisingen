@@ -49,7 +49,7 @@ enum PriceThresholdAlert {
         quietPeriod: TimeInterval = defaultQuietPeriod,
         lastAlertAt: Date? = nil,
         lastAlertedSlotStart: Date? = nil,
-        calendar: Calendar = ElectricityPriceService.stockholmCalendar
+        calendar: Calendar = MarketCalendar.stockholm
     ) -> Decision {
         guard threshold.isFinite, threshold > 0 else { return .thresholdNotSet }
 

@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 /// Where the house meter keeps what the reader configured. The Perific login lives in the Keychain
 /// alone, in one item with the other vendor logins; the chosen meter is not secret and stays out of

@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 private let now = Date(timeIntervalSince1970: 1_780_000_000)
 private let credentials = DirectChargerCredentials(username: "owner@example.se", password: "p+ss word&1")
@@ -522,5 +524,46 @@ struct ChargerSourceTests {
         #expect(WallboxSessionPresentation.vendorName(for: "easee_session_api") == "Easee")
         #expect(WallboxSessionPresentation.vendorName(for: "zaptec_session_api") == "Zaptec")
         #expect(WallboxSessionPresentation.vendorName(for: "ha_session_energy_sensor") == nil)
+    }
+}
+
+@Suite("Direct charger throttle and vendor text")
+struct DirectChargerThrottleTests {
+    private func response(status: Int, headers: [String: String] = [:]) -> HTTPURLResponse {
+        HTTPURLResponse(url: URL(string: "https://charger.example.test/")!, statusCode: status,
+                        httpVersion: nil, headerFields: headers)!
+    }
+
+    @Test("A delta-seconds Retry-After is kept")
+    func retryAfterSeconds() {
+        do {
+            try BearerSession.check(response(status: 429, headers: ["Retry-After": "30"]), data: Data())
+            Issue.record("A 429 must throw")
+        } catch let error as DirectChargerError {
+            #expect(error == .rateLimited(retryAfter: 30))
+        } catch {
+            Issue.record("Unexpected error \(error)")
+        }
+    }
+
+    @Test("An HTTP-date Retry-After becomes a positive wait instead of nil")
+    func retryAfterHTTPDate() {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE',' dd MMM yyyy HH':'mm':'ss 'GMT'"
+        let header = formatter.string(from: Date().addingTimeInterval(120))
+        do {
+            try BearerSession.check(response(status: 429, headers: ["Retry-After": header]), data: Data())
+            Issue.record("A 429 must throw")
+        } catch let error as DirectChargerError {
+            guard case .rateLimited(let retryAfter?) = error else {
+                Issue.record("Expected a parsed wait, got \(error)")
+                return
+            }
+            #expect(retryAfter > 60 && retryAfter <= 120)
+        } catch {
+            Issue.record("Unexpected error \(error)")
+        }
     }
 }

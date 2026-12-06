@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// Times shown for the home charger are the home's, whatever zone the Mac is in.
 enum HomeChargingTime {
@@ -51,7 +52,7 @@ struct HomeChargingCardInput {
     var pairing: HomeChargingPairing
     var telemetry: HomeChargerTelemetry
     var now: Date
-    var link: HomeChargingModel.Link
+    var link: HomeChargingLink
     var lastContact: Date?
     var vehicleName: String
     var vehicleBatteryPercent: Double?
@@ -67,7 +68,7 @@ struct HomeChargingCardInput {
     var canEditPlan: Bool
     var sessionCost: LiveChargingCost.Estimate? = nil
 
-    static func nexBlueControlsAvailable(link: HomeChargingModel.Link, telemetry: HomeChargerTelemetry, now: Date) -> Bool {
+    static func nexBlueControlsAvailable(link: HomeChargingLink, telemetry: HomeChargerTelemetry, now: Date) -> Bool {
         guard link == .live else { return false }
         switch telemetry.activity(now: now) {
         case .stale, .unavailable, .fault, .noCable: return false
@@ -302,6 +303,15 @@ struct HomeChargingCardModel: Equatable {
         }
         if let network = telemetry.network?.value {
             rows.append(Detail(label: L10n.text("Network"), value: networkText(network)))
+        }
+        // A lock can change between polls, so a stale reading is left out instead of being shown
+        // as the present state. The lifetime counter only grows, so its last value stays true.
+        if let locked = telemetry.cableLocked, telemetry.isFresh(locked, now: now) {
+            rows.append(Detail(label: L10n.text("Cable lock"),
+                               value: locked.value ? L10n.text("Locked") : L10n.text("Unlocked")))
+        }
+        if let lifetime = telemetry.lifetimeEnergyKwh?.value, lifetime > 0 {
+            rows.append(Detail(label: L10n.text("Lifetime energy"), value: Format.energyKwh(lifetime, decimals: 0)))
         }
         return rows
     }

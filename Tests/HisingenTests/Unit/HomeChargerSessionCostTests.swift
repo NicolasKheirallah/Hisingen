@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 struct HomeChargerSessionCostTests {
     private let start = Date(timeIntervalSince1970: 1_700_000_000)

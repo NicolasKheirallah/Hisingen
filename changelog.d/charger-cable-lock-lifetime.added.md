@@ -1,0 +1,1 @@
+- **Charger Details show the cable lock and lifetime energy.** NexBlue, Easee and Home Assistant chargers already reported both; they now appear in the card, and the lock state is left out once the reading is stale.

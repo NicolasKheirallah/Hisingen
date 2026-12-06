@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 extension VehicleSchedule {
     func validationMessage(expectedKind: ScheduleKind) -> String? {

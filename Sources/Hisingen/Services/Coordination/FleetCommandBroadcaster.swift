@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// One vehicle in a broadcast: what to send to, and what to call it in the report.
 struct FleetCommandVehicle: Equatable, Sendable {

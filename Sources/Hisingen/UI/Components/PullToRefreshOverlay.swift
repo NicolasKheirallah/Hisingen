@@ -1,4 +1,5 @@
 import SwiftUI
+@testable import HisingenSupport
 
 /// The pull-to-refresh affordance at the panel's top edge: a small chip that grows with the
 /// pull, arms at the threshold, and collapses once released.

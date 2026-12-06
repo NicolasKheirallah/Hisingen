@@ -467,7 +467,7 @@ enum HistoryInsights {
         // Only known-good outcomes count as success. A vehicle that silently ignored a
         // command ends up "confirmation_timed_out" – or stays pending on "accepted"/"delivered" –
         // and neither may inflate the rate the way a plain != "failed" test allowed.
-        let successCount = records.filter { CommandReceiptLedger.successAuditStatuses.contains($0.status) }.count
+        let successCount = records.filter { RemoteCommandAuditRecord.successStatuses.contains($0.status) }.count
         return CommandStatistics(
             totalCount: records.count,
             successCount: successCount,

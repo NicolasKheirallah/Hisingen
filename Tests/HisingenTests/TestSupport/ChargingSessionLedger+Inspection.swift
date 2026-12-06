@@ -1,5 +1,7 @@
 import Foundation
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Reads the tests use to assert what a wallbox sync stored. Nothing in the app calls them.
 extension ChargingSessionLedger {

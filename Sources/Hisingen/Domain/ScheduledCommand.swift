@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// One action the reader scheduled for a wall-clock time on chosen weekdays.
 ///

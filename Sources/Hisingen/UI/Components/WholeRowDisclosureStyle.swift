@@ -1,4 +1,5 @@
 import SwiftUI
+@testable import HisingenSupport
 
 private struct ScrollRevealActionKey: EnvironmentKey {
     static let defaultValue: @MainActor @Sendable (String) -> Void = { _ in }

@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 enum NexBlueTimerError: LocalizedError, Equatable {
     case unsupported, activeSchedule, noSlot, missingPrices, noWindow, changed, unconfirmed

@@ -1,6 +1,8 @@
 import AppKit
 import Charts
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 // MARK: - VoiceOver: expose a line chart's numbers instead of an opaque "chart"
 

@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The Polestar ID path cannot read a charge override back, so the card may only say that
 /// Hisingen *sent* one. These tests pin the window and the command filter that decide when.

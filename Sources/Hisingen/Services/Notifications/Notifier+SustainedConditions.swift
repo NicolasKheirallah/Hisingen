@@ -1,4 +1,6 @@
 import AppKit
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension Notifier {
     /// Re-evaluates conditions that depend on wall-clock time rather than fresh

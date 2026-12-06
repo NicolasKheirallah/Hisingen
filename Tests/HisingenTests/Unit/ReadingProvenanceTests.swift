@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Which service served a reading is the difference between "wait, the car will report again"
 /// and "this route will never be fresher". The app only says it when it recorded it.

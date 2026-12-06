@@ -1,5 +1,14 @@
 import Foundation
+@testable import HisingenDomain
 
+
+/// Controls whether a telemetry fetch may serve short/medium-lived display TTL caches.
+/// Manual refreshes bypass display caches so the user always sees live values; scheduled
+/// polls and background garage scans respect TTLs to stay light on provider quotas.
+enum VehicleFetchCachePolicy: Equatable, Sendable {
+    case respectTTL
+    case bypassDisplayCaches
+}
 
 protocol VehicleProviding: RemoteCommandExecuting {
     var brand: VehicleBrand { get }
@@ -31,6 +40,11 @@ protocol VehicleProviding: RemoteCommandExecuting {
     func reloadVehicleMetadata(vin: String, features: FeatureSelection) async throws
     /// Requires a session, but no prior vehicle-selection call.
     func fetchVehicleState(vin: String, features: FeatureSelection) async throws -> VehicleState
+    func fetchVehicleState(
+        vin: String,
+        features: FeatureSelection,
+        cachePolicy: VehicleFetchCachePolicy
+    ) async throws -> VehicleState
 }
 
 protocol VehicleMetadataProviding: Sendable {
@@ -64,12 +78,6 @@ extension VehicleProviding {
     }
 }
 
-enum VehicleLiveUpdate: Equatable, Sendable {
-    case connected(activeTransportStreams: Int)
-    case battery(VehicleBatteryReading)
-    case exterior(ExteriorSnapshot, reportedAt: Date?)
-}
-
 enum VehicleLiveStreamPurpose: Equatable, Sendable {
     case charging
     case exteriorConfirmation
@@ -87,6 +95,13 @@ extension VehicleProviding {
     func prepareSession() async throws {}
     /// The default: an adapter with no stored-password sign-in path.
     var acceptsStoredPasswordSignIn: Bool { false }
+    func fetchVehicleState(
+        vin: String,
+        features: FeatureSelection,
+        cachePolicy: VehicleFetchCachePolicy
+    ) async throws -> VehicleState {
+        try await fetchVehicleState(vin: vin, features: features)
+    }
 }
 
 extension PolestarAPI: VehicleProviding {}

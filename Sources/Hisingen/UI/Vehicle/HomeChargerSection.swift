@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The home charger's section: what the charger itself reports, next to what the
 /// car reports, with the plan Home Assistant is running and the two actions that matter.

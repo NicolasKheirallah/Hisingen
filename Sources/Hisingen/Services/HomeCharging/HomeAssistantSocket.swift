@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 /// One open WebSocket. The production type wraps `URLSessionWebSocketTask`; tests script it.
 protocol HomeAssistantSocketConnection: Sendable {

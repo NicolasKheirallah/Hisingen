@@ -1,4 +1,5 @@
 import SwiftUI
+@testable import HisingenSupport
 
 struct KVRow: View {
     let key: String

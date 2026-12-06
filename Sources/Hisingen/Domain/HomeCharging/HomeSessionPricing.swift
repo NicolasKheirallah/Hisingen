@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// One import-price slot as Tibber publishes it through Home Assistant: the all-in price per kWh
 /// for a stretch of time (energy, taxes and the supplier's markup; not the grid fee).

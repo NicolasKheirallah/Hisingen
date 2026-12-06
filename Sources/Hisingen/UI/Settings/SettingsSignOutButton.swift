@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The copy and confirmation scope for the sign-out button, split out so the live-fleet rule
 /// can be tested without rendering the Settings window.

@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 
 enum CurveMode: String, CaseIterable, Identifiable {

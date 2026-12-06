@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 struct PolestarMyCarsTests {
     private func entry(vin: String, version: String, model: String = "Polestar 2") -> Data {

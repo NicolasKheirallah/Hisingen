@@ -2,6 +2,8 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Renders the weather-driven views with sample data so a changelog or document can show them.
 /// Off unless `HISINGEN_FEATURE_RENDERS` names an output folder, the same arrangement as

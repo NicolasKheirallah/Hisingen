@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 enum VehicleOpening: String, Codable, CaseIterable, Sendable {
     case frontLeftDoor

@@ -84,7 +84,10 @@ module.
 
 Line coverage has a committed floor in `.github/coverage-floor.json`. A run below it fails,
 and a run two or more points above it prints a reminder. Raise the floor in the change that
-adds the tests; it only moves up.
+adds the tests; it only moves up. The same file lists per-layer floors under `layers`, keyed by
+a path prefix inside `Sources/Hisingen/`, so a layer such as the widget service cannot sit near
+zero behind a healthy total. A prefix that matches no sources fails the run instead of retiring
+its floor silently. The Windows port has no coverage gate yet.
 
 ## Credential-free tests and packaging
 

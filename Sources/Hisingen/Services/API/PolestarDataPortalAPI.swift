@@ -8,6 +8,8 @@
 import AppKit
 import Foundation
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Get/set pair over the quota counter's backing store, so a test can isolate the
 /// process-global defaults from concurrent suite traffic.
@@ -49,15 +51,19 @@ actor PolestarDataPortalAPI {
         Self.dailyCallCount(on: now())
     }
 
-    private static func quotaDateFormatter() -> DateFormatter {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd"
-        f.timeZone = TimeZone(identifier: "UTC")
-        return f
+    private nonisolated static let utcCalendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .current
+        return calendar
+    }()
+
+    private nonisolated static func quotaDateString(for date: Date) -> String {
+        let comps = utcCalendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", comps.year ?? 0, comps.month ?? 0, comps.day ?? 0)
     }
 
-    private static func isSameCalendarDay(_ d1: String, _ d2: Date) -> Bool {
-        d1 == quotaDateFormatter().string(from: d2)
+    private nonisolated static func isSameCalendarDay(_ d1: String, _ d2: Date) -> Bool {
+        d1 == quotaDateString(for: d2)
     }
 
     /// The quota counter's backing store. Injectable so a test can own its state: the
@@ -81,7 +87,7 @@ actor PolestarDataPortalAPI {
     }
 
     private func reserveApiCall() throws {
-        let todayStr = Self.quotaDateFormatter().string(from: now())
+        let todayStr = Self.quotaDateString(for: now())
         try Self.quotaLock.withLock {
             let (currentCount, lastDate) = Self.readQuotaState()
             let used = lastDate == todayStr ? max(0, currentCount) : 0
@@ -98,7 +104,7 @@ actor PolestarDataPortalAPI {
 
     #if DEBUG
     nonisolated static func setDailyQuotaForTesting(count: Int, date: Date) {
-        let dateStr = quotaDateFormatter().string(from: date)
+        let dateStr = quotaDateString(for: date)
         quotaLock.withLock {
             if let store = quotaStateStore { store.set(count, dateStr); return }
             UserDefaults.standard.set(count, forKey: "polestar_dataportal_daily_calls")
@@ -129,6 +135,13 @@ actor PolestarDataPortalAPI {
     /// call still burns the 10k/day meter. For an hour after a denial, fail the refresh
     /// locally with the same error instead of hitting the network.
     private var vinAccessDeniedUntil: [String: Date] = [:]
+    /// Per-endpoint TTL cache keyed by `"\(vin)|\(path)"` so slowly-changing domains
+    /// (health, odometer, timers, locations) are not re-fetched on every 2-minute poll.
+    private var endpointCache: [String: (value: any Sendable, expiresAt: Date)] = [:]
+    /// Per-endpoint stand-down for `DATA_NOT_AVAILABLE` (404) responses, avoiding repeated
+    /// quota-burning probes against endpoints a vehicle does not report.
+    private var endpointUnavailableUntil: [String: Date] = [:]
+    private static let dataNotAvailableBackoff: TimeInterval = 60 * 60
 
     private func epochIsCurrent(_ epoch: Int) -> Bool { sessionEpoch == epoch }
     private func checkEpoch(_ epoch: Int) throws {
@@ -240,6 +253,8 @@ actor PolestarDataPortalAPI {
             sessionEpoch &+= 1
             portalTokens.reset()
             vinAccessDeniedUntil.removeAll()
+            endpointCache.removeAll()
+            endpointUnavailableUntil.removeAll()
             cars = []
             selectedVIN = nil
             weatherCache = [:]
@@ -367,11 +382,10 @@ actor PolestarDataPortalAPI {
         // Hard-stop before the portal's own limiter does: refused calls still count against
         // the 10k/day meter, and the quota day rolls at UTC midnight.
         guard dailyCallCount < Self.dailyCallLimit else {
-            var utcCalendar = Calendar(identifier: .gregorian)
-            utcCalendar.timeZone = TimeZone(identifier: "UTC") ?? .current
-            let midnight = utcCalendar.startOfDay(
-                for: utcCalendar.date(byAdding: .day, value: 1, to: now()) ?? now())
-            throw PolestarDataPortalError.rateLimited(retryAfter: midnight.timeIntervalSince(now()))
+            let current = now()
+            let midnight = Self.utcCalendar.startOfDay(
+                for: Self.utcCalendar.date(byAdding: .day, value: 1, to: current) ?? current)
+            throw PolestarDataPortalError.rateLimited(retryAfter: midnight.timeIntervalSince(current))
         }
         let epoch = sessionEpoch
         let token = try await ensureAccessToken()
@@ -561,6 +575,14 @@ actor PolestarDataPortalAPI {
 
 
     func fetchVehicleState(vin: String, features: FeatureSelection) async throws -> VehicleState {
+        try await fetchVehicleState(vin: vin, features: features, cachePolicy: .respectTTL)
+    }
+
+    func fetchVehicleState(
+        vin: String,
+        features: FeatureSelection,
+        cachePolicy: VehicleFetchCachePolicy
+    ) async throws -> VehicleState {
         let epoch = sessionEpoch
         if let until = vinAccessDeniedUntil[vin] {
             guard now() >= until else {
@@ -570,7 +592,11 @@ actor PolestarDataPortalAPI {
             vinAccessDeniedUntil[vin] = nil
         }
         do {
-            return try await performFetch(vin: vin, features: features)
+            return try await performFetch(
+                vin: vin,
+                features: features,
+                bypassCache: cachePolicy == .bypassDisplayCaches
+            )
         } catch PolestarDataPortalError.permissionDenied {
             try checkEpoch(epoch)
             vinAccessDeniedUntil[vin] = now().addingTimeInterval(3_600)
@@ -595,8 +621,6 @@ actor PolestarDataPortalAPI {
     }
 
     static func currentRefreshCallBudget(now: Date = Date()) -> Int {
-        var utcCalendar = Calendar(identifier: .gregorian)
-        utcCalendar.timeZone = TimeZone(identifier: "UTC") ?? .current
         let midnight = utcCalendar.startOfDay(
             for: utcCalendar.date(byAdding: .day, value: 1, to: now) ?? now)
         return refreshCallBudget(
@@ -605,14 +629,31 @@ actor PolestarDataPortalAPI {
         )
     }
 
-    private func performFetch(vin: String, features: FeatureSelection) async throws -> VehicleState {
+    /// Per-endpoint TTL for slowly-changing portal domains. Fast operational state (battery,
+    /// exterior, availability, climate, pre-cleaning, charge-now) returns 0 so every refresh
+    /// reads live telemetry.
+    nonisolated static func endpointTTL(for path: String) -> TimeInterval {
+        if path.hasSuffix("/telemetry/health") || path.hasSuffix("/telemetry/odometer") {
+            return 10 * 60
+        }
+        if path.hasSuffix("/telemetry/location")
+            || path.hasSuffix("/charging/target-soc")
+            || path.hasSuffix("/charging/amp-limit")
+            || path.hasSuffix("/charging/charge-locations")
+            || path.hasSuffix("/charging/global-charge-timer")
+            || path.hasSuffix("/charging/parking-climate-timer") {
+            return 5 * 60
+        }
+        return 0
+    }
+
+    private func performFetch(vin: String, features: FeatureSelection, bypassCache: Bool = false) async throws -> VehicleState {
         // The token grant POST is itself metered; refuse before spending it, not after.
         if dailyCallCount >= Self.dailyCallLimit {
-            var utcCalendar = Calendar(identifier: .gregorian)
-            utcCalendar.timeZone = TimeZone(identifier: "UTC") ?? .current
-            let midnight = utcCalendar.startOfDay(
-                for: utcCalendar.date(byAdding: .day, value: 1, to: now()) ?? now())
-            throw PolestarDataPortalError.rateLimited(retryAfter: midnight.timeIntervalSince(now()))
+            let current = now()
+            let midnight = Self.utcCalendar.startOfDay(
+                for: Self.utcCalendar.date(byAdding: .day, value: 1, to: current) ?? current)
+            throw PolestarDataPortalError.rateLimited(retryAfter: midnight.timeIntervalSince(current))
         }
         let epoch = sessionEpoch
         _ = try await ensureAccessToken()
@@ -650,43 +691,53 @@ actor PolestarDataPortalAPI {
         let needsParkingClimateTimer = plan.needsParkingClimateTimer
         let needsPreCleaning = plan.needsPreCleaning
 
+        let bypassEndpointCache = bypassCache
+            || (!features.enabled.isEmpty && features.enabled.isSubset(of: AppFeature.remoteFeatures))
         let fetchStartedAt = now()
         async let batteryDTO: PortalReading<PolestarDataPortalBatteryDTO>? = needsBattery
-            ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/telemetry/battery") : nil
+            ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/telemetry/battery", bypassCache: bypassEndpointCache) : nil
         async let exteriorDTO: PortalReading<PolestarDataPortalExteriorDTO>? = needsExterior
-            ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/telemetry/exterior") : nil
+            ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/telemetry/exterior", bypassCache: bypassEndpointCache) : nil
         async let healthDTO: PortalReading<PolestarDataPortalHealthDTO>? = needsHealth
-            ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/telemetry/health") : nil
+            ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/telemetry/health", bypassCache: bypassEndpointCache) : nil
         async let availabilityDTO: PortalReading<PolestarDataPortalAvailabilityDTO>? = needsAvailability
-            ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/telemetry/availability") : nil
+            ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/telemetry/availability", bypassCache: bypassEndpointCache) : nil
         async let odometerDTO: PortalReading<PolestarDataPortalOdometerDTO>? = needsOdometer
-            ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/telemetry/odometer") : nil
-        async let locationDTO: PortalReading<PolestarDataPortalLocationDTO>? = needsLocation
-            ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/telemetry/location") : nil
+            ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/telemetry/odometer", bypassCache: bypassEndpointCache) : nil
+        async let locationAndWeatherTask: (PortalReading<PolestarDataPortalLocationDTO>?, VehicleWeather?) = {
+            let locReading: PortalReading<PolestarDataPortalLocationDTO>? = needsLocation
+                ? try await self.fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/telemetry/location", bypassCache: bypassEndpointCache)
+                : nil
+            let fetchedWeather: VehicleWeather? = features.contains(.vehicleWeather)
+                ? await self.weather(atVehicleLocation: locReading?.value, vin: vin, bypassCache: bypassEndpointCache)
+                : nil
+            return (locReading, fetchedWeather)
+        }()
         async let parkingClimatizationDTO: PortalReading<PolestarParkingClimatizationDTO>? = needsClimate
-            ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/telemetry/parking-climatization") : nil
+            ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/telemetry/parking-climatization", bypassCache: bypassEndpointCache) : nil
         async let preCleaningDTO: PortalReading<PolestarPreCleaningDTO>? = needsPreCleaning
-            ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/telemetry/pre-cleaning") : nil
+            ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/telemetry/pre-cleaning", bypassCache: bypassEndpointCache) : nil
         async let targetSocDTO: PortalReading<PolestarTargetSocDTO>? = needsTargetSoc
-            ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/charging/target-soc") : nil
+            ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/charging/target-soc", bypassCache: bypassEndpointCache) : nil
         async let ampLimitDTO: PortalReading<PolestarAmpLimitDTO>? = needsAmpLimit
-            ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/charging/amp-limit") : nil
+            ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/charging/amp-limit", bypassCache: bypassEndpointCache) : nil
         async let chargeLocationsDTO: PortalReading<PolestarChargeLocationsDTO>? = needsChargeLocations
-            ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/charging/charge-locations") : nil
+            ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/charging/charge-locations", bypassCache: bypassEndpointCache) : nil
         async let globalChargeTimerDTO: PortalReading<PolestarGlobalChargeTimerDTO>? = needsGlobalChargeTimer
-            ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/charging/global-charge-timer") : nil
+            ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/charging/global-charge-timer", bypassCache: bypassEndpointCache) : nil
         async let parkingClimateTimerDTO: PortalReading<PolestarParkingClimateTimerDTO>? = needsParkingClimateTimer
-            ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/charging/parking-climate-timer") : nil
+            ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/charging/parking-climate-timer", bypassCache: bypassEndpointCache) : nil
         async let chargeNowDTO: PortalReading<PolestarChargeNowDTO>? = needsChargeNow
-            ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/charging/charge-now") : nil
+            ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/charging/charge-now", bypassCache: bypassEndpointCache) : nil
 
+        let (locationDTO, weather) = try await locationAndWeatherTask
         let bundle = PolestarPortalTelemetryBundle(
             battery: resolve(try await batteryDTO, serving: [.chargingDetails, .batteryDiagnostics]),
             exterior: resolve(try await exteriorDTO, serving: [.exteriorStatus]),
             health: resolve(try await healthDTO, serving: [.vehicleHealth, .tyreAndWarnings]),
             availability: resolve(try await availabilityDTO, serving: [.vehicleAvailability]),
             odometer: resolve(try await odometerDTO, serving: [.vehicleHealth, .tripMeters]),
-            location: resolve(try await locationDTO, serving: [.vehicleLocation]),
+            location: resolve(locationDTO, serving: [.vehicleLocation]),
             parkingClimatization: resolve(try await parkingClimatizationDTO, serving: [.climateStatus, .remoteClimate]),
             preCleaning: resolve(try await preCleaningDTO, serving: [.airQuality, .remotePreCleaning]),
             targetSoc: resolve(try await targetSocDTO, serving: [.chargingDetails, .remoteCharging]),
@@ -696,9 +747,6 @@ actor PolestarDataPortalAPI {
             parkingClimateTimer: resolve(try await parkingClimateTimerDTO, serving: [.climateStatus, .remoteClimate, .chargingSchedule, .remoteSchedules]),
             chargeNow: resolve(try await chargeNowDTO, serving: [.chargingDetails, .remoteCharging])
         )
-        let weather = features.contains(.vehicleWeather)
-            ? await weather(atVehicleLocation: bundle.location, vin: vin)
-            : nil
         try checkEpoch(epoch)
         var state = PolestarPortalSnapshotAssembler.assembleVehicleState(vin: vin, bundle: bundle, weather: weather, failedFeatures: unavailable.features, now: now(), timeZone: timeZone)
         let observation = VehicleReadingObservation(fetchedAt: fetchStartedAt, source: .polestarPortal)
@@ -732,23 +780,28 @@ actor PolestarDataPortalAPI {
     /// current conditions do not move faster than the polling interval between portal refreshes.
     private static let weatherCacheLifetime: TimeInterval = 300
 
-    private var weatherCache: [String: (value: VehicleWeather, fetchedAt: Date)] = [:]
+    private var weatherCache: [String: (latitude: String, longitude: String, value: VehicleWeather, fetchedAt: Date)] = [:]
 
     /// Neither provider exposes a weather resource on the M2M surface, so current conditions
     /// come from Open-Meteo at the vehicle's last reported position - the same source the
     /// Polestar ID adapter uses. A failed lookup stays uncached so the next refresh retries,
     /// and `nil` weather lets the merge honestly retain the previous reading.
-    private func weather(atVehicleLocation location: PolestarLocationDTO?, vin: String) async -> VehicleWeather? {
+    private func weather(atVehicleLocation location: PolestarLocationDTO?, vin: String, bypassCache: Bool = false) async -> VehicleWeather? {
         guard let latitude = location?.latitude, let longitude = location?.longitude,
               abs(latitude) > 0.001, abs(longitude) > 0.001 else { return nil }
-        if let cached = weatherCache[vin], now().timeIntervalSince(cached.fetchedAt) < Self.weatherCacheLifetime {
+        let roundedLatitude = OpenMeteoCoordinate.rounded(latitude)
+        let roundedLongitude = OpenMeteoCoordinate.rounded(longitude)
+        if !bypassCache,
+           let cached = weatherCache[vin],
+           cached.latitude == roundedLatitude, cached.longitude == roundedLongitude,
+           now().timeIntervalSince(cached.fetchedAt) < Self.weatherCacheLifetime {
             return cached.value
         }
         let epoch = sessionEpoch
         let value = await OpenMeteoWeatherClient(session: session, diagnosticLog: diagnosticLog)
             .weatherWithForecast(latitude: latitude, longitude: longitude, scope: .vehicle(vin))
         if let value, sessionEpoch == epoch, !Task.isCancelled {
-            weatherCache[vin] = (value, now())
+            weatherCache[vin] = (roundedLatitude, roundedLongitude, value, now())
         }
         return value
     }
@@ -762,9 +815,25 @@ actor PolestarDataPortalAPI {
         let failedRead: Bool
     }
 
-    private func fetchTelemetry<T: Decodable & Sendable>(vin: String, path: String) async throws -> PortalReading<T> {
+    private func fetchTelemetry<T: Decodable & Sendable>(vin: String, path: String, bypassCache: Bool = false) async throws -> PortalReading<T> {
+        let cacheKey = "\(vin)|\(path)"
+        let current = now()
+        if let until = endpointUnavailableUntil[cacheKey], until > current {
+            return PortalReading(value: nil, failedRead: false)
+        }
+        if !bypassCache,
+           let cached = endpointCache[cacheKey], cached.expiresAt > current,
+           let value = cached.value as? T {
+            return PortalReading(value: value, failedRead: false)
+        }
         do {
-            return PortalReading(value: try await authenticatedGET(path, expectedVIN: vin), failedRead: false)
+            let value: T = try await authenticatedGET(path, expectedVIN: vin)
+            let ttl = Self.endpointTTL(for: path)
+            if ttl > 0 {
+                endpointCache[cacheKey] = (value: value, expiresAt: now().addingTimeInterval(ttl))
+            }
+            endpointUnavailableUntil[cacheKey] = nil
+            return PortalReading(value: value, failedRead: false)
         } catch {
             try rethrowIfCancelled(error)
             // Paths carry the VIN and the error can echo one, so both stay private.
@@ -772,8 +841,10 @@ actor PolestarDataPortalAPI {
             if let portalError = error as? PolestarDataPortalError {
                 if portalError.isRefreshFatal { throw error }
                 // A truthful "this vehicle has no such data" is not a miss: serve an empty
-                // reading without marking the endpoint's features unavailable.
+                // reading without marking the endpoint's features unavailable, and stand down
+                // for an hour so subsequent polls do not burn daily quota on it.
                 if portalError.isDataNotAvailable {
+                    endpointUnavailableUntil[cacheKey] = now().addingTimeInterval(Self.dataNotAvailableBackoff)
                     logger.info("Data Portal reports no \(path, privacy: .private) data for this vehicle.")
                     return PortalReading(value: nil, failedRead: false)
                 }
@@ -805,6 +876,8 @@ actor PolestarDataPortalAPI {
         sessionEpoch &+= 1
         portalTokens.cancelInFlightGrant()
         vinAccessDeniedUntil.removeAll()
+        endpointCache.removeAll()
+        endpointUnavailableUntil.removeAll()
         portalTokens.reset()
         accessToken = nil
         tokenExpiry = nil

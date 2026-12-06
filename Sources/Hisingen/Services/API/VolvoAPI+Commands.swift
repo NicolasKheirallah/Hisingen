@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 extension VolvoAPI {
     /// The car's advertised command names, refreshed before it gates a command once the cached

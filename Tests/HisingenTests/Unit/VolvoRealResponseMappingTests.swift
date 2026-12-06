@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 // Payloads shaped like live Connected Vehicle API responses. The values are fake; the shapes and
 // the timestamp formats are real.
@@ -192,6 +194,9 @@ struct VolvoRealResponseMappingTests {
         #expect(isWithinCentisecond(state.reportedDate(for: .locks), of: 1_795_242_006.337))
         #expect(isWithinCentisecond(state.reportedDate(for: .location), of: 1_795_154_932.6))
         #expect(isWithinCentisecond(state.reportedDate(for: .availability), of: 1_795_250_352.65))
+        // The wider exterior field set (hood, tailgate, windows) must survive: a second pass once
+        // replaced it with a narrower subset and dropped the reading altogether.
+        #expect(state.reportedDate(for: .openings) != nil)
         // The vehicle as a whole is as fresh as its newest reading, which must not stand in for
         // the older ones: the location is more than a day behind it.
         let newest = try #require(state.freshness.vehicleReportedAt)

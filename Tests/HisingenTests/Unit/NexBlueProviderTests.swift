@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 private let root = "/third_party/openapi"
 private let serial = "NX123"
@@ -106,6 +108,16 @@ struct NexBlueProviderTests {
         transport.route("GET", listPath, .json("{}", status: 429))
         await #expect(throws: DirectChargerError.rateLimited(retryAfter: nil)) { _ = try await provider.chargers() }
         #expect(transport.requests(path: root + "/account/refresh_token").count == 1)
+    }
+
+    @Test("An unclassified vendor failure keeps the vendor's own text")
+    func unclassifiedFailureKeepsVendorMessage() async {
+        let transport = cloud()
+        let listPath = root + "/chargers"
+        transport.route("GET", listPath, .json(#"{"message":"Service is under maintenance"}"#, status: 503))
+        await #expect(throws: DirectChargerError.rejected(status: 503, message: "Service is under maintenance")) {
+            _ = try await provider(transport).chargers()
+        }
     }
 
     @Test(arguments: [HomeChargerStatus.unplugged, .pluggedIn, .charging, .finished, .error,

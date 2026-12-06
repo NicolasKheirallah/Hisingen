@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+@testable import HisingenSupport
 
 /// High-level vehicle database repository coordinating SQLite tables and schema migrations.
 final class VehicleDatabase: @unchecked Sendable {

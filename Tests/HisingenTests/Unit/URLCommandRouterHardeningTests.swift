@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Inbound URL hardening: OAuth is reached only through its registered callback, unknown
 /// commands are refused, and deep-link values are pinned to the app's own ranges.

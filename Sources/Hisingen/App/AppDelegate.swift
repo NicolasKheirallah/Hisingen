@@ -3,6 +3,8 @@ import CoreSpotlight
 import HisingenIntents
 import SwiftUI
 import UniformTypeIdentifiers
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatching {
@@ -39,10 +41,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
     var vehicleSession: VehicleSessionController!
     var signInCoordinator: SignInCoordinator!
     var garageScanner: GarageScanner!
+    /// Kept for the garage scan's reachability interlock.
+    let networkPath = NetworkPathStatus()
     private var urlRouter: URLCommandRouter!
     var updateController: UpdateController!
     private var mainMenuController: MainMenuController!
     var statusController: StatusItemController!
+    /// Re-checks the weekly history prune while the app stays running.
+    private var retentionTimer: Timer?
     /// Most recent remote-command outcome, mirrored into the Controls tab for an inline banner.
     var lastRemoteCommandFeedback: RemoteCommandFeedback?
     var commandCoordinator: CommandCoordinator!
@@ -87,7 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
         // Applied after the legacy-defaults migration: on the one launch that carries the
         // old domain's keys over, the migrated appearance is the one that must take effect.
         preferences.applyAppearance()
-        HistoryRetention.pruneIfDue(database: vehicleDatabase)
+        retentionTimer = HistoryRetention.startPeriodicChecks(database: vehicleDatabase)
         statusController = StatusItemController(
             onRefresh: { [weak self] in self?.vehicleSession.refreshNow() },
             onSettings: { [weak self] in self?.toggleSettingsInPopover() },
@@ -290,7 +296,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
                 let provider = providerRegistry.provider(for: brand)
                 try await sessionManager.restore(api: provider, preferences: preferences)
             },
-            isVehicleDetached: { [preferences] vin in preferences.isVehicleDetached(vin) })
+            isVehicleDetached: { [preferences] vin in preferences.isVehicleDetached(vin) },
+            isNetworkReachable: { [networkPath] in networkPath.isReachable },
+            observesSystemSleep: true)
         urlRouter = URLCommandRouter(context: self)
         // Composition is complete: Shortcuts intents may now dispatch in-process. They
         // await this install, so a cold-launch intent waits here instead of round-tripping
@@ -355,6 +363,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        retentionTimer?.invalidate()
         commandLineHost = nil
         calendarPreconditioning.stop()
         scheduledCommands.stop()

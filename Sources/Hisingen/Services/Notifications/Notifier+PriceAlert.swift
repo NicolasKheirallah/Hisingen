@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 extension Notifier: PriceAlertNotifying {
     /// One banner per crossing. The identifier carries the zone and the slot the crossing opened,

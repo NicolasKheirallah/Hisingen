@@ -1,6 +1,8 @@
 import Foundation
 import OSLog
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension PreferencesStore {
     /// Preferred display order of the Charging card's detail rows. Identifiers not present

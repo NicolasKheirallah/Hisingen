@@ -1,4 +1,5 @@
 import SwiftUI
+@testable import HisingenSupport
 
 @MainActor
 struct SettingsConnectedServiceCard<Content: View>: View {

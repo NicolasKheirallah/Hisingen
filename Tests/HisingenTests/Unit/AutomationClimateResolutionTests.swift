@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// A schedule or a trigger stores a neutral climate start. It must send the climate settings the
 /// reader saved, and leave a command that already names its own settings alone.

@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 /// A Tibber home the token can read, as the reader picks it during setup.
 struct TibberHome: Codable, Equatable, Identifiable, Sendable {
@@ -35,24 +36,6 @@ struct TibberHome: Codable, Equatable, Identifiable, Sendable {
         }
         return elspotZone != nil || timeZone == "Europe/Stockholm" ? "SEK" : nil
     }
-}
-
-/// One hour of whole-home consumption from the grid meter, as Tibber reports it.
-struct TibberConsumptionHour: Equatable, Sendable {
-    var start: Date
-    var end: Date
-    var kwh: Double
-    /// What Tibber billed for the hour's energy, taxes included and the grid fee not. `nil` when Tibber gave none.
-    var cost: Double? = nil
-    var currency: String? = nil
-}
-
-/// One hour of production from the home's production metering point, as Tibber reports it. A home
-/// without one answers with no hours at all, which stays an empty answer and never becomes zeros.
-struct TibberProductionHour: Equatable, Sendable {
-    var start: Date
-    var end: Date
-    var kwh: Double
 }
 
 /// Tibber's own API (developer.tibber.com), read with the reader's personal access token. It is

@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// NexBlue's owner OpenAPI uses a separate refresh grant for myNexBlue accounts.
 struct NexBlueProvider: DirectChargerProvider {
@@ -281,7 +283,7 @@ struct NexBlueProvider: DirectChargerProvider {
             case 2101: throw DirectChargerError.unreachable
             case 2103: throw DirectChargerError.forbidden
             case 2105: throw DirectChargerError.chargerOffline
-            default: throw DirectChargerError.rejected(status: response.statusCode, message: "")
+            default: throw DirectChargerError.rejected(status: response.statusCode, message: BearerSession.vendorMessage(in: data))
             }
         }
     }

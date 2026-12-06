@@ -279,9 +279,14 @@ extension View {
 struct PressableButtonStyle: ButtonStyle {
     var scale: CGFloat = 0.97
     var pressedOpacity: Double = 0.82
+    /// Frames the control when it has keyboard focus instead of underlining it. The selected tab
+    /// already carries a 2pt ink underline, so an underline focus mark on it changes nothing.
+    var focusOutline = false
 
     func makeBody(configuration: Configuration) -> some View {
-        PressableButtonBody(configuration: configuration, scale: scale, pressedOpacity: pressedOpacity)
+        PressableButtonBody(
+            configuration: configuration, scale: scale, pressedOpacity: pressedOpacity,
+            focusOutline: focusOutline)
     }
 }
 
@@ -293,6 +298,7 @@ struct PressableButtonBody: View {
     let configuration: ButtonStyleConfiguration
     let scale: CGFloat
     let pressedOpacity: Double
+    var focusOutline = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isFocused) private var isFocused
     @State private var hovered = false
@@ -316,16 +322,26 @@ struct PressableButtonBody: View {
             .scaleEffect((reduceMotion || !configuration.isPressed) ? 1 : scale)
             .opacity(configuration.isPressed ? pressedOpacity : (hovered ? Self.hoveredOpacity : 1))
             .onHover { hovered = $0 }
-            // Keep keyboard focus visible without wrapping the whole control in a prominent ring.
+            // Keyboard focus stays visible without a ring around every control: a 2pt rule across
+            // the control's full width. A 12pt stub read as a rendering fault, and on the selected
+            // tab it vanished into the tab's own underline, so tabs take an outline instead.
             .overlay(alignment: .bottom) {
-                RoundedRectangle(cornerRadius: 0)
-                    .fill(HisingenTheme.focusIndicator)
-                    .frame(
-                        width: HisingenTheme.focusIndicatorWidth,
-                        height: HisingenTheme.focusIndicatorHeight
-                    )
-                    .opacity(isFocused ? 1 : 0)
-                    .allowsHitTesting(false)
+                if !focusOutline {
+                    Rectangle()
+                        .fill(HisingenTheme.focusIndicator)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: HisingenTheme.focusIndicatorHeight)
+                        .opacity(isFocused ? 1 : 0)
+                        .allowsHitTesting(false)
+                }
+            }
+            .overlay {
+                if focusOutline {
+                    Rectangle()
+                        .strokeBorder(HisingenTheme.focusIndicator, lineWidth: HisingenTheme.focusIndicatorHeight)
+                        .opacity(isFocused ? 1 : 0)
+                        .allowsHitTesting(false)
+                }
             }
             .animation(reduceMotion ? .linear(duration: Motion.micro) : Motion.interaction,
                        value: configuration.isPressed)
@@ -339,4 +355,7 @@ struct PressableButtonBody: View {
 extension ButtonStyle where Self == PressableButtonStyle {
     /// A press that compresses slightly and dims, then springs back.
     static var pressable: PressableButtonStyle { PressableButtonStyle() }
+    /// `pressable` with an outline as its keyboard-focus mark, for controls that already draw an
+    /// underline of their own when selected.
+    static var pressableOutlined: PressableButtonStyle { PressableButtonStyle(focusOutline: true) }
 }

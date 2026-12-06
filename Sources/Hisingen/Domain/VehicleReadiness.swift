@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 struct VehicleReadiness {
     enum Status: Equatable { case reported, attention, unknown }

@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Banner buttons are the only place a command can be sent without opening the app, so the
 /// identifier-to-command map is worth pinning: a typo here silently turns a button into a no-op.

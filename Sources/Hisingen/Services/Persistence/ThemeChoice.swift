@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Resolves and assigns the application theme across explicit vehicle and brand scopes.
 ///

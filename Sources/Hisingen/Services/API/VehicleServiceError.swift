@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 
 enum VehicleServiceError: Error, LocalizedError, Sendable {

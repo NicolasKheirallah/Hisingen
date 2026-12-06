@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The overlay's one writer. These cases used to be nine assignments spread across the refresh and
 /// command modules; they are now the interface of the single module that owns `commandState`, so

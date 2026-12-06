@@ -1,5 +1,7 @@
 import Foundation
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// One Volvo GET resource the adapter actually calls, with the saved sanitized fixture that
 /// proves its decoding and the projection the fixture test asserts.

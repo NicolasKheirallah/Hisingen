@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Settings → Electricity → "Electricity Rate". One switch decides where every
 /// charge-cost figure comes from: a rate typed in (with the optional night tariff), or the

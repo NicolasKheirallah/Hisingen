@@ -1,5 +1,7 @@
 import SwiftUI
 import AppKit
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Loads the bundled silhouette assets, one per model, on demand.
 ///
@@ -334,6 +336,10 @@ struct VehicleSideProfileDoorsView: View {
         .accessibilityLabel(zoneOpenings.map(\.displayName).joined(separator: ", "))
         .accessibilityValue(L10n.text(open ? "Open" : "Closed"))
         .accessibilityAddTraits(onSelectOpening == nil ? [] : .isButton)
+        .accessibilityAction {
+            guard let onSelectOpening, let opening = zoneOpenings.first else { return }
+            onSelectOpening(opening)
+        }
         .opacity(visible ? 1 : 0)
         .position(x: resolved.frame.midX, y: resolved.frame.midY)
         // Accent→warning recolor and stroke width ride the open flag; the

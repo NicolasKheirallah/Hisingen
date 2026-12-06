@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 enum HomePlanTargetKind: String, Codable, Equatable, Sendable {
     /// Deliver this much energy through the charger by the deadline.

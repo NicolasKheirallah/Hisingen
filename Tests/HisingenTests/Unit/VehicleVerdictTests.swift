@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The verdict line answers "what is the car doing" from reported signals only, and stays
 /// nil when nothing is actively happening. Assertions are copy-agnostic: the display string

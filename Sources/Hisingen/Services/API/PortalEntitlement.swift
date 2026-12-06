@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// Whether the Developer Portal is entitled to serve this account right now.
 ///

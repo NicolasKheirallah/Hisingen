@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Volvo's API supplies a since-charge consumption figure but no energy total, so Hisingen
 /// derives the energy from the distance driven since the ledger's last completed charge.

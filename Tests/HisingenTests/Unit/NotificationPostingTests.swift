@@ -2,6 +2,8 @@ import Foundation
 import Testing
 import UserNotifications
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 @MainActor
 final class FakeNotificationDispatcher: NotificationDispatching {

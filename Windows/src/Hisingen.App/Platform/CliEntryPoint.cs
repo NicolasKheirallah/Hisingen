@@ -355,7 +355,8 @@ public static class CliCommandSender
         try
         {
             using var client = new NamedPipeClientStream(
-                ".", IntakePipeName, PipeDirection.Out, PipeOptions.Asynchronous);
+                ".", IntakePipeName, PipeDirection.Out,
+                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             deadline.CancelAfter(timeout);
             await client.ConnectAsync(deadline.Token).ConfigureAwait(false);
@@ -392,7 +393,8 @@ public static class CliReplySender
         try
         {
             using var client = new NamedPipeClientStream(
-                ".", replyPipe, PipeDirection.Out, PipeOptions.Asynchronous);
+                ".", replyPipe, PipeDirection.Out,
+                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
             await client.ConnectAsync(5000, cancellationToken).ConfigureAwait(false);
             await client.WriteAsync(encoded, cancellationToken).ConfigureAwait(false);
             await client.FlushAsync(cancellationToken).ConfigureAwait(false);

@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 /// Battery fields 20–30 of the digital-twin battery message. Each decoder accepts only the wire
 /// type, tags and enum numbers the app schema defines and returns nil for anything else, so

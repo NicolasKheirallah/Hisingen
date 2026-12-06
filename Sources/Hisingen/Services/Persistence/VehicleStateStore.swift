@@ -1,5 +1,7 @@
 import Foundation
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 struct StoredCommandReceipt: Codable, Equatable, Sendable {
     var receipt: CommandReceipt
@@ -34,6 +36,20 @@ final class VehicleStateStore {
     /// Owns the cross-mechanism maintenance sequences. This store supplies the pieces; the
     /// ordering lives in one place instead of once per caller.
     private let eraser: LocalDataEraser
+
+    /// Snapshots handed to `save(_:)` whose database write is still queued, newest per VIN.
+    /// `snapshot(for:)` answers from here first, so a save followed by a read is still a round
+    /// trip even though the write now happens on the history writer, off the main actor. An entry
+    /// leaves once its own write lands or an erase supersedes it.
+    private struct PendingSnapshot {
+        /// The cacheable form the database will hold, so the overlay never shows a field the
+        /// persisted copy omits (location, owner name and the like).
+        var state: VehicleState
+        var sequence: UInt64
+        var token: VehicleDatabase.HistoryToken
+    }
+    private var pendingSnapshots: [String: PendingSnapshot] = [:]
+    private var nextSnapshotSequence: UInt64 = 0
 
     init(defaults: UserDefaults = .standard, database: VehicleDatabase,
          preferences: PreferencesStore? = nil, imageCache: CarImageCache = .shared) {
@@ -71,7 +87,36 @@ final class VehicleStateStore {
     /// vehicle's other tiers and never writes the plist; an expired row is dropped by the
     /// database's own expiry rule, which is the database's business rather than this read's.
     func snapshot(for vin: String) -> VehicleState? {
-        database.snapshots.loadSnapshot(for: vin)
+        if let pending = pendingSnapshots[vin] {
+            // An erase through any path invalidates the token, and the database read applies the
+            // retention window; the queued copy answers only while both would still allow it.
+            if database.historyToken(for: vin) == pending.token,
+               Date().timeIntervalSince(pending.state.freshness.fetchedAt) <= VehicleDatabase.cacheRetention {
+                var state = pending.state
+                // The database read marks its rows as cached; the queued copy answers the same way.
+                state.freshness.isCached = true
+                return state
+            }
+            pendingSnapshots.removeValue(forKey: vin)
+        }
+        return database.snapshots.loadSnapshot(for: vin)
+    }
+
+    private func snapshotWriteFinished(vin: String, sequence: UInt64) {
+        guard pendingSnapshots[vin]?.sequence == sequence else { return }
+        pendingSnapshots.removeValue(forKey: vin)
+    }
+
+    /// Drops queued snapshots an erase is about to make obsolete. The writer refuses them too,
+    /// because the erase invalidates their history tokens; this stops the overlay answering for
+    /// a vehicle whose data was just removed.
+    private func discardPendingSnapshots(vin: String? = nil) {
+        guard let vin else {
+            pendingSnapshots.removeAll()
+            return
+        }
+        let target = vin.normalizedVIN
+        pendingSnapshots = pendingSnapshots.filter { $0.key.normalizedVIN != target }
     }
 
     /// Deletes the plist caches older releases wrote. Nothing is decoded, so a payload this build
@@ -85,22 +130,26 @@ final class VehicleStateStore {
 
     /// Persist one fresh observation.
     ///
-    /// When this returns, `snapshot(for:)` reads back what was just saved: the authoritative
-    /// row is written before the return. The derived history passes (air quality, telemetry,
-    /// connectivity, cabin climate, charging ledger, battery health) are coalesced per VIN on
-    /// a utility queue instead, because they are append-and-forget — nothing reads them back
-    /// through this interface. Call `drainHistory()` before reading them.
+    /// When this returns, `snapshot(for:)` reads back what was just saved, from the in-memory
+    /// overlay until the database write lands. The write itself, the activity rows derived from
+    /// the previous snapshot and the history passes (air quality, telemetry, connectivity, cabin
+    /// climate, charging ledger, battery health) all run in order on the history writer's utility
+    /// queue. Call `drainHistory()` before reading the database directly or the derived tiers.
     ///
-    /// The inline half is one JSON encode and one upsert. It used to be queued with the rest,
-    /// which made `save` then `snapshot(for:)` not a round trip: every read-after-write had to
-    /// poll for up to five seconds instead of trusting the interface.
+    /// The snapshot write used to run inline here. It then took `historyBarrier` and the writer
+    /// lock on the main actor, behind any history pass or retention `VACUUM` already holding them.
     func save(_ state: VehicleState) {
-        historyRecorder.save(state)
-
-        // SQLite is the authoritative snapshot store (`database.saveSnapshot` above). The
-        // UserDefaults mirror is no longer written: it previously re-encoded the entire
-        // per-VIN dictionary on every save – an O(all-vehicles) plist rewrite per refresh –
-        // and was only ever a legacy fallback for installs predating SQLite.
+        let vin = state.identity.vin
+        nextSnapshotSequence &+= 1
+        let sequence = nextSnapshotSequence
+        // The write and the history passes run on the writer queue, so this call takes no
+        // database lock: a `VACUUM` or a long history pass cannot hold the main actor.
+        let token = historyRecorder.save(state) { [weak self] _ in
+            Task { @MainActor in self?.snapshotWriteFinished(vin: vin, sequence: sequence) }
+        }
+        if let token {
+            pendingSnapshots[vin] = PendingSnapshot(state: state.cacheableCopy, sequence: sequence, token: token)
+        }
     }
 
     /// Wait until every queued history pass for every vehicle has landed. Only callers that
@@ -161,6 +210,7 @@ final class VehicleStateStore {
     @discardableResult
     func clear(vin: String, eraseHistory: Bool = false) -> Bool {
         historyRecorder.resetTransientState(vin: vin)
+        discardPendingSnapshots(vin: vin)
         do {
             try eraser.perform(eraseHistory ? .everything(.vehicle(vin)) : .session(.vehicle(vin)))
             return true
@@ -176,6 +226,7 @@ final class VehicleStateStore {
     @discardableResult
     func detach(vin: String, eraseHistory: Bool = false) -> Bool {
         historyRecorder.resetTransientState(vin: vin)
+        discardPendingSnapshots(vin: vin)
         do {
             try eraser.perform(eraseHistory ? .everything(.vehicle(vin)) : .detach(.vehicle(vin)))
             return true
@@ -193,6 +244,7 @@ final class VehicleStateStore {
     @discardableResult
     func clearAll(eraseHistory: Bool = false) -> Bool {
         historyRecorder.resetTransientState()
+        discardPendingSnapshots()
         do {
             try eraser.perform(eraseHistory ? .everything(.all) : .session(.all))
             return true

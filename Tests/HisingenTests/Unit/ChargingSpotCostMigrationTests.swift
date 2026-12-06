@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Pins schema migration v5: the spot-cost column appears on legacy databases, old rows
 /// read as uncosted, and the writer round-trips.

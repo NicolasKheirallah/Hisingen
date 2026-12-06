@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The provider-side half of the token lifecycle: what Volvo's refresh path does with the
 /// lifecycle's outcome. A grant the identity provider declares permanently dead must clear the

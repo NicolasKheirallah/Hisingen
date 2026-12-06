@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// A poll that starts before a live frame can finish after it. Merging the poll over the
 /// frame rolled the display back to what the vehicle reported earlier, and nothing corrected

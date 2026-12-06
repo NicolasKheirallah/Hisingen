@@ -232,7 +232,7 @@ def record_toolchain(directory):
     (pathlib.Path(directory) / "toolchain.json").write_text(json.dumps(report, indent=2) + "\n")
 
 
-def record_coverage(source, directory):
+def record_coverage(source, directory, floor_path=None):
     data = json.loads(pathlib.Path(source).read_text())
     files = [file for record in data.get("data", []) for file in record.get("files", [])
              if "/Sources/Hisingen/" in file.get("filename", "")]
@@ -248,7 +248,42 @@ def record_coverage(source, directory):
     report = {"files": len(files), "lines": count, "covered_lines": covered, "percent": round(100 * covered / count, 2)}
     (output / "coverage-summary.json").write_text(json.dumps(report, indent=2) + "\n")
     print(f"Application line coverage: {covered}/{count} ({report['percent']}%)")
-    enforce_coverage_floor(report["percent"])
+    enforce_coverage_floor(report["percent"], floor_path)
+    enforce_layer_floors(files, floor_path)
+
+
+def layer_coverage(files, prefix):
+    """Line coverage of the sources whose path under Sources/Hisingen/ starts with `prefix`."""
+    count = covered = 0
+    for file in files:
+        relative = file["filename"].split("/Sources/Hisingen/", 1)[1]
+        if relative.startswith(prefix):
+            count += file["summary"]["lines"]["count"]
+            covered += file["summary"]["lines"]["covered"]
+    return covered, count
+
+
+def enforce_layer_floors(files, floor_path=None):
+    """Fail when a layer listed under `layers` in the floor file drops below its own floor.
+
+    One global number hides a layer that sits near zero, so the widget service and the model layers
+    each carry a floor of their own. A prefix with no sources is an error, so a rename cannot
+    silently retire its floor."""
+    path = pathlib.Path(floor_path or COVERAGE_FLOOR)
+    if not path.is_file():
+        return
+    problems = []
+    for prefix, floor in json.loads(path.read_text()).get("layers", {}).items():
+        covered, count = layer_coverage(files, prefix)
+        if count == 0:
+            problems.append(f"{prefix} matches no application sources ({path.name})")
+            continue
+        percent = round(100 * covered / count, 2)
+        print(f"Layer {prefix}: {percent}% (floor {floor}%)")
+        if percent < float(floor):
+            problems.append(f"{prefix} line coverage {percent}% is below its floor of {floor}% ({path.name})")
+    if problems:
+        raise ValueError("; ".join(problems))
 
 
 def enforce_coverage_floor(percent, floor_path=None):

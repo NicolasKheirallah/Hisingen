@@ -1,15 +1,20 @@
 import Foundation
 import OSLog
+@testable import HisingenSupport
 
 /// Automatic, time-boxed history pruning.
 ///
 /// `VehicleDatabase.pruneAgedHistoryOrThrow(sampleRetentionDays:)` is the only thing that bounds
 /// growth of `charging_sessions` / `battery_health_history` / `remote_commands_log` (the manual
 /// "Prune Old Samples" Settings action does not touch those tables). Running it at most once
-/// per week on launch keeps them bounded without user involvement. The pass also trims
+/// per week keeps them bounded without user involvement. The pass also trims
 /// `charging_samples` and `telemetry_logs` to the Settings sample retention, deletes across
-/// those tables, and then VACUUMs once (a full-file rewrite on a multi-megabyte database), so
-/// it runs off the main actor.
+/// those tables, and VACUUMs when enough of the file is free space (a full-file rewrite that holds
+/// the writer lock), so it runs off the main actor.
+///
+/// A menu-bar app can run for weeks without a relaunch, so the launch check alone left retention
+/// idle for the whole session. `startPeriodicChecks` asks again every few hours; the weekly stamp
+/// keeps all but one of those asks a no-op.
 ///
 /// Extracted from `AppDelegate.pruneDatabaseIfDue`.
 enum HistoryRetention {
@@ -20,6 +25,25 @@ enum HistoryRetention {
     private static let sampleRetentionKey = "history_sample_retention_days"
     private static let allowedSampleRetentionDays = [30, 90, 180, 365]
     private static let defaultSampleRetentionDays = 90
+    /// How often a running app re-checks whether the weekly prune is due.
+    static let checkInterval: TimeInterval = 6 * 3_600
+    /// One prune at a time: a slow pass must not be joined by the next check's pass.
+    private static let inFlight = NSLock()
+    nonisolated(unsafe) private static var isRunning = false
+
+    private static func beginRun() -> Bool {
+        inFlight.lock()
+        defer { inFlight.unlock() }
+        if isRunning { return false }
+        isRunning = true
+        return true
+    }
+
+    private static func endRun() {
+        inFlight.lock()
+        isRunning = false
+        inFlight.unlock()
+    }
 
     // UserDefaults synchronizes access internally. Keep the injected suite together with
     // the write that crosses the detached task boundary.
@@ -51,16 +75,32 @@ enum HistoryRetention {
            now.timeIntervalSince(last) < automaticInterval {
             return
         }
+        guard beginRun() else { return }
         let stamp = PruneStamp(defaults: defaults)
         let sampleDays = sampleRetentionDays(defaults: defaults)
         Task.detached(priority: .utility) {
+            defer { endRun() }
             do {
-                try database.pruneAgedHistoryOrThrow(sampleRetentionDays: sampleDays)
+                try database.pruneAgedHistoryOrThrow(sampleRetentionDays: sampleDays, vacuum: .whenFragmented)
                 stamp.record(now)
             } catch {
                 AppLog.logger("history-retention").error(
                     "Automatic history prune failed; it will retry next launch: \(error, privacy: .public)")
             }
         }
+    }
+
+    /// Checks for a due prune now and then every `checkInterval` while the app runs. The caller
+    /// keeps the returned timer and invalidates it on quit.
+    @MainActor
+    static func startPeriodicChecks(database: VehicleDatabase, defaults: UserDefaults = .standard) -> Timer {
+        pruneIfDue(database: database, defaults: defaults)
+        let stamp = PruneStamp(defaults: defaults)
+        let timer = Timer(timeInterval: checkInterval, repeats: true) { _ in
+            pruneIfDue(database: database, defaults: stamp.defaults)
+        }
+        timer.tolerance = checkInterval / 12
+        RunLoop.main.add(timer, forMode: .common)
+        return timer
     }
 }

@@ -1,5 +1,6 @@
 import AppKit
 import UniformTypeIdentifiers
+@testable import HisingenSupport
 
 extension AppDelegate {
     /// Builds the redacted diagnostic bundle off the main thread and offers a save panel.

@@ -2,6 +2,8 @@ import AppKit
 import Foundation
 import Network
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 struct DiagnosticsSnapshot: Sendable {
     let lastSuccess: Date?
@@ -225,6 +227,9 @@ final class RefreshCoordinator {
     let retryDelay: (_ failureCount: Int, _ retryAfter: TimeInterval?, _ requiresNewSession: Bool) -> TimeInterval
     /// Delay between automatic retries of a raced vehicle selection. Injectable for tests.
     let selectionRetryDelay: TimeInterval
+    /// Brief pause after `didWakeNotification` so Wi-Fi can re-associate before the wake
+    /// refresh fires. Zero when `observesEnvironment` is false so unit tests stay synchronous.
+    let wakeSettleDelay: TimeInterval
     let liveStreamPolicy: LiveStreamPolicy
     let liveStreamJitter: () -> Double
     let now: () -> Date
@@ -356,6 +361,7 @@ final class RefreshCoordinator {
          sessionManager: SessionManager = SessionManager(),
          retryDelay: @escaping (_ failureCount: Int, _ retryAfter: TimeInterval?, _ requiresNewSession: Bool) -> TimeInterval = RefreshPolicy.retryDelay,
          selectionRetryDelay: TimeInterval = 2,
+         wakeSettleDelay: TimeInterval? = nil,
          liveStreamPolicy: LiveStreamPolicy = LiveStreamPolicy(),
          liveStreamJitter: @escaping () -> Double = { Double.random(in: 0...1) },
          scheduler: AsyncTimerLoop = AsyncTimerLoop(),
@@ -372,6 +378,7 @@ final class RefreshCoordinator {
         self.sessionManager = sessionManager
         self.retryDelay = retryDelay
         self.selectionRetryDelay = selectionRetryDelay
+        self.wakeSettleDelay = wakeSettleDelay ?? (observesEnvironment ? 1.5 : 0)
         self.liveStreamPolicy = liveStreamPolicy
         self.liveStreamJitter = liveStreamJitter
         self.scheduler = scheduler

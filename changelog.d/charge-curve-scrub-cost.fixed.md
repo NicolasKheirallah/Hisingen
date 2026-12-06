@@ -1,0 +1,1 @@
+- **Scrubbing the charging-curve chart no longer recomputes the whole curve.** The chart geometry is now built once per curve and only the hovered point is recalculated while the pointer moves.

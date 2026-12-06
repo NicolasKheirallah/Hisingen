@@ -2,6 +2,8 @@ import Foundation
 import Security
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// A `KeychainSecurity` that answers from memory and records the operation order, so the
 /// model's save paths can be observed without touching the real keychain. Named accounts

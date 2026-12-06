@@ -1,8 +1,8 @@
 import Foundation
 import OSLog
 import SwiftUI
-
-typealias PolestarConnectionMode = PreferencesStore.PolestarConnectionMode
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The single source of preference state for an application composition.
 /// Storage intentionally uses the legacy keys so existing installations migrate in place.

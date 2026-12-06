@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// S13 — public charging: the manual-entry validation, the home/public split arithmetic, and the
 /// stored-history upgrade that adds a place without changing any existing total.

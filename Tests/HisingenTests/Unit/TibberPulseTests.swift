@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 // MARK: - Test support
 
@@ -258,12 +260,6 @@ private final class WallClock: @unchecked Sendable {
         get { lock.withLock { date } }
         set { lock.withLock { date = newValue } }
     }
-}
-
-@MainActor
-private func eventually(timeout: TimeInterval = 4, _ condition: @MainActor () -> Bool) async {
-    let deadline = Date().addingTimeInterval(timeout)
-    while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(10)) }
 }
 
 @MainActor

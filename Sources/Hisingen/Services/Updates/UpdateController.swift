@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 /// What the update controller needs from the app shell: the status-item badge (an available
 /// version to advertise, a "checking…" spinner) and a re-render request.

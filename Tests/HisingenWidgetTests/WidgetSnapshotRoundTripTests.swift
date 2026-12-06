@@ -2,6 +2,8 @@ import Foundation
 import HisingenIntents
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 @testable import HisingenWidget
 
 /// Pins the exchange between the app's snapshot writer (Hisingen target) and the widget's

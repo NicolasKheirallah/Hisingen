@@ -269,6 +269,9 @@ endif
 run:
 	sh Scripts/run-signed.sh
 
+## Deterministic and credential-free unless the caller names another configuration, matching
+## `Scripts/ci-checks.sh` and the documented test command.
+test: export HISINGEN_BUILD_CONFIGURATION := $(or $(HISINGEN_BUILD_CONFIGURATION),fixture)
 test: doctor inject-secrets
 	# --no-parallel matches every other gate that runs this suite; see the comment in ci.yml.
 	sh Scripts/test.sh --skip Live --no-parallel

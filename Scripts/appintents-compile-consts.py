@@ -27,6 +27,25 @@ DROP_WITH_VALUE = {
 DROP_FLAG = {"-frontend", "-c", "-index-system-modules", "-index-ignore-system-modules"}
 
 
+def module_sources(argv: list[str]) -> list[str]:
+    """The module's own sources, read from the `@file` lists on the captured compile command.
+
+    A directory under the module path can belong to another SwiftPM target (Domain and Support are
+    libraries the app target excludes), so walking the directory would compile their files into
+    this module twice. SwiftPM already names exactly this module's sources in its file list.
+    """
+    sources: list[str] = []
+    for arg in argv:
+        if not arg.startswith("@"):
+            continue
+        try:
+            lines = pathlib.Path(arg[1:]).read_text().splitlines()
+        except OSError:
+            continue
+        sources.extend(line.strip().strip('"') for line in lines if line.strip().endswith(".swift"))
+    return sorted(set(sources))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--command", required=True)
@@ -108,7 +127,9 @@ def main() -> int:
         index += 1
 
     root = pathlib.Path(args.root)
-    sources = sorted(str(p) for p in (root / args.source_directory).rglob("*.swift"))
+    sources = module_sources(shlex.split(args.command))
+    if not sources:
+        sources = sorted(str(p) for p in (root / args.source_directory).rglob("*.swift"))
     if not sources:
         print(f"no sources found under {args.source_directory}", file=sys.stderr)
         return 1

@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The refresh-and-retry rule in `PolestarAPI.graphQL`: a rejected token is refreshed once and
 /// the request sent again with the new token; a second rejection is final.

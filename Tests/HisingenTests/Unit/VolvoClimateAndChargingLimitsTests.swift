@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Two behaviours that only show up on a provider with a thinner API than Polestar's:
 /// climate activity when the car reports no climate status, and charging settings when the

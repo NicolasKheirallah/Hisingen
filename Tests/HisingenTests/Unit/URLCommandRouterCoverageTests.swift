@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Deep-link routes beyond lock, climate and charge target. Each route hands over exactly one
 /// command, values the Controls tab cannot offer are refused locally, and the destructive or

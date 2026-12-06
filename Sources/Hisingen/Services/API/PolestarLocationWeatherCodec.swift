@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 // Layouts follow the public unofficial-polestar-api client.
 enum PolestarLocationWeatherCodec {

@@ -1,5 +1,7 @@
 import AppKit
 import UserNotifications
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 
 enum NotificationPermission: Sendable {

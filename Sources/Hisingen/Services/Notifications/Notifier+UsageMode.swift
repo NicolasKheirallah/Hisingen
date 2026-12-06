@@ -1,4 +1,6 @@
 import AppKit
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension Notifier {
     /// How long the car may stay in convenience mode before the alert fires. Shorter stops are
