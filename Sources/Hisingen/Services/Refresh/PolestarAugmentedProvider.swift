@@ -53,20 +53,23 @@ actor PolestarAugmentedProvider: VehicleProviding, VehicleLiveStreaming {
     }
 
     func prepareSession() async throws {
-        var telemetryOk = false
-        do {
-            try await telemetryProvider.prepareSession()
-            telemetryOk = true
-        } catch {
-            try rethrowIfCancelled(error)
-            logTelemetryFailure("Telemetry provider prepareSession non-fatal", error)
+        async let telemetryResult: Error? = {
+            do { try await telemetryProvider.prepareSession(); return nil }
+            catch { return error }
+        }()
+        async let commandResult: Error? = {
+            do { try await commandProvider.prepareSession(); return nil }
+            catch { return error }
+        }()
+        let (telemetryError, commandError) = await (telemetryResult, commandResult)
+        if let telemetryError {
+            try rethrowIfCancelled(telemetryError)
+            logTelemetryFailure("Telemetry provider prepareSession non-fatal", telemetryError)
         }
-        do {
-            try await commandProvider.prepareSession()
-        } catch {
-            try rethrowIfCancelled(error)
-            logger.warning("Command provider prepareSession non-fatal: \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
-            if !telemetryOk { throw error }
+        if let commandError {
+            try rethrowIfCancelled(commandError)
+            logger.warning("Command provider prepareSession non-fatal: \(DiagnosticRedaction.redact(String(describing: commandError)), privacy: .public)")
+            if telemetryError != nil { throw commandError }
         }
     }
 
@@ -95,21 +98,22 @@ actor PolestarAugmentedProvider: VehicleProviding, VehicleLiveStreaming {
     /// means feeding the portal secret to the consumer API: the halves fail independently
     /// and `hasWarmSession` decides whether enough of the session survived.
     func restoreSession(preferredVIN: String?, features: FeatureSelection) async throws {
-        var commandError: Error?
-        do {
-            try await commandProvider.restoreSession(preferredVIN: preferredVIN, features: features)
-        } catch {
-            try rethrowIfCancelled(error)
-            commandError = error
-            logger.warning("Command provider restoreSession non-fatal: \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
+        async let commandResult: Error? = {
+            do { try await commandProvider.restoreSession(preferredVIN: preferredVIN, features: features); return nil }
+            catch { return error }
+        }()
+        async let telemetryResult: Error? = {
+            do { try await telemetryProvider.restoreSession(preferredVIN: preferredVIN, features: features); return nil }
+            catch { return error }
+        }()
+        let (commandError, telemetryError) = await (commandResult, telemetryResult)
+        if let commandError {
+            try rethrowIfCancelled(commandError)
+            logger.warning("Command provider restoreSession non-fatal: \(DiagnosticRedaction.redact(String(describing: commandError)), privacy: .public)")
         }
-        var telemetryError: Error?
-        do {
-            try await telemetryProvider.restoreSession(preferredVIN: preferredVIN, features: features)
-        } catch {
-            try rethrowIfCancelled(error)
-            telemetryError = error
-            logTelemetryFailure("Telemetry provider restoreSession non-fatal", error)
+        if let telemetryError {
+            try rethrowIfCancelled(telemetryError)
+            logTelemetryFailure("Telemetry provider restoreSession non-fatal", telemetryError)
         }
         guard await hasWarmSession else {
             if let commandError { throw commandError }
@@ -119,42 +123,44 @@ actor PolestarAugmentedProvider: VehicleProviding, VehicleLiveStreaming {
     }
 
     func resetSession() async {
-        await telemetryProvider.resetSession()
-        await commandProvider.resetSession()
+        async let telemetryReset: Void = telemetryProvider.resetSession()
+        async let commandReset: Void = commandProvider.resetSession()
+        _ = await (telemetryReset, commandReset)
     }
 
     func signOut() async throws {
-        var firstError: Error?
-        do {
-            try await telemetryProvider.signOut()
-        } catch {
-            try rethrowIfCancelled(error)
-            firstError = firstError ?? error
-        }
-        do {
-            try await commandProvider.signOut()
-        } catch {
-            try rethrowIfCancelled(error)
-            firstError = firstError ?? error
-        }
-        if let firstError { throw firstError }
+        async let telemetryResult: Error? = {
+            do { try await telemetryProvider.signOut(); return nil }
+            catch { return error }
+        }()
+        async let commandResult: Error? = {
+            do { try await commandProvider.signOut(); return nil }
+            catch { return error }
+        }()
+        let (telemetryError, commandError) = await (telemetryResult, commandResult)
+        if let telemetryError { try rethrowIfCancelled(telemetryError) }
+        if let commandError { try rethrowIfCancelled(commandError) }
+        if let firstError = telemetryError ?? commandError { throw firstError }
     }
 
     func reloadVehicleMetadata(vin: String, features: FeatureSelection) async throws {
-        var telemetryOk = false
-        do {
-            try await telemetryProvider.reloadVehicleMetadata(vin: vin, features: features)
-            telemetryOk = true
-        } catch {
-            try rethrowIfCancelled(error)
-            logTelemetryFailure("Telemetry reloadVehicleMetadata non-fatal", error)
+        async let telemetryResult: Error? = {
+            do { try await telemetryProvider.reloadVehicleMetadata(vin: vin, features: features); return nil }
+            catch { return error }
+        }()
+        async let commandResult: Error? = {
+            do { try await commandProvider.reloadVehicleMetadata(vin: vin, features: features); return nil }
+            catch { return error }
+        }()
+        let (telemetryError, commandError) = await (telemetryResult, commandResult)
+        if let telemetryError {
+            try rethrowIfCancelled(telemetryError)
+            logTelemetryFailure("Telemetry reloadVehicleMetadata non-fatal", telemetryError)
         }
-        do {
-            try await commandProvider.reloadVehicleMetadata(vin: vin, features: features)
-        } catch {
-            try rethrowIfCancelled(error)
-            logger.warning("Command reloadVehicleMetadata non-fatal: \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
-            if !telemetryOk { throw error }
+        if let commandError {
+            try rethrowIfCancelled(commandError)
+            logger.warning("Command reloadVehicleMetadata non-fatal: \(DiagnosticRedaction.redact(String(describing: commandError)), privacy: .public)")
+            if telemetryError != nil { throw commandError }
         }
     }
 
@@ -162,8 +168,24 @@ actor PolestarAugmentedProvider: VehicleProviding, VehicleLiveStreaming {
     /// refresh when the portal fails or returns empty telemetry and the user has a warm
     /// Polestar ID session. The primary error is re-thrown when the fallback also fails.
     func fetchVehicleState(vin: String, features: FeatureSelection) async throws -> VehicleState {
+        try await fetchVehicleState(vin: vin, features: features, cachePolicy: .respectTTL)
+    }
+
+    func fetchVehicleState(
+        vin: String,
+        features: FeatureSelection,
+        cachePolicy: VehicleFetchCachePolicy
+    ) async throws -> VehicleState {
+        let commandWarm = await commandProvider.hasWarmSession
+        // Overlap consumer-only domain overlay (software & connectivity) with the primary portal
+        // fetch instead of waiting for the portal sweep to finish first.
+        async let overlayTask: ConsumerTelemetryOverlay? = commandWarm
+            ? await commandProvider.consumerTelemetryOverlay(for: vin, features: features)
+            : nil
         do {
-            var state = try await telemetryProvider.fetchVehicleState(vin: vin, features: features)
+            var state = try await telemetryProvider.fetchVehicleState(
+                vin: vin, features: features, cachePolicy: cachePolicy
+            )
             state.freshness.unavailableFeatures.removeAll { AppFeature.remoteFeatures.contains($0) }
             // The M2M surface carries no vehicle identity metadata. Fill those gaps from the
             // consumer adapter's prepared identity (no network call) so model name, plate,
@@ -174,8 +196,7 @@ actor PolestarAugmentedProvider: VehicleProviding, VehicleLiveStreaming {
             // Software status and connectivity diagnostics are consumer-API-only domains:
             // without this overlay a portal-served refresh reports them missing every time,
             // which pinned the "Showing last-known values" banner permanently.
-            if await commandProvider.hasWarmSession,
-               let overlay = await commandProvider.consumerTelemetryOverlay(for: vin, features: features) {
+            if let overlay = await overlayTask {
                 state.softwareInfo = state.softwareInfo ?? overlay.softwareInfo
                 state.connectivity = state.connectivity ?? overlay.connectivity
             }
@@ -183,7 +204,14 @@ actor PolestarAugmentedProvider: VehicleProviding, VehicleLiveStreaming {
             if (features.contains(.chargingDetails) || features.contains(.batteryDiagnostics)),
                state.energy.batteryPercentage == nil, await commandProvider.hasWarmSession {
                 do {
-                    let fallback = try await commandProvider.fetchVehicleState(vin: vin, features: features)
+                    // Narrow the fallback fetch to the battery/charging features actually missing
+                    // instead of re-fetching every enabled domain over the consumer API.
+                    let batteryFeatures = FeatureSelection(
+                        enabled: features.enabled.intersection([.chargingDetails, .batteryDiagnostics])
+                    )
+                    let fallback = try await commandProvider.fetchVehicleState(
+                        vin: vin, features: batteryFeatures, cachePolicy: cachePolicy
+                    )
                     let portalFreshness = state.freshness
                     let fallbackBattery = fallback.energy.batteryPercentage
                     state = state.mergingLastKnown(from: fallback, features: features)
@@ -204,11 +232,14 @@ actor PolestarAugmentedProvider: VehicleProviding, VehicleLiveStreaming {
             }
             return state
         } catch let primaryError {
+            _ = await overlayTask
             try rethrowIfCancelled(primaryError)
             logTelemetryFailure("Primary Data Portal telemetry failed, trying Polestar ID fallback", primaryError)
             guard await commandProvider.hasWarmSession else { throw primaryError }
             do {
-                var fallbackState = try await commandProvider.fetchVehicleState(vin: vin, features: features)
+                var fallbackState = try await commandProvider.fetchVehicleState(
+                    vin: vin, features: features, cachePolicy: cachePolicy
+                )
                 fallbackState.freshness.servedByFallback = true
                 return fallbackState
             } catch {

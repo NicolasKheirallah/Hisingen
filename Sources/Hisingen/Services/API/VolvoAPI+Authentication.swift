@@ -135,6 +135,8 @@ extension VolvoAPI {
         selectedVIN = nil
         vehicleDetailsCache = [:]
         capabilityCache = [:]
+        optionalTelemetryFlights.values.forEach { $0.task.cancel() }
+        optionalTelemetryFlights = [:]
         optionalTelemetryCache = [:]
         commandListCache = [:]
         carImageData = [:]

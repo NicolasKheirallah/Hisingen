@@ -10,8 +10,12 @@ extension RefreshCoordinator {
               let state = latest,
               let purpose = desiredLiveStreamPurpose(for: state) else { return }
         let requestGeneration = generation
-        // Persists at most every 10 s across the frames of this stream run.
+        // Persists at most every 10 s across the frames of this stream run, and pushes widget
+        // snapshots at most every 60 s (or when integer SoC changes) so widgets stay fresh
+        // during charging instead of waiting for the 30-minute integrity poll.
         var lastPersistAt = Date.distantPast
+        var lastWidgetPublishAt = Date.distantPast
+        var lastWidgetSoC: Int? = state.energy.batteryPercentage.map { Int($0.rounded()) }
         let engine = LiveStreamEngine(
             streaming: streaming,
             providerBrand: api.brand,
@@ -53,6 +57,12 @@ extension RefreshCoordinator {
                         lastPersistAt = frameTime
                         stateStore.save(current)
                     }
+                    let currentSoC = current.energy.batteryPercentage.map { Int($0.rounded()) }
+                    if currentSoC != lastWidgetSoC || frameTime.timeIntervalSince(lastWidgetPublishAt) >= 60 {
+                        lastWidgetSoC = currentSoC
+                        lastWidgetPublishAt = frameTime
+                        publishWidgetSnapshot?(current)
+                    }
                     let previous = latest
                     let confirmed = confirmations.observe(current, vin: latest?.identity.vin)
                     let displayed = commandPresentation(
@@ -76,6 +86,14 @@ extension RefreshCoordinator {
                 onReauthorizationRequired: { [weak self] error in
                     guard let self else { return }
                     handleStreamReauthorizationRequired(error)
+                },
+                onRateLimited: { [weak self] until in
+                    guard let self else { return }
+                    if let existing = self.rateLimitedUntil {
+                        self.rateLimitedUntil = max(existing, until)
+                    } else {
+                        self.rateLimitedUntil = until
+                    }
                 },
                 onIdle: { [weak self] in
                     guard let self else { return }

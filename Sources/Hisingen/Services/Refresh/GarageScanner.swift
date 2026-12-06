@@ -67,6 +67,12 @@ final class GarageScanner {
         var asleep: Bool
     }
     private var lastFetch: [String: FetchRecord] = [:]
+    /// Per-brand rate-limit backoff so a dormant brand that returns 429 is not retried every
+    /// 5 minutes while the active brand's coordinator knows nothing about it.
+    private var brandRateLimitedUntil: [VehicleBrand: Date] = [:]
+    /// Currently running sibling fetch, cancelled immediately by `interruptActiveScan()`.
+    private var activeFetchTask: Task<VehicleState, Error>?
+    private var interruptedByInteractiveWork = false
 
     /// Cadence knobs, injectable so tests do not wait real minutes.
     private let initialDelay: TimeInterval
@@ -180,6 +186,14 @@ final class GarageScanner {
         })
     }
 
+    /// Cancels any sibling fetch currently in flight so interactive refreshes or remote
+    /// commands do not wait for the fallback interruption-check timer.
+    func interruptActiveScan() {
+        guard let activeFetchTask else { return }
+        interruptedByInteractiveWork = true
+        activeFetchTask.cancel()
+    }
+
     /// Runs one scan pass immediately. Public so the one-shot scheduler and tests can force one.
     func scanNow() async {
         guard let context else { return }
@@ -193,7 +207,7 @@ final class GarageScanner {
         scanInProgress = true
         defer { scanInProgress = false }
 
-        let startedAt = Date()
+        let startedAt = now()
         vehiclesScannedThisPass = 0
         await diagnosticsStore.recordPassStart()
 
@@ -204,13 +218,35 @@ final class GarageScanner {
                 aborted = true
                 break
             }
+            if let until = brandRateLimitedUntil[brand], until > now() {
+                continue
+            }
+            if brand == .polestar && preferences.polestarConnectionMode != .polestarID {
+                let current = now()
+                let pacing = DataPortalQuotaGovernor.pace(
+                    requestedInterval: loopInterval,
+                    used: PolestarDataPortalAPI.dailyCallCount,
+                    secondsUntilReset: DataPortalQuotaGovernor.secondsUntilReset(now: current),
+                    now: current
+                )
+                if pacing.isStretched {
+                    logger.debug("Skipping Polestar garage scan to preserve Data Portal daily quota")
+                    continue
+                }
+            }
             do {
                 if try await scan(brand: brand, originalBrand: originalBrand, context: context) == .abort {
                     aborted = true
                     break
                 }
+                brandRateLimitedUntil[brand] = nil
                 await diagnosticsStore.recordBrandSuccess(brand)
             } catch {
+                let mapped = VehicleServiceError.map(error, provider: brand)
+                if case .rateLimited(let retryAfter) = mapped {
+                    let pause = min(max(retryAfter ?? 60, 60), 3_600)
+                    brandRateLimitedUntil[brand] = now().addingTimeInterval(pause)
+                }
                 await diagnosticsStore.recordBrandFailure(brand, error: error)
                 logger.debug("Background garage refresh for \(brand.rawValue, privacy: .public) failed: \(String(describing: error), privacy: .public)")
             }
@@ -222,7 +258,7 @@ final class GarageScanner {
         }
         await diagnosticsStore.recordPassComplete(
             vehiclesScanned: vehiclesScannedThisPass,
-            duration: Date().timeIntervalSince(startedAt)
+            duration: max(0, now().timeIntervalSince(startedAt))
         )
         context.garageScanDidCompletePass()
     }
@@ -282,7 +318,10 @@ final class GarageScanner {
         provider: any VehicleProviding, vin: String, brand: VehicleBrand,
         originalBrand: VehicleBrand, selectedVIN: String, context: any GarageScanContext
     ) async throws -> VehicleState? {
+        interruptedByInteractiveWork = false
         let fetch = Task { try await provider.fetchVehicleState(vin: vin, features: .garageScan) }
+        activeFetchTask = fetch
+        defer { activeFetchTask = nil }
         let interval = interruptionCheckInterval
         let watcher = Task { @MainActor [weak self, weak context] () -> Bool in
             while !Task.isCancelled {
@@ -291,6 +330,7 @@ final class GarageScanner {
                 if context.commandPipelineIsBusy || context.refreshPipelineIsBusy
                     || self.preferences.activeBrand != originalBrand
                     || self.preferences.vin(for: brand) != selectedVIN {
+                    self.interruptedByInteractiveWork = true
                     fetch.cancel()
                     return true
                 }
@@ -306,10 +346,11 @@ final class GarageScanner {
             }
             return state
         } catch {
-            // Only a request the watcher cancelled is an interruption; any other failure is the
-            // provider's own and is reported as before.
+            // Only a request cancelled by interactive work or task cancellation is an interruption;
+            // any other failure is the provider's own and is reported as before.
             watcher.cancel()
-            if await watcher.value || (error is CancellationError && Task.isCancelled) {
+            let watcherInterrupted = await watcher.value
+            if interruptedByInteractiveWork || watcherInterrupted || (error is CancellationError && Task.isCancelled) {
                 return nil
             }
             throw error

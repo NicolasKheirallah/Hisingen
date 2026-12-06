@@ -154,6 +154,9 @@ actor VolvoAPI {
     var vehicleDetailsCache: [String: VolvoVehicleDetailsDTO] = [:]
     var capabilityCache: [String: (value: VolvoEnergyCapabilitiesDTO, expiresAt: Date)] = [:]
     var optionalTelemetryCache: [String: CapabilityCacheEntry] = [:]
+    /// In-flight optional telemetry tasks keyed by `"\(vin)|\(key)"` so concurrent reads
+    /// coalesce onto one HTTP request instead of re-entering the actor and firing duplicates.
+    var optionalTelemetryFlights: [String: (id: UUID, task: Task<any Sendable, Error>)] = [:]
     var weatherCache: [String: (latitude: String, longitude: String, epoch: Int, weather: VehicleWeather)] = [:]
     /// The car's `/commands` list per VIN. Kept apart from `optionalTelemetryCache` because this
     /// list decides whether lock, climate, engine and honk/flash are offered at all: it has its
@@ -708,16 +711,37 @@ actor VolvoAPI {
     }
 
     func optional<Value: Sendable>(
-        enabled: Bool, key: String, vin: String, operation: @Sendable () async throws -> Value
+        enabled: Bool, key: String, vin: String, bypassCache: Bool = false,
+        operation: @escaping @Sendable () async throws -> Value
     ) async throws -> Value? {
         guard enabled else { return nil }
         let backoffKey = "\(vin)|\(key)"
         let subject = Self.endpointBackoffSubject(key, vin: vin)
         if let until = backoffs.blockedUntil(subject), until > Date() { return nil }
-        if let cached = optionalTelemetryCache[backoffKey], cached.expiresAt > Date(),
+        if !bypassCache,
+           let cached = optionalTelemetryCache[backoffKey], cached.expiresAt > Date(),
            let value = cached.value as? Value { return value }
+        let flight: (id: UUID, task: Task<any Sendable, Error>)
+        let coalesced: Bool
+        if !bypassCache, let existing = optionalTelemetryFlights[backoffKey] {
+            flight = existing
+            coalesced = true
+        } else {
+            let newFlight = (id: UUID(), task: Task<any Sendable, Error> { try await operation() })
+            if !bypassCache { optionalTelemetryFlights[backoffKey] = newFlight }
+            flight = newFlight
+            coalesced = false
+        }
         do {
-            let value = try await operation()
+            let raw = try await withTaskCancellationHandler {
+                try await flight.task.value
+            } onCancel: {
+                if !coalesced { flight.task.cancel() }
+            }
+            if !bypassCache, optionalTelemetryFlights[backoffKey]?.id == flight.id {
+                optionalTelemetryFlights.removeValue(forKey: backoffKey)
+            }
+            guard let value = raw as? Value else { return nil }
             let ttl = Self.optionalTelemetryTTL(for: key)
             if ttl > 0 {
                 optionalTelemetryCache[backoffKey] = CapabilityCacheEntry(
@@ -726,6 +750,10 @@ actor VolvoAPI {
             backoffs.unblock(subject)
             return value
         } catch {
+            if !bypassCache, optionalTelemetryFlights[backoffKey]?.id == flight.id {
+                optionalTelemetryFlights.removeValue(forKey: backoffKey)
+            }
+            if error is CancellationError { throw error }
             guard let standDown = Self.optionalStandDown(for: error) else { throw error }
             backoffs.block(subject, until: Date().addingTimeInterval(standDown.duration), reason: nil)
             switch standDown {

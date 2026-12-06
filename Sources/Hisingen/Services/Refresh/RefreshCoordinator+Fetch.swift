@@ -12,11 +12,6 @@ extension RefreshCoordinator {
             publishDiagnostics()
             return
         }
-        // Protection for one surface against a repeated click, not precedence between sleep,
-        // network, rate limits and in-flight work.
-        if let lastManualRefresh, now().timeIntervalSince(lastManualRefresh) < 2, task != nil {
-            return
-        }
         lastManualRefresh = now()
         switch admission {
         case .start:
@@ -96,7 +91,8 @@ extension RefreshCoordinator {
             // latency without any log volume.
             let intervalState = Self.signposter.beginInterval("fetchVehicleState")
             do {
-                let state = try await api.fetchVehicleState(vin: vin, features: features)
+                let cachePolicy: VehicleFetchCachePolicy = trigger == .manual ? .bypassDisplayCaches : .respectTTL
+                let state = try await api.fetchVehicleState(vin: vin, features: features, cachePolicy: cachePolicy)
                 Self.signposter.endInterval("fetchVehicleState", intervalState)
                 guard requestGeneration == generation, !Task.isCancelled else { return }
                 task = nil
@@ -127,11 +123,12 @@ extension RefreshCoordinator {
         refreshedFeatures: Set<AppFeature>? = nil
     ) {
         let previous = latest
+        let backfill = imageBackfill(for: state.identity.vin)
         var authoritative = state.mergingLastKnown(
             from: latestAuthoritative,
             features: preferences.features,
             refreshedFeatures: refreshedFeatures,
-            imageBackfill: imageBackfill(for: state.identity.vin)
+            imageBackfill: backfill
         )
         // Command receipts and optimistic locks are coordinator-owned presentation state,
         // never provider telemetry or durable history.
@@ -153,7 +150,8 @@ extension RefreshCoordinator {
         let displayed = commandPresentation(
             authoritative: authoritative,
             previous: previous,
-            refreshedFeatures: refreshedFeatures
+            refreshedFeatures: refreshedFeatures,
+            imageBackfill: backfill
         )
         latest = displayed
         onEvent?(.state(displayed))
@@ -174,7 +172,8 @@ extension RefreshCoordinator {
     func commandPresentation(
         authoritative: VehicleState,
         previous: VehicleState?,
-        refreshedFeatures: Set<AppFeature>? = nil
+        refreshedFeatures: Set<AppFeature>? = nil,
+        imageBackfill resolvedImageBackfill: VehicleImageBackfill? = nil
     ) -> VehicleState {
         var displayed = authoritative
         if confirmations.isConfirmationPending,
@@ -203,7 +202,7 @@ extension RefreshCoordinator {
                 from: optimistic,
                 features: preferences.features,
                 refreshedFeatures: refreshedFeatures,
-                imageBackfill: imageBackfill(for: authoritative.identity.vin)
+                imageBackfill: resolvedImageBackfill ?? imageBackfill(for: authoritative.identity.vin)
             )
         }
         displayed.publish(confirmations.overlay)

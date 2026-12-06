@@ -26,8 +26,29 @@ final class LiveStreamEngine {
         /// The stream cannot be re-authorized without the user. The engine has already stopped
         /// its loop; the coordinator surfaces a sign-in request and keeps the stream parked.
         let onReauthorizationRequired: @MainActor (VehicleServiceError) -> Void
+        /// The stream received a 429 rate-limit response; share the backoff deadline so the
+        /// fallback polling loop does not collide with the same provider window.
+        let onRateLimited: (@MainActor (Date) -> Void)?
         /// The task ended and the engine reset itself; the coordinator may restart it.
         let onIdle: @MainActor () -> Void
+
+        init(
+            isDesired: @escaping @MainActor (VehicleLiveStreamPurpose, String) -> Bool,
+            onConnected: @escaping @MainActor () -> Void,
+            onFrame: @escaping @MainActor (VehicleLiveUpdate) async -> Bool,
+            onDisconnected: @escaping @MainActor () -> Void,
+            onReauthorizationRequired: @escaping @MainActor (VehicleServiceError) -> Void,
+            onRateLimited: (@MainActor (Date) -> Void)? = nil,
+            onIdle: @escaping @MainActor () -> Void
+        ) {
+            self.isDesired = isDesired
+            self.onConnected = onConnected
+            self.onFrame = onFrame
+            self.onDisconnected = onDisconnected
+            self.onReauthorizationRequired = onReauthorizationRequired
+            self.onRateLimited = onRateLimited
+            self.onIdle = onIdle
+        }
     }
 
     private let streaming: any VehicleLiveStreaming
@@ -187,7 +208,11 @@ final class LiveStreamEngine {
                         parkForReauthorization(mapped)
                         return
                     }
-                    retryAt = failedAt.addingTimeInterval(delay)
+                    let retryDeadline = failedAt.addingTimeInterval(delay)
+                    retryAt = retryDeadline
+                    if case .rateLimited = mapped {
+                        context.onRateLimited?(retryDeadline)
+                    }
                     context.onDisconnected()
                     logger.warning("Live stream dropped; retrying in \(Int(delay), privacy: .public)s: \(String(describing: mapped), privacy: .public)")
                     do { try await Task.sleep(for: .seconds(delay)) }

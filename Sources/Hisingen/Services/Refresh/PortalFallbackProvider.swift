@@ -69,19 +69,22 @@ actor PortalFallbackProvider: VehicleProviding, VehicleMetadataProviding {
     }
 
     func prepareSession() async throws {
-        var portalPrepared = false
-        do {
-            try await portal.prepareSession()
-            portalPrepared = true
-        } catch {
-            try rethrowIfCancelled(error)
-            logger.notice("Portal prepareSession failed; consumer fallback remains available: \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
+        async let portalResult: Error? = {
+            do { try await portal.prepareSession(); return nil }
+            catch { return error }
+        }()
+        async let consumerResult: Error? = {
+            do { try await consumer.prepareSession(); return nil }
+            catch { return error }
+        }()
+        let (portalError, consumerError) = await (portalResult, consumerResult)
+        if let portalError {
+            try rethrowIfCancelled(portalError)
+            logger.notice("Portal prepareSession failed; consumer fallback remains available: \(DiagnosticRedaction.redact(String(describing: portalError)), privacy: .public)")
         }
-        do {
-            try await consumer.prepareSession()
-        } catch {
-            try rethrowIfCancelled(error)
-            if !portalPrepared { throw error }
+        if let consumerError {
+            try rethrowIfCancelled(consumerError)
+            if portalError != nil { throw consumerError }
         }
     }
 
@@ -93,20 +96,17 @@ actor PortalFallbackProvider: VehicleProviding, VehicleMetadataProviding {
     }
 
     func restoreSession(preferredVIN: String?, features: FeatureSelection) async throws {
-        var portalError: Error?
-        do {
-            try await portal.restoreSession(preferredVIN: preferredVIN, features: features)
-        } catch {
-            try rethrowIfCancelled(error)
-            portalError = error
-        }
-        var consumerError: Error?
-        do {
-            try await consumer.restoreSession(preferredVIN: preferredVIN, features: features)
-        } catch {
-            try rethrowIfCancelled(error)
-            consumerError = error
-        }
+        async let portalResult: Error? = {
+            do { try await portal.restoreSession(preferredVIN: preferredVIN, features: features); return nil }
+            catch { return error }
+        }()
+        async let consumerResult: Error? = {
+            do { try await consumer.restoreSession(preferredVIN: preferredVIN, features: features); return nil }
+            catch { return error }
+        }()
+        let (portalError, consumerError) = await (portalResult, consumerResult)
+        if let portalError { try rethrowIfCancelled(portalError) }
+        if let consumerError { try rethrowIfCancelled(consumerError) }
         guard await hasWarmSession else {
             if let portalError { throw portalError }
             if let consumerError { throw consumerError }
@@ -117,54 +117,78 @@ actor PortalFallbackProvider: VehicleProviding, VehicleMetadataProviding {
     func resetSession() async {
         cachedEntitlement = nil
         entitlementCheckedAt = nil
-        await portal.resetSession()
-        await consumer.resetSession()
+        async let portalReset: Void = portal.resetSession()
+        async let consumerReset: Void = consumer.resetSession()
+        _ = await (portalReset, consumerReset)
     }
 
     func signOut() async throws {
-        var firstError: Error?
-        do {
-            try await portal.signOut()
-        } catch {
-            try rethrowIfCancelled(error)
-            firstError = firstError ?? error
-        }
-        do {
-            try await consumer.signOut()
-        } catch {
-            try rethrowIfCancelled(error)
-            firstError = firstError ?? error
-        }
-        if let firstError { throw firstError }
+        async let portalResult: Error? = {
+            do { try await portal.signOut(); return nil }
+            catch { return error }
+        }()
+        async let consumerResult: Error? = {
+            do { try await consumer.signOut(); return nil }
+            catch { return error }
+        }()
+        let (portalError, consumerError) = await (portalResult, consumerResult)
+        if let portalError { try rethrowIfCancelled(portalError) }
+        if let consumerError { try rethrowIfCancelled(consumerError) }
+        if let firstError = portalError ?? consumerError { throw firstError }
     }
 
     func reloadVehicleMetadata(vin: String, features: FeatureSelection) async throws {
-        var portalOk = false
-        do {
-            try await portal.reloadVehicleMetadata(vin: vin, features: features)
-            portalOk = true
-        } catch {
-            try rethrowIfCancelled(error)
-        }
-        do {
-            try await consumer.reloadVehicleMetadata(vin: vin, features: features)
-        } catch {
-            try rethrowIfCancelled(error)
-            if !portalOk { throw error }
+        async let portalResult: Error? = {
+            do { try await portal.reloadVehicleMetadata(vin: vin, features: features); return nil }
+            catch { return error }
+        }()
+        async let consumerResult: Error? = {
+            do { try await consumer.reloadVehicleMetadata(vin: vin, features: features); return nil }
+            catch { return error }
+        }()
+        let (portalError, consumerError) = await (portalResult, consumerResult)
+        if let portalError { try rethrowIfCancelled(portalError) }
+        if let consumerError {
+            try rethrowIfCancelled(consumerError)
+            if portalError != nil { throw consumerError }
         }
     }
 
     func fetchVehicleState(vin: String, features: FeatureSelection) async throws -> VehicleState {
+        try await fetchVehicleState(vin: vin, features: features, cachePolicy: .respectTTL)
+    }
+
+    func fetchVehicleState(
+        vin: String,
+        features: FeatureSelection,
+        cachePolicy: VehicleFetchCachePolicy
+    ) async throws -> VehicleState {
         let entitlement = await currentEntitlement()
         let consumerWarm = await consumer.hasWarmSession
         switch PortalFallbackPolicy.decide(entitlement: entitlement, consumerWarm: consumerWarm, now: now()) {
         case .fallbackOnly(let reason):
-            return try await servedByConsumer(vin: vin, features: features, reason: reason)
+            return try await servedByConsumer(vin: vin, features: features, cachePolicy: cachePolicy, reason: reason)
 
         case .portalFirst:
+            // Overlap consumer-only domain fetches (software & connectivity) with the portal
+            // request instead of waiting for the portal sweep to finish first.
+            let missing = ProviderDomainSupportMap.domainsMissing(
+                from: .polestarDataPortal, suppliedBy: .polestarID)
+            async let overlayTask: ConsumerTelemetryOverlay? = (!missing.isEmpty && consumerWarm)
+                ? await consumer.consumerTelemetryOverlay(for: vin, features: features)
+                : nil
             do {
-                var state = try await portal.fetchVehicleState(vin: vin, features: features)
-                state = await overlayingConsumerOnlyDomains(state, vin: vin, features: features)
+                var state = try await portal.fetchVehicleState(
+                    vin: vin, features: features, cachePolicy: cachePolicy
+                )
+                // A live portal success proves entitlement without needing a periodic
+                // `/v1/vehicles` probe every 5 minutes.
+                cachedEntitlement = .entitled
+                entitlementCheckedAt = now()
+                let overlay = await overlayTask
+                state = await applyingConsumerOnlyDomains(
+                    state, vin: vin, features: features,
+                    consumerWarm: consumerWarm, overlay: overlay)
                 state.providerReport = ProviderCapabilityReport(
                     providerName: VehicleBrand.polestar.displayName,
                     channel: .polestarDataPortal,
@@ -175,12 +199,14 @@ actor PortalFallbackProvider: VehicleProviding, VehicleMetadataProviding {
                 try Task.checkCancellation()
                 return state
             } catch {
+                _ = await overlayTask
                 try rethrowIfCancelled(error)
+                recordPortalFailureEntitlement(error)
                 logger.warning("Developer Portal telemetry failed; trying Polestar ID: \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
                 guard await consumer.hasWarmSession else { throw error }
-                return try await servedByConsumer(vin: vin, features: features,
-                                                  reason: entitlement.explanation
-                                                    ?? L10n.text("The Developer Portal refresh failed."))
+                let note = cachedEntitlement?.explanation ?? entitlement.explanation
+                    ?? L10n.text("The Developer Portal refresh failed.")
+                return try await servedByConsumer(vin: vin, features: features, cachePolicy: cachePolicy, reason: note)
             }
         }
     }
@@ -188,14 +214,15 @@ actor PortalFallbackProvider: VehicleProviding, VehicleMetadataProviding {
     /// The portal is read-only and cannot serve these domains at all. On a mode whose catalog
     /// refuses writes this does not enable a command; it only stops the portal refresh from
     /// reporting a consumer-only domain as missing every time.
-    private func overlayingConsumerOnlyDomains(
-        _ state: VehicleState, vin: String, features: FeatureSelection
+    private func applyingConsumerOnlyDomains(
+        _ state: VehicleState, vin: String, features: FeatureSelection,
+        consumerWarm: Bool, overlay: ConsumerTelemetryOverlay?
     ) async -> VehicleState {
         let missing = ProviderDomainSupportMap.domainsMissing(
             from: .polestarDataPortal, suppliedBy: .polestarID)
-        guard !missing.isEmpty, await consumer.hasWarmSession else { return state }
+        guard !missing.isEmpty, consumerWarm else { return state }
         var merged = state
-        if let overlay = await consumer.consumerTelemetryOverlay(for: vin, features: features) {
+        if let overlay {
             if missing.contains(.software) { merged.softwareInfo = merged.softwareInfo ?? overlay.softwareInfo }
             if missing.contains(.connectivity) { merged.connectivity = merged.connectivity ?? overlay.connectivity }
         }
@@ -205,10 +232,31 @@ actor PortalFallbackProvider: VehicleProviding, VehicleMetadataProviding {
         return merged
     }
 
+    private func recordPortalFailureEntitlement(_ error: Error) {
+        let current = now()
+        guard let portalError = error as? PolestarDataPortalError else { return }
+        switch portalError {
+        case .appNotConfigured, .notConfigured:
+            cachedEntitlement = .credentialsMissing
+            entitlementCheckedAt = current
+        case .permissionDenied:
+            cachedEntitlement = .accessRevoked(retryAfter: nil)
+            entitlementCheckedAt = current
+        case .rateLimited(let retryAfter):
+            cachedEntitlement = .rateLimited(retryAfter: retryAfter.map { current.addingTimeInterval($0) })
+            entitlementCheckedAt = current
+        default:
+            if portalError.requiresAuthentication {
+                cachedEntitlement = .credentialsMissing
+                entitlementCheckedAt = current
+            }
+        }
+    }
+
     private func servedByConsumer(
-        vin: String, features: FeatureSelection, reason: String?
+        vin: String, features: FeatureSelection, cachePolicy: VehicleFetchCachePolicy, reason: String?
     ) async throws -> VehicleState {
-        var state = try await consumer.fetchVehicleState(vin: vin, features: features)
+        var state = try await consumer.fetchVehicleState(vin: vin, features: features, cachePolicy: cachePolicy)
         state.freshness.servedByFallback = true
         state.providerReport = ProviderCapabilityReport(
             providerName: VehicleBrand.polestar.displayName,
@@ -222,9 +270,17 @@ actor PortalFallbackProvider: VehicleProviding, VehicleMetadataProviding {
 
     private func currentEntitlement() async -> PortalEntitlement {
         let current = now()
-        if let cachedEntitlement, let checked = entitlementCheckedAt,
-           current.timeIntervalSince(checked) < Self.entitlementLifetime {
-            return cachedEntitlement
+        if let cachedEntitlement {
+            // Once entitled, stay entitled without polling `/v1/vehicles` every 5 minutes;
+            // real telemetry failures update `cachedEntitlement` directly. Only re-probe
+            // after `entitlementLifetime` when degraded to detect recovery.
+            if cachedEntitlement == .entitled {
+                return cachedEntitlement
+            }
+            if let checked = entitlementCheckedAt,
+               current.timeIntervalSince(checked) < Self.entitlementLifetime {
+                return cachedEntitlement
+            }
         }
         let value = await entitlementProbe(current)
         cachedEntitlement = value

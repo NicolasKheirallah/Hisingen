@@ -32,7 +32,15 @@ extension PolestarAPI {
     }
 
     func fetchVehicleState(vin: String, features: FeatureSelection) async throws -> VehicleState {
-        try await fetchVehicleStateImplementation(vin: vin, features: features)
+        try await fetchVehicleStateImplementation(vin: vin, features: features, cachePolicy: .respectTTL)
+    }
+
+    func fetchVehicleState(
+        vin: String,
+        features: FeatureSelection,
+        cachePolicy: VehicleFetchCachePolicy
+    ) async throws -> VehicleState {
+        try await fetchVehicleStateImplementation(vin: vin, features: features, cachePolicy: cachePolicy)
     }
 
     /// No telemetry fetch: identity is prepared by `prepareVehicle`/`reloadVehicleMetadata`
@@ -56,7 +64,11 @@ extension PolestarAPI {
         )
     }
 
-    func fetchVehicleStateImplementation(vin: String, features: FeatureSelection) async throws -> VehicleState {
+    func fetchVehicleStateImplementation(
+        vin: String,
+        features: FeatureSelection,
+        cachePolicy: VehicleFetchCachePolicy = .respectTTL
+    ) async throws -> VehicleState {
         let epoch = sessionEpoch
         try await prepareVehicle(vin: vin, features: features)
         try requireSession(epoch)
@@ -70,38 +82,13 @@ extension PolestarAPI {
         let carIdentity = identities[vin] ?? .empty
 
         let query = Self.telematicsQuery(features: features)
-        // Same rule as discovery: only provider-specific failures may degrade to "no
-        // telematics data". A swallowed 401 here used to produce an empty-looking state
-        // instead of a sign-in prompt, and a swallowed 429 looked like a dead battery read.
-        let graphQLStartedAt = now()
-        let response: GraphQLResponse<TelematicsPayloadDTO>?
-        do {
-            response = try await graphQL(
-                query: query,
-                variables: VINListVariables(vins: [vin]),
-                token: token,
-                operation: "vehicle telematics",
-                scope: .vehicle(vin)
-            )
-        } catch {
-            if Self.isRequestLevelFailure(error) { throw error }
-            logger.warning("Polestar vehicle telematics degraded (provider-specific): \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
-            response = nil
-        }
-        let telematics = response?.data?.carTelematicsV2
-
-        let battery = Self.matchingReading(telematics?.battery, vin: vin, vinOf: { $0.vin })
-        let odometer = Self.matchingReading(telematics?.odometer, vin: vin, vinOf: { $0.vin })
-        let health = Self.matchingReading(telematics?.health, vin: vin, vinOf: { $0.vin })
-
         let serviceToken = accessToken ?? token
 
         // Discovery may need to retry a 406 with the other grant, and only this actor holds
         // both. Idempotent and cheap.
         await installAlternateAccessTokenProviderIfNeeded()
 
-        let needsChargingContext = features.contains(.chargingDetails) || features.contains(.remoteCharging)
-            || battery == nil
+        let requestedChargingContext = features.contains(.chargingDetails) || features.contains(.remoteCharging)
         let modelProfile = VehicleCapabilityProfile(modelName: carIdentity.modelName)
         let needsExterior = features.contains(.exteriorStatus) || features.contains(.remoteLocks)
             || features.contains(.remoteWindows)
@@ -115,19 +102,39 @@ extension PolestarAPI {
         // Confirmation selections contain only remote-command features. They must hit the
         // backend on every three-second poll; the normal 15–90 second capability caches
         // would otherwise keep returning the pre-command value with a fresh local timestamp.
-        let bypassCommandCaches = !features.enabled.isEmpty
-            && features.enabled.isSubset(of: AppFeature.remoteFeatures)
+        // Manual refreshes also bypass display caches so ⌘R always fetches live values.
+        let bypassCommandCaches = cachePolicy == .bypassDisplayCaches
+            || (!features.enabled.isEmpty && features.enabled.isSubset(of: AppFeature.remoteFeatures))
+
+        // Start GraphQL telematics and all independent gRPC calls concurrently so the GraphQL
+        // round-trip overlaps the gRPC fan-out instead of serialising in front of it.
+        let graphQLStartedAt = now()
+        async let graphQLTask: GraphQLResponse<TelematicsPayloadDTO>? = {
+            do {
+                return try await self.graphQL(
+                    query: query,
+                    variables: VINListVariables(vins: [vin]),
+                    token: token,
+                    operation: "vehicle telematics",
+                    scope: .vehicle(vin)
+                )
+            } catch {
+                if Self.isRequestLevelFailure(error) { throw error }
+                self.logger.warning("Polestar vehicle telematics degraded (provider-specific): \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
+                return nil
+            }
+        }()
 
         let servicesStartedAt = now()
-        async let batteryExtrasTask = optionalBattery(
-            enabled: needsChargingContext || features.contains(.batteryDiagnostics) || battery == nil,
-            vin: vin, token: serviceToken
-        )
+        let eagerBatteryExtras = requestedChargingContext || features.contains(.batteryDiagnostics)
+        async let eagerBatteryExtrasTask: GrpcBatteryExtras? = eagerBatteryExtras
+            ? try await optionalBattery(enabled: true, vin: vin, token: serviceToken)
+            : nil
         async let availabilityTask = optionalAvailability(
             enabled: features.contains(.vehicleAvailability), vin: vin, token: serviceToken
         )
-        async let targetTask: CapabilityState<PCCSScalarRead> = optionalCapability(
-            .targetSOC, enabled: needsChargingContext, vin: vin,
+        async let eagerTargetTask: CapabilityState<PCCSScalarRead> = optionalCapability(
+            .targetSOC, enabled: requestedChargingContext, vin: vin,
             bypassCache: bypassCommandCaches
         ) { try await self.grpc.fetchTargetSoc(vin: vin, accessToken: serviceToken) }
         async let exteriorTask: CapabilityState<ExteriorSnapshot> = optionalCapability(
@@ -136,7 +143,8 @@ extension PolestarAPI {
         ) { try await self.grpc.fetchExterior(vin: vin, accessToken: serviceToken) }
         async let healthTask: CapabilityState<GrpcHealthReport> = optionalCapability(
             .health,
-            enabled: features.contains(.tyreAndWarnings) || features.contains(.vehicleHealth), vin: vin
+            enabled: features.contains(.tyreAndWarnings) || features.contains(.vehicleHealth), vin: vin,
+            bypassCache: bypassCommandCaches
         ) { try await self.grpc.fetchHealth(vin: vin, accessToken: serviceToken) }
         async let softwareTask: CapabilityState<VehicleSoftwareInfo> = optionalCapability(
             .software,
@@ -160,26 +168,26 @@ extension PolestarAPI {
             .climateTimers, enabled: needsClimateTimers, vin: vin, bypassCache: bypassCommandCaches
         ) { Optional(try await self.grpc.fetchClimateTimers(vin: vin, accessToken: serviceToken)) }
         async let tripsTask: CapabilityState<GrpcOdometerReport> = optionalCapability(
-            .trips, enabled: features.contains(.tripMeters), vin: vin
+            .trips, enabled: features.contains(.tripMeters), vin: vin, bypassCache: bypassCommandCaches
         ) { try await self.grpc.fetchOdometer(vin: vin, accessToken: serviceToken) }
         async let connectivityTask: CapabilityState<VehicleConnectivity> = optionalCapability(
             .connectivity,
             enabled: features.contains(.connectivityDiagnostics) && modelProfile.permits(.connectivity),
-            vin: vin
+            vin: vin, bypassCache: bypassCommandCaches
         ) { try await self.grpc.fetchConnectivity(vin: vin, accessToken: serviceToken) }
         async let airTask: CapabilityState<VehicleAirQuality> = optionalCapability(
             PolestarReading<VehicleAirQuality>.airQuality,
             enabled: needsAirQuality, vin: vin, bypassCache: bypassCommandCaches
         ) { try await self.grpc.fetchAirQuality(vin: vin, accessToken: serviceToken) }
         async let weatherTask: CapabilityState<VehicleWeather> = optionalCapability(
-            .weather, enabled: features.contains(.vehicleWeather), vin: vin
+            .weather, enabled: features.contains(.vehicleWeather), vin: vin, bypassCache: bypassCommandCaches
         ) { try await self.grpc.fetchWeather(vin: vin, accessToken: serviceToken) }
         async let locationTask: CapabilityState<VehicleLocation> = optionalCapability(
-            .location, enabled: features.contains(.vehicleLocation), vin: vin
+            .location, enabled: features.contains(.vehicleLocation), vin: vin, bypassCache: bypassCommandCaches
         ) { try await self.grpc.fetchLocation(vin: vin, accessToken: serviceToken) }
-        async let ampLimitTask: CapabilityState<PCCSScalarRead> = optionalCapability(
+        async let eagerAmpLimitTask: CapabilityState<PCCSScalarRead> = optionalCapability(
             .ampLimit,
-            enabled: needsChargingContext && modelProfile.permits(.chargingCurrentLimit), vin: vin,
+            enabled: requestedChargingContext && modelProfile.permits(.chargingCurrentLimit), vin: vin,
             bypassCache: bypassCommandCaches
         ) { try await self.grpc.fetchAmpLimit(vin: vin, accessToken: serviceToken) }
         async let chargeLocationsTask: CapabilityState<[ChargeLocationSnapshot]> = optionalCapability(
@@ -193,9 +201,44 @@ extension PolestarAPI {
                 || !features.enabled.isDisjoint(with: AppFeature.remoteFeatures), vin: vin
         ) { try await self.grpc.fetchMyCars(vin: vin, accessToken: serviceToken) }
 
-        let extras = try await batteryExtrasTask
+        let response = try await graphQLTask
+        let telematics = response?.data?.carTelematicsV2
+        let battery = Self.matchingReading(telematics?.battery, vin: vin, vinOf: { $0.vin })
+        let odometer = Self.matchingReading(telematics?.odometer, vin: vin, vinOf: { $0.vin })
+        let health = Self.matchingReading(telematics?.health, vin: vin, vinOf: { $0.vin })
+
+        // If GraphQL returned no battery and charging wasn't already requested eagerly, fall back
+        // to the gRPC charging endpoints now.
+        let fallbackToken = accessToken ?? serviceToken
+        let extras: GrpcBatteryExtras?
+        if eagerBatteryExtras {
+            extras = try await eagerBatteryExtrasTask
+        } else if battery == nil {
+            extras = try await optionalBattery(enabled: true, vin: vin, token: fallbackToken)
+        } else {
+            extras = try await eagerBatteryExtrasTask
+        }
+
+        let targetReading: CapabilityState<PCCSScalarRead>
+        let ampLimit: CapabilityState<PCCSScalarRead>
+        if !requestedChargingContext && battery == nil {
+            _ = try await eagerTargetTask
+            _ = try await eagerAmpLimitTask
+            async let fallbackTarget: CapabilityState<PCCSScalarRead> = optionalCapability(
+                .targetSOC, enabled: true, vin: vin, bypassCache: bypassCommandCaches
+            ) { try await self.grpc.fetchTargetSoc(vin: vin, accessToken: fallbackToken) }
+            async let fallbackAmp: CapabilityState<PCCSScalarRead> = optionalCapability(
+                .ampLimit, enabled: modelProfile.permits(.chargingCurrentLimit), vin: vin,
+                bypassCache: bypassCommandCaches
+            ) { try await self.grpc.fetchAmpLimit(vin: vin, accessToken: fallbackToken) }
+            targetReading = try await fallbackTarget
+            ampLimit = try await fallbackAmp
+        } else {
+            targetReading = try await eagerTargetTask
+            ampLimit = try await eagerAmpLimitTask
+        }
+
         let availabilityReport = try await availabilityTask
-        let targetReading = try await targetTask
         let chargeTarget = targetReading.value?.value
         let exterior = try await exteriorTask
         let c3Health = try await healthTask
@@ -208,7 +251,6 @@ extension PolestarAPI {
         let air = try await airTask
         let weather = try await weatherTask
         let location = try await locationTask
-        let ampLimit = try await ampLimitTask
         let chargeLocations = try await chargeLocationsTask
         let otaCapabilities = try await myCarsTask
 

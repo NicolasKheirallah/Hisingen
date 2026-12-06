@@ -8,10 +8,12 @@ extension AppDelegate: VehicleSessionControllerContext {
     }
 
     func showLoading() {
+        garageScanner?.interruptActiveScan()
         statusController.showLoading()
     }
 
     func setActiveVIN(_ vin: String?) {
+        garageScanner?.interruptActiveScan()
         statusController.activeVin = vin
     }
 
