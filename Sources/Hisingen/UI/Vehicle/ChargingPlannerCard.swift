@@ -190,11 +190,15 @@ struct ChargingPlannerCard: View {
     /// possible here. The manual grid intensity in Settings remains the emissions estimate's
     /// input and is never substituted for this line.
     private static func gridCarbon(preferences: PreferencesStore, zone: ElspotZone) async -> GridCarbonReading? {
-        guard ElectricityMapsClient.covers(preferences.marketCountry), preferences.hasElectricityMapsKey else { return nil }
+        guard let zoneID = ElectricityMapsClient.zoneID(
+            market: preferences.marketCountry,
+            swedishZone: zone,
+            europeanZone: preferences.europeanSpotZone
+        ), preferences.hasElectricityMapsKey else { return nil }
         let keychain = preferences.keychain
         return await Task.detached(priority: .utility) {
             guard let key = try? keychain.readElectricityMapsKey(), !key.isEmpty else { return nil }
-            return await ElectricityMapsClient().carbonIntensity(zone: zone, apiKey: key)
+            return await ElectricityMapsClient().carbonIntensity(zoneID: zoneID, apiKey: key)
         }.value
     }
 

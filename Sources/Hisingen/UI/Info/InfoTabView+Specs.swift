@@ -12,7 +12,9 @@ extension InfoTabView {
         if let color = state.identity.externalColour, !color.isEmpty {
             rows.append(KVRow(L10n.text("Exterior Paint"), color, symbol: "paintpalette"))
         }
-        if let doorCount = state.exteriorStatus?.physicalDoorCount, doorCount > 0 {
+        if let doors = state.identity.numberOfDoors, doors > 0 {
+            rows.append(KVRow(L10n.text("Doors"), "\(doors)", symbol: "car.side"))
+        } else if let doorCount = state.exteriorStatus?.physicalDoorCount, doorCount > 0 {
             rows.append(KVRow(L10n.text("Door Sensors Reported"), L10n.format("%d Doors", doorCount), symbol: "car.side", info: L10n.text("Count of physical door records returned by the vehicle API; this is not a decoded body-style specification.")))
         }
 

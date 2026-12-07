@@ -59,6 +59,20 @@ extension StatusItemController {
         )
         refreshItem.target = self
 
+        let dashboardWindowItem = menu.addItem(
+            withTitle: L10n.text("Open Dashboard Window"),
+            action: #selector(contextOpenDashboardWindow),
+            keyEquivalent: ""
+        )
+        dashboardWindowItem.target = self
+
+        let historyWindowItem = menu.addItem(
+            withTitle: L10n.text("Open History Window"),
+            action: #selector(contextOpenHistoryWindow),
+            keyEquivalent: ""
+        )
+        historyWindowItem.target = self
+
         if let location = latestState?.location,
            location.latitude != nil, location.longitude != nil {
             let mapsItem = menu.addItem(
@@ -595,6 +609,14 @@ extension StatusItemController {
 
     @objc func contextRefresh() {
         onRefresh()
+    }
+
+    @objc func contextOpenDashboardWindow() {
+        openDetachedWindow()
+    }
+
+    @objc func contextOpenHistoryWindow() {
+        openDetachedWindow(initialTab: .history)
     }
 
     @objc private func contextCheckForUpdates() {

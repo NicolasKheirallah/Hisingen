@@ -474,6 +474,11 @@ actor PolestarDataPortalAPI {
             throw PolestarDataPortalError.authenticationRequired(.expiredSession)
         }
         let apiError = try? JSONDecoder().decode(PolestarDataPortalAPIError.self, from: data)
+        if let requestID = apiError?.error.requestId?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !requestID.isEmpty,
+           !(200..<300).contains(response.statusCode) {
+            logger.warning("Polestar Data Portal HTTP \(response.statusCode) on \(path, privacy: .public) (code: \(apiError?.error.code ?? "unknown", privacy: .public), requestId: \(requestID, privacy: .public))")
+        }
         if response.statusCode == 403 {
             if let code = apiError?.error.code {
                 if code == "AUTHZ_VIN_UNAUTHORIZED" {

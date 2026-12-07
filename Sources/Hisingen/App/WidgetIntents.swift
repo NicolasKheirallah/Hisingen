@@ -44,6 +44,20 @@ final class WidgetIntentCommandHandler: VehicleWidgetCommandHandling {
             return await AutomationHandoff.send(.startChargingOverride, vehicle: vin, preferences: preferences, origin: .widget)
         case .startPreCleaning:
             return await AutomationHandoff.send(.startPreCleaning, vehicle: vin, preferences: preferences, origin: .widget)
+        case .stopClimate:
+            return await AutomationHandoff.send(.stopClimate, vehicle: vin, preferences: preferences, origin: .widget)
+        case .openTailgate:
+            return await AutomationHandoff.send(.openTailgate, vehicle: vin, preferences: preferences, origin: .widget)
+        case .closeTailgate:
+            return await AutomationHandoff.send(.closeTailgate, vehicle: vin, preferences: preferences, origin: .widget)
+        case .openWindows:
+            return await AutomationHandoff.send(.openWindows, vehicle: vin, preferences: preferences, origin: .widget)
+        case .closeWindows:
+            return await AutomationHandoff.send(.closeWindows, vehicle: vin, preferences: preferences, origin: .widget)
+        case .startEngine:
+            return await AutomationHandoff.send(.startEngine(runtimeMinutes: 15), vehicle: vin, preferences: preferences, origin: .widget)
+        case .stopEngine:
+            return await AutomationHandoff.send(.stopEngine, vehicle: vin, preferences: preferences, origin: .widget)
         case .refresh:
             // Refresh is not a remote command: it asks the same launch-installed action the
             // Shortcuts intent and the panel use, so there is no second refresh path.

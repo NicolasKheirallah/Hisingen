@@ -70,6 +70,8 @@ enum HomeSessionSync {
         var canWrite: @MainActor () -> Bool
         /// Tibber's own API, when the reader connected it. Tried before Home Assistant's `tibber.get_prices`.
         var tibberPrices: (@Sendable (Date, Date) async throws -> [HomePricePoint])?
+        /// ENTSO-E day-ahead spot prices for European zones outside Sweden when Tibber is absent.
+        var entsoePrices: (@Sendable (Date, Date) async throws -> [HomePricePoint])?
         /// The Tibber supplier's network fee, used when the charger has none of its own.
         var defaultNetworkFeeOrePerKwh: Double
         /// The grid tariff, which wins over the flat default when set: the fee then follows the clock.
@@ -80,6 +82,7 @@ enum HomeSessionSync {
              direct: (any DirectChargerProvider)? = nil, backfill: DateInterval? = nil,
              canWrite: @escaping @MainActor () -> Bool = { true },
              tibberPrices: (@Sendable (Date, Date) async throws -> [HomePricePoint])? = nil,
+             entsoePrices: (@Sendable (Date, Date) async throws -> [HomePricePoint])? = nil,
              defaultNetworkFeeOrePerKwh: Double = 0,
              defaultGridTariff: GridTariff? = nil) {
             self.defaultNetworkFeeOrePerKwh = defaultNetworkFeeOrePerKwh
@@ -94,6 +97,7 @@ enum HomeSessionSync {
             self.backfill = backfill
             self.canWrite = canWrite
             self.tibberPrices = tibberPrices
+            self.entsoePrices = entsoePrices
         }
     }
 
@@ -157,6 +161,12 @@ enum HomeSessionSync {
             tibber = await HomeTibberPrices.fetch(
                 client: client, home: pairing.tibberHome, from: priceFrom, to: priceTo, timeZone: pairing.timeZone)
             tibberSource = HomeSessionPricer.tibberSource
+        }
+        if tibber.isEmpty, let fetchENTSOE = environment.entsoePrices {
+            if let european = try? await fetchENTSOE(priceFrom, priceTo), !european.isEmpty {
+                tibber = european
+                tibberSource = HomeSessionPricer.entsoeSource
+            }
         }
         // An hourly contract bills the hour's average, so the slots are folded the way the planner folds them.
         tibber = environment.fallback.policy.contract.settle(tibber)

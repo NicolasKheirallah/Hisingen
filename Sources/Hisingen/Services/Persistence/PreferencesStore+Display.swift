@@ -166,6 +166,21 @@ extension PreferencesStore {
     func syncAppThemeStorageKey() {
         d.set(appTheme.rawValue, forKey: "app_theme")
     }
+    var globalHotkeys: GlobalHotkeySet {
+        get {
+            guard let data = d.data(forKey: "global_hotkeys_v1"),
+                  let decoded = try? JSONDecoder().decode(GlobalHotkeySet.self, from: data) else {
+                return .default
+            }
+            return decoded
+        }
+        set {
+            if let encoded = try? JSONEncoder().encode(newValue) {
+                d.set(encoded, forKey: "global_hotkeys_v1")
+            }
+        }
+    }
+
     func applyAppearance() {
         guard Bundle.main.bundleURL.pathExtension == "app" else { return }
         NSApplication.shared.appearance = appearanceMode.nsAppearance

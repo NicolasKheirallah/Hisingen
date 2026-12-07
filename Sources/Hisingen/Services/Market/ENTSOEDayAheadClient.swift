@@ -90,6 +90,16 @@ actor ENTSOEDayAheadClient {
         return result
     }
 
+    /// Historical day-ahead prices covering `[start, end)` for pricing imported charging sessions
+    /// outside Sweden when Tibber is not connected.
+    func prices(zone: EuropeanSpotZone, token: String, from start: Date, to end: Date) async -> EuropeanSpotPrices? {
+        guard !token.isEmpty, end > start,
+              let url = requestURL(zone: zone, token: token, from: start, to: end) else { return nil }
+        let outcome = await fetch(url: url, zone: zone)
+        if case .prices(let prices) = outcome { return prices }
+        return nil
+    }
+
     /// One request for a token the reader is about to save. It bypasses the cache on purpose:
     /// a cached answer belongs to the token that produced it, so it cannot confirm a new one.
     func verify(zone: EuropeanSpotZone, token: String, now: Date = .now) async -> ENTSOEDayAheadOutcome {
@@ -118,6 +128,11 @@ actor ENTSOEDayAheadClient {
     private func requestURL(zone: EuropeanSpotZone, token: String, now: Date) -> URL? {
         let start = zone.calendar.startOfDay(for: now)
         guard let end = zone.calendar.date(byAdding: .day, value: 2, to: start) else { return nil }
+        return requestURL(zone: zone, token: token, from: start, to: end)
+    }
+
+    func requestURL(zone: EuropeanSpotZone, token: String, from start: Date, to end: Date) -> URL? {
+        guard end > start else { return nil }
         let format = DateFormatter()
         format.calendar = Calendar(identifier: .gregorian)
         format.locale = Locale(identifier: "en_US_POSIX")

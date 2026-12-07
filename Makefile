@@ -125,6 +125,7 @@ app: $(if $(SKIP_BUILD),,build)
 	cp Resources/Info.plist $(APP)/Contents/Info.plist
 	sh Scripts/configure-updater.sh $(APP)/Contents/Info.plist
 	cp Resources/Hisingen.icns $(APP)/Contents/Resources/Hisingen.icns
+	cp Resources/Hisingen.sdef $(APP)/Contents/Resources/Hisingen.sdef
 	cp LICENSE THIRD_PARTY_NOTICES.md $(APP)/Contents/Resources/
 	@if [ -n "$(SPARKLE_LICENSE)" ] && [ -f "$(SPARKLE_LICENSE)" ]; then \
 		cp "$(SPARKLE_LICENSE)" "$(APP)/Contents/Resources/Sparkle-LICENSE.txt"; \

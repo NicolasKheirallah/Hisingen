@@ -33,6 +33,8 @@ struct SettingsDisplayCard: View {
                 unitsSection
                 Divider().opacity(HisingenTheme.dividerOpacity)
                 launchAtLoginRow
+                Divider().opacity(HisingenTheme.dividerOpacity)
+                SettingsHotkeysSection(binder: binder)
             }
         }
         .onAppear {

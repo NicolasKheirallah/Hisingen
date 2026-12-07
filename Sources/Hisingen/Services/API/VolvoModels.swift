@@ -123,6 +123,7 @@ struct VolvoVehicleDetailsDTO: Decodable, Sendable {
     let externalColour: String?
     let gearbox: String?
     let batteryCapacityKWH: Double?
+    let numberOfDoors: Int?
     let images: Images?
     let specifications: Specifications?
 
@@ -133,9 +134,10 @@ struct VolvoVehicleDetailsDTO: Decodable, Sendable {
         let enginePowerKw: Double?
         let grossWeightKg: Int?
         let numberOfSeats: Int?
+        let numberOfDoors: Int?
 
         private enum CodingKeys: String, CodingKey {
-            case driveType, enginePowerKw, grossWeightKg, numberOfSeats
+            case driveType, enginePowerKw, grossWeightKg, numberOfSeats, numberOfDoors
         }
 
         init(from decoder: Decoder) throws {
@@ -144,6 +146,7 @@ struct VolvoVehicleDetailsDTO: Decodable, Sendable {
             enginePowerKw = try? c.decodeIfPresent(Double.self, forKey: .enginePowerKw)
             grossWeightKg = try? c.decodeIfPresent(Int.self, forKey: .grossWeightKg)
             numberOfSeats = try? c.decodeIfPresent(Int.self, forKey: .numberOfSeats)
+            numberOfDoors = try? c.decodeIfPresent(Int.self, forKey: .numberOfDoors)
         }
     }
 
@@ -179,7 +182,7 @@ extension VolvoVehicleDetailsDTO {
     // Custom decoding lives in an extension so the memberwise initializer is still synthesized
     // for the placeholder built in `fetchVehicleStateImplementation`.
     private enum CodingKeys: String, CodingKey {
-        case vin, modelYear, descriptions, fuelType, gearbox, batteryCapacityKWH, images, specifications
+        case vin, modelYear, descriptions, fuelType, gearbox, batteryCapacityKWH, numberOfDoors, images, specifications
         case externalColour, externalColours
     }
 
@@ -200,7 +203,9 @@ extension VolvoVehicleDetailsDTO {
         batteryCapacityKWH = try c.decodeIfPresent(Double.self, forKey: .batteryCapacityKWH)
         images = try c.decodeIfPresent(Images.self, forKey: .images)
         // Optional as a whole, so a malformed block cannot take the rest of the details with it.
-        specifications = try? c.decodeIfPresent(Specifications.self, forKey: .specifications)
+        let decodedSpecs = try? c.decodeIfPresent(Specifications.self, forKey: .specifications)
+        specifications = decodedSpecs
+        numberOfDoors = (try? c.decodeIfPresent(Int.self, forKey: .numberOfDoors)) ?? decodedSpecs?.numberOfDoors
         // The Connected Vehicle API v2 vehicle-details payload has been seen both as a flat
         // `externalColour` string and as an `externalColours` array (of `{value}`/`{name}`
         // objects, or bare strings). Collapse either to the single display string the app uses.

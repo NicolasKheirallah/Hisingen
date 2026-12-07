@@ -62,6 +62,32 @@ struct SolarAndGridCarbonTests {
         #expect(items.contains { $0.name == "zone" && $0.value == "SE-SE4" })
     }
 
+    @Test
+    func europeanZonesMapToElectricityMapsIdentifiers() throws {
+        #expect(ElectricityMapsClient.zoneID(for: .no1) == "NO-NO1")
+        #expect(ElectricityMapsClient.zoneID(for: .no5) == "NO-NO5")
+        #expect(ElectricityMapsClient.zoneID(for: .dk1) == "DK-DK1")
+        #expect(ElectricityMapsClient.zoneID(for: .dk2) == "DK-DK2")
+        #expect(ElectricityMapsClient.zoneID(for: .fi) == "FI")
+        #expect(ElectricityMapsClient.zoneID(for: .deLu) == "DE")
+        #expect(ElectricityMapsClient.zoneID(for: .fr) == "FR")
+        #expect(ElectricityMapsClient.zoneID(for: .nl) == "NL")
+        #expect(ElectricityMapsClient.zoneID(for: .be) == "BE")
+        #expect(ElectricityMapsClient.zoneID(for: .at) == "AT")
+
+        #expect(ElectricityMapsClient.covers(market: .sweden, europeanZone: nil))
+        #expect(ElectricityMapsClient.covers(market: .other, europeanZone: .no1))
+        #expect(!ElectricityMapsClient.covers(market: .other, europeanZone: nil))
+
+        #expect(ElectricityMapsClient.zoneID(market: .sweden, swedishZone: .se3, europeanZone: .deLu) == "SE-SE3")
+        #expect(ElectricityMapsClient.zoneID(market: .other, swedishZone: .se3, europeanZone: .deLu) == "DE")
+        #expect(ElectricityMapsClient.zoneID(market: .other, swedishZone: .se3, europeanZone: nil) == nil)
+
+        let url = try #require(ElectricityMapsClient.url(zone: .no2))
+        let items = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+        #expect(items.contains { $0.name == "zone" && $0.value == "NO-NO2" })
+    }
+
     @Test @MainActor
     func theGridCarbonKeyIsOffByDefaultAndRoundTrips() throws {
         let scoped = ScopedPreferences(label: "GridCarbonKey")

@@ -7,10 +7,18 @@ import Foundation
 /// Parsing is pure: it reads tokens and the saved climate default, never preferences, a provider
 /// or the database. A malformed invocation therefore fails before any session, keychain or SQLite
 /// work starts, and the parser is testable without an app.
+enum CommandLineExportFormat: String, Equatable, Sendable {
+    case csv
+    case json
+}
+
 enum CommandLineInvocation: Equatable {
     case help
     case vehicles(json: Bool, refresh: Bool)
     case send(CommandLineSendRequest, json: Bool)
+    case routines(json: Bool)
+    case chargers(json: Bool)
+    case exportSessions(vin: String?, format: CommandLineExportFormat)
 }
 
 struct CommandLineSendRequest: Equatable {
@@ -51,7 +59,7 @@ struct CommandLineCommandSpec: Sendable, Equatable {
 enum CommandLineArguments {
     /// Values that consume the next token. Every other `--name` is a switch, so a mistyped
     /// `--confirm=true` is refused instead of silently sending an unconfirmed command.
-    static let valueOptions: Set<String> = ["vin", "temperature", "amps", "soc", "start", "stop", "weekdays"]
+    static let valueOptions: Set<String> = ["vin", "temperature", "amps", "soc", "start", "stop", "weekdays", "format"]
 
     /// The options every command reads, handled once by `CommandLineInvocation.parse`.
     static let invocationOptions: Set<String> = ["json", "confirm", "vin", "refresh"]
@@ -89,6 +97,26 @@ extension CommandLineInvocation {
 
         case "send":
             return try parseSend(rest, defaults: defaults)
+
+        case "routines":
+            let operands = try CommandLineOperands.parse(rest, allowing: ["json"])
+            return .routines(json: operands.isOn("json"))
+
+        case "chargers":
+            let operands = try CommandLineOperands.parse(rest, allowing: ["json"])
+            return .chargers(json: operands.isOn("json"))
+
+        case "export":
+            let operands = try CommandLineOperands.parse(rest, allowing: ["vin", "format"])
+            let target = operands.positionals.first?.lowercased() ?? "sessions"
+            guard target == "sessions" else {
+                throw CommandLineUsageError(message: L10n.format("Unsupported export target \"%@\". Use \"sessions\".", target))
+            }
+            let rawFormat = (operands.values["format"] ?? "csv").lowercased()
+            guard let format = CommandLineExportFormat(rawValue: rawFormat) else {
+                throw CommandLineUsageError(message: L10n.format("Unsupported export format \"%@\". Use \"csv\" or \"json\".", rawFormat))
+            }
+            return .exportSessions(vin: operands.values["vin"], format: format)
 
         default:
             throw CommandLineUsageError(message: L10n.format("Unknown command \"%@\".", subcommand))

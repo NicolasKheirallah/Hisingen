@@ -54,6 +54,13 @@ enum VehicleControlAction: String, CaseIterable, Sendable {
     case honk
     case chargeNow
     case preCleaning
+    case stopClimate
+    case openTailgate
+    case closeTailgate
+    case openWindows
+    case closeWindows
+    case startEngine
+    case stopEngine
 
     var command: VehicleWidgetCommand {
         switch self {
@@ -61,6 +68,13 @@ enum VehicleControlAction: String, CaseIterable, Sendable {
         case .honk: return .honkAndFlash
         case .chargeNow: return .startChargingOverride
         case .preCleaning: return .startPreCleaning
+        case .stopClimate: return .stopClimate
+        case .openTailgate: return .openTailgate
+        case .closeTailgate: return .closeTailgate
+        case .openWindows: return .openWindows
+        case .closeWindows: return .closeWindows
+        case .startEngine: return .startEngine
+        case .stopEngine: return .stopEngine
         }
     }
 
@@ -70,6 +84,13 @@ enum VehicleControlAction: String, CaseIterable, Sendable {
         case .honk: return "io.kheirallah.hisingen.control.honk"
         case .chargeNow: return "io.kheirallah.hisingen.control.charge-now"
         case .preCleaning: return "io.kheirallah.hisingen.control.precleaning"
+        case .stopClimate: return "io.kheirallah.hisingen.control.stop-climate"
+        case .openTailgate: return "io.kheirallah.hisingen.control.open-tailgate"
+        case .closeTailgate: return "io.kheirallah.hisingen.control.close-tailgate"
+        case .openWindows: return "io.kheirallah.hisingen.control.open-windows"
+        case .closeWindows: return "io.kheirallah.hisingen.control.close-windows"
+        case .startEngine: return "io.kheirallah.hisingen.control.start-engine"
+        case .stopEngine: return "io.kheirallah.hisingen.control.stop-engine"
         }
     }
 }
@@ -145,5 +166,89 @@ struct VehiclePreCleaningControl: ControlWidget {
             }
         }
         .displayName("Start Cabin Pre-Cleaning")
+    }
+}
+
+@available(macOS 26.0, *)
+struct VehicleStopClimateControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: VehicleControlAction.stopClimate.kind, provider: SelectedVehicleProvider()) { value in
+            ControlWidgetButton(action: WidgetStopClimateIntent(vehicle: value.vin)) {
+                Label("Stop Climate", systemImage: "fan.slash")
+            }
+        }
+        .displayName("Stop Cabin Climate")
+    }
+}
+
+@available(macOS 26.0, *)
+struct VehicleOpenTailgateControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: VehicleControlAction.openTailgate.kind, provider: SelectedVehicleProvider()) { value in
+            ControlWidgetButton(action: WidgetOpenTailgateIntent(vehicle: value.vin)) {
+                Label("Open Tailgate", systemImage: "car.rear.and.tire.marks")
+            }
+        }
+        .displayName("Open Tailgate")
+    }
+}
+
+@available(macOS 26.0, *)
+struct VehicleCloseTailgateControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: VehicleControlAction.closeTailgate.kind, provider: SelectedVehicleProvider()) { value in
+            ControlWidgetButton(action: WidgetCloseTailgateIntent(vehicle: value.vin)) {
+                Label("Close Tailgate", systemImage: "car.rear")
+            }
+        }
+        .displayName("Close Tailgate")
+    }
+}
+
+@available(macOS 26.0, *)
+struct VehicleOpenWindowsControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: VehicleControlAction.openWindows.kind, provider: SelectedVehicleProvider()) { value in
+            ControlWidgetButton(action: WidgetOpenWindowsIntent(vehicle: value.vin)) {
+                Label("Open Windows", systemImage: "window.shade.open")
+            }
+        }
+        .displayName("Open Windows")
+    }
+}
+
+@available(macOS 26.0, *)
+struct VehicleCloseWindowsControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: VehicleControlAction.closeWindows.kind, provider: SelectedVehicleProvider()) { value in
+            ControlWidgetButton(action: WidgetCloseWindowsIntent(vehicle: value.vin)) {
+                Label("Close Windows", systemImage: "window.shade.closed")
+            }
+        }
+        .displayName("Close Windows")
+    }
+}
+
+@available(macOS 26.0, *)
+struct VehicleStartEngineControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: VehicleControlAction.startEngine.kind, provider: SelectedVehicleProvider()) { value in
+            ControlWidgetButton(action: WidgetStartEngineIntent(vehicle: value.vin)) {
+                Label("Start Engine", systemImage: "engine.combustion")
+            }
+        }
+        .displayName("Start Engine")
+    }
+}
+
+@available(macOS 26.0, *)
+struct VehicleStopEngineControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: VehicleControlAction.stopEngine.kind, provider: SelectedVehicleProvider()) { value in
+            ControlWidgetButton(action: WidgetStopEngineIntent(vehicle: value.vin)) {
+                Label("Stop Engine", systemImage: "power")
+            }
+        }
+        .displayName("Stop Engine")
     }
 }

@@ -78,6 +78,7 @@ struct HisingenContentView: View {
 
     @State private var selectedTab: TabRef
     @State private var historyJumpTarget: String?
+    @State private var showCommandPalette = false
     @State private var historySessionTarget: String?
     @State private var planJumpTarget: TabItemID?
     @State private var chargeLocationTarget: String?
@@ -111,7 +112,7 @@ struct HisingenContentView: View {
     private static let scrollTopAnchor = "hisingen.scrollTop"
     @Namespace private var tabIndicatorNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.preferencesStore) private var preferences
+    @Environment(\.preferencesStore) var preferences
 
 
     @AppStorage("app_theme") private var appTheme: AppTheme = .hisingen
@@ -371,6 +372,28 @@ struct HisingenContentView: View {
         // Height comes pre-clamped by PanelLayout to what fits below the menu bar.
         .frame(width: layout.width, height: layout.height, alignment: .topLeading)
         .clipped()
+        .overlay {
+            if showCommandPalette {
+                ZStack {
+                    Color.black.opacity(0.24)
+                        .ignoresSafeArea()
+                        .onTapGesture { showCommandPalette = false }
+                    CommandPaletteView(
+                        items: buildCommandPaletteItems(),
+                        onSelect: { item in
+                            showCommandPalette = false
+                            handleCommandPaletteItem(item)
+                        },
+                        onDismiss: { showCommandPalette = false }
+                    )
+                    .padding(.horizontal, 14)
+                    .padding(.top, 24)
+                }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .hisingenToggleCommandPalette)) { _ in
+            showCommandPalette.toggle()
+        }
         // Hierarchical styles resolve to the palette, not to the system's vibrant labels:
         // `.secondary` over the panel material blends with whatever window sits behind the
         // panel and measured 3.2 to 3.5:1 over a dark one. `inkMuted` is the token the contrast
@@ -553,7 +576,7 @@ struct HisingenContentView: View {
         open(.settings)
     }
 
-    private func open(_ destination: TabRef) {
+    func open(_ destination: TabRef) {
         guard tabComposition.isVisible(destination) else { return }
         navigationRevision &+= 1
         withAnimation(tabIndicatorAnimation) { select(destination) }

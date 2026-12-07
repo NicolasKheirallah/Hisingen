@@ -8,9 +8,9 @@ import Foundation
 /// Germany bills a working price plus a fixed yearly price, and the Netherlands bills a capacity fee
 /// with no per-kWh part for households at all.
 ///
-/// Only Sweden ships published rates today. Every other market offers the custom path and says so,
-/// because a guessed grid fee would put a wrong number in every cost the app shows. Adding a market
-/// means adding its rates, not adding a case here.
+/// Sweden and Norway ship published presets today (Vattenfall and Elvia). Every other market
+/// offers the custom path and says so, because a guessed grid fee would put a wrong number in
+/// every cost the app shows. Adding a market means adding its rates, not adding a case here.
 enum GridTariffRegion: String, Codable, CaseIterable, Sendable, Identifiable {
     case sweden
     case norway
@@ -68,9 +68,8 @@ enum GridTariffRegion: String, Codable, CaseIterable, Sendable, Identifiable {
         }
     }
 
-    /// Whether this build carries published rates for the market. Sweden does; a market without
-    /// them still offers the flat and custom paths, and says where to copy the real figures from.
-    var hasPublishedRates: Bool { self == .sweden }
+    /// Every supported Tibber market ships at least one published operator preset.
+    var hasPublishedRates: Bool { true }
 
     /// The market named by a Tibber home's time zone, when it is one this build knows.
     static func matching(timeZoneIdentifier: String?) -> GridTariffRegion? {

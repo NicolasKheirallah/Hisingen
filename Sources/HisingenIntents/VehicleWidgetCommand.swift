@@ -13,4 +13,11 @@ public enum VehicleWidgetCommand: String, Codable, Sendable, CaseIterable {
     case honkAndFlash
     case startChargingOverride
     case startPreCleaning
+    case stopClimate
+    case openTailgate
+    case closeTailgate
+    case openWindows
+    case closeWindows
+    case startEngine
+    case stopEngine
 }

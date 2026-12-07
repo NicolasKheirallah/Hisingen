@@ -341,10 +341,10 @@ struct GridTariffCalculationTests {
 
 @Suite("Grid tariff market")
 struct GridTariffRegionTests {
-    @Test("The picker offers the markets Tibber sells electricity in, and Sweden is the only one with rates")
+    @Test("The picker offers all five Tibber markets, and every market ships a published preset")
     func markets() {
         #expect(GridTariffRegion.allCases.count == 5)
-        #expect(GridTariffRegion.allCases.filter(\.hasPublishedRates) == [.sweden])
+        #expect(GridTariffRegion.allCases.filter(\.hasPublishedRates) == GridTariffRegion.allCases)
     }
 
     @Test("Every market keeps its own clock, and Sweden's is the Stockholm calendar the prices were read against")

@@ -33,6 +33,9 @@ struct APILogEntry: Codable, Equatable, Sendable {
     /// `semanticErrorType` be derived from structure rather than parsed back out of text.
     let grpcStatus: String?
     let grpcMessage: String?
+    /// Provider-supplied request correlation identifier (such as Polestar Data Portal's
+    /// `error.requestId`), kept for support triage. Optional so older persisted logs decode.
+    let providerRequestID: String?
     /// True when the exchange failed before any HTTP response arrived (DNS, TLS, timeout,
     /// connection loss, cancellation-adjacent teardown). Separates "the server returned no
     /// status" from "the status was not recorded".
@@ -51,7 +54,8 @@ struct APILogEntry: Codable, Equatable, Sendable {
          operation: String, statusCode: Int?, responseBytes: Int?,
          responsePayloadJSON: String?, payloadOmissionReason: String? = nil,
          durationMilliseconds: Int, errorType: String?, semanticErrorType: String? = nil,
-         grpcStatus: String? = nil, grpcMessage: String? = nil, transportError: Bool? = nil,
+         grpcStatus: String? = nil, grpcMessage: String? = nil, providerRequestID: String? = nil,
+         transportError: Bool? = nil,
          appVersion: String? = nil, appBuild: String? = nil,
          processIdentifier: Int32? = nil, launchIdentifier: String? = nil,
          logicalOperationID: String? = nil, attempt: Int? = nil,
@@ -72,6 +76,7 @@ struct APILogEntry: Codable, Equatable, Sendable {
         self.semanticErrorType = semanticErrorType
         self.grpcStatus = grpcStatus
         self.grpcMessage = grpcMessage
+        self.providerRequestID = providerRequestID
         self.transportError = transportError
         self.appVersion = appVersion
         self.appBuild = appBuild
@@ -91,7 +96,8 @@ struct APILogEntry: Codable, Equatable, Sendable {
             responsePayloadJSON: nil, payloadOmissionReason: "retentionBudget",
             durationMilliseconds: durationMilliseconds, errorType: errorType,
             semanticErrorType: semanticErrorType, grpcStatus: grpcStatus,
-            grpcMessage: grpcMessage, transportError: transportError,
+            grpcMessage: grpcMessage, providerRequestID: providerRequestID,
+            transportError: transportError,
             appVersion: appVersion, appBuild: appBuild,
             processIdentifier: processIdentifier, launchIdentifier: launchIdentifier,
             logicalOperationID: logicalOperationID, attempt: attempt,
@@ -166,7 +172,7 @@ actor APIDiagnosticLogStore {
 
     func record(provider: APILogProvider, request: URLRequest?, operation: String,
                 scope: VehicleLogScope = .account,
-                grpcStatus: String? = nil, grpcMessage: String? = nil,
+                grpcStatus: String? = nil, grpcMessage: String? = nil, providerRequestID: String? = nil,
                 statusCode: Int? = nil, responseBytes: Int? = nil, responseData: Data? = nil,
                 startedAt: Date, error: Error? = nil, timestamp overrideTimestamp: Date? = nil,
                 semanticErrorType: String? = nil, logicalOperationID: String? = nil, attempt: Int? = nil) {
@@ -192,6 +198,8 @@ actor APIDiagnosticLogStore {
         let derivedSemanticError = sensitiveResponse ? nil : (
             Self.semanticError(in: responseData) ?? Self.grpcSemanticError(status: normalizedGRPCStatus, in: operation)
         )
+        let resolvedRequestID = providerRequestID.flatMap(Self.normalizeRequestID)
+            ?? (sensitiveResponse ? nil : Self.extractProviderRequestID(in: responseData))
         let entry = APILogEntry(
             // Request start, not completion – keeps exports correlatable with the
             // unified log's timestamps for the same request.
@@ -209,6 +217,7 @@ actor APIDiagnosticLogStore {
             semanticErrorType: semanticErrorType ?? derivedSemanticError,
             grpcStatus: normalizedGRPCStatus,
             grpcMessage: normalizedGRPCMessage,
+            providerRequestID: resolvedRequestID,
             transportError: (error != nil && statusCode == nil && normalizedGRPCStatus == nil) ? true : nil,
             appVersion: Self.appVersion,
             appBuild: Self.appBuild,
@@ -650,6 +659,22 @@ actor APIDiagnosticLogStore {
         // failure: 86 of them in one day, all of them healthy.
         guard containsAnyPropertyError(in: object), !containsUsableReading(in: object) else { return nil }
         return "property:unavailable"
+    }
+
+    /// Extracts an opaque server request correlation ID (`error.requestId`) from a provider
+    /// error body when present. Never called for sensitive responses.
+    private static func extractProviderRequestID(in data: Data?) -> String? {
+        guard let data,
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let errorObject = object["error"] as? [String: Any],
+              let raw = errorObject["requestId"] as? String else { return nil }
+        return normalizeRequestID(raw)
+    }
+
+    private static func normalizeRequestID(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return String(trimmed.prefix(128))
     }
 
     /// The same concept ships under three spellings: the specification documents `NOT_SUPPORTED`,

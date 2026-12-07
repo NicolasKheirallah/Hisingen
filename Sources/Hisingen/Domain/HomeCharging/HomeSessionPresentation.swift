@@ -57,6 +57,7 @@ struct WallboxSessionPresentation: Equatable {
         case .totalTibberAverage: return L10n.text("Only the session total was available, so this is an estimate.")
         case .totalSpotPolicy: return L10n.text("Only the session total was available, so this is an estimate.")
         case .totalFixedTariff: return L10n.text("Only the session total was available, so this is an estimate.")
+        case .dayAheadSpotEstimate: return L10n.text("Priced from day-ahead spot prices, so this is an estimate.")
         }
     }
 }

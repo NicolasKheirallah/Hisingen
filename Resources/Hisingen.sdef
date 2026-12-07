@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
+<dictionary title="Hisingen Terminology">
+    <suite name="Hisingen Suite" code="HSNG" description="Vehicle telemetry and remote commands for Polestar and Volvo vehicles.">
+        <command name="vehicle status" code="HSNGSTAT" description="Returns a summary of the selected or named vehicle's current battery, range, charging, and lock state.">
+            <cocoa class="HisingenVehicleStatusScriptCommand"/>
+            <parameter name="vehicle" code="VHCL" type="text" optional="yes" description="Optional vehicle nickname, model name, or VIN.">
+                <cocoa key="vehicle"/>
+            </parameter>
+            <result type="text" description="Formatted vehicle status summary."/>
+        </command>
+
+        <command name="refresh vehicle" code="HSNGRFSH" description="Requests a fresh telemetry sync for the active vehicle.">
+            <cocoa class="HisingenRefreshScriptCommand"/>
+            <result type="text" description="Confirmation that a refresh was requested."/>
+        </command>
+
+        <command name="send vehicle command" code="HSNGCMND" description="Dispatches a supported remote command through Hisingen's capability and confirmation gates.">
+            <cocoa class="HisingenSendCommandScriptCommand"/>
+            <direct-parameter type="text" description="Command name (for example: lock, start-climate, stop-climate, charge-now, honk-and-flash)."/>
+            <parameter name="vehicle" code="VHCL" type="text" optional="yes" description="Optional vehicle nickname, model name, or VIN.">
+                <cocoa key="vehicle"/>
+            </parameter>
+            <result type="text" description="Result or refusal message from Hisingen."/>
+        </command>
+    </suite>
+</dictionary>

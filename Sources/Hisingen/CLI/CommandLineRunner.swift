@@ -48,6 +48,74 @@ struct CommandLineRunner {
                 output.writeError(error.localizedDescription)
                 return CommandLineExit.failure.rawValue
             }
+
+        case .routines(let json):
+            let routines = PreferencesStore.shared.commandRoutines
+            if json {
+                let payload = routines.map {
+                    ["id": $0.id.uuidString, "name": $0.name, "steps": "\($0.steps.count)"]
+                }
+                if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]),
+                   let text = String(data: data, encoding: .utf8) {
+                    output.write(text)
+                }
+            } else if routines.isEmpty {
+                output.write(L10n.text("No saved routines."))
+            } else {
+                let lines = routines.map { "\($0.name) (\($0.steps.count) steps)" }
+                output.write(lines.joined(separator: "\n"))
+            }
+            return CommandLineExit.success.rawValue
+
+        case .chargers(let json):
+            let store = HomeChargingStore(defaults: PreferencesStore.shared.d, keychain: PreferencesStore.shared.keychain)
+            let pairings = store.pairings
+            if json {
+                let payload = pairings.map {
+                    ["chargerId": $0.chargerID, "name": $0.chargerName, "source": $0.source.rawValue, "vin": $0.vin]
+                }
+                if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]),
+                   let text = String(data: data, encoding: .utf8) {
+                    output.write(text)
+                }
+            } else if pairings.isEmpty {
+                output.write(L10n.text("No paired home chargers."))
+            } else {
+                let lines = pairings.map { "\($0.chargerName) [\($0.source.rawValue)] -> \($0.vin)" }
+                output.write(lines.joined(separator: "\n"))
+            }
+            return CommandLineExit.success.rawValue
+
+        case .exportSessions(let vinArg, let format):
+            let preferences = PreferencesStore.shared
+            let vin = vinArg ?? preferences.vin
+            guard !vin.isEmpty else {
+                output.writeError(L10n.text("No vehicle selected. Pass --vin <vin>."))
+                return CommandLineExit.usage.rawValue
+            }
+            let capacity = AutomationHandoff.sharedStateStore.snapshot(for: vin)?
+                .configuredCapacityReference(specification: preferences.vehicleSpecificationOverride(for: vin)).kwh
+            let ledger = VehicleDatabase.shared.charging
+            let sessions = ledger.recentChargingSessions(for: vin, limit: 100_000)
+                .map { ledger.domainSession(from: $0, usableCapacityKwh: capacity) }
+            switch format {
+            case .csv:
+                output.write(ChargingHistoryExport.csv(
+                    sessions: sessions,
+                    tariffPricePerKwh: preferences.electricityPricePerKwh,
+                    currencySymbol: preferences.currencySymbol,
+                    ratePolicy: preferences.electricityRatePolicy
+                ))
+            case .json:
+                let encoder = JSONEncoder()
+                encoder.dateEncodingStrategy = .iso8601
+                encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+                if let data = try? encoder.encode(sessions),
+                   let text = String(data: data, encoding: .utf8) {
+                    output.write(text)
+                }
+            }
+            return CommandLineExit.success.rawValue
         }
     }
 }
@@ -55,7 +123,7 @@ struct CommandLineRunner {
 /// The text `hisingen cli help` prints, and the block every usage error repeats. Kept beside the
 /// parser so a new subcommand cannot ship without the help naming it.
 enum CommandLineHelp {
-    static let usage = L10n.text("Usage: hisingen cli vehicles [--json] [--refresh]\n       hisingen cli send <command> [value] [--vin <vin or name>] [--confirm] [--json]\n       hisingen cli help")
+    static let usage = L10n.text("Usage: hisingen cli vehicles [--json] [--refresh]\n       hisingen cli send <command> [value] [--vin <vin or name>] [--confirm] [--json]\n       hisingen cli routines [--json]\n       hisingen cli chargers [--json]\n       hisingen cli export sessions [--vin <vin>] [--format csv|json]\n       hisingen cli help")
 
     static var text: String {
         let commands = CommandLineCommandTable.specs
@@ -195,7 +263,7 @@ enum CommandLineEntryPoint {
                 case .standalone:
                     break
                 }
-            case .help, .vehicles:
+            case .help, .vehicles, .routines, .chargers, .exportSessions:
                 break
             }
         }
@@ -221,7 +289,7 @@ enum CommandLineEntryPoint {
         case .vehicles(json: _, refresh: true):
             output.writeError(message)
             return CommandLineExit.notSent.rawValue
-        case .help, .vehicles:
+        case .help, .vehicles, .routines, .chargers, .exportSessions:
             return CommandLineExit.failure.rawValue
         }
     }

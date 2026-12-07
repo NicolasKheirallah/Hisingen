@@ -44,6 +44,7 @@ extension VehicleState {
     var enginePowerKw: Double? { identity.enginePowerKw }
     var grossWeightKg: Int? { identity.grossWeightKg }
     var numberOfSeats: Int? { identity.numberOfSeats }
+    var numberOfDoors: Int? { identity.numberOfDoors }
     var imageData: Data? { identity.imageData }
     var interiorImageData: Data? { identity.interiorImageData }
 

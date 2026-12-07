@@ -223,6 +223,13 @@ extension VehicleState {
             previous: previous.chargeLocationPresence)
         merged.freshness.readingDates = readingDates
         merged.freshness.metaReceivedDates = freshness.metaReceivedDates ?? previous.freshness.metaReceivedDates
+        if freshness.metaEventIDs != nil || previous.freshness.metaEventIDs != nil {
+            var mergedEventIDs = previous.freshness.metaEventIDs ?? [:]
+            for (reading, eventID) in freshness.metaEventIDs ?? [:] {
+                mergedEventIDs[reading] = eventID
+            }
+            merged.freshness.metaEventIDs = mergedEventIDs.isEmpty ? nil : mergedEventIDs
+        }
         if energy.batteryPercentage == nil { merged.freshness.readingDates[.battery] = previous.reportedDate(for: .battery) }
         if energy.rangeKm == nil { merged.freshness.readingDates[.range] = previous.reportedDate(for: .range) }
         if maintenance.odometerKm == nil { merged.freshness.readingDates[.odometer] = previous.reportedDate(for: .odometer) }

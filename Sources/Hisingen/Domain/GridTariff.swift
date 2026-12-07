@@ -8,14 +8,81 @@ import Foundation
 ///
 /// Rates are öre per kWh as written on the grid invoice, VAT included, like Tibber's price. The fixed
 /// yearly fee is kept for display only: it does not depend on how much is used, so it is in no per-kWh figure.
+/// Monthly power-peak capacity tariff ("effektavgift" in Sweden / capacity tiers in Norway).
+///
+/// Operators such as Ellevio bill a monthly fee per kW based on the average of the highest
+/// hourly power peaks across distinct days in the billing month, with an optional night-time
+/// discount factor (for example 50% between 22:00 and 06:00).
+struct CapacityPeakTariff: Codable, Equatable, Sendable {
+    /// Monthly fee in the market's currency per kW of billed peak demand (e.g. 81.25 kr/kW).
+    var ratePerKw: Double
+    /// How many highest distinct-day hourly peaks are averaged (e.g. 3 for Ellevio).
+    var topPeaksCount: Int
+    /// Multiplier applied to hourly load during night hours (`0.5` = 50% discount, `1.0` = no discount).
+    var nightDiscountFactor: Double
+    /// Inclusive start hour of the discounted night window (0...23, e.g. 22).
+    var nightStartHour: Int
+    /// Exclusive end hour of the discounted night window (0...23, e.g. 6).
+    var nightEndHour: Int
+
+    /// Ellevio AB (Sweden) 2026 private effektavgift: 81.25 kr/kW averaged over the 3 highest
+    /// distinct-day hourly peaks, with night hours (22:00–06:00) weighted at 50%.
+    static let ellevio2026 = CapacityPeakTariff(
+        ratePerKw: 81.25,
+        topPeaksCount: 3,
+        nightDiscountFactor: 0.5,
+        nightStartHour: 22,
+        nightEndHour: 6
+    )
+
+    func isNightHour(at date: Date, calendar: Calendar) -> Bool {
+        let hour = calendar.component(.hour, from: date)
+        if nightStartHour > nightEndHour {
+            return hour >= nightStartHour || hour < nightEndHour
+        }
+        return hour >= nightStartHour && hour < nightEndHour
+    }
+
+    func effectiveKw(rawKw: Double, at date: Date, calendar: Calendar) -> Double {
+        let clamped = max(0, rawKw.isFinite ? rawKw : 0)
+        return isNightHour(at: date, calendar: calendar) ? clamped * nightDiscountFactor : clamped
+    }
+
+    /// Computes the monthly capacity-peak charge from observed hourly average powers `(date, kw)`.
+    /// Takes the highest effective kW per distinct calendar day, averages the top `topPeaksCount`
+    /// days (or all observed days when fewer than `topPeaksCount`), and multiplies by `ratePerKw`.
+    func monthlyCost(hourlyPeaksKw: [(date: Date, kw: Double)], calendar: Calendar) -> Double {
+        guard ratePerKw > 0, topPeaksCount > 0, !hourlyPeaksKw.isEmpty else { return 0 }
+        var dailyMax: [DateComponents: Double] = [:]
+        for sample in hourlyPeaksKw {
+            let day = calendar.dateComponents([.year, .month, .day], from: sample.date)
+            let eff = effectiveKw(rawKw: sample.kw, at: sample.date, calendar: calendar)
+            dailyMax[day] = max(dailyMax[day] ?? 0, eff)
+        }
+        let sorted = dailyMax.values.sorted(by: >)
+        let counted = sorted.prefix(topPeaksCount)
+        guard !counted.isEmpty else { return 0 }
+        let averagePeakKw = counted.reduce(0, +) / Double(counted.count)
+        return averagePeakKw * ratePerKw
+    }
+}
+
 struct GridTariff: Codable, Equatable, Sendable {
     enum Kind: String, Codable, CaseIterable, Sendable {
         case none
         case flat
         case vattenfallSingle
         case vattenfallTime
+        /// Ellevio Sweden: energy transfer + monthly 3-peak effektavgift (50% night weighting).
+        case ellevioSweden
         /// Elvia's day/night tariff, the one Norwegian preset this model can express.
         case elviaNorway
+        /// Radius Elnet (Denmark) C-tariff: winter peak vs off-peak transfer fee.
+        case radiusDenmark
+        /// Typical German household Netzentgelte template (working price + fixed yearly base).
+        case germanStandard
+        /// Liander (Netherlands) household capacity-only grid tariff (0 ct/kWh transfer).
+        case lianderNetherlands
         case custom
     }
 
@@ -38,10 +105,13 @@ struct GridTariff: Codable, Equatable, Sendable {
     var fixedKrPerYear: Double?
     /// The year a preset's prices are from, so the app can say when they are likely out of date.
     var priceYear: Int?
+    /// Optional monthly power-peak capacity billing ("effektavgift") alongside the per-kWh rate.
+    var capacityPeak: CapacityPeakTariff? = nil
 
     enum CodingKeys: String, CodingKey {
         case region, kind, peakOrePerKwh, offPeakOrePerKwh, peakMonths
         case peakStartHour, peakEndHour, peakWeekdaysOnly, fuseAmps, fixedKrPerYear, priceYear
+        case capacityPeak
     }
 
     static let winterMonths: Set<Int> = [1, 2, 3, 11, 12]
@@ -92,13 +162,48 @@ struct GridTariff: Codable, Equatable, Sendable {
                    priceYear: elviaPriceYear)
     }
 
+    static let ellevioPriceYear = 2026
+    /// Ellevio AB (Sweden), 2026 private effektavgift tariff: 6.25 öre/kWh transfer + 81.25 kr/kW
+    /// monthly peak average (top 3 distinct-day hours, 50% night discount 22:00–06:00).
+    static func ellevio(fuseAmps: Int = 25) -> GridTariff {
+        GridTariff(region: .sweden, kind: .ellevioSweden, peakOrePerKwh: 6.25, offPeakOrePerKwh: 6.25,
+                   peakMonths: [], peakStartHour: 6, peakEndHour: 22, peakWeekdaysOnly: false,
+                   fuseAmps: fuseAmps, fixedKrPerYear: 4_380, priceYear: ellevioPriceYear,
+                   capacityPeak: .ellevio2026)
+    }
+
+    static let radiusPriceYear = 2026
+    /// Radius Elnet A/S (Denmark), C-customer winter peak (17:00–21:00) vs off-peak, VAT included.
+    static func radiusDenmark() -> GridTariff {
+        GridTariff(region: .denmark, kind: .radiusDenmark, peakOrePerKwh: 121.0, offPeakOrePerKwh: 24.0,
+                   peakMonths: [1, 2, 3, 10, 11, 12], peakStartHour: 17, peakEndHour: 21,
+                   peakWeekdaysOnly: false, priceYear: radiusPriceYear)
+    }
+
+    static let germanStandardPriceYear = 2026
+    /// Reference German household Netzentgelte template (working price ct/kWh, VAT included).
+    static func germanStandard() -> GridTariff {
+        GridTariff(region: .germany, kind: .germanStandard, peakOrePerKwh: 10.5, offPeakOrePerKwh: 10.5,
+                   peakMonths: [], peakStartHour: 6, peakEndHour: 22, peakWeekdaysOnly: false,
+                   fixedKrPerYear: 120, priceYear: germanStandardPriceYear)
+    }
+
+    static let lianderPriceYear = 2026
+    /// Liander N.V. (Netherlands) 3×25 A household capacity-based tariff (0 ct/kWh variable transfer).
+    static func lianderNetherlands() -> GridTariff {
+        GridTariff(region: .netherlands, kind: .lianderNetherlands, peakOrePerKwh: 0, offPeakOrePerKwh: 0,
+                   peakMonths: [], peakStartHour: 6, peakEndHour: 22, peakWeekdaysOnly: false,
+                   fixedKrPerYear: 465, priceYear: lianderPriceYear)
+    }
+
     /// A preset carries published rates for its market. The Vattenfall presets are Sweden's, so a
     /// tariff moved to another market is no longer a preset and is edited as a custom one.
     /// A Vattenfall preset belongs to Sweden. A tariff that carries one in a market without published
     /// rates — a restore or import from another build, say — is not a preset anywhere, and its figures
     /// are Swedish öre, so it is read as the reader's own numbers with the money cleared.
     var normalizedForMarket: GridTariff {
-        guard !isPreset, kind == .vattenfallSingle || kind == .vattenfallTime || kind == .elviaNorway
+        guard !isPreset, kind == .vattenfallSingle || kind == .vattenfallTime || kind == .ellevioSweden
+                || kind == .elviaNorway || kind == .radiusDenmark || kind == .germanStandard || kind == .lianderNetherlands
         else { return self }
         var next = self
         next.kind = .custom
@@ -106,6 +211,7 @@ struct GridTariff: Codable, Equatable, Sendable {
         next.peakOrePerKwh = 0
         next.offPeakOrePerKwh = 0
         next.fixedKrPerYear = nil
+        next.capacityPeak = nil
         return next
     }
 
@@ -115,7 +221,11 @@ struct GridTariff: Codable, Equatable, Sendable {
         guard isPreset else { return nil }
         switch kind {
         case .vattenfallSingle, .vattenfallTime: return "Vattenfall Eldistribution AB"
+        case .ellevioSweden: return "Ellevio AB"
         case .elviaNorway: return "Elvia AS"
+        case .radiusDenmark: return "Radius Elnet A/S"
+        case .germanStandard: return "German Netzentgelte"
+        case .lianderNetherlands: return "Liander N.V."
         default: return nil
         }
     }
@@ -143,17 +253,23 @@ struct GridTariff: Codable, Equatable, Sendable {
         next.peakOrePerKwh = 0
         next.offPeakOrePerKwh = 0
         next.fixedKrPerYear = nil
-        if next.kind == .vattenfallSingle || next.kind == .vattenfallTime {
+        if next.kind == .vattenfallSingle || next.kind == .vattenfallTime || next.kind == .ellevioSweden
+            || next.kind == .elviaNorway || next.kind == .radiusDenmark
+            || next.kind == .germanStandard || next.kind == .lianderNetherlands {
             next.kind = .custom
             next.priceYear = nil
+            next.capacityPeak = nil
         }
         return next
     }
 
     var isPreset: Bool {
         switch kind {
-        case .vattenfallSingle, .vattenfallTime: return region == .sweden
+        case .vattenfallSingle, .vattenfallTime, .ellevioSweden: return region == .sweden
         case .elviaNorway: return region == .norway
+        case .radiusDenmark: return region == .denmark
+        case .germanStandard: return region == .germany
+        case .lianderNetherlands: return region == .netherlands
         default: return false
         }
     }
