@@ -87,6 +87,7 @@ final class StatusItemController: NSObject {
 
     private var globalKeyMonitor: Any?
     private var localKeyMonitor: Any?
+    private lazy var detachedWindowController = DetachedDashboardWindowController()
     /// Ambient animation for the menu-bar glyph (charging breath, remote-op
     /// shimmer, completion settle). Lazily built so `statusItem.button` exists.
     private lazy var iconAnimator = MenuBarIconAnimator(button: statusItem.button)
@@ -124,6 +125,12 @@ final class StatusItemController: NSObject {
         statusItem.autosaveName = "HisingenStatusItem"
         popover = NSPopover()
         super.init()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleOpenDetachedDashboardNotification),
+            name: .hisingenOpenDetachedDashboard,
+            object: nil
+        )
         let layout = PanelLayout.resolve(from: preferences)
         popover.contentSize = NSSize(width: layout.width, height: layout.height)
         if let button = statusItem.button {
@@ -160,15 +167,24 @@ final class StatusItemController: NSObject {
         installGlobalHotKeyIfAuthorized()
     }
 
-    /// The hot-key combination: ⌃⌥ (Control+Option). Plain ⌥+[ / ⌥+1…9 were previously
-    /// matched in the *global* monitor, which cannot consume events – so typing characters
-    /// like "¡", "±", or "™" in any other app switched vehicles behind the user's back.
-    /// Requiring Control as well makes the combination exclusive enough to be safe globally.
+    /// Converts AppKit modifier flags into the portable `GlobalHotkeyBinding.Modifiers` bitset.
+    private static func hotkeyModifiers(from flags: NSEvent.ModifierFlags) -> GlobalHotkeyBinding.Modifiers {
+        var result: GlobalHotkeyBinding.Modifiers = []
+        if flags.contains(.control) { result.insert(.control) }
+        if flags.contains(.option)  { result.insert(.option) }
+        if flags.contains(.shift)   { result.insert(.shift) }
+        if flags.contains(.command) { result.insert(.command) }
+        return result
+    }
+
+    private static func matches(_ event: NSEvent, binding: GlobalHotkeyBinding) -> Bool {
+        binding.matches(key: event.charactersIgnoringModifiers, modifiers: hotkeyModifiers(from: event.modifierFlags))
+    }
+
+    /// Default ⌃⌥ modifier pair kept for numbered vehicle shortcuts (`⌃⌥1…9`).
     private static let hotKeyModifiers: NSEvent.ModifierFlags = [.option, .control]
 
     private static func matchesHotKey(_ event: NSEvent, _ character: Character) -> Bool {
-        // `charactersIgnoringModifiers` strips Option but keeps Control; compare against the
-        // unmodified character so both plain and Option-shifted layouts resolve identically.
         guard let chars = event.charactersIgnoringModifiers?.lowercased(),
               chars.first == character else { return false }
         let required = hotKeyModifiers
@@ -178,16 +194,21 @@ final class StatusItemController: NSObject {
     private func installGlobalHotKeyIfAuthorized() {
         globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return }
-            if Self.matchesHotKey(event, "p") {
-                Task { @MainActor in self.toggleFromHotKey() }
-            } else if Self.matchesHotKey(event, "[") {
-                Task { @MainActor in self.cycleVehicle(forward: false) }
-            } else if Self.matchesHotKey(event, "]") {
-                Task { @MainActor in self.cycleVehicle(forward: true) }
-            } else if let digit = event.charactersIgnoringModifiers?.first?.wholeNumberValue,
-                      digit >= 1 && digit <= 9,
-                      Self.matchesHotKey(event, Character("\(digit)")) {
-                Task { @MainActor in self.selectVehicleByIndex(digit - 1) }
+            Task { @MainActor in
+                let hotkeys = self.preferences.globalHotkeys
+                if hotkeys.togglePanel.isValidGlobal, Self.matches(event, binding: hotkeys.togglePanel) {
+                    self.toggleFromHotKey()
+                } else if hotkeys.detachDashboard.isValidGlobal, Self.matches(event, binding: hotkeys.detachDashboard) {
+                    self.toggleDetachedWindow()
+                } else if hotkeys.previousVehicle.isValidGlobal, Self.matches(event, binding: hotkeys.previousVehicle) {
+                    self.cycleVehicle(forward: false)
+                } else if hotkeys.nextVehicle.isValidGlobal, Self.matches(event, binding: hotkeys.nextVehicle) {
+                    self.cycleVehicle(forward: true)
+                } else if let digit = event.charactersIgnoringModifiers?.first?.wholeNumberValue,
+                          digit >= 1 && digit <= 9,
+                          Self.matchesHotKey(event, Character("\(digit)")) {
+                    self.selectVehicleByIndex(digit - 1)
+                }
             }
         }
     }
@@ -196,13 +217,20 @@ final class StatusItemController: NSObject {
         guard Bundle.main.bundleURL.pathExtension == "app" else { return }
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
-            if Self.matchesHotKey(event, "p") {
+            let hotkeys = self.preferences.globalHotkeys
+            if hotkeys.commandPalette.isValidLocal, Self.matches(event, binding: hotkeys.commandPalette) {
+                NotificationCenter.default.post(name: .hisingenToggleCommandPalette, object: nil)
+                return nil
+            } else if hotkeys.detachDashboard.isValidLocal, Self.matches(event, binding: hotkeys.detachDashboard) {
+                self.toggleDetachedWindow()
+                return nil
+            } else if hotkeys.togglePanel.isValidLocal, Self.matches(event, binding: hotkeys.togglePanel) {
                 self.toggleFromHotKey()
                 return nil
-            } else if Self.matchesHotKey(event, "[") {
+            } else if hotkeys.previousVehicle.isValidLocal, Self.matches(event, binding: hotkeys.previousVehicle) {
                 self.cycleVehicle(forward: false)
                 return nil
-            } else if Self.matchesHotKey(event, "]") {
+            } else if hotkeys.nextVehicle.isValidLocal, Self.matches(event, binding: hotkeys.nextVehicle) {
                 self.cycleVehicle(forward: true)
                 return nil
             } else if let digit = event.charactersIgnoringModifiers?.first?.wholeNumberValue,
@@ -212,6 +240,35 @@ final class StatusItemController: NSObject {
                 return nil
             }
             return event
+        }
+    }
+
+    func openDetachedWindow(initialTab: TabRef? = nil) {
+        if let initialTab { selectedTab = initialTab }
+        if popover.isShown { popover.performClose(nil) }
+        let model = panelModel ?? PanelModel(
+            display: currentPanelDisplay(), actions: makePanelActions(),
+            history: history, accountConnection: accountConnection,
+            reverseGeocoder: reverseGeocoder, imageCache: imageCache,
+            fleetStore: fleetStore
+        )
+        model.update(currentPanelDisplay())
+        panelModel = model
+        let root = AnyView(PopoverRootView(model: model) { [weak self] panel in
+            self?.makeRootView(panel: panel) ?? AnyView(EmptyView())
+        })
+        detachedWindowController.show(rootView: root, appearance: preferences.appearanceMode.nsAppearance)
+    }
+
+    @objc private func handleOpenDetachedDashboardNotification() {
+        openDetachedWindow()
+    }
+
+    func toggleDetachedWindow() {
+        if detachedWindowController.isVisible {
+            detachedWindowController.close()
+        } else {
+            openDetachedWindow()
         }
     }
 

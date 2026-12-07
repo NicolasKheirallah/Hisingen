@@ -46,6 +46,8 @@ struct HomeSessionCost: Codable, Equatable, Sendable {
         case totalSpotPolicy = "total_spot_price_policy"
         /// Session total at the typed-in tariff.
         case totalFixedTariff = "total_fixed_tariff"
+        /// Wholesale day-ahead prices without taxes or supplier markup.
+        case dayAheadSpotEstimate = "day_ahead_spot_estimate"
     }
 
     var method: Method
@@ -77,6 +79,12 @@ enum HomeSessionPricer {
     static let tibberAPISource = "Tibber import prices from the Tibber API"
     static let spotSource = "Spot prices from elprisetjustnu.se with the Hisingen rate settings"
     static let tariffSource = "Fixed tariff from the Hisingen rate settings"
+    static let entsoeSource = "ENTSO-E day-ahead spot prices"
+
+    /// A day-ahead series can price a session only in its own currency; nothing converts it.
+    static func matchesCurrency(_ isoCode: String, symbol: String) -> Bool {
+        symbol == isoCode || (isoCode == "EUR" && symbol == "€")
+    }
 
     /// `tibberSource` names where `tibber` came from: Home Assistant by default, or the Tibber API.
     /// A flat network fee, as a charger's own setting gives it.
@@ -92,7 +100,10 @@ enum HomeSessionPricer {
     static func price(_ session: HomeChargingSessionCandidate, tibber: [HomePricePoint],
                       gridTariff: GridTariff, fallback: Fallback,
                       tibberSource: String = HomeSessionPricer.tibberSource) -> HomeSessionCost {
-        var assumptions = ["Tibber's price includes energy, taxes and Tibber's markup"]
+        let isDayAhead = tibberSource == entsoeSource
+        var assumptions = [isDayAhead
+            ? "Day-ahead spot price only; taxes, VAT and supplier markup are not included"
+            : "Tibber's price includes energy, taxes and Tibber's markup"]
         if gridTariff.isTimeVarying {
             assumptions.append("Grid transfer fee by the time of day added: \(trimmed(gridTariff.peakOrePerKwh)) öre/kWh in high-load time, \(trimmed(gridTariff.offPeakOrePerKwh)) öre/kWh otherwise")
         } else if gridTariff.hasFee {
@@ -116,7 +127,7 @@ enum HomeSessionPricer {
             let complete = result.missing < 0.005
             if !complete { assumptions.append("Prices were missing for \(trimmed(result.missing, 2)) kWh, so no total is shown") }
             return HomeSessionCost(
-                method: .intervalTibber, amount: complete ? result.cost : nil, partialAmount: complete ? nil : result.cost,
+                method: isDayAhead ? .dayAheadSpotEstimate : .intervalTibber, amount: complete ? result.cost : nil, partialAmount: complete ? nil : result.cost,
                 pricedKwh: result.priced, missingKwh: result.missing, priceSource: tibberSource,
                 assumptions: assumptions, currency: fallback.currency
             )
@@ -127,7 +138,7 @@ enum HomeSessionPricer {
         if let average = coveredAverage(slots, from: session.startedAt, to: session.endedAt) {
             assumptions.append("Session total priced at the time-weighted average price over the session")
             return HomeSessionCost(
-                method: .totalTibberAverage,
+                method: isDayAhead ? .dayAheadSpotEstimate : .totalTibberAverage,
                 amount: session.energyKwh * (average + gridTariff.averageFeePerKwh(from: session.startedAt, to: session.endedAt)),
                 partialAmount: nil,
                 pricedKwh: session.energyKwh, missingKwh: 0, priceSource: tibberSource,

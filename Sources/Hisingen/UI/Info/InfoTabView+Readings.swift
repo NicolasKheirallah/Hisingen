@@ -23,7 +23,8 @@ extension InfoTabView {
                                                   receivedAt: state.freshness.metaReceivedDates?[reading],
                                                   source: state.freshness.readingObservations?[reading]?.source),
                               symbol: "clock",
-                              valueWarning: Self.readingLags(reading, in: state))
+                              valueWarning: Self.readingLags(reading, in: state),
+                              info: state.freshness.metaEventIDs?[reading].map { L10n.format("Portal event ID: %@", $0) })
                     }
                 }
             }

@@ -163,6 +163,7 @@ extension VehicleIdentitySnapshot {
             enginePowerKw: enginePowerKw ?? previous.enginePowerKw,
             grossWeightKg: grossWeightKg ?? previous.grossWeightKg,
             numberOfSeats: numberOfSeats ?? previous.numberOfSeats,
+            numberOfDoors: numberOfDoors ?? previous.numberOfDoors,
             imageData: imageData ?? (policy.features.contains(.vehicleImage)
                 ? (previous.imageData ?? imageBackfill.exterior) : nil),
             interiorImageData: interiorImageData ?? (policy.features.contains(.vehicleImage)

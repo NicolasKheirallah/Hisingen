@@ -79,6 +79,30 @@ enum PolestarPortalSnapshotAssembler {
         return received
     }
 
+    /// Portal delivery event IDs (`metaEventId`) keyed like the vehicle report times above,
+    /// so each Reading Freshness row can expose the portal's correlation ID for diagnostics.
+    private static func assembleMetaEventIDs(
+        from bundle: PolestarPortalTelemetryBundle, chargingState: ChargingState
+    ) -> [VehicleReading: String]? {
+        var eventIDs: [VehicleReading: String] = [:]
+        func record(_ raw: String?, for reading: VehicleReading) {
+            guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !trimmed.isEmpty else { return }
+            eventIDs[reading] = trimmed
+        }
+        record(bundle.battery?.metaEventId, for: .battery)
+        record(bundle.exterior?.metaEventId, for: .openings)
+        record(bundle.health?.metaEventId, for: .health)
+        record(bundle.odometer?.metaEventId, for: .odometer)
+        record(bundle.location?.metaEventId, for: .location)
+        record(bundle.parkingClimatization?.metaEventId, for: .climateStatus)
+        record(bundle.preCleaning?.metaEventId, for: .airQuality)
+        record(bundle.availability?.metaEventId, for: .availability)
+        record(chargingState.isRecognised ? bundle.battery?.metaEventId : bundle.chargeNow?.metaEventId,
+               for: .charging)
+        return eventIDs.isEmpty ? nil : eventIDs
+    }
+
     /// Ten minutes is well above normal ingest jitter and well below anything a user would
     /// still call fresh, so only genuinely queued readings warn.
     private static let pipelineLagWarningThreshold: TimeInterval = 10 * 60
@@ -225,6 +249,7 @@ enum PolestarPortalSnapshotAssembler {
             // timestamp means the reading sat in the delivery pipeline and may be older
             // than its freshness suggests.
             metaReceivedDates: assembleMetaReceivedDates(from: bundle, chargingState: energy.chargingState),
+            metaEventIDs: assembleMetaEventIDs(from: bundle, chargingState: energy.chargingState),
             dataWarnings: assemblePipelineLagWarnings(from: bundle),
             // The consumer-exclusive commands are never portal-served; the rest of the
             // list is what this refresh actually asked for and failed to read.

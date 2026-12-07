@@ -59,7 +59,7 @@ struct APIDiagnosticInspectorFilter: Equatable, Sendable {
         // searched in place instead of copied and lowercased for every entry on every keystroke.
         let head = [entry.method, entry.endpoint, entry.operation,
                     entry.statusCode.map(String.init), entry.errorType, entry.semanticErrorType,
-                    entry.scopePartition]
+                    entry.providerRequestID, entry.scopePartition]
             .compactMap { $0 }
             .joined(separator: " ")
             .lowercased()

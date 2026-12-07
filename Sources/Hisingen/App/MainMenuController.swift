@@ -64,6 +64,12 @@ final class MainMenuController: NSObject {
         // Window: the Settings window is the only one, but Minimize and Bring All to Front are
         // what a reader expects from a Mac app, and AppKit routes them without custom code.
         let windowMenu = NSMenu(title: L10n.text("Window"))
+        let detachItem = windowMenu.addItem(
+            withTitle: L10n.text("Open Dashboard Window"),
+            action: #selector(openDashboardWindowMenuItem), keyEquivalent: "0"
+        )
+        detachItem.target = self
+        windowMenu.addItem(.separator())
         windowMenu.addItem(withTitle: L10n.text("Minimize"),
                            action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         windowMenu.addItem(withTitle: L10n.text("Bring All to Front"),
@@ -94,6 +100,10 @@ final class MainMenuController: NSObject {
 
     @objc private func openSettingsMenuItem() {
         onOpenSettings()
+    }
+
+    @objc private func openDashboardWindowMenuItem() {
+        NotificationCenter.default.post(name: .hisingenOpenDetachedDashboard, object: nil)
     }
 
     @objc private func checkForUpdatesMenuItem() {

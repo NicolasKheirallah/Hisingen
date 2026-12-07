@@ -1099,6 +1099,22 @@ final class HomeChargingModel: ObservableObject {
         return { from, to in try await client.prices(homeID: homeID, from: from, to: to) }
     }
 
+    private func entsoePriceSource() -> (@Sendable (Date, Date) async throws -> [HomePricePoint])? {
+        guard let zone = preferences.europeanSpotZone,
+              let token = (try? preferences.keychain.readENTSOEToken()) ?? nil,
+              !token.isEmpty else { return nil }
+        let currency = preferences.currencySymbol
+        return { from, to in
+            guard let prices = await ENTSOEDayAheadClient.shared.prices(zone: zone, token: token, from: from, to: to),
+                  HomeSessionPricer.matchesCurrency(prices.currency, symbol: currency) else {
+                return []
+            }
+            return prices.points.map {
+                HomePricePoint(start: $0.startDate, end: $0.endDate, pricePerKwh: $0.sekPerKwh)
+            }
+        }
+    }
+
     /// Unpairs a direct charger and forgets its login. Signing in again is all it takes to come back.
     func signOutDirect() {
         guard let source = pairing?.source, source.isDirect else { return }
@@ -1536,7 +1552,9 @@ final class HomeChargingModel: ObservableObject {
                                                  spotPrices: spot, currency: preferences.currencySymbol),
             now: now, direct: direct, backfill: backfill,
             canWrite: { self.pairingRevision == revision && self.preferences.storeChargingHistory },
-            tibberPrices: tibberPriceSource(), defaultGridTariff: gridTariff)
+            tibberPrices: tibberPriceSource(),
+            entsoePrices: entsoePriceSource(),
+            defaultGridTariff: gridTariff)
         do {
             let summary = try await HomeSessionSync.run(environment)
             guard pairingRevision == revision else { return }

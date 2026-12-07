@@ -55,7 +55,7 @@ struct SettingsGridCarbonSection: View {
             InlineValidationLabel(message: L10n.text("Enter an intensity between 1 and 1,200 g CO₂/kWh."))
         }
 
-        if ElectricityMapsClient.covers(preferences.marketCountry) || hasLiveCarbonKey {
+        if ElectricityMapsClient.covers(market: preferences.marketCountry, europeanZone: preferences.europeanSpotZone) || hasLiveCarbonKey {
             Divider().opacity(HisingenTheme.dividerOpacity)
 
             VStack(alignment: .leading, spacing: 6) {

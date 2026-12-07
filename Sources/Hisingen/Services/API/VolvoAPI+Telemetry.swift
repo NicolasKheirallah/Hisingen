@@ -22,8 +22,8 @@ extension VolvoAPI {
             if Self.isRequestLevelFailure(error) { throw error }
             details = VolvoVehicleDetailsDTO(
                 vin: vin, modelYear: nil, descriptions: nil,
-                fuelType: nil, externalColour: nil, gearbox: nil, batteryCapacityKWH: nil, images: nil,
-                specifications: nil
+                fuelType: nil, externalColour: nil, gearbox: nil, batteryCapacityKWH: nil, numberOfDoors: nil,
+                images: nil, specifications: nil
             )
         }
         let powertrain = VolvoPowertrain.classify(fuelType: details.fuelType)
@@ -508,6 +508,7 @@ extension VolvoAPI {
         state.identity.enginePowerKw = details.specifications?.enginePowerKw
         state.identity.grossWeightKg = details.specifications?.grossWeightKg
         state.identity.numberOfSeats = details.specifications?.numberOfSeats
+        state.identity.numberOfDoors = details.numberOfDoors
         state.identity.availabilityReportedAt = commandAccessibility?.availabilityStatus?.updatedAt
         state.identity.hasPremiumSubscription = hasPremiumSubscription
         state.maintenance.service.trigger = diagnostics?.serviceTrigger?.value.volvoMeaningful

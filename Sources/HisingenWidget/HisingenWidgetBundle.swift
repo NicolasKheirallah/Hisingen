@@ -36,6 +36,13 @@ struct HisingenWidgetBundle: WidgetBundle {
             VehicleHonkControl()
             VehicleChargeNowControl()
             VehiclePreCleaningControl()
+            VehicleStopClimateControl()
+            VehicleOpenTailgateControl()
+            VehicleCloseTailgateControl()
+            VehicleOpenWindowsControl()
+            VehicleCloseWindowsControl()
+            VehicleStartEngineControl()
+            VehicleStopEngineControl()
         }
     }
 }

@@ -28,6 +28,7 @@ struct VehicleIdentitySnapshot: Codable, Equatable, Sendable {
     var enginePowerKw: Double?
     var grossWeightKg: Int?
     var numberOfSeats: Int?
+    var numberOfDoors: Int? = nil
     var imageData: Data?
     var interiorImageData: Data?
     var usageMode: String?
@@ -71,6 +72,7 @@ struct VehicleIdentitySnapshot: Codable, Equatable, Sendable {
         enginePowerKw: Double? = nil,
         grossWeightKg: Int? = nil,
         numberOfSeats: Int? = nil,
+        numberOfDoors: Int? = nil,
         imageData: Data? = nil,
         interiorImageData: Data? = nil,
         usageMode: String? = nil,
@@ -97,6 +99,7 @@ struct VehicleIdentitySnapshot: Codable, Equatable, Sendable {
         self.enginePowerKw = enginePowerKw
         self.grossWeightKg = grossWeightKg
         self.numberOfSeats = numberOfSeats
+        self.numberOfDoors = numberOfDoors
         self.imageData = imageData
         self.interiorImageData = interiorImageData
         self.usageMode = usageMode
@@ -117,6 +120,7 @@ struct VehicleIdentitySnapshot: Codable, Equatable, Sendable {
         if copy.internalVehicleIdentifier == nil { copy.internalVehicleIdentifier = source.internalVehicleIdentifier }
         if copy.pno34 == nil { copy.pno34 = source.pno34 }
         if copy.accountMarket == nil { copy.accountMarket = source.accountMarket }
+        if copy.numberOfDoors == nil { copy.numberOfDoors = source.numberOfDoors }
         if copy.imageData == nil { copy.imageData = source.imageData }
         if copy.interiorImageData == nil { copy.interiorImageData = source.interiorImageData }
         return copy

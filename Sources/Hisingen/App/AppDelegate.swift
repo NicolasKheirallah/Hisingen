@@ -71,6 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
     /// Optional Home Assistant integration for a home charger. Inert until the reader pairs one.
     lazy var homeCharging = HomeChargingModel(preferences: preferences, database: vehicleDatabase)
     var settingsWindow: NSWindow?
+    private let servicesProvider = HisingenServicesProvider()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Drop expired caches before restoring the session.
@@ -80,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
             onOpenSettings: { [weak self] in self?.toggleSettingsInPopover() }
         )
         mainMenuController.install()
+        NSApp.servicesProvider = servicesProvider
         DistributedNotificationCenter.default().addObserver(
             self,
             selector: #selector(systemAppearanceDidChange),

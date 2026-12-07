@@ -49,6 +49,9 @@ struct SnapshotFreshness: Codable, Equatable, Sendable {
     /// minutes fresher than another from the same refresh. Optional so snapshots persisted
     /// before retention existed still decode; `nil` when nothing was retained.
     var metaReceivedDates: [VehicleReading: Date]? = nil
+    /// Portal delivery event identifier (`metaEventId`) per reading domain, when supplied by
+    /// the Polestar Data Portal. Optional so older snapshots decode without migration.
+    var metaEventIDs: [VehicleReading: String]? = nil
     var dataWarnings: [String]
     var unavailableFeatures: [AppFeature]
     var retainedDataCategories: [AppFeature]
@@ -67,6 +70,7 @@ struct SnapshotFreshness: Codable, Equatable, Sendable {
         vehicleReportedAt: Date? = nil,
         readingDates: [VehicleReading: Date] = [:],
         metaReceivedDates: [VehicleReading: Date]? = nil,
+        metaEventIDs: [VehicleReading: String]? = nil,
         dataWarnings: [String] = [],
         unavailableFeatures: [AppFeature] = [],
         retainedDataCategories: [AppFeature] = [],
@@ -80,6 +84,7 @@ struct SnapshotFreshness: Codable, Equatable, Sendable {
         self.vehicleReportedAt = vehicleReportedAt
         self.readingDates = readingDates
         self.metaReceivedDates = metaReceivedDates
+        self.metaEventIDs = metaEventIDs
         self.dataWarnings = dataWarnings
         self.unavailableFeatures = unavailableFeatures
         self.retainedDataCategories = retainedDataCategories

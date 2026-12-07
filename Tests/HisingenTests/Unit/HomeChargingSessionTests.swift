@@ -229,6 +229,18 @@ struct HomeSessionPricingTests {
         #expect(cost.priceSource.contains("Tibber"))
     }
 
+    @Test("A day-ahead series is an estimate without taxes, and only in its own currency")
+    func dayAheadPricing() {
+        let session = session(intervals: [(0, 15, 1.8)])
+        let cost = HomeSessionPricer.price(session, tibber: slots([0.10]), networkFeeOrePerKwh: 0, fallback: fallback,
+                                           tibberSource: HomeSessionPricer.entsoeSource)
+        #expect(cost.method == .dayAheadSpotEstimate)
+        #expect(cost.isEstimate)
+        #expect(!cost.assumptions.contains { $0.contains("Tibber") })
+        #expect(HomeSessionPricer.matchesCurrency("EUR", symbol: "€"))
+        #expect(!HomeSessionPricer.matchesCurrency("EUR", symbol: "kr"))
+    }
+
     @Test("An interval that straddles two price slots is split by time")
     func straddlingInterval() {
         let session = session(intervals: [(10, 20, 1.2)])

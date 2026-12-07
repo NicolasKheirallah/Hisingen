@@ -166,10 +166,15 @@ struct SettingsGridTariffCard: View {
                 case .sweden:
                     Text(L10n.text("Vattenfall single tariff (E4)")).tag(GridTariff.Kind.vattenfallSingle)
                     Text(L10n.text("Vattenfall time tariff (T4)")).tag(GridTariff.Kind.vattenfallTime)
+                    Text(L10n.text("Ellevio capacity tariff (effektavgift)")).tag(GridTariff.Kind.ellevioSweden)
                 case .norway:
                     Text(L10n.text("Elvia day and night tariff")).tag(GridTariff.Kind.elviaNorway)
-                case .denmark, .germany, .netherlands:
-                    EmptyView()
+                case .denmark:
+                    Text(L10n.text("Radius Elnet C-tariff")).tag(GridTariff.Kind.radiusDenmark)
+                case .germany:
+                    Text(L10n.text("German Netzentgelte template")).tag(GridTariff.Kind.germanStandard)
+                case .netherlands:
+                    Text(L10n.text("Liander capacity tariff")).tag(GridTariff.Kind.lianderNetherlands)
                 }
                 Text(L10n.text("Custom time-of-use")).tag(GridTariff.Kind.custom)
             }
@@ -195,10 +200,26 @@ struct SettingsGridTariffCard: View {
             next.fixedKrPerYear = current.fixedKrPerYear
         case .vattenfallSingle, .vattenfallTime:
             next = .vattenfall(kind, fuseAmps: current.fuseAmps ?? defaultFuseAmps)
+        case .ellevioSweden:
+            next = .ellevio(fuseAmps: current.fuseAmps ?? defaultFuseAmps)
         case .elviaNorway:
-            // The Norwegian preset carries its own market, unlike the Swedish factories, so the
-            // region is not put back over it below.
+            // Market-owned presets carry their own region, so return directly.
             next = .elvia()
+            model.updateGridTariff(next)
+            loadFields()
+            return
+        case .radiusDenmark:
+            next = .radiusDenmark()
+            model.updateGridTariff(next)
+            loadFields()
+            return
+        case .germanStandard:
+            next = .germanStandard()
+            model.updateGridTariff(next)
+            loadFields()
+            return
+        case .lianderNetherlands:
+            next = .lianderNetherlands()
             model.updateGridTariff(next)
             loadFields()
             return
@@ -227,6 +248,12 @@ struct SettingsGridTariffCard: View {
         VStack(spacing: 4) {
             if let year = tariff.priceYear {
                 KVRow(L10n.text("Prices"), L10n.format("From %d, VAT included", year))
+            }
+            if let peak = tariff.capacityPeak {
+                KVRow(
+                    L10n.text("Power Peak Fee"),
+                    L10n.format("%@ %@/kW · top %d", Format.number(peak.ratePerKw, decimals: 2), tariff.region.currencySymbol, peak.topPeaksCount)
+                )
             }
             KVRow(tariff.isTimeVarying ? L10n.text("High-load time") : L10n.text("Transfer fee"),
                   L10n.format("%@ öre/kWh", Format.number(tariff.peakOrePerKwh, decimals: 1)))
