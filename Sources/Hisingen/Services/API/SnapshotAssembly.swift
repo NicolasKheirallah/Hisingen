@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 /// Shared bookkeeping for assembling a `VehicleState` from a provider's parallel readings.
 /// Both adapters (Polestar gRPC, Volvo REST) report which requested features a failed

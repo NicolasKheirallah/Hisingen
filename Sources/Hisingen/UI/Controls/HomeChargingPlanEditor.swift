@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Sets, previews, updates, holds and cancels the plan Home Assistant runs for the paired charger.
 ///

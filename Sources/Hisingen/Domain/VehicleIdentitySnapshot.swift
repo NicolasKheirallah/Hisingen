@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 struct VehicleIdentitySnapshot: Codable, Equatable, Sendable {
     var availability: VehicleAvailability

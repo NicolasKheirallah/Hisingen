@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The one charger write beyond charge/pause. Its range and its refusals are the whole contract:
 /// the app must never send an amperage the charger would reject, and must never claim success

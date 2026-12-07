@@ -2,6 +2,8 @@ import Foundation
 import Testing
 import SwiftUI
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The side profile is only right if three separate things agree: which asset a model loads, that
 /// asset's own coordinate system, and the hotspot fractions read off its artwork. A drift in any

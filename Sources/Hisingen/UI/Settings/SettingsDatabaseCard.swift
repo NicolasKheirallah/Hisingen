@@ -1,5 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// SQLite storage statistics, maintenance actions, and history exports – extracted from
 /// `SettingsView` so data-management UI lives beside the persistence layer it drives.

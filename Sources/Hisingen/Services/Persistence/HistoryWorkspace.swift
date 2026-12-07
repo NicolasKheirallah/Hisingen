@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The one seam between the panel's History surfaces and the history ledgers. Owns the
 /// loading recipe — usable-capacity resolution, the off-main hop, the cancellation guard

@@ -4161,6 +4161,7 @@
 "Add location trigger" = "Dodaj wyzwalacz lokalizacji";
 "Compares the position Hisingen already reads from the car with the charge locations you saved. No Location Services permission is asked for, and triggers only fire while Hisingen is running." = "Porównuje pozycję, którą Hisingen już odczytuje z auta, z zapisanymi miejscami ładowania. Aplikacja nie prosi o zgodę na Usługi lokalizacji, a wyzwalacze działają tylko, gdy Hisingen jest uruchomiony.";
 "No arrival or departure triggers yet." = "Nie ma jeszcze wyzwalaczy przyjazdu ani wyjazdu.";
+"Arrive or leave" = "Przyjazd lub wyjazd";
 "Arrive" = "Przyjeżdża";
 "Leave" = "Odjeżdża";
 "Any saved charge location" = "Dowolne zapisane miejsce ładowania";
@@ -4222,6 +4223,8 @@
 "Value at End" = "Wartość na końcu";
 "Loss in Period" = "Spadek w okresie";
 "Maintenance Log" = "Dziennik serwisowy";
+"No maintenance entries recorded by Hisingen." = "Hisingen nie zarejestrował żadnych wpisów serwisowych.";
+"Maintenance entries recorded" = "Zarejestrowane wpisy serwisowe";
 "Costs are estimates from your electricity rate; depreciation is arithmetic on the figures you entered." = "Koszty to szacunki z Twojej taryfy za energię; amortyzacja to obliczenie z podanych liczb.";
 "%@ driven · %@ energy used · %@ estimated cost" = "Przejechane %@ · zużyta energia %@ · szacowany koszt %@";
 "%@ report · %@" = "Raport %@ · %@";

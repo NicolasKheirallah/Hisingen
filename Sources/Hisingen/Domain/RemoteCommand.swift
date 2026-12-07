@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 enum HeatingLevel: Int, Codable, CaseIterable, Sendable {
     case unspecified = 0

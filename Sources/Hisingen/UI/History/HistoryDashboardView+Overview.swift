@@ -1,6 +1,8 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 // `HistoryDashboardView` – period picker, overview card, month/year comparison, emissions
 // card, the Export menu, and the empty / nothing-in-range states.

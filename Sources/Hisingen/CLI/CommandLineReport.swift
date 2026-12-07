@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// What the command-line surface prints, and what `--json` encodes. One model serves both modes:
 /// the text form is a rendering of the same fields, so a person and a script never read two

@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 
 enum VehicleBrand: String, Codable, Sendable, CaseIterable {

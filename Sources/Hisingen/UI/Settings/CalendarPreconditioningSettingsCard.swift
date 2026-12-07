@@ -1,5 +1,7 @@
 import EventKit
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 @MainActor
 struct CalendarPreconditioningSettingsCard: View {
@@ -99,6 +101,7 @@ struct CalendarPreconditioningSettingsCard: View {
                                     Text(L10n.format("%d minutes", value)).tag(value)
                                 }
                             }
+                            .accessibilityLabel(L10n.text("Lead Time"))
                             .labelsHidden().controlSize(.small).frame(width: 120)
                         }
 

@@ -1,5 +1,7 @@
 import AppKit
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Tiny always-on-top panel shown while the vehicle is charging. Non-activating, so it never
 /// steals focus from the user's work; position is autosaved. Exists purely to answer
@@ -176,6 +178,7 @@ private struct ChargingMiniPanelView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.pressable)
+                    .keyboardShortcut(.cancelAction)
                     .help(L10n.text("Hide this panel"))
                     .accessibilityLabel(L10n.text("Hide this panel"))
                 }

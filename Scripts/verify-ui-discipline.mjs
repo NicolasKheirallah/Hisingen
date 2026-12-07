@@ -275,6 +275,42 @@ function checkCopy() {
   }
 }
 
+// --- pickers: an empty-title Picker still needs a spoken name ---------------
+// `Picker("", ...)` hides its label from sight, and VoiceOver then announces an unnamed pop-up
+// button. Each one carries `.accessibilityLabel` on its modifier chain, or sits inside the
+// settings `pickerRow(... accessibility:)` helper that supplies the label.
+function checkPickers() {
+  for (const { rel, lines } of files) {
+    lines.forEach((line, i) => {
+      if (!/\bPicker\(""/.test(line)) return;
+      if (windowJoin(lines, i, 8, 0).includes('accessibility:')) return;
+      // The picker expression ends at the trailing closure's matching brace. Parentheses count
+      // too, so the `{ ... }` closures inside `Binding(get:set:)` arguments do not end it early.
+      let depth = 0;
+      let paren = 0;
+      let closure = false;
+      let j = i;
+      scan: for (; j < lines.length; j += 1) {
+        const text = j === i ? lines[j].slice(lines[j].indexOf('Picker("",')) : lines[j];
+        for (const ch of text) {
+          if (ch === '(') { paren += 1; depth += 1; }
+          else if (ch === ')') { paren -= 1; depth -= 1; }
+          else if (ch === '{') { if (paren === 0) closure = true; depth += 1; }
+          else if (ch === '}') depth -= 1;
+        }
+        if (closure && depth <= 0) break scan;
+      }
+      let labelled = false;
+      for (let k = j + 1; k < lines.length; k += 1) {
+        const t = lines[k].trim();
+        if (!t.startsWith('.') && !t.startsWith('//') && !/^[)\]]/.test(t)) break;
+        if (t.includes('.accessibilityLabel') || t.includes('.accessibilityElement')) { labelled = true; break; }
+      }
+      if (!labelled) fail('pickers', `${rel}:${i + 1} Picker("") has no .accessibilityLabel`);
+    });
+  }
+}
+
 const sections = {
   format: checkFormat,
   fonts: checkFonts,
@@ -291,6 +327,7 @@ const sections = {
   washes: checkWashes,
   reduce: checkReduce,
   copy: checkCopy,
+  pickers: checkPickers,
 };
 
 const arg = process.argv[2];

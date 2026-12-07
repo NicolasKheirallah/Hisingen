@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The segmentation rules are asserted directly: no database, no hand-written INSERT, and no
 /// dependence on when a test happens to run. That is the point of the rules living here rather

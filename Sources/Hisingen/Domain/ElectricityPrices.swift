@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// Swedish electricity spot-price areas (ELSPOT/entsoe bidding zones). Sweden is divided
 /// into four zones; the elprisetjustnu.se API serves one static JSON file per zone and day.
@@ -149,7 +150,7 @@ enum ChargingPlanner {
         nightEndHour: Int = 6,
         from now: Date,
         length: TimeInterval = 48 * 3_600,
-        calendar: Calendar = ElectricityPriceService.stockholmCalendar
+        calendar: Calendar = MarketCalendar.stockholm
     ) -> [ElectricityPricePoint] {
         guard let hour = calendar.dateInterval(of: .hour, for: now) else { return [] }
         let day = max(0, dayPricePerKwh)

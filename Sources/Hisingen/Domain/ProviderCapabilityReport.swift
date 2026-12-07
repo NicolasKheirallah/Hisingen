@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// A part of the vehicle a provider connection can reach, named without any provider's own
 /// endpoint vocabulary. One list serves the capability inspector, the connection's domain

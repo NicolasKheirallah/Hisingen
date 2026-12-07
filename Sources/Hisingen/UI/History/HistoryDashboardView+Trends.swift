@@ -1,5 +1,7 @@
 import Charts
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 // `HistoryDashboardView` – long-horizon trend cards: consumption (electric + combustion),
 // odometer, battery health, cabin air quality, cabin temperature, and the automation log.

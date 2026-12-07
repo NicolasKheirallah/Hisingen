@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Round-trips through the Vehicle History ledger's interface: write with the database's
 /// heartbeat-gated writers (or controlled SQL seeds where the writer stamps `now()`),

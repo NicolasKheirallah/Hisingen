@@ -1,5 +1,6 @@
 import AppIntents
 import Foundation
+@testable import HisingenDomain
 
 struct LockVehicleIntent: AppIntent {
     static let title: LocalizedStringResource = "Lock Vehicle"

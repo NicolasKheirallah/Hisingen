@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The catalog is the agreement between what the UI promises (a capability the car advertises)
 /// and what dispatch posts (one endpoint). Drift between them used to be silent.

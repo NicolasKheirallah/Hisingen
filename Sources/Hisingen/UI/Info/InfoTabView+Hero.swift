@@ -2,6 +2,8 @@ import AppKit
 import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension InfoTabView {
     var hasVehiclePhotos: Bool {
@@ -75,6 +77,13 @@ extension InfoTabView {
                     .clipped()
                     .contentShape(Rectangle())
                     .onTapGesture { openImageInPreview(currentImageData) }
+                    // The click has no keyboard twin otherwise: the context menu is the only other
+                    // way to the full-size image.
+                    .focusable()
+                    .onKeyPress(.return) {
+                        openImageInPreview(currentImageData)
+                        return .handled
+                    }
                     .contextMenu {
                         Button {
                             copyImage(currentImageData)

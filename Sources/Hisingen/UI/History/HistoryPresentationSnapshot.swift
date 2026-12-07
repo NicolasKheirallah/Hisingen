@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 enum HistoryTripSort: String, CaseIterable, Identifiable, Sendable {
     case newest = "Newest"

@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension VolvoAPI {
     /// `tier` selects how wide a scope set to request. The caller cascades `.full` →
@@ -133,6 +135,8 @@ extension VolvoAPI {
         selectedVIN = nil
         vehicleDetailsCache = [:]
         capabilityCache = [:]
+        optionalTelemetryFlights.values.forEach { $0.task.cancel() }
+        optionalTelemetryFlights = [:]
         optionalTelemetryCache = [:]
         commandListCache = [:]
         carImageData = [:]

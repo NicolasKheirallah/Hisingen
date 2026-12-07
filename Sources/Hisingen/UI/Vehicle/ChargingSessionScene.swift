@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// A charging session as the hero's headline, not a row: the car's own estimate of the
 /// finish, the power arriving, and the energy added so far — each figure present only when

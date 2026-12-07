@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+@testable import HisingenSupport
 
 /// App and build information at the foot of Updates.
 @MainActor

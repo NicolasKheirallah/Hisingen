@@ -1,6 +1,7 @@
 import Foundation
 import IOKit.pwr_mgt
 import OSLog
+@testable import HisingenSupport
 
 /// The system-sleep assertion the Charging Planner holds while a cheap window is waiting
 /// or running. A protocol so tests can drive the decision without touching power management.

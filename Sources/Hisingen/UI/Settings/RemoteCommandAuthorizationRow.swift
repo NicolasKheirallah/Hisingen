@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The Polestar browser grant is verified against an active Polestar ID session.
 @MainActor

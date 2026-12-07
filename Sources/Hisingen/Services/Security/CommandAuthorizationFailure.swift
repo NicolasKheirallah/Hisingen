@@ -1,5 +1,7 @@
 import AppKit
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// What Settings → Features → Remote Controls → "Authorize…" tells the user when it does not
 /// complete.

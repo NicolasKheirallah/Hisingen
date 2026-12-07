@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The "Hisingen Updates" card in Settings → Updates: manual check plus the two Sparkle
 /// auto-update toggles (disabling checks cascades to disabling downloads). Extracted from

@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 
 enum VehicleWeekday: Int, Codable, CaseIterable, Sendable {

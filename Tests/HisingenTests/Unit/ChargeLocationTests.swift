@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Wire-level coverage for Polestar Chronos `ChargeLocationService` support: read parsing,
 /// per-location write request shapes, and status decoding.

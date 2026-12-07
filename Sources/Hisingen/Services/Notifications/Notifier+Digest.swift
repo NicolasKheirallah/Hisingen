@@ -1,4 +1,6 @@
 import AppKit
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// One vehicle's line in the daily summary. Readings the car did not report fresh are left
 /// nil or false, and the copy says "not reported" rather than printing a zero.

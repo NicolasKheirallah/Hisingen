@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// Parses and validates the charging-session entry sheet's text fields. Pure, so the sheet can
 /// show a reason per field while the reader types and tests can pin the rules. The energy is the

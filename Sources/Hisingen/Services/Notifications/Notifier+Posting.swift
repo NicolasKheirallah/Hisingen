@@ -1,5 +1,7 @@
 import AppKit
 import UserNotifications
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension Notifier {
     /// Sample banner from Settings so users can preview exactly how alerts render

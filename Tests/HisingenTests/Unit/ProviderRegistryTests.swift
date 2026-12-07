@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The brand→adapter authority: selection and the live-streaming view. Preparing a session is the
 /// adapter's own job (`VehicleProviding.prepareSession()`, defaulted to a no-op), and the point of

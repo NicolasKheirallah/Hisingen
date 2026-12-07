@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 // `HistoryDashboardView` – the charging-session entry sheet. A session recorded by the car has
 // no price and a place the car cannot know; this sheet is where a reader logs a public charge

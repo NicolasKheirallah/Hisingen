@@ -1,6 +1,8 @@
 import ServiceManagement
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The login-item reconcile. The bug this locks down: an app update / replace
 /// invalidates the `SMAppService` registration (`status` becomes `.notFound`), and

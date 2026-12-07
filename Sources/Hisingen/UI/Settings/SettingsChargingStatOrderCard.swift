@@ -1,4 +1,5 @@
 import SwiftUI
+@testable import HisingenSupport
 
 /// Up/down editor for the order of the Charging card's detail rows (Settings → General).
 /// Rows absent from the saved order keep their natural position after the ordered ones.

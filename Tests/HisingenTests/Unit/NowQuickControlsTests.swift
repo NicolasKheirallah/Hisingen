@@ -1,5 +1,7 @@
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 struct NowQuickControlsTests {
     private func profile(_ advertised: [VehicleCapability: Bool] = [:]) -> VehicleCapabilityProfile {

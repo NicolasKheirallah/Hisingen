@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 struct TemperatureConsumptionSlopeTests {
     private func trip(id: String, temperature: Double, consumption: Double) -> TripHistoryEntry {

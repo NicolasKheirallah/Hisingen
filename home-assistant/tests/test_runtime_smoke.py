@@ -60,6 +60,7 @@ def _install_stubs() -> None:
     ha = types.ModuleType("homeassistant")
     const = types.ModuleType("homeassistant.const")
     const.EVENT_HOMEASSISTANT_STARTED = "homeassistant_started"
+    const.EVENT_HOMEASSISTANT_STOP = "homeassistant_stop"
     core = types.ModuleType("homeassistant.core")
     core.Event = object
     core.HomeAssistant = object
@@ -78,8 +79,10 @@ def _install_stubs() -> None:
     cv.string = str
     helpers.config_validation = cv
     event = types.ModuleType("homeassistant.helpers.event")
-    event.async_track_state_change_event = lambda hass, entities, action: (lambda: None)
-    event.async_track_time_interval = lambda hass, action, interval: (lambda: None)
+    event.async_track_state_change_event = lambda hass, entities, action: (
+        lambda: hass.unsubscribed.append("state"))
+    event.async_track_time_interval = lambda hass, action, interval: (
+        lambda: hass.unsubscribed.append("tick"))
     storage = types.ModuleType("homeassistant.helpers.storage")
 
     class Store:
@@ -95,6 +98,7 @@ def _install_stubs() -> None:
             self.hass.persisted = _roundtrip(data)
 
         def async_delay_save(self, data_func: Any, delay: float = 0) -> None:
+            self.hass.delayed_saves += 1
             self.hass.persisted = _roundtrip(data_func())
 
     storage.Store = Store
@@ -128,6 +132,9 @@ from custom_components.hisingen_home_charging import runtime as runtime_module  
 class FakeHass:
     def __init__(self) -> None:
         self.persisted: Any = None
+        self.delayed_saves = 0
+        self.hang_switch = False
+        self.unsubscribed: list[str] = []
         self.states_table: dict[str, FakeState] = {}
         self.published: dict[str, tuple[str, dict[str, Any]]] = {}
         self.calls: list[tuple[str, str, dict[str, Any]]] = []
@@ -151,6 +158,8 @@ class FakeHass:
     async def _call(self, domain: str, service: str, data: dict[str, Any], blocking: bool = False,
                     return_response: bool = False) -> Any:
         self.calls.append((domain, service, data))
+        if domain == "switch" and self.hang_switch:
+            await asyncio.sleep(30)
         if (domain, service) == ("tibber", "get_prices"):
             return {"prices": {"Home": [{"start_time": t.isoformat(), "price": p} for t, p in self.tibber_prices]}}
         return None
@@ -324,6 +333,45 @@ class RuntimeSmokeTests(unittest.TestCase):
             session = response["sessions"][0]
             self.assertAlmostEqual(session["energy_kwh"], 7.2, places=2)
             self.assertTrue(session["intervals"])
+        run(scenario())
+
+    def test_idle_ticks_do_not_rewrite_the_store(self):
+        async def scenario():
+            self.hass.set_charger("connected")
+            runtime = await self.start()
+            await runtime._svc_register(Call({"charger_id": "NX1", "charger": plan_data()["charger"]}))
+            await runtime._evaluate("NX1")
+            settled = self.hass.delayed_saves
+            for minute in range(1, 6):
+                Clock.now = T0 + timedelta(minutes=minute)
+                await runtime._evaluate("NX1")
+            self.assertEqual(self.hass.delayed_saves, settled)
+        run(scenario())
+
+    def test_a_switch_call_that_never_answers_times_out_and_frees_the_charger(self):
+        async def scenario():
+            self.hass.set_charger("connected")
+            runtime = await self.start()
+            original = runtime_module.SERVICE_TIMEOUT
+            runtime_module.SERVICE_TIMEOUT = 0.05
+            try:
+                self.hass.hang_switch = True
+                await asyncio.wait_for(runtime._svc_submit(Call(plan_data())), timeout=5)
+                self.hass.hang_switch = False
+                await asyncio.wait_for(runtime._evaluate("NX1"), timeout=5)
+            finally:
+                runtime_module.SERVICE_TIMEOUT = original
+        run(scenario())
+
+    def test_stopping_drops_every_listener_and_writes_the_final_state(self):
+        async def scenario():
+            self.hass.set_charger("connected")
+            runtime = await self.start()
+            await runtime._svc_register(Call({"charger_id": "NX1", "charger": plan_data()["charger"]}))
+            await runtime.async_stop()
+            self.assertIn("tick", self.hass.unsubscribed)
+            self.assertIn("state", self.hass.unsubscribed)
+            self.assertIn("NX1", self.hass.persisted["chargers"])
         run(scenario())
 
 

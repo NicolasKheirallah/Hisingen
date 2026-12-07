@@ -1,4 +1,5 @@
 import SwiftUI
+@testable import HisingenDomain
 
 // MARK: - Which silhouette, and where its parts are
 

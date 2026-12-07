@@ -1,4 +1,6 @@
 import AppKit
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension Notifier {
     func checkChargerConnection(previous: VehicleState?, current: VehicleState) {

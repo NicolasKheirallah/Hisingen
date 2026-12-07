@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 typealias VehicleModel = VehicleModelFamily
 

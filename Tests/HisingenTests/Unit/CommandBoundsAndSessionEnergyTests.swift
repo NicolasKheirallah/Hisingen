@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Regression coverage for command-validation and charging-session fixes.
 struct CommandBoundsAndSessionEnergyTests {

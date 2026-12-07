@@ -1,5 +1,7 @@
 import Charts
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The recorded curves of one charging session: charge level, power, the price per kWh, current
 /// and voltage on one shared time axis, with one scrub cursor running through all of them.
@@ -29,13 +31,56 @@ struct SessionCurveCharts: View {
     /// Width reserved for the value labels, so all stacked charts share one plot width.
     private let labelWidth: CGFloat = 34
 
-    var body: some View {
+    /// Everything that depends on the recorded curve alone, so a scrub move does not redo it.
+    private struct Geometry {
+        var socSegments: [Int64: Int] = [:]
+        var powerCurve: [HistoryInsights.ChargingCurvePoint] = []
+        var powerSegments: [Int64: Int] = [:]
+        var currentCurve: [HistoryInsights.ChargingCurvePoint] = []
+        var currentSegments: [Int64: Int] = [:]
+        var voltageLine: [HistoryInsights.ChargingCurvePoint] = []
+        var voltageOutliers: [HistoryInsights.ChargingCurvePoint] = []
+        var voltageSegments: [Int64: Int] = [:]
+        var domain: ClosedRange<Date> = Date()...Date()
+        var peak = 0.0
+        var hasPower = false
+        var hasCurrent = false
+        var hasVoltage = false
+        var pausedBands: [(Date, Date)] = []
+        var band: ClosedRange<Date>?
+        var gapIntervals: [(Date, Date)] = []
+    }
+
+    /// Holds the last geometry with the inputs it was built from. A class, so filling it from
+    /// `body` is not a state change: `@State` keeps one instance across redraws, and only a new
+    /// curve or a changed 10 to 80 toggle rebuilds.
+    private final class GeometryCache {
+        var curve: [HistoryInsights.ChargingCurvePoint]?
+        var showsTenToEighty = false
+        var geometry = Geometry()
+    }
+
+    @State private var geometryCache = GeometryCache()
+
+    private func currentGeometry() -> Geometry {
+        if geometryCache.curve == curve, geometryCache.showsTenToEighty == showsTenToEighty {
+            return geometryCache.geometry
+        }
+        let geometry = makeGeometry()
+        geometryCache.curve = curve
+        geometryCache.showsTenToEighty = showsTenToEighty
+        geometryCache.geometry = geometry
+        return geometry
+    }
+
+    private func makeGeometry() -> Geometry {
         let gapThreshold = HistoryInsights.chargingCurveGapThreshold
-        let socSegments = segmentIndex(curve, gapThreshold)
-        let powerCurve = curve.filter { $0.powerKw != nil }
-        let powerSegments = segmentIndex(powerCurve, gapThreshold)
-        let currentCurve = curve.filter { $0.currentAmps != nil }
-        let currentSegments = segmentIndex(currentCurve, gapThreshold)
+        var geometry = Geometry()
+        geometry.socSegments = segmentIndex(curve, gapThreshold)
+        geometry.powerCurve = curve.filter { $0.powerKw != nil }
+        geometry.powerSegments = segmentIndex(geometry.powerCurve, gapThreshold)
+        geometry.currentCurve = curve.filter { $0.currentAmps != nil }
+        geometry.currentSegments = segmentIndex(geometry.currentCurve, gapThreshold)
         let rawVoltage = curve.filter { $0.voltageVolts != nil }
         let voltageMedian = Statistics.median(rawVoltage.compactMap(\.voltageVolts))
         // One reading far from the rest is almost always a bad sample. It stays on the chart as
@@ -44,26 +89,49 @@ struct SessionCurveCharts: View {
             guard let volts = point.voltageVolts, let median = voltageMedian else { return false }
             return volts < median * 0.5
         }
-        let voltageLine = rawVoltage.filter { !isOutlier($0) }
-        let voltageOutliers = rawVoltage.filter(isOutlier)
-        let voltageSegments = segmentIndex(voltageLine, gapThreshold)
+        geometry.voltageLine = rawVoltage.filter { !isOutlier($0) }
+        geometry.voltageOutliers = rawVoltage.filter(isOutlier)
+        geometry.voltageSegments = segmentIndex(geometry.voltageLine, gapThreshold)
 
         let first = curve.first?.timestamp ?? Date()
         let last = max(curve.last?.timestamp ?? first, first.addingTimeInterval(60))
-        let domain = first...last
-        let peak = powerCurve.compactMap(\.powerKw).max() ?? 0
-        let hasPower = peak > 0
-        let hasCurrent = currentCurve.contains { ($0.currentAmps ?? 0) > 0 }
-        let hasVoltage = !voltageLine.isEmpty
+        geometry.domain = first...last
+        geometry.peak = geometry.powerCurve.compactMap(\.powerKw).max() ?? 0
+        geometry.hasPower = geometry.peak > 0
+        geometry.hasCurrent = geometry.currentCurve.contains { ($0.currentAmps ?? 0) > 0 }
+        geometry.hasVoltage = !geometry.voltageLine.isEmpty
+        geometry.pausedBands = geometry.hasPower ? pausedIntervals(geometry.powerCurve, gapThreshold) : []
+        geometry.band = showsTenToEighty ? tenToEightyInterval() : nil
+        geometry.gapIntervals = zip(curve, curve.dropFirst())
+            .filter { $1.timestamp.timeIntervalSince($0.timestamp) > gapThreshold }
+            .map { ($0.0.timestamp, $0.1.timestamp) }
+        return geometry
+    }
+
+    var body: some View {
+        let geometry = currentGeometry()
+        let socSegments = geometry.socSegments
+        let powerCurve = geometry.powerCurve
+        let powerSegments = geometry.powerSegments
+        let currentCurve = geometry.currentCurve
+        let currentSegments = geometry.currentSegments
+        let voltageLine = geometry.voltageLine
+        let voltageOutliers = geometry.voltageOutliers
+        let voltageSegments = geometry.voltageSegments
+        let domain = geometry.domain
+        let peak = geometry.peak
+        let hasPower = geometry.hasPower
+        let hasCurrent = geometry.hasCurrent
+        let hasVoltage = geometry.hasVoltage
+        let pausedBands = geometry.pausedBands
+        let band = geometry.band
         let priceSlots = prices?.slots ?? []
         let hasPrice = !priceSlots.isEmpty
-        let pausedBands = hasPower ? pausedIntervals(powerCurve, gapThreshold) : []
-        let band = showsTenToEighty ? tenToEightyInterval() : nil
-        let gaps = zip(curve, curve.dropFirst()).filter { $1.timestamp.timeIntervalSince($0.timestamp) > gapThreshold }
+        // The only thing a scrub changes: which sample the cursor sits on.
         let hit = scrub.flatMap { HistoryInsights.nearest(to: $0, in: curve, timestamp: \.timestamp) }
 
         VStack(alignment: .leading, spacing: 6) {
-            socChart(segments: socSegments, domain: domain, gaps: gaps.map { ($0.0.timestamp, $0.1.timestamp) },
+            socChart(segments: socSegments, domain: domain, gaps: geometry.gapIntervals,
                      band: band, hit: hit, showsLabels: !hasPower && !hasPrice && !hasCurrent && !hasVoltage)
             if hasPower {
                 powerChart(points: powerCurve, segments: powerSegments, domain: domain, peak: peak,

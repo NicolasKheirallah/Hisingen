@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+@testable import HisingenSupport
 
 @MainActor
 final class VolvoSignInPresenter: NSObject {

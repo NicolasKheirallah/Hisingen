@@ -1,5 +1,7 @@
 import Foundation
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Where a newly accepted Remote Command's receipt was filed.
 struct CommandReceiptFiling: Equatable {
@@ -33,7 +35,7 @@ final class CommandReceiptLedger {
     /// Audit statuses that mean a command worked. `confirmed` is written here on telemetry
     /// proof, `acknowledged` by the coordinator, and `completed` is the vehicle's own outcome.
     /// History statistics read this set so their success rate matches what the ledger writes.
-    nonisolated static let successAuditStatuses: Set<String> = ["completed", "confirmed", "acknowledged"]
+    nonisolated static var successAuditStatuses: Set<String> { RemoteCommandAuditRecord.successStatuses }
 
     private let store: VehicleStateStore
     private let now: () -> Date

@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 private let t0 = Date(timeIntervalSince1970: 1_780_000_000)
 
@@ -111,12 +113,6 @@ private final class DirectHarness {
         state.chargeLocationPresence = ChargeLocationPresence(locationID: "home-loc", alias: "Home", since: nil, source: .proximity)
         return state
     }
-}
-
-@MainActor
-private func eventually(timeout: TimeInterval = 4, _ condition: @MainActor () -> Bool) async {
-    let deadline = Date().addingTimeInterval(timeout)
-    while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(10)) }
 }
 
 @Suite("Direct charger model (Easee)", .serialized)

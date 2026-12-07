@@ -1,3 +1,12 @@
 {
-  "percent": 34
+  "percent": 37,
+  "layers": {
+    "App/": 8,
+    "CLI/": 60,
+    "Domain/": 85,
+    "Services/": 77,
+    "Services/Widget/": 60,
+    "Support/": 83,
+    "UI/": 6
+  }
 }

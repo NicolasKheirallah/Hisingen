@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Regression coverage for History insight edge cases: weekday/weekend day spans, lifetime cost
 /// under mixed tariffs, nil-power idle tails, deterministic ties and even-count medians.

@@ -13,7 +13,8 @@ Chargers connect through a vendor account or through Home Assistant, and Hisinge
 | Perific house meter | Any country the Perific app serves your account in | Perific's cloud |
 | Tibber prices | Any Tibber home | `api.tibber.com` |
 | Swedish spot prices | Sweden, price zones SE1 to SE4 | [Elpriset just nu.se](https://www.elprisetjustnu.se/) |
-| Charging Planner and Price Threshold Alert | Sweden with Swedish spot prices, or any country with a Tibber home connected and Tibber chosen as the supplier | The price source above |
+| European spot prices | NO1 to NO5, DK1 and DK2, FI, DE-LU, FR, NL, BE and AT, for the planner only | ENTSO-E Transparency Platform, with your own free token |
+| Charging Planner and Price Threshold Alert | Sweden with Swedish spot prices, a European zone with an ENTSO-E token, or any country with a Tibber home connected and Tibber chosen as the supplier | The price source above |
 | Grid tariff | The country picker offers Sweden, Norway, Denmark, Germany and the Netherlands. Sweden and Norway carry published presets, the other three take your own figures | Presets in the app, or your invoice |
 | Live grid carbon | Sweden, price zones SE1 to SE4 | Electricity Maps, with your own free token |
 | Idle and overstay fees | Wherever the paired charger records a session running past the end of the charge | The charger's session record |

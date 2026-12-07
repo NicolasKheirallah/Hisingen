@@ -86,13 +86,12 @@ public sealed class AppBugFixTests
     [TestMethod]
     public void VolvoRemoteAuthorizationPublishesProtocolHandoffBeforeOpeningTheBrowser()
     {
-        var source = MainWindowSource();
         var authorization = Slice(
-            source,
+            AppSource("MainWindow.RemoteAuthorization.cs"),
             "private async Task<SettingsActionResult> AuthorizeVolvoCommandsAsync",
             "private void OnSessionExpired");
         var activation = Slice(
-            source,
+            AppSource("MainWindow.SignIn.cs"),
             "internal async Task<bool> HandleProtocolActivationAsync",
             "private async Task<bool> CompleteSignInAsync");
 
@@ -169,8 +168,6 @@ public sealed class AppBugFixTests
         Assert.IsTrue(last > first, $"Missing source marker: {end}");
         return source[first..last];
     }
-
-    private static string MainWindowSource() => AppSource("MainWindow.xaml.cs");
 
     private static string AppSource(string relativePath)
     {

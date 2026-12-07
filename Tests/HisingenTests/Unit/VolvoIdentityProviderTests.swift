@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Volvo is moving developer applications from the original Volvo ID server to a new one. The
 /// client ID prefix picks the system, and a session saved by one is dead on the other.

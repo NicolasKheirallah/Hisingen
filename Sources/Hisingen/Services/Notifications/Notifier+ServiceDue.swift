@@ -1,4 +1,6 @@
 import AppKit
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension Notifier {
     /// Shared with the daily summary so both report the same threshold.

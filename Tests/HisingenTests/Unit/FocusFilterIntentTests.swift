@@ -1,5 +1,7 @@
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The Focus filter's criteria mapping: which vehicle a Focus's arguments resolve to, what
 /// gets written, and the summary Focus settings shows. Tested against a scoped preferences

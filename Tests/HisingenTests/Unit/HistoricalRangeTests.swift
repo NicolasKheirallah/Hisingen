@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 struct HistoricalRangeTests {
     private func record(_ id: Int64, consumption: Double, unit: String? = "kwh", vin: String = "VIN") -> HistoricalTelemetryRecord {

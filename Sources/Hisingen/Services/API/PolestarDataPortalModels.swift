@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 func portalValue(_ value: Double?, range: ClosedRange<Double>) -> Double? {
     guard let value, value.isFinite, range.contains(value) else { return nil }

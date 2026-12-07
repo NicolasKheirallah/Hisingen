@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// A Volvo command POST that fails after it left the Mac may still have run. A timeout, a lost
 /// connection, a 5xx or an unreadable 2xx used to surface as a plain network or decoding error,

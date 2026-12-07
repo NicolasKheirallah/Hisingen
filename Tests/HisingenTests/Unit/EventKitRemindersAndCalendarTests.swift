@@ -2,6 +2,8 @@ import EventKit
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// F-59 / F-61: the Reminders write-back and the calendar write-back. Composer tests
 /// pin titles, notes, default due dates and dedupe keys without EventKit; writer

@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Settings, Electricity: parking-style fees a charger or a charging location charges when a car
 /// stays plugged in after the charge has finished. Rates are the reader's own, typed from their

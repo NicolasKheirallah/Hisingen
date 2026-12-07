@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Behavioral coverage for the coordinator's live-stream lifecycle: one stream per vehicle
 /// and purpose, reconnects that carry no token grants, the authorization-recovery-then-circuit
@@ -777,9 +779,10 @@ struct RefreshCoordinatorStreamTests {
         await provider.setClimate(.idle)
         let preferences = PreferencesStore(defaults: defaults,
                                            keychain: KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID())"))
+        let stateStore = VehicleStateStore(defaults: defaults, database: database)
         let coordinator = RefreshCoordinator(
             api: provider,
-            stateStore: VehicleStateStore(defaults: defaults, database: database),
+            stateStore: stateStore,
             observesEnvironment: false,
             preferences: preferences,
             sessionManager: SessionManager(readPassword: { nil }),
@@ -812,14 +815,14 @@ struct RefreshCoordinatorStreamTests {
 
         _ = try #require(await waitUntil(events) { $0.refreshSuccesses >= 2 })
         #expect(events.snapshots.last?.commandConfirmationStatus == .awaiting)
-        #expect(database.snapshots.loadSnapshot(for: StreamingMockProvider.vinA)?.climateStatus?.activity == .idle)
+        #expect(stateStore.snapshot(for: StreamingMockProvider.vinA)?.climateStatus?.activity == .idle)
         #expect(events.states.last?.climateStatus?.activity == .heating)
 
         await provider.setClimate(.ventilating)
         _ = try #require(await waitUntil(events) { diagnostics in
             diagnostics.commandConfirmationStatus?.isConfirmed == true
         })
-        #expect(database.snapshots.loadSnapshot(for: StreamingMockProvider.vinA)?.climateStatus?.activity == .ventilating)
+        #expect(stateStore.snapshot(for: StreamingMockProvider.vinA)?.climateStatus?.activity == .ventilating)
         #expect(events.states.last?.climateStatus?.activity == .ventilating)
         #expect(events.states.last?.commandState.receipts.isEmpty == true)
         coordinator.stop()

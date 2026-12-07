@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The "Garage & Fleet" card in Settings → Accounts: every known vehicle with a live
 /// summary, per-vehicle nickname/theme controls, a manual reorder, and a fleet roll-up

@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// NexBlue rotates the refresh token on every grant, and every provider the model builds shares
 /// the one stored token. Overlapping grants must neither run together nor sign the charger out.

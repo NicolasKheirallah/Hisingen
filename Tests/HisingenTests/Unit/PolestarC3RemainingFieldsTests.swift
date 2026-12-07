@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 struct PolestarC3RemainingFieldsTests {
     // MARK: Energy use per period (battery 20–25)

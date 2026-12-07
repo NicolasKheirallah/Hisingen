@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The token lifecycle, driven entirely through its constructor: a stub grant, a stub persist,
 /// and an injected clock. Before this module the same sequence existed twice, and neither copy

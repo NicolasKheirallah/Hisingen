@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 final class CarImageCache: @unchecked Sendable {
     static let shared = CarImageCache()

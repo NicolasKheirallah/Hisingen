@@ -1,4 +1,5 @@
 import SwiftUI
+@testable import HisingenDomain
 
 /// What the panel displays, updated wholesale by the app layer. One struct replaces the
 /// 14-field snapshot relay and the five separately-poked controller variables, so a new

@@ -239,7 +239,7 @@ enum SwedishHolidays {
         case (1, 1), (1, 6), (5, 1), (6, 6), (12, 24), (12, 25), (12, 26), (12, 31): return true
         default: break
         }
-        let calendar = ElectricityPriceService.stockholmCalendar
+        let calendar = MarketCalendar.stockholm
         if month == 6, (19...25).contains(day),
            let date = calendar.date(from: DateComponents(year: year, month: 6, day: day, hour: 12)),
            calendar.component(.weekday, from: date) == 6 {
@@ -267,7 +267,7 @@ enum SwedishHolidays {
         let m = (a + 11 * h + 22 * l) / 451
         let month = (h + l - 7 * m + 114) / 31
         let day = (h + l - 7 * m + 114) % 31 + 1
-        return ElectricityPriceService.stockholmCalendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12))
+        return MarketCalendar.stockholm.date(from: DateComponents(year: year, month: month, day: day, hour: 12))
     }
 }
 
@@ -290,7 +290,7 @@ enum TariffAdvisor {
     static func compare(hours: [TibberConsumptionHour], single: GridTariff, time: GridTariff) -> TariffComparison? {
         let metered = hours.filter { $0.end > $0.start && $0.kwh.isFinite && $0.kwh > 0 }
         guard !metered.isEmpty else { return nil }
-        let calendar = ElectricityPriceService.stockholmCalendar
+        let calendar = MarketCalendar.stockholm
         var kwh = 0.0, peakKwh = 0.0, singleSek = 0.0, timeSek = 0.0
         var days = Set<Date>()
         for hour in metered {

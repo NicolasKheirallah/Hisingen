@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Every Remote Command the command line can send, how its arguments are spelled, and how those
 /// arguments become the `RemoteCommand` value the app's gate and coordinator already take.

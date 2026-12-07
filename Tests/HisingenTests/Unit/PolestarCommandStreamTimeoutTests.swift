@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Polestar holds the response stream of climate and charge-target commands open after it has
 /// sent its answer, so the 10 s idle timeout fires with a complete reply already read. Logged

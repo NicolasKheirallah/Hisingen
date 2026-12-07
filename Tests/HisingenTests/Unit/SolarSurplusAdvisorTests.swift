@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 struct SolarSurplusAdvisorTests {
     private let hour = Date(timeIntervalSince1970: 1_800_000_000)

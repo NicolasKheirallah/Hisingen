@@ -20,8 +20,9 @@ It does not yet feel or behave fully like a Windows app, for four reasons:
    wired but runtime-unverified; several Settings actions still cannot complete from the running app.
 2. **Windows integration is mostly hand-built Win32.** The tray menu, flyout chrome, power watcher and
    hotkey are custom interop, and the features that need package identity are absent.
-3. **The UI is composed in large code-behind files.** `App.xaml.cs` is about 3,300 lines plus nine
-   partial files, and `MainWindow.xaml.cs` about 2,500.
+3. **The UI is composed in large code-behind files.** `App`, `MainWindow` and `LogPage` are split into partial files by
+   responsibility (see [ARCHITECTURE.md](ARCHITECTURE.md)); each file stays under about 900 lines, but they are
+   still single classes.
 4. **It cannot be shipped yet.** No signing, installer path, update path, protocol activation or
    hosted CI run.
 
@@ -51,19 +52,19 @@ antislop skill files named in `AGENTS.md` are absent on this machine, so that ga
 | --- | --- | --- | --- |
 | D1 | **Fixed 30 November.** The first reading after launch, a car switch or a stale cache was never recorded: the recorder token depended on an earlier fresh reading. It caused four failing `VehicleSessionHostTests`; a stale-cache regression test was added. | `Refresh/VehicleSessionHost.cs:170` | Tests fail without the fix and pass with it |
 | D2 | **Test-verified after review.** The 429 path yields `Partial` with the surviving endpoint's readings; tests and changelog agree. Remaining gap: retry-after is not fed back into refresh backoff. | `Providers/VolvoProvider.cs:506`, `changelog.d/windows-provider-outage-cache.fixed.md` | Tests green |
-| D3 | **Code- and build-verified after review; runtime pending.** Automation evaluation receives the selected car's live capability and grant snapshot instead of an empty context. | `App.xaml.cs` (`AutomationSnapshot`, `EvaluateStoredRules`) | Build + code review |
-| D4 | **Code- and build-verified after review; runtime pending.** The host is rebound when the selected scope changes; rules are filtered to the selected car. | `App.xaml.cs` (`BindAutomation`, `SelectedAutomationSession`) | Build + code review |
-| D5 | **Code- and build-verified after review; runtime pending.** The publisher takes a policy factory, so saved notification settings apply immediately. | `App.xaml.cs`, `Platform/NativeNotificationPublisher.cs` | Build + code review |
-| D6 | **Code-complete; runtime pending.** All Settings actions now have host handlers; update-check is deliberately disabled with a stated reason because no updater exists. | `App.xaml.cs` (`AttachSettingsServices`), `MainWindow.xaml.cs` (`WireSettingsActions`) | Code reading |
-| D7 | **Code-verified after review; runtime pending.** Plan now receives a command dispatcher and edit/delete predicates from the host; saved schedules have a writer. | `MainWindow.xaml.cs` (`ApplySnapshot`), `App.DepartureSchedules.cs`, `Preferences/DepartureScheduleStore.cs` | Build + code review |
-| D8 | **Code- and build-verified after review; runtime pending.** Refresh cadence derives charging, climate, availability and its age from the reading snapshot. | `App.xaml.cs` (`RefreshCadence.ForReading`), `Refresh/RefreshScheduler.cs` | Build + code review |
-| D9 | **Code-verified; runtime pending.** Only actual suspend wakes pause refresh; locking no longer does. | `App.xaml.cs` power watcher | Code reading, both sides |
-| D10 | **Code-verified; runtime pending.** The recovery surface now offers retry and quit. | `App.xaml.cs`, `changelog.d/windows-recovery-window.fixed.md` | Code review |
-| D11 | **Code- and build-verified after review; runtime pending.** The browser profile is created under `%LOCALAPPDATA%\Hisingen\WebView2` and cleared on account sign-out. | `Views/SignInBrowserWindow.xaml.cs`, `Platform/WebView2Profile.cs`, `MainWindow.xaml.cs` | Build + code review |
+| D3 | **Code- and build-verified after review; runtime pending.** Automation evaluation receives the selected car's live capability and grant snapshot instead of an empty context. | `App.Automation.cs` (`AutomationSnapshot`, `EvaluateStoredRules`) | Build + code review |
+| D4 | **Code- and build-verified after review; runtime pending.** The host is rebound when the selected scope changes; rules are filtered to the selected car. | `App.Automation.cs` (`BindAutomation`, `SelectedAutomationSession`) | Build + code review |
+| D5 | **Code- and build-verified after review; runtime pending.** The publisher takes a policy factory, so saved notification settings apply immediately. | `App.Composition.cs`, `Platform/NativeNotificationPublisher.cs` | Build + code review |
+| D6 | **Code-complete; runtime pending.** All Settings actions now have host handlers; update-check is deliberately disabled with a stated reason because no updater exists. | `App.Composition.cs` (`AttachSettingsServices`), `MainWindow.SettingsHost.cs` (`WireSettingsActions`) | Code reading |
+| D7 | **Code-verified after review; runtime pending.** Plan now receives a command dispatcher and edit/delete predicates from the host; saved schedules have a writer. | `MainWindow.Presentation.cs` (`PresentSession`), `App.DepartureSchedules.cs`, `Preferences/DepartureScheduleStore.cs` | Build + code review |
+| D8 | **Code- and build-verified after review; runtime pending.** Refresh cadence derives charging, climate, availability and its age from the reading snapshot. | `App.Refresh.cs` (`RefreshCadence.ForReading`), `Refresh/RefreshScheduler.cs` | Build + code review |
+| D9 | **Code-verified; runtime pending.** Only actual suspend wakes pause refresh; locking no longer does. | `App.PowerWatcher.cs`, `App.Lifecycle.cs` power watcher | Code reading, both sides |
+| D10 | **Code-verified; runtime pending.** The recovery surface now offers retry and quit. | `App.Lifecycle.cs`, `changelog.d/windows-recovery-window.fixed.md` | Code review |
+| D11 | **Code- and build-verified after review; runtime pending.** The browser profile is created under `%LOCALAPPDATA%\Hisingen\WebView2` and cleared on account sign-out. | `Views/SignInBrowserWindow.xaml.cs`, `Platform/WebView2Profile.cs`, `MainWindow.SettingsHost.cs` | Build + code review |
 | D12 | **Code- and build-verified after review; runtime pending.** Navigation events are typed handlers, so a projection change fails the build instead of silently disabling the guard. | `Views/SignInBrowserWindow.xaml.cs` | Build + code review |
 | D13 | **Manifest-verified; build/runtime pending.** All 15 shipped locales are declared in the MSIX manifest. | `Windows/packaging/AppxManifest.xml` | File review |
-| D14 | **Partly fixed.** The stored low-battery threshold is now used by readiness and notices. Hard-coded Car reason strings remain. | `App.xaml.cs` (`LowBatteryLimit`), `Views/Car/CarInfoBuilder.cs` | Build + code review |
-| D15 | **Partly fixed.** The recurring contrast, title-bar and panel-hide errors are addressed. Hotkey conflicts are still logged only; no user-visible notice exists. | `Platform/AppearanceService.cs`, `MainWindow.xaml.cs`, `Platform/GlobalHotkey.cs` | Build + code review |
+| D14 | **Partly fixed.** The stored low-battery threshold is now used by readiness and notices. Hard-coded Car reason strings remain. | `App.ShellSettings.cs` (`LowBatteryLimit`), `Views/Car/CarInfoBuilder.cs` | Build + code review |
+| D15 | **Partly fixed.** The recurring contrast, title-bar and panel-hide errors are addressed. Hotkey conflicts are still logged only; no user-visible notice exists. | `Platform/AppearanceService.cs`, `MainWindow.Appearance.cs`, `MainWindow.Lifecycle.cs`, `Platform/GlobalHotkey.cs` | Build + code review |
 
 ## 4. Windows chrome decision (recorded)
 

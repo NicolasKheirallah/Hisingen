@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Stockholm-local calendar used to build fixtures at fixed wall-clock hours.
 private let plannerFixtureCalendar: Calendar = {

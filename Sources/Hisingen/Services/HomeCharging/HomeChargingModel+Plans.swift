@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension HomeChargingModel {
     // MARK: - Plans (Home Assistant executes)

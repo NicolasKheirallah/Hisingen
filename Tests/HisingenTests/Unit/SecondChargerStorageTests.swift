@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Two chargers per install: an existing single pairing still loads, a second is added beside it,
 /// and each keeps its own plan record. The storage half is what makes the upgrade safe, so it is

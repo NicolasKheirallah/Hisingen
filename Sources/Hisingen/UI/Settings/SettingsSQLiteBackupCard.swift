@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+@testable import HisingenSupport
 
 @MainActor
 struct SettingsSQLiteBackupCard: View {
@@ -116,10 +117,10 @@ struct SettingsSQLiteBackupCard: View {
                     try operation()
                     return nil
                 } catch let error as VehicleDatabase.DatabaseBackupError {
-                    Self.logger.error("Database transfer refused: \(String(describing: error), privacy: .public)")
+                    Self.logger.error("Database transfer refused: \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
                     return Self.classify(error)
                 } catch {
-                    Self.logger.error("Database transfer failed: \(String(describing: error), privacy: .public)")
+                    Self.logger.error("Database transfer failed: \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
                     return TransferFailure.other(String(describing: error))
                 }
             }.value

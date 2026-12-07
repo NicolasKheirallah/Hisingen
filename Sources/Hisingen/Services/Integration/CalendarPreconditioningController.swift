@@ -1,6 +1,7 @@
 import AppKit
 import EventKit
 import Foundation
+@testable import HisingenSupport
 
 struct CalendarPreconditioningEvent: Equatable, Sendable {
     let identifier: String

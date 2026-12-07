@@ -4168,6 +4168,7 @@
 "Add location trigger" = "Tilføj pladsudløser";
 "Compares the position Hisingen already reads from the car with the charge locations you saved. No Location Services permission is asked for, and triggers only fire while Hisingen is running." = "Sammenligner den position, Hisingen allerede læser fra bilen, med de ladepladser, du har gemt. Der bedes ikke om tilladelse til Placeringstjenester, og udløsere kører kun, mens Hisingen kører.";
 "No arrival or departure triggers yet." = "Ingen ankomst- eller afgangsudløsere endnu.";
+"Arrive or leave" = "Ankomst eller afgang";
 "Arrive" = "Ankommer";
 "Leave" = "Forlader";
 "Any saved charge location" = "Enhver gemt ladeplads";
@@ -4229,6 +4230,8 @@
 "Value at End" = "Værdi ved slut";
 "Loss in Period" = "Tab i perioden";
 "Maintenance Log" = "Vedligeholdelseslog";
+"No maintenance entries recorded by Hisingen." = "Hisingen har ingen vedligeholdelsesposter registreret.";
+"Maintenance entries recorded" = "Registrerede vedligeholdelsesposter";
 "Costs are estimates from your electricity rate; depreciation is arithmetic on the figures you entered." = "Omkostninger er skøn ud fra din elpris; værditabet er beregnet ud fra de tal, du angav.";
 "%@ driven · %@ energy used · %@ estimated cost" = "%@ kørt · %@ energi brugt · %@ anslået omkostning";
 "%@ report · %@" = "%@ rapport · %@";

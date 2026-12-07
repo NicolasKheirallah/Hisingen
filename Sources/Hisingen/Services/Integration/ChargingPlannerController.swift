@@ -1,5 +1,7 @@
 import Foundation
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The notifier calls the planner makes. `Notifier` conforms in its own file; tests supply a fake.
 @MainActor

@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 @MainActor
 struct GarageScannerTests {
@@ -266,6 +268,84 @@ struct GarageScannerTests {
         #expect(context.capturedStates.count == 0)
         #expect(context.completePassCount == 0)
     }
+
+    /// With no usable network path the pass never starts, so no car is fetched and no failed pass
+    /// is recorded against the brand.
+    @Test
+    func scanStandsDownWithoutANetworkPath() async throws {
+        let (defaults, suite) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = PreferencesStore(defaults: defaults)
+        preferences.activeBrand = .polestar
+        preferences.setVin("PSELECTED", for: .polestar)
+        let context = RecordingScanContext()
+        let diagnostics = GarageScanDiagnosticsStore()
+
+        let scanner = GarageScanner(
+            context: context, preferences: preferences,
+            provider: { _ in StubProvider(brand: .polestar, vins: ["P1"]) },
+            hasResumableSession: { $0 == .polestar },
+            restoreDormantSession: { _ in },
+            diagnosticsStore: diagnostics,
+            isNetworkReachable: { false })
+
+        await scanner.scanNow()
+
+        #expect(context.capturedStates.isEmpty)
+        #expect(await diagnostics.current().passesStarted == 0)
+    }
+
+    /// A car whose last reading was old reports itself asleep, and asking again every pass only
+    /// returns the same reading. It is skipped until the asleep interval has passed.
+    @Test
+    func aCarThatLooksAsleepIsAskedAboutOnlyEveryThirtyMinutes() async throws {
+        let (defaults, suite) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = PreferencesStore(defaults: defaults)
+        preferences.activeBrand = .polestar
+        preferences.setVin("PSELECTED", for: .polestar)
+        let context = RecordingScanContext()
+        let clock = ClockBox(Date())
+        let provider = StubProvider(brand: .polestar, vins: ["P1"], reportsOldData: true)
+
+        let scanner = GarageScanner(
+            context: context, preferences: preferences,
+            provider: { _ in provider },
+            hasResumableSession: { $0 == .polestar },
+            restoreDormantSession: { _ in },
+            now: { clock.date })
+
+        await scanner.scanNow()
+        #expect(context.capturedStates.count == 1)
+        await scanner.scanNow()
+        #expect(context.capturedStates.count == 1, "a car that looked asleep is not asked again at once")
+        clock.date = clock.date.addingTimeInterval(31 * 60)
+        await scanner.scanNow()
+        #expect(context.capturedStates.count == 2, "the interval has passed, so the car is asked again")
+    }
+
+    /// An awake car keeps the five-minute cadence: nothing is skipped for it.
+    @Test
+    func anAwakeCarIsFetchedEveryPass() async throws {
+        let (defaults, suite) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = PreferencesStore(defaults: defaults)
+        preferences.activeBrand = .polestar
+        preferences.setVin("PSELECTED", for: .polestar)
+        let context = RecordingScanContext()
+        let provider = StubProvider(brand: .polestar, vins: ["P1"])
+
+        let scanner = GarageScanner(
+            context: context, preferences: preferences,
+            provider: { _ in provider },
+            hasResumableSession: { $0 == .polestar },
+            restoreDormantSession: { _ in })
+
+        await scanner.scanNow()
+        await scanner.scanNow()
+
+        #expect(context.capturedStates.count == 2)
+    }
 }
 
 @MainActor
@@ -298,12 +378,15 @@ private actor StubProvider: VehicleProviding {
     /// Defaults to cold so the dormant-brand restore path stays exercised; a test can pass
     /// `warm: true` to check the skip.
     let warm: Bool
+    /// Returns readings three hours old, as a parked car that is asleep does.
+    let reportsOldData: Bool
     private(set) var fetchSelections: [FeatureSelection] = []
 
-    init(brand: VehicleBrand, vins: [String], warm: Bool = false) {
+    init(brand: VehicleBrand, vins: [String], warm: Bool = false, reportsOldData: Bool = false) {
         self.brand = brand
         self.vins = vins
         self.warm = warm
+        self.reportsOldData = reportsOldData
     }
 
     var cars: [CarSummary] { vins.map { CarSummary(vin: $0, title: $0) } }
@@ -316,11 +399,24 @@ private actor StubProvider: VehicleProviding {
     func reloadVehicleMetadata(vin: String, features: FeatureSelection) async throws {}
     func fetchVehicleState(vin: String, features: FeatureSelection) async throws -> VehicleState {
         fetchSelections.append(features)
-        return vehicle(vin: vin, brand: brand)
+        var state = vehicle(vin: vin, brand: brand)
+        if reportsOldData {
+            let old = Date().addingTimeInterval(-3 * 3_600)
+            state.freshness.fetchedAt = old
+            state.freshness.vehicleReportedAt = old
+        }
+        return state
     }
     func executeRemoteCommand(_ command: RemoteCommand, vin: String) async throws -> RemoteCommandResult {
         RemoteCommandResult(outcome: .completed, message: nil)
     }
+}
+
+/// A clock a test moves by hand.
+@MainActor
+private final class ClockBox {
+    var date: Date
+    init(_ date: Date) { self.date = date }
 }
 
 /// A provider whose request never answers on its own: it waits until it is cancelled.

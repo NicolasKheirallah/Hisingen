@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// What the surface asks the app for. Two narrow protocols, so the runner — argument parsing,
 /// output, exit codes — is exercised by tests with no provider, keychain or database in sight.

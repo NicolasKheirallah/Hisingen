@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Service-date forecast, departure weather advice and the hourly Open-Meteo request. Every
 /// clock and calendar is fixed here so the fixtures never depend on the wall clock or the

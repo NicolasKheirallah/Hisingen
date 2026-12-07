@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+@testable import HisingenSupport
 
 /// Makes or edits a reader's own theme: a name and three colours, with a live preview of what
 /// the panel will draw in light and dark once contrast has been applied.

@@ -27,9 +27,6 @@ failed=0
 
 has_source=0
 has_docs=0
-case "$staged" in
-    *"Sources/"*.swift*|*"Sources/"*.strings*|*"Tests/"*.swift*) has_source=1 ;;
-esac
 # Match on the staged list as newline-separated records rather than on the joined string, so a
 # path merely containing "Sources/" elsewhere cannot turn the check on by accident.
 if printf '%s\n' "$staged" | grep -Eq '^(Sources|Tests)/.*\.(swift|strings)$'; then
@@ -56,8 +53,10 @@ if [ "$has_source" = 1 ]; then
         echo "it with the audit's own update flag if it is deliberately unkeyed."
         failed=1
     fi
-    if ! python3 Scripts/check-localization.py > /tmp/hisingen-hook-l10n.log 2>&1; then
-        cat /tmp/hisingen-hook-l10n.log
+    l10n_log=$(mktemp "${TMPDIR:-/tmp}/hisingen-hook-l10n.XXXXXX")
+    trap 'rm -f "$l10n_log"' EXIT
+    if ! python3 Scripts/check-localization.py > "$l10n_log" 2>&1; then
+        cat "$l10n_log"
         echo "Localization parity failed; see the report above."
         failed=1
     fi

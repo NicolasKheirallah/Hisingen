@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// A fee the reader's charger or charging location charges for leaving a car plugged in after
 /// the charge has finished. The rule is user data, so it is applied at read time to the stored

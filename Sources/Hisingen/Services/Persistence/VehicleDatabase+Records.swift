@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 extension VehicleDatabase {
     /// What makes a battery-health row a *milestone* rather than a duplicate.
@@ -35,17 +36,6 @@ extension VehicleDatabase {
 
     /// One tyre's numeric reading as the domain reports it, before it is stored.
     struct TyrePressureReading: Equatable, Sendable {
-        let position: TyrePosition
-        let kilopascals: Double
-        let referenceKilopascals: Double?
-    }
-
-    /// One numeric tyre-pressure reading. Warning levels without a pressure value are never
-    /// stored here: a row only exists when the vehicle reported kilopascals.
-    struct TyrePressureRecord: Codable, Equatable, Identifiable, Sendable {
-        let id: Int64
-        let vin: String
-        let timestamp: Date
         let position: TyrePosition
         let kilopascals: Double
         let referenceKilopascals: Double?

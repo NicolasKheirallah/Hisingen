@@ -212,12 +212,12 @@ class ReportTests(unittest.TestCase):
                 {"filename": "/repo/Sources/Hisingen/A.swift", "summary": {"lines": {"count": 10, "covered": 7}}},
                 {"filename": "/repo/.build/checkouts/nio/Sources/NIO/A.swift", "summary": {"lines": {"count": 1000, "covered": 999}}},
             ]}]}))
-            ci.record_coverage(source, root)
+            ci.record_coverage(source, root, root / "no-floor.json")
             summary = json.loads((root / "coverage-summary.json").read_text())
             self.assertEqual(summary, {"files": 1, "lines": 10, "covered_lines": 7, "percent": 70.0})
             source.write_text('{"data": []}')
             with self.assertRaises(ValueError):
-                ci.record_coverage(source, root)
+                ci.record_coverage(source, root, root / "no-floor.json")
 
     def test_coverage_below_the_floor_fails_and_meeting_it_passes(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -230,8 +230,28 @@ class ReportTests(unittest.TestCase):
             ci.enforce_coverage_floor(10.0, pathlib.Path(directory) / "missing.json")
 
     def test_committed_floor_is_a_valid_percentage_the_suite_can_meet(self):
-        floor = json.loads((ROOT / ".github/coverage-floor.json").read_text())["percent"]
-        self.assertTrue(0 < float(floor) < 100)
+        committed = json.loads((ROOT / ".github/coverage-floor.json").read_text())
+        self.assertTrue(0 < float(committed["percent"]) < 100)
+        for prefix, floor in committed["layers"].items():
+            self.assertTrue((ROOT / "Sources/Hisingen" / prefix).exists(), prefix)
+            self.assertTrue(0 < float(floor) < 100, prefix)
+
+    def test_a_layer_below_its_own_floor_fails_even_when_the_total_passes(self):
+        files = [
+            {"filename": "/r/Sources/Hisingen/Domain/A.swift", "summary": {"lines": {"count": 100, "covered": 95}}},
+            {"filename": "/r/Sources/Hisingen/Services/Widget/W.swift", "summary": {"lines": {"count": 100, "covered": 10}}},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            floor = pathlib.Path(directory) / "floor.json"
+            floor.write_text('{"percent": 40, "layers": {"Domain/": 90, "Services/Widget/": 50}}')
+            ci.enforce_coverage_floor(52.5, floor)
+            with self.assertRaisesRegex(ValueError, "Services/Widget/ line coverage 10.0%"):
+                ci.enforce_layer_floors(files, floor)
+            floor.write_text('{"percent": 40, "layers": {"Domain/": 90, "Services/Widget/": 10}}')
+            ci.enforce_layer_floors(files, floor)
+            floor.write_text('{"percent": 40, "layers": {"Gone/": 1}}')
+            with self.assertRaisesRegex(ValueError, "matches no application sources"):
+                ci.enforce_layer_floors(files, floor)
 
     def test_summary_contains_counts_and_actual_toolchain(self):
         with tempfile.TemporaryDirectory() as directory:

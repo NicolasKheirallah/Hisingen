@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// `selectionSettled` is the awaited seam for "this VIN is selected and its telemetry
 /// applied". These tests pin the wake-on-completion behavior deterministically: no polling,

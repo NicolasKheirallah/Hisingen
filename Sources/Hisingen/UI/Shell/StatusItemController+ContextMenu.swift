@@ -1,4 +1,6 @@
 import AppKit
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// `NSMenuItem.representedObject` crosses into Objective-C, so the exact command a row sends
 /// travels in an object rather than a boxed Swift enum with associated values.

@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// What a destructive action is aimed at. The fleet-wide case is a case of its own rather
 /// than the meaning of an omitted argument: `nil` and `""` used to widen a per-vehicle erase

@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 struct DiscoveredCharger: Equatable, Identifiable, Sendable {
     var id: String

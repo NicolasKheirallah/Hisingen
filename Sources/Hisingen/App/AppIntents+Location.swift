@@ -1,5 +1,7 @@
 import AppIntents
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Returns where the vehicle was last reported, with a one-tap map link in Shortcuts output.
 /// Uses only the locally cached snapshot; it never wakes the car or hits the location API,

@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension HeatingLevel {
     /// The ladder both heating controls step along: an explicit Off stop at the bottom, then three

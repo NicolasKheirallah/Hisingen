@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 private let hour0 = Date(timeIntervalSince1970: 1_794_999_600)
 

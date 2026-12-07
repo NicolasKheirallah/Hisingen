@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 enum VehicleReading: String, Codable, CaseIterable, Sendable {
     case battery, range, charging, climateStatus, locks, openings, health, odometer, software, airQuality, connectivity, location, fuel

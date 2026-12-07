@@ -59,7 +59,6 @@ extension HisingenTheme {
     /// It deliberately uses the foreground ink instead of the theme accent so focus never becomes
     /// a large blue outline in blue-accented themes.
     static var focusIndicator: Color { ink }
-    static var focusIndicatorWidth: CGFloat { 12 }
     static var focusIndicatorHeight: CGFloat { 2 }
 
     /// Corner radius for the tinted status-label family (``Pill``, ``StateSummaryChip``,

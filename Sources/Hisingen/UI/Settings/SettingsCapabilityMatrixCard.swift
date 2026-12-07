@@ -1,6 +1,8 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The vehicle capability matrix in Settings → Features: a filterable list of what the
 /// selected vehicle supports, plus CSV export. Renders nothing when there is no vehicle.

@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 extension VolvoAPI {
     /// Premium VOC subscription state, the third endpoint of the Energy API family.

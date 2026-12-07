@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Coverage for the round-3 insight helpers: filter-life guesstimate and lifetime
 /// cost-per-km. Both are explicitly estimates – the tests pin their honest-failure

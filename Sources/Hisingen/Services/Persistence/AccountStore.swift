@@ -1,5 +1,7 @@
 import Foundation
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// One account Hisingen keeps for a brand. Secrets never live here: the record holds identity
 /// and the non-secret preferences that belong to the account, while an exported credential
@@ -108,7 +110,7 @@ final class AccountStore {
             email: "",
             vin: "",
             knownVINs: [],
-            connectionMode: PreferencesStore.PolestarConnectionMode.polestarID.rawValue,
+            connectionMode: PolestarConnectionMode.polestarID.rawValue,
             dataPortalAccountID: "",
             dataPortalClientID: "",
             volvoClientID: "",
@@ -442,7 +444,7 @@ final class AccountStore {
         switch account.brand {
         case .polestar:
             preferences.email = account.email
-            preferences.polestarConnectionMode = PreferencesStore.PolestarConnectionMode(
+            preferences.polestarConnectionMode = PolestarConnectionMode(
                 rawValue: account.connectionMode) ?? .polestarID
             preferences.polestarDataPortalAccountID = account.dataPortalAccountID
             preferences.polestarDataPortalClientID = account.dataPortalClientID

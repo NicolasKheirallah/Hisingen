@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Reads the real Tibber API through `TibberClient`, so a schema change on Tibber's side fails here
 /// and not in front of a reader. The mock in `TibberDirectTests` can only agree with what we think

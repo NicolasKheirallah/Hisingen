@@ -1,11 +1,13 @@
 import AppKit
 import LocalAuthentication
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 @MainActor
 protocol RemoteActionAuthorizing: AnyObject {
-    /// `origin` is who asked. A `.deepLink` command always needs the person's confirmation,
-    /// whatever its risk: a URL another app or page opened says nothing about what the person
-    /// at the Mac wanted.
+    /// `origin` is who asked. A `.deepLink` or `.widget` command always needs the person's
+    /// confirmation, whatever its risk: a URL another app or page opened, or a control tapped on
+    /// the desktop, says nothing certain about what the person at the Mac wanted.
     func authorize(_ command: RemoteCommand, vehicle: String, origin: RemoteCommandOrigin) async -> Bool
 }
 
@@ -49,6 +51,7 @@ final class RemoteActionAuthorizer: RemoteActionAuthorizing {
 
     func authorize(_ command: RemoteCommand, vehicle: String, origin: RemoteCommandOrigin) async -> Bool {
         let requiresConfirmation = origin == .deepLink
+            || origin == .widget
             || command.risk != .routine
             || preferences.requireBiometricsForRemoteControls
         if requiresConfirmation {

@@ -1,6 +1,8 @@
 import SwiftUI
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The instrument redesign's contracts: the gesture physics the panel *feels* is the same
 /// math these tests assert, the living overlay draws only what the car reported, and the

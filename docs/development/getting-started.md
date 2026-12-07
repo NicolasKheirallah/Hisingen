@@ -2,7 +2,7 @@
 
 ## Requirements
 
-macOS 15 Sequoia or later, and Xcode 16+ or compatible Command Line Tools with Swift 6.0+ (`Package.swift` declares `swift-tools-version:6.0`, `.macOS(.v15)`, and builds in the Swift 6 language mode). The only package dependency is Sparkle (pinned exact `2.10.1`); everything else is a system framework or hand-written.
+macOS 15 Sequoia or later, and full Xcode with Swift 6.0+ (CI pins the version in `.github/ci-toolchain.json`; Command Line Tools alone cannot build the widget or App Intents metadata) (`Package.swift` declares `swift-tools-version:6.0`, `.macOS(.v15)`, and builds in the Swift 6 language mode). Every package dependency in `Package.swift` is pinned to an exact version: Sparkle for updates, grpc-swift for the Polestar stream, and the SwiftNIO packages beneath it. Everything else is a system framework or hand-written.
 
 ## Clone, build, test, run
 

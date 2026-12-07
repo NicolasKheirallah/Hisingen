@@ -1,6 +1,8 @@
 import AppKit
 import ApplicationServices
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 @MainActor
 final class StatusItemController: NSObject {

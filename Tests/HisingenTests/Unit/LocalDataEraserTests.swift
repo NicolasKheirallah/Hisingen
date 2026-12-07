@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The erase sequence is one call with one ordering, so it is asserted through that call rather
 /// than through each storage mechanism. The in-memory image tier is not observable through

@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 private actor HTTP2Parts {
     private(set) var messages: [Data] = []
@@ -97,7 +99,7 @@ struct PolestarHTTP2TrailerTests {
             try await PolestarHTTP2Transport(allowLoopbackPlaintext: true, timeout: .seconds(5))
                 .execute(for: request, live: false) { part in await parts.add(part) }
         }
-        for _ in 0..<100 where server.requestCount == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        await eventually { !(server.requestCount == 0) }
         task.cancel()
         _ = try? await task.value
         #expect(server.requestCount == 1)

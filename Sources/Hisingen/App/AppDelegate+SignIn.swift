@@ -1,4 +1,6 @@
 import AppKit
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension AppDelegate {
     func signOut(selection: SignOutSelection = .vehicle) {

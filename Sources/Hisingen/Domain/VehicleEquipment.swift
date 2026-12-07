@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// Specifications and reporting support, separate from live vehicle state.
 struct VehicleEquipment: Codable, Equatable, Sendable {

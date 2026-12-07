@@ -2,6 +2,8 @@ import Foundation
 import PDFKit
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 struct VehicleReportBuilderTests {
     private let vin = "YV1ZB2345K1234567"

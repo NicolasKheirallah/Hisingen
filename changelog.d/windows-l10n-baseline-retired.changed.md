@@ -1,0 +1,2 @@
+- **The Windows localization baseline dropped 333 stale entries.** `verify-windows-l10n.py
+  --update-baseline` retired literals that are keyed now; 807 unlocalized literals remain tracked.

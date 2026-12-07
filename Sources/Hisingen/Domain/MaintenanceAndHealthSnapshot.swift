@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 struct ServiceSnapshot: Codable, Equatable, Sendable {
     var daysToService: Int?

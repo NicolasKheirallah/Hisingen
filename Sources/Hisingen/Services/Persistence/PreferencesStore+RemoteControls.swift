@@ -1,6 +1,8 @@
 import Foundation
 import OSLog
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension PreferencesStore {
     var remoteClimateTemperature: Double { get { let value = d.double(forKey: "remote_climate_temperature_v2"); let legacy = d.integer(forKey: "remote_climate_temperature"); return min(max(value > 0 ? value : (legacy == 0 ? 21 : Double(legacy)), 16), 30) } set { let value = (min(max(newValue, 16), 30) * 2).rounded() / 2; d.set(value, forKey: "remote_climate_temperature_v2"); d.set(Int(value.rounded()), forKey: "remote_climate_temperature") } }

@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Plan's opening answer: when the car is leaving, and whether charging will be done by then.
 ///

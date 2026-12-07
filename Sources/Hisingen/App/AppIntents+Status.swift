@@ -1,5 +1,7 @@
 import AppIntents
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 struct GetVehicleBatteryIntent: AppIntent {
     static let title: LocalizedStringResource = "Get Vehicle Battery"

@@ -4161,6 +4161,7 @@
 "Add location trigger" = "添加位置触发器";
 "Compares the position Hisingen already reads from the car with the charge locations you saved. No Location Services permission is asked for, and triggers only fire while Hisingen is running." = "将 Hisingen 已从车辆读取的位置与你保存的充电地点进行比较。不会请求定位服务权限，触发器仅在 Hisingen 运行时生效。";
 "No arrival or departure triggers yet." = "尚未有到达或离开触发器。";
+"Arrive or leave" = "到达或离开";
 "Arrive" = "到达";
 "Leave" = "离开";
 "Any saved charge location" = "任意已保存充电地点";
@@ -4222,6 +4223,8 @@
 "Value at End" = "期末价值";
 "Loss in Period" = "周期内损失";
 "Maintenance Log" = "保养日志";
+"No maintenance entries recorded by Hisingen." = "Hisingen 未记录任何保养条目。";
+"Maintenance entries recorded" = "已记录的保养条目";
 "Costs are estimates from your electricity rate; depreciation is arithmetic on the figures you entered." = "费用是根据你的电价估算的；折旧是对你输入数字的计算结果。";
 "%@ driven · %@ energy used · %@ estimated cost" = "行驶 %@ · 使用能量 %@ · 预估费用 %@";
 "%@ report · %@" = "%@报告 · %@";

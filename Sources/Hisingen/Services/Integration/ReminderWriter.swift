@@ -1,5 +1,7 @@
 import EventKit
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Pure reminder content so tests can pin titles, notes, default due dates and the
 /// dedupe keys without an EventKit store. The keys ride in the reminder's notes as

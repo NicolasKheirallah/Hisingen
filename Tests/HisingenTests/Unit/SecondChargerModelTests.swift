@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Two chargers reaching the model: both listed, one holding the live connection, the card showing
 /// the charger that belongs to the car in front of it, and a command going to the charger it names.

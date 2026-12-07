@@ -1,5 +1,7 @@
 import Foundation
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The Vehicle History ledger – one typed read interface over the local history tables.
 ///
@@ -38,7 +40,7 @@ final class VehicleHistoryLedger: Sendable {
         var commands: [RemoteCommandAuditRecord] = []
         var activities: [VehicleActivity] = []
         var airQualityRecords: [AirQualityRecord] = []
-        var tyrePressureRecords: [VehicleDatabase.TyrePressureRecord] = []
+        var tyrePressureRecords: [TyrePressureRecord] = []
         var warningEvents: [VehicleDatabase.WarningEventRecord] = []
         var telemetryRecords: [HistoricalTelemetryRecord] = []
         var anomalousSessionIDs: Set<String> = []
@@ -294,7 +296,7 @@ final class VehicleHistoryLedger: Sendable {
         }) ?? []
     }
 
-    func recentTyrePressure(for vin: String, limit: Int = 500, since: Date? = nil) -> [VehicleDatabase.TyrePressureRecord] {
+    func recentTyrePressure(for vin: String, limit: Int = 500, since: Date? = nil) -> [TyrePressureRecord] {
         let dateClause = since == nil ? "" : " AND timestamp >= ?"
         let query = """
         SELECT \(HistoryRowDecoder.Columns.tyrePressure)

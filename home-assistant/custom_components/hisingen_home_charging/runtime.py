@@ -7,13 +7,14 @@ the result where Hisingen reads it.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 from datetime import datetime, timedelta
 from typing import Any
 
 import voluptuous as vol
-from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import Event, HomeAssistant, ServiceCall, SupportsResponse, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
@@ -40,6 +41,9 @@ VERSION = "1.0.0"
 PRICE_SOURCE = "tibber.get_prices"
 TICK = timedelta(seconds=60)
 PRICE_REFRESH = timedelta(minutes=15)
+# A service call that never answers must not hold a charger's lock, and with it every evaluation
+# and service call for that charger, until Home Assistant restarts.
+SERVICE_TIMEOUT = 30
 
 CHARGER_ENTITIES = vol.Schema(
     {
@@ -120,8 +124,15 @@ class Runtime:
         self.plans: dict[str, engine.Plan] = {}
         self.recorders: dict[str, SessionRecorder] = {}
         self._listeners: dict[str, Any] = {}
+        self._unsubscribers: list[Any] = []
         self._prices: dict[str, tuple[datetime, list[planner.PriceSlot]]] = {}
-        self._lock = asyncio.Lock()
+        # One lock per charger: a slow call for one charger must not queue the others behind it.
+        self._locks: dict[str, asyncio.Lock] = {}
+        # The last payload handed to the store, so an idle tick writes nothing.
+        self._last_saved: str | None = None
+
+    def _lock_for(self, charger_id: str) -> asyncio.Lock:
+        return self._locks.setdefault(charger_id, asyncio.Lock())
 
     # -- lifecycle -----------------------------------------------------------------------------
 
@@ -142,13 +153,29 @@ class Runtime:
         for charger_id in self.chargers:
             self._listen(charger_id)
             self._publish(charger_id)
-        async_track_time_interval(self.hass, self._on_tick, TICK)
+        self._unsubscribers.append(async_track_time_interval(self.hass, self._on_tick, TICK))
+        stop = self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, self._on_stop)
+        if stop is not None:
+            self._unsubscribers.append(stop)
         if self.hass.is_running:
             self.hass.async_create_task(self._evaluate_all())
         else:
             self.hass.bus.async_listen_once(
                 EVENT_HOMEASSISTANT_STARTED, lambda _event: self.hass.async_create_task(self._evaluate_all())
             )
+
+    async def _on_stop(self, _event: Event) -> None:
+        await self.async_stop()
+
+    async def async_stop(self) -> None:
+        """Drop every listener and the tick, then write the final state."""
+        for unsubscribe in self._listeners.values():
+            unsubscribe()
+        self._listeners.clear()
+        for unsubscribe in self._unsubscribers:
+            unsubscribe()
+        self._unsubscribers.clear()
+        await self._save_now()
 
     def _snapshot_for_save(self) -> dict[str, Any]:
         return {
@@ -157,11 +184,27 @@ class Runtime:
             "recorders": {cid: recorder.to_dict() for cid, recorder in self.recorders.items()},
         }
 
+    @staticmethod
+    def _fingerprint(payload: dict[str, Any]) -> str:
+        return json.dumps(payload, sort_keys=True, default=str)
+
     def _save_soon(self) -> None:
+        """Schedule a write only when something changed since the last one.
+
+        Every tick re-evaluates every charger, so an unconditional write rewrote the whole JSON
+        store once a minute while nothing was happening, which wears flash on a Raspberry Pi.
+        """
+        payload = self._snapshot_for_save()
+        fingerprint = self._fingerprint(payload)
+        if fingerprint == self._last_saved:
+            return
+        self._last_saved = fingerprint
         self._store.async_delay_save(self._snapshot_for_save, 5)
 
     async def _save_now(self) -> None:
-        await self._store.async_save(self._snapshot_for_save())
+        payload = self._snapshot_for_save()
+        self._last_saved = self._fingerprint(payload)
+        await self._store.async_save(payload)
 
     # -- listeners -----------------------------------------------------------------------------
 
@@ -236,8 +279,11 @@ class Runtime:
             "end": dt_util.as_local(deadline + timedelta(hours=1)).strftime(fmt),
         }
         try:
-            response = await self.hass.services.async_call("tibber", "get_prices", data, blocking=True, return_response=True)
-        except Exception:  # noqa: BLE001 - any failure leaves the last prices in place
+            response = await asyncio.wait_for(
+                self.hass.services.async_call("tibber", "get_prices", data, blocking=True, return_response=True),
+                SERVICE_TIMEOUT,
+            )
+        except Exception:  # noqa: BLE001 - any failure, a timeout included, leaves the last prices in place
             _LOGGER.warning("tibber.get_prices failed; keeping the last prices", exc_info=True)
             return cached[1] if cached else []
         slots = self._parse_prices(response, self.chargers[charger_id].get("tibber_home"))
@@ -266,7 +312,7 @@ class Runtime:
     # -- evaluation ----------------------------------------------------------------------------
 
     async def _evaluate(self, charger_id: str) -> None:
-        async with self._lock:
+        async with self._lock_for(charger_id):
             if charger_id not in self.chargers:
                 return
             now = dt_util.utcnow()
@@ -289,7 +335,10 @@ class Runtime:
         if not entity_id:
             return
         try:
-            await self.hass.services.async_call("switch", command, {"entity_id": entity_id}, blocking=True)
+            await asyncio.wait_for(
+                self.hass.services.async_call("switch", command, {"entity_id": entity_id}, blocking=True),
+                SERVICE_TIMEOUT,
+            )
         except Exception:  # noqa: BLE001 - the engine retries with backoff and reports it unconfirmed
             _LOGGER.warning("switch.%s on %s failed", command, entity_id, exc_info=True)
 
@@ -331,7 +380,7 @@ class Runtime:
         self._listen(charger_id)
 
     async def _svc_register(self, call: ServiceCall) -> dict[str, Any]:
-        async with self._lock:
+        async with self._lock_for(call.data["charger_id"]):
             self._upsert_charger(call.data["charger_id"], call.data["charger"], call.data.get("tibber_home"))
         await self._save_now()
         await self._evaluate(call.data["charger_id"])
@@ -366,7 +415,7 @@ class Runtime:
     async def _svc_submit(self, call: ServiceCall) -> dict[str, Any]:
         data = dict(call.data)
         charger_id = data["charger_id"]
-        async with self._lock:
+        async with self._lock_for(charger_id):
             now = dt_util.utcnow()
             self._upsert_charger(charger_id, data["charger"], (data.get("price") or {}).get("tibber_home"))
             plan = self._build_plan(data, now)
@@ -380,7 +429,7 @@ class Runtime:
     async def _svc_preview(self, call: ServiceCall) -> dict[str, Any]:
         data = dict(call.data)
         charger_id = data["charger_id"]
-        async with self._lock:
+        async with self._lock_for(charger_id):
             now = dt_util.utcnow()
             if charger_id not in self.chargers:
                 self._upsert_charger(charger_id, data["charger"], (data.get("price") or {}).get("tibber_home"))
@@ -397,7 +446,7 @@ class Runtime:
 
     async def _svc_cancel(self, call: ServiceCall) -> dict[str, Any]:
         charger_id = call.data["charger_id"]
-        async with self._lock:
+        async with self._lock_for(charger_id):
             plan = self.plans.get(charger_id)
             if plan is not None and plan.phase not in TERMINAL_PHASES:
                 plan.phase = PHASE_CANCELLED
@@ -410,7 +459,7 @@ class Runtime:
 
     async def _svc_pause(self, call: ServiceCall) -> dict[str, Any]:
         charger_id = call.data["charger_id"]
-        async with self._lock:
+        async with self._lock_for(charger_id):
             plan = self._active_plan(charger_id)
             plan.hold = True
             plan.override = False
@@ -418,7 +467,7 @@ class Runtime:
 
     async def _svc_resume(self, call: ServiceCall) -> dict[str, Any]:
         charger_id = call.data["charger_id"]
-        async with self._lock:
+        async with self._lock_for(charger_id):
             plan = self._active_plan(charger_id)
             plan.hold = False
             plan.last_command = None
@@ -426,7 +475,7 @@ class Runtime:
 
     async def _svc_charge_now(self, call: ServiceCall) -> dict[str, Any]:
         charger_id = call.data["charger_id"]
-        async with self._lock:
+        async with self._lock_for(charger_id):
             plan = self._active_plan(charger_id)
             plan.override = True
             plan.hold = False

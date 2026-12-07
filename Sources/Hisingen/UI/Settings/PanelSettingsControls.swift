@@ -1,4 +1,5 @@
 import SwiftUI
+@testable import HisingenSupport
 
 /// Anything the panel-settings segmented rows can render: the app's size and
 /// density presets share title/subtitle/symbol shape already, this just makes

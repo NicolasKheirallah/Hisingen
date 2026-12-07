@@ -2,6 +2,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 private let decodeResearchEnabled = ProcessInfo.processInfo.environment["HISINGEN_ENABLE_DECODE_READS"] == "1"
 

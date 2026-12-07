@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 /// Easee's public cloud API (developer.easee.com), used with the owner's own Easee account.
 ///

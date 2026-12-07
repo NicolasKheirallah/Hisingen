@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 private let callbackVIN = "YV1CALLBACK0000001"
 private let callbackCode = "authorization-code-that-must-never-be-logged"

@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 @Suite(.timeLimit(.minutes(1)))
 @MainActor
@@ -200,9 +202,9 @@ struct VehicleSessionControllerTests {
         controller.credentialsDidChange(for: .polestar)
 
         #expect(controller.latest == nil)
-        #expect(database.snapshots.loadSnapshot(for: "P1") == nil)
+        #expect(store.snapshot(for: "P1") == nil)
         #expect(fleet.snapshot(for: "P1") == nil)
-        #expect(database.snapshots.loadSnapshot(for: "V1") != nil)
+        #expect(store.snapshot(for: "V1") != nil)
     }
 
     @Test

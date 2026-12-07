@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The maintenance log and the ownership assumption: reader-authored local data, validated on the
 /// way in and removed by the same wipes every other per-vehicle table is removed by.

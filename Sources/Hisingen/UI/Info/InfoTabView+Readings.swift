@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 extension InfoTabView {
     /// Sub-minute ingest jitter is noise; anything a reader could act on gets named.

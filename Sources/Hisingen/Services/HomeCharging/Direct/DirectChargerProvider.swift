@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Why a vendor cloud request did not produce a usable answer. Descriptions never carry the
 /// account, the password, a token or a request header.
@@ -232,8 +234,8 @@ actor BearerSession {
         case 403: throw DirectChargerError.forbidden
         case 404: throw DirectChargerError.notFound
         case 429:
-            let retry = response.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init)
-            throw DirectChargerError.rateLimited(retryAfter: retry)
+            // Delta-seconds and HTTP-date both occur; the shared classifier parses either.
+            throw DirectChargerError.rateLimited(retryAfter: ServiceResponseClassifier.retryAfter(from: response))
         default:
             throw DirectChargerError.rejected(status: response.statusCode, message: vendorMessage(in: data))
         }

@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Guards the "don't lose data on an update or a stray sign-out" hardening:
 /// sign-out keeps local history by default, schema migrations never drop rows, and a

@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 /// The Electricity Supplier card's house-energy readout: the last 30 days of whole-home
 /// consumption and production by day, the twelve months before that, and how the prices published

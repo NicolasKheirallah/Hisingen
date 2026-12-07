@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 extension VehicleDatabase {
     // MARK: - Maintenance log

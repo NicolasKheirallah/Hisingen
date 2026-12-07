@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+@testable import HisingenDomain
 
 extension VehicleDatabase {
     /// Removes old `*.pre-vN.bak` snapshots once the schema has fully reached the latest version,

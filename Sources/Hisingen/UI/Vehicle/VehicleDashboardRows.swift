@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The dashboard's status rows: icon, value, label, one line, no surface.
 ///

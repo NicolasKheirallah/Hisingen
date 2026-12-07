@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The one published preset beyond Sweden, and the rule that a preset never applies in a market
 /// whose invoice it did not come from.

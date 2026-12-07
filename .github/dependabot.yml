@@ -34,5 +34,20 @@ updates:
       - "dependencies"
       - "swift"
 
+  # The Windows port pins its NuGet packages centrally in Windows/Directory.Packages.props.
+  - package-ecosystem: "nuget"
+    directory: "/Windows"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      nuget-packages:
+        patterns:
+          - "*"
+    labels:
+      - "dependencies"
+      - "nuget"
+
 # The npm ecosystem entry for `/website` was removed with the site itself. `site/` is two static
 # files with no package manifest, so there is nothing left for a package manager to track.

@@ -2,6 +2,8 @@ import CoreSpotlight
 import Foundation
 import OSLog
 import UniformTypeIdentifiers
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Publishes the active vehicle's snapshot to system Spotlight so searching the car's name
 /// surfaces its state without opening Hisingen. Entirely local – the index lives on this Mac,

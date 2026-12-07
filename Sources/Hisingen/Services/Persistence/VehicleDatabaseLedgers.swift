@@ -1,5 +1,7 @@
 import Foundation
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 // Storage ledgers extracted from `VehicleDatabase`. Each owns one family's SQL so the
 // repository's own interface stays lifecycle-shaped: schema, migrations, wipe, prune,
@@ -45,11 +47,13 @@ final class VehicleSnapshotLedger: @unchecked Sendable {
 
     func loadSnapshot(for vin: String) -> VehicleState? {
         let sql = "SELECT payload, fetched_at FROM vehicle_snapshots WHERE vin = ? LIMIT 1;"
-        // `query` runs `process` while holding the database's recursive lock; nothing in the
+        // `readQuery` runs `process` while holding the read lock; nothing in the
         // closure may call back into the repository. Record that the row expired and delete
         // it after the query returns, once the lock is released.
         var snapshotExpired = false
-        let state = try? db.query(sql: sql) { stmt in
+        // The WAL reader handle: a snapshot read must not queue behind the writer lock, which a
+        // history pass or retention `VACUUM` can hold for seconds.
+        let state = try? db.readQuery(sql: sql) { stmt in
             try stmt.bindText(vin, at: 1)
         } process: { stmt -> VehicleState? in
             guard try stmt.stepOrThrow(), let blob = stmt.columnBlob(at: 0) else { return nil }
@@ -122,7 +126,7 @@ final class ChargingBaselineLedger: @unchecked Sendable {
 
     func loadBaseline(for vin: String) -> ChargingBaseline? {
         let sql = "SELECT payload FROM charging_baselines WHERE vin = ? LIMIT 1;"
-        return try? db.query(sql: sql) { stmt in
+        return try? db.readQuery(sql: sql) { stmt in
             try stmt.bindText(vin, at: 1)
         } process: { stmt -> ChargingBaseline? in
             guard try stmt.stepOrThrow(), let blob = stmt.columnBlob(at: 0) else { return nil }

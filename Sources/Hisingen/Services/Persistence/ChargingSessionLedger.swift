@@ -1,5 +1,7 @@
 import Foundation
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The Charging Session ledger – the sole owner of the Charging Session lifecycle.
 ///

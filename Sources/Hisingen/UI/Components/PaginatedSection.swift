@@ -1,4 +1,5 @@
 import SwiftUI
+@testable import HisingenSupport
 
 /// Pure paging arithmetic, shared by every paginated history list.
 enum HistoryPagination {

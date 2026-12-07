@@ -1,5 +1,7 @@
 import Foundation
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 struct PolestarReading<Value: Sendable>: Sendable {
     let key: String

@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 private let t0 = Date(timeIntervalSince1970: 1_780_000_000)
 private let credentials = DirectChargerCredentials(username: "owner@example.se", password: "p+ss word&1")
@@ -458,12 +460,6 @@ private final class Cloud: @unchecked Sendable {
 
     func set(loginStatus: Int) { lock.withLock { self.loginStatus = loginStatus } }
     func set(latest: String) { lock.withLock { latestBody = latest } }
-}
-
-@MainActor
-private func eventually(timeout: TimeInterval = 4, _ condition: @MainActor () -> Bool) async {
-    let deadline = Date().addingTimeInterval(timeout)
-    while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(10)) }
 }
 
 /// A clock the test moves forward, so cache expiry can be observed without waiting.

@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 /// Estimates the energy a Volvo drew since its last completed charge, from two sources the
 /// vehicle API supplies separately: the car's own since-charge consumption figure and the

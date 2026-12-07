@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// What the reader says their car costs to own, so a report can show a depreciation figure that
 /// is arithmetic on their own numbers rather than a market estimate Hisingen has no basis for.

@@ -1,6 +1,8 @@
 import Foundation
 import OSLog
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// A vehicle the reader signed out of a multi-vehicle account. The account session is still
 /// live, so this records what to hide and how to label it in Settings → Garage.
@@ -13,31 +15,6 @@ struct DetachedVehicle: Codable, Equatable, Sendable {
 }
 
 extension PreferencesStore {
-    enum PolestarConnectionMode: String, Codable, Sendable, CaseIterable {
-        case polestarID
-        case dataPortal
-        case augmented
-
-        var displayName: String {
-            switch self {
-            case .polestarID: return L10n.text("Polestar ID")
-            case .dataPortal: return L10n.text("Developer Portal")
-            case .augmented: return L10n.text("Augmented")
-            }
-        }
-
-        var detailDescription: String {
-            switch self {
-            case .polestarID:
-                return L10n.text("Sign in with your Polestar ID for remote controls, climate commands, and lock status.")
-            case .dataPortal:
-                return L10n.text("Connect with official EU Data Act M2M credentials for direct telemetry without a password.")
-            case .augmented:
-                return L10n.text("Pairs Developer Portal telemetry with your Polestar ID for interactive remote controls and gRPC streaming.")
-            }
-        }
-    }
-
     var email: String {
         get {
             if let cached = cachedEmail { return cached }

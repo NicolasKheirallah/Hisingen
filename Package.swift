@@ -39,6 +39,11 @@ private let testLinkerSettings: [LinkerSetting] = usesStandaloneCommandLineTools
     ])]
     : []
 
+/// The extracted layers keep their declarations `internal`, and the app and the test targets read
+/// them through `@testable import`. `-enable-testing` is what makes that import legal in a release
+/// build too; promoting declarations to `package` access, module by module, removes the need.
+private let layerSwiftSettings: [SwiftSetting] = [.unsafeFlags(["-enable-testing"])]
+
 let package = Package(
     name: "Hisingen",
     defaultLocalization: "en",
@@ -67,21 +72,40 @@ let package = Package(
             name: "HisingenIntents",
             path: "Sources/HisingenIntents"
         ),
+        // Layer 0: stateless helpers (localization, formatting, units, CSV/XLSX, PKCE, VIN).
+        // Imports nothing from the app.
+        .target(
+            name: "HisingenSupport",
+            path: "Sources/Hisingen/Support",
+            swiftSettings: layerSwiftSettings
+        ),
+        // Layer 1: the vehicle model and the pure logic over it. Depends on Support only, so the
+        // compiler rejects a Domain file that reaches into Services, the provider DTOs or UI.
+        .target(
+            name: "HisingenDomain",
+            dependencies: ["HisingenSupport"],
+            path: "Sources/Hisingen/Domain",
+            swiftSettings: layerSwiftSettings
+        ),
         .executableTarget(
             name: "Hisingen",
             dependencies: [
                 "HisingenIntents",
+                "HisingenDomain",
+                "HisingenSupport",
                 .product(name: "Sparkle", package: "Sparkle"),
                 .product(name: "GRPCCore", package: "grpc-swift-2"),
                 .product(name: "GRPCNIOTransportHTTP2Posix", package: "grpc-swift-nio-transport")
             ],
             path: "Sources/Hisingen",
-            exclude: ["Resources"]
+            exclude: ["Resources", "Domain", "Support"]
         ),
         .testTarget(
             name: "HisingenTests",
             dependencies: [
                 "Hisingen",
+                "HisingenDomain",
+                "HisingenSupport",
                 // The widget and the app register the same intent types, so the suites that
                 // exercise widget routing link the shared module.
                 "HisingenIntents",
@@ -119,7 +143,7 @@ let package = Package(
             // Round-trip tests need both sides: the app's snapshot writer and the widget's
             // snapshot reader live in separate targets with no shared module between them,
             // so this suite imports both and pins the JSON they exchange.
-            dependencies: ["HisingenWidget", "Hisingen", "HisingenIntents"],
+            dependencies: ["HisingenWidget", "Hisingen", "HisingenDomain", "HisingenSupport", "HisingenIntents"],
             path: "Tests/HisingenWidgetTests",
             swiftSettings: testSwiftSettings,
             linkerSettings: testLinkerSettings

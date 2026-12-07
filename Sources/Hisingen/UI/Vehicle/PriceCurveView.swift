@@ -1,5 +1,7 @@
 import SwiftUI
 import Charts
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// One bar of the spot-price outlook. A published quarter-hour slot and a published hour both fold
 /// into the resolution the reader's contract settles at, weighted by how long each lasted.

@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 @MainActor
 struct OTAControlsCard: View {
@@ -200,6 +202,7 @@ struct OTAControlsCard: View {
                 Text(L10n.format("In %d h", 8)).tag(480)
                 Text(L10n.format("In %d h", 12)).tag(720)
             }
+            .accessibilityLabel(L10n.text("Software installation control"))
             .labelsHidden()
             .pickerStyle(.segmented)
             .controlSize(.small)

@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// What is known about one optional capability reading.
 ///

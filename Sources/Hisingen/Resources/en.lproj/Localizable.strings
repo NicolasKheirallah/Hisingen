@@ -4181,6 +4181,7 @@
 "Add location trigger" = "Add location trigger";
 "Compares the position Hisingen already reads from the car with the charge locations you saved. No Location Services permission is asked for, and triggers only fire while Hisingen is running." = "Compares the position Hisingen already reads from the car with the charge locations you saved. No Location Services permission is asked for, and triggers only fire while Hisingen is running.";
 "No arrival or departure triggers yet." = "No arrival or departure triggers yet.";
+"Arrive or leave" = "Arrive or leave";
 "Arrive" = "Arrive";
 "Leave" = "Leave";
 "Any saved charge location" = "Any saved charge location";
@@ -4242,6 +4243,8 @@
 "Value at End" = "Value at End";
 "Loss in Period" = "Loss in Period";
 "Maintenance Log" = "Maintenance Log";
+"No maintenance entries recorded by Hisingen." = "No maintenance entries recorded by Hisingen.";
+"Maintenance entries recorded" = "Maintenance entries recorded";
 "Costs are estimates from your electricity rate; depreciation is arithmetic on the figures you entered." = "Costs are estimates from your electricity rate; depreciation is arithmetic on the figures you entered.";
 "%@ driven · %@ energy used · %@ estimated cost" = "%@ driven · %@ energy used · %@ estimated cost";
 "%@ report · %@" = "%@ report · %@";

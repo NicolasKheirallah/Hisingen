@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 struct VehicleActivity: Codable, Equatable, Identifiable, Sendable {
     enum Kind: String, Codable, Sendable { case warning, software, charging, locks, airCleaning, parkedChargeLoss }

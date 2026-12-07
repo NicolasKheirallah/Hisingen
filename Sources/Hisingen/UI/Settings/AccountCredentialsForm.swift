@@ -1,4 +1,6 @@
 import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The account card's credential form. The shell lives here (brand choice, status banner,
 /// test flow); the Polestar and Volvo sections live in `AccountCredentialsForm+Polestar.swift`

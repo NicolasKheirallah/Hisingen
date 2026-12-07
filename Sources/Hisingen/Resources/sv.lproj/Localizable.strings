@@ -4178,6 +4178,7 @@
 "Add location trigger" = "Lägg till platsutlösare";
 "Compares the position Hisingen already reads from the car with the charge locations you saved. No Location Services permission is asked for, and triggers only fire while Hisingen is running." = "Jämför positionen Hisingen redan läser från bilen med de laddplatser du sparat. Ingen behörighet för Platstjänster efterfrågas, och utlösare körs bara medan Hisingen körs.";
 "No arrival or departure triggers yet." = "Inga ankomst- eller avreseutlösare ännu.";
+"Arrive or leave" = "Ankomst eller avfärd";
 "Arrive" = "Anländer";
 "Leave" = "Lämnar";
 "Any saved charge location" = "Valfri sparad laddplats";
@@ -4239,6 +4240,8 @@
 "Value at End" = "Värde vid periodens slut";
 "Loss in Period" = "Minskning i perioden";
 "Maintenance Log" = "Servicejournal";
+"No maintenance entries recorded by Hisingen." = "Hisingen har inte registrerat några serviceposter.";
+"Maintenance entries recorded" = "Registrerade serviceposter";
 "Costs are estimates from your electricity rate; depreciation is arithmetic on the figures you entered." = "Kostnader är uppskattningar från din eltariff; värdeminskningen är aritmetik på siffrorna du angav.";
 "%@ driven · %@ energy used · %@ estimated cost" = "%@ körda · %@ energi använd · %@ beräknad kostnad";
 "%@ report · %@" = "%@ rapport · %@";

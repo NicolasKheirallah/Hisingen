@@ -1,4 +1,6 @@
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Why a Home Assistant request did not produce a usable answer. Descriptions never carry the
 /// access token or the request headers.

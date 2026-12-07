@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenSupport
 
 /// How much of a card a placement draws.
 ///

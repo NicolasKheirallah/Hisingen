@@ -1,5 +1,7 @@
 import Foundation
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Shared VehicleState fixture builder (TESTS-12): the one seam every suite constructs
 /// observations with, instead of nine per-file re-declarations of the 25-line initializer.

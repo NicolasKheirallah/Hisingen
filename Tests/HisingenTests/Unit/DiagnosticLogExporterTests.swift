@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 struct DiagnosticLogExporterTests {
     private func makeEntry(vin: String = "YV1XZEHR2R2371256",

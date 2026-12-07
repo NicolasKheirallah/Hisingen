@@ -1,5 +1,7 @@
 import Foundation
 import OSLog
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Why a connectivity check failed, classified so the sign-in UI can offer the right
 /// recovery instead of pattern-matching localized error text.

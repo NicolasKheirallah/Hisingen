@@ -1,6 +1,8 @@
 
 
 import Foundation
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// Availability, usage mode and the remaining raw wire context.
 struct GrpcAvailabilityReport: Equatable, Sendable {
@@ -321,7 +323,7 @@ actor PolestarGRPC {
         } else if session != nil {
             self.transport = URLSessionPolestarGRPCTransport(requestSession: requestSession)
         } else {
-            self.transport = PolestarHTTP2Transport()
+            self.transport = PolestarHTTP2Transport(pool: .shared)
         }
         let now = now()
         let expirations = (defaults.dictionary(forKey: Self.unimplementedReadPathsKey)

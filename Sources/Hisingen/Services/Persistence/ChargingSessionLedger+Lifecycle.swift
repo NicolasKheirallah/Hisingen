@@ -1,4 +1,5 @@
 import Foundation
+@testable import HisingenDomain
 
 extension ChargingSessionLedger {
     // MARK: - Lifecycle ingest

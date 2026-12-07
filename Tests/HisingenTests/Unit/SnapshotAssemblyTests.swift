@@ -2,6 +2,8 @@ import Foundation
 import Testing
 
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 /// The unavailable-features bookkeeping shared by both provider telemetry paths: only
 /// requested features that their reading failed to produce are listed, first report wins,

@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Hisingen
+@testable import HisingenDomain
+@testable import HisingenSupport
 
 struct ChargingBottleneckTests {
     private let now = Date(timeIntervalSince1970: 1_780_000_000)
