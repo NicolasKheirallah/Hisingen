@@ -142,7 +142,7 @@ extension RefreshCoordinator {
         lastLatency = latency
         failureCount = 0
         refreshSuccesses += 1
-        rateLimitedUntil = nil
+        if !isRateLimited { rateLimitedUntil = nil }
         stateStore.save(authoritative)
         SpotlightIndexer.indexVehicle(authoritative, nickname: preferences.vehicleNickname(for: authoritative.identity.vin))
         publishWidgetSnapshot?(authoritative)
@@ -239,9 +239,12 @@ extension RefreshCoordinator {
         let retryAfter: TimeInterval?
         if case .rateLimited(let value) = error { retryAfter = value } else { retryAfter = nil }
         let needsSession = retrySession || error.requiresNewSession
-        let delay = retryDelay(failureCount, retryAfter, needsSession)
+        var delay = retryDelay(failureCount, retryAfter, needsSession)
         if case .rateLimited = error {
-            rateLimitedUntil = now().addingTimeInterval(delay)
+            let current = now()
+            let deadline = max(rateLimitedUntil ?? current, current.addingTimeInterval(delay))
+            rateLimitedUntil = deadline
+            delay = deadline.timeIntervalSince(current)
             logger.warning("Rate limited; pausing refreshes until \(self.rateLimitedUntil.map { "\($0)" } ?? "?", privacy: .public)")
         }
         schedule(after: delay, retrySession: needsSession)

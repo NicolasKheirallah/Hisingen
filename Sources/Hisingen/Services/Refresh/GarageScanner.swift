@@ -303,7 +303,8 @@ final class GarageScanner {
             ) else { return .abort }
             guard preferences.activeBrand == originalBrand,
                   preferences.vin(for: brand) == selectedVIN,
-                  !context.commandPipelineIsBusy else { return .abort }
+                  !Task.isCancelled, !context.commandPipelineIsBusy,
+                  !context.refreshPipelineIsBusy else { return .abort }
             vehiclesScannedThisPass += 1
             lastFetch[car.vin] = FetchRecord(at: now(), asleep: state.hasOldData(at: now()))
             context.garageScanDidCaptureState(state)
@@ -344,7 +345,7 @@ final class GarageScanner {
             } onCancel: {
                 fetch.cancel()
             }
-            return state
+            return interruptedByInteractiveWork || Task.isCancelled ? nil : state
         } catch {
             // Only a request cancelled by interactive work or task cancellation is an interruption;
             // any other failure is the provider's own and is reported as before.

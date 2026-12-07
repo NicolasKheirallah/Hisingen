@@ -95,7 +95,10 @@ enum HTTPExchange {
                     }
                 }
             } onCancel: {
-                task.cancel()
+                // Before registration, the operation observes cancellation under this same lock.
+                if lock.withLock({ continuation != nil }) {
+                    task.cancel()
+                }
             }
         }
 

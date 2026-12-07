@@ -19,8 +19,8 @@ struct RefreshFetchingOptimizationTests {
         #expect(PolestarDataPortalAPI.endpointTTL(for: "/v1/vehicles/VIN/telemetry/health") >= 300)
         #expect(PolestarDataPortalAPI.endpointTTL(for: "/v1/vehicles/VIN/telemetry/odometer") >= 300)
         #expect(PolestarDataPortalAPI.endpointTTL(for: "/v1/vehicles/VIN/telemetry/location") >= 300)
-        #expect(PolestarDataPortalAPI.endpointTTL(for: "/v1/vehicles/VIN/charging/target-soc") >= 300)
-        #expect(PolestarDataPortalAPI.endpointTTL(for: "/v1/vehicles/VIN/charging/amp-limit") >= 300)
+        #expect(PolestarDataPortalAPI.endpointTTL(for: "/v1/vehicles/VIN/charging/target-soc") == 0)
+        #expect(PolestarDataPortalAPI.endpointTTL(for: "/v1/vehicles/VIN/charging/amp-limit") == 0)
     }
 
     @Test("PortalFallbackProvider does not re-probe entitlement while portal fetches succeed")
@@ -110,7 +110,7 @@ struct RefreshFetchingOptimizationTests {
         coordinator.stop()
     }
 
-    @Test("GarageScanner interruptActiveScan cancels an in-flight sibling fetch immediately")
+    @Test("GarageScanner interrupts a sibling fetch and discards a late result")
     @MainActor
     func garageScannerImmediateInterruptCancelsFetch() async throws {
         let suite = "HisingenGarageInterruptTests.\(UUID().uuidString)"
@@ -142,6 +142,7 @@ struct RefreshFetchingOptimizationTests {
         await pass.value
         #expect(Date().timeIntervalSince(started) < 2)
         #expect(await provider.cancelled == 1)
+        #expect(context.capturedStates == 0)
     }
 
     @Test("HTTPExchange chunked collector accepts multi-chunk responses and rejects oversized ones")
@@ -248,7 +249,6 @@ private actor OptSlowProvider: VehicleProviding {
             try await Task.sleep(for: .seconds(30))
         } catch {
             cancelled += 1
-            throw error
         }
         return VehicleState(
             energy: EnergyAndChargingSnapshot(batteryPercentage: 50),
@@ -266,7 +266,8 @@ private final class OptScanContext: GarageScanContext {
     var commandPipelineIsBusy = false
     var refreshPipelineIsBusy = false
     var refreshPipelineIsRateLimited = false
-    func garageScanDidCaptureState(_ state: VehicleState) {}
+    private(set) var capturedStates = 0
+    func garageScanDidCaptureState(_ state: VehicleState) { capturedStates += 1 }
     func garageScanDidCompletePass() {}
 }
 

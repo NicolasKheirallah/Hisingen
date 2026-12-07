@@ -629,19 +629,12 @@ actor PolestarDataPortalAPI {
         )
     }
 
-    /// Per-endpoint TTL for slowly-changing portal domains. Fast operational state (battery,
-    /// exterior, availability, climate, pre-cleaning, charge-now) returns 0 so every refresh
-    /// reads live telemetry.
+    /// Cache metadata only. Operational settings can be used to confirm remote commands.
     nonisolated static func endpointTTL(for path: String) -> TimeInterval {
         if path.hasSuffix("/telemetry/health") || path.hasSuffix("/telemetry/odometer") {
             return 10 * 60
         }
-        if path.hasSuffix("/telemetry/location")
-            || path.hasSuffix("/charging/target-soc")
-            || path.hasSuffix("/charging/amp-limit")
-            || path.hasSuffix("/charging/charge-locations")
-            || path.hasSuffix("/charging/global-charge-timer")
-            || path.hasSuffix("/charging/parking-climate-timer") {
+        if path.hasSuffix("/telemetry/location") {
             return 5 * 60
         }
         return 0
@@ -818,7 +811,7 @@ actor PolestarDataPortalAPI {
     private func fetchTelemetry<T: Decodable & Sendable>(vin: String, path: String, bypassCache: Bool = false) async throws -> PortalReading<T> {
         let cacheKey = "\(vin)|\(path)"
         let current = now()
-        if let until = endpointUnavailableUntil[cacheKey], until > current {
+        if !bypassCache, let until = endpointUnavailableUntil[cacheKey], until > current {
             return PortalReading(value: nil, failedRead: false)
         }
         if !bypassCache,
