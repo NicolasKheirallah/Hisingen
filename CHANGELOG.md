@@ -3,6 +3,132 @@
 All notable changes to Hisingen are documented in this file. The project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.1.2] - 2026-12-07
+
+### Added
+
+- **Charger Details show the cable lock and lifetime energy.** NexBlue, Easee and Home Assistant chargers already reported both; they now appear in the card, and the lock state is left out once the reading is stale.
+
+- **The handover pack now includes your maintenance log.** Entries you recorded in Hisingen are exported as `maintenance-log.csv`, oldest first, and the summary counts them; the VIN column is written only when you choose to include identifiers.
+
+- **Added macOS power-user integrations, extended CLI, ENTSO-E session pricing, and capacity-peak grid tariffs.** Shipped a detachable resizable dashboard/history window, a `⌘K` Command Palette, user-configurable global hotkeys in Settings, an AppleScript dictionary (`Hisingen.sdef`) and macOS Service (`Insert Hisingen Vehicle Status`), 7 additional Control Center controls (stop climate, tailgate, windows, engine), `hisingen cli` subcommands for `routines`, `chargers`, and `export sessions`, an ENTSO-E day-ahead estimate (without taxes or supplier markup) for imported charging sessions when the currency is euro, and Grid Tariff presets for Ellevio (`effektavgift` peak-kW model), Radius Denmark, Germany, and Liander Netherlands.
+
+- **Reading Freshness, API Diagnostics, and Exterior Specs surface three previously unwired provider fields.** Polestar Data Portal `metaEventId` values are now preserved on `SnapshotFreshness` and shown as info notes on Reading Freshness rows, portal `error.requestId` correlation IDs are logged and searchable in the API Diagnostic Inspector, and Volvo's `numberOfDoors` specification now appears in Exterior & Styling.
+
+### Changed
+
+- **Test coverage is now gated per layer.** The single 34% line-coverage floor became 37%, and the model, services, widget service, CLI, support, app and UI layers each carry a floor of their own, so one layer can no longer fall near zero behind a healthy total.
+
+- **Dependabot now watches the Windows port's NuGet packages.** `.github/dependabot.yml` gains a
+  weekly `nuget` entry for `/Windows` with the same seven-day cooldown, and `THIRD_PARTY_NOTICES.md`
+  lists the Windows packages and their licenses.
+
+- **Build, CI and testing docs match the code again.** The signing notes now say Sparkle is re-signed with the Developer ID, the testing strategy lists the real test layers, live probes and render tests, the contributor and getting-started guides name the pinned toolchain and every dependency, and the home-charging guide covers ENTSO-E European spot prices.
+
+- **Live grid carbon now supports all configured European spot zones, and Norway no longer shows a missing-presets notice in Grid Tariff.** `ElectricityMapsClient` resolves Electricity Maps zone IDs for `NO1`–`NO5`, `DK1`–`DK2`, `FI`, `DE`, `FR`, `NL`, `BE`, and `AT` alongside Sweden's `SE1`–`SE4`, and `GridTariffRegion.hasPublishedRates` now includes `.norway` to match the shipped Elvia preset.
+
+- **A failed first fetch now offers Open Settings beside Refresh Now.** The error panel used to
+  leave the Refresh button as its only action, which does not help when the account needs a new
+  sign-in. The header gear keeps the ⌘, shortcut.
+
+- **Polestar refreshes reuse one connection.** Each read used to open and tear down its own TLS connection; the app now keeps one HTTP/2 connection to Polestar open between calls, drops it after a failed call, and closes it after a minute without one.
+
+- **Faster, lighter vehicle refreshes and data fetching.** Parallelized provider fetch waterfalls and composite session lifecycles, added per-endpoint TTL caching and `DATA_NOT_AVAILABLE` backoff for Polestar Data Portal, removed redundant `/v1/vehicles` entitlement probes on healthy portal sessions, bypassed display TTL caches on manual refreshes, replaced byte-by-byte `AsyncBytes` iteration with chunked `URLSessionDataDelegate` accumulation in `HTTPExchange`, added throttled live-stream widget updates and shared 429 rate-limit coordination, and added immediate interruption and per-brand rate-limit backoff to `GarageScanner`.
+
+- **Domain and Support are now separate SwiftPM modules, so the compiler enforces the layering.** `HisingenSupport` (localization, formatting, units, CSV/XLSX, PKCE, VIN) and `HisingenDomain` (the vehicle model and the pure logic over it) build as library targets with the app depending on both. Domain can no longer reach into Services, the provider DTOs or UI; the record, unit, command-catalog and report types it needed moved down from Services/UI, the AppKit and preference-backed parts of the exporters moved up. The change is internal and moves no user-visible behavior.
+
+- **The Windows localization baseline dropped 333 stale entries.** `verify-windows-l10n.py
+  --update-baseline` retired literals that are keyed now; 807 unlocalized literals remain tracked.
+
+- **The Windows shell's three largest classes are now split into partial files by responsibility.** `App`, `MainWindow` and `LogPage` keep their names, namespaces and behaviour, but their code moved from three files of 3,000 to 4,000 lines into 42 files of 70 to 870 lines each, named after what they hold (sign-in, command handling, tray, charts, export and so on). `docs/windows/ARCHITECTURE.md` lists the layout.
+
+### Fixed
+
+- **Scrubbing the charging-curve chart no longer recomputes the whole curve.** The chart geometry is now built once per curve and only the hovered point is recalculated while the pointer moves.
+
+- **Home chargers ignored a date-form `Retry-After`, and NexBlue hid its own errors.** Direct chargers
+  parsed only delta-seconds, so a date header became "no wait". They now use the shared
+  `ServiceResponseClassifier.retryAfter`. An unclassified NexBlue failure keeps the vendor message
+  instead of an empty one.
+
+- **The pre-commit hook carried a dead check, and `make test` used live credentials.** The hook
+  dropped an unused `case` and writes its localization log through `mktemp`. `make test` now defaults
+  to `HISINGEN_BUILD_CONFIGURATION=fixture`, matching the documented command, unless the caller names
+  another configuration.
+
+- **The garage scan ignored sleep, a dropped network and sleeping cars.** A pass could start while the Mac was
+  going to sleep or had no network path, and it asked every parked car for the same old reading every
+  five minutes. A pass now waits out sleep and a missing network, runs once 20 seconds after wake, and
+  skips a car whose last reading was old for 30 minutes.
+
+- **The macOS app did not compile with the pinned Xcode 26.3.** The parallel telematics read
+  returns a `GraphQLResponse` across actor isolation, so the response type is now `Sendable`
+  whenever its payload is.
+
+- **History pruning ran only at launch and always rewrote the whole database file.** A menu-bar app
+  that stays open for weeks never pruned again. The weekly prune is now re-checked every six hours,
+  skips overlapping runs, drops `trip_tags` rows whose trips have aged out, and runs `VACUUM` only
+  when a quarter of the file or 16 MB is free space, so the writer lock is held far less often.
+
+- **The Home Assistant component rewrote its store every minute and could stall on a hung service call.** Idle ticks now write
+  only when the saved payload changed. Each charger has its own lock, and the `tibber.get_prices`
+  and `switch` calls time out after 30 seconds instead of holding that lock indefinitely. The
+  component also unsubscribes its tick and state listeners and saves once more when Home Assistant
+  stops.
+
+- **The home charging clock redrew every observing view four times a minute, day and night.** The
+  published clock now changes once a minute, which is the finest age the screens show, and the task
+  that feeds it stops while the Mac sleeps and restarts on wake.
+
+- **More controls work without a mouse.** The vehicle image on the Info tab opens full size with Return when focused, vehicle opening zones answer VoiceOver's activate action, shortcuts cancelled while Hisingen is still launching stop waiting, and Escape hides the floating charging panel when it has focus.
+
+- **Keyboard focus was invisible on the selected tab and easy to miss elsewhere.** The focus mark was a 12 pt
+  stub that sat on top of the selected tab's own underline. Pressable controls now underline their
+  full width when focused, and the tabs draw a 2 pt outline instead.
+
+- **Eight pop-up menus were announced without a name by VoiceOver.** The engine runtime, software
+  install delay, history report period, location trigger event, recurring report cadence, calendar
+  lead time, panel size and content density pickers hid their label and gave no accessibility
+  label. Each now has one, and `Scripts/verify-ui-discipline.mjs` gains a `pickers` gate that
+  fails on any new empty-title `Picker`.
+
+- **Refresh cancellation and telemetry freshness are preserved across concurrent fetches.** In-flight HTTP reads, Data Portal fetches, and garage scans now propagate task cancellation cleanly without overwriting fresher telemetry readings.
+
+- **The release workflow named the appcast seed branch after `main`.** The `seed-sync` job
+  overrode `TAG` with `github.ref_name`, which is the branch on a manual dispatch, so the seed PR was
+  titled and branched for `main` instead of the release. The job now inherits `inputs.tag`, and a
+  release-pipeline test guards it.
+
+- **The setup pass never confirmed the Recommended and Safe presets.** Both buttons applied their
+  settings but passed no preset id, so the checkmark that marks the applied preset never appeared.
+  They now show it like the Remote Controls preset does.
+
+- **Saving a vehicle snapshot no longer takes database locks on the main thread.** `VehicleStateStore.save`
+  queued only the history passes; the snapshot write still ran inline behind `historyBarrier` and
+  the writer lock, so a history pass or the retention `VACUUM` could freeze the menu bar panel.
+  The write, its activity rows and the history passes now run in order on the history writer,
+  `snapshot(for:)` answers from an in-memory copy until the row lands, and snapshot and baseline
+  reads use the WAL reader connection.
+
+- **Energy and weather feeds can no longer stall or flood the app.** Optional third-party answers are now cut off while they download once they pass the size limit, the whole exchange is bound to 15 seconds, and the grid carbon lookup is cached for 15 minutes (2 minutes after a failure) instead of asking every refresh.
+
+- **Volvo reading dates lost the hood, tailgate, sunroof and brake timestamps.** A second pass in the
+  telemetry mapper overwrote the per-endpoint dates with a narrower subset and switched `max` to
+  `min`, and it could erase a date outright. One pass now keeps every field, including the fuel and
+  statistics fallbacks for battery and range.
+
+### Security
+
+- **Five error logs wrote raw error text as public.** The database transfer, launch-at-login and
+  CLI local-host failures now pass the text through `DiagnosticRedaction.redact` before it is logged
+  with public visibility.
+
+- **Widget and Control Center commands skipped the confirmation sheet.** Lock, climate and other routine controls tapped on the desktop widget or in Control Center ran as if they came from the app. They now carry their own `.widget` origin and always ask you to confirm before anything is sent, as the README describes.
+
+- **The Windows CLI pipe clients and URI launcher were less strict than their servers.** Both pipe
+  clients now set `PipeOptions.CurrentUserOnly`, matching the listener, and `SystemUriLauncher` opens
+  only `https` URIs.
+
 ## [3.1.1] - 2026-12-03
 
 ### Fixed

@@ -1,1 +1,0 @@
-- **Build, CI and testing docs match the code again.** The signing notes now say Sparkle is re-signed with the Developer ID, the testing strategy lists the real test layers, live probes and render tests, the contributor and getting-started guides name the pinned toolchain and every dependency, and the home-charging guide covers ENTSO-E European spot prices.

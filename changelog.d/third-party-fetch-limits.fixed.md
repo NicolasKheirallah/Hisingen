@@ -1,1 +1,0 @@
-- **Energy and weather feeds can no longer stall or flood the app.** Optional third-party answers are now cut off while they download once they pass the size limit, the whole exchange is bound to 15 seconds, and the grid carbon lookup is cached for 15 minutes (2 minutes after a failure) instead of asking every refresh.

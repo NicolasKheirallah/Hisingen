@@ -1,1 +1,0 @@
-- **The handover pack now includes your maintenance log.** Entries you recorded in Hisingen are exported as `maintenance-log.csv`, oldest first, and the summary counts them; the VIN column is written only when you choose to include identifiers.

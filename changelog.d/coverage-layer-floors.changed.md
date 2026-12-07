@@ -1,1 +1,0 @@
-- **Test coverage is now gated per layer.** The single 34% line-coverage floor became 37%, and the model, services, widget service, CLI, support, app and UI layers each carry a floor of their own, so one layer can no longer fall near zero behind a healthy total.
