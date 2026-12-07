@@ -29,13 +29,22 @@ struct WidgetIntentRoutingTests {
         #expect(WidgetChargeNowIntent.openAppWhenRun)
         #expect(WidgetStartPreCleaningIntent.openAppWhenRun)
         #expect(WidgetRefreshVehicleIntent.openAppWhenRun)
+        #expect(WidgetStopClimateIntent.openAppWhenRun)
+        #expect(WidgetOpenTailgateIntent.openAppWhenRun)
+        #expect(WidgetCloseTailgateIntent.openAppWhenRun)
+        #expect(WidgetOpenWindowsIntent.openAppWhenRun)
+        #expect(WidgetCloseWindowsIntent.openAppWhenRun)
+        #expect(WidgetStartEngineIntent.openAppWhenRun)
+        #expect(WidgetStopEngineIntent.openAppWhenRun)
     }
 
     @Test
     func theWidgetFacingCommandsCoverButtonsAndControls() {
         #expect(Set(VehicleWidgetCommand.allCases) == Set([
-            .lock, .unlock, .startClimate, .refresh,
+            .lock, .unlock, .startClimate, .stopClimate, .refresh,
             .honkAndFlash, .startChargingOverride, .startPreCleaning,
+            .openTailgate, .closeTailgate, .openWindows, .closeWindows,
+            .startEngine, .stopEngine,
         ]))
     }
 
