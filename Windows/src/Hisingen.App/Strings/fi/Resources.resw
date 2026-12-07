@@ -2938,7 +2938,7 @@
     <value>Pysäköity</value>
   </data>
   <data name="Car.Info.Doors" xml:space="preserve">
-    <value>Doors</value>
+    <value>Ovet</value>
   </data>
   <data name="Car.Info.Windows" xml:space="preserve">
     <value>Ikkunat</value>

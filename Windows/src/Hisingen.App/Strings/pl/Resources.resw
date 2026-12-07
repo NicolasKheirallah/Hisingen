@@ -2938,7 +2938,7 @@
     <value>Zaparkowany</value>
   </data>
   <data name="Car.Info.Doors" xml:space="preserve">
-    <value>Doors</value>
+    <value>Drzwi</value>
   </data>
   <data name="Car.Info.Windows" xml:space="preserve">
     <value>Szyby</value>

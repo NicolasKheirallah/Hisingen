@@ -2938,7 +2938,7 @@
     <value>Geparkeerd</value>
   </data>
   <data name="Car.Info.Doors" xml:space="preserve">
-    <value>Doors</value>
+    <value>Deuren</value>
   </data>
   <data name="Car.Info.Windows" xml:space="preserve">
     <value>Ramen</value>
