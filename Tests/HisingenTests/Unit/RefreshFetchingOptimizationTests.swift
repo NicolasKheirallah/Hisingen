@@ -26,14 +26,14 @@ struct RefreshFetchingOptimizationTests {
     @Test("PortalFallbackProvider does not re-probe entitlement while portal fetches succeed")
     func portalFallbackSkipsPeriodicProbeWhileHealthy() async throws {
         let vin = "YSMVSEDE6PL147228"
-        var clock = Date(timeIntervalSince1970: 1_750_000_000)
+        let clock = OptClock(Date(timeIntervalSince1970: 1_750_000_000))
         let probeCounter = OptCallCounter()
         let portal = OptStubProvider(vin: vin, battery: 72)
         let consumer = OptStubProvider(vin: vin, battery: 50)
         let provider = PortalFallbackProvider(
             portal: portal,
             consumer: consumer,
-            now: { clock },
+            now: { clock.now },
             entitlementProbe: { _ in
                 await probeCounter.increment()
                 return .entitled
@@ -43,7 +43,7 @@ struct RefreshFetchingOptimizationTests {
         _ = try await provider.fetchVehicleState(
             vin: vin, features: FeatureSelection(enabled: [.chargingDetails]))
         // Advance past the 300 s entitlement lifetime while the portal stays healthy.
-        clock = clock.addingTimeInterval(600)
+        clock.advance(by: 600)
         _ = try await provider.fetchVehicleState(
             vin: vin, features: FeatureSelection(enabled: [.chargingDetails]))
 
@@ -79,7 +79,7 @@ struct RefreshFetchingOptimizationTests {
         preferences.vin = "YSMTEST"
 
         let provider = OptStubProvider(vin: "YSMTEST", battery: 65)
-        let database = VehicleDatabase(inMemory: true)
+        let database = VehicleDatabase.inMemory()
         let stateStore = VehicleStateStore(defaults: defaults, database: database, preferences: preferences)
         let coordinator = RefreshCoordinator(
             api: provider,
@@ -174,6 +174,14 @@ struct RefreshFetchingOptimizationTests {
             Issue.record("Expected responseTooLarge")
         } catch PolestarError.responseTooLarge { }
     }
+}
+
+private final class OptClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Date
+    init(_ value: Date) { self.value = value }
+    var now: Date { lock.withLock { value } }
+    func advance(by interval: TimeInterval) { lock.withLock { value = value.addingTimeInterval(interval) } }
 }
 
 private actor OptCallCounter {

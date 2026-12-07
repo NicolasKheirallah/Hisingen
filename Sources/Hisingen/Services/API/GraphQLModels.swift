@@ -5,6 +5,8 @@ struct GraphQLResponse<Payload: Decodable>: Decodable {
     let errors: [GraphQLErrorDTO]?
 }
 
+extension GraphQLResponse: Sendable where Payload: Sendable {}
+
 struct GraphQLErrorDTO: Decodable {
     let message: String
     let path: [String]
