@@ -814,6 +814,7 @@ struct RefreshCoordinatorStreamTests {
 
         _ = try #require(await waitUntil(events) { $0.refreshSuccesses >= 2 })
         #expect(events.snapshots.last?.commandConfirmationStatus == .awaiting)
+        await coordinator.stateStore.drainHistory()
         #expect(database.snapshots.loadSnapshot(for: StreamingMockProvider.vinA)?.climateStatus?.activity == .idle)
         #expect(events.states.last?.climateStatus?.activity == .heating)
 
@@ -821,6 +822,7 @@ struct RefreshCoordinatorStreamTests {
         _ = try #require(await waitUntil(events) { diagnostics in
             diagnostics.commandConfirmationStatus?.isConfirmed == true
         })
+        await coordinator.stateStore.drainHistory()
         #expect(database.snapshots.loadSnapshot(for: StreamingMockProvider.vinA)?.climateStatus?.activity == .ventilating)
         #expect(events.states.last?.climateStatus?.activity == .ventilating)
         #expect(events.states.last?.commandState.receipts.isEmpty == true)
