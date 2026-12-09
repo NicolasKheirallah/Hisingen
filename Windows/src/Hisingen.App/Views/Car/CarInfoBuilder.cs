@@ -223,7 +223,11 @@ public static class CarInfoBuilder
                     .Select(row => new CarInfoReading(row.Label, row.Value,
                         row.Source ?? card.Provenance.Source,
                         row.ReportedAt ?? card.Provenance.ReportedAt,
-                        row.Reason, row.IsPrivate, key: row.Key))
+                        row.Reason, row.IsPrivate, key: row.Key,
+                        isWarning: row.IsWarning, isInfo: row.IsInfo, isRaw: row.IsRaw,
+                        openingState: row.OpeningState, tyrePosition: row.TyrePosition,
+                        tyreWarning: row.TyreWarningState, tyreSensor: row.TyreSensor,
+                        eventId: row.EventId))
                     .ToArray();
                 if (rows.Length > 0)
                 {
@@ -245,12 +249,13 @@ public static class CarInfoBuilder
 
             var stateReason = state switch
             {
-                CarInfoState.Loading => CarPage.Text(
+                CarInfoState.Loading => text(
                     "Car.Info.State.Loading",
                     "Loading — the provider has not finished reading this section"),
-                CarInfoState.Unreadable => card?.Reason ?? CarPage.Text(
-                    "Car.Info.State.Unreadable", "This section could not be read"),
-                CarInfoState.Empty => CarPage.Text(
+                CarInfoState.Unreadable => card?.Reason ?? text(
+                    "Car.Info.State.Unreadable",
+                    "This section could not be read. Refresh the car to try again"),
+                CarInfoState.Empty => text(
                     "Car.Info.State.Empty", "No entries reported for this vehicle"),
                 _ => card?.Reason ?? missingReason
             };
@@ -351,10 +356,6 @@ public static class CarInfoBuilder
                         valueMissingMeansNotReported: false)
                 }));
         }
-
-        AddCard("awards", "award-passport",
-            text("Car.Info.AwardPassport", "Award Passport"), "Specifications",
-            text("Car.Info.AwardMissing", "No award or recognition record was supplied by the provider."));
 
         AddCategory(SpecificationCategory.Powertrain, "Specifications", () =>
         {
@@ -537,7 +538,10 @@ public static class CarInfoBuilder
             details?.Card("tyres")?.Rows.Select(row => new CarInfoReading(row.Label, row.Value,
                 row.Source ?? details.Card("tyres")!.Provenance.Source,
                 row.ReportedAt ?? details.Card("tyres")!.Provenance.ReportedAt,
-                row.Reason, row.IsPrivate, key: row.Key)).ToList() ?? new List<CarInfoReading>(),
+                row.Reason, row.IsPrivate, key: row.Key,
+                tyrePosition: row.TyrePosition,
+                tyreWarning: row.TyreWarningState,
+                tyreSensor: row.TyreSensor)).ToList() ?? new List<CarInfoReading>(),
             text("Car.Info.TyresMissing", "No tyre pressure or wear reading was supplied."));
         if (tyreSection is not null && tyreSection.Rows.Any(row => row.HasValue))
         {
@@ -569,7 +573,8 @@ public static class CarInfoBuilder
             var card = details?.Card("openings");
             return card?.Rows.Select(row => new CarInfoReading(row.Label, row.Value,
                 row.Source ?? card.Provenance.Source, row.ReportedAt ?? card.Provenance.ReportedAt,
-                row.Reason, row.IsPrivate, key: row.Key)).ToList() ?? new List<CarInfoReading>();
+                row.Reason, row.IsPrivate, key: row.Key,
+                openingState: row.OpeningState, locked: row.LockedState)).ToList() ?? new List<CarInfoReading>();
         }, text("Car.Info.OpeningsMissing", "The provider did not report door, window or tailgate state."));
         if (openingsSection is not null && openingsSection.Rows.Any(row => row.HasValue))
         {
@@ -606,10 +611,27 @@ public static class CarInfoBuilder
             showWhenMissing: details?.AirQualityRawFields is { Count: > 0 });
         if (airQuality is not null && details?.AirQualityRawFields is { Count: > 0 } airRaw)
         {
+            // A provider-shaped card may already carry the raw rows. Append only fields the
+            // card does not show, so the live card plus AirQualityRawFields cannot duplicate them.
             var airSource = details?.Provenance ?? CarInfoProvenance.None;
-            airQuality.AddRows(airRaw.Select(raw =>
-                new CarInfoReading(text("Car.Info.RawField", "Raw field"), raw,
-                    airSource.Source, airSource.ReportedAt)));
+            var shown = airQuality.Rows
+                .Select(row => row.Value)
+                .OfType<string>()
+                .ToHashSet(StringComparer.Ordinal);
+            var extra = new List<CarInfoReading>();
+            foreach (var raw in airRaw)
+            {
+                if (shown.Add(raw))
+                {
+                    extra.Add(new CarInfoReading(text("Car.Info.RawField", "Raw field"), raw,
+                        airSource.Source, airSource.ReportedAt, isRaw: true));
+                }
+            }
+
+            if (extra.Count > 0)
+            {
+                airQuality.AddRows(extra);
+            }
         }
 
         // Service ----------------------------------------------------------------------
@@ -618,19 +640,22 @@ public static class CarInfoBuilder
             var rows = new List<CarInfoReading>();
             var service = details?.Service;
             var provenance = details?.Provenance ?? CarInfoProvenance.None;
-            void Add(string label, string? value, string? reason = null, string? sourceNote = null) =>
+            void Add(string label, string? value, string? reason = null, string? sourceNote = null,
+                bool warning = false, bool info = false) =>
                 rows.Add(new CarInfoReading(label, value, sourceNote ?? provenance.Source,
-                    provenance.ReportedAt, reason));
+                    provenance.ReportedAt, reason, isWarning: warning, isInfo: info));
 
             // The three figures the page leads with, then the rest of what the car reported.
             Add(text("Car.Info.NextService", "Next service"),
                 service?.DistanceToServiceKm is { } km
                     ? Format("Car.Info.ServiceIn", "in {0}", format.FormatDistance(km, decimals: 0))
                     : null,
-                text("Car.Info.ServiceDistanceMissing", "The vehicle did not report a distance to service"));
+                text("Car.Info.ServiceDistanceMissing", "The vehicle did not report a distance to service"),
+                warning: service?.IsDueSoon() == true);
             Add(text("Car.Info.OrBy", "Or by"),
                 service?.DueDateFromDays(now)?.ToString("d", number),
-                text("Car.Info.ServiceDateMissing", "The vehicle did not report a day countdown"));
+                text("Car.Info.ServiceDateMissing", "The vehicle did not report a day countdown"),
+                warning: service?.IsDueSoon() == true);
             var washer = details?.Card("fluids")?.Rows
                 .FirstOrDefault(row => row.Label.Equals(
                     text("Car.Info.WasherFluid", "Washer fluid"), StringComparison.CurrentCultureIgnoreCase)
@@ -665,7 +690,8 @@ public static class CarInfoBuilder
                         Format("Car.Info.ForecastBasisValue", "{0} per day over the last 30 days",
                             format.FormatDistance(found.KilometresPerDay, decimals: 1)),
                         sourceNote: text("Car.Info.ForecastBasisSource",
-                            "Derived from reported odometer samples"));
+                            "Derived from reported odometer samples"),
+                        info: true);
                 }
             }
 
@@ -815,7 +841,7 @@ public static class CarInfoBuilder
             foreach (var raw in details?.SoftwareRawFields ?? Array.Empty<string>())
             {
                 rows.Add(new CarInfoReading(text("Car.Info.RawField", "Raw field"), raw,
-                    details?.Provenance.Source, details?.Provenance.ReportedAt));
+                    details?.Provenance.Source, details?.Provenance.ReportedAt, isRaw: true));
             }
 
             return rows;
@@ -965,7 +991,7 @@ public static class CarInfoBuilder
             var batterySource = details?.Provenance ?? CarInfoProvenance.None;
             batteryDiagnostics.AddRows(batteryRaw.Select(raw =>
                 new CarInfoReading(text("Car.Info.RawField", "Raw field"), raw,
-                    batterySource.Source, batterySource.ReportedAt)));
+                    batterySource.Source, batterySource.ReportedAt, isRaw: true)));
         }
 
         // Capabilities and freshness ---------------------------------------------------
@@ -1012,7 +1038,8 @@ public static class CarInfoBuilder
                 capabilityRows.Add(new CarInfoReading(row.Label, row.Value,
                     row.Source ?? scopeCard.Provenance.Source,
                     row.ReportedAt ?? scopeCard.Provenance.ReportedAt, row.Reason, row.IsPrivate,
-                    key: row.Key));
+                    key: row.Key, isWarning: row.IsWarning, isInfo: row.IsInfo, isRaw: row.IsRaw,
+                    eventId: row.EventId));
             }
         }
         else
@@ -1058,12 +1085,15 @@ public static class CarInfoBuilder
                 var source = specifications.SourceFor(category);
                 freshnessRows.Add(new CarInfoReading(
                     section.Title,
-                    age(stamp.ReportedAt, now),
+                    stamp.AgeText,
                     stamp.ProvenanceLabel + " · " + source.DisplayName(),
                     stamp.ReportedAt,
                     stamp.IngestLagMinutes is { } lag
                         ? Format("Car.Info.IngestLag", "Portal ingest lag {0} min", lag)
-                        : null));
+                        : null,
+                    isWarning: CarFreshness.HasOldData(
+                        stamp.ReportedAt, now, details?.IsCharging ?? false),
+                    eventId: stamp.EventId));
             }
 
             if (specifications.DataWarnings is { Count: > 0 })
@@ -1076,7 +1106,7 @@ public static class CarInfoBuilder
                         CarPage.Text(
                             "Car.Info.DataWarningReason",
                             "Reported by the provider as a data-quality warning"),
-                        isPrivate: true));
+                        isPrivate: true, isWarning: true));
                 }
             }
         }
@@ -1113,7 +1143,6 @@ public static class CarInfoBuilder
     /// <summary>The feature switch for a detail card that is outside a catalogue category.</summary>
     private static AppFeature? FeatureForCard(string id) => id switch
     {
-        "awards" => AppFeature.VehicleIdentity,
         "climate" => AppFeature.ClimateStatus,
         "weather" => AppFeature.VehicleWeather,
         "brakes" => AppFeature.VehicleHealth,
@@ -1370,20 +1399,27 @@ public static class CarInfoBuilder
     /// </summary>
     private static string TyreSummary(IReadOnlyList<CarInfoReading> rows)
     {
-        var values = rows.Where(row => row.HasValue).Select(row => row.Value!).ToArray();
+        var values = rows.Where(row => row.HasValue).ToArray();
         if (values.Length == 0)
         {
             return string.Empty;
         }
 
-        if (values.Any(value => value.Contains("low", StringComparison.OrdinalIgnoreCase)
-                || value.Contains("fault", StringComparison.OrdinalIgnoreCase)
-                || value.Contains("high", StringComparison.OrdinalIgnoreCase)))
+        if (values.Any(row => row.NeedsTyreAttention))
         {
             return CarPage.Text("Car.Info.TyreWarning", "Pressure warning");
         }
 
-        var measurements = values.Any(value => value.Any(char.IsDigit));
+        var inferred = values.Any(row => row.TyreSensor == CarTyreSensor.Inferred)
+            && !values.Any(row => row.TyreSensor == CarTyreSensor.Measured);
+        if (inferred)
+        {
+            return CarPage.Text("Car.Info.TyreNoWarnings", "No warnings reported");
+        }
+
+        var measurements = values.Any(row => row.TyreSensor == CarTyreSensor.Measured
+            || (row.TyreSensor == CarTyreSensor.Unknown
+                && row.Value!.Any(character => char.IsDigit(character))));
         return measurements
             ? CarPage.Text("Car.Info.TyreGood", "Everything looks good")
             : CarPage.Text("Car.Info.TyreNoWarnings", "No warnings reported");
@@ -1398,8 +1434,11 @@ public static class CarInfoBuilder
             return string.Empty;
         }
 
-        var open = reported.Count(row => row.Value!.StartsWith("Open", StringComparison.OrdinalIgnoreCase)
-            || row.Value!.StartsWith("Ajar", StringComparison.OrdinalIgnoreCase));
+        var open = reported.Count(row => row.OpeningState is
+            DomainOpeningState.Open or DomainOpeningState.Ajar
+            || (row.OpeningState == DomainOpeningState.Unknown
+                && (row.Value!.StartsWith("Open", StringComparison.OrdinalIgnoreCase)
+                    || row.Value!.StartsWith("Ajar", StringComparison.OrdinalIgnoreCase))));
         if (open > 0)
         {
             return string.Format(CultureInfo.CurrentCulture,
@@ -1409,14 +1448,16 @@ public static class CarInfoBuilder
         var locked = reported
             .Where(row => row.Key!.EndsWith("Door", StringComparison.Ordinal)
                 || string.Equals(row.Key, "tailgate", StringComparison.Ordinal))
-            .Select(row => row.Value!)
+            .Select(row => row.LockedState)
+            .Where(state => state is not null)
+            .Select(state => state!.Value)
             .ToArray();
-        if (locked.Any(value => value.Contains("Unlocked", StringComparison.OrdinalIgnoreCase)))
+        if (locked.Any(state => !state))
         {
             return CarPage.Text("Car.Info.OpeningsClosedUnlocked", "All closed · Unlocked");
         }
 
-        return locked.Any(value => value.Contains("Locked", StringComparison.OrdinalIgnoreCase))
+        return locked.Any(state => state)
             ? CarPage.Text("Car.Info.OpeningsClosedLocked", "All closed & locked")
             : CarPage.Text("Car.Info.OpeningsClosed", "All closed");
     }

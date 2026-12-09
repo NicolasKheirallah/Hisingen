@@ -78,8 +78,24 @@ public static class CarJumpMenu
 /// <summary>The header, VIN and factory figures follow the Overview card and the active filter.</summary>
 public static class CarChromeRules
 {
+    public const string OverviewAnchor = "overview";
+
     public static bool ShowsHeader(
         bool canExposeIdentity, bool overviewComposed, CarInfoSegment segment) =>
         canExposeIdentity && overviewComposed
-        && CarSectionComposition.Matches(segment, "overview");
+        && CarSectionComposition.Matches(segment, OverviewAnchor);
+
+    /// <summary>
+    /// Overview's jump target. The hero is static page chrome above the card list rather than a
+    /// data-template item, so it cannot be moved between cards; this lightweight section gives the
+    /// jump menu the same composition rank and visibility the pinned hero uses.
+    /// </summary>
+    public static CarInfoSection? OverviewSection(bool canExposeIdentity, bool overviewComposed) =>
+        canExposeIdentity && overviewComposed
+            ? new CarInfoSection(
+                OverviewAnchor,
+                CarPage.Text("Card.info-overview.AccessibleName", "Overview"),
+                "Specifications",
+                Array.Empty<CarInfoReading>())
+            : null;
 }

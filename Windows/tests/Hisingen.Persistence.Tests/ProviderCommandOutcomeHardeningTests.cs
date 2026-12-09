@@ -53,7 +53,7 @@ public sealed class ProviderCommandOutcomeHardeningTests
 
             Assert.IsFalse(delivery.Accepted, status);
             Assert.IsNull(delivery.RemoteReceipt, status);
-            Assert.AreEqual("transport_failed", delivery.Error, status);
+            Assert.AreEqual("rejected", delivery.Error, status);
         }
     }
 

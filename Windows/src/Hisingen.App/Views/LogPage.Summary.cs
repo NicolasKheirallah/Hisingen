@@ -28,6 +28,11 @@ public sealed partial class LogPage
         var emptyPeriod = !isLoading && terminalState == LogPeriodStatus.NothingInRange
             && !HasOpenWarning();
         var hasMeasuredSummary = rangeSessions.Count > 0 || rangeTrips.Count > 0;
+        // A group whose records are not the period's charging summary hides the headline and
+        // comparisons instead of leaving "Energy charged" over Cabin, Activity or Status lists;
+        // Driving keeps a distance headline. Its scoped cards still draw in the summary panel.
+        var groupHasHeadline = group is HistoryGroup.All or HistoryGroup.Charging
+            or HistoryGroup.Driving or HistoryGroup.EnergyAndFuel;
         SummaryPanel.Visibility = Composed(TabItemId.HistoryOverview)
             && (emptyPeriod || hasData && hasMeasuredSummary)
             ? Visibility.Visible
@@ -37,48 +42,77 @@ public sealed partial class LogPage
             return;
         }
 
-        // The summary covers the whole period; the group filter only narrows the lists below it.
+        SummaryHeadline.Visibility = groupHasHeadline
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        // The summary covers the whole period; its headline follows the chosen group while the
+        // cards below are scoped to the same group.
         var totals = Totals(rangeSessions, rangeTrips);
-        var energy = totals.EnergyKwh;
-        var energyUnknown = rangeSessions.Count > 0 && !totals.HasKnownEnergy;
-        PeriodFigure.Style = StyleFor(
-            energyUnknown || energy <= 0 ? "LogMutedDisplayStyle" : "LogPeriodFigureStyle");
-        PeriodFigure.Text = energyUnknown
-            ? Text("LogUnavailable", "Unavailable")
-            : format.FormatEnergy(energy);
-        var sessionCount = rangeSessions.Count;
-        var sessions = sessionCount == 1
-            ? Text("LogSessionCountOne", "1 session")
-            : string.Format(CultureInfo.CurrentCulture, Text("LogSessionCountMany", "{0} sessions"), sessionCount);
-        PeriodLabel.Text = Text("LogEnergyLabel.Text", "Energy charged") + " · " + PeriodText + " · " + sessions;
-        // The split is the same pure calculation the trends total uses, so home and public energy
-        // cannot disagree with the figure above them.
-        if (HistoryInsights.HomePublicCostSplit(
-                rangeSessions, ratePolicy, fallbackPricePerKwh, costCurrency) is { } split
-            && split.TotalSessionCount > 0)
+        if (group == HistoryGroup.Driving)
         {
-            var splitFormat = string.IsNullOrWhiteSpace(split.Currency)
-                ? format
-                : format with { CurrencySymbol = split.Currency };
-            static string Bucket(ChargingCostSplit.Bucket bucket, FormatPolicy money, FormatPolicy energyFormat) =>
-                energyFormat.FormatEnergy(bucket.EnergyKwh) + " (" + money.FormatCurrency(bucket.Amount) + ")";
-            PeriodLabel.Text += " · " + string.Format(
-                CultureInfo.CurrentCulture,
-                Text("LogHomePublicSplit", "Home {0} · Public {1}"),
-                Bucket(split.Home, splitFormat, format),
-                Bucket(split.PublicCharging, splitFormat, format));
+            PeriodFigure.Style = StyleFor(
+                totals.DistanceKm <= 0 ? "LogMutedDisplayStyle" : "LogPeriodFigureStyle");
+            PeriodFigure.Text = format.FormatDistance(totals.DistanceKm);
+            var tripCount = rangeTrips.Count;
+            var trips = tripCount == 1
+                ? Text("LogTripCountOne", "1 trip")
+                : string.Format(CultureInfo.CurrentCulture, Text("LogTripCountMany", "{0} trips"), tripCount);
+            PeriodLabel.Text = Text("LogDistanceSummaryLabel.Text", "Distance driven")
+                + " · " + PeriodText + " · " + trips;
+        }
+        else
+        {
+            var energy = totals.EnergyKwh;
+            var energyUnknown = rangeSessions.Count > 0 && !totals.HasKnownEnergy;
+            PeriodFigure.Style = StyleFor(
+                energyUnknown || energy <= 0 ? "LogMutedDisplayStyle" : "LogPeriodFigureStyle");
+            PeriodFigure.Text = energyUnknown
+                ? Text("LogUnavailable", "Unavailable")
+                : format.FormatEnergy(energy);
+            var sessionCount = rangeSessions.Count;
+            var sessions = sessionCount == 1
+                ? Text("LogSessionCountOne", "1 session")
+                : string.Format(CultureInfo.CurrentCulture, Text("LogSessionCountMany", "{0} sessions"), sessionCount);
+            PeriodLabel.Text = Text("LogEnergyLabel.Text", "Energy charged") + " · " + PeriodText + " · " + sessions;
+            // The split is the same pure calculation the trends total uses, so home and public
+            // energy cannot disagree with the figure above them.
+            if (HistoryInsights.HomePublicCostSplit(
+                    rangeSessions, ratePolicy, fallbackPricePerKwh, costCurrency) is { } split
+                && split.TotalSessionCount > 0)
+            {
+                var splitFormat = string.IsNullOrWhiteSpace(split.Currency)
+                    ? format
+                    : format with { CurrencySymbol = split.Currency };
+                static string Bucket(ChargingCostSplit.Bucket bucket, FormatPolicy money, FormatPolicy energyFormat) =>
+                    energyFormat.FormatEnergy(bucket.EnergyKwh) + " (" + money.FormatCurrency(bucket.Amount) + ")";
+                PeriodLabel.Text += " · " + string.Format(
+                    CultureInfo.CurrentCulture,
+                    Text("LogHomePublicSplit", "Home {0} · Public {1}"),
+                    Bucket(split.Home, splitFormat, format),
+                    Bucket(split.PublicCharging, splitFormat, format));
+            }
         }
 
         RefreshComparisons(totals);
         RefreshDailyChart();
 
-        // An empty period names itself and offers the month. The summary stays, so the figure reads as a real zero.
-        var noSessions = rangeSessions.Count == 0;
-        EmptyPeriodPanel.Visibility = noSessions ? Visibility.Visible : Visibility.Collapsed;
-        ShowAllHistoryButton.Visibility = emptyPeriod ? Visibility.Visible : Visibility.Collapsed;
+        // An empty period names itself in the group's own terms and offers the month. The summary
+        // stays, so its figure reads as a real zero rather than a missing card.
+        var noGroupRecords = group == HistoryGroup.Driving
+            ? rangeTrips.Count == 0
+            : rangeSessions.Count == 0;
+        EmptyPeriodTitle.Text = group == HistoryGroup.Driving
+            ? Text("LogNoTripsPeriod", "No trips in this period.")
+            : Text("LogNoSessions", "No charging sessions in this period.");
+        EmptyPeriodPanel.Visibility = groupHasHeadline && noGroupRecords
+            ? Visibility.Visible : Visibility.Collapsed;
+        ShowAllHistoryButton.Visibility = groupHasHeadline && emptyPeriod
+            ? Visibility.Visible : Visibility.Collapsed;
         ShowAllHistoryButton.Content = period == HistoryPeriod.ThirtyDays
             ? Text("LogShowAllHistory.Text", "Show all history")
             : Text("LogShowThisMonth.Text", "Show this month");
+        RefreshSummaryCards();
     }
 
     /// <summary>

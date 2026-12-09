@@ -106,7 +106,7 @@ public sealed partial class MainWindow
                     snapshot.Supported.Count > 0,
                     snapshot.Supported,
                     sleeping);
-                car.ApplySpecifications(snapshot.Specifications, snapshot.Build);
+                car.ApplySpecifications(snapshot.Specifications, snapshot.Build, snapshot.Now.ModelName);
                 car.ApplyPrivacy(redact);
                 car.ApplyDetails(snapshot.CarDetails);
                 car.ApplyLocationConsent(preferences?.Get(PreferenceKeys.PersistLocationHistory) ?? false);
@@ -132,6 +132,7 @@ public sealed partial class MainWindow
                 plan.SetCommandDispatcher(snapshot.Now.SelectedCarId is { } planVehicle && Application.Current is App app
                     ? (command, schedule) => app.EditDepartureScheduleAsync(plan, planVehicle, command, schedule) : null);
                 plan.ApplySchedules(snapshot.Schedules, DateTimeOffset.UtcNow);
+                plan.ApplyLoading(snapshot.Now.IsLoading);
                 var chargingIntent = snapshot.Now.CommandIntents?
                     .GetValueOrDefault(NowQuickControl.Charging);
                 plan.ApplyChargingActions(
@@ -156,7 +157,8 @@ public sealed partial class MainWindow
                 plan.ApplyError(snapshot.Notice);
                 plan.ApplyPlanner(snapshot.Planner);
                 plan.ApplyHomeCharger(snapshot.HomeCharger, snapshot.Now.SelectedCarId);
-                plan.ApplyReceipt(snapshot.Receipt);
+                plan.ApplyReceipts(snapshot.Now.Receipts
+                    ?? (snapshot.Receipt is { } one ? new[] { one } : null));
                 plan.ApplyReadiness(snapshot.Readiness);
                 plan.ApplyPrivacyRedaction(redact);
             }
@@ -190,6 +192,15 @@ public sealed partial class MainWindow
                     OdometerSamples = snapshot.History.OdometerSamples ?? [],
                     BatteryHealthReadings = snapshot.History.BatteryHealthReadings ?? [],
                     CommandAudit = snapshot.History.CommandAudit ?? [],
+                    Powertrain = snapshot.Result.Powertrain,
+                    Warranty = snapshot.CarDetails?.Warranty,
+                    Service = snapshot.CarDetails?.Service,
+                    OdometerKm = snapshot.History.OdometerSamples?
+                        .Where(sample => sample.OdometerKm is > 0)
+                        .OrderBy(sample => sample.Timestamp)
+                        .LastOrDefault() is { } latestOdometer
+                            ? latestOdometer.OdometerKm
+                            : null,
                     Offline = snapshot.Now.IsOffline,
                     LastRefreshAt = snapshot.Result.Reading is { Snapshot: { } observed }
                         ? observed.FetchedAt
@@ -281,11 +292,14 @@ public sealed partial class MainWindow
             var dialog = new ContentDialog
             {
                 XamlRoot = RootPanel.XamlRoot,
+                PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+                CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
                 Title = shellNoticeContent.Title,
                 Content = help,
                 CloseButtonText = Localized("NoticeClose", "Close"),
                 DefaultButton = ContentDialogButton.Close
             };
+            DialogTheme.Apply(dialog);
             await dialog.ShowAsync();
         }
         catch (Exception exception)
@@ -435,7 +449,8 @@ public sealed partial class MainWindow
             new Dictionary<string, string>(action.Parameters, StringComparer.Ordinal),
             AppFeatures.Id(feature),
             action.Command.ToString(),
-            RequiresConfirmation: false);
+            RequiresConfirmation: false,
+            PreviousChargeTarget: PreviousChargeTargetFor(action.Command));
         var sink = new DeliveryRecordingSink(commandSink);
         car.ApplyCommandFeedback(action, Localized("Car.Command.Sending", "Sending..."));
         try

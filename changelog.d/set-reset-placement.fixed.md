@@ -1,0 +1,1 @@
+- **Resetting preferences lives on the Backup page.** A reset action was added beside export and import, and reset shortcuts keep their saved bindings.

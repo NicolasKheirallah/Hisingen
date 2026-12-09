@@ -286,10 +286,18 @@ public readonly record struct SpecificationTimestampDetails(
     TimeSpan Age,
     int? IngestLagMinutes,
     string? SourceWord,
-    string ProvenanceLabel)
+    string ProvenanceLabel,
+    string? EventId = null)
 {
     /// <summary>Whole minutes of age with a floor at zero, so clock skew cannot read negative.</summary>
     public string RelativeAgeText => $"{Math.Max(0, (int)Age.TotalMinutes)}m ago";
+
+    /// <summary>The clock time the car reported, formatted with the reader's culture.</summary>
+    public string ReportedClockText =>
+        ReportedAt.ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
+
+    /// <summary>Relative age and the exact clock time, never one without the other.</summary>
+    public string AgeText => $"{RelativeAgeText} · {ReportedClockText}";
 }
 
 /// <summary>A single observation: when the car reported it, when it arrived, and from where.</summary>
@@ -297,7 +305,8 @@ public readonly record struct SpecificationObservation(
     DateTimeOffset ReportedAt,
     DateTimeOffset? ReceivedAt = null,
     SpecificationSource Source = SpecificationSource.Unknown,
-    bool IsCached = false)
+    bool IsCached = false,
+    string? EventId = null)
 {
     private static readonly TimeSpan IngestVisibility = TimeSpan.FromSeconds(60);
 
@@ -328,7 +337,7 @@ public readonly record struct SpecificationObservation(
             ? null
             : Source.ReadoutWord();
         return new SpecificationTimestampDetails(ReportedAt, now - ReportedAt, IngestLagMinutes,
-            source, Provenance.Label());
+            source, Provenance.Label(), EventId);
     }
 }
 

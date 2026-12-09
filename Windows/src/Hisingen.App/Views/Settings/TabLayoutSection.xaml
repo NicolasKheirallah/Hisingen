@@ -7,12 +7,6 @@
 
     <StackPanel x:Name="RootPanel" Spacing="12">
         <TextBlock
-            x:Uid="TabLayoutHeading"
-            Text="Tabs &amp; Cards"
-            Style="{StaticResource HisSectionHeadingTextStyle}"
-            AutomationProperties.HeadingLevel="Level2" />
-
-        <TextBlock
             x:Uid="TabLayoutDescription"
             Text="Choose which cards each tab shows and in what order. Manage data requests in Features."
             TextWrapping="Wrap" />

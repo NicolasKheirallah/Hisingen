@@ -27,6 +27,55 @@ public sealed class PlanPageModelTests
     }
 
     [TestMethod]
+    public void PlanPageStateNamesLoadingEmptyAndNoControlsInsteadOfBlankCards()
+    {
+        Assert.AreEqual(
+            new PlanSurfaceState(Loading: true, Empty: false, NoControls: false),
+            PlanSurfaceStateRules.Evaluate(
+                isLoading: true, composedCardOnly: false, nothingReported: false,
+                placedControls: true, anyControl: true));
+
+        Assert.AreEqual(
+            new PlanSurfaceState(Loading: false, Empty: true, NoControls: false),
+            PlanSurfaceStateRules.Evaluate(
+                isLoading: false, composedCardOnly: false, nothingReported: true,
+                placedControls: true, anyControl: false));
+
+        Assert.AreEqual(
+            new PlanSurfaceState(Loading: false, Empty: false, NoControls: true),
+            PlanSurfaceStateRules.Evaluate(
+                isLoading: false, composedCardOnly: false, nothingReported: false,
+                placedControls: true, anyControl: false));
+
+        Assert.AreEqual(
+            new PlanSurfaceState(Loading: false, Empty: false, NoControls: false),
+            PlanSurfaceStateRules.Evaluate(
+                isLoading: false, composedCardOnly: false, nothingReported: false,
+                placedControls: true, anyControl: true));
+
+        // A single composed card never draws the page-level empty or no-controls notices.
+        Assert.AreEqual(
+            new PlanSurfaceState(Loading: false, Empty: false, NoControls: false),
+            PlanSurfaceStateRules.Evaluate(
+                isLoading: false, composedCardOnly: true, nothingReported: true,
+                placedControls: true, anyControl: false));
+    }
+
+    [TestMethod]
+    public void ChargerTimerDraftKeepsThePreviewedValuesAndRepeatDays()
+    {
+        var draft = new PlanChargerTimerDraft(22, 30, 6, 15, new[] { 1, 3, 5 }, true, 2);
+
+        Assert.AreEqual(22, draft.StartHour);
+        Assert.AreEqual(30, draft.StartMinute);
+        Assert.AreEqual(6, draft.EndHour);
+        Assert.AreEqual(15, draft.EndMinute);
+        CollectionAssert.AreEqual(new[] { 1, 3, 5 }, draft.RepeatDays.ToArray());
+        Assert.IsTrue(draft.Enabled);
+        Assert.AreEqual(2, draft.ScheduleIndex);
+    }
+
+    [TestMethod]
     public void ASavedLocationKeepsOptionalCoordinatesWithTheExistingShape()
     {
         var place = new SavedChargeLocation("loc-1", "Home", 16, 40, true, 57.7, 11.9);

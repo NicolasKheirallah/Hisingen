@@ -414,7 +414,7 @@ internal sealed class NativeNotificationPublisher : IDisposable
             builder.AddArgument(VehicleKey, vehicleReference);
         }
 
-        if (!currentSettings.Sounds || !NotificationPolicy.IsUrgent(decision.Kind))
+        if (!currentSettings.Sounds || !NotificationPolicy.IsAudible(decision.Kind))
         {
             builder.MuteAudio();
         }

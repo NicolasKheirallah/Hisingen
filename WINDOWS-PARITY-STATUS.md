@@ -1,6 +1,7 @@
 # Hisingen Windows parity — implementation status
 
-Updated: 2026-12-09 (main, P1 wave 1 checkpoint `0a465169`, wave 2 checkpoint `36f6290c`)
+Updated: 2026-12-09 (main, P1 wave 1 checkpoint `0a465169`, wave 2 checkpoint `36f6290c`, final
+P1/P2 working-tree wave)
 
 Plan: `WINDOWS-PARITY-IMPLEMENTATION-PLAN.md`
 Audit evidence: `C:\Users\Nicol\AppData\Local\Temp\opencode\hisingen-windows-parity-audit-2026-12-09.md`
@@ -53,18 +54,36 @@ pass's English literals; L10N-01 remains open.
 | SET-02 settings transfer | macOS plist `<data>` import for themes/layout/overstay; malformed payload notes; reciprocal plist export in the Settings file picker; import notes surfaced. Follow-ups: audit masks only identifier-field UUIDs so a UUID-shaped secret elsewhere still refuses the export; plist maps `bar` to kPa and `nn` to Norwegian because macOS has no bar/Nynorsk; Windows-only `manual` interval exports as daily; macOS card-layout names import as Windows values. 34/34 focused. Review pending. |
 | SET-03 notifications | 19-toggle catalog; inert Convenience mode removed; real producers for plug-in/software/openings/service/slow-charge/rain/evening-lock/charger/climate/warning; three thresholds; tomorrow-prices once per day; localized copy; price alert gated to automatic mode; daily summary localizer wired. All 68 referenced `Notification.*` keys, including the 39 body patterns, are in `en-US/Resources.resw`. 59/59 focused; full Persistence 1402/1402. Review pending. |
 | SET-04/05/11/12/13/15/16 | Remote families start off; inert wide-card control removed; Now control order follows the saved order; tray list reduced to four real styles; macOS language/pressure values normalize; distance changes cascade kPa→psi; all update intervals and the updates page are reachable; panel defaults (floating off, keep-open) and reset action. Price alert level is stored per currency (`notify_price_threshold_by_currency`) and selected from the active price unit. Source review PASS; focused tests added for the cascade and currency map. |
-| LOG-10/13 | Warning episodes (first/last/cleared/open, no duplicates, pre-period, macOS code aliases) and lifetime battery health (1 h/0.5 %/500 km milestones, no 2k cap, Theil-Sen + OLS, +10,000 km projection, plugged bands, parked-drain floor). Review fixes: unknown plugged state never counts as parked, unknown odometer is not stored as zero, `clearedAt`/`cleared_at` close an episode in both the timeline and retention, an imported closed interval absorbs a live open report, exterior-light warnings are recorded, open episodes say “Since/Still reported” instead of a false “Last reported”, and calculated SoH is labelled calculated. New retention/timeline parity test. 32/32 focused. Review pending re-check. |
+| LOG-10/13 | Warning episodes and lifetime battery health; review fixes closed (unknown plugged/odometer, cleared-state parity, exterior-light warnings, calculated SoH label). 32/32 focused at the checkpoint. |
+| LOG-02..19 | History wave implemented: session curves, summary/insight cards, driving/emissions/extras, battery/tyre/air quality, fuel/maintenance editors, audit/report/exports, units, localization, composition and filter scoping. Agent evidence: build 0/0, Domain 946/946, App 82/82, Persistence 1495 passed + 4 live skipped. Focused manual UI spot-checks remain. |
+| PROV-03/11..17 | Portal golden snapshot; C3 TTL/single-flight/fallbacks; HA writes/session import; NexBlue repeat days/measurements; Tibber totals/live/HA prices; Perific restore/phase load; solar surplus. Agent evidence: Domain 946/946, App 82/82, Persistence 1495 passed, live probes 4/4. UI consumers for Tibber live/Perific history/solar selection remain follow-ups. |
+| SET-07/09/10/14/20..23 | Grid tariff rules, overstay precedence, Polestar mode/portal controls, direct feature toggles, ICE references, weather consent, reset placement, settings availability tests. Agent evidence: App build 0/0; settings tests updated. Manual UI walk-through pending. |
+| SHELL-07/08/09/11/12 | Garage add/reconcile proof; explicit demo-unsupported state with non-persisting demo model; distribution strategy record; notification audibility; shell regression matrix. Signed install/DPI/Narrator manual rows remain blocked. |
 | SHELL-02/03 | Seven palette remote commands through the shared router; typed deep links for car/refresh/settings/status/climate/locks/windows/tailgate/charging/timers/OTA/locations; packaged/unpackaged behavior explicit. Review PASS on source: every command resolves a visible VIN and reaches `RequestRemoteCommand`; parser validates ranges and rejects unknown/duplicate queries. Deep-link 46/46, App 29/29. |
 | SHELL-05 | Platform equivalents decision record `docs/windows/SHELL-PLATFORM-EQUIVALENTS.md` maps Services, Window, Help, widgets, shortcuts/intents, Spotlight, Control Center, Focus, calendar writes and motion; unsupported surfaces are named instead of claimed. Review PASS. |
 | PROV-10 | Discovery reconciles the provider's current fleet; sold/removed cars disappear and the selection falls back or clears; hidden/detached preferences stay separate. Review PASS on `ProviderRegistry.Reconcile` plus the removed-car and hidden-car tests. 10/10 registry tests. |
+| PROV-03 | Portal golden snapshot (`PolestarPortalGoldenSnapshotCoversEveryDecodedDomainAtOnce`) covers battery/range/power, odometer, nested target SOC, amp limit, flat health, exterior, availability, climate, pre-cleaning, location, charge locations, global and climate timers, and energy breakdowns. Existing fixture domains stay separate. PASS. |
+| PROV-04/05 | Augmented mode now uses a separate portal M2M lifecycle for discovery/telemetry and the consumer grant for identity/commands; a portal-only session still lists cars. Production composition maps the `augmented` preference. Consumer live streaming is explicitly declined in favour of polling, with the 30-second opt-in cadence, switch/suspend cancellation and persisted portal quota documented in `docs/windows/PROVIDER-VALIDATION-MATRIX.md`. PASS at provider/composition level; Settings copy and an interactive augmented run remain follow-ups. |
+| PROV-07 | Read-scope records (requested, granted, tier, grant time, expiry) persist per account; a read re-sign-in validates the returned subject against an existing command identity; the command grant survives a read sign-in and sign-out purges both. `VolvoP1ParityTests` covers relaunch, mismatch and grant preservation. PASS (deterministic); live interactive OAuth remains blocked. |
+| PROV-08/09 | Volvo command discovery caches for 15 minutes and returns stale names on failure; subscription reads are PHEV-only with a one-hour TTL; command stages map Accepted/Delivered/Completed; 422 detail reaches the receipt; the status merge keeps sibling endpoints; details now carry upholstery, gross weight, seats, doors, steering and both HTTPS images. `VolvoP1ParityTests` covers each. PASS (deterministic). |
+| PROV-18 | `HistoricalSpotBackfill` asks the configured Swedish/ENTSO-E/Tibber source for the exact unpriced-session range, is bounded to 31 days and six-hour retries, and then uses the existing per-session backfill. `HistoricalSpotBackfillTests` 2/2. PASS at provider/domain layer. |
+| PROV-19 | Timer schemas now match provider support (global: start/stop, no weekdays; climate: ready time/weekdays, no stop), saved-place amps accept 0–64, and charge-target undo restores the captured previous target. `CommandParameterParityTests` covers the CLI/authority agreement and both undo cases. PASS. |
+| PROV-21/22 | `ProviderCommandSink.Create` returns no sink for two missing providers and never installs an empty default; the App composition test routes real sinks per provider. The live-provider validation matrix records Polestar/Tibber/NexBlue/Perific passes, Volvo interactive and Home Assistant live blockers, and the polling decision. PASS; live rows stay blocked where named. |
+| PROV-11/12 | C3 optional reads now use 5/30/90-minute TTLs, single-flight coalescing, and an empty/refusal stand-down; static equipment is read once across refreshes. Location, weather and air-quality ladders try their documented spellings, while a permission refusal stops the ladder. `PolestarOptionalReadCacheTests` 8/8 (cache, coalescing, request counts, fallbacks, permission stop). PASS. |
+| PROV-13 | Home Assistant keeps `return_response` on the POST query, reads cable-lock/enabled/vehicle-battery fields into the normalized snapshot, writes a current limit through `number.set_value`, and imports captured sessions through `hisingen_home_charging.get_sessions` with hourly intervals. Plan ownership/status/pricing tests remain green. PASS; `/api/history` fallback is not separately implemented because the component path is available. |
+| PROV-14 | NexBlue command `result`, refresh-token rotation and restart persistence were already covered; the wave adds repeat-day parsing, a timer write through the schedule command, display-name enrichment, and the hourly measurement profile attached to sessions. Fixture/provider tests pass. PASS. |
+| PROV-15 | Tibber reads hourly/daily/monthly consumption and production totals with paged backfill, decodes live-stream metadata and `next` frames, implements the graphql-transport-ws subscription client, and keeps the Home Assistant `tibber.get_prices` path. Provider tests pass. PASS at provider layer; no Now card consumer was added because this wave is restricted from Now UI files. |
+| PROV-16 | Perific restores its saved token and meters at startup, exposes live phase/net import/export load, and keeps the register history priced from real slots. `RestoreAsync`/latest/register tests pass. PASS at provider/startup layer. |
+| PROV-17 | Solar forecasts can target a saved charge-location id (falling back to the car's position), and the domain carries panel-size estimates, current/next-hour surplus advice, and the existing live grid-carbon line. Domain/provider tests pass. PASS at provider/domain layer; no new Settings picker or Now card line was added because those UI files are out of scope for this wave. |
 | NOW-02/03/04 | Unknown-state quick controls, complete climate parameters, capability-derived target/current bounds. Focused vectors passed. Review PASS earlier; wave-2 Now cards are still in progress. |
 | NOW-05..10 | Charging card (all stat rows, schedule/curve/energy/cost), attention/exceptions, every opening, tyre schematic/iTPMS, location and full weather. Agent evidence: App 0/0, App 56/56, focused Now 6/6, Domain 68/68, Persistence 79/79. One documented platform gap: no “Add Reminder” action because Windows has no EventKit-equivalent path. |
-| PLAN-01/02/03 | Live cards in composed tabs; Plan composition/order/portable cards; correct default Plan sections. Empty Planner/HomeCharger/Plan-control states now render an explicit unavailable card instead of a blank section. Source review pending re-check. |
-| PLAN-04..07 | Climate controls, capability-driven charge controls/saved locations, routine editor and schedule authoring. Review found capability gating still used static provider support, location commands were absent from the profile set, routines refused sensitive steps and blocked the UI thread, and schedule kind could change on edit. Fix agent running. |
-| CAR-03..07 | Composition/order/nav/filter/jump, hero/gallery, Copy VIN privacy, location consent, sleeping provenance. Unified card list (`CarCardOrder`, `CarCardTemplateSelector`) builds and its ordering test passes, but review still finds header/spec figures outside filter/composition, stale radio state, jump menu omitting command cards, and no real interior image. Fix agent running. |
-| CAR-08..15 | Battery health, powertrain/fuel, warranty, air quality, battery diagnostics, connectivity, interior/trip and software cards. Review: CAR-08/15 PASS; CAR-09/10/11/12/13/14 need provider/host wiring (Volvo fuel type, full warranty, raw fields, empty diagnostic rows, usage mode, steering/main climate). Fix agent running. |
-| SHELL-01/06/10/13 | Quick actions and multi-car daily summary; tray quick switches/animation; notification localization/12–24h; jump-list/shortcut/accessibility checks. Review: SHELL-01 PASS with follow-ups (tray outcome mute bypass fixed; per-car service only available for selected car), SHELL-13 PASS with manual UIA pending, SHELL-06/10 initially FAIL — tray hidden figures/preview and seven missing notification resources are being fixed. |
-| SET-18/19 | Automation editor for all five rule kinds and local-data statistics/vacuum/checkpoint/per-dataset export/backup handling. Review: SET-19 PASS with notification-claims store and restore-validation follow-ups; SET-18 FAIL — production broadcast lacks per-vehicle capabilities, recurring reports have no producer, and run-now is not forced. Fix agent running. |
+| PLAN-01/02/03 | Live cards in composed tabs; Plan composition/order/portable cards; correct default Plan sections; explicit unavailable cards instead of blank sections. Review PASS; live Plan heading and schedule/routine editors verified. |
+| PLAN-04..07 | Climate, charge, location, routine and schedule authoring. All three earlier blockers closed (feature-disabled schedule kinds, queued note cleared by refresh, timer profile-flag mismatch); review PASS. |
+| PLAN-08..18 | Planner controller/state, demand peaks, solar surplus, receipt retry mapping, NexBlue timer/editor, accessibility and composed Plan cards. App 101/101 includes `PlanScheduleGateTests`; Domain planner tests pass; live Plan verified. |
+| CAR-03..15 | Review fixes closed: Overview jump, provider HTTPS image display/copy/save, and duplicate raw air fields. Review PASS; live Car sections, chips and filters verified. |
+| CAR-16..25 | Report/handover/passport/activity/export/freshness/diagram/accessibility wave. App 101/101 includes `CarParityWaveTests`; focused Car tests green. Manual Narrator/DPI row remains in L10N-06. |
+| SHELL-01/06/10/13 | Quick actions and multi-car daily summary; tray quick switches/animation; notification localization/12–24h; jump-list/shortcut/accessibility checks. SHELL-01/06/13 PASS; SHELL-10 passes at the resource/clock layer and the remaining full translation is L10N-02. |
+| SET-18/19 | Automation editor and local-data maintenance. SET-19 PASS (notification claims, `user_version` restore check); SET-18 retains one quiet-hours edge where a deferred recurring report is marked sent/fired. |
 
 ## Live account verification (2026-12-09)
 
@@ -80,16 +99,77 @@ Opt-in probes: `Windows/tests/Hisingen.Persistence.Tests/LiveAccountProbeTests.c
 | Volvo | Pending | Needs the interactive OAuth code flow; the client-credential read probe cannot complete it headlessly. |
 | Home Assistant | Pending | No HA base URL/token is present in `.env.secrets`; the app's saved pairing can be used once a live instance is supplied. |
 
-## Not started or blocked
+The four read-only probes above were re-run after the provider wave (`HISINGEN_LIVE_PROBES=1`,
+credentials sourced from `.env.secrets` without printing them): 4/4 passed.
 
-- Remaining P1/P2 rows in the plan not listed above: PLAN-04..18, LOG-02..09/11/12/14..22,
-  CAR-08..25, SET-06..10/17..20/22/23, PROV-03..09/11..19/21/22, SHELL-01/05..13, L10N-01/02/04..06,
-  REL-01..10.
-- Live Volvo (interactive OAuth) and Home Assistant (no endpoint/token in `.env.secrets`) remain
-  pending. Signed MSIX/App Installer feed, ARM64 hardware and manual Narrator/DPI/keyboard checks
-  are unavailable in this environment and stay blocked.
-- The Windows literal-localization ratchet has pre-existing English literals from the earlier pass;
-  L10N-01 needs a dedicated resource pass across 15 locales.
+## Final live UI review (2026-12-09)
+
+Evidence: `C:\Users\Nicol\AppData\Local\Temp\opencode\live-audit-2026-12-09.md` and the captured
+PNGs under `...\opencode\pages\`. Captured with Windows UI Automation plus `PrintWindow` from the
+release x64 build; Polestar account connected, readings stale (~6 h), remote command families not
+enabled. Pages were exercised at 1470×927 (and 1400×900 after the window move).
+
+- **Fixed and live-verified:** Accounts status no longer says actions are unavailable; the Plan
+  page-wide switched-off banner no longer covers a drawable planner; duplicate saved-location
+  coordinates are gone; the `Tabs & Cards` page now has the distinct `Card layout` section title;
+  Car sections, door/opening chips and the jump/report menus render; the Car hero, angle list and
+  VIN block draw on a fresh `jump:car-page` launch without a resize; the Car title reads
+  `Polestar · 2023`; the custom-theme editor is a compact collapsed expander with swatch/hex/Pick
+  rows; the hotkey example appears once; Log group filters scope the summary and cards; editing is
+  disabled while history loads; Plan has a page heading and a visible disabled-add reason;
+  unpackaged Updates disables the inert automatic checks and explains why; dialog theming matches
+  the page.
+- **Remaining verification:** manual Narrator/UIA state/help, 125/150 % DPI, high contrast and
+  keyboard-only traversal are still not exercised; Garage onboarding, notification toast, the tray
+  menu/compact panel and a custom composed tab were not fully captured on the final binary.
+- **Blocked externally:** interactive Volvo OAuth, a live Home Assistant URL/token, signed MSIX
+  install/update evidence and ARM64 hardware.
+
+## Verification at this checkpoint
+
+| Check | Result |
+| --- | --- |
+| Release x64 build (SDK 10.0.404, `EnableWinUIDesignTimeGeneratedXamlCompileItems=false`) | 0 warnings, 0 errors |
+| App tests | 101/101 passed |
+| Domain tests | 964/964 passed |
+| Persistence tests | 1513 passed, 4 live probes skipped, 0 failed |
+| Changelog fragments | `python Scripts/changelog.py check`: 252 OK |
+| Docs links | `python Scripts/check-docs-links.py`: 107 files OK |
+| Localization resources | `python Scripts/check-localization.py`: key parity, uniqueness and untranslated ratchet passed |
+| Literal audit | `python Scripts/verify-windows-l10n.py`: **FAIL**, 970 new UI literals (the dedicated L10N-01 translation pass is still open) |
+| Formatting | `dotnet format --verify-no-changes --severity warn`: pass (workspace-load warning only) |
+| P0 gate | Domain 55/55, Persistence 193/193 |
+| Live probes | Polestar, Tibber, NexBlue and Perific 4/4 passed |
+
+## Remaining, blocked and reviewed
+
+- **L10N-01/02/04..06 remain open.** The key-parity and untranslated ratchet passes at the current
+  baseline, but ~150 visible strings per locale still fall back to English, notification/report
+  copy is English in every locale, and wind/visibility/trip-speed/pressure chart-axis units have
+  not had the full locale matrix. These need a dedicated translation and formatting pass; the
+  final live fixes added only documented English fallbacks under the same ratchet.
+- **REL-01 PASS by configuration review:** `.github/workflows/windows.yml` runs the fixture build,
+  `dotnet format --verify-no-changes`, all three test assemblies including `Hisingen.App.Tests`,
+  the P0 gate and the ARM64 compile, and exposes the required `windows-required` job.
+- **REL-02 BLOCKED on a hosted run:** the workflow is configured, but no push/CI run exists for
+  this working-tree SHA in this environment.
+- **REL-03/05/06/08 BLOCKED on external inputs:** no production certificate, timestamp/feed host,
+  ARM64 hardware or real Store/winget identity is available. README has the Windows build section
+  and names the signed package as pending.
+- **REL-04 PASS:** `docs/windows/DISTRIBUTION-STRATEGY.md` makes the standalone x64 build the
+  always-available artifact and explicitly lists the packaged-only entry points it does not
+  provide.
+- **REL-07 PARTIAL:** the provider/validation and shell matrices are current; the older
+  FEATURE-PARITY/IMPLEMENTATION-STATUS/PORT-PLAN wording still records the honest blocked rows and
+  needs a release-time consolidation.
+- **REL-09 PASS:** 252 changelog fragments validate.
+- **REL-10 IN PROGRESS:** this live review and the per-row evidence above are the current final
+  review record; the manual Narrator/DPI/keyboard rows and the external live accounts stay open.
+- **Completed in this wave:** LOG-02..19, PROV-03..19/21/22, SET-07/09/10/14/18/19/20..23,
+  SHELL-01/02/03/04/05/06/07/08/09/10/11/12/13, CAR-01..25 and PLAN-01..18 as recorded above;
+  SET-18's quiet-hours deferred-report edge remains the one open deterministic follow-up.
+- **Live accounts:** interactive Volvo OAuth and a live Home Assistant endpoint/token are still
+  required; Polestar, Tibber, NexBlue and Perific pass.
 
 ## Known non-blocking follow-ups
 

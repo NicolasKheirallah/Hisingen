@@ -178,7 +178,8 @@ public readonly record struct PlanChargerScheduleItem(
     int StopHour,
     int StopMinute,
     bool Enabled,
-    int? ScheduleCurrentLimit = null)
+    int? ScheduleCurrentLimit = null,
+    IReadOnlyList<int>? RepeatDays = null)
 {
     public string TimeRangeText => string.Format(
         CultureInfo.InvariantCulture, "{0:00}:{1:00}–{2:00}:{3:00}",

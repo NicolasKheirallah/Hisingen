@@ -1,0 +1,1 @@
+- **Car reading freshness shows relative and clock time, source word, ingest lag and event ids.** Old readings carry the warning state, and an absent timestamp stays absent.

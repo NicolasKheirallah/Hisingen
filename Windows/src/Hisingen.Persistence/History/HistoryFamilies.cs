@@ -67,6 +67,21 @@ public sealed record StoredHistoryFamilies(
 
     /// <summary>The collapsed warning timeline; one entry per episode, newest first.</summary>
     public IReadOnlyList<WarningEpisode> WarningEpisodes { get; init; } = [];
+
+    /// <summary>Structured cabin air-quality readings, newest first.</summary>
+    public IReadOnlyList<AirQualityReading> AirQualityReadings { get; init; } = [];
+
+    /// <summary>Structured per-wheel pressure readings, newest first.</summary>
+    public IReadOnlyList<TyrePressureReading> TyrePressureReadings { get; init; } = [];
+
+    /// <summary>Software version changes with their timestamps, newest first.</summary>
+    public IReadOnlyList<HistoryInsights.SoftwareChange> SoftwareChanges { get; init; } = [];
+
+    /// <summary>Charge-level readings with their reported cable state, newest first.</summary>
+    public IReadOnlyList<BatteryLevelPoint> BatteryLevels { get; init; } = [];
+
+    /// <summary>Structured monthly energy-use cycles, newest first.</summary>
+    public IReadOnlyList<EnergyBreakdownReading> EnergyBreakdowns { get; init; } = [];
 }
 
 /// <summary>
@@ -76,6 +91,12 @@ public sealed record StoredHistoryFamilies(
 /// </summary>
 public static class HistoryFamilies
 {
+    /// <summary>
+    /// Tyres are an hourly/change heartbeat: four wheels can accumulate many rows over a year.
+    /// The read is still bounded, but high enough that a full year of hourly samples survives.
+    /// </summary>
+    public const int TyreHistoryLimit = 12_000;
+
     public static StoredHistoryFamilies Read(
         VehicleHistoryStore store,
         TripHistoryScope scope,
@@ -90,6 +111,11 @@ public static class HistoryFamilies
         var health = new List<BatteryHealthRecord>();
         var maintenance = new List<MaintenanceEntry>();
         var warningEpisodes = new List<WarningEpisode>();
+        var airQuality = new List<AirQualityReading>();
+        var tyrePressures = new List<TyrePressureReading>();
+        var softwareVersions = new List<(DateTimeOffset At, string? Version)>();
+        var batteryLevels = new List<BatteryLevelPoint>();
+        var energyBreakdowns = new List<EnergyBreakdownReading>();
 
         foreach (var record in store.Read(scope, HistoryKind.Fuel, limit: limit))
         {
@@ -129,19 +155,22 @@ public static class HistoryFamilies
             }
         }
 
-        foreach (var record in store.Read(scope, HistoryKind.TyrePressure, limit: limit))
+        foreach (var record in store.Read(scope, HistoryKind.TyrePressure,
+                     limit: Math.Max(limit, TyreHistoryLimit)))
         {
-            if (ParseTyre(record) is { } entry)
+            if (ParseTyre(record) is { } parsed)
             {
-                observations.Add(entry);
+                tyrePressures.Add(parsed.Reading);
+                observations.Add(parsed.Observation);
             }
         }
 
         foreach (var record in store.Read(scope, HistoryKind.AirQuality, limit: limit))
         {
-            if (ParseAirQuality(record) is { } entry)
+            if (ParseAirQuality(record) is { } parsed)
             {
-                observations.Add(entry);
+                airQuality.Add(parsed.Reading);
+                observations.Add(parsed.Observation);
             }
         }
 
@@ -166,19 +195,26 @@ public static class HistoryFamilies
             if (ParseObservation(record, HistoryObservationFamily.Software) is { } entry)
             {
                 observations.Add(entry);
+                softwareVersions.Add((entry.At, VersionOf(record)));
             }
         }
 
         foreach (var record in store.Read(scope, HistoryKind.BatteryLevel, limit: limit))
         {
-            if (ParseBatteryLevel(record) is { } entry)
+            if (ParseBatteryLevel(record) is { } parsed)
             {
-                observations.Add(entry);
+                batteryLevels.Add(parsed.Point);
+                observations.Add(parsed.Observation);
             }
         }
 
         foreach (var record in store.Read(scope, HistoryKind.EnergyBreakdown, limit: limit))
         {
+            if (ParseEnergyBreakdown(record) is { } sample)
+            {
+                energyBreakdowns.Add(sample);
+            }
+
             if (ParseObservation(record, HistoryObservationFamily.EnergyBreakdown) is { } entry)
             {
                 observations.Add(entry);
@@ -226,6 +262,22 @@ public static class HistoryFamilies
         {
             WarningEpisodes = warningEpisodes
                 .OrderByDescending(episode => episode.ClearedAt ?? episode.FirstSeen)
+                .ToArray(),
+            AirQualityReadings = airQuality
+                .OrderByDescending(reading => reading.Timestamp)
+                .ToArray(),
+            TyrePressureReadings = tyrePressures
+                .OrderByDescending(reading => reading.Timestamp)
+                .ThenBy(reading => reading.Position)
+                .ToArray(),
+            SoftwareChanges = HistoryInsights.SoftwareChanges(softwareVersions)
+                .OrderByDescending(change => change.Date)
+                .ToArray(),
+            BatteryLevels = batteryLevels
+                .OrderByDescending(reading => reading.Timestamp)
+                .ToArray(),
+            EnergyBreakdowns = energyBreakdowns
+                .OrderByDescending(reading => reading.Timestamp)
                 .ToArray()
         };
     }
@@ -249,7 +301,9 @@ public static class HistoryFamilies
             price is { } unit ? unit.ToString("0.00", CultureInfo.InvariantCulture) + "/L" : null,
             odometer, liters is { } fillVolume && price is { } fillPrice ? fillVolume * fillPrice : null);
         return liters is > 0 && price is >= 0
-            ? (new FuelFill(record.Id, at, liters.Value, price.Value, odometer), observation)
+            ? (new FuelFill(record.Id, at, liters.Value, price.Value, odometer,
+                station?.Trim() ?? Text(root, "station", "location", "locationName"),
+                Text(root, "note", "notes")), observation)
             : (null, observation);
     }
 
@@ -305,6 +359,37 @@ public static class HistoryFamilies
         return new HistoryFamilyObservation(family, at, title.Trim(), value, detail,
             Number(root, "odometerKm", "odometer"));
     }
+
+    /// <summary>The explicit software version field, never the display title.</summary>
+    /// <summary>
+    /// Reads the structured energy buckets. The macOS importer may nest them under
+    /// <c>energyBreakdown</c>; the recorder writes them at the top level.
+    /// </summary>
+    private static EnergyBreakdownReading? ParseEnergyBreakdown(HistoryRecord record)
+    {
+        if (Root(record) is not { } root)
+        {
+            return null;
+        }
+
+        var at = Time(root, "reportedAt", "timestamp", "fetchedAt") ?? record.RecordedAt;
+        var nested = root.TryGetProperty("energyBreakdown", out var inner)
+            && inner.ValueKind == JsonValueKind.Object ? inner : root;
+        var driving = Number(nested, "driving", "drivingKwh", "drive");
+        var climate = Number(nested, "climate", "climateKwh", "climateControl");
+        var battery = Number(nested, "battery", "batteryKwh", "batteryConditioning");
+        var other = Number(nested, "other", "otherKwh", "otherUse");
+        if (driving is null && climate is null && battery is null && other is null)
+        {
+            return null;
+        }
+
+        return new EnergyBreakdownReading(
+            at, driving ?? 0, climate ?? 0, battery ?? 0, other ?? 0);
+    }
+
+    private static string? VersionOf(HistoryRecord record) =>
+        Root(record) is { } root ? Text(root, "version") : null;
 
     private static string? Join(params string?[] parts)
     {
@@ -530,7 +615,8 @@ public static class HistoryFamilies
         bool HasFirstSeen,
         bool HasCompleteEvent);
 
-    private static HistoryFamilyObservation? ParseTyre(HistoryRecord record)
+    private static (TyrePressureReading Reading, HistoryFamilyObservation Observation)? ParseTyre(
+        HistoryRecord record)
     {
         if (Root(record) is not { } root)
         {
@@ -538,9 +624,10 @@ public static class HistoryFamilies
         }
 
         var at = Time(root, "reportedAt", "timestamp", "measuredAt") ?? record.RecordedAt;
-        var position = Text(root, "position", "wheel", "corner");
+        var position = HistoryInsights.ParseTyrePosition(
+            Text(root, "position", "wheel", "corner"));
         var pressure = Number(root, "kilopascals", "kPa", "pressureKpa", "pressure");
-        if (pressure is not > 0)
+        if (pressure is not > 0 || position is not { } wheel)
         {
             return null;
         }
@@ -552,13 +639,19 @@ public static class HistoryFamilies
             value += " · low";
         }
 
-        return new HistoryFamilyObservation(
-            HistoryObservationFamily.Tyre, at,
-            string.IsNullOrWhiteSpace(position) ? "Tyre pressure" : PositionTitle(position),
-            value, reference is > 0 ? "Reference " + reference.Value.ToString("0", CultureInfo.InvariantCulture) + " kPa" : null);
+        return (
+            new TyrePressureReading(at, wheel, pressure.Value, reference),
+            new HistoryFamilyObservation(
+                HistoryObservationFamily.Tyre, at,
+                HistoryInsights.TyrePositionLabel(wheel),
+                value,
+                reference is > 0
+                    ? "Reference " + reference.Value.ToString("0", CultureInfo.InvariantCulture) + " kPa"
+                    : null));
     }
 
-    private static HistoryFamilyObservation? ParseAirQuality(HistoryRecord record)
+    private static (AirQualityReading Reading, HistoryFamilyObservation Observation)? ParseAirQuality(
+        HistoryRecord record)
     {
         if (Root(record) is not { } root)
         {
@@ -571,6 +664,14 @@ public static class HistoryFamilies
         var pm10 = Number(root, "particulateMatter10", "pm10");
         var filter = Number(root,
             "filterRemainingPercent", "filterRemaining", "filterPercent");
+        var hepa = Number(root,
+            "hepaFilterRemainingPercent", "hepaRemainingPercent", "hepaPercent");
+        var reading = new AirQualityReading(at, aqi, pm25, pm10, filter, hepa);
+        if (!reading.HasAny)
+        {
+            return null;
+        }
+
         var parts = new List<string>();
         if (aqi is { } index)
         {
@@ -592,10 +693,15 @@ public static class HistoryFamilies
             parts.Add("Filter " + life.ToString("0", CultureInfo.InvariantCulture) + " %");
         }
 
-        return parts.Count == 0
-            ? null
-            : new HistoryFamilyObservation(
-                HistoryObservationFamily.AirQuality, at, "Air quality", string.Join(" · ", parts));
+        if (hepa is { } hepaLife)
+        {
+            parts.Add("HEPA " + hepaLife.ToString("0", CultureInfo.InvariantCulture) + " %");
+        }
+
+        return (
+            reading,
+            new HistoryFamilyObservation(
+                HistoryObservationFamily.AirQuality, at, "Air quality", string.Join(" · ", parts)));
     }
 
     private static HistoryFamilyObservation? ParseCabin(HistoryRecord record)
@@ -623,7 +729,8 @@ public static class HistoryFamilies
                 : null);
     }
 
-    private static HistoryFamilyObservation? ParseBatteryLevel(HistoryRecord record)
+    private static (BatteryLevelPoint Point, HistoryFamilyObservation Observation)? ParseBatteryLevel(
+        HistoryRecord record)
     {
         if (Root(record) is not { } root)
         {
@@ -655,10 +762,12 @@ public static class HistoryFamilies
             false => "Cable disconnected",
             _ => null
         };
-        return new HistoryFamilyObservation(
-            HistoryObservationFamily.BatteryLevel, at, "Battery level",
-            percent.Value.ToString("0", CultureInfo.InvariantCulture) + " %",
-            cable);
+        return (
+            new BatteryLevelPoint(at, percent.Value, plugged),
+            new HistoryFamilyObservation(
+                HistoryObservationFamily.BatteryLevel, at, "Battery level",
+                percent.Value.ToString("0", CultureInfo.InvariantCulture) + " %",
+                cable));
     }
 
     private static string PositionTitle(string position) => position.Trim().ToLowerInvariant() switch
@@ -751,7 +860,8 @@ public static class HistoryFamilies
             odometer, cost);
         return (new MaintenanceEntry(at, kind,
             string.IsNullOrWhiteSpace(title) ? kind.Title() : title.Trim(),
-            odometer is { } km ? (int?)Math.Round(km) : null, cost), observation);
+            odometer is { } km ? (int?)Math.Round(km) : null, cost, record.Id,
+            Text(root, "note", "notes", "details")), observation);
     }
 
     private static HistoryCoverage? Coverage(

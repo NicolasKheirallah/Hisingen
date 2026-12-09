@@ -25,6 +25,9 @@ internal sealed class PolestarCarDataClient(
     // A car that does not expose an optional service keeps answering empty. Remember that per
     // car and read so the refresh loop does not ask again every cycle or log the same absence.
     private readonly ConcurrentDictionary<string, DateTimeOffset> backoff = new(StringComparer.Ordinal);
+    private readonly C3ReadCache reads = new();
+
+    private readonly record struct Endpoint(Uri? Host, string Path, bool Envelope = false);
 
     internal async Task<PolestarCarData> ReadAsync(
         string vin, string accessToken, string? alternateAccessToken,
@@ -52,73 +55,134 @@ internal sealed class PolestarCarDataClient(
         }
 
         async Task<T?> Read<T>(
-            bool wanted, Uri? host, string path, ProtoWriter request, Func<ProtoMessage, T?> decode)
+            bool wanted, IReadOnlyList<Endpoint> endpoints, ProtoWriter request,
+            Func<ProtoMessage, T?> decode, TimeSpan lifetime, string reading)
             where T : class
         {
-            if (!wanted || host is null)
+            if (!wanted || endpoints.All(endpoint => endpoint.Host is null))
             {
                 return null;
             }
 
-            var name = path[(path.LastIndexOf('/') + 1)..];
-            var backoffKey = vin + "/" + name;
+            var cacheKey = vin + "/" + reading;
             var at = clock();
-            if (backoff.TryGetValue(backoffKey, out var retryAt) && retryAt > at)
+            if (reads.TryGet<T>(cacheKey, at, out var cached))
+            {
+                return cached;
+            }
+
+            if (backoff.TryGetValue(cacheKey, out var retryAt) && retryAt > at)
             {
                 return null;
             }
 
-            try
-            {
-                var reply = await transport
-                    .ReadVehicleReplyAsync(host, path, vin, accessToken, request, token).ConfigureAwait(false);
-                if (reply.UnauthorizedStatus is 401 or 403 && unauthorizedStatus == 0)
-                {
-                    unauthorizedStatus = reply.UnauthorizedStatus;
-                }
-
-                var data = reply.Message;
-                var decoded = data is not null && ProtoMessage.TryParse(data) is { } message ? decode(message) : null;
-                if (decoded is not null)
-                {
-                    backoff.TryRemove(backoffKey, out _);
-                    return decoded;
-                }
-
-                // The provider renews and replays a 401/403 once, so never suppress that retry.
-                if (reply.UnauthorizedStatus is 401 or 403)
-                {
-                    return null;
-                }
-
-                if (reply.Refusal is null)
-                {
-                    // An empty optional answer means "not reported by this car", not a failure.
-                    // Remember it for a while so the fan-out does not ask the same service every cycle.
-                    backoff[backoffKey] = at + EmptyBackoff;
-                    return null;
-                }
-
-                backoff[backoffKey] = at + RefusalBackoff;
-                // Keep provider detail out of diagnostics; only the fact of a refusal is safe.
-                diagnostics?.Invoke(name + " was refused by the service");
-                return null;
-            }
-            catch (Exception exception) when (Optional(exception, cancellationToken))
-            {
-                backoff[backoffKey] = at + ExceptionBackoff;
-                diagnostics?.Invoke(name + " did not answer: " + exception.GetType().Name);
-                return null;
-            }
+            return await reads.CoalesceAsync(cacheKey,
+                () => ReadUncached(endpoints, request, decode, lifetime, reading, cacheKey)).ConfigureAwait(false);
         }
 
-        // The payload of a vehicle-state reply sits beside the VIN it answers for.
-        Func<ProtoMessage, T?> Enveloped<T>(Func<ProtoMessage, T?> decode)
-            where T : class => reply =>
-                reply.Data(2) is { Length: > 0 } reported
-                && !Encoding.UTF8.GetString(reported).Equals(vin, StringComparison.OrdinalIgnoreCase)
-                    ? null
-                    : Nested(reply, 3) is { } payload ? decode(payload) : null;
+        async Task<T?> ReadUncached<T>(
+            IReadOnlyList<Endpoint> endpoints, ProtoWriter request, Func<ProtoMessage, T?> decode,
+            TimeSpan lifetime, string reading, string cacheKey)
+            where T : class
+        {
+            string? lastRefusal = null;
+            foreach (var endpoint in endpoints)
+            {
+                if (endpoint.Host is null)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    var reply = await transport.ReadVehicleReplyAsync(
+                        endpoint.Host, endpoint.Path, vin, accessToken, request, token).ConfigureAwait(false);
+                    if (reply.UnauthorizedStatus is 401 or 403)
+                    {
+                        if (unauthorizedStatus == 0)
+                        {
+                            unauthorizedStatus = reply.UnauthorizedStatus;
+                        }
+
+                        // The provider renews and replays a 401/403 once, so never suppress that
+                        // retry or try an alternate spelling of an endpoint the account cannot use.
+                        return null;
+                    }
+
+                    var decoded = DecodeEndpoint(reply, endpoint.Envelope, decode);
+                    if (decoded is not null)
+                    {
+                        reads.Store(cacheKey, clock(), lifetime, decoded);
+                        backoff.TryRemove(cacheKey, out _);
+                        return decoded;
+                    }
+
+                    if (reply.Refusal is { } refusal)
+                    {
+                        lastRefusal = refusal;
+                        if (!CanTryAlternative(refusal))
+                        {
+                            backoff[cacheKey] = clock() + RefusalBackoff;
+                            diagnostics?.Invoke(reading + " was refused by the service");
+                            return null;
+                        }
+                    }
+                    else
+                    {
+                        // An empty answer means "not reported by this car": stand down for
+                        // the empty lifetime instead of asking the next spelling, which
+                        // would treat a present-but-empty service as unimplemented.
+                        backoff[cacheKey] = clock() + EmptyBackoff;
+                        return null;
+                    }
+                }
+                catch (Exception exception) when (Optional(exception, cancellationToken))
+                {
+                    backoff[cacheKey] = clock() + ExceptionBackoff;
+                    diagnostics?.Invoke(reading + " did not answer: " + exception.GetType().Name);
+                    return null;
+                }
+            }
+
+            if (lastRefusal is not null)
+            {
+                backoff[cacheKey] = clock() + RefusalBackoff;
+                // Keep provider detail out of diagnostics; only the fact of a refusal is safe.
+                diagnostics?.Invoke(reading + " was refused by the service");
+            }
+            else
+            {
+                // An empty optional answer means "not reported by this car", not a failure.
+                // Remember it for a while so the fan-out does not ask the same service every cycle.
+                backoff[cacheKey] = clock() + EmptyBackoff;
+            }
+
+            return null;
+        }
+
+        T? DecodeEndpoint<T>(PolestarReadResult reply, bool envelope, Func<ProtoMessage, T?> decode)
+            where T : class
+        {
+            if (reply.Message is not { } data || ProtoMessage.TryParse(data) is not { } message)
+            {
+                return null;
+            }
+
+            if (!envelope)
+            {
+                return decode(message);
+            }
+
+            // The payload of a vehicle-state reply sits beside the VIN it answers for.
+            if (message.Data(2) is { Length: > 0 } reported
+                && !Encoding.UTF8.GetString(reported).Equals(vin, StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            var payload = Nested(message, 3) ?? Nested(message, 1) ?? message;
+            return decode(payload);
+        }
 
         ProtoWriter Vehicle() => new ProtoWriter().String(1, Guid.NewGuid().ToString()).String(2, vin);
         ProtoWriter Short() => new ProtoWriter().String(2, vin);
@@ -128,40 +192,53 @@ internal sealed class PolestarCarDataClient(
 
         var equipment = Read(
             On(AppFeature.VehicleIdentity, AppFeature.SoftwareUpdates, AppFeature.BatteryDiagnostics),
-            c3, "/car_information.CarInformation/GetMyCars", Vehicle(), reply => Equipment(reply, vin));
+            [new(c3, "/car_information.CarInformation/GetMyCars")], Vehicle(),
+            reply => Equipment(reply, vin), C3OptionalReadPolicy.Static, "equipment");
         var softwareWanted = On(AppFeature.SoftwareUpdates, AppFeature.RemoteOta)
             && !RefusedByVehicle(VehicleCapability.SoftwareStatus);
-        var software = Read(softwareWanted, c3,
-            "/ota_mobcache.OtaDiscoveryService/GetSoftwareInfo",
+        var software = Read(softwareWanted,
+            [new(c3, "/ota_mobcache.OtaDiscoveryService/GetSoftwareInfo")],
             new ProtoWriter().String(1, vin).String(2, SoftwareLocale()),
-            reply => Nested(reply, 1) is { } payload ? Software(payload) : null);
+            reply => Nested(reply, 1) is { } payload ? Software(payload) : null,
+            C3OptionalReadPolicy.Static, "software");
         // The Scheduler is a second source of the schedule and software id. macOS asks it beside
         // GetSoftwareInfo, whose stream can be empty while a scheduled install still exists.
         var scheduleWanted = On(AppFeature.SoftwareUpdates, AppFeature.RemoteOta)
             && !RefusedByVehicle(VehicleCapability.SoftwareInstallControl);
-        var softwareSchedule = Read(scheduleWanted, c3,
-            "/ota_mobcache.SchedulerService/GetSchedule",
+        var softwareSchedule = Read(scheduleWanted,
+            [new(c3, "/ota_mobcache.SchedulerService/GetSchedule")],
             new ProtoWriter().String(1, vin),
-            reply => Nested(reply, 1) is { } scheduler ? SoftwareSchedule(scheduler) : null);
-        var trips = Read(On(AppFeature.TripMeters) && !RefusedByVehicle(VehicleCapability.TripMeters), c3,
-            "/services/vehiclestates.odometer.OdometerService/GetOdometer", Short(), Enveloped(Trips));
+            reply => Nested(reply, 1) is { } scheduler ? SoftwareSchedule(scheduler) : null,
+            C3OptionalReadPolicy.Static, "software-schedule");
+        var trips = Read(On(AppFeature.TripMeters) && !RefusedByVehicle(VehicleCapability.TripMeters),
+            [new(c3, "/services/vehiclestates.odometer.OdometerService/GetOdometer", Envelope: true)],
+            Short(), Trips, C3OptionalReadPolicy.Live, "trips");
         // No connectivity capability is advertised by the Windows capability producers, so this
         // read stays feature-gated and relies on the empty/refusal stand-down to avoid a loop.
-        var connectivity = Read(On(AppFeature.ConnectivityDiagnostics), c3,
-            "/services.vehiclestates.dashboard.DashboardService/GetLatestDashboard", Vehicle(),
-            Enveloped(Connectivity));
-        var air = Read(On(AppFeature.AirQuality, AppFeature.RemotePreCleaning)
-                && !RefusedByVehicle(VehicleCapability.PreCleaning), c3,
-            "/services.vehiclestates.precleaning.PreCleaningService/GetPreCleaning", Short(), Enveloped(AirQuality));
+        var connectivity = Read(On(AppFeature.ConnectivityDiagnostics),
+            [new(c3, "/services.vehiclestates.dashboard.DashboardService/GetLatestDashboard", Envelope: true)],
+            Vehicle(), Connectivity, C3OptionalReadPolicy.Live, "connectivity");
+        var airWanted = On(AppFeature.AirQuality, AppFeature.RemotePreCleaning)
+            && !RefusedByVehicle(VehicleCapability.PreCleaning);
+        var air = Read(airWanted,
+            [
+                new(c3, "/services.vehiclestates.precleaning.PreCleaningService/GetPreCleaning", Envelope: true),
+                new(c3, "/services.vehiclestates.precleaning.PreCleaningService/GetLatestPreCleaning", Envelope: true),
+                new(c3, "/services.vehiclestates.airquality.AirQualityService/GetLatestAirQuality", Envelope: true),
+                new(c3, "/services.vehiclestates.airquality.AirQualityService/GetAirQuality", Envelope: true)
+            ],
+            Short(), AirQuality, C3OptionalReadPolicy.Live, "air-quality");
         var showLocations = On(AppFeature.ChargeLocations);
         var showSchedules = On(AppFeature.ChargingSchedule, AppFeature.RemoteSchedules);
-        var chargeLocations = Read(showLocations || showSchedules, Pccs,
-            Chronos + "v1.ChargeLocationService/GetChargeLocations", Timers(),
-            reply => reply);
-        var globalTimer = Read(showSchedules, Pccs,
-            Chronos + "v2.GlobalChargeTimerService/GetGlobalChargeTimerStream", Timers(), GlobalTimer);
-        var climateTimers = Read(On(AppFeature.ClimateStatus, AppFeature.RemoteSchedules), Pccs,
-            Chronos + "v1.ParkingClimateTimerService/GetTimers", Timers(), ClimateTimerState);
+        var chargeLocations = Read(showLocations || showSchedules,
+            [new(Pccs, Chronos + "v1.ChargeLocationService/GetChargeLocations")],
+            Timers(), reply => reply, C3OptionalReadPolicy.Static, "charge-locations");
+        var globalTimer = Read(showSchedules,
+            [new(Pccs, Chronos + "v2.GlobalChargeTimerService/GetGlobalChargeTimerStream")],
+            Timers(), GlobalTimer, C3OptionalReadPolicy.Settings, "global-charge-timer");
+        var climateTimers = Read(On(AppFeature.ClimateStatus, AppFeature.RemoteSchedules),
+            [new(Pccs, Chronos + "v1.ParkingClimateTimerService/GetTimers")],
+            Timers(), ClimateTimerState, C3OptionalReadPolicy.Settings, "parking-climate-timer");
 
         await Task.WhenAll(equipment, software, softwareSchedule, trips, connectivity, air,
             chargeLocations, globalTimer, climateTimers).ConfigureAwait(false);
@@ -192,8 +269,21 @@ internal sealed class PolestarCarDataClient(
         }
     }
 
-    /// <summary>Clears per-car read stand-downs when the account signs out or changes.</summary>
-    internal void Reset() => backoff.Clear();
+    /// <summary>Clears per-car read stand-downs and cached optional readings when the account
+    /// signs out or changes.</summary>
+    internal void Reset()
+    {
+        backoff.Clear();
+        reads.Clear();
+    }
+
+    /// <summary>A refusal that describes the endpoint rather than the account may be a spelling
+    /// this backend does not deploy, so the next path in the list is worth trying. A permission or
+    /// authorization refusal applies to every spelling and stops the ladder.</summary>
+    internal static bool CanTryAlternative(string refusal) =>
+        !refusal.Contains("authorization", StringComparison.OrdinalIgnoreCase)
+        && !refusal.Contains("permitted", StringComparison.OrdinalIgnoreCase)
+        && !refusal.Contains("permission", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>GetSoftwareInfo's state and descriptions with the Scheduler's independent
     /// schedule, relative time, setter and software id. An empty info read with a live schedule

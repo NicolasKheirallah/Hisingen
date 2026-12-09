@@ -68,6 +68,14 @@ public static class ConsumptionUnits
         _ => "L"
     };
 
+    public static string Suffix(this FuelEconomyUnit unit) => unit switch
+    {
+        FuelEconomyUnit.MilesPerGallonUs => "mpg (US)",
+        FuelEconomyUnit.MilesPerGallonUk => "mpg (UK)",
+        FuelEconomyUnit.KmPerLiter => "km/L",
+        _ => "L/100 km"
+    };
+
     public static (double Value, string Suffix) Convert(this FuelEconomyUnit unit, double litersPer100Km) => unit switch
     {
         FuelEconomyUnit.MilesPerGallonUs => (100 / KmPerMile * LitersPerUsGallon / litersPer100Km, "mpg (US)"),

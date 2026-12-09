@@ -26,7 +26,13 @@ internal sealed record LogHistorySupplement(
     IReadOnlyList<MaintenanceEntry> Maintenance,
     LogRecordingCoverage? Coverage,
     double? ReferenceCapacityKwh,
-    DateTimeOffset ReadAt);
+    DateTimeOffset ReadAt,
+    IReadOnlyList<AirQualityReading>? AirQuality = null,
+    IReadOnlyList<TyrePressureReading>? TyrePressures = null,
+    IReadOnlyList<BatteryLevelPoint>? BatteryLevels = null,
+    IReadOnlyList<HistoryInsights.SoftwareChange>? SoftwareChanges = null,
+    IReadOnlyList<HistoryInsights.SavedChargingLocation>? SavedLocations = null,
+    IReadOnlyList<EnergyBreakdownReading>? EnergyBreakdowns = null);
 
 /// <summary>The common shape of a session the reader adds by hand.</summary>
 internal sealed record ManualChargingSessionInput(
@@ -100,7 +106,13 @@ public sealed partial class App
                         coverage.SampledDays, coverage.ExpectedDays, coverage.ConfidenceNote)
                     : null,
                 reference,
-                DateTimeOffset.UtcNow);
+                DateTimeOffset.UtcNow,
+                families.AirQualityReadings,
+                families.TyrePressureReadings,
+                families.BatteryLevels,
+                families.SoftwareChanges,
+                SavedLocationsOf(),
+                families.EnergyBreakdowns);
             // A slower earlier read must not replace a newer supplement after the shell already
             // presented the newer refresh.
             var existing = Volatile.Read(ref logHistorySupplement);
@@ -176,6 +188,28 @@ public sealed partial class App
             StartupLog.Write("trip-visibility", exception);
             return false;
         }
+    }
+
+    /// <summary>
+    /// Saved charge locations give the Log its aliases and coordinate anchors. A location with
+    /// only a name still anchors the alias; a coordinate is kept only when both parts are valid.
+    /// </summary>
+    private IReadOnlyList<HistoryInsights.SavedChargingLocation> SavedLocationsOf()
+    {
+        if (session?.SelectedScope() is not { } scope
+            || CarDataOf(scope)?.ChargeLocations is not { Count: > 0 } places)
+        {
+            return [];
+        }
+
+        return places
+            .Where(place => !string.IsNullOrWhiteSpace(place.Name))
+            .Select(place => new HistoryInsights.SavedChargingLocation(
+                place.Name!.Trim(),
+                place.Latitude is { } latitude && latitude is >= -90 and <= 90 ? latitude : null,
+                place.Longitude is { } longitude && longitude is >= -180 and <= 180 ? longitude : null,
+                null))
+            .ToArray();
     }
 
     /// <summary>Stores a purpose. An empty purpose clears it.</summary>
@@ -274,6 +308,127 @@ public sealed partial class App
         catch (Exception exception)
         {
             StartupLog.Write("session-add", exception);
+            return false;
+        }
+    }
+
+    /// <summary>Adds one reader-entered fill-up after the same validation the dialog uses.</summary>
+    internal bool TryAddFuelFill(FuelFillDraft draft)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        var store = history;
+        if (store is null || session?.SelectedScope() is not { } scope
+            || HistoryEntryValidation.Validate(draft, DateTimeOffset.Now) != HistoryEditValidationCode.Valid)
+        {
+            return false;
+        }
+
+        try
+        {
+            return store.AddFuelFill(scope, draft, DateTimeOffset.UtcNow) > 0;
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("fuel-add", exception);
+            return false;
+        }
+    }
+
+    internal bool TryUpdateFuelFill(long id, FuelFillDraft draft)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        var store = history;
+        if (store is null || session?.SelectedScope() is not { } scope)
+        {
+            return false;
+        }
+
+        try
+        {
+            return store.UpdateFuelFill(scope, id, draft, DateTimeOffset.UtcNow);
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("fuel-edit", exception);
+            return false;
+        }
+    }
+
+    internal bool TryDeleteFuelFill(long id)
+    {
+        var store = history;
+        if (store is null || session?.SelectedScope() is not { } scope)
+        {
+            return false;
+        }
+
+        try
+        {
+            return store.DeleteFuelFill(scope, id);
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("fuel-delete", exception);
+            return false;
+        }
+    }
+
+    internal bool TryAddMaintenance(MaintenanceDraft draft)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        var store = history;
+        if (store is null || session?.SelectedScope() is not { } scope
+            || HistoryEntryValidation.Validate(draft, DateTimeOffset.Now) != HistoryEditValidationCode.Valid)
+        {
+            return false;
+        }
+
+        try
+        {
+            return store.AddMaintenance(scope, draft, DateTimeOffset.UtcNow) > 0;
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("maintenance-add", exception);
+            return false;
+        }
+    }
+
+    internal bool TryUpdateMaintenance(long id, MaintenanceDraft draft)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        var store = history;
+        if (store is null || session?.SelectedScope() is not { } scope)
+        {
+            return false;
+        }
+
+        try
+        {
+            return store.UpdateMaintenance(scope, id, draft, DateTimeOffset.UtcNow);
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("maintenance-edit", exception);
+            return false;
+        }
+    }
+
+    internal bool TryDeleteMaintenance(long id)
+    {
+        var store = history;
+        if (store is null || session?.SelectedScope() is not { } scope)
+        {
+            return false;
+        }
+
+        try
+        {
+            return store.DeleteMaintenance(scope, id);
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("maintenance-delete", exception);
             return false;
         }
     }
@@ -519,7 +674,8 @@ public sealed partial class App
                         Number(root, "powerWatts") / 1000, Number(root, "pricePerKwh", "spotPricePerKwh"),
                         IsPaused: Bool(root, "paused", false),
                         CurrentAmps: Number(root, "currentAmps"),
-                        VoltageVolts: Number(root, "voltageVolts"))) : null;
+                        VoltageVolts: Number(root, "voltageVolts"),
+                        ChargingType: Text(root, "chargingType"))) : null;
             }
             catch (JsonException)
             {
@@ -701,7 +857,29 @@ public sealed partial class App
                     SpotEstimatedCost: Number(root, "spotEstimatedCost"),
                     PricingBasis: String(root, "pricingBasis"),
                     SpotCostIsRate: Bool(root, "spotCostIsRate", false),
-                    EstimatedCost: Number(root, "estimatedCost"));
+                    EstimatedCost: Number(root, "estimatedCost"),
+                    TargetSocPercent: Number(root, "targetSoc", "targetSocPercent"),
+                    AveragePowerKw: Number(root, "averageKw", "averagePowerKw"),
+                    PeakPowerKw: Number(root, "peakKw", "peakPowerKw"),
+                    SampleCoverage: Number(root, "sampleCoverage"),
+                    Confidence: String(root, "confidence"),
+                    Latitude: Number(root, "latitude", "locationLatitude"),
+                    Longitude: Number(root, "longitude", "locationLongitude"),
+                    NightTariffPricePerKwh: Number(root, "nightTariffPricePerKwh"),
+                    NightTariffStartHour: Number(root, "nightTariffStartHour") is { } nightStart
+                        ? (int)nightStart : null,
+                    NightTariffEndHour: Number(root, "nightTariffEndHour") is { } nightEnd
+                        ? (int)nightEnd : null,
+                    ChargerMaxPowerKw: Number(root, "chargerMaxPowerKw", "chargerPowerKw"),
+                    ChargingType: String(root, "chargingType"),
+                    StartSocPercent: Number(root, "startSoc", "startBatteryPercent"),
+                    EndSocPercent: Number(root, "endSoc", "endBatteryPercent"),
+                    CompletionReason: String(root, "completionReason"),
+                    EnergySource: String(root, "energySource"),
+                    UsableCapacityKwh: Number(root, "usableCapacityKwh"),
+                    SummaryVersion: Number(root, "summaryVersion") is { } version
+                        ? (int)version : null,
+                    NightTariffEnabled: Bool(root, "nightTariffEnabled", false));
             }
             catch (JsonException)
             {

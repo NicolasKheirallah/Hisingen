@@ -572,6 +572,7 @@ public sealed partial class ChargingPlannerCard : UserControl
                 .Where(value => !string.IsNullOrWhiteSpace(value))));
         AutomationProperties.SetName(PriceChartTextScroller, PriceChartSummary.Text);
         AutomationProperties.SetHelpText(PriceChartTextButton, PriceChartSummary.Text);
+        AutomationProperties.SetItemStatus(PriceChartCanvas, PriceChartSummary.Text);
         UpdatePriceChartTextMode();
     }
 

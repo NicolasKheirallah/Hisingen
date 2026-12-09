@@ -27,6 +27,14 @@ public sealed partial class App
     /// </summary>
     private void UpdateKeepAwake()
     {
+        if (plannerController is not null)
+        {
+            // The controller owns the assertion: it holds only for a committed or planned window
+            // while both consents are on, so a settings change just re-evaluates it.
+            plannerController.RefreshKeepAwake();
+            return;
+        }
+
         if (keepAwake is null)
         {
             return;

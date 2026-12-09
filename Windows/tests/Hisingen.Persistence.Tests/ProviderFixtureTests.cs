@@ -486,6 +486,80 @@ public sealed class ProviderFixtureTests
     }
 
     [TestMethod]
+    public async Task PolestarPortalGoldenSnapshotCoversEveryDecodedDomainAtOnce()
+    {
+        var transport = new FakePolestarTransport((uri, _) => PortalFixtureResponse(uri));
+        var provider = NewPolestarProvider(transport, PolestarMode.DataPortal);
+        var features = new HashSet<string>
+        {
+            AppFeatures.Id(AppFeature.ChargingDetails),
+            AppFeatures.Id(AppFeature.RemoteCharging),
+            AppFeatures.Id(AppFeature.TripMeters),
+            AppFeatures.Id(AppFeature.VehicleHealth),
+            AppFeatures.Id(AppFeature.ExteriorStatus),
+            AppFeatures.Id(AppFeature.VehicleAvailability),
+            AppFeatures.Id(AppFeature.VehicleLocation),
+            AppFeatures.Id(AppFeature.ClimateStatus),
+            AppFeatures.Id(AppFeature.AirQuality),
+            AppFeatures.Id(AppFeature.ChargeLocations),
+            AppFeatures.Id(AppFeature.ChargingSchedule)
+        };
+
+        var result = await provider.ReadTelemetryAsync(VehicleScope, default, features);
+
+        var expected = new Dictionary<string, double?>(StringComparer.Ordinal)
+        {
+            ["battery"] = 78.5,
+            ["range"] = 340,
+            ["chargingPowerWatts"] = 48_500,
+            ["odometer"] = 42_150.8,
+            [VehicleReadouts.ChargingStateKey] = (int)DomainChargingState.Charging,
+            ["targetSoc"] = 80,
+            ["chargeTargetSettingMode"] = 1,
+            [VolvoProvider.ChargingCurrentLimitKey] = 16,
+            ["chargeLocationsCount"] = 1,
+            ["chargeLocationAmpLimitAmps"] = 16,
+            ["chargeLocationMinimumSocPercent"] = 90,
+            ["chargeLocationChargeTimerCount"] = 1,
+            ["chargeLocationDepartureTimerCount"] = 1,
+            ["globalChargeTimerCount"] = 1,
+            ["globalChargeTimerStartHour"] = 23,
+            ["globalChargeTimerEndHour"] = 6,
+            ["climateTimersCount"] = 2,
+            ["climateTimerOneShotCount"] = 1,
+            ["daysToService"] = 180,
+            ["distanceToServiceKm"] = 15_400,
+            ["engineHoursToService"] = 320,
+            [NowTelemetry.Locked] = 1,
+            [TraySignals.AlarmTriggeredKey] = 0,
+            [NowTelemetry.VehicleAvailable] = 1,
+            ["latitude"] = 57.70887,
+            ["longitude"] = 11.97456,
+            [CarTelemetry.AltitudeKey] = 24.5,
+            [TraySignals.ClimateActiveKey] = 1,
+            [NowTelemetry.ClimateMinutes] = 18,
+            [NowTelemetry.ClimateRequestedTemperature] = 21,
+            [NowTelemetry.Cleaning] = 0,
+            ["airQualityIndex"] = 25,
+            ["particulateMatter25"] = 8,
+            ["energyManualTripDrivingWh"] = 1_022_760,
+            ["energySinceChargeDrivingWh"] = 25_900
+        };
+
+        foreach (var (key, value) in expected)
+        {
+            Assert.AreEqual(value!.Value, result.Values[key]!.Value, 1e-6,
+                $"Golden value for '{key}' changed.");
+            Assert.AreEqual(ReadingProvenance.Observed, result.Provenance.GetValueOrDefault(key),
+                $"Golden reading '{key}' must stay observed.");
+        }
+
+        Assert.AreEqual(0, result.FailedDomains.Count);
+        Assert.AreEqual(0, result.AbsentDomains.Count);
+        Assert.AreEqual("INACTIVE", provider.CarData(VehicleScope)?.Connectivity?.UsageMode);
+    }
+
+    [TestMethod]
     public async Task PolestarPortalOptionalDomainErrorsKeepSiblingReadingsAndStayExplicit()
     {
         var failOptional = false;
@@ -750,6 +824,14 @@ public sealed class ProviderFixtureTests
 
     private static string FixtureDirectory()
     {
+        // An isolated --artifacts-path run copies the sanitized fixtures beside the test
+        // assembly; a normal checkout run still finds the source tree by walking up.
+        var copied = Path.Combine(AppContext.BaseDirectory, "Fixtures");
+        if (Directory.Exists(copied))
+        {
+            return copied;
+        }
+
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (directory is not null)
         {

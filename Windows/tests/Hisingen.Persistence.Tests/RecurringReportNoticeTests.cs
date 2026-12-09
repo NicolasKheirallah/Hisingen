@@ -62,6 +62,25 @@ public sealed class RecurringReportNoticeTests
     }
 
     [TestMethod]
+    public void OnlyAnAllowedPublishClosesTheReportPeriod()
+    {
+        Assert.AreEqual(
+            RecurringReportDisposition.Sent,
+            RecurringReportNotice.DispositionOf(ActivationStatus.Allowed));
+        Assert.AreEqual(
+            RecurringReportDisposition.Queued,
+            RecurringReportNotice.DispositionOf(ActivationStatus.Deferred));
+        Assert.AreEqual(
+            RecurringReportDisposition.Suppressed,
+            RecurringReportNotice.DispositionOf(ActivationStatus.Suppressed));
+
+        Assert.IsTrue(RecurringReportNotice.ClaimsPeriod(ActivationStatus.Allowed));
+        Assert.IsFalse(RecurringReportNotice.ClaimsPeriod(ActivationStatus.Deferred),
+            "Quiet hours queue the banner for retry; they do not fire the period.");
+        Assert.IsFalse(RecurringReportNotice.ClaimsPeriod(ActivationStatus.Suppressed));
+    }
+
+    [TestMethod]
     public void AnEmptyCompletedWindowProducesNoBanner()
     {
         var occurrence = new RecurringReportOccurrence(

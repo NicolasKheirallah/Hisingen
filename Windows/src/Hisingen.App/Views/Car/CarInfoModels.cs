@@ -116,6 +116,38 @@ public enum CarReadingProvenance
     OfflineCopy
 }
 
+/// <summary>
+/// What a row is, not how it is coloured: an ordinary reading, a note the reader should act on,
+/// a warning, or a raw backend field kept for diagnostics. The page draws the same value for
+/// each kind but gives warnings and notes their own glyph and accessible state.
+/// </summary>
+public enum CarReadingKind
+{
+    Reading,
+    Info,
+    Warning,
+    Raw
+}
+
+/// <summary>Whether a tyre value is a measured pressure or a warning level inferred by iTPMS.</summary>
+public enum CarTyreSensor
+{
+    Unknown,
+    Measured,
+    Inferred
+}
+
+/// <summary>The provider's per-wheel warning levels, independent of the localized value text.</summary>
+public enum CarTyreWarning
+{
+    Unknown,
+    None,
+    Low,
+    VeryLow,
+    High,
+    SensorFault
+}
+
 /// <summary>The VIN rules shared by the page and its clipboard action.</summary>
 public static class CarIdentityRules
 {
@@ -355,7 +387,15 @@ public sealed record CarInfoReading
         bool isPrivate = false,
         bool valueMissingMeansNotReported = true,
         string? key = null,
-        bool isWarning = false)
+        bool isWarning = false,
+        bool isInfo = false,
+        bool isRaw = false,
+        DomainOpeningState openingState = DomainOpeningState.Unknown,
+        TyrePosition? tyrePosition = null,
+        CarTyreWarning tyreWarning = CarTyreWarning.Unknown,
+        CarTyreSensor tyreSensor = CarTyreSensor.Unknown,
+        string? eventId = null,
+        bool? locked = null)
     {
         Label = string.IsNullOrWhiteSpace(label)
             ? CarPage.Text("Car.Info.Reading", "Reading")
@@ -367,7 +407,15 @@ public sealed record CarInfoReading
         IsPrivate = isPrivate;
         ValueMissingMeansNotReported = valueMissingMeansNotReported;
         Key = string.IsNullOrWhiteSpace(key) ? null : key!.Trim();
-        IsWarning = isWarning;
+        IsWarning = isWarning && !isRaw;
+        IsInfo = isInfo && !isWarning && !isRaw;
+        IsRaw = isRaw;
+        OpeningState = openingState;
+        TyrePosition = tyrePosition;
+        TyreWarningState = tyreWarning;
+        TyreSensor = tyreSensor;
+        EventId = string.IsNullOrWhiteSpace(eventId) ? null : eventId!.Trim();
+        LockedState = locked;
     }
 
     public string Label { get; }
@@ -377,6 +425,76 @@ public sealed record CarInfoReading
     public string? Reason { get; }
     public bool IsPrivate { get; }
     public bool ValueMissingMeansNotReported { get; }
+
+    /// <summary>An informational row the reader may want to act on, such as a forecast basis.</summary>
+    public bool IsInfo { get; }
+
+    /// <summary>A raw backend field. It is present for inspection, not as a decoded reading.</summary>
+    public bool IsRaw { get; }
+
+    public CarReadingKind Kind =>
+        IsRaw ? CarReadingKind.Raw
+        : IsWarning ? CarReadingKind.Warning
+        : IsInfo ? CarReadingKind.Info
+        : CarReadingKind.Reading;
+
+    /// <summary>A stable provider event id, when the reading carries one.</summary>
+    public string? EventId { get; }
+
+    /// <summary>The opening state from the domain enum, never parsed from an English word.</summary>
+    public DomainOpeningState OpeningState { get; }
+
+    public TyrePosition? TyrePosition { get; }
+
+    public CarTyreWarning TyreWarningState { get; }
+
+    public CarTyreSensor TyreSensor { get; }
+
+    /// <summary>The central-lock state attached to a door or tailgate row, independent of its text.</summary>
+    public bool? LockedState { get; }
+
+    public bool HasWarningMetadata => TyreWarningState is
+        CarTyreWarning.Low or CarTyreWarning.VeryLow or CarTyreWarning.High or CarTyreWarning.SensorFault;
+
+    public bool HasKnownTyreState =>
+        TyrePosition is not null
+        && (TyreWarningState != CarTyreWarning.Unknown || HasValue);
+
+    public string RowGlyph => Kind switch
+    {
+        CarReadingKind.Warning => "\uE7BA",
+        CarReadingKind.Info => "\uE946",
+        CarReadingKind.Raw => "\uE943",
+        _ => string.Empty
+    };
+
+    public Microsoft.UI.Xaml.Visibility RowGlyphVisibility =>
+        Kind == CarReadingKind.Reading
+            ? Microsoft.UI.Xaml.Visibility.Collapsed
+            : Microsoft.UI.Xaml.Visibility.Visible;
+
+    public Microsoft.UI.Xaml.Visibility RowWarningGlyphVisibility =>
+        Kind == CarReadingKind.Warning
+            ? Microsoft.UI.Xaml.Visibility.Visible
+            : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    public Microsoft.UI.Xaml.Visibility RowInfoGlyphVisibility =>
+        Kind == CarReadingKind.Info
+            ? Microsoft.UI.Xaml.Visibility.Visible
+            : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    public Microsoft.UI.Xaml.Visibility RowRawGlyphVisibility =>
+        Kind == CarReadingKind.Raw
+            ? Microsoft.UI.Xaml.Visibility.Visible
+            : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    public string ReadingStateText => Kind switch
+    {
+        CarReadingKind.Warning => CarPage.Text("Car.Info.RowWarning", "needs attention"),
+        CarReadingKind.Info => CarPage.Text("Car.Info.RowInfo", "information"),
+        CarReadingKind.Raw => CarPage.Text("Car.Info.RowRaw", "raw backend field"),
+        _ => string.Empty
+    };
 
     /// <summary>A reading the reader should look at, such as expired cover or a poor AQI.</summary>
     public bool IsWarning { get; }
@@ -415,6 +533,11 @@ public sealed record CarInfoReading
         parts.Add(ReportedAt is { } at
             ? CarPage.Text("Car.Info.ReadingReported", "Reported {0}", age(at, now))
             : CarPage.Text("Car.Info.ReportTimeMissing", "Report time not supplied"));
+        if (EventId is { } eventId)
+        {
+            parts.Add(CarPage.Text("Car.Info.EventId", "Event {0}", eventId));
+        }
+
         return string.Join(" · ", parts);
     }
 
@@ -431,10 +554,19 @@ public sealed record CarInfoReading
                 : CarPage.Text("Car.Info.ReadingReason", "Reason: {0}", Reason));
 
     /// <summary>
-    /// A tyre the car reports as low. The word comes from the reported value text ("Low pressure",
-    /// "Very low pressure"), so no threshold is applied here.
+    /// A tyre the car reports as low. The domain warning level is used when supplied; the value
+    /// text is only a fallback for callers without one, so a localized value never changes the state.
     /// </summary>
-    public bool IsLow => HasValue && Value!.Contains("low", StringComparison.OrdinalIgnoreCase);
+    public bool IsLow => TyreWarningState switch
+    {
+        CarTyreWarning.Low or CarTyreWarning.VeryLow => true,
+        CarTyreWarning.None or CarTyreWarning.High or CarTyreWarning.SensorFault => false,
+        _ => HasValue && Value!.Contains("low", StringComparison.OrdinalIgnoreCase)
+    };
+
+    public bool NeedsTyreAttention => TyreWarningState is
+        CarTyreWarning.Low or CarTyreWarning.VeryLow or CarTyreWarning.High or CarTyreWarning.SensorFault;
+
 
     /// <summary>The pressure alone for a tyre corner: the first part of the value that carries a figure.</summary>
     public string CornerValueText =>
@@ -446,12 +578,15 @@ public sealed record CarInfoReading
     public string CornerLabel { get; set; } = string.Empty;
 
     public Microsoft.UI.Xaml.Visibility LowVisibility =>
-        IsLow ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+        NeedsTyreAttention ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
 
     public Microsoft.UI.Xaml.Visibility NotLowVisibility =>
-        IsLow ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
+        NeedsTyreAttention ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
 
-    public string AutomationNameValue => $"{Label}: {ValueText}. {DetailTextValue}";
+    public string AutomationNameValue =>
+        string.IsNullOrEmpty(ReadingStateText)
+            ? $"{Label}: {ValueText}. {DetailTextValue}"
+            : $"{Label}: {ValueText}. {ReadingStateText}. {DetailTextValue}";
 
     public string AutomationHelpText => HasValue
         ? CarPage.Text(
@@ -547,6 +682,13 @@ public sealed record CarAirQualitySample(
     int? FilterPercent,
     int? Index = null);
 
+/// <summary>One remote command receipt projected for the Car activity card.</summary>
+public sealed record CarActivityCommand(
+    Hisingen.Persistence.Commands.CommandCase Command,
+    DateTimeOffset IssuedAt,
+    string Outcome,
+    bool OutcomeUncertain);
+
 /// <summary>
 /// Optional detail the Car page can render. Every field is a projection of data a host already
 /// owns; nothing is inferred here. A null field becomes an explicit unavailable row, not a guess.
@@ -626,6 +768,19 @@ public sealed record CarInfoDetails
 
     public double? OdometerKm { get; init; }
     public DateTimeOffset? LastReadingAt { get; init; }
+
+    /// <summary>The current energy readouts the report summary names; null stays absent.</summary>
+    public double? BatteryPercent { get; init; }
+
+    public double? RangeKm { get; init; }
+    public int? ChargeTargetPercent { get; init; }
+    public string? ChargingStateName { get; init; }
+    public string? ParkingAddress { get; init; }
+
+    /// <summary>The provider's equipment rows, with their source, for the passport and handover pack.</summary>
+    public IReadOnlyList<CarHandoverField>? EquipmentDetails { get; init; }
+
+    public string? BatterySerial { get; init; }
 
     public CarInfoCard? Card(string id) =>
         Cards?.FirstOrDefault(card => string.Equals(card.Id, id, StringComparison.OrdinalIgnoreCase));
@@ -801,10 +956,25 @@ public sealed class CarInfoSection
             ? Rows.FirstOrDefault(row => string.Equals(row.Key, key, StringComparison.Ordinal))
             : null;
 
-    private bool IsOpen(string key) =>
-        Opening(key)?.Value is { } value
-        && (value.StartsWith("Open", StringComparison.OrdinalIgnoreCase)
-            || value.StartsWith("Ajar", StringComparison.OrdinalIgnoreCase));
+    private bool IsOpen(string key) => Opening(key) switch
+    {
+        { OpeningState: DomainOpeningState.Open or DomainOpeningState.Ajar } => true,
+        { OpeningState: DomainOpeningState.Closed } => false,
+        { Value: { } value } => value.StartsWith("Open", StringComparison.OrdinalIgnoreCase)
+            || value.StartsWith("Ajar", StringComparison.OrdinalIgnoreCase),
+        _ => false
+    };
+
+    /// <summary>The accessible state for one reported panel, used by the silhouette.</summary>
+    public string OpeningAutomationName(string key) => Opening(key) switch
+    {
+        { } row => $"{row.Label}: {row.ValueText}",
+        _ => CarPage.Text("Car.Info.OpeningNotReported", "{0}: not reported", key)
+    };
+
+    public string DoorsSchematicAutomationName => string.Join("; ",
+        Rows.Where(row => row.Key is not null)
+            .Select(row => $"{row.Label}: {row.ValueText}"));
 
     public Microsoft.UI.Xaml.Visibility DoorsSchematicVisibility =>
         string.Equals(AnchorId, "openings", StringComparison.Ordinal)
@@ -826,18 +996,27 @@ public sealed class CarInfoSection
 
     public Microsoft.UI.Xaml.Visibility SunroofOpenVisibility => VisibleWhen(IsOpen("sunroof"));
 
+    public Microsoft.UI.Xaml.Visibility FuelFlapOpenVisibility => VisibleWhen(IsOpen("tankLid"));
+
+    public Microsoft.UI.Xaml.Visibility ChargeLidOpenVisibility => VisibleWhen(IsOpen("chargeLid"));
+
+
     private static Microsoft.UI.Xaml.Visibility VisibleWhen(bool visible) =>
         visible ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
 
     /// <summary>Tyres with left and right corners are drawn as a schematic around a top-view outline.</summary>
     public IReadOnlyList<CarInfoReading> LeftTyres =>
         string.Equals(AnchorId, "tyres", StringComparison.Ordinal)
-            ? Rows.Where(row => row.Label.Contains("left", StringComparison.OrdinalIgnoreCase)).ToArray()
+            ? Rows.Where(row => row.TyrePosition is TyrePosition.FrontLeft or TyrePosition.RearLeft
+                || (row.TyrePosition is null
+                    && row.Label.Contains("left", StringComparison.OrdinalIgnoreCase))).ToArray()
             : Array.Empty<CarInfoReading>();
 
     public IReadOnlyList<CarInfoReading> RightTyres =>
         string.Equals(AnchorId, "tyres", StringComparison.Ordinal)
-            ? Rows.Where(row => row.Label.Contains("right", StringComparison.OrdinalIgnoreCase)).ToArray()
+            ? Rows.Where(row => row.TyrePosition is TyrePosition.FrontRight or TyrePosition.RearRight
+                || (row.TyrePosition is null
+                    && row.Label.Contains("right", StringComparison.OrdinalIgnoreCase))).ToArray()
             : Array.Empty<CarInfoReading>();
 
     public Microsoft.UI.Xaml.Visibility TyreSchematicVisibility =>
@@ -845,23 +1024,68 @@ public sealed class CarInfoSection
             ? Microsoft.UI.Xaml.Visibility.Visible
             : Microsoft.UI.Xaml.Visibility.Collapsed;
 
-    /// <summary>One corner of the tyre schematic: the reading whose label names that wheel, if any.</summary>
-    private IReadOnlyList<CarInfoReading> TyreCorner(string axle, string side) =>
+    /// <summary>
+    /// True when the car reports warning levels but no numeric pressure. The page then names the
+    /// card as indirect TPMS and explains that an unflagged tyre is not a measured all-clear.
+    /// </summary>
+    public bool TyreUsesInferredWarnings =>
         string.Equals(AnchorId, "tyres", StringComparison.Ordinal)
-            ? Rows.Where(row => row.Label.Contains(axle, StringComparison.OrdinalIgnoreCase)
-                                && row.Label.Contains(side, StringComparison.OrdinalIgnoreCase))
+        && Rows.Any(row => row.TyreSensor == CarTyreSensor.Inferred)
+        && !Rows.Any(row => row.TyreSensor == CarTyreSensor.Measured);
+
+    public string TyreSensorNote => TyreUsesInferredWarnings
+        ? CarPage.Text(
+            "Car.Info.TyreItpmsNote",
+            "This vehicle's indirect TPMS reports a warning level per tyre, not an exact pressure. An unflagged tyre means no issue was detected at the last check.")
+        : string.Empty;
+
+    public Microsoft.UI.Xaml.Visibility TyreSensorNoteVisibility =>
+        TyreUsesInferredWarnings
+            ? Microsoft.UI.Xaml.Visibility.Visible
+            : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    /// <summary>One corner of the tyre schematic: the reading whose domain position names that wheel, if any.</summary>
+    private IReadOnlyList<CarInfoReading> TyreCorner(TyrePosition position) =>
+        string.Equals(AnchorId, "tyres", StringComparison.Ordinal)
+            ? Rows.Where(row => row.TyrePosition == position
+                || (row.TyrePosition is null && row.Label.Contains(PositionWord(position), StringComparison.OrdinalIgnoreCase)))
                 .Take(1).ToArray()
             : Array.Empty<CarInfoReading>();
 
-    public IReadOnlyList<CarInfoReading> FrontLeftTyres => TyreCorner("front", "left");
+    public IReadOnlyList<CarInfoReading> FrontLeftTyres => TyreCorner(TyrePosition.FrontLeft);
 
-    public IReadOnlyList<CarInfoReading> RearLeftTyres => TyreCorner("rear", "left");
+    public IReadOnlyList<CarInfoReading> RearLeftTyres => TyreCorner(TyrePosition.RearLeft);
 
-    public IReadOnlyList<CarInfoReading> FrontRightTyres => TyreCorner("front", "right");
+    public IReadOnlyList<CarInfoReading> FrontRightTyres => TyreCorner(TyrePosition.FrontRight);
 
-    public IReadOnlyList<CarInfoReading> RearRightTyres => TyreCorner("rear", "right");
+    public IReadOnlyList<CarInfoReading> RearRightTyres => TyreCorner(TyrePosition.RearRight);
 
-    /// <summary>The wheel marks in the schematic take the warning colour only where the car reports a low tyre.</summary>
+    public string TyreCornerAutomationName(TyrePosition position) =>
+        TyreCorner(position).FirstOrDefault() is { } row
+            ? $"{row.Label}: {row.ValueText}"
+            : CarPage.Text("Car.Info.TyreNotReported", "{0}: not reported", PositionWord(position));
+
+    public string TyreSchematicAutomationName => string.Join("; ",
+        new[] { TyrePosition.FrontLeft, TyrePosition.FrontRight, TyrePosition.RearLeft, TyrePosition.RearRight }
+            .Select(TyreCornerAutomationName));
+
+    public string FrontLeftAutomationName => TyreCornerAutomationName(TyrePosition.FrontLeft);
+
+    public string FrontRightAutomationName => TyreCornerAutomationName(TyrePosition.FrontRight);
+
+    public string RearLeftAutomationName => TyreCornerAutomationName(TyrePosition.RearLeft);
+
+    public string RearRightAutomationName => TyreCornerAutomationName(TyrePosition.RearRight);
+
+    private static string PositionWord(TyrePosition position) => position switch
+    {
+        TyrePosition.FrontLeft => "front left",
+        TyrePosition.FrontRight => "front right",
+        TyrePosition.RearLeft => "rear left",
+        _ => "rear right"
+    };
+
+    /// <summary>The wheel marks in the schematic take the warning colour only where the car reports a tyre warning.</summary>
     public Microsoft.UI.Xaml.Visibility FrontLeftLowVisibility => LowWheel(FrontLeftTyres);
 
     public Microsoft.UI.Xaml.Visibility RearLeftLowVisibility => LowWheel(RearLeftTyres);
@@ -871,13 +1095,15 @@ public sealed class CarInfoSection
     public Microsoft.UI.Xaml.Visibility RearRightLowVisibility => LowWheel(RearRightTyres);
 
     private static Microsoft.UI.Xaml.Visibility LowWheel(IReadOnlyList<CarInfoReading> corner) =>
-        corner.Any(row => row.IsLow) ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+        corner.Any(row => row.NeedsTyreAttention) ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
 
-    /// <summary>The warning mark on the heading shows only when a tyre is reported low.</summary>
+    /// <summary>The warning mark on the heading shows only when a tyre is reported low or faulted.</summary>
     public Microsoft.UI.Xaml.Visibility TyreWarningVisibility =>
-        string.Equals(AnchorId, "tyres", StringComparison.Ordinal) && Rows.Any(row => row.IsLow)
+        string.Equals(AnchorId, "tyres", StringComparison.Ordinal)
+        && Rows.Any(row => row.NeedsTyreAttention)
             ? Microsoft.UI.Xaml.Visibility.Visible
             : Microsoft.UI.Xaml.Visibility.Collapsed;
+
 
     public Microsoft.UI.Xaml.Visibility ReadingRowsVisibility =>
         TyreSchematicVisibility == Microsoft.UI.Xaml.Visibility.Visible

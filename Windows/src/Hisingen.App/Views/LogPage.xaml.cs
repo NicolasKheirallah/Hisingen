@@ -40,6 +40,7 @@ public sealed partial class LogPage : Page
     private IReadOnlyList<HistoryChargingSession> filteredSessions = Array.Empty<HistoryChargingSession>();
     private IReadOnlyList<DetectedTrip> visibleTrips = Array.Empty<DetectedTrip>();
     private IReadOnlyList<HistoryChargingSession> visibleSessions = Array.Empty<HistoryChargingSession>();
+    private IReadOnlyDictionary<string, string> placeNames = new Dictionary<string, string>(StringComparer.Ordinal);
 
     private IReadOnlyList<LogValueRow> tripRows = Array.Empty<LogValueRow>();
     private IReadOnlyList<LogSessionRow> sessionRows = Array.Empty<LogSessionRow>();
@@ -130,7 +131,7 @@ public sealed partial class LogPage : Page
         SessionPlaceLabel.Text = Text("LogFilterPlace", "Place");
         SessionMonthLabel.Text = Text("LogFilterMonth", "Month");
         SessionTimeLabel.Text = Text("LogFilterTime", "Time of day");
-        SessionPriceFilterLabel.Text = Text("LogFilterPrice", "Price");
+        SessionPriceFilterLabel.Text = Text("LogFilterPeakPower", "Peak power");
         CustomRangeFlyout.Closed += (_, _) => SyncChoices();
         BuildNavigationMenus();
         BuildObservedSections();

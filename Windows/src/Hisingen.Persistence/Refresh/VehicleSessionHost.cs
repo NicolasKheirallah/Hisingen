@@ -103,6 +103,7 @@ public sealed class VehicleSessionHost
     private readonly IProtectedCredentialStore? credentials;
     private readonly Func<string, string, bool>? restoreGate;
     private readonly Func<TripHistoryScope, IReadOnlyList<PlannerPriceSlot>>? priceSlots;
+    private readonly HistoricalSpotBackfill? historicalBackfill;
 
     public VehicleSessionHost(
         ProviderRegistry providers,
@@ -115,7 +116,9 @@ public sealed class VehicleSessionHost
         Func<DateTimeOffset>? now = null,
         IProtectedCredentialStore? credentials = null,
         Func<string, string, bool>? restoreGate = null,
-        Func<TripHistoryScope, IReadOnlyList<PlannerPriceSlot>>? priceSlots = null)
+        Func<TripHistoryScope, IReadOnlyList<PlannerPriceSlot>>? priceSlots = null,
+        Func<DateTimeOffset, DateTimeOffset, CancellationToken, Task<IReadOnlyList<PlannerPriceSlot>>>?
+            historicalPriceSlots = null)
     {
         this.providers = providers ?? throw new ArgumentNullException(nameof(providers));
         this.recorder = recorder ?? throw new ArgumentNullException(nameof(recorder));
@@ -128,6 +131,8 @@ public sealed class VehicleSessionHost
         this.credentials = credentials;
         this.restoreGate = restoreGate;
         this.priceSlots = priceSlots;
+        historicalBackfill = historicalPriceSlots is null
+            ? null : new HistoricalSpotBackfill(history, historicalPriceSlots, now);
         ResumeInterruptedErases(history.ResumePendingErases);
         ResumeInterruptedErases(trips.ResumePendingErases);
     }
@@ -186,10 +191,20 @@ public sealed class VehicleSessionHost
         if (usable && refresh is not null)
         {
             recorded = recorder.Record(refresh, snapshot!.Value);
-            if (recorded && preferences.Get(PreferenceKeys.StoreChargingHistory)
-                && priceSlots?.Invoke(scope) is { Count: > 0 } prices)
+            if (recorded && preferences.Get(PreferenceKeys.StoreChargingHistory))
             {
-                history.BackfillSpotCosts(scope, prices);
+                if (priceSlots?.Invoke(scope) is { Count: > 0 } prices)
+                {
+                    history.BackfillSpotCosts(scope, prices);
+                }
+
+                // The current series only covers today and tomorrow. Old sessions are filled
+                // from a provider-supplied historical range at most every six hours.
+                if (historicalBackfill is not null)
+                {
+                    await historicalBackfill.RunAsync(scope, cancellationToken: cancellationToken)
+                        .ConfigureAwait(false);
+                }
             }
         }
 

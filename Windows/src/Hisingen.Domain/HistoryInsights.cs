@@ -262,7 +262,9 @@ public sealed record FuelFill(
     DateTimeOffset Date,
     double Liters,
     double PricePerLiter,
-    double? OdometerKm = null);
+    double? OdometerKm = null,
+    string? Station = null,
+    string? Note = null);
 
 public sealed record FuelEconomyPoint(
     long Id,
@@ -306,7 +308,26 @@ public sealed record HistoryChargingSession(
     double? SpotEstimatedCost = null,
     string? PricingBasis = null,
     bool SpotCostIsRate = false,
-    double? EstimatedCost = null)
+    double? EstimatedCost = null,
+    double? TargetSocPercent = null,
+    double? AveragePowerKw = null,
+    double? PeakPowerKw = null,
+    double? SampleCoverage = null,
+    string? Confidence = null,
+    double? Latitude = null,
+    double? Longitude = null,
+    double? NightTariffPricePerKwh = null,
+    int? NightTariffStartHour = null,
+    int? NightTariffEndHour = null,
+    double? ChargerMaxPowerKw = null,
+    string? ChargingType = null,
+    double? StartSocPercent = null,
+    double? EndSocPercent = null,
+    string? CompletionReason = null,
+    string? EnergySource = null,
+    double? UsableCapacityKwh = null,
+    int? SummaryVersion = null,
+    bool? NightTariffEnabled = null)
 {
     public bool HasKnownEnergy => EnergyKnown || WallboxEnergyKwh is > 0;
 }
@@ -381,7 +402,9 @@ public sealed record MaintenanceEntry(
     MaintenanceKind Kind,
     string Title,
     int? OdometerKm = null,
-    double? Cost = null);
+    double? Cost = null,
+    long? Id = null,
+    string? Note = null);
 
 public sealed record DepreciationFigure(
     double ValueAtStart,
@@ -475,7 +498,7 @@ public static class Depreciation
 /// Pure history analytics. Thresholds and units live here; the numeric fits and cost resolution
 /// come from <see cref="Statistics"/>, <see cref="EnergyPricing"/> and <see cref="TripCost"/>.
 /// </summary>
-public static class HistoryInsights
+public static partial class HistoryInsights
 {
     public const double PetrolCarGramsCO2PerKm = 170.0;
     public const double MaxPlausiblePowerKw = 500.0;
@@ -1297,12 +1320,14 @@ public sealed record PeriodReportTrip(
     double DistanceKm,
     double? EnergyKwh = null,
     double? Cost = null,
-    bool PriceUsedFallback = false);
+    bool PriceUsedFallback = false,
+    string? Currency = null);
 
 public sealed record PeriodReportCharge(
     DateTimeOffset StartedAt,
     double EnergyKwh,
-    double? Cost = null);
+    double? Cost = null,
+    string? Currency = null);
 
 /// <summary>The same inputs feed the History card and a scheduled report.</summary>
 public sealed record PeriodReportInput(
@@ -1343,14 +1368,50 @@ public sealed record PeriodReportInput(
     public bool IsEmpty => Trips.Count == 0 && Charges.Count == 0 && Maintenance.Count == 0;
 }
 
+/// <summary>
+/// The prose labels a period report prints. The English defaults keep the domain tests and the
+/// technical CSV stable; the Log page supplies the reader's language.
+/// </summary>
+public sealed class PeriodReportLabels
+{
+    public static PeriodReportLabels English { get; } = new();
+
+    public string PeriodReport { get; init; } = "Period Report";
+    public string Vehicle { get; init; } = "Vehicle";
+    public string Vin { get; init; } = "VIN";
+    public string Period { get; init; } = "Period";
+    public string Generated { get; init; } = "Generated";
+    public string Totals { get; init; } = "Totals";
+    public string Distance { get; init; } = "Distance";
+    public string OdometerCovered { get; init; } = "Odometer Covered";
+    public string EnergyUsed { get; init; } = "Energy Used";
+    public string Trips { get; init; } = "Trips";
+    public string Charges { get; init; } = "Charges";
+    public string EstimatedTripCost { get; init; } = "Estimated Trip Cost";
+    public string ChargingCost { get; init; } = "Charging Cost";
+    public string Maintenance { get; init; } = "Maintenance";
+    public string Depreciation { get; init; } = "Depreciation";
+    public string ValueAtStart { get; init; } = "Value at Start";
+    public string ValueAtEnd { get; init; } = "Value at End";
+    public string LossInPeriod { get; init; } = "Loss in Period";
+    public string NoTrips { get; init; } = "No trips in this period.";
+    public string Charging { get; init; } = "Charging";
+    public string NoCharges { get; init; } = "No charging sessions in this period.";
+    public string MaintenanceLog { get; init; } = "Maintenance Log";
+    public string NoMaintenance { get; init; } = "No maintenance entries in this period.";
+    public string CostsNote { get; init; } =
+        "Costs are estimates from your electricity rate; depreciation is arithmetic on the figures you entered.";
+}
+
 /// <summary>Writes one period as text for copying or as CSV for a spreadsheet.</summary>
 public static class VehiclePeriodReport
 {
     public const string CsvHeader =
         "Type,Date,Distance (km),Energy (kWh),Cost,Currency,Kind,Title,Odometer (km)";
 
-    public static string Text(PeriodReportInput input)
+    public static string Text(PeriodReportInput input, PeriodReportLabels? labels = null)
     {
+        labels ??= PeriodReportLabels.English;
         var lines = new List<string>();
 
         void Row(string key, string? value)
@@ -1368,49 +1429,53 @@ public static class VehiclePeriodReport
             lines.Add(new string('-', Math.Max(12, title.Length)));
         }
 
-        lines.Add("Period Report");
+        lines.Add(labels.PeriodReport);
         lines.Add(new string('=', 44));
-        Row("Vehicle", input.VehicleName);
-        Row("VIN", input.Redacted ? MaskedVin(input.Vin) : input.Vin);
-        Row("Period", $"{input.Period.TitleText} ({input.Period.Cadence.Title()})");
-        Row("Generated", ReportFormatting.Iso(input.GeneratedAt));
+        Row(labels.Vehicle, input.VehicleName);
+        Row(labels.Vin, input.Redacted ? MaskedVin(input.Vin) : input.Vin);
+        Row(labels.Period, $"{input.Period.TitleText} ({input.Period.Cadence.Title()})");
+        Row(labels.Generated, ReportFormatting.Iso(input.GeneratedAt));
 
-        Heading("Totals");
-        Row("Distance", ReportFormatting.Distance(input.DistanceKm, input.DistanceUnit, 1));
+        Heading(labels.Totals);
+        Row(labels.Distance, ReportFormatting.Distance(input.DistanceKm, input.DistanceUnit, 1));
         if (input.OdometerKm is { } odometer)
         {
-            Row("Odometer Covered", ReportFormatting.Distance(odometer, input.DistanceUnit, 0, grouped: true));
+            Row(labels.OdometerCovered,
+                ReportFormatting.Distance(odometer, input.DistanceUnit, 0, grouped: true));
         }
 
-        Row("Energy Used", ReportFormatting.Energy(input.ChargingEnergyKwh));
-        Row("Trips", input.Trips.Count.ToString(CultureInfo.InvariantCulture));
-        Row("Charges", input.Charges.Count.ToString(CultureInfo.InvariantCulture));
-        Row("Estimated Trip Cost", input.TripCostCoverage > 0
+        Row(labels.EnergyUsed, ReportFormatting.Energy(input.ChargingEnergyKwh));
+        Row(labels.Trips, input.Trips.Count.ToString(CultureInfo.InvariantCulture));
+        Row(labels.Charges, input.Charges.Count.ToString(CultureInfo.InvariantCulture));
+        Row(labels.EstimatedTripCost, input.TripCostCoverage > 0
             ? ReportFormatting.Currency(input.TripCost, input.CurrencySymbol)
             : null);
-        Row("Charging Cost", input.ChargingCostCoverage > 0
+        Row(labels.ChargingCost, input.ChargingCostCoverage > 0
             ? ReportFormatting.Currency(input.ChargingCost, input.CurrencySymbol)
             : null);
-        Row("Maintenance", input.Maintenance.Count == 0
+        Row(labels.Maintenance, input.Maintenance.Count == 0
             ? null
             : ReportFormatting.Currency(input.MaintenanceCost, input.CurrencySymbol));
 
         if (input.Depreciation is { } depreciation)
         {
-            Heading("Depreciation");
-            Row("Value at Start", ReportFormatting.Currency(depreciation.ValueAtStart, input.CurrencySymbol, 0));
-            Row("Value at End", ReportFormatting.Currency(depreciation.ValueAtEnd, input.CurrencySymbol, 0));
-            Row("Loss in Period", ReportFormatting.Currency(depreciation.PeriodLoss, input.CurrencySymbol, 0));
+            Heading(labels.Depreciation);
+            Row(labels.ValueAtStart,
+                ReportFormatting.Currency(depreciation.ValueAtStart, input.CurrencySymbol, 0));
+            Row(labels.ValueAtEnd,
+                ReportFormatting.Currency(depreciation.ValueAtEnd, input.CurrencySymbol, 0));
+            Row(labels.LossInPeriod,
+                ReportFormatting.Currency(depreciation.PeriodLoss, input.CurrencySymbol, 0));
             if (!string.IsNullOrEmpty(input.DepreciationBasis))
             {
                 lines.Add(input.DepreciationBasis!);
             }
         }
 
-        Heading("Trips");
+        Heading(labels.Trips);
         if (input.Trips.Count == 0)
         {
-            lines.Add("No trips in this period.");
+            lines.Add(labels.NoTrips);
         }
         else
         {
@@ -1420,10 +1485,10 @@ public static class VehiclePeriodReport
             }
         }
 
-        Heading("Charging");
+        Heading(labels.Charging);
         if (input.Charges.Count == 0)
         {
-            lines.Add("No charging sessions in this period.");
+            lines.Add(labels.NoCharges);
         }
         else
         {
@@ -1433,10 +1498,10 @@ public static class VehiclePeriodReport
             }
         }
 
-        Heading("Maintenance Log");
+        Heading(labels.MaintenanceLog);
         if (input.Maintenance.Count == 0)
         {
-            lines.Add("No maintenance entries in this period.");
+            lines.Add(labels.NoMaintenance);
         }
         else
         {
@@ -1447,7 +1512,7 @@ public static class VehiclePeriodReport
         }
 
         lines.Add(string.Empty);
-        lines.Add("Costs are estimates from your electricity rate; depreciation is arithmetic on the figures you entered.");
+        lines.Add(labels.CostsNote);
         return string.Join("\n", lines);
     }
 
@@ -1462,7 +1527,7 @@ public static class VehiclePeriodReport
                 Number(trip.DistanceKm),
                 Number(trip.EnergyKwh),
                 Number(trip.Cost),
-                input.CurrencySymbol,
+                trip.Currency ?? input.CurrencySymbol,
                 string.Empty,
                 string.Empty,
                 string.Empty
@@ -1477,7 +1542,7 @@ public static class VehiclePeriodReport
                 string.Empty,
                 Number(charge.EnergyKwh),
                 Number(charge.Cost),
-                input.CurrencySymbol,
+                charge.Currency ?? input.CurrencySymbol,
                 string.Empty,
                 string.Empty,
                 string.Empty
@@ -1554,7 +1619,7 @@ public static class VehiclePeriodReport
 
         if (trip.Cost is { } cost)
         {
-            parts.Add(ReportFormatting.Currency(cost, input.CurrencySymbol));
+            parts.Add(ReportFormatting.Currency(cost, trip.Currency ?? input.CurrencySymbol));
         }
 
         return "• " + string.Join(" · ", parts);
@@ -1569,7 +1634,7 @@ public static class VehiclePeriodReport
         };
         if (charge.Cost is { } cost)
         {
-            parts.Add(ReportFormatting.Currency(cost, input.CurrencySymbol));
+            parts.Add(ReportFormatting.Currency(cost, charge.Currency ?? input.CurrencySymbol));
         }
 
         return "• " + string.Join(" · ", parts);

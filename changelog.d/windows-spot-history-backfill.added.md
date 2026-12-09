@@ -1,0 +1,1 @@
+- **Old charging sessions can now be priced from historical market slots.** A bounded backfill asks the configured Swedish spot, ENTSO-E or Tibber source for the exact unpriced-session range, retries at most every six hours, never asks for more than 31 days, and leaves a session pending when the series does not cover it.

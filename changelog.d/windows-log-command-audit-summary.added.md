@@ -1,0 +1,1 @@
+- **The command audit now reports success rate, most-used command, per-command totals, failures and latency.** Completed, confirmed and acknowledged receipts count as successes, an empty ledger has no invented rate, and the CSV/JSON data set carries the same summary rows as the Log card.

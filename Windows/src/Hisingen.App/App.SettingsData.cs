@@ -927,10 +927,18 @@ public sealed partial class App
         }
 
         var decision = notifications.Publish(notice);
-        if (decision.Status == ActivationStatus.Suppressed)
+        switch (RecurringReportNotice.DispositionOf(decision.Status))
         {
-            return SettingsActionResult.Fail(
-                "The report was suppressed by the notification settings for this vehicle.");
+            case RecurringReportDisposition.Queued:
+                // The publisher retries a quiet-hours banner on its own timer. The period is not
+                // fired and this result must not claim the report was sent.
+                return SettingsActionResult.Ok(
+                    $"Quiet hours are active. The {occurrence.Cadence.ToString().ToLowerInvariant()} report for "
+                    + $"{occurrence.WindowStart:yyyy-MM-dd} to {occurrence.WindowEnd:yyyy-MM-dd} is queued "
+                    + "and is not marked as sent yet.");
+            case RecurringReportDisposition.Suppressed:
+                return SettingsActionResult.Fail(
+                    "The report was suppressed by the notification settings for this vehicle.");
         }
 
         automationRules?.MarkFired(rule.Id, DateOnly.FromDateTime(

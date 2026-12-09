@@ -44,6 +44,10 @@ public sealed partial class PlanDayRuler : UserControl
     public PlanDayRuler()
     {
         InitializeComponent();
+        IsTabStop = false;
+        AutomationProperties.SetName(
+            this, Hisingen.App.Views.NowResources.Get(
+                "PlanRulerName", "Charging timeline, now to the next 24 hours"));
     }
 
     /// <summary>Returns the current minute of the ruler's clock. Defaults to the UTC time of day.</summary>
@@ -72,6 +76,7 @@ public sealed partial class PlanDayRuler : UserControl
     {
         ScheduleSummary.Text = value ?? string.Empty;
         AutomationProperties.SetHelpText(this, ScheduleSummary.Text);
+        AutomationProperties.SetItemStatus(this, ScheduleSummary.Text);
     }
 
     private static double DefaultNowMinute() => 0;

@@ -1,0 +1,1 @@
+- **Air-quality history now plots AQI, PM2.5 and PM10 from structured readings.** A second chart keeps PM2.5 and PM10 together on their shared scale, the AQI chart marks the moderate threshold, filter life is estimated only from a measured decline, and the summary shows the latest AQI, particulates and HEPA filter percentage without parsing display text.

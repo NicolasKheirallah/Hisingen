@@ -60,14 +60,17 @@ public sealed class VolvoProviderAdapter : IProviderAdapter
                 Name, accountId, vehicle.Vin.Trim(), Label(vehicle), vehicle.Powertrain,
                 new FactoryBuild(vehicle.Vin.Trim(), ModelName: Label(vehicle),
                     ModelYear: vehicle.ModelYear?.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ExteriorColour: vehicle.ExteriorColour, DriveType: vehicle.DriveType,
+                    ExteriorColour: vehicle.ExteriorColour, Upholstery: vehicle.Upholstery,
+                    NumberOfSeats: vehicle.NumberOfSeats, DriveType: vehicle.DriveType,
                     EnginePowerKw: vehicle.EnginePowerKw, Gearbox: vehicle.Gearbox,
+                    GrossWeightKg: vehicle.GrossWeightKg,
                     FuelType: vehicle.FuelType, SteeringOrientation: vehicle.SteeringOrientation),
                 reportedBatteryCapacityKwh: vehicle.ReportedBatteryCapacityKwh)
             {
                 VolvoCapabilities = vehicle.Capabilities,
                 ExteriorImageUri = HttpsUri(vehicle.ExteriorImageUrl),
-                InteriorImageUri = HttpsUri(vehicle.InteriorImageUrl)
+                InteriorImageUri = HttpsUri(vehicle.InteriorImageUrl),
+                NumberOfDoors = vehicle.NumberOfDoors
             })];
     }
 

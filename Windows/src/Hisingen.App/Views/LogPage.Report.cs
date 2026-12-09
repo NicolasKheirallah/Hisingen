@@ -46,7 +46,7 @@ public sealed partial class LogPage
         ReportLaterButton.IsEnabled = reportPeriodsBack > 0;
         LoadReportOwnership();
         var input = BuildReportInput(period);
-        ReportPreview.Text = VehiclePeriodReport.Text(input);
+        ReportPreview.Text = VehiclePeriodReport.Text(input, ReportLabels());
         AutomationProperties.SetName(ReportPreview, Text("LogReportHeading", "Period report") + ": " + period.TitleText);
     }
 
@@ -74,16 +74,43 @@ public sealed partial class LogPage
     private async void OnReportCopyClick(object sender, RoutedEventArgs e)
     {
         var input = BuildReportInput(CurrentReportPeriod);
-        var (done, error) = await HistoryExportService.CopyAsync(VehiclePeriodReport.Text(input));
+        var (done, error) = await HistoryExportService.CopyAsync(
+            VehiclePeriodReport.Text(input, ReportLabels()));
         Notice(error ?? (done
             ? Text("LogReportCopied", "Report copied.")
             : Text("LogSummaryCopyFailed", "The summary could not be copied.")));
     }
 
-    /// <summary>
-    /// Builds one report from stored records. The report period is half-open, so a trip at
-    /// midnight belongs to one report only. Missing readings stay missing in the text.
-    /// </summary>
+    /// <summary>The report's prose labels, localized through the same lookup as the rest of the page.</summary>
+    private static PeriodReportLabels ReportLabels() => new()
+    {
+        PeriodReport = Text("LogReportPeriod", "Period Report"),
+        Vehicle = Text("LogReportVehicle", "Vehicle"),
+        Vin = Text("LogReportVin", "VIN"),
+        Period = Text("LogReportPeriodLabel", "Period"),
+        Generated = Text("LogReportGenerated", "Generated"),
+        Totals = Text("LogReportTotals", "Totals"),
+        Distance = Text("LogReportDistance", "Distance"),
+        OdometerCovered = Text("LogReportOdometerCovered", "Odometer Covered"),
+        EnergyUsed = Text("LogReportEnergyUsed", "Energy Used"),
+        Trips = Text("LogReportTrips", "Trips"),
+        Charges = Text("LogReportCharges", "Charges"),
+        EstimatedTripCost = Text("LogReportEstimatedTripCost", "Estimated Trip Cost"),
+        ChargingCost = Text("LogReportChargingCost", "Charging Cost"),
+        Maintenance = Text("LogReportMaintenance", "Maintenance"),
+        Depreciation = Text("LogReportDepreciation", "Depreciation"),
+        ValueAtStart = Text("LogReportValueAtStart", "Value at Start"),
+        ValueAtEnd = Text("LogReportValueAtEnd", "Value at End"),
+        LossInPeriod = Text("LogReportLossInPeriod", "Loss in Period"),
+        NoTrips = Text("LogReportNoTrips", "No trips in this period."),
+        Charging = Text("LogReportCharging", "Charging"),
+        NoCharges = Text("LogReportNoCharges", "No charging sessions in this period."),
+        MaintenanceLog = Text("LogReportMaintenanceLog", "Maintenance Log"),
+        NoMaintenance = Text("LogReportNoMaintenance", "No maintenance entries in this period."),
+        CostsNote = Text("LogReportCostsNote",
+            "Costs are estimates from your electricity rate; depreciation is arithmetic on the figures you entered.")
+    };
+
     /// <summary>
     /// The copied summary reads like the panel it came from: period, distance, sessions, energy,
     /// resolved cost, driving consumption, latest SoH and average daily distance. Missing figures
@@ -94,25 +121,33 @@ public sealed partial class LogPage
         var totals = Totals(rangeSessions, rangeTrips);
         var lines = new List<string>
         {
-            "Hisingen · History summary",
-            "Vehicle: …" + (context.Vin is { Length: >= 4 } vin ? vin[^4..] : Text("LogUnknownVehicle", "unknown")),
-            "Vehicle name: " + (string.IsNullOrWhiteSpace(context.VehicleName) ? "Hisingen" : context.VehicleName!.Trim()),
-            "Range: " + PeriodText,
-            "        " + DateRangeLabel(currentRange.Start, currentRange.End),
-            "Generated: " + When(DateTimeOffset.Now),
+            Text("LogSummaryTitle", "Hisingen · History summary"),
+            Text("LogSummaryVehicle", "Vehicle") + ": "
+                + (string.IsNullOrWhiteSpace(context.VehicleName) ? "Hisingen" : context.VehicleName!.Trim())
+                + " (…" + (context.Vin is { Length: >= 4 } vin
+                    ? vin[^4..]
+                    : Text("LogUnknownVehicle", "unknown")) + ")",
+            Text("LogSummaryRange", "Range") + ": " + PeriodText,
+            "        " + (period == HistoryPeriod.All
+                ? Text("LogAllRecordedHistory", "All recorded history")
+                : DateRangeLabel(currentRange.Start, currentRange.End)),
+            Text("LogSummaryGenerated", "Generated") + ": " + When(DateTimeOffset.Now),
             string.Empty,
-            "Trips: " + rangeTrips.Count + "  ·  Distance: " + format.FormatDistance(totals.DistanceKm),
-            "Charge sessions: " + rangeSessions.Count + "  ·  Energy: "
+            Text("LogSummaryTrips", "Trips") + ": " + rangeTrips.Count + "  ·  "
+                + Text("LogSummaryDistance", "Distance") + ": " + format.FormatDistance(totals.DistanceKm),
+            Text("LogSummarySessions", "Charge sessions") + ": " + rangeSessions.Count + "  ·  "
+                + Text("LogEnergyLabel.Text", "Energy charged") + ": "
                 + (totals.HasKnownEnergy ? format.FormatEnergy(totals.EnergyKwh) : Text("LogUnavailable", "Unavailable"))
         };
         if (totals.Cost is { } cost)
         {
-            lines.Add("Estimated cost: " + Money(cost, totals.Currency));
+            lines.Add(Text("LogSummaryEstimatedCost", "Estimated cost") + ": " + Money(cost, totals.Currency));
         }
 
         if (HistoryInsights.DrivingKwhPer100Km(rangeTrips) is { } consumption)
         {
-            lines.Add("Average consumption: " + format.FormatConsumption(consumption));
+            lines.Add(Text("LogSummaryAverageConsumption", "Average consumption") + ": "
+                + format.FormatConsumption(consumption));
         }
 
         var latestHealth = context.BatteryHealthReadings
@@ -122,7 +157,7 @@ public sealed partial class LogPage
             .FirstOrDefault();
         if (latestHealth is not null)
         {
-            lines.Add("Calculated state of health: "
+            lines.Add(Text("LogSummarySoh", "Calculated state of health") + ": "
                 + latestHealth.Value.ToString("0.0", CultureInfo.CurrentCulture) + " %");
         }
 
@@ -130,12 +165,17 @@ public sealed partial class LogPage
             .Where(sample => currentRange.Contains(sample.Timestamp)));
         if (HistoryInsights.AverageKmPerDay(odometer) is { } perDay)
         {
-            lines.Add("Average daily distance: " + format.FormatDistance(perDay));
+            lines.Add(Text("LogSummaryAverageDailyDistance", "Average daily distance") + ": "
+                + format.FormatDistance(perDay));
         }
 
         return string.Join('\n', lines);
     }
 
+    /// <summary>
+    /// Builds one report from stored records. The report period is half-open, so a trip at
+    /// midnight belongs to one report only. Missing readings stay missing in the text.
+    /// </summary>
     private PeriodReportInput BuildReportInput(ReportPeriod period)
     {
         var marketPrice = ratePolicy.IsAutomatic ? AverageSpot(period) : null;
@@ -149,7 +189,8 @@ public sealed partial class LogPage
                     marketPrice, priceSlotsAreAllIn, ratePolicy, fallbackPricePerKwh);
                 var cost = TripCost.Cost(energy, price);
                 return new PeriodReportTrip(trip.EndedAt, trip.DistanceKm, energy, cost,
-                    PriceUsedFallback: cost is not null && marketPrice is null);
+                    PriceUsedFallback: cost is not null && marketPrice is null,
+                    Currency: costCurrency);
             })
             .ToArray();
         var charges = new List<PeriodReportCharge>();
@@ -168,7 +209,8 @@ public sealed partial class LogPage
                 continue;
             }
 
-            charges.Add(new PeriodReportCharge(session.StartedAt, energy, cost?.Amount));
+            charges.Add(new PeriodReportCharge(session.StartedAt, energy, cost?.Amount,
+                cost?.Currency ?? costCurrency));
         }
         charges = charges.OrderBy(charge => charge.StartedAt).ToList();
         var maintenance = context.Maintenance

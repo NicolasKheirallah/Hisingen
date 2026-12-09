@@ -173,11 +173,14 @@ public sealed partial class MainWindow
             var dialog = new ContentDialog
             {
                 XamlRoot = root,
+                PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+                CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
                 Title = Localized("VolvoCommandAuthorization", "Authorize Volvo remote commands"),
                 Content = callback,
                 PrimaryButtonText = Localized("Continue", "Continue"),
                 CloseButtonText = Localized("Cancel", "Cancel")
             };
+            DialogTheme.Apply(dialog);
             var dialogTask = dialog.ShowAsync().AsTask();
             var first = await Task.WhenAny(dialogTask, protocol.Task).WaitAsync(timeout.Token);
             Uri? address;

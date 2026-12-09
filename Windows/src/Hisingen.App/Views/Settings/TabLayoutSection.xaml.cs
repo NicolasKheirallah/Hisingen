@@ -290,6 +290,9 @@ public sealed partial class TabLayoutSection : UserControl
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+            CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
             Title = Localized("TabLayout.DeleteTab.Title", "Delete this tab?"),
             Content = Localized(
                 "TabLayout.DeleteTab.Body",
@@ -357,6 +360,9 @@ public sealed partial class TabLayoutSection : UserControl
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+            CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
             Title = Localized("TabLayout.RenameTab.Title", "Rename this tab"),
             Content = name,
             PrimaryButtonText = Localized("TabLayout.RenameTab.Confirm", "Rename"),
@@ -515,6 +521,9 @@ public sealed partial class TabLayoutSection : UserControl
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+            CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
             Title = string.Format(
                 System.Globalization.CultureInfo.CurrentCulture,
                 Localized("TabLayout.CardOptions.Title", "Options for {0}"), row.Title),

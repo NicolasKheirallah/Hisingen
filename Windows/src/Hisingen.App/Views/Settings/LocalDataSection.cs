@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Controls;
 using Windows.Storage.Pickers;
 using WinRT.Interop;
 
+using Hisingen.App.Platform;
 namespace Hisingen.App.Views.Settings;
 
 /// <summary>
@@ -571,12 +572,15 @@ internal sealed class LocalDataSection : IDisposable
             var dialog = new ContentDialog
             {
                 XamlRoot = status.XamlRoot,
+                PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+                CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
                 Title = caption,
                 Content = SettingsUi.Label(message),
                 PrimaryButtonText = SettingsUi.Loc("Settings.Common.Continue", "Continue"),
                 CloseButtonText = SettingsUi.Loc("Settings.Common.Cancel", "Cancel"),
                 DefaultButton = ContentDialogButton.Close
             };
+            DialogTheme.Apply(dialog);
             return await dialog.ShowAsync() == ContentDialogResult.Primary;
         }
         catch (Exception)
@@ -676,12 +680,15 @@ internal sealed class LocalDataSection : IDisposable
             var dialog = new ContentDialog
             {
                 XamlRoot = status.XamlRoot,
+                PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+                CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
                 Title = caption,
                 Content = SettingsUi.Label(message),
                 PrimaryButtonText = SettingsUi.Loc("Settings.LocalData.Erase", "Erase"),
                 CloseButtonText = SettingsUi.Loc("Settings.Common.Cancel", "Cancel"),
                 DefaultButton = ContentDialogButton.Close
             };
+            DialogTheme.Apply(dialog);
             return await dialog.ShowAsync() == ContentDialogResult.Primary;
         }
         catch (Exception)

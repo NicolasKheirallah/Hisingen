@@ -1070,14 +1070,19 @@ public sealed partial class NowPage : Page
             Text = label,
             FontSize = 10,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            Foreground = open ? BrushFor("HisingenWarningBrush", Colors.DarkOrange) : null
+            Foreground = open
+                ? BrushFor("HisingenWarningBrush", Colors.DarkOrange)
+                : BrushFor("HisingenInkBrush", Colors.Black)
         });
         text.Children.Add(new TextBlock
         {
             Text = state,
             FontSize = 10,
             Opacity = 0.8,
-            TextTrimming = TextTrimming.CharacterEllipsis
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Foreground = open
+                ? BrushFor("HisingenWarningBrush", Colors.DarkOrange)
+                : BrushFor("HisingenInkBrush", Colors.Black)
         });
         border.Child = text;
         AutomationProperties.SetName(border, label + ", " + (state.Length > 0 ? state : Text("NowStatusNotReported.Text", "Not reported")));
@@ -1109,14 +1114,19 @@ public sealed partial class NowPage : Page
                     Text = reading.Label,
                     FontSize = 12,
                     TextWrapping = TextWrapping.Wrap,
-                    TextTrimming = TextTrimming.CharacterEllipsis
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    Foreground = open
+                        ? BrushFor("HisingenWarningBrush", Colors.DarkOrange)
+                        : BrushFor("HisingenInkBrush", Colors.Black)
                 },
                 new TextBlock
                 {
                     Text = OpeningStateText(reading.State),
                     FontSize = 11,
                     Opacity = 0.82,
-                    Foreground = open ? BrushFor("HisingenWarningBrush", Colors.DarkOrange) : null
+                    Foreground = open
+                        ? BrushFor("HisingenWarningBrush", Colors.DarkOrange)
+                        : BrushFor("HisingenInkBrush", Colors.Black)
                 }
             }
         };

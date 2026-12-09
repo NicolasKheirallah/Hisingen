@@ -6,69 +6,108 @@ using WinRT.Interop;
 
 namespace Hisingen.App.Views.Car;
 
+/// <summary>The three terminal outcomes of a save or folder export. A cancel is not a failure.</summary>
+public enum CarExportOutcome
+{
+    Saved,
+    Cancelled,
+    Failed
+}
+
+/// <summary>What the export did, and why when it failed. Every failure carries a readable error.</summary>
+public readonly record struct CarExportResult(CarExportOutcome Outcome, string? Error = null)
+{
+    public static CarExportResult Saved => new(CarExportOutcome.Saved);
+    public static CarExportResult Cancelled => new(CarExportOutcome.Cancelled);
+    public static CarExportResult Failed(string error) => new(CarExportOutcome.Failed, error);
+    public bool Done => Outcome == CarExportOutcome.Saved;
+}
+
 /// <summary>
 /// The only place the Car page touches the file system or share sheet. Formatting and file
 /// contents stay in the tested Domain builders; this service asks the reader where they go.
 /// </summary>
 internal static class CarExportService
 {
-    public static async Task<(bool Done, string? Error)> SaveTextAsync(
+    public static async Task<CarExportResult> SaveTextAsync(
         nint windowHandle,
         string suggestedFileName,
         string fileTypeLabel,
         string fileExtension,
         string content)
     {
-        var file = await PickSaveFileAsync(windowHandle, suggestedFileName, fileTypeLabel, fileExtension);
+        if (windowHandle == 0)
+        {
+            return CarExportResult.Failed("A window is needed before a file can be chosen.");
+        }
+
+        var (file, pickerError) = await PickSaveFileAsync(
+            windowHandle, suggestedFileName, fileTypeLabel, fileExtension);
+        if (pickerError is not null)
+        {
+            return CarExportResult.Failed(pickerError);
+        }
+
         if (file is null)
         {
-            return (false, null);
+            return CarExportResult.Cancelled;
         }
 
         try
         {
             await FileIO.WriteTextAsync(file, content);
-            return (true, null);
+            return CarExportResult.Saved;
         }
         catch (Exception)
         {
-            return (false, "The file could not be written.");
+            return CarExportResult.Failed("The file could not be written.");
         }
     }
 
-    public static async Task<(bool Done, string? Error)> SaveBytesAsync(
+    public static async Task<CarExportResult> SaveBytesAsync(
         nint windowHandle,
         string suggestedFileName,
         string fileTypeLabel,
         string fileExtension,
         byte[] content)
     {
-        var file = await PickSaveFileAsync(windowHandle, suggestedFileName, fileTypeLabel, fileExtension);
+        if (windowHandle == 0)
+        {
+            return CarExportResult.Failed("A window is needed before a file can be chosen.");
+        }
+
+        var (file, pickerError) = await PickSaveFileAsync(
+            windowHandle, suggestedFileName, fileTypeLabel, fileExtension);
+        if (pickerError is not null)
+        {
+            return CarExportResult.Failed(pickerError);
+        }
+
         if (file is null)
         {
-            return (false, null);
+            return CarExportResult.Cancelled;
         }
 
         try
         {
             await FileIO.WriteBytesAsync(file, content);
-            return (true, null);
+            return CarExportResult.Saved;
         }
         catch (Exception)
         {
-            return (false, "The file could not be written.");
+            return CarExportResult.Failed("The file could not be written.");
         }
     }
 
     /// <summary>Creates the handover folder inside the chosen destination; an existing name gets a suffix.</summary>
-    public static async Task<(bool Done, string? Error)> ExportFolderAsync(
+    public static async Task<CarExportResult> ExportFolderAsync(
         nint windowHandle,
         CarHandoverPack pack)
     {
         ArgumentNullException.ThrowIfNull(pack);
         if (windowHandle == 0)
         {
-            return (false, "A window is needed before a folder can be chosen.");
+            return CarExportResult.Failed("A window is needed before a folder can be chosen.");
         }
 
         try
@@ -79,7 +118,7 @@ internal static class CarExportService
             var destination = await picker.PickSingleFolderAsync();
             if (destination is null)
             {
-                return (false, null);
+                return CarExportResult.Cancelled;
             }
 
             var folder = await destination.CreateFolderAsync(
@@ -108,11 +147,11 @@ internal static class CarExportService
                 throw;
             }
 
-            return (true, null);
+            return CarExportResult.Saved;
         }
         catch (Exception)
         {
-            return (false, "The handover folder could not be written.");
+            return CarExportResult.Failed("The handover folder could not be written.");
         }
     }
 
@@ -122,7 +161,7 @@ internal static class CarExportService
         return ShareService.Share(payload, windowHandle);
     }
 
-    private static async Task<StorageFile?> PickSaveFileAsync(
+    private static async Task<(StorageFile? File, string? Error)> PickSaveFileAsync(
         nint windowHandle,
         string suggestedFileName,
         string fileTypeLabel,
@@ -130,7 +169,7 @@ internal static class CarExportService
     {
         if (windowHandle == 0)
         {
-            return null;
+            return (null, "A window is needed before a file can be chosen.");
         }
 
         try
@@ -138,11 +177,11 @@ internal static class CarExportService
             var picker = new FileSavePicker { SuggestedFileName = suggestedFileName };
             picker.FileTypeChoices.Add(fileTypeLabel, new List<string> { fileExtension });
             InitializeWithWindow.Initialize(picker, windowHandle);
-            return await picker.PickSaveFileAsync();
+            return (await picker.PickSaveFileAsync(), null);
         }
         catch (Exception)
         {
-            return null;
+            return (null, "The file picker could not be opened.");
         }
     }
 }

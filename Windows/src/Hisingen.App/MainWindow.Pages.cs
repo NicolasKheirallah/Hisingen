@@ -411,6 +411,8 @@ public sealed partial class MainWindow
             var dialog = new ContentDialog
             {
                 XamlRoot = RootPanel.XamlRoot,
+                PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+                CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
                 Title = "Hisingen",
                 Content = "Hisingen for Windows\n"
                     + Localized("AboutVersion", "Version") + " " + version + "\n\n"
@@ -419,6 +421,7 @@ public sealed partial class MainWindow
                 CloseButtonText = Localized("NoticeClose", "Close"),
                 DefaultButton = ContentDialogButton.Close
             };
+            DialogTheme.Apply(dialog);
             await dialog.ShowAsync();
         }
         catch (Exception exception)
@@ -726,11 +729,14 @@ public sealed partial class MainWindow
         var dialog = new ContentDialog
         {
             XamlRoot = root,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+            CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
             Title = Localized("PaletteTitle", "Command palette"),
             Content = content,
             CloseButtonText = Localized("NoticeClose", "Close"),
             DefaultButton = ContentDialogButton.Close
         };
+        DialogTheme.Apply(dialog);
 
         void RunRemoteCommand(CommandPaletteRemoteCommand remote)
         {
@@ -857,6 +863,14 @@ public sealed partial class MainWindow
                     }
                 };
                 plan.ReceiptActionRequested += (_, request) => HandleReceiptAction(request);
+                plan.RetryRequested += (_, _) => RefreshRequested?.Invoke();
+                plan.ChargerTimerSaveRequested += async (_, draft) =>
+                {
+                    if (Application.Current is App app)
+                    {
+                        await app.SavePlanChargerTimerAsync(plan, draft);
+                    }
+                };
                 plan.ApplyAvailability(false, false, false, false);
                 plan.ApplyChargingFeature(false);
                 plan.ApplySchedules(null, DateTimeOffset.UtcNow);

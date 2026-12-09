@@ -4,6 +4,19 @@ using Hisingen.Persistence.Notifications;
 
 namespace Hisingen.Persistence.Automation;
 
+/// <summary>What a publish attempt did to the reporting window.</summary>
+public enum RecurringReportDisposition
+{
+    /// <summary>The banner was posted; the period can be marked fired.</summary>
+    Sent,
+
+    /// <summary>Quiet hours queued the banner; the publisher retries it and the period stays due.</summary>
+    Queued,
+
+    /// <summary>The policy dropped the banner; nothing is claimed and nothing is retried.</summary>
+    Suppressed
+}
+
 /// <summary>
 /// Turns a due recurring-report occurrence into banner copy from the same completed-window
 /// figures the History report uses. Windows has no separate report notification family, so the
@@ -13,6 +26,21 @@ namespace Hisingen.Persistence.Automation;
 /// </summary>
 public static class RecurringReportNotice
 {
+    /// <summary>
+    /// Only an allowed publish proves the banner left the app and spent the day's claim. A
+    /// quiet-hours deferral is queued by the notification publisher, which retries it on its own
+    /// timer; the reporting period stays unfired until that retry is allowed.
+    /// </summary>
+    public static RecurringReportDisposition DispositionOf(ActivationStatus status) => status switch
+    {
+        ActivationStatus.Allowed => RecurringReportDisposition.Sent,
+        ActivationStatus.Deferred => RecurringReportDisposition.Queued,
+        _ => RecurringReportDisposition.Suppressed
+    };
+
+    public static bool ClaimsPeriod(ActivationStatus status) =>
+        DispositionOf(status) == RecurringReportDisposition.Sent;
+
     public static NotificationDraft? Evaluate(
         RecurringReportOccurrence occurrence,
         PeriodReportInput report,

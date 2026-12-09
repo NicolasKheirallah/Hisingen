@@ -3,6 +3,7 @@ using Hisingen.App.Views.Settings;
 using Microsoft.UI.Xaml.Controls;
 using Windows.ApplicationModel;
 
+using Microsoft.UI.Xaml;
 namespace Hisingen.App;
 
 public sealed partial class MainWindow
@@ -37,12 +38,15 @@ public sealed partial class MainWindow
             var dialog = new ContentDialog
             {
                 XamlRoot = root,
+                PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+                CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
                 Title = Localized("Settings.Updates.Available", "A Hisingen update is available"),
                 Content = Localized("Settings.Updates.InstallNote", "Windows will verify the signed update and may close Hisingen to install it."),
                 PrimaryButtonText = Localized("Settings.Updates.Install", "Install update"),
                 CloseButtonText = Localized("Cancel", "Cancel"),
                 DefaultButton = ContentDialogButton.Close
             };
+            DialogTheme.Apply(dialog);
             if (await dialog.ShowAsync() != ContentDialogResult.Primary)
             {
                 return SettingsActionResult.Ok(Localized("Settings.Updates.Deferred", "The update is available when you’re ready to install it."));

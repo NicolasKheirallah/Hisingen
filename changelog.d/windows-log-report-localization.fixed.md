@@ -1,0 +1,1 @@
+- **The copied Log summary and period report now use the reader's language, and mixed-currency report rows keep their own currency.** The All-history summary no longer falls through the date-range path, the report labels come from the shipped resources in all 15 locales, and the report data set writes each row's actual currency instead of the configured one.

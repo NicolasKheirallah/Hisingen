@@ -152,6 +152,8 @@ public sealed partial class MainWindow
             var dialog = new ContentDialog
             {
                 XamlRoot = root,
+                PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+                CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
                 Title = label,
                 Content = name,
                 PrimaryButtonText = Localized("Save", "Save"),
@@ -159,6 +161,7 @@ public sealed partial class MainWindow
                 DefaultButton = ContentDialogButton.Primary,
                 IsPrimaryButtonEnabled = false
             };
+            DialogTheme.Apply(dialog);
             name.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(name.Text);
             if (await dialog.ShowAsync() == ContentDialogResult.Primary && session?.SelectedScope() == scope)
             {

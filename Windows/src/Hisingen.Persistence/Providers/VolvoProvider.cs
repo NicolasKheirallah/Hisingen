@@ -173,6 +173,10 @@ public readonly record struct VolvoDiscoveredVehicle(
     public double? EnginePowerKw { get; init; }
     public string? Gearbox { get; init; }
     public string? SteeringOrientation { get; init; }
+    public string? Upholstery { get; init; }
+    public double? GrossWeightKg { get; init; }
+    public int? NumberOfSeats { get; init; }
+    public int? NumberOfDoors { get; init; }
     public string? ExteriorImageUrl { get; init; }
     public string? InteriorImageUrl { get; init; }
 
@@ -238,6 +242,9 @@ public sealed class VolvoProvider
     public const string OdometerKey = "odometerKm";
     public const string FuelLevelKey = "fuelLevelPercent";
     public const string SpeedKey = "speedKmh";
+    public const string PremiumSubscriptionKey = "hasPremiumSubscription";
+    public const string SubscriptionPath = "/voc-subscription";
+    public static readonly TimeSpan CommandListFreshness = TimeSpan.FromMinutes(15);
 
     private static readonly (VolvoScopeTier Tier, bool DropsLocation)[] CascadeSteps =
     [
@@ -275,6 +282,7 @@ public sealed class VolvoProvider
     // Scopes the read sign-in was actually granted. Absent means no record (for example after a
     // restart), and an unknown answer still reads rather than hiding every location.
     private readonly Dictionary<string, IReadOnlySet<string>> readScopes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, VolvoScopeRecord> readScopeRecords = new(StringComparer.Ordinal);
     // Optional endpoints answer on their own cadence. Each entry is one already-parsed payload
     // and the time it stops being reusable; a stand-down is the time a failed endpoint may be
     // probed again.
@@ -284,6 +292,16 @@ public sealed class VolvoProvider
     // carry a value but never a workshop name or id.
     private readonly ConcurrentDictionary<string, VolvoVehicleDetails> vehicleDetails =
         new(StringComparer.OrdinalIgnoreCase);
+    // The command list gates remote controls, so it has a shorter age rule of its own. A failed
+    // refresh returns the last known names marked stale rather than pretending the car advertises
+    // nothing.
+    private readonly ConcurrentDictionary<string, CommandListCacheEntry> commandLists =
+        new(StringComparer.OrdinalIgnoreCase);
+    // Subscription is meaningful only for PHEV Classic. Discovery and vehicle details already
+    // report the powertrain, so remember it instead of spending a request per refresh to ask.
+    private readonly ConcurrentDictionary<string, VolvoDrivetrainKind> powertrains =
+        new(StringComparer.OrdinalIgnoreCase);
+    private readonly IVolvoScopeStore scopeStore;
 
     public VolvoProvider(
         IVolvoTransport transport,
@@ -292,7 +310,8 @@ public sealed class VolvoProvider
         Func<DateTimeOffset> clock,
         bool fixtureMode = false,
         VolvoProviderOptions? options = null,
-        OAuthCallbackAuthority? authority = null)
+        OAuthCallbackAuthority? authority = null,
+        IVolvoScopeStore? scopeStore = null)
     {
         this.transport = transport ?? throw new ArgumentNullException(nameof(transport));
         this.credentials = credentials ?? throw new ArgumentNullException(nameof(credentials));
@@ -301,6 +320,7 @@ public sealed class VolvoProvider
         this.fixtureMode = fixtureMode;
         this.options = options ?? new VolvoProviderOptions();
         this.authority = authority ?? new OAuthCallbackAuthority(clock);
+        this.scopeStore = scopeStore ?? new InMemoryVolvoScopeStore();
     }
 
     public bool IsFixtureMode => fixtureMode;
@@ -528,6 +548,21 @@ public sealed class VolvoProvider
             return new VolvoAccount(flow.AccountId, options.ProviderName, grant.Scopes, clock().AddSeconds(grant.ExpiresIn));
         }
 
+        // A read sign-in must not silently replace an account that already authorized remote
+        // commands. Validate the returned subject before touching the read grant; a different
+        // person at the same account slot would otherwise inherit that account's stored cars
+        // and command identity.
+        var storedIdentity = credentials.Read(
+            new CredentialScope(options.ProviderName, flow.AccountId, CredentialGrant.Identity));
+        if (!string.IsNullOrWhiteSpace(storedIdentity))
+        {
+            var subject = await ReadSubjectAsync(grant.AccessToken, cancellationToken).ConfigureAwait(false);
+            if (!IdentityMatches(storedIdentity, subject))
+            {
+                throw new InvalidOperationException("The Volvo account does not match the authorized session.");
+            }
+        }
+
         lock (gate)
         {
             if (epoch != capturedEpoch)
@@ -559,14 +594,19 @@ public sealed class VolvoProvider
         }
 
         var scopes = grant.Scopes.Count > 0 ? grant.Scopes : flow.Scopes;
+        var record = new VolvoScopeRecord(
+            flow.Scopes.ToArray(), scopes.ToArray(), flow.Tier, clock(),
+            clock().AddSeconds(grant.ExpiresIn));
         lock (gate)
         {
             // The service may answer without a scope list; the requested list is then the best
             // evidence of what this session was allowed to read.
             readScopes[flow.AccountId] = new HashSet<string>(scopes, StringComparer.Ordinal);
+            readScopeRecords[flow.AccountId] = record;
         }
 
-        return new VolvoAccount(flow.AccountId, options.ProviderName, scopes, clock().AddSeconds(grant.ExpiresIn));
+        scopeStore.Write(flow.AccountId, record);
+        return new VolvoAccount(flow.AccountId, options.ProviderName, scopes, record.ExpiresAt ?? clock());
     }
 
     /// <summary>
@@ -609,7 +649,9 @@ public sealed class VolvoProvider
             }
 
             var detail = await ReadDetailsAsync(vin, scope, cancellationToken).ConfigureAwait(false);
-            vehicles.Add(DecodeVehicle(vin, entry, detail));
+            var vehicle = DecodeVehicle(vin, entry, detail);
+            powertrains[vin] = vehicle.Drivetrain.Kind;
+            vehicles.Add(vehicle);
         }
 
         return vehicles;
@@ -691,8 +733,16 @@ public sealed class VolvoProvider
 
             AddNowReadings(values, energyPayload, statusPayload);
             var locationAllowed = LocationGranted(scope.AccountId);
-            IEnumerable<string> endpoints = rateLimited
-                ? [] : NowStatusEndpoints(features, values[FuelLevelKey] is not null, locationAllowed);
+            List<string> endpoints = rateLimited
+                ? [] : NowStatusEndpoints(features, values[FuelLevelKey] is not null, locationAllowed).ToList();
+            // Premium VOC subscription is meaningful only for PHEV Classic. The request is
+            // skipped for BEVs, where Volvo documents the flag as inapplicable.
+            if (scope.Vin is { } subscriptionVin
+                && powertrains.GetValueOrDefault(subscriptionVin) == VolvoDrivetrainKind.Phev)
+            {
+                endpoints.Add("voc-subscription");
+            }
+
             foreach (var endpoint in endpoints)
             {
                 var key = (scope.Vin ?? string.Empty, endpoint);
@@ -708,7 +758,9 @@ public sealed class VolvoProvider
                     continue;
                 }
 
-                var response = await SendAsync(NowStatusPrefix + endpoint, scope, cancellationToken)
+                var path = endpoint == "voc-subscription"
+                    ? SubscriptionPath : NowStatusPrefix + endpoint;
+                var response = await SendAsync(path, scope, cancellationToken)
                     .ConfigureAwait(false);
                 if (response.StatusCode == 429)
                 {
@@ -862,9 +914,30 @@ public sealed class VolvoProvider
     {
         lock (gate)
         {
-            return !readScopes.TryGetValue(accountId, out var scopes)
-                || scopes.Contains("location:read");
+            if (readScopes.TryGetValue(accountId, out var scopes))
+            {
+                return scopes.Contains("location:read");
+            }
         }
+
+        var record = scopeStore.Read(accountId);
+        return record is null || record.HasGranted("location:read");
+    }
+
+    /// <summary>The recorded read scopes, grant time and tier. A relaunch reads the durable
+    /// record; a process that signed in but has not written yet still answers from memory.</summary>
+    public VolvoScopeRecord? ScopeRecord(string accountId)
+    {
+        accountId = CanonicalAccount(accountId);
+        lock (gate)
+        {
+            if (readScopeRecords.TryGetValue(accountId, out var record))
+            {
+                return record;
+            }
+        }
+
+        return scopeStore.Read(accountId);
     }
 
     /// <summary>The macOS optional-telemetry cadence: operational state fast, multi-day
@@ -873,7 +946,7 @@ public sealed class VolvoProvider
     {
         "statistics" or "brakes" or "location" => TimeSpan.FromMinutes(15),
         "tyres" or "diagnostics" or "warnings" or "engine-diagnostics" => TimeSpan.FromMinutes(5),
-        "energy-capabilities" => TimeSpan.FromHours(1),
+        "energy-capabilities" or "voc-subscription" => TimeSpan.FromHours(1),
         _ => null
     };
 
@@ -901,6 +974,14 @@ public sealed class VolvoProvider
                 break;
             case "energy-capabilities":
                 AddEnergyCapabilities(values, payload);
+                break;
+            case "voc-subscription":
+                var premium = Bool(Property(payload, "hasPremiumSubscription"))
+                    ?? Bool(Property(Payload(payload), "hasPremiumSubscription"));
+                if (premium is { } subscribed)
+                {
+                    values[PremiumSubscriptionKey] = subscribed ? 1d : 0d;
+                }
                 break;
             default:
                 AddNowReadings(values, default, payload);
@@ -1278,9 +1359,13 @@ public sealed class VolvoProvider
             unstored.Remove(accountId);
             unstoredCommandGrants.Remove(accountId);
             readScopes.Remove(accountId);
+            readScopeRecords.Remove(accountId);
             optionalCache.Clear();
             optionalStandDown.Clear();
             vehicleDetails.Clear();
+            commandLists.Clear();
+            powertrains.Clear();
+            scopeStore.Remove(accountId);
             authority.Invalidate(options.ProviderName, accountId);
             foreach (var state in pendingFlows.Where(pair => pair.Value.AccountId == accountId)
                          .Select(pair => pair.Key).ToArray())
@@ -1687,6 +1772,18 @@ public sealed class VolvoProvider
             }
         }
 
+        var seats = specifications is { } seatSpecs
+            && FirstNumber(seatSpecs, "numberOfSeats") is >= 1 and <= 9 and { } seatCount
+                ? (int)seatCount : (int?)null;
+        var doors = FirstNumber(source, "numberOfDoors") is >= 1 and <= 7 and { } doorCount
+            ? (int)doorCount
+            : specifications is { } doorSpecs
+                && FirstNumber(doorSpecs, "numberOfDoors") is >= 1 and <= 7 and { } specDoorCount
+                    ? (int)specDoorCount : (int?)null;
+        var grossWeight = specifications is { } weightSpecs
+            && FirstNumber(weightSpecs, "grossWeightKg") is > 0 and { } kg && double.IsFinite(kg)
+                ? kg : (double?)null;
+
         return new VolvoDiscoveredVehicle(
             vin, brand, model, year, fuel, drive, capacity, drivetrain, capabilities)
         {
@@ -1695,6 +1792,10 @@ public sealed class VolvoProvider
                 && double.IsFinite(power) ? power : null,
             Gearbox = FirstMeaningful(source, specifications, "gearbox"),
             SteeringOrientation = FirstMeaningful(descriptions, null, "steering"),
+            Upholstery = Meaningful(FirstMeaningful(descriptions, null, "upholstery")),
+            GrossWeightKg = grossWeight,
+            NumberOfSeats = seats,
+            NumberOfDoors = doors,
             ExteriorImageUrl = FirstMeaningful(images, null, "exteriorImageUrl"),
             InteriorImageUrl = FirstMeaningful(
                 images, null, "interiorImageUrl", "internalImageUrl")
@@ -1785,16 +1886,57 @@ public sealed class VolvoProvider
     public Task<VolvoHttpResponse> ReadCommandListAsync(VolvoRequestScope scope, CancellationToken cancellationToken = default) =>
         SendAsync("/command-list", scope, cancellationToken);
 
+    /// <summary>
+    /// The car's advertised commands. A fresh list is reused for fifteen minutes; a failed
+    /// refresh returns the last known list marked stale instead of turning every control off.
+    /// The provider's command budget is ten requests per minute, so this is also quota protection.
+    /// </summary>
     public async Task<IReadOnlySet<CommandCase>> DiscoverCommandsAsync(VolvoRequestScope scope,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(scope);
         if (scope.Vin is null) throw new ArgumentException("A selected vehicle is required.", nameof(scope));
-        var response = await ReadCommandListAsync(scope, cancellationToken).ConfigureAwait(false);
-        if (!IsSuccess(response)) throw new VolvoDiscoveryException(response.StatusCode, "Volvo command discovery failed.");
-        return VolvoCommandCapabilities.Decode(response.JsonBody)
+        var vin = scope.Vin;
+        var cached = commandLists.GetValueOrDefault(vin);
+        if (cached is { IsStale: false } && clock() < cached.FetchedAt + CommandListFreshness)
+        {
+            return cached.Commands;
+        }
+
+        VolvoHttpResponse response;
+        try
+        {
+            response = await ReadCommandListAsync(scope, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (cached is not null
+            && !cancellationToken.IsCancellationRequested
+            && exception is HttpRequestException or OperationCanceledException)
+        {
+            commandLists[vin] = cached with { IsStale = true };
+            return cached.Commands;
+        }
+
+        if (!IsSuccess(response))
+        {
+            if (cached is not null)
+            {
+                commandLists[vin] = cached with { IsStale = true };
+                return cached.Commands;
+            }
+
+            throw new VolvoDiscoveryException(response.StatusCode, "Volvo command discovery failed.");
+        }
+
+        var commands = VolvoCommandCapabilities.Decode(response.JsonBody)
             ?? throw new InvalidDataException("The Volvo command list was unreadable.");
+        commandLists[vin] = new CommandListCacheEntry(commands, clock(), false);
+        return commands;
     }
+
+    /// <summary>True when the last command-list refresh failed and the answers are last-known.</summary>
+    public bool CommandListIsStale(string vin) =>
+        !string.IsNullOrWhiteSpace(vin)
+        && commandLists.GetValueOrDefault(vin) is { IsStale: true };
 
     public async Task<IReadOnlySet<CommandCase>> DiscoverAuthorizedCommandsAsync(
         VolvoRequestScope scope, CancellationToken cancellationToken = default)
@@ -1907,7 +2049,16 @@ public sealed class VolvoProvider
                     .ConfigureAwait(false);
                 if (response.StatusCode is 0 or 408 or >= 500)
                     throw new CommandOutcomeUnknownException("Volvo did not confirm whether the vehicle acted.");
-                if (!IsSuccess(response)) return new ProviderDelivery(false, null, "rejected");
+                if (!IsSuccess(response))
+                {
+                    // Volvo's 422 says it understood the request and declined it for this vehicle
+                    // or state. Its own detail is the useful answer; "rejected" would send the
+                    // reader looking for a setting that cannot fix it.
+                    var detail = CommandErrorDetail(response.JsonBody);
+                    return new ProviderDelivery(false, null,
+                        detail is null ? "rejected" : "rejected: " + detail);
+                }
+
                 using var document = TryParse(response.JsonBody);
                 if (document is null || Property(document.RootElement, "data") is not { ValueKind: JsonValueKind.Object } data)
                     throw new CommandOutcomeUnknownException("Volvo returned an unreadable command result.");
@@ -1922,7 +2073,8 @@ public sealed class VolvoProvider
                     // A Volvo unlock can be delivered as a timed ready-to-unlock state without a
                     // normal invokeStatus. It is an accepted delivery, not an uncertain outcome.
                     return new ProviderDelivery(
-                        true, "volvo-ready-to-unlock-" + Guid.NewGuid().ToString("N"), null);
+                        true, "volvo-ready-to-unlock-" + Guid.NewGuid().ToString("N"), null,
+                        ProviderCommandStage.Delivered);
                 }
 
                 var status = MeaningfulString(data, "invokeStatus")?.ToUpperInvariant();
@@ -1942,9 +2094,15 @@ public sealed class VolvoProvider
                         "Volvo could not confirm the vehicle outcome.");
                 }
 
-                return status is "COMPLETED" or "SUCCESS" or "DELIVERED"
-                    or "RUNNING" or "WAITING" or "ACCEPTED" or "SENT"
-                    ? new ProviderDelivery(true, "volvo-acknowledged-" + Guid.NewGuid().ToString("N"), null)
+                var stage = status switch
+                {
+                    "COMPLETED" or "SUCCESS" => ProviderCommandStage.Completed,
+                    "DELIVERED" => ProviderCommandStage.Delivered,
+                    "RUNNING" or "WAITING" or "ACCEPTED" or "SENT" => ProviderCommandStage.Accepted,
+                    _ => (ProviderCommandStage?)null
+                };
+                return stage is { } mapped
+                    ? new ProviderDelivery(true, "volvo-acknowledged-" + Guid.NewGuid().ToString("N"), null, mapped)
                     : throw new CommandOutcomeUnknownException(
                         "Volvo returned an unrecognized command outcome.");
             }
@@ -2015,7 +2173,8 @@ public sealed class VolvoProvider
     }
 
     private static bool IsFixturePath(string path) =>
-        path is VehiclesPath or EnergyPath or StatusPath or "/oauth/token" or "/oauth/userinfo" or "/command-list"
+        path is VehiclesPath or EnergyPath or StatusPath or "/oauth/token" or "/oauth/userinfo"
+            or "/command-list" or SubscriptionPath
         || (path.StartsWith("/command/", StringComparison.Ordinal)
             && VolvoCommandSink.AllowedEndpoint(path[9..], VolvoCommandSink.KnownEndpoints))
         || IsNowStatusPath(path)
@@ -2028,6 +2187,32 @@ public sealed class VolvoProvider
         response.StatusCode is >= 200 and <= 299;
 
     private static bool IsRateLimited(VolvoHttpResponse response) => response.StatusCode == 429;
+
+    /// <summary>Volvo's command error body carries <c>error.description</c>, <c>message</c>,
+    /// <c>detail</c> or <c>text</c>. Keep one bounded, single-line reason for the receipt.</summary>
+    private static string? CommandErrorDetail(string? json)
+    {
+        using var document = TryParse(json);
+        if (document is null || document.RootElement.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var root = document.RootElement;
+        string? text = MeaningfulString(root, "message", "detail", "text", "description");
+        if (text is null && Property(root, "error") is { ValueKind: JsonValueKind.Object } error)
+        {
+            text = MeaningfulString(error, "message", "detail", "text", "description");
+        }
+
+        if (text is null)
+        {
+            return null;
+        }
+
+        text = text.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        return text.Length <= 240 ? text : text[..240];
+    }
 
     private static JsonDocument? TryParse(string? json)
     {
@@ -2172,6 +2357,9 @@ public sealed class VolvoProvider
         bool RestrictedWanted);
 
     private readonly record struct OptionalEndpointEntry(DateTimeOffset ExpiresAt, JsonElement Payload);
+
+    private sealed record CommandListCacheEntry(
+        IReadOnlySet<CommandCase> Commands, DateTimeOffset FetchedAt, bool IsStale);
 
     private readonly record struct TokenGrant(
         string AccessToken, string? RefreshToken, double ExpiresIn, IReadOnlyList<string> Scopes);

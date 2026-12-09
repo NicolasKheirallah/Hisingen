@@ -60,6 +60,10 @@ public sealed partial class App
         if (TryGetPreference(SettingsPreferences.ElectricityProvider, "other") == "tibber")
         {
             await RefreshTibberPricesAsync(token).ConfigureAwait(false);
+            // A Tibber home that cannot answer, or answers in another currency, must not leave
+            // the planner blank while the Swedish spot series is usable. The fallback series is
+            // fetched beside Tibber so the card can say which one it used.
+            await RefreshSwedishSpotPricesAsync(token).ConfigureAwait(false);
             return;
         }
 
@@ -69,6 +73,12 @@ public sealed partial class App
             return;
         }
 
+        await RefreshSwedishSpotPricesAsync(token).ConfigureAwait(false);
+    }
+
+    /// <summary>The Swedish spot series for the selected zone, cached for an hour.</summary>
+    private async Task RefreshSwedishSpotPricesAsync(CancellationToken token)
+    {
         var zone = TryGetPreference(SettingsPreferences.PriceZone, "SE3");
         var now = DateTimeOffset.UtcNow;
         var recheck = spotPrices;
@@ -261,6 +271,35 @@ public sealed partial class App
             _ => true
         };
 
+    /// <summary>
+    /// True when automatic rates have a market series to read. Tibber is a source only while its
+    /// home is connected; Sweden always has the spot market; another country needs its ENTSO-E
+    /// zone and token. Fixed rates are their own source and need neither.
+    /// </summary>
+    private bool PlannerPriceSourceConfigured()
+    {
+        if (preferences is null)
+        {
+            return false;
+        }
+
+        var automatic =
+            TryGetPreference(SettingsPreferences.RateMode, "fixed") == "automatic";
+        var tibberConnected = TryGetPreference(SettingsPreferences.ElectricityProvider, "other")
+                == "tibber"
+            && !string.IsNullOrWhiteSpace(TryGetPreference(TibberHomeId, string.Empty));
+        var swedish = TryGetPreference(SettingsPreferences.MarketCountry, "sweden") == "sweden";
+        var european = EuropeanSpotZoneFromPreference() is not null
+            && credentials?.Read(EntsoeGrant) is { Length: > 0 };
+        return PlannerPermissions.HasPriceSource(automatic, tibberConnected, swedish, european);
+    }
+
+    /// <summary>The planner needs both its feature permission and a price source.</summary>
+    private bool PlannerAvailable() =>
+        PlannerPermissions.Available(
+            EnabledFeaturesOf().Contains(AppFeatures.Id(AppFeature.SmartChargingPlanner)),
+            PlannerPriceSourceConfigured());
+
     private PlanFigures ApplyPlannerPrices(PlanFigures figures, ReadingSnapshot? reading,
         double? battery, int? target, DateTimeOffset now, FleetVehicle? vehicle, bool stale)
     {
@@ -268,6 +307,11 @@ public sealed partial class App
         if (!EnabledFeaturesOf().Contains(AppFeatures.Id(AppFeature.ChargingDetails)))
         {
             return figures;
+        }
+
+        if (!PlannerAvailable())
+        {
+            return figures with { Notice = PlanPlannerNotice.PlannerNotConfigured };
         }
 
         BackfillEnergyPrices();
@@ -300,14 +344,14 @@ public sealed partial class App
         var policy = new ElectricityRatePolicy(ElectricityRateMode.Automatic,
             TryGetPreference(SettingsPreferences.Markup, 0d), TryGetPreference(SettingsPreferences.OtherCharges, 0d),
             TryGetPreference(PreferenceKeys.ElectricityIncludesVat, false));
-        var source = useTibber
-            ? selectedSupplier is { } supplier && !EnergyCurrencyGuard.IsSek(supplier.Currency)
-                ? "Tibber (" + supplier.Currency + ")"
-                : "Tibber"
-            : !automatic ? Localized("NowFixedTariff", "Fixed tariff")
-            : sweden ? selectedZone
-            : europeanConfigured && europeanZone is { } namedZone ? "ENTSO-E " + namedZone.RawValue()
-            : Localized("NowEuropeanSpotNotConfigured", "European spot not configured");
+        IReadOnlyList<PlannerPriceSlot> SwedishSpotSlots() =>
+            spotPrices is { } cached && cached.Zone == selectedZone
+                ? cached.Slots
+                    .Select(slot => slot with { SekPerKwh = policy.RetailPrice(slot.SekPerKwh) })
+                    .ToArray()
+                : [];
+
+        var tibberFallback = false;
         IReadOnlyList<PlannerPriceSlot> slots;
         if (!automatic)
         {
@@ -320,16 +364,19 @@ public sealed partial class App
         else if (useTibber)
         {
             // Only a SEK series (native or converted with an explicit rate) may enter the SEK
-            // planner. A non-SEK home keeps its own currency visible and contributes no price.
-            slots = selectedSupplier is { } tibberSupplier && EnergyCurrencyGuard.IsSek(tibberSupplier.Currency)
-                ? tibberSupplier.Slots.Select(slot => slot.ToPlannerSlot()).ToArray()
-                : [];
+            // planner. A non-SEK or empty Tibber answer falls back to the Swedish spot series
+            // beside it, and the card names that fallback rather than pretending it is Tibber.
+            var tibberSlots = selectedSupplier is { } tibberSupplier
+                && EnergyCurrencyGuard.IsSek(tibberSupplier.Currency)
+                    ? tibberSupplier.Slots.Select(slot => slot.ToPlannerSlot()).ToArray()
+                    : [];
+            var (chosen, fellBack) = PlannerPermissions.TibberOrSpot(tibberSlots, SwedishSpotSlots());
+            slots = chosen;
+            tibberFallback = fellBack;
         }
         else if (sweden)
         {
-            slots = spotPrices is { } cached && cached.Zone == selectedZone
-                ? cached.Slots.Select(slot => slot with { SekPerKwh = policy.RetailPrice(slot.SekPerKwh) }).ToArray()
-                : [];
+            slots = SwedishSpotSlots();
         }
         else
         {
@@ -343,6 +390,17 @@ public sealed partial class App
         {
             slots = ChargingPlannerSupport.HourlySeries(slots);
         }
+
+        var source = tibberFallback
+            ? Localized("NowPlannerFallbackSwedishSpot", "Swedish spot ({0})", selectedZone)
+            : useTibber
+                ? selectedSupplier is { } supplier && !EnergyCurrencyGuard.IsSek(supplier.Currency)
+                    ? "Tibber (" + supplier.Currency + ")"
+                    : "Tibber"
+                : !automatic ? Localized("NowFixedTariff", "Fixed tariff")
+                : sweden ? selectedZone
+                : europeanConfigured && europeanZone is { } namedZone ? "ENTSO-E " + namedZone.RawValue()
+                : Localized("NowEuropeanSpotNotConfigured", "European spot not configured");
 
         // The grid company's transfer fee is billed in the meter's own currency and is already
         // VAT-inclusive. It lands after the retail series and its fixed other-charges amount, so
@@ -366,9 +424,17 @@ public sealed partial class App
             .Where(slot => slot.End > slot.Start && double.IsFinite(slot.SekPerKwh))
             .OrderBy(slot => slot.Start)
             .ToArray();
-        var price = ChargingPlanner.CurrentPrice(slots, now);
+        var price = ChargingPlanner.CurrentPrice(slots, now)
+            ?? ChargingPlanner.FirstFuturePrice(slots, now);
 
-        var measuredPower = stale ? null : PlannerWallPowerKw(vehicle, reading, now);
+        // The planner plans with the car's own live charging power when it is drawing, and only
+        // then with the paired charger's wall power; a stale reading falls back to the configured
+        // output instead of planning from a figure the app cannot stand behind.
+        var live = PlanLiveChargingOf();
+        var measuredPower = stale || !live.IsCharging ? null : live.PowerKw;
+        var meterLabel = measuredPower is null
+            ? Localized("NowPlannerConfiguredPower", "Configured charging power")
+            : Localized("NowPlannerMeasuredWallPower", "Measured wall power");
         var power = ChargingPlannerSupport.PowerKw(measuredPower, TryGetPreference(SettingsPreferences.ChargerPower, 7.4));
         var savedCapacity = vehicle is { } scoped && preferences is { } store
             ? VehiclePreferenceStore.Specification(store, scoped.Vin).Capacity : null;
@@ -392,7 +458,15 @@ public sealed partial class App
         var contract = TryGetPreference(SettingsPreferences.PriceContract, "quarterHour");
         var granularity = automatic && contract == "quarterHour"
             ? TimeSpan.FromMinutes(15) : TimeSpan.FromHours(1);
-        var window = ChargingPlanner.CheapestWindow(slots, now, needed, power, granularity);
+        var demandCap = TryGetPreference(PlanPlannerPreferences.DemandPlanCapKw, 0d);
+        var demandCapConfigured = double.IsFinite(demandCap) && demandCap > 0;
+        // The supported providers do not report a household meter, so a configured cap has no
+        // baseline to add the charger to. The card says that plainly instead of planning past it.
+        PlannerChargeWindow? window = null;
+        if (!demandCapConfigured)
+        {
+            window = ChargingPlanner.CheapestWindow(slots, now, needed, power, granularity);
+        }
         var day = TimeZoneInfo.ConvertTime(now, planningZone).Date;
         DateTimeOffset Midnight(DateTime date) => GridTariffZones.ResolveWallTime(
             new DateTime(date.Year, date.Month, date.Day, 0, 0, 0, DateTimeKind.Unspecified),
@@ -416,50 +490,40 @@ public sealed partial class App
             ? automatic && !useTibber && !sweden && !europeanConfigured
                 ? PlanPlannerNotice.SpotNotConfigured
                 : PlanPlannerNotice.PricesUnavailable
+            : demandCapConfigured
+                ? PlanPlannerNotice.DemandCapNoData
             : window is null && needed > 0
                 ? PlanPlannerNotice.ChargeLongerThanOutlook
                 : PlanPlannerNotice.None;
+        var fallbackReason = tibberFallback
+            ? Localized("NowPlannerTibberFallbackReason",
+                "Tibber did not answer with a usable SEK series, so Swedish spot prices are used.")
+            : null;
         return figures with
         {
-            PriceNow = new PlanReading(price, source),
-            CheapestWindowStart = window is { } plan ? new PlanTimeReading(plan.Start, source) : null,
-            CheapestWindowEnd = window is { } end ? new PlanTimeReading(end.End, source) : null,
-            PlannedAveragePrice = window is { } average ? new PlanReading(average.AveragePrice, source) : null,
+            PriceNow = new PlanReading(price, source, tibberFallback, fallbackReason),
+            CheapestWindowStart = window is { } plan
+                ? new PlanTimeReading(plan.Start, source, tibberFallback, fallbackReason) : null,
+            CheapestWindowEnd = window is { } end
+                ? new PlanTimeReading(end.End, source, tibberFallback, fallbackReason) : null,
+            PlannedAveragePrice = window is { } average
+                ? new PlanReading(average.AveragePrice, source, tibberFallback, fallbackReason) : null,
             EstimatedCost = window is { } cost ? cost.AveragePrice * cost.EnergyKwh : null,
             EstimatedSavings = window?.Savings,
             PriceChart = hasPriceBars
                 ? new(bars, (now - start).TotalHours, (chartEnd - start).TotalHours, start, planningZone)
                 : null,
             UsesModelCapacity = usesModelCapacity,
-            ChargerPowerKw = window is null ? null : new PlanReading(power, measuredPower is not null
-                ? Localized("NowPlannerMeasuredWallPower", "Measured wall power")
-                : Localized("NowPlannerConfiguredPower", "Configured charging power")),
-            PriceUnit = selectedSupplier?.Currency
-                ?? (automatic
-                    ? sweden ? "SEK" : europeanCache?.Currency
+            ChargerPowerKw = window is null ? null : new PlanReading(power, meterLabel),
+            PriceUnit = !tibberFallback && selectedSupplier?.Currency is { } supplierCurrency
+                ? supplierCurrency
+                : automatic
+                    ? sweden || tibberFallback ? "SEK" : europeanCache?.Currency
                         ?? europeanZone?.CurrencyCode()
                         ?? TryGetPreference(PreferenceKeys.ElectricityCurrencySymbol, "kr")
-                    : TryGetPreference(PreferenceKeys.ElectricityCurrencySymbol, "kr")),
+                    : TryGetPreference(PreferenceKeys.ElectricityCurrencySymbol, "kr"),
             Notice = notice
         };
-    }
-
-    private double? PlannerWallPowerKw(FleetVehicle? vehicle, ReadingSnapshot? reading, DateTimeOffset now)
-    {
-        if (vehicle is not { } selected || !VehicleReadouts.ChargingStateOf(reading).IsActivelyCharging()
-            || !VehicleFreshness.IsFresh(ReadingTime(reading, NowTelemetry.ChargingReportedAt), false, now)
-            || ReadNowChargerPair(selected.Scope) is not { } pair
-            || !Uri.TryCreate(pair.Endpoint, UriKind.Absolute, out var endpoint)
-            || homeAssistantSession?.ReadPairedCharger(pair.Id, pair.Entities, endpoint) is not
-            { State: ChargerState.Charging, HasReportedTime: true, PowerKw: > 0 and { } power } snapshot
-            || !VehicleFreshness.IsFresh(snapshot.ObservedAt, false, now)
-            || !VehicleFreshness.IsFresh(snapshot.PowerReportedAt, false, now)
-            || !double.IsFinite(power))
-        {
-            return null;
-        }
-
-        return power;
     }
 
     /// <summary>The automatic market series currently held for the selected home/zone. Empty

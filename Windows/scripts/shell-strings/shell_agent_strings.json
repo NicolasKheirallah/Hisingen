@@ -87,5 +87,16 @@
   "Settings.Tray.AnimationsOff": "Off",
   "Settings.Tray.AnimationsOn": "On",
   "Settings.Tray.Preview": "Preview",
-  "WelcomeChooseBrand": "Choose a car brand first."
+  "WelcomeChooseBrand": "Choose a car brand first.",
+  "Notification.PrivateDetailsBody": "Open Hisingen for details.",
+  "Notification.DailySummaryServiceNotReported": "Service not reported",
+  "Notification.RecurringReportTitle": "{0} report",
+  "Notification.RecurringReportDistance": "{0} driven",
+  "Notification.RecurringReportEnergy": "{0} charged",
+  "Notification.RecurringReportCost": "{0} estimated cost",
+  "Notification.RecurringReportOneTrip": "{0} trip",
+  "Notification.RecurringReportTrips": "{0} trips",
+  "Notification.RecurringReportOneCharge": "{0} charge",
+  "Notification.RecurringReportCharges": "{0} charges",
+  "Notification.RecurringReportBody": "{0} · {1}: {2}."
 }

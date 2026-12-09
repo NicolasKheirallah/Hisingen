@@ -27,12 +27,14 @@ public sealed partial class LogPage
         var observedBySection = new Dictionary<string, List<LogValueRow>>(StringComparer.Ordinal);
         foreach (var kind in Enum.GetValues<LogObservationKind>())
         {
-            var rows = observations.Where(item => item.Kind == kind)
-                .Select(item => new LogValueRow(
-                    item.Value ?? string.Empty,
-                    When(item.Timestamp) + " · " + item.Title,
-                    item.Note ?? string.Empty))
-                .ToList();
+            var rows = PageRows(
+                observations.Where(item => item.Kind == kind)
+                    .Select(item => new LogValueRow(
+                        item.Value ?? string.Empty,
+                        When(item.Timestamp) + " · " + item.Title,
+                        item.Note ?? string.Empty))
+                    .ToList(),
+                PageSizeFor(kind));
             var id = SectionId(kind);
             observedBySection[id] = rows;
             if (id is "fuel" or "health")
@@ -60,9 +62,10 @@ public sealed partial class LogPage
         }
 
         var showFuel = GroupIncludes(HistoryGroup.All, HistoryGroup.EnergyAndFuel);
+        var fuelAll = observedBySection.GetValueOrDefault("fuel", new List<LogValueRow>())
+            .Concat(fuelRows).ToList();
         SetObserved("fuel", showFuel
-            ? observedBySection.GetValueOrDefault("fuel", new List<LogValueRow>())
-                .Concat(fuelRows).ToArray()
+            ? PageRows(fuelAll, fuelPageSize).ToArray()
             : Array.Empty<LogValueRow>());
 
         IReadOnlyList<OdometerPoint> odometer = context.OdometerSamples
@@ -120,10 +123,24 @@ public sealed partial class LogPage
                 audit.Select(item => (item.Command, item.Outcome, item.LatencyMs)));
             auditRows.Add(new LogValueRow(
                 summary.Succeeded + " / " + summary.Total,
-                Text("LogAuditSuccessRate", "Success rate")));
+                Text("LogAuditOutcomes", "Completed outcomes")));
+            if (summary.SuccessRate is { } rate)
+            {
+                auditRows.Add(new LogValueRow(
+                    (rate * 100).ToString("0.#", CultureInfo.CurrentCulture) + " %",
+                    Text("LogAuditSuccessRate", "Success rate")));
+            }
+
             auditRows.Add(new LogValueRow(
                 summary.Failed.ToString(CultureInfo.CurrentCulture),
                 Text("LogAuditFailures", "Failed commands")));
+            var uncertain = audit.Count(item => !string.IsNullOrWhiteSpace(item.Failure));
+            if (uncertain > 0)
+            {
+                auditRows.Add(new LogValueRow(
+                    uncertain.ToString(CultureInfo.CurrentCulture),
+                    Text("LogAuditUncertain", "Outcome uncertain")));
+            }
             if (summary.MostUsed is { Length: > 0 } mostUsed)
             {
                 auditRows.Add(new LogValueRow(
@@ -223,10 +240,61 @@ public sealed partial class LogPage
         _ => true
     };
 
+    private int PageSizeFor(LogObservationKind kind) => kind switch
+    {
+        LogObservationKind.Warning => warningPageSize,
+        LogObservationKind.Activity => activityPageSize,
+        LogObservationKind.AirCleaning => airCleaningPageSize,
+        LogObservationKind.Fuel => fuelPageSize,
+        _ => int.MaxValue
+    };
+
+    /// <summary>
+    /// Bounds one observation list to the composed page size and names the remainder. The stored
+    /// rows stay intact; only the page presentation is limited.
+    /// </summary>
+    private static List<LogValueRow> PageRows(List<LogValueRow> rows, int limit)
+    {
+        if (limit <= 0 || rows.Count <= limit)
+        {
+            return rows;
+        }
+
+        var page = rows.Take(limit).ToList();
+        page.Add(new LogValueRow(
+            limit.ToString(CultureInfo.CurrentCulture) + " / " + rows.Count.ToString(CultureInfo.CurrentCulture),
+            Text("LogPagedRows", "Rows shown"),
+            Text("LogPagedRowsHint", "Older rows are stored; export the full history to read them all.")));
+        return page;
+    }
+
+    /// <summary>Whether the reader left this observation card on the composed Log tab.</summary>
+    private bool SectionComposed(string id) => id switch
+    {
+        "fuel" => Composed(TabItemId.HistoryRecentFills),
+        "warning" => Composed(TabItemId.HistoryWarnings),
+        "air-cleaning" => Composed(TabItemId.HistoryAirCleaning),
+        "activity" => Composed(TabItemId.HistoryActivity),
+        "tyre" => Composed(TabItemId.HistoryTyrePressure),
+        "air-quality" => Composed(TabItemId.HistoryAirQuality),
+        "cabin" => Composed(TabItemId.HistoryCabinClimate),
+        "health" => Composed(TabItemId.HistoryBatteryHealth),
+        "battery" => Composed(TabItemId.HistoryBatteryHealth),
+        "odometer" => Composed(TabItemId.HistoryOdometer),
+        "audit" => Composed(TabItemId.HistoryAutomations),
+        _ => Composed(TabItemId.HistoryOverview)
+    };
+
     private void SetObserved(string id, IReadOnlyList<LogValueRow> rows)
     {
         if (!observedSections.TryGetValue(id, out var section))
         {
+            return;
+        }
+
+        if (!SectionComposed(id))
+        {
+            section.Visibility = Visibility.Collapsed;
             return;
         }
 

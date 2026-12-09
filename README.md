@@ -38,8 +38,10 @@ dotnet build Hisingen.Windows.slnx -c Release -p:Platform=x64
 dotnet run --project src/Hisingen.App/Hisingen.App.csproj -c Release -p:Platform=x64
 ```
 
-Signed packaging, the App Installer feed and live-provider validation are tracked in the
+Signed packaging and the App Installer feed are tracked in the
 [Windows port plan](docs/windows/PORT-PLAN.md) and [release notes](docs/windows/RELEASES.md).
+Live Polestar, Tibber, NexBlue and Perific read probes pass; Volvo interactive sign-in and a live
+Home Assistant endpoint remain pending.
 
 ## Features
 

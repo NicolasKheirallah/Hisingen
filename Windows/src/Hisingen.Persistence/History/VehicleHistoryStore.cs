@@ -909,6 +909,24 @@ public sealed partial class VehicleHistoryStore
     }
 
     /// <summary>
+    /// Replaces the payload of one row this scope owns. The kind and recording time stay fixed so
+    /// the ledger key and retention policy cannot change under an edit.
+    /// </summary>
+    public bool UpdatePayload(TripHistoryScope scope, long id, string payload)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentException.ThrowIfNullOrWhiteSpace(payload);
+        using var connection = OpenConnection(connectionString);
+        using var command = connection.CreateCommand();
+        command.CommandText =
+            $"UPDATE history_records SET payload = $payload WHERE {ScopeFilter} AND id = $id";
+        BindScope(command, scope);
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$payload", payload);
+        return command.ExecuteNonQuery() != 0;
+    }
+
+    /// <summary>
     /// Deletes one row this scope wrote. Used to back out a history row whose trip counterpart was
     /// rejected, so the two ledgers never disagree.
     /// </summary>

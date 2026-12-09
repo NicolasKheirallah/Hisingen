@@ -122,6 +122,7 @@ public sealed partial class App
 
         // Planner consents may have changed even when there is no snapshot to re-project.
         UpdateKeepAwake();
+        ReloadChargingPlanner();
         ApplyConfiguredHotkeys();
         panelController?.SetFloatingAutoShow(
             TryGetPreference(PreferenceKeys.FloatingChargingPanel, false));

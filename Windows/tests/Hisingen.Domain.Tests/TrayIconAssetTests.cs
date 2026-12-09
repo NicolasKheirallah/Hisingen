@@ -83,6 +83,15 @@ public sealed class TrayIconAssetTests
 
     private static string FindTrayAssetDirectory()
     {
+        if (Environment.GetEnvironmentVariable("HISINGEN_REPO_ROOT") is { Length: > 0 } root)
+        {
+            var rooted = Path.Combine(root, "Windows", "src", "Hisingen.App", "Assets", "Tray");
+            if (Directory.Exists(rooted))
+            {
+                return rooted;
+            }
+        }
+
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (directory is not null)
         {

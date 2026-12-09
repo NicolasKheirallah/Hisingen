@@ -100,6 +100,33 @@ public sealed partial class VehicleHistoryStore
         }
     }
 
+    /// <summary>The completed home sessions that still have no spot estimate. The caller can
+    /// fetch a market series for exactly their range instead of downloading an arbitrary window.</summary>
+    public IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)> SessionsNeedingSpotCost(
+        TripHistoryScope scope, DateTimeOffset from, DateTimeOffset until, int limit = SpotBackfillLimit)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        if (limit <= 0 || until <= from)
+        {
+            return [];
+        }
+
+        try
+        {
+            return [.. Read(scope, HistoryKind.ChargingSession, since: from, until: until, limit: limit)
+                .Select(SessionForBackfill)
+                .Where(session => session is not null)
+                .Select(session => session!.Value)
+                .OrderBy(session => session.StartedAt)
+                .Select(session => (session.StartedAt, session.EndedAt))];
+        }
+        catch (Exception exception) when (exception is SqliteException or IOException
+            or JsonException or InvalidOperationException or FormatException)
+        {
+            return [];
+        }
+    }
+
     private static SessionForSpotBackfill? SessionForBackfill(HistoryRecord record)
     {
         try

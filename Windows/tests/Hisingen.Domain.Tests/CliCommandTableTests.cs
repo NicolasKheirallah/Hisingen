@@ -72,12 +72,14 @@ public sealed class CliCommandTableTests
         Assert.AreEqual("80", positional.Positionals.Single());
         Assert.IsTrue(positional.CanExecute);
 
-        var timer = Accept("set-charge-timer --start 07:30 --stop 17:00 --weekdays mon,tue --inactive --confirm");
+        var timer = Accept("set-charge-timer --start 07:30 --stop 17:00 --inactive --confirm");
         Assert.AreEqual("07:30", timer.Arguments["start"]);
         Assert.AreEqual("17:00", timer.Arguments["stop"]);
-        Assert.AreEqual("mon,tue", timer.Arguments["weekdays"]);
         Assert.IsTrue(timer.Switches.Contains("inactive"));
         Assert.IsTrue(timer.Command.RequiresExplicitAuthorization);
+
+        var climate = Accept("set-climate-timer --start 07:30 --weekdays mon,tue --confirm");
+        Assert.AreEqual("mon,tue", climate.Arguments["weekdays"]);
     }
 
     [TestMethod]

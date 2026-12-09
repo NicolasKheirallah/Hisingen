@@ -273,6 +273,14 @@ public sealed class VolvoHttpTransport : IVolvoTransport, IDisposable
                 requestVin, bearer, cancellationToken).ConfigureAwait(false);
         }
 
+        if (path == VolvoProvider.SubscriptionPath && HasVin(requestVin))
+        {
+            Interlocked.Increment(ref telemetryCount);
+            return await GetAsync(
+                Absolute($"{ApiBase}/energy/v2/vehicles/{Escape(requestVin!)}/voc-subscription"),
+                requestVin, bearer, cancellationToken).ConfigureAwait(false);
+        }
+
         if (path.StartsWith("/command/", StringComparison.Ordinal) && HasVin(requestVin)
             && VolvoCommandSink.AllowedEndpoint(path[9..], VolvoCommandSink.KnownEndpoints)
             && !string.IsNullOrWhiteSpace(bearer))

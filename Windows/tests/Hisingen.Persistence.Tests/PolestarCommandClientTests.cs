@@ -128,6 +128,62 @@ public sealed class PolestarCommandClientTests
     }
 
     [TestMethod]
+    public async Task BackendCapabilityInspectorReadsIdentityEquipmentAndControlSettings()
+    {
+        var charging = new ProtoWriter()
+            .String(3, "BAT-9000")
+            .Int(2, 3)
+            .Int(16, 8)
+            .Int(13, 4)
+            .Int(18, 6)
+            .Int(17, 1)
+            .Int(4, 1)
+            .Int(29, 1)
+            .Int(36, 1);
+        var locks = new ProtoWriter().Int(6, 1);
+        var climate = new ProtoWriter().Int(8, 1).Int(9, 1).Int(10, 1)
+            .Message(13, new ProtoWriter().Int(7, 5));
+        var car = new ProtoWriter()
+            .String(1, Vin)
+            .String(9, "P3.1.9")
+            .Int(43, 5)
+            .Int(46, 1)
+            .String(47, "CODE1-CODE2")
+            .Int(70, 1)
+            .Int(99, 7)
+            .Message(35, charging)
+            .Message(36, locks)
+            .Message(37, climate);
+        var myCar = new ProtoWriter().Message(1, car).Int(2, 1).Int(3, 0)
+            .String(4, "ABC 123");
+        var handler = new Handler(request => request.Method == HttpMethod.Get
+            ? Discovery()
+            : Reply(new ProtoWriter().Message(1, myCar).ToArray()));
+
+        var profile = await Client(handler).ReadCommandProfileAsync(Vin, Tokens.AccessToken);
+        var backend = profile.Backend!;
+
+        Assert.AreEqual(true, backend.AccountLinked);
+        Assert.AreEqual(false, backend.AccountOwner);
+        Assert.AreEqual("ABC 123", backend.RegistrationPlate);
+        Assert.AreEqual("P3.1.9", backend.InstalledSoftwareVersion);
+        Assert.AreEqual("BAT-9000", backend.BatterySerial);
+        Assert.AreEqual(true, backend.PerformanceSoftwareUpgrade);
+        Assert.AreEqual(true, backend.SunroofControl);
+        Assert.AreEqual(true, backend.PlugAndCharge);
+        Assert.AreEqual(8, backend.ControlSettings!.ChargeLocationMaximum);
+        Assert.AreEqual(4, backend.ControlSettings.TimersPerLocationMaximum);
+        Assert.AreEqual(6, backend.ControlSettings.DepartureTimesPerLocationMaximum);
+        Assert.AreEqual(5, backend.ControlSettings.ClimateTimerMaximum);
+        Assert.AreEqual(true, backend.ControlSettings.LocationDepartureTimes);
+        Assert.AreEqual(true, backend.ControlSettings.LocationOptimisation);
+        Assert.IsTrue(backend.Equipment!.Any(field => field.Title == "Doors" && field.Value == "5"));
+        Assert.IsTrue(backend.Equipment!.Any(field => field.Title == "Charge port" && field.Value == "Right"));
+        Assert.IsNotNull(backend.RawFields);
+        Assert.IsTrue(backend.RawFields!.Any(field => field.StartsWith("99:", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
     public async Task ScheduleCommandsEncodeTheirValuesAndUseReadGrant()
     {
         var handler = new Handler(request => Reply(request.RequestUri!.AbsolutePath.Contains("SetGlobalChargeTimer")
@@ -455,6 +511,43 @@ public sealed class PolestarCommandClientTests
         Assert.AreEqual("https://c3.example.invalid/car_information.CarInformation/GetMyCars",
             handler.Requests[1].Url);
         Assert.AreEqual(Tokens.AccessToken, handler.Requests[1].Token);
+    }
+
+    [TestMethod]
+    public async Task GlobalChargeTimerFollowsTheChargingScheduleFlagAndKeepsASafeLegacyFallback()
+    {
+        static PolestarCommandClient ClientFor(ProtoWriter charging)
+        {
+            var car = new ProtoWriter().String(1, Vin).Message(35, charging);
+            var response = new ProtoWriter()
+                .Message(1, new ProtoWriter().Message(1, car)).ToArray();
+            return Client(new Handler(request => request.Method == HttpMethod.Get
+                ? Discovery()
+                : Reply(response)));
+        }
+
+        // Charging.11 is the macOS capability. It wins over Charging.1 in either direction.
+        var currentWins = await ClientFor(new ProtoWriter().Int(11, 1).Int(1, 0))
+            .ReadCommandProfileAsync(Vin, Tokens.AccessToken);
+        Assert.IsTrue(currentWins.Supported.Contains(CommandCase.SetGlobalChargeTimer));
+        Assert.AreEqual(true, currentWins.AdvertisedCapabilities![VehicleCapability.ChargingSchedule]);
+
+        var currentDisables = await ClientFor(new ProtoWriter().Int(11, 0).Int(1, 1))
+            .ReadCommandProfileAsync(Vin, Tokens.AccessToken);
+        Assert.IsFalse(currentDisables.Supported.Contains(CommandCase.SetGlobalChargeTimer));
+        Assert.AreEqual(false, currentDisables.AdvertisedCapabilities![VehicleCapability.ChargingSchedule]);
+
+        // Older payloads without 11 still advertise charging functions in 1.
+        var legacy = await ClientFor(new ProtoWriter().Int(1, 1))
+            .ReadCommandProfileAsync(Vin, Tokens.AccessToken);
+        Assert.IsTrue(legacy.Supported.Contains(CommandCase.SetGlobalChargeTimer));
+        Assert.AreEqual(true, legacy.AdvertisedCapabilities![VehicleCapability.ChargingSchedule]);
+
+        // Location-based timers (type 3) make the legacy flag unsafe to borrow for a global timer.
+        var locationTimers = await ClientFor(new ProtoWriter().Int(1, 1).Int(10, 3))
+            .ReadCommandProfileAsync(Vin, Tokens.AccessToken);
+        Assert.IsFalse(locationTimers.Supported.Contains(CommandCase.SetGlobalChargeTimer));
+        Assert.AreEqual(false, locationTimers.AdvertisedCapabilities![VehicleCapability.ChargingSchedule]);
     }
 
     [TestMethod]

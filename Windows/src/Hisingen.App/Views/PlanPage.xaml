@@ -41,6 +41,12 @@
     <ScrollViewer>
         <local:PageCanvas>
         <Border x:Name="PlanPageBody" Padding="{StaticResource HisPagePadding}">
+        <StackPanel Spacing="{StaticResource HisSectionSpacing}">
+        <TextBlock
+            x:Uid="PlanPageTitle"
+            Style="{StaticResource HisTitleTextStyle}"
+            Text="Plan"
+            AutomationProperties.HeadingLevel="Level1" />
         <local:AdaptiveColumns
             x:Name="PlanColumns"
             MaxColumns="2"
@@ -91,6 +97,61 @@
                 x:Name="PlanFeedbackBanner"
                 local:AdaptiveColumns.FullSpan="True"
                 Margin="0,0,0,4" />
+
+            <Border
+                x:Name="LoadingPanel"
+                local:AdaptiveColumns.FullSpan="True"
+                Style="{StaticResource HisNoticeStyle}"
+                Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <ProgressRing
+                        x:Name="LoadingRing"
+                        Width="18"
+                        Height="18"
+                        IsActive="True" />
+                    <TextBlock
+                        x:Name="LoadingText"
+                        Style="{StaticResource HisBodyTextStyle}"
+                        VerticalAlignment="Center"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <Border
+                x:Name="PlanEmptyPanel"
+                local:AdaptiveColumns.FullSpan="True"
+                Style="{StaticResource HisNoticeStyle}"
+                Visibility="Collapsed">
+                <StackPanel Spacing="4">
+                    <TextBlock
+                        x:Name="PlanEmptyTitle"
+                        Style="{StaticResource HisBodyStrongTextStyle}"
+                        AutomationProperties.HeadingLevel="Level2"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        x:Name="PlanEmptyReason"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <Border
+                x:Name="PlanNoControlsPanel"
+                local:AdaptiveColumns.FullSpan="True"
+                Style="{StaticResource HisNoticeStyle}"
+                Visibility="Collapsed">
+                <StackPanel Spacing="4">
+                    <TextBlock
+                        x:Name="PlanNoControlsTitle"
+                        Style="{StaticResource HisBodyStrongTextStyle}"
+                        AutomationProperties.HeadingLevel="Level2"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        x:Name="PlanNoControlsReason"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
 
             <!-- When: the departure, the day ruler and the schedules stay together in one column. -->
             <StackPanel x:Name="ScheduleSection" Spacing="{StaticResource HisSectionSpacing}">
@@ -548,6 +609,7 @@
                     VerticalSpacing="6"
                     Visibility="Collapsed">
                     <Button
+                        x:Name="PlannerSettingsButton"
                         x:Uid="PlanPlannerSettings"
                         Style="{StaticResource HisOutlinedButtonStyle}"
                         Content="Planner settings"
@@ -573,9 +635,15 @@
                 x:Name="PlanHomeCharger"
                 Visibility="Collapsed" />
 
-            <local:CommandReceiptCard
-                x:Name="PlanReceiptCard"
-                Visibility="Collapsed" />
+            <StackPanel x:Name="PlanReceiptGroup" Spacing="8" Visibility="Collapsed">
+                <local:CommandReceiptCard
+                    x:Name="PlanReceiptCard"
+                    Visibility="Collapsed" />
+                <StackPanel
+                    x:Name="PlanExtraReceiptCards"
+                    Spacing="8"
+                    Visibility="Collapsed" />
+            </StackPanel>
 
             <!-- Saved charge locations: read from the car, edited through one command per field. -->
             <StackPanel x:Name="SavedLocationsSection" Spacing="8" Visibility="Collapsed">
@@ -660,6 +728,69 @@
                     Style="{StaticResource HisLabelTextStyle}"
                     TextWrapping="Wrap"
                     Visibility="Collapsed" />
+                <Button
+                    x:Name="ChargerTimerAddButton"
+                    Style="{StaticResource HisOutlinedButtonStyle}"
+                    Content="Add timer"
+                    HorizontalAlignment="Left"
+                    Visibility="Collapsed"
+                    Click="ChargerTimerAddClick" />
+                <StackPanel
+                    x:Name="ChargerTimerEditor"
+                    Spacing="8"
+                    Visibility="Collapsed">
+                    <Rectangle Style="{StaticResource HisHairline}" />
+                    <TextBlock
+                        x:Name="ChargerTimerEditorTitle"
+                        Style="{StaticResource HisBodyStrongTextStyle}"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        x:Name="ChargerTimerEditorCaption"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        TextWrapping="Wrap" />
+                    <local:NowWrapPanel HorizontalSpacing="8" VerticalSpacing="6">
+                        <TimePicker
+                            x:Name="ChargerTimerStartPicker"
+                            ClockIdentifier="24HourClock" />
+                        <TextBlock
+                            Text="–"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource HisBodyTextStyle}" />
+                        <TimePicker
+                            x:Name="ChargerTimerEndPicker"
+                            ClockIdentifier="24HourClock" />
+                    </local:NowWrapPanel>
+                    <StackPanel
+                        x:Name="ChargerTimerDays"
+                        Orientation="Horizontal"
+                        Spacing="4" />
+                    <ToggleSwitch
+                        x:Name="ChargerTimerEnabledSwitch"
+                        IsOn="True"
+                        Header="Timer on" />
+                    <TextBlock
+                        x:Name="ChargerTimerPreview"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        TextWrapping="Wrap" />
+                    <local:NowWrapPanel HorizontalSpacing="8" VerticalSpacing="6">
+                        <Button
+                            x:Name="ChargerTimerSaveButton"
+                            Style="{StaticResource HisOutlinedButtonStyle}"
+                            Content="Save timer"
+                            Click="ChargerTimerSaveClick" />
+                        <Button
+                            x:Name="ChargerTimerCancelButton"
+                            Style="{StaticResource HisTextButtonStyle}"
+                            Content="Cancel"
+                            Click="ChargerTimerCancelClick" />
+                    </local:NowWrapPanel>
+                    <TextBlock
+                        x:Name="ChargerTimerFeedback"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        TextWrapping="Wrap"
+                        AutomationProperties.LiveSetting="Polite"
+                        Visibility="Collapsed" />
+                </StackPanel>
             </StackPanel>
 
             <!-- Climate: live temperatures, the target with bounded presets, and the saved settings. -->
@@ -1112,6 +1243,7 @@
                 Style="{StaticResource HisLabelTextStyle}"
                 Margin="0,12,0,0" />
         </local:AdaptiveColumns>
+        </StackPanel>
         </Border>
         </local:PageCanvas>
     </ScrollViewer>

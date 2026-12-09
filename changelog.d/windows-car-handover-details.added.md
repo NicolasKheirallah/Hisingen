@@ -1,0 +1,1 @@
+- **The handover folder carries charging source and wallbox details, a maintenance CSV and equipment serials.** It still writes every stored session and trip without a row cap and accepts localized labels.

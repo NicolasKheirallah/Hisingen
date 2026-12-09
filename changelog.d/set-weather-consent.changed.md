@@ -1,0 +1,1 @@
+- **Weather settings explain location consent.** The Weather vehicle-data switch now describes the rounded location consent it relies on instead of behaving as a silent no-op.

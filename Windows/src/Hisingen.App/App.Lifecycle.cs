@@ -158,6 +158,7 @@ public sealed partial class App
         schedule?.Resume();
         SetDisplaySleeping(powerWatcher?.DisplaySleeping == true);
         UpdateKeepAwake();
+        plannerController?.VehicleStateDidUpdate();
     });
 
     private void SetDisplaySleeping(bool sleeping)

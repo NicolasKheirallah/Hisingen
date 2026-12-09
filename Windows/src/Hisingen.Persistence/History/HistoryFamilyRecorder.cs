@@ -243,10 +243,20 @@ public static class HistoryFamilyRecorder
         DateTimeOffset at, string revision)
     {
         var reportedAt = ReadingTime(snapshot, "healthReportedAtUnixSeconds") ?? at;
+        // Tyres change slowly. A refresh heartbeat must not add four rows every poll: keep a
+        // reading when a wheel's value actually changed (≥ 1 kPa) or once an hour has passed.
+        var previous = LatestTyreStates(store, scope);
         var written = 0;
         foreach (var wheel in NowTelemetry.Wheels)
         {
             if (NowTelemetry.Number(snapshot, NowTelemetry.TyrePressure(wheel)) is not { } kilopascals)
+            {
+                continue;
+            }
+
+            if (previous.TryGetValue(wheel, out var last)
+                && Math.Abs(last.Kilopascals - kilopascals) < 1
+                && reportedAt - last.At < TimeSpan.FromHours(1))
             {
                 continue;
             }
@@ -262,6 +272,36 @@ public static class HistoryFamilyRecorder
         }
 
         return written;
+    }
+
+    private static Dictionary<string, (DateTimeOffset At, double Kilopascals)> LatestTyreStates(
+        VehicleHistoryStore store, TripHistoryScope scope)
+    {
+        var result = new Dictionary<string, (DateTimeOffset At, double Kilopascals)>(StringComparer.Ordinal);
+        foreach (var record in store.Read(scope, HistoryKind.TyrePressure, limit: 16))
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(record.Payload);
+                var root = document.RootElement;
+                if (root.ValueKind != JsonValueKind.Object
+                    || StringOf(root, "position", "wheel", "corner") is not { Length: > 0 } position
+                    || result.ContainsKey(position)
+                    || DoubleOf(root, "kilopascals", "kPa", "pressureKpa", "pressure") is not { } pressure)
+                {
+                    continue;
+                }
+
+                result[position] = (
+                    TimeOf(root, "reportedAt", "timestamp", "measuredAt") ?? record.RecordedAt,
+                    pressure);
+            }
+            catch (JsonException)
+            {
+            }
+        }
+
+        return result;
     }
 
     private static int RecordBattery(
@@ -324,7 +364,8 @@ public static class HistoryFamilyRecorder
         var pm25 = NowTelemetry.Number(snapshot, "particulateMatter25");
         var pm10 = NowTelemetry.Number(snapshot, "particulateMatter10");
         var filter = NowTelemetry.Number(snapshot, "filterRemainingPercent");
-        if (aqi is null && pm25 is null && pm10 is null && filter is null)
+        var hepa = NowTelemetry.Number(snapshot, "hepaFilterRemainingPercent");
+        if (aqi is null && pm25 is null && pm10 is null && filter is null && hepa is null)
         {
             return 0;
         }
@@ -335,6 +376,7 @@ public static class HistoryFamilyRecorder
             particulateMatter25 = pm25,
             particulateMatter10 = pm10,
             filterRemainingPercent = filter,
+            hepaFilterRemainingPercent = hepa,
             reportedAt = at
         });
         return Append(store, scope, HistoryKind.AirQuality, at, payload, revision);

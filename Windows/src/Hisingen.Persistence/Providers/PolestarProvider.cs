@@ -212,6 +212,10 @@ public sealed class PolestarProvider
     private readonly IProtectedCredentialStore credentials;
     private readonly TokenLifecycle readTokens;
     private readonly TokenLifecycle writeTokens;
+    // The portal M2M grant is independent of the consumer sign-in. Keeping it on its own
+    // lifecycle is what lets Augmented mode read portal telemetry while the consumer grant
+    // carries identity and remote commands.
+    private readonly TokenLifecycle portalTokens;
     private readonly Func<DateTimeOffset> now;
     private readonly PolestarMode mode;
     private readonly OAuthCallbackAuthority callbacks;
@@ -263,6 +267,8 @@ public sealed class PolestarProvider
         // The two OAuth clients mint independent grants. Sharing one lifecycle would let a
         // write grant overwrite the read grant's refresh token and access token.
         writeTokens = commandTokens ?? new TokenLifecycle(new TokenLifecycle.Policy(_ => 60, TimeSpan.Zero));
+        portalTokens = new TokenLifecycle(new TokenLifecycle.Policy(
+            lifetime => lifetime > 0 ? Math.Min(300, lifetime / 2) : 300, TimeSpan.FromSeconds(10)));
     }
 
     public PolestarQuotaBudget Quota => quota;
@@ -412,39 +418,71 @@ public sealed class PolestarProvider
     {
         accountId = CanonicalAccount(accountId);
         cancellationToken.ThrowIfCancellationRequested();
-        var token = await AccessTokenAsync(accountId, CredentialGrant.Read, cancellationToken)
-            .ConfigureAwait(false);
         var domainMode = DomainMode(mode);
-
-        IReadOnlyList<ConsumerCarTelemetry> portalCars = mode == PolestarMode.Consumer
-            ? []
-            : await DiscoverPortalAsync(token, cancellationToken).ConfigureAwait(false);
         var warnings = new List<string>();
-        (IReadOnlyList<ConsumerCarTelemetry> Cars, GraphQLErrorSummary Errors, int Status) consumer =
-            mode == PolestarMode.DataPortal
-                ? ([], new GraphQLErrorSummary(GraphQLErrorClass.None, []), 0)
-                : await DiscoverConsumerAsync(domainMode, token, cancellationToken).ConfigureAwait(false);
-        if (consumer.Errors.IsAuthentication)
+
+        IReadOnlyList<ConsumerCarTelemetry> portalCars = [];
+        if (mode != PolestarMode.Consumer)
         {
-            // One forced refresh exactly as the GraphQL client does; a second rejection is final.
-            token = await AccessTokenAsync(accountId, CredentialGrant.Read, cancellationToken, rejectedToken: token)
-                .ConfigureAwait(false);
-            consumer = await DiscoverConsumerAsync(domainMode, token, cancellationToken).ConfigureAwait(false);
-            if (consumer.Errors.IsAuthentication)
+            // Data Portal keeps using its read lifecycle, which already mints a portal token in
+            // that mode. Augmented needs the separate lifecycle because its consumer grant must
+            // not be sent to the portal.
+            var portalToken = mode == PolestarMode.DataPortal
+                ? await AccessTokenAsync(accountId, CredentialGrant.Read, cancellationToken).ConfigureAwait(false)
+                : await PortalAccessTokenAsync(accountId, cancellationToken).ConfigureAwait(false);
+            portalCars = await DiscoverPortalAsync(portalToken, cancellationToken).ConfigureAwait(false);
+        }
+
+        (IReadOnlyList<ConsumerCarTelemetry> Cars, GraphQLErrorSummary Errors, int Status) consumer =
+            ([], new GraphQLErrorSummary(GraphQLErrorClass.None, []), 0);
+        if (mode != PolestarMode.DataPortal)
+        {
+            string? consumerToken;
+            try
             {
-                throw new PolestarProviderException(
-                    "The renewed Polestar grant was rejected.",
-                    consumer.Status is 401 or 403 ? consumer.Status : 401);
+                consumerToken = await AccessTokenAsync(accountId, CredentialGrant.Read, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (PolestarProviderException exception) when (mode == PolestarMode.Augmented
+                && exception.RequiresSignIn)
+            {
+                // Portal telemetry is the primary surface in Augmented mode. Without an
+                // interactive consumer grant the garage still comes from the portal; only
+                // identity overlays and commands stay unavailable.
+                warnings.Add("consumer-session-required");
+                consumerToken = null;
+            }
+
+            if (consumerToken is not null)
+            {
+                consumer = await DiscoverConsumerAsync(domainMode, consumerToken, cancellationToken)
+                    .ConfigureAwait(false);
+                if (consumer.Errors.IsAuthentication)
+                {
+                    // One forced refresh exactly as the GraphQL client does; a second rejection is final.
+                    consumerToken = await AccessTokenAsync(
+                        accountId, CredentialGrant.Read, cancellationToken, rejectedToken: consumerToken)
+                        .ConfigureAwait(false);
+                    consumer = await DiscoverConsumerAsync(domainMode, consumerToken, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (consumer.Errors.IsAuthentication)
+                    {
+                        throw new PolestarProviderException(
+                            "The renewed Polestar grant was rejected.",
+                            consumer.Status is 401 or 403 ? consumer.Status : 401);
+                    }
+                }
+
+                if (consumer.Errors.IsFatal)
+                {
+                    throw new PolestarProviderException("Polestar discovery failed: " +
+                        string.Join(" | ", consumer.Errors.Summaries.Take(5)));
+                }
+
+                warnings.AddRange(consumer.Errors.Summaries.Select(summary => "partial:" + summary));
             }
         }
 
-        if (consumer.Errors.IsFatal)
-        {
-            throw new PolestarProviderException("Polestar discovery failed: " +
-                string.Join(" | ", consumer.Errors.Summaries.Take(5)));
-        }
-
-        warnings.AddRange(consumer.Errors.Summaries.Select(summary => "partial:" + summary));
         var cars = MergeCars(portalCars, consumer.Cars);
         var provenance = new Dictionary<string, ReadingProvenance>(StringComparer.OrdinalIgnoreCase);
         foreach (var car in cars)
@@ -468,38 +506,105 @@ public sealed class PolestarProvider
     {
         ArgumentNullException.ThrowIfNull(scope);
         cancellationToken.ThrowIfCancellationRequested();
-        var token = await AccessTokenAsync(scope.AccountId, CredentialGrant.Read, cancellationToken)
-            .ConfigureAwait(false);
         var domainMode = DomainMode(mode);
-        var fetched = await FetchAsync(token, domainMode, scope, cancellationToken, nowFeatures).ConfigureAwait(false);
-        if (fetched.UnauthorizedStatus != 0)
+        string? token = null;
+        if (mode == PolestarMode.DataPortal)
+        {
+            // In this mode the read lifecycle holds the portal M2M grant.
+            token = await AccessTokenAsync(scope.AccountId, CredentialGrant.Read, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        else if (mode == PolestarMode.Augmented)
+        {
+            try
+            {
+                token = await AccessTokenAsync(scope.AccountId, CredentialGrant.Read, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (PolestarProviderException exception) when (exception.RequiresSignIn)
+            {
+                // Portal telemetry remains available; only consumer overlays and commands need
+                // the interactive grant.
+                token = null;
+            }
+        }
+        else
+        {
+            token = await AccessTokenAsync(scope.AccountId, CredentialGrant.Read, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        var portalToken = mode switch
+        {
+            PolestarMode.Consumer => null,
+            PolestarMode.DataPortal => token,
+            _ => await PortalAccessTokenAsync(scope.AccountId, cancellationToken).ConfigureAwait(false)
+        };
+        var fetched = await FetchAsync(token, portalToken, domainMode, scope, cancellationToken, nowFeatures)
+            .ConfigureAwait(false);
+        if (fetched.UnauthorizedStatus != 0 && token is not null)
         {
             // A refused bearer is the one case where the cached token is known to be dead.
             // Renew against this grant only, then replay the read once with the new token.
             token = await AccessTokenAsync(
                     scope.AccountId, CredentialGrant.Read, cancellationToken, rejectedToken: token)
                 .ConfigureAwait(false);
-            fetched = await FetchAsync(token, domainMode, scope, cancellationToken, nowFeatures).ConfigureAwait(false);
+        }
+
+        if (fetched.PortalUnauthorizedStatus != 0 && portalToken is not null)
+        {
+            if (mode == PolestarMode.DataPortal)
+            {
+                token = await AccessTokenAsync(scope.AccountId, CredentialGrant.Read, cancellationToken,
+                    rejectedToken: portalToken).ConfigureAwait(false);
+                portalToken = token;
+            }
+            else
+            {
+                portalTokens.Reset();
+                portalToken = await PortalAccessTokenAsync(scope.AccountId, cancellationToken,
+                    rejectedToken: portalToken).ConfigureAwait(false);
+            }
+        }
+
+        if (fetched.UnauthorizedStatus != 0 || fetched.PortalUnauthorizedStatus != 0)
+        {
+            fetched = await FetchAsync(token, portalToken, domainMode, scope, cancellationToken, nowFeatures)
+                .ConfigureAwait(false);
+        }
+
+        if (fetched.PortalUnauthorizedStatus != 0)
+        {
+            throw new PolestarProviderException(
+                "The renewed Polestar Data Portal grant was rejected.", fetched.PortalUnauthorizedStatus);
         }
 
         if (fetched.UnauthorizedStatus != 0)
         {
-            throw new PolestarProviderException(
-                "The renewed Polestar grant was rejected.", fetched.UnauthorizedStatus);
+            if (token is null && mode == PolestarMode.Augmented)
+            {
+                // No consumer session to renew; portal values still stand.
+            }
+            else
+            {
+                throw new PolestarProviderException(
+                    "The renewed Polestar grant was rejected.", fetched.UnauthorizedStatus);
+            }
         }
 
-        var readsServices = mode != PolestarMode.DataPortal && !fetched.QuotaExhausted
-            && nowFeatures is { Count: > 0 };
+        var readsServices = mode != PolestarMode.DataPortal && token is not null
+            && !fetched.QuotaExhausted && nowFeatures is { Count: > 0 };
         var capturedEpoch = Volatile.Read(ref epoch);
         var commandToken = verifiedCommandTokens is { } verified && verified.Account == scope.AccountId
             ? verified.Write : null;
         var advertisedCapabilities = CarData(scope)?.Equipment?.AdvertisedCapabilities;
-        var details = readsServices && carDataClient is not null
+        var serviceToken = readsServices ? token : null;
+        var details = serviceToken is not null && carDataClient is not null
             ? carDataClient.ReadAsync(
-                scope.Vin, token, commandToken, nowFeatures!, cancellationToken, advertisedCapabilities)
+                scope.Vin, serviceToken, commandToken, nowFeatures!, cancellationToken, advertisedCapabilities)
             : null;
-        var extras = readsServices && nowClient is not null
-            ? await nowClient.ReadDetailedAsync(scope.Vin, token, nowFeatures!, cancellationToken)
+        var extras = serviceToken is not null && nowClient is not null
+            ? await nowClient.ReadDetailedAsync(scope.Vin, serviceToken, nowFeatures!, cancellationToken)
                 .ConfigureAwait(false)
             : null;
         if (details is not null)
@@ -511,7 +616,7 @@ public sealed class PolestarProvider
                 // replay the car-service reads with the replacement token.
                 token = await AccessTokenAsync(scope.AccountId, CredentialGrant.Read, cancellationToken,
                     rejectedToken: token).ConfigureAwait(false);
-                read = await carDataClient!.ReadAsync(scope.Vin, token, commandToken, nowFeatures!,
+                read = await carDataClient!.ReadAsync(scope.Vin, token!, commandToken, nowFeatures!,
                     cancellationToken, advertisedCapabilities).ConfigureAwait(false);
                 if (read.UnauthorizedStatus is 401 or 403)
                 {
@@ -655,19 +760,26 @@ public sealed class PolestarProvider
     }
 
     private async Task<(List<DecodedTelemetryResponse> Responses, List<string> Warnings,
-        bool QuotaExhausted, int UnauthorizedStatus, List<string> FailedDomains, List<string> AbsentDomains)> FetchAsync(
-        string token, PolestarTelemetryMode domainMode, TripHistoryScope scope,
+        bool QuotaExhausted, int UnauthorizedStatus, int PortalUnauthorizedStatus,
+        List<string> FailedDomains, List<string> AbsentDomains)> FetchAsync(
+        string? consumerToken, string? portalToken, PolestarTelemetryMode domainMode, TripHistoryScope scope,
         CancellationToken cancellationToken, IReadOnlySet<string>? features)
     {
         var responses = new List<DecodedTelemetryResponse>();
         var warnings = new List<string>();
         var quotaExhausted = false;
         var unauthorizedStatus = 0;
+        var portalUnauthorizedStatus = 0;
         var failedDomains = new List<string>();
         var absentDomains = new List<string>();
 
         if (mode != PolestarMode.Consumer)
         {
+            if (string.IsNullOrEmpty(portalToken))
+            {
+                throw new PolestarProviderException("The Polestar Data Portal token is unavailable.");
+            }
+
             var current = now();
             var hour = current.UtcDateTime.Hour;
             IReadOnlyList<string> wanted;
@@ -714,12 +826,12 @@ public sealed class PolestarProvider
             PersistQuota();
             foreach (var domain in admitted)
             {
-                var response = await GetAsync(PortalUri(scope, PortalDomainPath(domain)), token, cancellationToken)
+                var response = await GetAsync(PortalUri(scope, PortalDomainPath(domain)), portalToken, cancellationToken)
                     .ConfigureAwait(false);
                 if (response.StatusCode is 401)
                 {
-                    // A refused bearer is token-level; renew once after the sweep.
-                    unauthorizedStatus = response.StatusCode;
+                    // A refused portal bearer is token-level; renew once after the sweep.
+                    portalUnauthorizedStatus = response.StatusCode;
                     continue;
                 }
 
@@ -727,8 +839,8 @@ public sealed class PolestarProvider
                 {
                     if (IsRequiredPortalDomain(domain))
                     {
-                        // A core domain refused for this VIN is authorization-level.
-                        unauthorizedStatus = response.StatusCode;
+                        // A core domain refused for this VIN is portal-authorization-level.
+                        portalUnauthorizedStatus = response.StatusCode;
                     }
                     else
                     {
@@ -796,7 +908,7 @@ public sealed class PolestarProvider
             }
         }
 
-        if (mode != PolestarMode.DataPortal)
+        if (mode != PolestarMode.DataPortal && !string.IsNullOrEmpty(consumerToken))
         {
             var graphQL = await PostAsync(
                 new Uri(PolestarEndpoints.ConsumerGraphQL),
@@ -805,7 +917,7 @@ public sealed class PolestarProvider
                     query = TelematicsQuery,
                     variables = new { vins = new[] { scope.Vin } }
                 }),
-                JsonHeaders(token),
+                JsonHeaders(consumerToken),
                 cancellationToken).ConfigureAwait(false);
             if (graphQL.StatusCode is 401 or 403)
             {
@@ -846,7 +958,8 @@ public sealed class PolestarProvider
             // is removed; GraphQL remains the only consumer telemetry channel here.
         }
 
-        return (responses, warnings, quotaExhausted, unauthorizedStatus, failedDomains, absentDomains);
+        return (responses, warnings, quotaExhausted, unauthorizedStatus, portalUnauthorizedStatus,
+            failedDomains, absentDomains);
     }
 
     private void PersistQuota()
@@ -895,6 +1008,8 @@ public sealed class PolestarProvider
             readTokens.Reset();
             writeTokens.CancelInFlightGrant();
             writeTokens.Reset();
+            portalTokens.CancelInFlightGrant();
+            portalTokens.Reset();
             verifiedCommandTokens = null;
             foreach (var scope in telemetry.Keys.Where(scope => scope.AccountId == accountId).ToArray())
             {
@@ -908,6 +1023,7 @@ public sealed class PolestarProvider
             }
 
             carDataClient?.Reset();
+            nowClient?.Reset();
         }
     }
 
@@ -1091,6 +1207,49 @@ public sealed class PolestarProvider
         }
 
         return canonical.ToUpperInvariant();
+    }
+
+    /// <summary>The portal M2M bearer. It can be minted without a consumer sign-in and is shared
+    /// by Data Portal and Augmented reads, but never used for a consumer or command request.</summary>
+    private async Task<string> PortalAccessTokenAsync(
+        string accountId, CancellationToken cancellationToken, string? rejectedToken = null)
+    {
+        if (!transport.SupportsPortalTokens)
+        {
+            // Fixture transports and a build without portal client credentials use the same
+            // grant the consumer reads use. Production portals mint the M2M token instead.
+            return await AccessTokenAsync(accountId, CredentialGrant.Read, cancellationToken, rejectedToken)
+                .ConfigureAwait(false);
+        }
+
+        var capturedEpoch = Volatile.Read(ref epoch);
+        try
+        {
+            await portalTokens.Refresh(
+                rejectedToken is null
+                    ? TokenLifecycle.Reason.RenewalWindow
+                    : TokenLifecycle.Reason.ServerRefused,
+                now(),
+                () => Volatile.Read(ref epoch) == capturedEpoch,
+                () => transport.RequestPortalTokenAsync(cancellationToken),
+                rejectedToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            throw new PolestarProviderException(
+                "The Polestar Data Portal token could not be minted.")
+            {
+                RequiresSignIn = true
+            };
+        }
+
+        if (Volatile.Read(ref epoch) != capturedEpoch)
+        {
+            throw new OperationCanceledException("The Polestar session changed while minting a portal token.");
+        }
+
+        return portalTokens.AccessToken
+            ?? throw new PolestarProviderException("The Polestar Data Portal token was empty.");
     }
 
     private async Task<string> AccessTokenAsync(

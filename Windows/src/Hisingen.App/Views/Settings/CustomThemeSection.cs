@@ -30,6 +30,7 @@ internal sealed class CustomThemeSection
     private readonly TextBox darkHex;
     private readonly ComboBox selection;
     private readonly Button delete;
+    private readonly Expander editorExpander;
     private CustomThemeDefinition editing;
 
     public CustomThemeSection(PreferencesStore preferences)
@@ -104,29 +105,119 @@ internal sealed class CustomThemeSection
         previews.Children.Add(lightPreview);
         previews.Children.Add(darkPreview);
 
+        var actions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Children = { save, delete }
+        };
+
+        var editor = new StackPanel { Spacing = 16 };
+        editor.Children.Add(Field(
+            SettingsUi.Loc("Settings.Appearance.ThemeName", "Theme name"), name));
+        editor.Children.Add(ColourField(
+            SettingsUi.Loc("Settings.Appearance.Accent", "Accent colour"), accentHex, accentPicker));
+        editor.Children.Add(ColourField(
+            SettingsUi.Loc("Settings.Appearance.LightBackground", "Light background"),
+            lightHex, lightPicker));
+        editor.Children.Add(ColourField(
+            SettingsUi.Loc("Settings.Appearance.DarkBackground", "Dark background"),
+            darkHex, darkPicker));
+        editor.Children.Add(previews);
+        editor.Children.Add(note);
+        editor.Children.Add(actions);
+        editor.Children.Add(SettingsUi.Label(
+            SettingsUi.Loc("Settings.Appearance.EditorNote",
+                "Colours are adjusted when needed so text stays readable in both appearances."),
+            "HisLabelTextStyle", muted: true));
+
+        editorExpander = new Expander
+        {
+            Header = new StackPanel
+            {
+                Spacing = 2,
+                Children =
+                {
+                    SettingsUi.Label(
+                        SettingsUi.Loc("Settings.Appearance.CustomTheme", "Custom theme")),
+                    SettingsUi.Label(
+                        SettingsUi.Loc("Settings.Appearance.CustomThemeNote",
+                            "Create a palette, or edit the theme selected above."),
+                        "HisLabelTextStyle", muted: true)
+                }
+            },
+            Content = editor,
+            IsExpanded = HasCustomThemeSelected()
+        };
+
         Content = SettingsUi.Rows(
             SettingsUi.Row(
                 SettingsUi.Loc("Settings.Appearance.Theme", "Theme"), selection,
                 SettingsUi.Loc("Settings.Appearance.ThemeNote",
                     "Shipped palettes and themes saved on this machine.")),
-            SettingsUi.Row(SettingsUi.Loc("Settings.Appearance.ThemeName", "Theme name"), name),
-            SettingsUi.Row(SettingsUi.Loc("Settings.Appearance.Accent", "Accent colour"),
-                SettingsUi.Stack(accentPicker, accentHex)),
-            SettingsUi.Row(SettingsUi.Loc("Settings.Appearance.LightBackground", "Light background"),
-                SettingsUi.Stack(lightPicker, lightHex)),
-            SettingsUi.Row(SettingsUi.Loc("Settings.Appearance.DarkBackground", "Dark background"),
-                SettingsUi.Stack(darkPicker, darkHex)),
-            previews,
-            SettingsUi.Stack(note,
-                SettingsUi.Stack(
-                    save,
-                    delete)),
-            SettingsUi.Label(
-                SettingsUi.Loc("Settings.Appearance.EditorNote",
-                    "Colours are adjusted when needed so text stays readable in both appearances."),
-                "HisLabelTextStyle", muted: true));
+            editorExpander);
 
         RefreshPreview();
+    }
+
+    private bool HasCustomThemeSelected() =>
+        ThemeCatalog.ResolveSelection(preferences.Get(PreferenceKeys.AppTheme))?.CustomId is not null;
+
+    /// <summary>A label above its control, so a wide editor does not leave the two ends far apart.</summary>
+    private static FrameworkElement Field(string label, FrameworkElement control)
+    {
+        control.HorizontalAlignment = HorizontalAlignment.Stretch;
+        var field = new StackPanel { Spacing = 4 };
+        field.Children.Add(SettingsUi.Label(label, "HisLabelTextStyle", muted: true));
+        field.Children.Add(control);
+        return field;
+    }
+
+    /// <summary>The hex value with a live swatch; the colour plane opens only when asked for.</summary>
+    private static FrameworkElement ColourField(string label, TextBox box, ColorPicker picker)
+    {
+        var swatch = new Border
+        {
+            Width = 28,
+            Height = 28,
+            CornerRadius = new CornerRadius(4),
+            BorderThickness = new Thickness(1),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        if (Application.Current.Resources.TryGetValue("HisingenHairlineBrush", out var border)
+            && border is Brush borderBrush)
+        {
+            swatch.BorderBrush = borderBrush;
+        }
+
+        void Paint()
+        {
+            if (ThemeRgb.TryFromHex(box.Text, out var parsed))
+            {
+                swatch.Background = Brush(parsed);
+            }
+        }
+
+        Paint();
+        box.TextChanged += (_, _) => Paint();
+        picker.ColorChanged += (_, args) => swatch.Background = new SolidColorBrush(args.NewColor);
+
+        var pick = SettingsUi.Button(
+            SettingsUi.Loc("Settings.Appearance.PickColour", "Pick…"),
+            SettingsUi.Loc("Settings.Appearance.PickColourHelp", "Open the colour picker."));
+        pick.Flyout = new Flyout { Content = new StackPanel { Spacing = 8, Children = { picker } } };
+
+        var row = new Grid { ColumnSpacing = 8 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.Children.Add(swatch);
+        Grid.SetColumn(swatch, 0);
+        row.Children.Add(box);
+        Grid.SetColumn(box, 1);
+        row.Children.Add(pick);
+        Grid.SetColumn(pick, 2);
+        return Field(label, row);
     }
 
     public event Action? Saved;
@@ -230,6 +321,7 @@ internal sealed class CustomThemeSection
         lightHex.Text = definition.LightBackgroundHex;
         darkHex.Text = definition.DarkBackgroundHex;
         delete.IsEnabled = true;
+        editorExpander.IsExpanded = true;
         RefreshPreview();
     }
 

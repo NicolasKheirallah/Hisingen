@@ -39,7 +39,6 @@ namespace Hisingen.App;
 
 public sealed partial class App
 {
-    private DateTimeOffset? lastPlannerNoticeWindow;
     private DateTimeOffset? lastPriceNoticeAt;
     private DateTimeOffset? lastPriceNoticeSlot;
     private DateOnly? lastTomorrowPricesAttemptDay;
@@ -223,7 +222,7 @@ public sealed partial class App
             {
                 BindAutomation(active);
                 EvaluateStoredRules();
-                _ = EvaluatePlannerAutoStartAsync();
+                plannerController?.VehicleStateDidUpdate();
             }
 
             if (cancellationToken.IsCancellationRequested)
@@ -307,25 +306,8 @@ public sealed partial class App
         PublishReadingChanges(snapshot, notifications);
         var now = DateTimeOffset.Now;
         var figures = snapshot.Figures;
-        if (figures?.CheapestWindowStart?.Value is { } windowStart
-            && TryGetPreference(SettingsPreferences.NotifyPlannerWindow, true)
-            && lastPlannerNoticeWindow != windowStart)
-        {
-            var local = TimeZoneInfo.ConvertTime(windowStart, AppHomeTimeZone().Zone);
-            var format = AppDisplayPreferences.CreateFormatPolicy(preferences);
-            var draft = PlannerNotificationRules.WindowStartingSoon(
-                windowStart,
-                TryGetPreference(SettingsPreferences.PlannerLeadMinutes, 15),
-                now,
-                scope.Vin,
-                format.FormatTime(local),
-                Localized);
-            if (draft is { } windowNotice)
-            {
-                lastPlannerNoticeWindow = windowStart;
-                TryRun("notification-planner", () => notifications.Publish(windowNotice));
-            }
-        }
+        // The planner controller owns the window-start and prices-published notices with their
+        // persisted per-window/per-day latches, so a refresh cannot post a second copy here.
 
         var unit = figures?.PriceUnit ?? "SEK";
         var threshold = SettingsBindings.PriceThresholdFor(
@@ -353,7 +335,12 @@ public sealed partial class App
             }
         }
 
-        PublishTomorrowPricesNotice(snapshot);
+        // The controller's persisted day latch posts tomorrow's prices once; this refresh-time
+        // producer stays here only for a build where the controller is unavailable.
+        if (plannerController is null)
+        {
+            PublishTomorrowPricesNotice(snapshot);
+        }
     }
 
     /// <summary>

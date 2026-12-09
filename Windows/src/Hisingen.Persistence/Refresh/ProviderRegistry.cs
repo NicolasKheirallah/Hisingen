@@ -20,6 +20,9 @@ public readonly record struct FleetVehicle(
     public Uri? ExteriorImageUri { get; init; }
     public Uri? InteriorImageUri { get; init; }
 
+    /// <summary>A door count the provider reported separately from the factory build record.</summary>
+    public int? NumberOfDoors { get; init; }
+
     public FleetVehicle(
         string provider, string accountId, string vin, string? label = null,
         VehiclePowertrain powertrain = VehiclePowertrain.Unknown, FactoryBuild? build = null,

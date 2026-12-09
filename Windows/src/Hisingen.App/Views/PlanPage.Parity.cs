@@ -5,6 +5,7 @@ using Hisingen.Persistence.Commands;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 
 namespace Hisingen.App.Views;
 
@@ -31,7 +32,18 @@ public sealed class PlanChargerScheduleRow
     public string Name { get; init; } = string.Empty;
     public string DetailText { get; init; } = string.Empty;
     public string AutomationName { get; init; } = string.Empty;
+    public string RepeatText { get; init; } = string.Empty;
 }
+
+/// <summary>One timer the reader previewed and asked the charger to save.</summary>
+public sealed record PlanChargerTimerDraft(
+    int StartHour,
+    int StartMinute,
+    int EndHour,
+    int EndMinute,
+    IReadOnlyList<int> RepeatDays,
+    bool Enabled,
+    int ScheduleIndex);
 
 public sealed partial class PlanPage
 {
@@ -49,6 +61,13 @@ public sealed partial class PlanPage
     private PlanChargerSchedule? planChargerSchedule;
     private PlanLiveCharging? planLiveCharging;
     private bool planRoutineBusy;
+    private bool chargerTimerWritable;
+    private bool chargerTimerEditorOpen;
+    private bool chargerTimerBusy;
+    private readonly List<ToggleButton> chargerTimerDayButtons = [];
+
+    /// <summary>A timer the reader previewed; the host validates, writes and reloads the list.</summary>
+    public event EventHandler<PlanChargerTimerDraft>? ChargerTimerSaveRequested;
 
     private void WirePlanParityControls()
     {
@@ -59,8 +78,49 @@ public sealed partial class PlanPage
             "Hisingen writes an event for each active schedule while this is on. It does not delete events.");
         CalendarWriteBackToggle.Checked += OnPlanCalendarWriteBackChanged;
         CalendarWriteBackToggle.Unchecked += OnPlanCalendarWriteBackChanged;
+        WireChargerTimerEditor();
         Unloaded += (_, _) => CancelPlanCalendarSync();
         Loaded += (_, _) => RefreshPlanParityFromHost();
+    }
+
+    private void WireChargerTimerEditor()
+    {
+        ChargerTimerAddButton.Content = Localized("PlanChargerTimerAdd", "Add timer");
+        ChargerTimerEditorTitle.Text = Localized("PlanChargerTimerEditorTitle", "New charger timer");
+        ChargerTimerEditorCaption.Text = Localized("PlanChargerTimerEditorCaption",
+            "Preview the timer here, then save it to the charger. The list reloads from the charger after saving.");
+        ChargerTimerEnabledSwitch.Header = Localized("PlanChargerTimerEnabled", "Timer on");
+        ChargerTimerEnabledSwitch.OnContent = Localized("PlanOn", "On");
+        ChargerTimerEnabledSwitch.OffContent = Localized("PlanOff", "Off");
+        ChargerTimerSaveButton.Content = Localized("PlanChargerTimerSave", "Save timer");
+        ChargerTimerCancelButton.Content = Localized("PlanCancel", "Cancel");
+        ChargerTimerStartPicker.SelectedTime = TimeSpan.FromHours(22);
+        ChargerTimerEndPicker.SelectedTime = TimeSpan.FromHours(6);
+        ChargerTimerStartPicker.SelectedTimeChanged += (_, _) => UpdateChargerTimerPreview();
+        ChargerTimerEndPicker.SelectedTimeChanged += (_, _) => UpdateChargerTimerPreview();
+        ChargerTimerEnabledSwitch.Toggled += (_, _) => UpdateChargerTimerPreview();
+        var format = CultureInfo.CurrentCulture.DateTimeFormat;
+        foreach (var day in new[]
+                 {
+                     DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday,
+                     DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday
+                 })
+        {
+            var button = new ToggleButton
+            {
+                Content = format.GetAbbreviatedDayName(day),
+                IsChecked = true,
+                MinWidth = 44,
+                Tag = ((int)day + 6) % 7 + 1
+            };
+            var name = format.GetDayName(day);
+            AutomationProperties.SetName(button, name);
+            button.Checked += (_, _) => UpdateChargerTimerPreview();
+            button.Unchecked += (_, _) => UpdateChargerTimerPreview();
+            chargerTimerDayButtons.Add(button);
+            ChargerTimerDays.Children.Add(button);
+        }
+        UpdateChargerTimerPreview();
     }
 
     /// <summary>
@@ -137,10 +197,34 @@ public sealed partial class PlanPage
             sent ? "\uE73E" : "\uE7BA");
     }
 
-    internal void ApplyChargerSchedule(PlanChargerSchedule? value)
+    internal void ApplyChargerSchedule(PlanChargerSchedule? value, bool canWrite = false)
     {
         planChargerSchedule = value;
+        chargerTimerWritable = canWrite;
+        if (!canWrite)
+        {
+            chargerTimerEditorOpen = false;
+        }
+
         RefreshPlanChargerSchedule();
+    }
+
+    internal void ApplyChargerTimerFeedback(string message, bool sent)
+    {
+        chargerTimerBusy = false;
+        ChargerTimerFeedback.Text = message ?? string.Empty;
+        ChargerTimerFeedback.Visibility = string.IsNullOrWhiteSpace(message)
+            ? Visibility.Collapsed : Visibility.Visible;
+        ChargerTimerSaveButton.IsEnabled = !chargerTimerBusy;
+        if (sent)
+        {
+            chargerTimerEditorOpen = false;
+            ChargerTimerEditor.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            ChargerTimerEditor.Visibility = Visibility.Visible;
+        }
     }
 
     internal void ApplyCalendarWriteBack(
@@ -631,6 +715,9 @@ public sealed partial class PlanPage
         var dialog = new ContentDialog
         {
             XamlRoot = root,
+            RequestedTheme = ActualTheme,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+            CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
             Title = initial is null
                 ? Localized("PlanNewRoutineTitle", "New routine")
                 : Localized("PlanEditRoutineTitle", "Edit routine"),
@@ -991,6 +1078,9 @@ public sealed partial class PlanPage
         var dialog = new ContentDialog
         {
             XamlRoot = root,
+            RequestedTheme = ActualTheme,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+            CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
             Title = Localized("PlanRunRoutineTitle", "Run {0}?", row.Name),
             Content = body,
             PrimaryButtonText = Localized("PlanRunRoutineConfirm", "Run routine"),
@@ -1023,34 +1113,290 @@ public sealed partial class PlanPage
 
     private void RefreshPlanChargerSchedule()
     {
-        var show = Composed(TabItemId.ControlsCharging) && planChargerSchedule is { Items.Count: > 0 };
+        var placed = Composed(TabItemId.ControlsCharging);
+        var hasTimers = planChargerSchedule is { Items.Count: > 0 };
+        var show = placed && (hasTimers || chargerTimerWritable);
         ChargerScheduleSection.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        ChargerScheduleList.ItemsSource = null;
+        ChargerScheduleEmpty.Visibility = Visibility.Collapsed;
+        ChargerTimerAddButton.Visibility = placed && chargerTimerWritable && !chargerTimerEditorOpen
+            ? Visibility.Visible : Visibility.Collapsed;
+        ChargerTimerEditor.Visibility = ChargerTimerVisible();
         if (!show)
         {
-            ChargerScheduleList.ItemsSource = null;
             return;
         }
 
-        ChargerScheduleCaption.Text = Localized(
-            "PlanChargerScheduleCaption", "Timers reported by {0}.", planChargerSchedule!.Source);
+        ChargerScheduleCaption.Text = planChargerSchedule is { } schedule
+            ? Localized("PlanChargerScheduleCaption", "Timers reported by {0}.", schedule.Source)
+            : Localized("PlanChargerScheduleWritableCaption",
+                "This charger accepts a one-time timer from Hisingen.");
         ChargerScheduleHeading.Text = Localized("PlanChargerScheduleHeading", "Charger timers");
-        ChargerScheduleList.ItemsSource = planChargerSchedule.Items
-            .Select((item, index) => new PlanChargerScheduleRow
-            {
-                Name = Localized("PlanChargerTimer", "Timer {0}", index + 1),
-                DetailText = item.TimeRangeText + " · " + (item.Enabled
-                    ? Localized("PlanChargerTimerOn", "On")
-                    : Localized("PlanChargerTimerOff", "Off")),
-                AutomationName = string.Format(
-                    CultureInfo.CurrentCulture,
-                    Localized("PlanChargerTimerName", "Timer {0}, {1}, {2}"),
-                    index + 1,
-                    item.TimeRangeText,
-                    item.Enabled
-                        ? Localized("PlanChargerTimerOn", "On")
-                        : Localized("PlanChargerTimerOff", "Off"))
-            })
-            .ToArray();
-        ChargerScheduleEmpty.Visibility = Visibility.Collapsed;
+        if (planChargerSchedule is { Items.Count: > 0 } loaded)
+        {
+            ChargerScheduleList.ItemsSource = loaded.Items
+                .Select((item, index) => new PlanChargerScheduleRow
+                {
+                    Name = Localized("PlanChargerTimer", "Timer {0}", index + 1),
+                    DetailText = item.TimeRangeText + " · " + RepeatDaysText(item.RepeatDays)
+                        + " · " + (item.Enabled
+                            ? Localized("PlanChargerTimerOn", "On")
+                            : Localized("PlanChargerTimerOff", "Off")),
+                    RepeatText = RepeatDaysText(item.RepeatDays),
+                    AutomationName = string.Format(
+                        CultureInfo.CurrentCulture,
+                        Localized("PlanChargerTimerName", "Timer {0}, {1}, {2}, {3}"),
+                        index + 1,
+                        item.TimeRangeText,
+                        item.Enabled
+                            ? Localized("PlanChargerTimerOn", "On")
+                            : Localized("PlanChargerTimerOff", "Off"),
+                        RepeatDaysText(item.RepeatDays))
+                })
+                .ToArray();
+        }
+        else
+        {
+            ChargerScheduleEmpty.Text = Localized("PlanChargerScheduleEmpty",
+                "No timers are saved on this charger.");
+            ChargerScheduleEmpty.Visibility = Visibility.Visible;
+        }
+
+        UpdateChargerTimerPreview();
     }
+
+    private Visibility ChargerTimerVisible() =>
+        chargerTimerWritable && chargerTimerEditorOpen ? Visibility.Visible : Visibility.Collapsed;
+
+    private string RepeatDaysText(IReadOnlyList<int>? days)
+    {
+        if (days is not { Count: > 0 } || days.Count == 7)
+        {
+            return Localized("PlanChargerEveryDay", "Every day");
+        }
+
+        var format = CultureInfo.CurrentCulture.DateTimeFormat;
+        return string.Join(", ", days
+            .Where(day => day is >= 1 and <= 7)
+            .OrderBy(day => day)
+            .Select(day => format.GetAbbreviatedDayName((DayOfWeek)(day % 7))));
+    }
+
+    private void ChargerTimerAddClick(object sender, RoutedEventArgs e)
+    {
+        chargerTimerEditorOpen = true;
+        ChargerTimerFeedback.Visibility = Visibility.Collapsed;
+        RefreshPlanChargerSchedule();
+        ChargerTimerStartPicker.Focus(FocusState.Programmatic);
+    }
+
+    private void ChargerTimerCancelClick(object sender, RoutedEventArgs e)
+    {
+        chargerTimerEditorOpen = false;
+        ChargerTimerFeedback.Visibility = Visibility.Collapsed;
+        RefreshPlanChargerSchedule();
+    }
+
+    private void ChargerTimerSaveClick(object sender, RoutedEventArgs e)
+    {
+        if (chargerTimerBusy)
+        {
+            return;
+        }
+
+        if (BuildChargerTimerDraft() is not { } draft)
+        {
+            ChargerTimerFeedback.Text = Localized("PlanChargerTimerInvalid",
+                "Choose a start and an end that are not the same time.");
+            ChargerTimerFeedback.Visibility = Visibility.Visible;
+            return;
+        }
+
+        chargerTimerBusy = true;
+        ChargerTimerSaveButton.IsEnabled = false;
+        ChargerTimerFeedback.Text = Localized("PlanChargerTimerSaving", "Saving the timer to the charger…");
+        ChargerTimerFeedback.Visibility = Visibility.Visible;
+        ChargerTimerSaveRequested?.Invoke(this, draft);
+    }
+
+    private PlanChargerTimerDraft? BuildChargerTimerDraft()
+    {
+        var start = ChargerTimerStartPicker.SelectedTime ?? TimeSpan.FromHours(22);
+        var end = ChargerTimerEndPicker.SelectedTime ?? TimeSpan.FromHours(6);
+        if (start == end)
+        {
+            return null;
+        }
+
+        var days = chargerTimerDayButtons
+            .Where(button => button.IsChecked == true && button.Tag is int)
+            .Select(button => (int)button.Tag)
+            .Distinct()
+            .OrderBy(day => day)
+            .ToArray();
+        return new PlanChargerTimerDraft(
+            start.Hours,
+            start.Minutes,
+            end.Hours,
+            end.Minutes,
+            days,
+            ChargerTimerEnabledSwitch.IsOn,
+            planChargerSchedule?.Items.Count ?? 0);
+    }
+
+    private void UpdateChargerTimerPreview()
+    {
+        var start = ChargerTimerStartPicker.SelectedTime ?? TimeSpan.FromHours(22);
+        var end = ChargerTimerEndPicker.SelectedTime ?? TimeSpan.FromHours(6);
+        var days = chargerTimerDayButtons
+            .Where(button => button.IsChecked == true && button.Tag is int)
+            .Select(button => (int)button.Tag)
+            .OrderBy(day => day)
+            .ToArray();
+        var dayText = days.Length == 7
+            ? Localized("PlanChargerEveryDay", "Every day")
+            : days.Length == 0
+                ? Localized("PlanChargerEveryDay", "Every day")
+                : string.Join(", ", days.Select(day =>
+                    CultureInfo.CurrentCulture.DateTimeFormat.GetAbbreviatedDayName(
+                        (DayOfWeek)(day % 7))));
+        ChargerTimerPreview.Text = string.Format(
+            CultureInfo.CurrentCulture,
+            Localized("PlanChargerTimerPreview",
+                "{0} · {1:00}:{2:00}–{3:00}:{4:00} · {5}"),
+            dayText,
+            start.Hours,
+            start.Minutes,
+            end.Hours,
+            end.Minutes,
+            ChargerTimerEnabledSwitch.IsOn
+                ? Localized("PlanChargerTimerOn", "On")
+                : Localized("PlanChargerTimerOff", "Off"));
+        AutomationProperties.SetName(ChargerTimerPreview, ChargerTimerPreview.Text);
+    }
+}
+
+/// <summary>
+/// The feature gate the schedule editor and both authoring buttons share with
+/// <see cref="CommandFeature"/>. A kind is offered only when the command it would send is enabled,
+/// so the page never authors a timer the command authority will refuse.
+/// </summary>
+public static class PlanScheduleGate
+{
+    public static bool Allows(ScheduleKind kind, IReadOnlySet<string> enabledFeatures)
+    {
+        ArgumentNullException.ThrowIfNull(enabledFeatures);
+        var command = kind switch
+        {
+            ScheduleKind.GlobalCharging => CommandCase.SetGlobalChargeTimer,
+            ScheduleKind.Climate => CommandCase.SetClimateTimer,
+            _ => (CommandCase?)null
+        };
+        return command is not { } value
+            || CommandFeature.For(value) is not { } feature
+            || enabledFeatures.Contains(AppFeatures.Id(feature));
+    }
+
+    public static IReadOnlySet<ScheduleKind> Filter(
+        IEnumerable<ScheduleKind> kinds, IReadOnlySet<string> enabledFeatures)
+    {
+        ArgumentNullException.ThrowIfNull(kinds);
+        return kinds.Where(kind => Allows(kind, enabledFeatures)).ToHashSet();
+    }
+}
+
+/// <summary>
+/// A timer write stays queued at the car service until the car reports the timer back. The page
+/// records the schedule it sent, keeps the note through refreshes, and clears it only when a
+/// matching schedule arrives or a bounded lifetime expires. A null schedule list cannot prove the
+/// write landed, so the note stays until a reading arrives or the lifetime runs out.
+/// </summary>
+public sealed class PlanTimerUpdateState
+{
+    public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(10);
+
+    private Pending? pending;
+
+    public bool IsQueued(DateTimeOffset now) =>
+        pending is { } value && now >= value.RecordedAt && now - value.RecordedAt < Lifetime;
+
+    public void Record(PlanSchedule schedule, bool delete, DateTimeOffset now) =>
+        pending = new Pending(schedule, delete, now);
+
+    public void Clear() => pending = null;
+
+    /// <summary>Returns true while the write is still queued after observing a reported list.</summary>
+    public bool Observe(IReadOnlyList<PlanSchedule>? reported, DateTimeOffset now)
+    {
+        if (pending is not { } value)
+        {
+            return false;
+        }
+
+        if (!IsQueued(now))
+        {
+            pending = null;
+            return false;
+        }
+
+        if (reported is null)
+        {
+            return true;
+        }
+
+        var present = reported.Any(schedule => Matches(value.Schedule, schedule));
+        if (value.Delete ? !present : present)
+        {
+            pending = null;
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool Matches(PlanSchedule expected, PlanSchedule reported)
+    {
+        if (expected.Kind != reported.Kind)
+        {
+            return false;
+        }
+
+        if (expected.Kind == ScheduleKind.GlobalCharging)
+        {
+            return expected.StartHour == reported.StartHour
+                && expected.StartMinute == reported.StartMinute
+                && expected.EndHour == reported.EndHour
+                && expected.EndMinute == reported.EndMinute
+                && expected.IsActive == reported.IsActive;
+        }
+
+        // An edit keeps the backend id; a new timer gets one from the service. Match a new timer
+        // by its wall time, weekdays and enabled state instead of requiring an id it never had.
+        if (expected.BackendId is { Length: > 0 } id
+            && !string.Equals(id, reported.BackendId, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (expected.Index is { } index && reported.Index != index)
+        {
+            return false;
+        }
+
+        return expected.StartHour == reported.StartHour
+            && expected.StartMinute == reported.StartMinute
+            && expected.IsActive == reported.IsActive
+            && WeekdaysEqual(expected.Weekdays, reported.Weekdays);
+    }
+
+    private static bool WeekdaysEqual(
+        IReadOnlyList<PlanWeekday>? left, IReadOnlyList<PlanWeekday>? right)
+    {
+        var first = left ?? [];
+        var second = right ?? [];
+        return first.Count == second.Count
+            && first.OrderBy(day => (int)day).SequenceEqual(second.OrderBy(day => (int)day));
+    }
+
+    private sealed record Pending(PlanSchedule Schedule, bool Delete, DateTimeOffset RecordedAt);
 }

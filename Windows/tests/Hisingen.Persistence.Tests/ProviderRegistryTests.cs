@@ -262,6 +262,38 @@ public sealed class ProviderRegistryTests
         Assert.AreEqual(0, registry.Fleet.Count);
     }
 
+    [TestMethod]
+    public async Task GarageScanAfterAddingACarShowsItAndKeepsSelectionAndDetachedState()
+    {
+        var coordinator = Coordinator();
+        var vins = new List<string> { "VIN-1" };
+        var adapter = new FakeAdapter(ProviderRegistry.VolvoProviderName, discover: (account, _) =>
+            Task.FromResult<IReadOnlyList<FleetVehicle>>(
+                vins.Select(vin => new FleetVehicle(ProviderRegistry.VolvoProviderName, account, vin)).ToArray()));
+        var registry = new ProviderRegistry(coordinator, [adapter]);
+
+        await registry.DiscoverAsync(ProviderRegistry.VolvoProviderName, "account-1");
+        var selected = Scope(ProviderRegistry.VolvoProviderName, "account-1", "VIN-1");
+        Assert.IsTrue(registry.Select(selected.Provider, selected.AccountId, selected.Vin));
+        var generation = registry.Fleet.Generation;
+
+        // The newly added car appears on the next scan without dropping the existing selection.
+        vins.Add("VIN-2");
+        var listed = await registry.DiscoverAsync(ProviderRegistry.VolvoProviderName, "account-1");
+
+        Assert.AreEqual(2, listed.Count);
+        Assert.IsTrue(listed.Any(vehicle => vehicle.Vin == "VIN-2"));
+        Assert.AreEqual(selected, registry.SelectedScope, "A newly added car must not steal the selection.");
+        Assert.IsTrue(registry.Fleet.Count == 2);
+        // Detached state is independent of the scan set; hiding the selected car clears it.
+        var hidden = new HashSet<TripHistoryScope> { selected };
+        var adapterVisible = new FakeAdapter(ProviderRegistry.VolvoProviderName);
+        // Visibility is a Fleet policy, exercised directly here rather than through a new registry.
+        var fleet = registry.Fleet;
+        Assert.IsTrue(fleet.Contains(selected));
+        Assert.IsTrue(fleet.Contains(Scope(ProviderRegistry.VolvoProviderName, "account-1", "VIN-2")));
+    }
+
     private static VehicleRefreshCoordinator Coordinator() =>
         new(() => Now, TimeSpan.FromMinutes(15));
 

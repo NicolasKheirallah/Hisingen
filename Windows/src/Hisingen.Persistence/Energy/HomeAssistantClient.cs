@@ -224,7 +224,13 @@ public sealed record HomeAssistantChargerSnapshot(
     DateTimeOffset? ControlSwitchReportedAt = null,
     DateTimeOffset? PowerReportedAt = null,
     DateTimeOffset? SessionEnergyReportedAt = null,
-    DateTimeOffset? CurrentLimitReportedAt = null);
+    DateTimeOffset? CurrentLimitReportedAt = null,
+    bool? ChargingEnabled = null,
+    DateTimeOffset? ChargingEnabledReportedAt = null,
+    bool? CableLocked = null,
+    DateTimeOffset? CableLockedReportedAt = null,
+    double? VehicleBatteryPercent = null,
+    DateTimeOffset? VehicleBatteryReportedAt = null);
 
 public enum HomeAssistantClaimResult
 {
@@ -622,6 +628,49 @@ public sealed class HomeAssistantClient
         return await RequestAsync(
             baseUri!, "POST", $"/api/services/{domain}/{service}?return_response", jsonBody,
             CurrentToken(), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Writes a charger's current limit through Home Assistant's writable number entity. The
+    /// entity's own range wins when the caller supplies it; the value is otherwise capped at the
+    /// same outer bound the source app uses. No read is needed for the write itself.
+    /// </summary>
+    public async Task<double> SetCurrentLimitAsync(
+        string entityId, double amps, double minimumAmps = 0, double maximumAmps = 32,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(entityId);
+        if (!entityId.StartsWith("number.", StringComparison.Ordinal)
+            || !IsServicePart(entityId["number.".Length..]))
+        {
+            throw new ArgumentException("A current-limit entity id is not valid.", nameof(entityId));
+        }
+
+        if (!double.IsFinite(amps))
+        {
+            throw new ArgumentOutOfRangeException(nameof(amps), "The current limit must be a real number.");
+        }
+
+        if (!double.IsFinite(minimumAmps) || !double.IsFinite(maximumAmps)
+            || minimumAmps < 0 || maximumAmps < minimumAmps)
+        {
+            minimumAmps = 0;
+            maximumAmps = 32;
+        }
+
+        var clamped = ClampCurrentLimit(amps, minimumAmps, maximumAmps);
+        var body = JsonSerializer.Serialize(new { entity_id = entityId, value = clamped });
+        await CallServiceAsync("number", "set_value", body, cancellationToken).ConfigureAwait(false);
+        return clamped;
+    }
+
+    /// <summary>The value a write would send: rounded to whole amperes and kept inside the
+    /// entity's own bounds, then inside the outer bound this app always enforces.</summary>
+    public static double ClampCurrentLimit(double amps, double minimumAmps, double maximumAmps)
+    {
+        var lower = Math.Max(0, Math.Min(minimumAmps, 64));
+        var upper = Math.Max(lower, Math.Min(maximumAmps, 64));
+        return Math.Clamp(Math.Round(amps, MidpointRounding.AwayFromZero), lower, upper);
     }
 
     private static void EnsureServiceName(string domain, string service)
@@ -1242,6 +1291,9 @@ public sealed class HomeAssistantClient
                                        !name.Contains("cable", StringComparison.Ordinal):
                         map.CurrentLimit ??= state.EntityId;
                         break;
+                    case "battery" when state.Unit == "%":
+                        map.VehicleBattery ??= state.EntityId;
+                        break;
                 }
 
                 break;
@@ -1328,11 +1380,41 @@ public sealed class HomeAssistantClient
             reading.Number is { } value ? value / (IsWattHours(reading.Unit) ? 1_000 : 1) : null);
         var limit = ReadStamped(byId, map.CurrentLimit ?? map.CurrentLimitNumber, unavailable, reading =>
             reading.Number is >= 0 and <= 1000 and { } value ? value : null);
+        var enabled = ReadBinary(byId, map.ChargingEnabled, unavailable, unlockedIsOn: false);
+        var cable = ReadBinary(byId, map.CableLock, unavailable,
+            unlockedIsOn: map.CableLock is { } cableId && byId.TryGetValue(cableId, out var lockState)
+                && lockState.DeviceClass == "lock");
+        var vehicleBattery = ReadStamped(byId, map.VehicleBattery, unavailable, reading =>
+            reading.Number is >= 0 and <= 100 and { } value ? value : null);
 
         return new HomeAssistantChargerSnapshot(
             chargerId, kind, state, power.Value, sessionEnergy.Value, lifetimeEnergy.Value, observed,
             statusState is not null, unavailable, generation, statusState?.ReportedAt is not null, limit.Value,
-            PowerReportedAt: power.At, SessionEnergyReportedAt: sessionEnergy.At, CurrentLimitReportedAt: limit.At);
+            PowerReportedAt: power.At, SessionEnergyReportedAt: sessionEnergy.At, CurrentLimitReportedAt: limit.At,
+            ChargingEnabled: enabled.Value, ChargingEnabledReportedAt: enabled.At,
+            CableLocked: cable.Value, CableLockedReportedAt: cable.At,
+            VehicleBatteryPercent: vehicleBattery.Value, VehicleBatteryReportedAt: vehicleBattery.At);
+    }
+
+    private static (bool? Value, DateTimeOffset? At) ReadBinary(
+        IReadOnlyDictionary<string, HomeAssistantEntityState> byId, string? entityId,
+        List<string> unavailable, bool unlockedIsOn)
+    {
+        if (entityId is null || !byId.TryGetValue(entityId, out var state))
+        {
+            return default;
+        }
+
+        if (state.IsUnavailable)
+        {
+            unavailable.Add(entityId);
+            return default;
+        }
+
+        var on = state.State switch { "on" => true, "off" => false, _ => (bool?)null };
+        return on is { } value
+            ? (unlockedIsOn ? !value : value, state.ReportedAt)
+            : default;
     }
 
     private static (double? Value, DateTimeOffset? At) ReadStamped(

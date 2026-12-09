@@ -1,6 +1,44 @@
+using System.Collections.Concurrent;
 using Hisingen.Domain;
 
 namespace Hisingen.Persistence.Providers;
+
+/// <summary>
+/// The readable identity, equipment and control settings in the Polestar GetMyCars payload.
+/// Every field is optional: a null stays absent rather than becoming false or an empty string.
+/// These are backend statements for the Car inspector; command permission still comes from the
+/// shared authority and the profile's supported command set.
+/// </summary>
+public sealed record CarBackendCapabilities(
+    bool? AccountLinked = null,
+    bool? AccountOwner = null,
+    string? RegistrationPlate = null,
+    string? InstalledSoftwareVersion = null,
+    string? BatterySerial = null,
+    string? ModelName = null,
+    string? ModelYear = null,
+    string? Market = null,
+    bool? PerformanceSoftwareUpgrade = null,
+    bool? SunroofControl = null,
+    bool? PlugAndCharge = null,
+    IReadOnlyList<CarHandoverField>? Equipment = null,
+    CarControlSettings? ControlSettings = null,
+    IReadOnlyList<string>? RawFields = null);
+
+/// <summary>The numeric and tri-state limits the backend advertises for this vehicle's controls.</summary>
+public sealed record CarControlSettings(
+    int? ChargeLocationMaximum = null,
+    int? TimersPerLocationMaximum = null,
+    int? DepartureTimesPerLocationMaximum = null,
+    int? ClimateTimerMaximum = null,
+    bool? LocationDepartureTimes = null,
+    bool? LocationAmperage = null,
+    bool? LocationOptimisation = null,
+    int? TemperatureMinimum = null,
+    int? TemperatureMaximum = null,
+    bool? FrontSeatSettings = null,
+    bool? RearSeatSettings = null,
+    bool? SteeringWheelSettings = null);
 
 /// <summary>What the car service says about the car as built. Absent fields stay null.</summary>
 public sealed record CarEquipment(
@@ -184,3 +222,78 @@ public sealed record PolestarCarData(
 }
 
 public sealed record ClimateScheduleObservation(DateTimeOffset ObservedAt, bool Complete);
+
+/// <summary>
+/// How long each optional C3 read may serve a later refresh. The macOS client caches these
+/// readings for 15 seconds to an hour; Windows polls more slowly, so the same policy is expressed
+/// over a five-to-ninety-minute window. Nothing here changes what a read means, only how often the
+/// service is asked.
+/// </summary>
+internal static class C3OptionalReadPolicy
+{
+    /// <summary>Readings a command or the car's own state can change within a refresh cycle.</summary>
+    public static readonly TimeSpan Live = TimeSpan.FromMinutes(5);
+
+    /// <summary>Charging settings and timers, which a reader edits deliberately.</summary>
+    public static readonly TimeSpan Settings = TimeSpan.FromMinutes(30);
+
+    /// <summary>Static facts: equipment, software, saved charge locations.</summary>
+    public static readonly TimeSpan Static = TimeSpan.FromMinutes(90);
+}
+
+/// <summary>
+/// Per-reading cache and single-flight coalescing for the C3 optional reads. A successful decode is
+/// kept for its reading's lifetime, so a refresh does not ask the same endpoint twice; concurrent
+/// callers for the same reading share one in-flight request. An empty or refused answer is not
+/// cached here - the client's own stand-down handles it - so a temporary failure cannot pin an
+/// empty value for the whole lifetime.
+/// </summary>
+internal sealed class C3ReadCache
+{
+    private readonly ConcurrentDictionary<string, Entry> entries = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Lazy<Task<object?>>> flights = new(StringComparer.Ordinal);
+
+    private readonly record struct Entry(DateTimeOffset ExpiresAt, object? Value);
+
+    public bool TryGet<T>(string key, DateTimeOffset now, out T? value)
+    {
+        if (entries.TryGetValue(key, out var entry) && entry.ExpiresAt > now)
+        {
+            value = entry.Value is T typed ? typed : default;
+            return true;
+        }
+
+        value = default;
+        return false;
+    }
+
+    public void Store<T>(string key, DateTimeOffset now, TimeSpan lifetime, T? value)
+    {
+        if (value is not null && lifetime > TimeSpan.Zero)
+        {
+            entries[key] = new Entry(now + lifetime, value);
+        }
+    }
+
+    /// <summary>Runs one fetch for a key and hands its answer to every caller already waiting.</summary>
+    public async Task<T?> CoalesceAsync<T>(string key, Func<Task<T?>> fetch)
+    {
+        var lazy = flights.GetOrAdd(key,
+            _ => new Lazy<Task<object?>>(async () => (object?)await fetch().ConfigureAwait(false)));
+        try
+        {
+            var result = await lazy.Value.ConfigureAwait(false);
+            return result is T typed ? typed : default;
+        }
+        finally
+        {
+            flights.TryRemove(new KeyValuePair<string, Lazy<Task<object?>>>(key, lazy));
+        }
+    }
+
+    public void Clear()
+    {
+        entries.Clear();
+        flights.Clear();
+    }
+}

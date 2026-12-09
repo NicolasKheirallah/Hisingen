@@ -79,7 +79,8 @@ public sealed partial class MainWindow
             new Dictionary<string, string>(request.Parameters, StringComparer.Ordinal),
             PlanCommandFeature(request.Command),
             request.Command.ToString(),
-            RequiresConfirmation: false);
+            RequiresConfirmation: false,
+            PreviousChargeTarget: PreviousChargeTargetFor(request.Command));
         plan.SetCommandSending(request.Command);
         try
         {
@@ -121,6 +122,14 @@ public sealed partial class MainWindow
         _ => AppFeature.RemoteCharging
     });
 
+    /// <summary>
+    /// A charge-target undo needs the value the car held before this dispatch. The last Now
+    /// snapshot is the source of that answer; without it the authority offers no target undo
+    /// rather than guessing a previous percentage.
+    /// </summary>
+    private int? PreviousChargeTargetFor(CommandCase command) =>
+        command == CommandCase.SetChargeTarget ? lastNowSnapshot?.ChargeTargetPercentage : null;
+
     /// <summary>Re-sends a receipt only when its command and values are known without guessing.</summary>
     private void RetryReceipt(CommandReceiptViewModel receipt)
     {
@@ -151,6 +160,11 @@ public sealed partial class MainWindow
             CommandCase.SetAmpLimit => NowQuickControl.CurrentLimit,
             CommandCase.StartChargingOverride or CommandCase.StopChargingOverride =>
                 NowQuickControl.Charging,
+            CommandCase.StartClimate or CommandCase.StopClimate
+                or CommandCase.StartPreCleaning or CommandCase.StopPreCleaning => NowQuickControl.Climate,
+            CommandCase.OpenWindows or CommandCase.CloseWindows => NowQuickControl.Windows,
+            CommandCase.OpenTailgate or CommandCase.CloseTailgate => NowQuickControl.Tailgate,
+            CommandCase.StartEngine or CommandCase.StopEngine => NowQuickControl.Climate,
             _ => NowQuickControl.Locks
         };
         OnCommandRequested(this, new NowCommandRequest(
@@ -273,7 +287,8 @@ public sealed partial class MainWindow
             request.Command, scope,
             new Dictionary<string, string>(request.Parameters, StringComparer.Ordinal),
             AppFeatures.Id(feature), request.Command.ToString(),
-            RequiresConfirmation: false);
+            RequiresConfirmation: false,
+            PreviousChargeTarget: PreviousChargeTargetFor(request.Command));
         if (!commandDispatchGate.Wait(0))
         {
             Report(new CommandMessage(Localized(
@@ -346,12 +361,15 @@ public sealed partial class MainWindow
         var dialog = new ContentDialog
         {
             XamlRoot = RootPanel.XamlRoot,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+            CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
             Title = label,
             Content = field,
             PrimaryButtonText = Localized("Save", "Save"),
             CloseButtonText = Localized("Cancel", "Cancel"),
             IsPrimaryButtonEnabled = false
         };
+        DialogTheme.Apply(dialog);
         field.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = LimitStepping.Entry(field.Text, limits) is not null;
         try
         {

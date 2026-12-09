@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.Windows.AppLifecycle;
 using Hisingen.App.Platform;
 using Hisingen.App.Views;
+using Hisingen.App.Views.Car;
 using Hisingen.App.Views.History;
 using Hisingen.App.Views.Settings;
 using Hisingen.Domain;
@@ -101,7 +102,12 @@ public sealed partial class App
             var tyres = NowTelemetry.Wheels.Select(wheel => (Wheel: wheel, Value: TyreValue(reading, wheel)))
                 .Where(item => item.Value is not null)
                 .Select(item => new Views.Car.CarInfoReading(PositionText(item.Wheel), item.Value, source,
-                    tyresAt, key: item.Wheel))
+                    tyresAt, key: item.Wheel,
+                    tyrePosition: TyrePositionOf(item.Wheel),
+                    tyreWarning: TyreWarningOf(reading, item.Wheel),
+                    tyreSensor: NowTelemetry.Number(reading, NowTelemetry.TyrePressure(item.Wheel)) is null
+                        ? Views.Car.CarTyreSensor.Inferred
+                        : Views.Car.CarTyreSensor.Measured))
                 .ToArray();
             if (tyres.Length > 0)
             {
@@ -221,11 +227,13 @@ public sealed partial class App
             cards.Add(brakes);
         }
 
-        var sessions = CarSessionsOf(scope);
-        var trips = CarTripsOf(scope);
+        var sessions = CarSessionsOf(scope, out var sessionsUnreadable);
+        var trips = CarTripsOf(scope, out var tripsUnreadable);
+        var commandAudits = CarCommandAuditsOf(scope, out var commandsUnreadable);
+        var activityUnreadable = sessionsUnreadable || tripsUnreadable || commandsUnreadable;
         var batteryHistory = CarBatteryHistoryOf(scope);
         var batteryHealth = CarBatteryHealthOf(scope, reading, carData, batteryHistory);
-        if (CarActivityCardOf(sessions, trips, source, format) is { } activity)
+        if (CarActivityCardOf(sessions, trips, commandAudits, source, format) is { } activity)
         {
             cards.Add(activity);
         }
@@ -241,6 +249,29 @@ public sealed partial class App
         {
             advertised = VolvoAdvertisedCapabilities(selectedCar.VolvoCapabilities);
         }
+
+        var parkingAddress = cards
+            .FirstOrDefault(card => string.Equals(card.Id, "parking", StringComparison.Ordinal))
+            ?.Rows.FirstOrDefault(row => row.Label.Equals(
+                Localized("Car.Info.Address", "Address"), StringComparison.CurrentCultureIgnoreCase))
+            ?.Value;
+        var chargingState = VehicleReadouts.ChargingStateOf(reading);
+        var chargingName = chargingState switch
+        {
+            DomainChargingState.Charging or DomainChargingState.SmartCharging
+                => Localized("Car.Data.Charging", "Charging"),
+            DomainChargingState.Idle => Localized("Car.Data.NotCharging", "Not charging"),
+            DomainChargingState.Paused => Localized("Car.Data.ChargingPaused", "Charging paused"),
+            DomainChargingState.Scheduled => Localized("Car.Data.ChargingScheduled", "Charging scheduled"),
+            DomainChargingState.Complete => Localized("Car.Data.ChargeComplete", "Charge complete"),
+            DomainChargingState.Discharging => Localized("Car.Data.Discharging", "Discharging"),
+            DomainChargingState.Fault => Localized("Car.Data.ChargeError", "Charging fault"),
+            _ => null
+        };
+        var backend = polestarCommandCapabilities is { } capabilityCache
+            && capabilityCache.Scope == scope
+                ? capabilityCache.Profile.Backend
+                : null;
 
         return new Views.Car.CarInfoDetails
         {
@@ -271,9 +302,11 @@ public sealed partial class App
             BatteryRawFields = carData?.BatteryRawFields,
             AirQualityRawFields = carData?.AirQuality?.RawFields,
             SoftwareRawFields = carData?.Software?.RawFields,
-            ActivityState = cards.Any(card => string.Equals(card.Id, "activity", StringComparison.Ordinal))
-                ? Views.Car.CarInfoState.Ready
-                : Views.Car.CarInfoState.Empty,
+            ActivityState = activityUnreadable
+                ? Views.Car.CarInfoState.Unreadable
+                : cards.Any(card => string.Equals(card.Id, "activity", StringComparison.Ordinal))
+                    ? Views.Car.CarInfoState.Ready
+                    : Views.Car.CarInfoState.Empty,
             AdvertisedCapabilities = advertised,
             ReleaseNotes = carData?.Software?.ReleaseNotes,
             Cards = cards,
@@ -286,7 +319,15 @@ public sealed partial class App
             HandoverSessions = sessions,
             HandoverTrips = trips,
             OdometerKm = odometer,
-            LastReadingAt = reportedAt
+            LastReadingAt = reportedAt,
+            BatteryPercent = Number(reading, VolvoProvider.BatteryChargeLevelKey),
+            RangeKm = Number(reading, VolvoProvider.ElectricRangeKey),
+            ChargeTargetPercent = Number(reading, VolvoProvider.TargetChargeLevelKey) is { } target
+                ? (int)Math.Round(target) : null,
+            ChargingStateName = chargingName,
+            ParkingAddress = parkingAddress,
+            EquipmentDetails = backend?.Equipment,
+            BatterySerial = backend?.BatterySerial
         };
     }
 
@@ -369,7 +410,8 @@ public sealed partial class App
         var rows = new List<Views.Car.CarInfoReading>();
         foreach (var key in NowTelemetry.Openings)
         {
-            var state = OpeningText(NowTelemetry.Opening(reading, key));
+            var openingState = NowTelemetry.Opening(reading, key);
+            var state = OpeningText(openingState);
             if (state is null)
             {
                 continue;
@@ -384,7 +426,11 @@ public sealed partial class App
                     : Localized("Car.Info.Unlocked", "Unlocked"));
             }
 
-            rows.Add(new Views.Car.CarInfoReading(PositionText(key), value, source, at, key: key));
+            rows.Add(new Views.Car.CarInfoReading(PositionText(key), value, source, at,
+                key: key, openingState: openingState,
+                locked: key.EndsWith("Door", StringComparison.Ordinal) || key == "tailgate"
+                    ? locked
+                    : null));
         }
 
         return rows.Count == 0
@@ -590,6 +636,26 @@ public sealed partial class App
             : string.Format(CultureInfo.CurrentCulture,
                 "{0:0} km/h", kilometresPerHour);
 
+    private static TyrePosition TyrePositionOf(string wheel) => wheel switch
+    {
+        "frontLeft" => TyrePosition.FrontLeft,
+        "frontRight" => TyrePosition.FrontRight,
+        "rearLeft" => TyrePosition.RearLeft,
+        _ => TyrePosition.RearRight
+    };
+
+    private static Views.Car.CarTyreWarning TyreWarningOf(
+        ReadingSnapshot? reading, string wheel) => NowTelemetry.Number(
+            reading, NowTelemetry.TyreWarning(wheel)) switch
+        {
+            (int)NowTyreWarning.None => Views.Car.CarTyreWarning.None,
+            (int)NowTyreWarning.Low => Views.Car.CarTyreWarning.Low,
+            (int)NowTyreWarning.VeryLow => Views.Car.CarTyreWarning.VeryLow,
+            (int)NowTyreWarning.High => Views.Car.CarTyreWarning.High,
+            (int)NowTyreWarning.SensorFault => Views.Car.CarTyreWarning.SensorFault,
+            _ => Views.Car.CarTyreWarning.Unknown
+        };
+
     /// <summary>The Volvo energy-capability answers as the same domain flags the Car card draws.</summary>
     private static IReadOnlyDictionary<VehicleCapability, bool>? VolvoAdvertisedCapabilities(
         IReadOnlyDictionary<string, VolvoCapabilityFlag>? flags)
@@ -658,14 +724,109 @@ public sealed partial class App
                 source, reading?.FetchedAt));
         }
 
+        if (polestarCommandCapabilities is { } cached && cached.Scope == scope
+            && cached.Profile.Backend is { } backend)
+        {
+            void Add(string key, string fallback, string? value, bool info = false)
+            {
+                if (!string.IsNullOrWhiteSpace(value))
+                {
+                    rows.Add(new Views.Car.CarInfoReading(
+                        Localized(key, fallback), value, source, reading?.FetchedAt, isInfo: info));
+                }
+            }
+
+            Add("Car.Info.AccountLinked", "Account linked to vehicle",
+                backend.AccountLinked switch
+                {
+                    true => Localized("Car.Data.Yes", "Yes"),
+                    false => Localized("Car.Data.No", "No"),
+                    _ => null
+                });
+            Add("Car.Info.AccountOwner", "Account owns vehicle",
+                backend.AccountOwner switch
+                {
+                    true => Localized("Car.Data.Yes", "Yes"),
+                    false => Localized("Car.Data.No", "No"),
+                    _ => null
+                });
+            Add("Car.Info.BackendRegistration", "Backend registration plate", backend.RegistrationPlate);
+            Add("Car.Info.BackendSoftware", "Backend-reported software",
+                backend.InstalledSoftwareVersion, info: true);
+            Add("Car.Info.BatterySerial", "Battery pack serial", backend.BatterySerial);
+            Add("Car.Info.PerformanceUpgrade", "Performance software upgrade",
+                backend.PerformanceSoftwareUpgrade == true ? Localized("Car.Data.Available", "Available") : null);
+            Add("Car.Info.SunroofControl", "Sunroof control",
+                backend.SunroofControl switch
+                {
+                    true => Localized("Car.Info.ReportedSupported", "Reported supported"),
+                    false => Localized("Car.Info.NotReportedByBackend", "Not reported"),
+                    _ => null
+                });
+            Add("Car.Info.PlugAndCharge", "Plug & charge",
+                backend.PlugAndCharge switch
+                {
+                    true => Localized("Car.Info.ReportedSupported", "Reported supported"),
+                    false => Localized("Car.Info.NotReportedByBackend", "Not reported"),
+                    _ => null
+                });
+            Add("Car.Info.EffectiveCommands", "Effective remote commands",
+                cached.Profile.Supported.Count > 0
+                    ? string.Format(CultureInfo.CurrentCulture,
+                        Localized("Car.Info.CommandCount", "{0} commands available in this profile"),
+                        cached.Profile.Supported.Count)
+                    : Localized("Car.Info.NoCommands", "No command was confirmed by the profile"),
+                info: true);
+
+            foreach (var detail in backend.Equipment ?? [])
+            {
+                rows.Add(new Views.Car.CarInfoReading(detail.Title, detail.Value, source, reading?.FetchedAt));
+            }
+
+            if (backend.ControlSettings is { } settings)
+            {
+                void Limit(string key, string fallback, int? value) => Add(key, fallback,
+                    value?.ToString(CultureInfo.CurrentCulture));
+                void Flag(string key, string fallback, bool? value) => Add(key, fallback, value switch
+                {
+                    true => Localized("Car.Info.Supported", "Supported"),
+                    false => Localized("Car.Info.NotReportedByBackend", "Not reported"),
+                    _ => null
+                });
+
+                Limit("Car.Info.ChargeLocationLimit", "Charging locations", settings.ChargeLocationMaximum);
+                Limit("Car.Info.TimersPerLocation", "Timers per location", settings.TimersPerLocationMaximum);
+                Limit("Car.Info.DeparturePerLocation", "Departure times per location",
+                    settings.DepartureTimesPerLocationMaximum);
+                Limit("Car.Info.ClimateTimerLimit", "Climate timers", settings.ClimateTimerMaximum);
+                Flag("Car.Info.LocationDeparture", "Location departure times",
+                    settings.LocationDepartureTimes);
+                Flag("Car.Info.LocationAmperage", "Location current limits", settings.LocationAmperage);
+                Flag("Car.Info.LocationOptimisation", "Location optimised charging",
+                    settings.LocationOptimisation);
+                if (settings.TemperatureMinimum is { } minimum && settings.TemperatureMaximum is { } maximum)
+                {
+                    Add("Car.Info.TemperatureRange", "Climate temperature range",
+                        string.Format(CultureInfo.CurrentCulture, "{0:0}–{1:0} °C", minimum, maximum));
+                }
+            }
+
+            foreach (var raw in backend.RawFields ?? [])
+            {
+                rows.Add(new Views.Car.CarInfoReading(
+                    Localized("Car.Info.RawField", "Raw field"), raw, source, reading?.FetchedAt, isRaw: true));
+            }
+        }
+
         return new Views.Car.CarInfoCard("provider-scope",
             Localized("Car.Info.ProviderScope", "Provider Access & Scope"), "Access", rows,
             new Views.Car.CarInfoProvenance(source, reading?.FetchedAt));
     }
 
     /// <summary>Stored charging sessions for the handover folder; location names are ignored.</summary>
-    private IReadOnlyList<CarHandoverSession> CarSessionsOf(TripHistoryScope scope)
+    private IReadOnlyList<CarHandoverSession> CarSessionsOf(TripHistoryScope scope, out bool unreadable)
     {
+        unreadable = false;
         if (history is null)
         {
             return [];
@@ -673,7 +834,7 @@ public sealed partial class App
 
         try
         {
-            return history.Read(scope, HistoryKind.ChargingSession, limit: 100)
+            return history.Read(scope, HistoryKind.ChargingSession, limit: int.MaxValue)
                 .Select(record =>
                 {
                     using var document = JsonDocument.Parse(record.Payload);
@@ -689,24 +850,61 @@ public sealed partial class App
                         Number(root, "startSoc", "startBatteryPercent"),
                         Number(root, "endSoc", "endBatteryPercent"),
                         Number(root, "storedCost", "cost"),
-                        String(root, "currencySymbol") ?? String(root, "currency"));
+                        String(root, "currencySymbol") ?? String(root, "currency"),
+                        String(root, "energySource") ?? String(root, "source")
+                            ?? String(root, "energySourceName"),
+                        String(root, "energyConfidence") ?? String(root, "confidence"),
+                        String(root, "wallboxName") ?? String(root, "chargerName")
+                            ?? String(root, "wallbox"),
+                        Number(root, "wallboxEnergyKwh") ?? Number(root, "wallboxEnergy"));
                 })
                 .ToArray();
         }
         catch (Exception exception) when (exception is JsonException or IOException)
         {
+            unreadable = true;
             return [];
         }
     }
 
-    private IReadOnlyList<DetectedTrip> CarTripsOf(TripHistoryScope scope)
+    private IReadOnlyList<DetectedTrip> CarTripsOf(TripHistoryScope scope, out bool unreadable)
     {
+        unreadable = false;
         try
         {
-            return trips?.ReadTrips(scope, limit: 100) ?? [];
+            return trips?.ReadTrips(scope, limit: int.MaxValue) ?? [];
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException)
         {
+            unreadable = true;
+            return [];
+        }
+    }
+
+    /// <summary>The latest remote command receipts, read-only, for the Car activity card.</summary>
+    private IReadOnlyList<CarActivityCommand> CarCommandAuditsOf(
+        TripHistoryScope scope, out bool unreadable)
+    {
+        unreadable = false;
+        if (receipts is not { } store)
+        {
+            return [];
+        }
+
+        try
+        {
+            return store.ReadAll(scope)
+                .Select(receipt => new CarActivityCommand(
+                    receipt.Command,
+                    receipt.IssuedAt,
+                    CommandObservation.AuditOutcome(receipt),
+                    receipt.OutcomeUncertain))
+                .ToArray();
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("car-command-history", exception);
+            unreadable = true;
             return [];
         }
     }
@@ -980,7 +1178,7 @@ public sealed partial class App
 
     private Views.Car.CarInfoCard? CarActivityCardOf(
         IReadOnlyList<CarHandoverSession> sessions, IReadOnlyList<DetectedTrip> trips,
-        string source, FormatPolicy format)
+        IReadOnlyList<CarActivityCommand> commands, string source, FormatPolicy format)
     {
         var rows = new List<(DateTimeOffset At, Views.Car.CarInfoReading Row)>();
         if (sessions.MaxBy(session => session.StartedAt) is { } session)
@@ -998,12 +1196,31 @@ public sealed partial class App
                 format.FormatDistance(trip.DistanceKm), source, trip.EndedAt)));
         }
 
-        return rows.Count == 0
-            ? null
-            : new Views.Car.CarInfoCard("activity",
-                Localized("Car.Info.Activity", "Activity History"), "Service",
-                rows.OrderByDescending(entry => entry.At).Take(3).Select(entry => entry.Row).ToArray(),
-                new Views.Car.CarInfoProvenance(source, rows.Max(entry => entry.At)));
+        foreach (var command in commands.OrderByDescending(item => item.IssuedAt).Take(4))
+        {
+            var label = Localized("Command." + command.Command, command.Command.ToString());
+            rows.Add((command.IssuedAt, new Views.Car.CarInfoReading(
+                label,
+                command.Outcome,
+                Localized("Car.Info.CommandAuditSource", "Remote command receipt"),
+                command.IssuedAt,
+                isWarning: command.OutcomeUncertain,
+                isInfo: !command.OutcomeUncertain)));
+        }
+
+        if (rows.Count == 0)
+        {
+            return null;
+        }
+
+        var latest = rows
+            .OrderByDescending(entry => entry.At)
+            .Take(6)
+            .Select(entry => entry.Row)
+            .ToArray();
+        return new Views.Car.CarInfoCard("activity",
+            Localized("Car.Info.Activity", "Activity History"), "Service",
+            latest, new Views.Car.CarInfoProvenance(source, rows.Max(entry => entry.At)));
     }
 
     /// <summary>The in-service date the reader entered; the provider does not report warranty terms.</summary>
@@ -1023,6 +1240,21 @@ public sealed partial class App
 
     /// <summary>The window the shell pages are drawn in; file pickers need its HWND.</summary>
     internal nint CarWindowHandle => window is null ? 0 : WindowNative.GetWindowHandle(window);
+
+    /// <summary>The reader's saved nickname for the selected car, never a model-name substitute.</summary>
+    internal string? CarNickname
+    {
+        get
+        {
+            if (session?.SelectedScope() is not { } scope || preferences is not { } store)
+            {
+                return null;
+            }
+
+            var nickname = VehiclePreferenceStore.Nickname(store, scope.Vin);
+            return string.IsNullOrWhiteSpace(nickname) ? null : nickname;
+        }
+    }
 
     /// <summary>Service intervals exactly as the car reported them, or null when it reported none.
     /// Volvo's diagnostics strings (the preferred workshop) arrive beside the numeric reading.</summary>

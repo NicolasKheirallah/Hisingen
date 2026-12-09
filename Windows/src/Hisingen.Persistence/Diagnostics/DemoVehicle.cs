@@ -43,7 +43,7 @@ public static class DemoVehicle
             FetchedAt: now);
 
     /// <summary>True when <paramref name="vin"/> is the demo vehicle's VIN.</summary>
-    public static bool IsDemoVin(string? vin) => string.Equals(vin, Vin, StringComparison.Ordinal);
+    public static bool IsDemoVin(string? vin) => string.Equals(vin, Vin, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>False for the demo vehicle. Stores call this before any write.</summary>
     public static bool MayPersist(string? vin) => !IsDemoVin(vin);

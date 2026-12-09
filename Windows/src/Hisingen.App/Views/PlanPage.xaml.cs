@@ -50,7 +50,9 @@ public enum PlanPlannerNotice
     PricesUnavailable,
     ChargeLongerThanOutlook,
     PricesArriveLater,
-    SpotNotConfigured
+    SpotNotConfigured,
+    PlannerNotConfigured,
+    DemandCapNoData
 }
 
 /// <summary>Read-only planner and charging figures. Nothing here fabricates a value.</summary>
@@ -206,6 +208,7 @@ public sealed partial class PlanPage : Page
     private static readonly IReadOnlyList<PlanSchedule> NoSchedules = [];
 
     private readonly Dictionary<string, PlanSchedule> scheduleByIdentity = new(StringComparer.Ordinal);
+    private readonly PlanTimerUpdateState timerUpdates = new();
 
     private IReadOnlyList<PlanSchedule> schedules = NoSchedules;
     private DateTimeOffset referenceNow = DateTimeOffset.UtcNow;
@@ -257,6 +260,7 @@ public sealed partial class PlanPage : Page
     private double? chargeLocationLatitude;
     private double? chargeLocationLongitude;
     private bool scheduleSaving;
+    private int receiptCount;
 
     public PlanPage()
     {
@@ -291,6 +295,9 @@ public sealed partial class PlanPage : Page
     public event EventHandler<NowReceiptActionRequest>? ReceiptActionRequested;
 
     public event EventHandler<string>? SettingsRequested;
+
+    /// <summary>A read-only retry that works without a command host.</summary>
+    public event EventHandler? RetryRequested;
 
     public event Action<string, NowHomeChargerAction>? HomeChargerActionRequested;
 
@@ -340,6 +347,18 @@ public sealed partial class PlanPage : Page
 
     public Visibility EmptyVisibility =>
         isLoading || schedules.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
+
+    /// <summary>Applies the shell's refresh state so the page can name a real loading pass.</summary>
+    public void ApplyLoading(bool value)
+    {
+        if (isLoading == value)
+        {
+            return;
+        }
+
+        isLoading = value;
+        Refresh();
+    }
 
     /// <summary>Applies the locale and clock preference before any time is formatted.</summary>
     public void ApplyFormatPolicy(FormatPolicy? policy)
@@ -408,9 +427,27 @@ public sealed partial class PlanPage : Page
         schedules = applied ?? NoSchedules;
         referenceNow = now;
         isCharging = charging;
-        timerUpdateQueued = timerUpdatePending;
+        // A queued timer write survives the refresh that did not yet report it. The tracker
+        // clears only on the matching schedule or its bounded lifetime.
+        var stillQueued = timerUpdates.Observe(applied, now);
+        timerUpdateQueued = timerUpdatePending || stillQueued;
         isLoading = false;
         Refresh();
+    }
+
+    /// <summary>
+    /// Records the onboard schedule just handed to the command authority so the queued note is
+    /// not lost when the next refresh still shows the car's previous timers.
+    /// </summary>
+    internal void NoteTimerUpdateQueued(PlanSchedule schedule, bool delete) =>
+        timerUpdates.Record(schedule, delete, DateTimeOffset.UtcNow);
+
+    /// <summary>Drops the queued note after a write the authority definitely refused.</summary>
+    internal void ClearTimerUpdateQueued()
+    {
+        timerUpdates.Clear();
+        timerUpdateQueued = false;
+        RefreshSchedules();
     }
 
     /// <summary>A reader-picked departure stays in the panel; it is never sent to the car.</summary>
@@ -659,14 +696,39 @@ public sealed partial class PlanPage : Page
             format.EffectiveClock == ClockCycle.TwelveHour ? "hh:mm tt" : "HH:mm",
             CultureInfo.InvariantCulture);
 
-    /// <summary>Feeds the mounted receipt card. No receipt hides the card; nothing is inferred.</summary>
-    public void ApplyReceipt(CommandReceiptViewModel? applied)
+    /// <summary>
+    /// Feeds every open receipt. The first uses the fixed card; further receipts get their own
+    /// cards in order. No receipt hides the group; nothing is inferred.
+    /// </summary>
+    public void ApplyReceipts(IReadOnlyList<CommandReceiptViewModel>? applied)
     {
-        PlanReceiptCard.ViewModel = applied ?? new CommandReceiptViewModel();
+        var receipts = applied ?? [];
+        receiptCount = receipts.Count;
+        PlanReceiptCard.ViewModel = receipts.Count > 0 ? receipts[0] : new CommandReceiptViewModel();
         PlanReceiptCard.ReducedMotion = !NowMotion.AnimationsEnabled;
-        PlanReceiptCard.Visibility = applied is null || !Composed(TabItemId.VehicleReceipts)
-            ? Visibility.Collapsed : Visibility.Visible;
+        PlanReceiptCard.Visibility = receipts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        PlanExtraReceiptCards.Children.Clear();
+        foreach (var receipt in receipts.Skip(1))
+        {
+            var card = new CommandReceiptCard
+            {
+                ViewModel = receipt,
+                ReducedMotion = !NowMotion.AnimationsEnabled
+            };
+            WireReceiptCard(card);
+            PlanExtraReceiptCards.Children.Add(card);
+        }
+
+        var composed = Composed(TabItemId.VehicleReceipts);
+        PlanReceiptGroup.Visibility = composed && receipts.Count > 0
+            ? Visibility.Visible : Visibility.Collapsed;
+        PlanExtraReceiptCards.Visibility = receipts.Count > 1
+            ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    /// <summary>Single-receipt compatibility for a caller that has only the newest one.</summary>
+    public void ApplyReceipt(CommandReceiptViewModel? applied) =>
+        ApplyReceipts(applied is null ? null : new[] { applied });
 
     /// <summary>Masks schedule identifiers that can contain a VIN when redaction is on.</summary>
     public void ApplyPrivacyRedaction(bool enabled)
@@ -747,23 +809,22 @@ public sealed partial class PlanPage : Page
         ResumeScheduleButton.Click += (_, _) => RequestChargingOverride(start: false);
         AddLocationButton.Click += async (_, _) => await AddChargeLocationAsync();
         PlanPlannerCard.OpenPlanRequested += (_, _) => PlannerOpenPlanRequested?.Invoke(this, EventArgs.Empty);
-        PlanReceiptCard.VerifyRequested += (_, _) =>
-            RaiseReceipt(NowReceiptAction.Verify);
-        PlanReceiptCard.DismissRequested += (_, _) =>
-            RaiseReceipt(NowReceiptAction.Dismiss);
-        PlanReceiptCard.RetryRequested += (_, _) =>
-            RaiseReceipt(NowReceiptAction.Retry);
-        PlanReceiptCard.AuthorizeRequested += (_, _) =>
-            RaiseReceipt(NowReceiptAction.Authorize);
-        PlanReceiptCard.UndoRequested += (_, _) =>
-            RaiseReceipt(NowReceiptAction.Undo);
-        PlanReceiptCard.DismissFeedbackRequested += (_, _) =>
-            RaiseReceipt(NowReceiptAction.DismissFeedback);
+        WireReceiptCard(PlanReceiptCard);
     }
 
-    private void RaiseReceipt(NowReceiptAction action) =>
+    private void WireReceiptCard(CommandReceiptCard card)
+    {
+        card.VerifyRequested += (_, _) => RaiseReceipt(card, NowReceiptAction.Verify);
+        card.DismissRequested += (_, _) => RaiseReceipt(card, NowReceiptAction.Dismiss);
+        card.RetryRequested += (_, _) => RaiseReceipt(card, NowReceiptAction.Retry);
+        card.AuthorizeRequested += (_, _) => RaiseReceipt(card, NowReceiptAction.Authorize);
+        card.UndoRequested += (_, _) => RaiseReceipt(card, NowReceiptAction.Undo);
+        card.DismissFeedbackRequested += (_, _) => RaiseReceipt(card, NowReceiptAction.DismissFeedback);
+    }
+
+    private void RaiseReceipt(CommandReceiptCard card, NowReceiptAction action) =>
         ReceiptActionRequested?.Invoke(this,
-            new NowReceiptActionRequest(action, PlanReceiptCard.ViewModel?.ReceiptId));
+            new NowReceiptActionRequest(action, card.ViewModel?.ReceiptId));
 
     private static FormatPolicy CreateFormat() =>
         new(LocaleCatalog.Resolve(CultureInfo.CurrentUICulture.Name));
@@ -824,8 +885,7 @@ public sealed partial class PlanPage : Page
                 TabItemId.ControlsCharging, featureEnabled, capability, signedIn,
                 reported || schedules.Count > 0 ? PlacementMode.Drawable : PlacementMode.NotReported);
 
-    private bool PlannerFeatureEnabled =>
-        FeatureEnabled(AppFeature.SmartChargingPlanner) || featureEnabled;
+    private bool PlannerFeatureEnabled => FeatureEnabled(AppFeature.SmartChargingPlanner);
 
     private PlacementMode PlannerMode => !Composed(TabItemId.ControlsChargingPlanner)
         ? PlacementMode.SwitchedOff
@@ -866,6 +926,231 @@ public sealed partial class PlanPage : Page
         RefreshComposedChrome();
         RefreshPlanParityState();
         RefreshPlanParityFromHost();
+        RefreshPageState();
+        RefreshAccessibility();
+    }
+
+    /// <summary>
+    /// Names every Plan group and card from its current content, explains each disabled control,
+    /// and gives the page one keyboard order. The texts are the same values the visual surface
+    /// shows, so a screen reader never announces a different state.
+    /// </summary>
+    private void RefreshAccessibility()
+    {
+        var target = figures?.ChargeTargetPercent?.Value is { } targetValue
+            ? targetValue.ToString("0", CultureInfo.CurrentCulture) + "%"
+            : null;
+        var current = figures?.ChargeCurrentAmps?.Value is { } currentValue
+            ? currentValue.ToString("0", CultureInfo.CurrentCulture) + " A"
+            : null;
+        SetGroupName(ScheduleSection, Localized("PlanScheduleGroupName",
+            "Schedules and next departure, {0} schedule(s)",
+            schedules.Count.ToString(CultureInfo.InvariantCulture)));
+        SetGroupName(ChargingCard, Localized("PlanChargingGroupName",
+            "Charging controls, target {0}, current limit {1}",
+            target ?? Localized("PlanValueNotReported", "not reported"),
+            current ?? Localized("PlanValueNotReported", "not reported")));
+        SetGroupName(ClimateSection, Localized("PlanClimateGroupName",
+            "Climate controls, cabin {0}, requested {1}",
+            ClimateTemperaturesText.Text is { Length: > 0 } temperatures
+                ? temperatures : Localized("PlanValueNotReported", "not reported"),
+            ClimateTemperatureValue.Text is { Length: > 0 } requested
+                ? requested : Localized("PlanValueNotReported", "not reported")));
+        SetGroupName(PlannerBlock, Localized("PlanPlannerGroupName",
+            "Charging planner, {0}", PlannerAccessibilityState()));
+        SetGroupName(RoutinesSection, Localized("PlanRoutinesGroupName",
+            "Routines, {0} saved", planRoutines.Count.ToString(CultureInfo.InvariantCulture)));
+        SetGroupName(SavedLocationsSection, Localized("PlanSavedLocationsGroupName",
+            "Saved charge locations"));
+        SetGroupName(ChargerScheduleSection, Localized("PlanChargerTimersGroupName",
+            "Charger timers, {0} reported",
+            planChargerSchedule?.Items.Count.ToString(CultureInfo.InvariantCulture) ?? "0"));
+        SetGroupName(PlanReceiptGroup, Localized("PlanReceiptsGroupName",
+            "Command receipts, {0} waiting", receiptCount.ToString(CultureInfo.InvariantCulture)));
+        SetGroupName(EngineSection, Localized("PlanEngineGroupName", "Remote engine controls"));
+        SetGroupName(AccessSection, Localized("PlanAccessGroupName", "Locks and access controls"));
+        SetGroupName(WindowsLocateSection, Localized("PlanWindowsGroupName",
+            "Windows and locate controls"));
+        SetGroupName(OtaSection, Localized("PlanOtaGroupName", "Software update controls"));
+
+        AutomationProperties.SetName(DayRuler, Localized("PlanRulerName",
+            "Charging timeline, now to the next 24 hours"));
+        AutomationProperties.SetHelpText(DayRuler, RulerSummary());
+        AutomationProperties.SetItemStatus(DayRuler, RulerSummary());
+        AutomationProperties.SetName(PlanPlannerCard, Localized("PlanPlannerCardName",
+            "Charging planner, {0}", PlannerAccessibilityState()));
+
+        var chargingReason = IsVisible(ChargingActionAvailability)
+            ? ChargingActionAvailability.Text
+            : Localized("PlanDisabledByCar", "This car does not allow this control.");
+        var climateReason = IsVisible(ClimateActionAvailability)
+            ? ClimateActionAvailability.Text
+            : Localized("PlanDisabledByCar", "This car does not allow this control.");
+        var scheduleReason = IsVisible(ScheduleActionAvailability)
+            ? ScheduleActionAvailability.Text
+            : Localized("PlanDisabledByCar", "This car does not allow this control.");
+        foreach (var button in new[]
+                 {
+                     ChargeNowButton, ResumeScheduleButton, CurrentLimitEdit,
+                     TemperatureLowerButton, TemperatureRaiseButton, MaxHeatButton,
+                     StartClimateButton, StopClimateButton, PreCleaningButton, ClimateScheduleButton,
+                     StartEngineButton, StopEngineButton, AccessLockButton, AccessUnlockButton,
+                     AccessTailgateButton, AccessUnlockTrunkButton, ReducedGuardButton,
+                     CloseWindowsButton, FlashLightsButton, HonkFlashButton, HonkHornButton,
+                     OtaScheduleButton, OtaInstallNowButton, OtaCancelButton,
+                     AddLocationButton, NewRoutineButton
+                 })
+        {
+            string reason;
+            if (button == ChargeNowButton || button == ResumeScheduleButton
+                || button == CurrentLimitEdit)
+            {
+                reason = chargingReason;
+            }
+            else if (button == AddLocationButton || button == NewRoutineButton)
+            {
+                reason = scheduleReason;
+            }
+            else if (button == MaxHeatButton || button == StartClimateButton
+                || button == StopClimateButton || button == PreCleaningButton
+                || button == ClimateScheduleButton || button == TemperatureLowerButton
+                || button == TemperatureRaiseButton)
+            {
+                reason = climateReason;
+            }
+            else
+            {
+                reason = string.Empty;
+            }
+
+            ApplyDisabledReason(button, reason);
+        }
+
+        ApplyDisabledReason(ChargeTargetSlider, chargingReason);
+        ApplyDisabledReason(CurrentLimitSlider, chargingReason);
+        ApplyDisabledReason(AddScheduleButton, scheduleReason);
+        ApplyPlanKeyboardOrder();
+    }
+
+    private string PlannerAccessibilityState()
+    {
+        if (planner is null)
+        {
+            return Localized("PlanPlannerEmptyState", "no plan reported");
+        }
+
+        if (planner.HasPlan)
+        {
+            return Localized("PlanPlannerPlannedState", "{0}, {1}",
+                planner.WindowText, planner.PlannedAverageText);
+        }
+
+        return planner.IsLoading
+            ? Localized("PlanPlannerLoadingState", "loading prices")
+            : Localized("PlanPlannerUnavailableState", "prices unavailable");
+    }
+
+    private static void SetGroupName(FrameworkElement element, string name)
+    {
+        AutomationProperties.SetName(element, name);
+        AutomationProperties.SetHelpText(element, name);
+    }
+
+    private static void ApplyDisabledReason(Control control, string reason)
+    {
+        if (control.IsEnabled || string.IsNullOrWhiteSpace(reason))
+        {
+            return;
+        }
+
+        AutomationProperties.SetHelpText(control, reason);
+    }
+
+    /// <summary>The keyboard order follows the page: schedules, planner, charging, climate, access.</summary>
+    private void ApplyPlanKeyboardOrder()
+    {
+        var order = new Control?[]
+        {
+            CheckAnotherLink, AddScheduleButton, CalendarWriteBackToggle, NewRoutineButton,
+            PlannerSettingsButton, ChargingAlertsButton,
+            ChargeNowButton, ResumeScheduleButton, CurrentLimitEdit,
+            TemperatureLowerButton, TemperatureRaiseButton,
+            MaxHeatButton, StartClimateButton, StopClimateButton, PreCleaningButton,
+            ClimateScheduleButton, StartEngineButton, StopEngineButton,
+            AccessLockButton, AccessUnlockButton, AccessTailgateButton, AccessUnlockTrunkButton,
+            ReducedGuardButton, CloseWindowsButton, FlashLightsButton, HonkFlashButton, HonkHornButton,
+            OtaScheduleButton, OtaInstallNowButton, OtaCancelButton,
+            AddLocationButton, PlanReceiptCard
+        };
+        for (var index = 0; index < order.Length; index++)
+        {
+            if (order[index] is { } control)
+            {
+                control.TabIndex = index;
+            }
+        }
+    }
+
+
+    /// <summary>
+    /// Names the three page-level facts the sections cannot: a real loading pass, nothing reported
+    /// yet, and a plan whose placed controls are all unavailable. Each is an explicit state, never
+    /// an empty canvas or a screenshot of full dash cards.
+    /// </summary>
+    private void RefreshPageState()
+    {
+        var nothingReported = !isLoading && !schedulesUnavailable
+            && schedules.Count == 0 && figures is null && planner is null;
+        var placedControls = Composed(TabItemId.ControlsCharging)
+            || Composed(TabItemId.ControlsClimate)
+            || Composed(TabItemId.ControlsEngine)
+            || Composed(TabItemId.ControlsAccess)
+            || Composed(TabItemId.ControlsWindowsLocate)
+            || Composed(TabItemId.ControlsOta)
+            || Composed(TabItemId.ControlsRoutines);
+        var anyControl = IsVisible(ChargingCard) || IsVisible(ClimateSection)
+            || IsVisible(EngineSection) || IsVisible(AccessSection)
+            || IsVisible(WindowsLocateSection) || IsVisible(OtaSection)
+            || IsVisible(RoutinesSection) || IsVisible(ChargerScheduleSection)
+            || IsVisible(PlanHomeCharger)
+            || (IsVisible(AddScheduleButton) && scheduleAuthoring.Kinds.Count > 0);
+        var state = PlanSurfaceStateRules.Evaluate(
+            isLoading, composedCardOnly, nothingReported, placedControls, anyControl);
+
+        LoadingPanel.Visibility = state.Loading ? Visibility.Visible : Visibility.Collapsed;
+        LoadingText.Text = Localized("PlanLoading", "Loading the plan from the car…");
+
+        PlanEmptyPanel.Visibility = state.Empty ? Visibility.Visible : Visibility.Collapsed;
+        PlanEmptyTitle.Text = signedIn
+            ? Localized("PlanEmptyTitle", "No plan reported yet")
+            : Localized("PlanEmptySignedOutTitle", "Sign in to see the plan");
+        PlanEmptyReason.Text = signedIn
+            ? Localized("PlanEmptyReason",
+                "Departures, timers and the charging planner appear after the car reports them.")
+            : AvailabilityReason(TabEditorReason.NotSignedIn);
+
+        PlanNoControlsPanel.Visibility = state.NoControls ? Visibility.Visible : Visibility.Collapsed;
+        PlanNoControlsTitle.Text = Localized("PlanNoControlsTitle", "No controls are available");
+        PlanNoControlsReason.Text = NoControlsReason();
+    }
+
+    private static bool IsVisible(FrameworkElement element) =>
+        element.Visibility == Visibility.Visible;
+
+    private string NoControlsReason()
+    {
+        if (!signedIn)
+        {
+            return AvailabilityReason(TabEditorReason.NotSignedIn);
+        }
+
+        if (Composed(TabItemId.ControlsCharging) && !featureEnabled)
+        {
+            return AvailabilityReason(TabEditorReason.SwitchedOff);
+        }
+
+        return Localized("PlanNoControlsReason",
+            "This car or account does not allow any of the placed controls right now. Nothing is hidden behind a blank card.");
     }
 
     /// <summary>
@@ -900,6 +1185,7 @@ public sealed partial class PlanPage : Page
         }
 
         ApplySchedules(snapshot.Schedules, DateTimeOffset.UtcNow);
+        ApplyLoading(snapshot.Now.IsLoading);
         var chargingIntent = snapshot.Now.CommandIntents?.GetValueOrDefault(NowQuickControl.Charging);
         ApplyChargingActions(
             chargingIntent?.Command == CommandCase.StartChargingOverride,
@@ -908,7 +1194,8 @@ public sealed partial class PlanPage : Page
         ApplyError(snapshot.Notice);
         ApplyPlanner(snapshot.Planner);
         ApplyHomeCharger(snapshot.HomeCharger, snapshot.Now.SelectedCarId);
-        ApplyReceipt(snapshot.Receipt);
+        ApplyReceipts(snapshot.Now.Receipts
+            ?? (snapshot.Receipt is { } one ? new[] { one } : null));
         ApplyReadiness(snapshot.Readiness);
         ApplyPrivacyRedaction(snapshot.Now.PrivacyRedaction);
     }
@@ -984,8 +1271,7 @@ public sealed partial class PlanPage : Page
         var plannerPlaced = Composed(TabItemId.ControlsChargingPlanner);
         var mode = !IsDrawable(ChargingMode) ? ChargingMode : PlannerMode;
         var show = (chargingPlaced || plannerPlaced)
-            && mode is PlacementMode.NotSignedIn or PlacementMode.SwitchedOff
-                or PlacementMode.Unsupported or PlacementMode.NotReported;
+            && !IsDrawable(ChargingMode) && !IsDrawable(PlannerMode);
         AvailabilityPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         AvailabilityNote.Text = show
             ? AvailabilityReason(ReasonToken(mode))
@@ -1296,8 +1582,12 @@ public sealed partial class PlanPage : Page
             var identity = PlanTimeline.Identity(schedule);
             scheduleByIdentity[identity] = schedule;
             var start = PlanTimeline.NextStart(schedule, referenceNow);
-            var editable = canEdit?.Invoke(schedule) == true;
-            var deletable = canDelete?.Invoke(schedule) == true;
+            // The editor and the command authority share one feature gate: a timer kind the
+            // reader disabled is read-only and deletable only when its command is enabled.
+            var kindAuthorable = schedule.Kind == ScheduleKind.Departure
+                || scheduleAuthoring.Kinds.Contains(schedule.Kind);
+            var editable = kindAuthorable && canEdit?.Invoke(schedule) == true;
+            var deletable = kindAuthorable && canDelete?.Invoke(schedule) == true;
             var actionName = Localized(editable
                     ? "PlanScheduleAction.Edit"
                     : "PlanScheduleAction.Details",
@@ -1353,8 +1643,9 @@ public sealed partial class PlanPage : Page
         ScheduleActionAvailability.Visibility = busy || scheduleSaving
             || scheduleAuthoring.Kinds.Count == 0
                 ? Visibility.Visible : Visibility.Collapsed;
-        QueuedNote.Visibility = timerUpdateQueued || scheduleAuthoring.Queued
-            ? Visibility.Visible : Visibility.Collapsed;
+        var queued = timerUpdateQueued || timerUpdates.IsQueued(DateTimeOffset.UtcNow)
+            || scheduleAuthoring.Queued;
+        QueuedNote.Visibility = queued ? Visibility.Visible : Visibility.Collapsed;
         var stateParts = new List<string>();
         if (scheduleAuthoring.ReportedCount > 0)
         {
@@ -1362,7 +1653,7 @@ public sealed partial class PlanPage : Page
                 "{0} reported by the car", scheduleAuthoring.ReportedCount));
         }
 
-        if (scheduleAuthoring.Queued)
+        if (queued)
         {
             stateParts.Add(Localized("PlanScheduleQueued",
                 "An update is queued and applies when the car wakes."));
@@ -1772,6 +2063,9 @@ public sealed partial class PlanPage : Page
         var dialog = new ContentDialog
         {
             XamlRoot = root,
+            RequestedTheme = ActualTheme,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+            CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
             Title = Localized("PlanCurrentLimitEntry", "Current limit (A)"),
             Content = field,
             PrimaryButtonText = Localized("Save", "Save"),
@@ -2059,7 +2353,7 @@ public sealed partial class PlanPage : Page
         StartEngineButton.Content = Localized("PlanStartEngineButton", "Start engine ({0} min)",
             engineRuntimeMinutes.ToString(CultureInfo.InvariantCulture));
         StartEngineButton.IsEnabled = startSupported && !sending && running != true;
-        StopEngineButton.IsEnabled = stopSupported && !sending && running != false;
+        StopEngineButton.IsEnabled = stopSupported && !sending && running == true;
         StopEngineButton.Visibility = stopSupported ? Visibility.Visible : Visibility.Collapsed;
         EngineRuntimePicker.IsEnabled = startSupported && !sending && running != true;
         AutomationProperties.SetHelpText(StartEngineButton,
@@ -2411,7 +2705,7 @@ public sealed partial class PlanPage : Page
         TabItemId.ControlsCharging => ChargingCard,
         TabItemId.ControlsChargingPlanner => PlannerBlock,
         TabItemId.VehicleHomeCharger => PlanHomeCharger,
-        TabItemId.VehicleReceipts => PlanReceiptCard,
+        TabItemId.VehicleReceipts => PlanReceiptGroup,
         TabItemId.ControlsClimate => ClimateSection,
         TabItemId.ControlsEngine => EngineSection,
         TabItemId.ControlsRoutines => RoutinesSection,
@@ -2428,7 +2722,7 @@ public sealed partial class PlanPage : Page
         yield return ChargingCard;
         yield return PlannerBlock;
         yield return PlanHomeCharger;
-        yield return PlanReceiptCard;
+        yield return PlanReceiptGroup;
         yield return ClimateSection;
         yield return EngineSection;
         yield return RoutinesSection;
@@ -2555,19 +2849,23 @@ public sealed partial class PlanPage : Page
         var baseWired = signedIn && remoteChargingEnabled && !chargeControls.LastKnown;
         var writes = chargeControls.Locations;
         var wired = baseWired && writes.Create;
-        AddLocationButton.IsEnabled = wired;
-        AutomationProperties.SetHelpText(AddLocationButton, wired
-            ? Localized("PlanAddLocationHelp", "Save a charge location at the car's current position")
+        var addReason = wired
+            ? string.Empty
             : !baseWired
                 ? SavedLocationsUnavailableReason()
                 : Localized("PlanSavedLocationCreateUnsupported",
-                    "This vehicle does not advertise adding a saved charge location."));
+                    "This vehicle does not advertise adding a saved charge location.");
+        AddLocationButton.IsEnabled = wired;
+        AutomationProperties.SetHelpText(AddLocationButton, wired
+            ? Localized("PlanAddLocationHelp", "Save a charge location at the car's current position")
+            : addReason);
 
         SavedLocationsPresenceText.Text = chargeLocationPresence is { Length: > 0 } presence
-            ? redactSensitive
-                ? Localized("PlanSavedLocationHidden", "Saved place")
-                : presence
-            : string.Empty;
+            && !LooksLikeCoordinates(presence)
+                ? redactSensitive
+                    ? Localized("PlanSavedLocationHidden", "Saved place")
+                    : presence
+                : string.Empty;
         SavedLocationsPresenceText.Visibility = SavedLocationsPresenceText.Text.Length > 0
             ? Visibility.Visible : Visibility.Collapsed;
         var coordinates = chargeLocationLatitude is { } latitude
@@ -2584,11 +2882,25 @@ public sealed partial class PlanPage : Page
         var rows = places.Select(place => SavedLocationRow(place, baseWired, writes)).ToArray();
         SavedLocationList.ItemsSource = rows;
         SavedLocationsEmpty.Visibility = places.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        SavedLocationsAvailability.Text = baseWired
-            ? string.Empty : SavedLocationsUnavailableReason();
-        SavedLocationsAvailability.Visibility = baseWired
-            ? Visibility.Collapsed : Visibility.Visible;
+        // The disabled Add button carries its own visible reason, including the case where the
+        // section is otherwise writable but this vehicle has no create operation.
+        SavedLocationsAvailability.Text = addReason;
+        SavedLocationsAvailability.Visibility = addReason.Length > 0
+            ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    private static bool LooksLikeCoordinates(string text)
+    {
+        var parts = text.Split(',', StringSplitOptions.TrimEntries);
+        return parts.Length == 2
+            && TryCoordinate(parts[0], out var latitude)
+            && TryCoordinate(parts[1], out var longitude)
+            && Math.Abs(latitude) <= 90 && Math.Abs(longitude) <= 180;
+    }
+
+    private static bool TryCoordinate(string text, out double value) =>
+        double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out value)
+        || double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
 
     private string SavedLocationsUnavailableReason()
     {
@@ -2827,6 +3139,9 @@ public sealed partial class PlanPage : Page
         var dialog = new ContentDialog
         {
             XamlRoot = root,
+            RequestedTheme = ActualTheme,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+            CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
             Title = Localized("PlanAddLocationTitle", "Add this place"),
             Content = panel,
             PrimaryButtonText = Localized("Save", "Save"),
@@ -2931,6 +3246,9 @@ public sealed partial class PlanPage : Page
         var dialog = new ContentDialog
         {
             XamlRoot = root,
+            RequestedTheme = ActualTheme,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+            CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
             Title = Localized("PlanDeleteLocationTitle", "Delete saved place"),
             Content = string.Format(
                 CultureInfo.CurrentCulture,
@@ -2983,6 +3301,9 @@ public sealed partial class PlanPage : Page
         var dialog = new ContentDialog
         {
             XamlRoot = root,
+            RequestedTheme = ActualTheme,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+            CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
             Title = title,
             Content = field,
             PrimaryButtonText = Localized("Save", "Save"),
@@ -3024,6 +3345,9 @@ public sealed partial class PlanPage : Page
         var dialog = new ContentDialog
         {
             XamlRoot = root,
+            RequestedTheme = ActualTheme,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+            CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
             Title = title,
             Content = field,
             PrimaryButtonText = Localized("Save", "Save"),
@@ -3504,6 +3828,12 @@ public sealed partial class PlanPage : Page
             PlanPlannerNotice.SpotNotConfigured => Localized(
                 "PlanPlannerStatus.SpotNotConfigured",
                 "Add an ENTSO-E token and day-ahead zone in Settings to use spot prices in this market."),
+            PlanPlannerNotice.PlannerNotConfigured => Localized(
+                "PlanPlannerStatus.NotConfigured",
+                "Turn on the Smart Charging Planner and choose a price source to see a charging window."),
+            PlanPlannerNotice.DemandCapNoData => Localized(
+                "PlanPlannerStatus.DemandCapNoData",
+                "No window fits the household cap with the meter data available."),
             _ => null
         };
     }
@@ -3513,11 +3843,11 @@ public sealed partial class PlanPage : Page
         var show = errorReason is not null;
         ErrorPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         ErrorReasonText.Text = errorReason ?? string.Empty;
-        AutomationProperties.SetHelpText(RetryButton, CommandsWired
-            ? Localized("PlanRetryHelp", "Request schedules again")
-            : Localized("PlanActionNoHost", "Connect a command host to create a schedule"));
+        AutomationProperties.SetHelpText(RetryButton,
+            Localized("PlanRetryHelp", "Request the plan again"));
         RetryButton.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        RetryButton.IsEnabled = CommandsWired;
+        // Reading the plan again needs no command host; only a write action does.
+        RetryButton.IsEnabled = show;
     }
 
     private void OnEscapeAccelerator(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
@@ -3668,6 +3998,9 @@ public sealed partial class PlanPage : Page
         var dialog = new ContentDialog
         {
             XamlRoot = root,
+            RequestedTheme = ActualTheme,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+            CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
             Title = original is null
                 ? Localized("PlanAddScheduleTitle", "Add a schedule")
                 : Localized("PlanEditScheduleTitle", "Edit schedule"),
@@ -3820,8 +4153,16 @@ public sealed partial class PlanPage : Page
                 : scheduleAuthoring.Kinds.FirstOrDefault(),
             null);
 
-    private void RetryClick(object sender, RoutedEventArgs e) =>
-        Dispatch(PlanCommand.Retry, null);
+    private void RetryClick(object sender, RoutedEventArgs e)
+    {
+        if (dispatcher is not null)
+        {
+            Dispatch(PlanCommand.Retry, null);
+            return;
+        }
+
+        RetryRequested?.Invoke(this, EventArgs.Empty);
+    }
 
     private void ScheduleActionClick(object sender, RoutedEventArgs e)
     {
@@ -3898,6 +4239,9 @@ public sealed partial class PlanPage : Page
         var dialog = new ContentDialog
         {
             XamlRoot = root,
+            RequestedTheme = ActualTheme,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+            CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
             Title = Localized("PlanDetailsTitle", "Schedule details"),
             Content = rows,
             CloseButtonText = Localized("Close", "Close")

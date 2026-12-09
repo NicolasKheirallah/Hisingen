@@ -66,29 +66,97 @@ public sealed class CarHandoverPackTests
     }
 
     [TestMethod]
-    public void PackContainsSummarySessionsTripsAndReport()
+    public void PackContainsSummarySessionsTripsMaintenanceAndReport()
     {
         var pack = CarHandoverPackBuilder.Build(Input(
             sessions:
             [
                 new("session-1", GeneratedAt.AddHours(-3), GeneratedAt.AddHours(-2), 42.5,
-                    PeakPowerKw: 150, StartSoc: 20, EndSoc: 80, Cost: 12.5, CurrencySymbol: "kr")
+                    PeakPowerKw: 150, StartSoc: 20, EndSoc: 80, Cost: 12.5, CurrencySymbol: "kr",
+                    EnergySource: "Grid", Confidence: "High", WallboxName: "Driveway",
+                    WallboxEnergyKwh: 40.1)
             ],
             trips:
             [
                 new("trip-1", "LPSVSEDEEM1234567", GeneratedAt.AddHours(-8), GeneratedAt.AddHours(-7),
                     42, 18.5, 4, 0, 0, 0, 0)
-            ]));
+            ]) with
+        {
+            Maintenance = new[]
+            {
+                new CarHandoverMaintenance("Service", GeneratedAt.AddDays(-20), 12_000, "Workshop")
+            },
+            BatterySerial = "BAT-9",
+            Equipment = new[] { new CarHandoverField("NFC reader", "B-pillar", "GetMyCars") }
+        });
         Assert.IsTrue(pack.Files.Any(file => file.Name == CarHandoverPackBuilder.SummaryFileName));
         Assert.IsTrue(pack.Files.Any(file => file.Name == CarHandoverPackBuilder.SessionsFileName));
         Assert.IsTrue(pack.Files.Any(file => file.Name == CarHandoverPackBuilder.TripsFileName));
+        Assert.IsTrue(pack.Files.Any(file => file.Name == CarHandoverPackBuilder.MaintenanceFileName));
         Assert.IsTrue(pack.Files.Any(file => file.Name == CarHandoverPackBuilder.ReportFileName));
 
         var sessions = pack.Files.Single(file => file.Name == CarHandoverPackBuilder.SessionsFileName).Contents;
         StringAssert.Contains(sessions, "session-1");
+        StringAssert.Contains(sessions, "Energy Source");
+        StringAssert.Contains(sessions, "Driveway");
+        StringAssert.Contains(sessions, "40.1");
         var trips = pack.Files.Single(file => file.Name == CarHandoverPackBuilder.TripsFileName).Contents;
         StringAssert.Contains(trips, "trip-1");
         StringAssert.Contains(trips, "42.00");
+        var maintenance = pack.Files.Single(file => file.Name == CarHandoverPackBuilder.MaintenanceFileName).Contents;
+        StringAssert.Contains(maintenance, "Service");
+        StringAssert.Contains(maintenance, "Workshop");
+        var summary = pack.Files.Single(file => file.Name == CarHandoverPackBuilder.SummaryFileName).Contents;
+        StringAssert.Contains(summary, "BAT-9");
+        StringAssert.Contains(summary, "NFC reader");
+        StringAssert.Contains(summary, "Energy sources");
+    }
+
+    [TestMethod]
+    public void EveryStoredSessionAndTripIsWrittenWithoutARowCap()
+    {
+        var sessions = Enumerable.Range(0, 150)
+            .Select(index => new CarHandoverSession(
+                "session-" + index, GeneratedAt.AddMinutes(-index), GeneratedAt.AddMinutes(-index + 1), 1))
+            .ToArray();
+        var trips = Enumerable.Range(0, 150)
+            .Select(index => new DetectedTrip(
+                "trip-" + index, "LPSVSEDEEM1234567", GeneratedAt.AddMinutes(-index),
+                GeneratedAt.AddMinutes(-index + 1), 1, 18.5, 3, 0, 0, 0, 0))
+            .ToArray();
+        var pack = CarHandoverPackBuilder.Build(Input(sessions: sessions, trips: trips));
+
+        var sessionsCsv = pack.Files.Single(file => file.Name == CarHandoverPackBuilder.SessionsFileName).Contents;
+        var tripsCsv = pack.Files.Single(file => file.Name == CarHandoverPackBuilder.TripsFileName).Contents;
+        Assert.AreEqual(151, sessionsCsv.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
+        Assert.AreEqual(151, tripsCsv.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
+        StringAssert.Contains(sessionsCsv, "session-149");
+        StringAssert.Contains(tripsCsv, "trip-149");
+    }
+
+    [TestMethod]
+    public void LocalizedHandoverLabelsFlowIntoTheSummaryAndCsv()
+    {
+        var pack = CarHandoverPackBuilder.Build(Input(
+            sessions:
+            [
+                new("s", GeneratedAt, GeneratedAt.AddHours(1), 10, EnergySource: "Nät")
+            ]) with
+        {
+            Text = (key, fallback) => key switch
+            {
+                "Car.Handover.SummaryTitle" => "Fordonsöverlämning",
+                "Car.Handover.ChargingSection" => "Laddning",
+                "Car.Handover.EnergySource" => "Energikälla",
+                _ => fallback
+            }
+        });
+
+        var summary = pack.Files.Single(file => file.Name == CarHandoverPackBuilder.SummaryFileName).Contents;
+        StringAssert.Contains(summary, "Fordonsöverlämning");
+        StringAssert.Contains(summary, "Laddning");
+        var sessions = pack.Files.Single(file => file.Name == CarHandoverPackBuilder.SessionsFileName).Contents;
+        StringAssert.Contains(sessions, "Energikälla");
     }
 
     [TestMethod]

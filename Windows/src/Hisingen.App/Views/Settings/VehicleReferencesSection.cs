@@ -157,17 +157,28 @@ internal sealed class VehicleReferencesSection : IDisposable
             Saved?.Invoke();
         };
 
+        var showsBatteryReferences =
+            vehicle.Powertrain is VehiclePowertrain.BatteryElectric
+                or VehiclePowertrain.PlugInHybrid
+                or VehiclePowertrain.MildHybrid;
+
         return SettingsUi.Rows(
             SettingsUi.Label(ReferenceHeading(vehicle)),
             SettingsUi.Row(
                 SettingsUi.Loc("Settings.VehicleReferences.InService", "Warranty in-service date"),
                 SettingsUi.Stack(dateToggle, date)),
-            SettingsUi.Row(
-                SettingsUi.Loc("Settings.VehicleReferences.Capacity", "Usable battery capacity (kWh)"),
-                SettingsUi.Stack(capacity.Field, capacity.Error)),
-            SettingsUi.Row(
-                SettingsUi.Loc("Settings.VehicleReferences.Wltp", "WLTP reference range (km)"),
-                SettingsUi.Stack(range.Field, range.Error)),
+            showsBatteryReferences
+                ? SettingsUi.Row(
+                    SettingsUi.Loc("Settings.VehicleReferences.Capacity", "Usable battery capacity (kWh)"),
+                    SettingsUi.Stack(capacity.Field, capacity.Error))
+                : SettingsUi.Label(
+                    SettingsUi.Loc("Settings.VehicleReferences.NoBattery", "Battery capacity and WLTP range do not apply to this vehicle."),
+                    "HisLabelTextStyle", muted: true),
+            showsBatteryReferences
+                ? SettingsUi.Row(
+                    SettingsUi.Loc("Settings.VehicleReferences.Wltp", "WLTP reference range (km)"),
+                    SettingsUi.Stack(range.Field, range.Error))
+                : SettingsUi.Label(string.Empty),
             SettingsUi.Stack(save, status));
     }
 

@@ -309,6 +309,12 @@ public sealed class PriceProviderAdapterTests
 
     private static string FixtureDirectory()
     {
+        var copied = Path.Combine(AppContext.BaseDirectory, "Fixtures");
+        if (Directory.Exists(copied))
+        {
+            return copied;
+        }
+
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (directory is not null)
         {

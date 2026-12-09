@@ -1,0 +1,1 @@
+- **Settings repeated the hotkey example under all seven shortcut rows and left an unpackaged build's automatic update checks looking live.** The example is stated once in the section note, the "Where secrets are stored" explanation spans the row instead of being pushed aside, and a build without an update channel disables the automatic check controls and says why.

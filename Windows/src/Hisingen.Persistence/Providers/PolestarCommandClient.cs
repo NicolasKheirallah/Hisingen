@@ -58,6 +58,12 @@ public sealed record PolestarCommandProfile(
 
     /// <summary>The number of saved locations the car accepts (`Charging` 35.16), when reported.</summary>
     public int? ChargeLocationMaximum { get; init; }
+
+    /// <summary>
+    /// The identity, equipment and control facts the same GetMyCars payload carries beside the
+    /// command flags. They are backend statements, never command grants.
+    /// </summary>
+    public CarBackendCapabilities? Backend { get; init; }
 }
 
 public sealed class PolestarCommandProfileUnavailableException(string message) : Exception(message);
@@ -249,7 +255,8 @@ public sealed class PolestarCommandClient
         var response = ProtoMessage.TryParse(body);
         foreach (var data in response?.RepeatedData(1) ?? [])
         {
-            var car = Nested(ProtoMessage.TryParse(data), 1);
+            var myCar = ProtoMessage.TryParse(data);
+            var car = Nested(myCar, 1);
             if (car?.Data(1) is not { } reported
                 || !string.Equals(Encoding.UTF8.GetString(reported), vin, StringComparison.OrdinalIgnoreCase))
             {
@@ -292,7 +299,7 @@ public sealed class PolestarCommandClient
                 || timerType == 3
                 || (locationMaximum is null or 0 && timerType is null or 0
                     && charging?.Number(1) == 1);
-            Add(charging?.Number(1) == 1, CommandCase.SetGlobalChargeTimer);
+            Add(ChargingScheduleSupported(charging) == true, CommandCase.SetGlobalChargeTimer);
             Add((targetSettings?.Number(1) ?? charging?.Number(8)) == 1, CommandCase.SetChargeTarget);
             Add((currentSettings?.Number(1) ?? charging?.Number(9)) == 1, CommandCase.SetAmpLimit);
             Add(charging?.Number(15) == 1, CommandCase.StartChargingOverride, CommandCase.StopChargingOverride);
@@ -322,11 +329,224 @@ public sealed class PolestarCommandClient
                     ? locationOptimisation != 0 : null,
                 ChargeLocationMaximum = locationMaximum is > 0 and <= int.MaxValue
                     ? (int)locationMaximum : null,
-                AdvertisedCapabilities = ReadAdvertisedCapabilities(car)
+                AdvertisedCapabilities = ReadAdvertisedCapabilities(car),
+                Backend = BackendCapabilities(myCar, car, charging, climate, locks, targetSettings,
+                    currentSettings, timers)
             };
         }
 
         return new(result);
+    }
+
+    /// <summary>
+    /// Projects the identity, equipment and control rows the Car inspector shows. Only fields the
+    /// payload carried are emitted; a missing value is not turned into "No".
+    /// </summary>
+    private static CarBackendCapabilities BackendCapabilities(
+        ProtoMessage? myCar,
+        ProtoMessage car,
+        ProtoMessage? charging,
+        ProtoMessage? climate,
+        ProtoMessage? locks,
+        ProtoMessage? targetSettings,
+        ProtoMessage? currentSettings,
+        ProtoMessage? timers)
+    {
+        static string? Text(ProtoMessage? message, int field) =>
+            message?.Data(field) is { } data && data.Length > 0
+                ? Encoding.UTF8.GetString(data)
+                : null;
+
+        static bool? Flag(ProtoMessage? message, int field) =>
+            message?.Number(field) is { } value ? value != 0 : null;
+
+        static int? Count(ProtoMessage? message, int field, int minimum, int maximum) =>
+            message?.Number(field) is { } raw && raw >= (ulong)minimum && raw <= (ulong)maximum
+                ? (int)raw : null;
+
+        static string? Label(ProtoMessage? message, int field,
+            params (int Value, string Label)[] labels) =>
+            message?.Number(field) is { } raw && raw != 0
+                ? labels.FirstOrDefault(entry => (ulong)entry.Value == raw).Label
+                : null;
+
+        static ProtoMessage? Nested(ProtoMessage? message, int field) =>
+            message?.Data(field) is { } data ? ProtoMessage.TryParse(data) : null;
+
+        var propulsion = Nested(car, 40);
+        var key = Nested(car, 39);
+        var infotainment = Nested(car, 42);
+        var restricted = Nested(car, 74);
+        var equipment = new List<CarHandoverField>();
+        void Add(string title, string? value)
+        {
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                equipment.Add(new CarHandoverField(title, value.Trim()));
+            }
+        }
+
+        Add("Vehicle type", Text(car, 5));
+        Add("Drivetrain", Label(propulsion, 1, (1, "AWD"), (2, "RWD"), (3, "FWD")));
+        Add("Engine", Label(propulsion, 6, (1, "Electric"), (2, "Diesel"), (3, "Petrol"),
+            (4, "Petrol hybrid"), (5, "Diesel hybrid")));
+        Add("Driver side", Label(car, 46, (1, "Left"), (2, "Right")));
+        Add("Infotainment", Label(infotainment, 6, (1, "None"), (2, "MCA Sensus"),
+            (3, "SPA/CMA Sensus"), (4, "Android"), (5, "Geely Android")));
+        Add("Doors", Count(car, 43, 1, 10)?.ToString(CultureInfo.InvariantCulture));
+        Add("Charge port", Label(charging, 2, (1, "None"), (2, "Left"), (3, "Right")));
+        Add("Battery capacity",
+            propulsion?.Number(5) is { } capacity && capacity > 0
+                ? ((double)capacity / 10d).ToString("0.#", CultureInfo.InvariantCulture) + " kWh"
+                : null);
+        Add("Gross weight",
+            car.Number(44) is { } weight && weight > 0
+                ? weight.ToString("0", CultureInfo.InvariantCulture) + " kg"
+                : null);
+        Add("Digital key", Label(key, 1, (1, "None"), (2, "Polestar 1"), (3, "Polestar 2"),
+            (4, "CCC")));
+        Add("NFC reader", Label(car, 68, (1, "None"), (2, "Door handle"), (3, "B-pillar")));
+        var phoneFlags = Nested(key, 3);
+        if (phoneFlags is not null)
+        {
+            string[] phoneNames =
+                ["Apple", "Google", "Samsung", "Huawei", "Xiaomi", "Vivo", "Oppo", "Motorola", "OnePlus"];
+            var phones = phoneNames
+                .Where((_, index) => phoneFlags.Number(index + 1) == 1)
+                .ToArray();
+            Add("Compatible phones", phones.Length == 0 ? null : string.Join(", ", phones));
+        }
+
+        if (Flag(targetSettings, 6) == true && Count(targetSettings, 5, 1, 100) is { } daily)
+        {
+            Add("Daily charge target", daily.ToString(CultureInfo.InvariantCulture) + " %");
+        }
+
+        Add("Automatic battery preconditioning",
+            Flag(charging, 36) is { } preconditioning ? (preconditioning ? "Supported" : "Not supported") : null);
+        Add("Restricted software", Text(restricted, 6));
+        if (Text(car, 47) is { } content && content.Length > 0)
+        {
+            Add("Factory content codes", string.Join(" · ", content.Split('-')));
+        }
+
+        var controls = new CarControlSettings(
+            ChargeLocationMaximum: Count(charging, 16, 1, int.MaxValue),
+            TimersPerLocationMaximum: Count(charging, 13, 1, int.MaxValue),
+            DepartureTimesPerLocationMaximum: Count(charging, 18, 1, int.MaxValue),
+            ClimateTimerMaximum: Count(timers, 7, 1, 32),
+            LocationDepartureTimes: Flag(charging, 17),
+            LocationAmperage: Flag(currentSettings, 2),
+            LocationOptimisation: Flag(charging, 4),
+            TemperatureMinimum: Count(Nested(climate, 6), 3, -50, 100),
+            TemperatureMaximum: Count(Nested(climate, 6), 2, -50, 100),
+            FrontSeatSettings: Flag(climate, 8),
+            RearSeatSettings: Flag(climate, 9),
+            SteeringWheelSettings: Flag(climate, 10));
+
+        return new CarBackendCapabilities(
+            AccountLinked: Flag(myCar, 2),
+            AccountOwner: Flag(myCar, 3),
+            RegistrationPlate: Text(myCar, 4),
+            InstalledSoftwareVersion: Text(car, 9),
+            BatterySerial: Text(charging, 3),
+            ModelName: Text(car, 6),
+            ModelYear: Text(car, 7),
+            Market: Text(car, 10),
+            PerformanceSoftwareUpgrade: Flag(car, 70) == true,
+            SunroofControl: Flag(locks, 6),
+            PlugAndCharge: Flag(charging, 29),
+            Equipment: equipment,
+            ControlSettings: controls,
+            RawFields: RawCapabilityFields(car));
+    }
+
+    private static readonly HashSet<int> DecodedCarFields =
+    [
+        1, 2, 5, 6, 7, 9, 10, 16, 17, 20, 22, 26, 27, 29, 32, 33, 34, 35, 36, 37, 38, 39,
+        40, 42, 43, 44, 46, 47, 50, 51, 53, 55, 57, 62, 63, 68, 70, 73, 74, 79, 87
+    ];
+
+    private static readonly IReadOnlyDictionary<int, HashSet<int>> DecodedNestedCarFields =
+        new Dictionary<int, HashSet<int>>
+        {
+            [34] = [1, 2, 3, 7, 8],
+            [35] = [1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 13, 15, 16, 17, 18, 20, 27, 29, 36, 40, 41],
+            [36] = [1, 2, 5, 6, 7, 10],
+            [37] = [1, 2, 3, 6, 8, 9, 10, 12, 13],
+            [38] = [1, 2],
+            [39] = [1, 3],
+            [40] = [1, 5, 6],
+            [42] = [6],
+            [63] = [1, 2, 3],
+            [74] = [6]
+        };
+
+    /// <summary>
+    /// Keeps the wire fields this inspector does not understand as readable raw rows, including
+    /// their parent number (for example "35.5"), so a newer backend cannot lose data silently.
+    /// </summary>
+    private static IReadOnlyList<string>? RawCapabilityFields(ProtoMessage car)
+    {
+        var rows = new List<string>();
+        static string Render(ProtoMessageEntries entry) => entry.Data is { } data
+            ? (data.Length == 0 ? string.Empty : Encoding.UTF8.GetString(data))
+            : entry.Number.ToString(CultureInfo.InvariantCulture);
+
+        foreach (var entry in car.Entries)
+        {
+            if (!DecodedCarFields.Contains(entry.Field))
+            {
+                rows.Add($"{entry.Field}: {Render(entry)}");
+            }
+        }
+
+        foreach (var (parent, known) in DecodedNestedCarFields.OrderBy(entry => entry.Key))
+        {
+            if (car.Data(parent) is not { } data || ProtoMessage.TryParse(data) is not { } nested)
+            {
+                continue;
+            }
+
+            foreach (var entry in nested.Entries)
+            {
+                if (!known.Contains(entry.Field))
+                {
+                    rows.Add($"{parent}.{entry.Field}: {Render(entry)}");
+                }
+            }
+        }
+
+        return rows.Count == 0 ? null : rows;
+    }
+
+    private readonly record struct ProtoMessageEntries(int Field, int Wire, ulong Number, byte[]? Data)
+    {
+        public static implicit operator ProtoMessageEntries(
+            (int Field, int Wire, ulong Number, byte[]? Data) value) => new(
+            value.Field, value.Wire, value.Number, value.Data);
+    }
+
+    /// <summary>
+    /// macOS reads the charging-schedule capability from <c>Charging.11</c>. Older payloads only
+    /// carried the charging-functions flag in <c>Charging.1</c>; keep that as a fallback when 11 is
+    /// absent, but never when <c>Charging.10</c> says timers live on saved locations. An explicit
+    /// 11 wins even when it disagrees with 1, so the advertised capability and the supported
+    /// command set stay aligned.
+    /// </summary>
+    internal static bool? ChargingScheduleSupported(ProtoMessage? charging)
+    {
+        if (charging?.Number(11) is { } current)
+        {
+            return current != 0;
+        }
+
+        if (charging?.Number(10) == 3)
+        {
+            return false;
+        }
+
+        return charging?.Number(1) is { } legacy ? legacy != 0 : null;
     }
 
     internal static IReadOnlyDictionary<VehicleCapability, bool> ReadAdvertisedCapabilities(ProtoMessage car)
@@ -351,7 +571,10 @@ public sealed class PolestarCommandClient
 
         Record(VehicleCapability.ChargeTarget, targetSettings?.Number(1));
         Record(VehicleCapability.ChargingCurrentLimit, currentSettings?.Number(1));
-        Record(VehicleCapability.ChargingSchedule, charging?.Number(11));
+        if (ChargingScheduleSupported(charging) is { } chargingSchedule)
+        {
+            advertised[VehicleCapability.ChargingSchedule] = chargingSchedule;
+        }
         Record(VehicleCapability.ChargingScheduleOverride, charging?.Number(15));
         Record(VehicleCapability.ClimateTimers,
             timers?.Number(2) is { } repeated ? repeated
@@ -669,11 +892,11 @@ public sealed class PolestarCommandClient
             case CommandCase.UpdateChargeLocationAmpLimit:
                 var locationBounds = ChargeBoundsFor(vin);
                 if (!ChargeLocationId(parameters, out var ampId)
-                    || !Whole(parameters, "amps", 1, 64, out var locationAmps)
-                    || !locationBounds.AllowsAmperage(locationAmps))
+                    || !Whole(parameters, "amps", 0, 64, out var locationAmps)
+                    || (locationAmps > 0 && !locationBounds.AllowsAmperage(locationAmps)))
                 {
                     return Refused(
-                        $"Choose a charging current between {locationBounds.AmperageRange.Lower} and {locationBounds.AmperageRange.Upper} amps.");
+                        $"Choose 0 (no limit) or a current between {locationBounds.AmperageRange.Lower} and {locationBounds.AmperageRange.Upper} amps.");
                 }
 
                 request.String(2, ampId).Int(3, locationAmps);

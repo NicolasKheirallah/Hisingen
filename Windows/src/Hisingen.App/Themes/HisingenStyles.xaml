@@ -70,6 +70,15 @@
             <StaticResource x:Key="ToggleSwitchFillOnPressed" ResourceKey="HisingenMutedBrush" />
             <StaticResource x:Key="ToggleSwitchStrokeOnPressed" ResourceKey="HisingenMutedBrush" />
             <StaticResource x:Key="ToggleSwitchKnobFillOnPressed" ResourceKey="HisingenCanvasBrush" />
+            <StaticResource x:Key="ToggleSwitchFillOff" ResourceKey="HisingenStudioBrush" />
+            <StaticResource x:Key="ToggleSwitchStrokeOff" ResourceKey="HisingenHairlineBrush" />
+            <StaticResource x:Key="ToggleSwitchKnobFillOff" ResourceKey="HisingenMutedBrush" />
+            <StaticResource x:Key="ToggleSwitchFillOffPointerOver" ResourceKey="HisingenStudioBrush" />
+            <StaticResource x:Key="ToggleSwitchStrokeOffPointerOver" ResourceKey="HisingenMutedBrush" />
+            <StaticResource x:Key="ToggleSwitchKnobFillOffPointerOver" ResourceKey="HisingenMutedBrush" />
+            <StaticResource x:Key="ToggleSwitchFillOffPressed" ResourceKey="HisingenStudioBrush" />
+            <StaticResource x:Key="ToggleSwitchStrokeOffPressed" ResourceKey="HisingenInkBrush" />
+            <StaticResource x:Key="ToggleSwitchKnobFillOffPressed" ResourceKey="HisingenInkBrush" />
             <StaticResource x:Key="SliderTrackValueFill" ResourceKey="HisingenInkBrush" />
             <StaticResource x:Key="SliderThumbBackground" ResourceKey="HisingenInkBrush" />
             <StaticResource x:Key="SliderTrackValueFillPointerOver" ResourceKey="HisingenMutedBrush" />
@@ -153,6 +162,15 @@
             <StaticResource x:Key="ToggleSwitchFillOnPressed" ResourceKey="HisingenMutedBrush" />
             <StaticResource x:Key="ToggleSwitchStrokeOnPressed" ResourceKey="HisingenMutedBrush" />
             <StaticResource x:Key="ToggleSwitchKnobFillOnPressed" ResourceKey="HisingenCanvasBrush" />
+            <StaticResource x:Key="ToggleSwitchFillOff" ResourceKey="HisingenStudioBrush" />
+            <StaticResource x:Key="ToggleSwitchStrokeOff" ResourceKey="HisingenHairlineBrush" />
+            <StaticResource x:Key="ToggleSwitchKnobFillOff" ResourceKey="HisingenMutedBrush" />
+            <StaticResource x:Key="ToggleSwitchFillOffPointerOver" ResourceKey="HisingenStudioBrush" />
+            <StaticResource x:Key="ToggleSwitchStrokeOffPointerOver" ResourceKey="HisingenMutedBrush" />
+            <StaticResource x:Key="ToggleSwitchKnobFillOffPointerOver" ResourceKey="HisingenMutedBrush" />
+            <StaticResource x:Key="ToggleSwitchFillOffPressed" ResourceKey="HisingenStudioBrush" />
+            <StaticResource x:Key="ToggleSwitchStrokeOffPressed" ResourceKey="HisingenInkBrush" />
+            <StaticResource x:Key="ToggleSwitchKnobFillOffPressed" ResourceKey="HisingenInkBrush" />
             <StaticResource x:Key="SliderTrackValueFill" ResourceKey="HisingenInkBrush" />
             <StaticResource x:Key="SliderThumbBackground" ResourceKey="HisingenInkBrush" />
             <StaticResource x:Key="SliderTrackValueFillPointerOver" ResourceKey="HisingenMutedBrush" />

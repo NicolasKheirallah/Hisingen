@@ -384,6 +384,9 @@ public sealed partial class SettingsPage : UserControl
             this,
             new Hisingen.Persistence.Refresh.FleetVehicle(
                 Hisingen.Persistence.Refresh.ProviderRegistry.PolestarProviderName, string.Empty, vin));
+        // The section constructs its status before the page can attach these handlers; refresh it
+        // once they exist so a wired build does not claim account actions are unavailable.
+        section.RefreshActionAvailability();
         return section.Content;
     }
 
@@ -750,7 +753,8 @@ public sealed partial class SettingsPage : UserControl
             Text("Settings.VehicleData.MultipleVehiclesNote", "Move between cars on the same account.")),
         (AppFeature.VehicleWeather, "Weather",
             Text("Settings.VehicleData.Weather", "Weather"),
-            Text("Settings.VehicleData.WeatherNote", "Weather reported for the car.")),
+            Text("Settings.VehicleData.WeatherNote",
+                "Weather reported for the car. Uses the same rounded vehicle-location consent as parking; nothing is fetched silently.")),
         (AppFeature.Notifications, "Notifications",
             Text("Settings.VehicleData.Notifications", "Notifications"),
             Text("Settings.VehicleData.NotificationsNote", "Allow notification banners and the daily summary.")),
@@ -825,6 +829,9 @@ public sealed partial class SettingsPage : UserControl
             var dialog = new ContentDialog
             {
                 XamlRoot = XamlRoot,
+                RequestedTheme = ActualTheme,
+                PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+                CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
                 Title = Text("Settings.RemoteFeatures.ConfirmTitle", "Enable remote controls?"),
                 Content = new TextBlock
                 {
@@ -851,14 +858,22 @@ public sealed partial class SettingsPage : UserControl
         // Both branches carry the same footer: version, author, platform and the channel this
         // package was bound to. A missing channel is stated, never hidden behind the feed state.
         var footer = Label(VersionLine(), "HisLabelTextStyle", muted: true);
+        var hasChannel = WindowsUpdateChannel.InstalledChannelLabel
+            != WindowsUpdateChannel.NoChannelLabel;
         var channel = Label(
             Text("Settings.Updates.Channel", "Update channel") + ": "
                 + WindowsUpdateChannel.InstalledChannelLabel,
             "HisBodyTextStyle");
+        var channelNote = hasChannel
+            ? null
+            : Label(
+                Text("Settings.Updates.NoChannelNote",
+                    "This unpackaged build has no signed update channel, so the automatic checks below are inert. Install the App Installer package to enable them."),
+                "HisLabelTextStyle", muted: true);
 
         var autoCheck = SettingsUi.Toggle(
             Text("Settings.Updates.AutomaticChecks", "Check for updates automatically"),
-            preferences.Get(PreferenceKeys.AutomaticallyCheckForUpdates),
+            hasChannel && preferences.Get(PreferenceKeys.AutomaticallyCheckForUpdates),
             Text("Settings.Updates.AutomaticChecksNote",
                 "Checks the signed channel in the background and reports an available update."));
         var autoDownload = SettingsUi.Toggle(
@@ -866,7 +881,8 @@ public sealed partial class SettingsPage : UserControl
             preferences.Get(SettingsPreferences.AutomaticallyDownloadUpdates),
             Text("Settings.Updates.AutomaticDownloadsNote",
                 "Off by default. Turning this on lets Windows install a signed update without asking again."));
-        autoDownload.IsEnabled = autoCheck.IsOn;
+        autoCheck.IsEnabled = hasChannel;
+        autoDownload.IsEnabled = hasChannel && autoCheck.IsOn;
         var interval = SettingsUi.Choice(
             Text("Settings.Updates.Interval", "Check frequency"),
             new (string Label, string Value)[]
@@ -879,7 +895,7 @@ public sealed partial class SettingsPage : UserControl
                 (Text("Settings.Updates.IntervalManual", "Manual"), "manual")
             },
             preferences.Get(SettingsPreferences.UpdateCheckInterval));
-        interval.IsEnabled = autoCheck.IsOn;
+        interval.IsEnabled = hasChannel && autoCheck.IsOn;
         autoCheck.Toggled += (_, _) =>
         {
             preferences.Set(PreferenceKeys.AutomaticallyCheckForUpdates, autoCheck.IsOn);
@@ -889,8 +905,8 @@ public sealed partial class SettingsPage : UserControl
                 autoDownload.IsOn = false;
             }
 
-            autoDownload.IsEnabled = autoCheck.IsOn;
-            interval.IsEnabled = autoCheck.IsOn;
+            autoDownload.IsEnabled = hasChannel && autoCheck.IsOn;
+            interval.IsEnabled = hasChannel && autoCheck.IsOn;
         };
         autoDownload.Toggled += (_, _) =>
             preferences.Set(SettingsPreferences.AutomaticallyDownloadUpdates, autoDownload.IsOn);
@@ -954,7 +970,16 @@ public sealed partial class SettingsPage : UserControl
             }
         };
 
-        return Panel(footer, channel, check, status, settings);
+        var rows = new List<UIElement> { footer, channel };
+        if (channelNote is not null)
+        {
+            rows.Add(channelNote);
+        }
+
+        rows.Add(check);
+        rows.Add(status);
+        rows.Add(settings);
+        return Panel(rows.ToArray());
     }
 
     /// <summary>
@@ -992,6 +1017,12 @@ public sealed partial class SettingsPage : UserControl
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         transferStatus = status;
 
+        var reset = ActionButton(
+            Text("Settings.Backup.Reset", "Reset transferable settings"),
+            Text("Settings.Backup.ResetHelp",
+                "Restore transferable preferences to their defaults. Accounts and consent are kept."));
+        reset.Click += OnResetClick;
+
         return Panel(
             Row(
                 Text("Settings.Backup.Export", "Export settings…"), export,
@@ -1000,6 +1031,9 @@ public sealed partial class SettingsPage : UserControl
             Row(
                 Text("Settings.Backup.Import", "Import settings…"), import,
                 Text("Settings.Backup.ImportNote", "Replaces the transferable settings in the file.")),
+            Row(
+                Text("Settings.Backup.Reset", "Reset transferable settings"), reset,
+                Text("Settings.Backup.ResetNote", "Restores the transferable preferences to their defaults.")),
             status);
     }
 

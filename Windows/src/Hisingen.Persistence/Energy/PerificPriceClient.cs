@@ -25,7 +25,23 @@ public sealed record PerificLatestReading(
     double? ImportedKwh,
     double? ExportedKwh,
     double? DayImportedKwh,
-    double? DayExportedKwh);
+    double? DayExportedKwh)
+{
+    /// <summary>The sum of the phase powers. Signed: negative means the meter is exporting.</summary>
+    public double NetWatts => Phases.Sum(phase => phase.Amps * phase.Volts);
+
+    public double ImportKw => Math.Max(0, NetWatts) / 1_000;
+
+    public double ExportKw => Math.Max(0, -NetWatts) / 1_000;
+
+    /// <summary>A live meter line needs a timestamp and at least one finite phase pair.</summary>
+    public bool HasLiveReading => ObservedAt != default && Phases.Any(phase =>
+        double.IsFinite(phase.Amps) && double.IsFinite(phase.Volts) && phase.Volts > 0);
+
+    public bool IsCurrent(DateTimeOffset now, TimeSpan? staleAfter = null) =>
+        ObservedAt != default && now >= ObservedAt
+        && now - ObservedAt <= (staleAfter ?? TimeSpan.FromSeconds(180));
+}
 
 /// <summary>A metered hour priced from a series the caller actually fetched. A missing register
 /// or a missing price leaves that figure null, so no hour turns into a guessed cost.</summary>

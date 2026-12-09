@@ -6,6 +6,8 @@ namespace Hisingen.App.Views;
 
 public sealed partial class LogPage
 {
+    private double? referenceCapacityKwh;
+
     /// <summary>
     /// Overlays the stored families and reader-owned trip facts onto the context the shell
     /// supplied. The Vin gate keeps a supplement read for one car from appearing under another.
@@ -50,10 +52,45 @@ public sealed partial class LogPage
             context.Maintenance = value.Maintenance;
         }
 
+        if (value.ReferenceCapacityKwh is { } reference)
+        {
+            referenceCapacityKwh = reference;
+        }
+
         if (value.Coverage is { } coverage)
         {
             context.Coverage = coverage;
             context.DataConfidenceNote ??= coverage.ConfidenceNote;
+        }
+
+        if (context.AirQualityReadings.Count == 0)
+        {
+            context.AirQualityReadings = value.AirQuality ?? [];
+        }
+
+        if (context.TyrePressureReadings.Count == 0)
+        {
+            context.TyrePressureReadings = value.TyrePressures ?? [];
+        }
+
+        if (context.BatteryLevels.Count == 0)
+        {
+            context.BatteryLevels = value.BatteryLevels ?? [];
+        }
+
+        if (context.SoftwareChanges.Count == 0)
+        {
+            context.SoftwareChanges = value.SoftwareChanges ?? [];
+        }
+
+        if (context.SavedLocations.Count == 0)
+        {
+            context.SavedLocations = value.SavedLocations ?? [];
+        }
+
+        if (context.EnergyBreakdowns.Count == 0)
+        {
+            context.EnergyBreakdowns = value.EnergyBreakdowns ?? [];
         }
     }
 

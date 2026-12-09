@@ -88,7 +88,8 @@ public sealed class PreferenceDescriptor<T> : IPreferenceDescriptor
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         if (!nonSecretIdentityKey && CredentialKeyDetector.IsCredentialKey(key))
         {
-            throw new ArgumentException("A preference key must not name a credential.", nameof(key));
+            throw new ArgumentException(
+                $"A preference key must not name a credential: '{key}'.", nameof(key));
         }
 
         return key;
@@ -288,6 +289,11 @@ public static class PreferenceKeys
     public static readonly PreferenceDescriptor<PolestarQuotaBudgetState> PolestarQuotaBudget =
         new("polestar_quota_budget", default, value => value, transferable: false);
 
+    /// <summary>The read grant's requested/granted scopes, tier and grant time. Non-transferable
+    /// and non-secret: a settings archive must not imply an authorization.</summary>
+    public static readonly PreferenceDescriptor<string> VolvoScopeRecord =
+        new("volvo_scope_record_v1", string.Empty, value => value, transferable: false);
+
     // The source key names the identity-provider kind ("legacy" or "volvoID"), not a token.
     // It carries no secret and is required for Volvo scope fallback decisions.
     public static readonly PreferenceDescriptor<string> VolvoSessionIdentity =
@@ -296,7 +302,8 @@ public static class PreferenceKeys
 
     /// <summary>Vehicle-derived mirrors that a full vehicle erase removes before reader-authored ones.</summary>
     public static readonly string[] VehicleDerivedKeys =
-        ["cached_vehicle_snapshots_v1", "command_receipts_v1", "charging_baselines_v1", "planner_notified_window_ends_v2"];
+        ["cached_vehicle_snapshots_v1", "command_receipts_v1", "charging_baselines_v1",
+         "planner_notified_window_ends_v2", "planner_window_v1"];
 
     /// <summary>All per-VIN keys, in erase order: derived state first, then reader-authored state.</summary>
     public static readonly string[] VehicleKeys =

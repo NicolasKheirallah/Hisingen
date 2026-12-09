@@ -37,7 +37,8 @@ public readonly record struct CommandRequest(
     IReadOnlyDictionary<string, string> Parameters,
     string Feature,
     string Capability,
-    bool RequiresConfirmation);
+    bool RequiresConfirmation,
+    int? PreviousChargeTarget = null);
 
 public readonly record struct CommandResult(
     CommandStatus Status,
@@ -370,12 +371,10 @@ public static class CommandParameters
         {
             CommandCase.SetChargeTarget => ReplaceRange(
                 specs, "percent", bounds.TargetRange.Lower, bounds.TargetRange.Upper),
-            CommandCase.SetAmpLimit or CommandCase.UpdateChargeLocationAmpLimit => ReplaceRange(
+            CommandCase.SetAmpLimit => ReplaceRange(
                 specs, "amps", bounds.AmperageRange.Lower, bounds.AmperageRange.Upper),
-            // A saved place may omit its current limit; a provided value is held to the vehicle's
-            // advertised range.
-            CommandCase.CreateChargeLocationAtCar => ReplaceRange(
-                specs, "amps", bounds.AmperageRange.Lower, bounds.AmperageRange.Upper),
+            // Saved places keep the provider's fixed 0–64 domain: 0 means "no limit here", and a
+            // place may be edited while the car's own charging bound is narrower.
             _ => specs
         };
     }
@@ -433,13 +432,23 @@ public static class CommandParameters
         CommandParameterSpec Switch(string name, bool required = true) =>
             new(name, CommandParameterKind.Boolean, required, Example: "true");
 
-        CommandParameterSpec[] Timer() =>
+        // The providers agree on these shapes: a global charging timer is daily start/stop with
+        // no weekday mask, while a climate timer is a ready time plus an optional weekday mask and
+        // has no stop time. Advertising a field the sender refuses is a schema bug, not a hint.
+        CommandParameterSpec[] DailyTimer() =>
         [
             Integer("hour", 0, 23, "7"),
             Integer("minute", 0, 59, "30"),
             Switch("active", required: false),
             new("start", CommandParameterKind.TimeOfDay, false, Example: "07:30"),
-            new("stop", CommandParameterKind.TimeOfDay, false, Example: "17:00"),
+            new("stop", CommandParameterKind.TimeOfDay, false, Example: "17:00")
+        ];
+        CommandParameterSpec[] ClimateTimer() =>
+        [
+            Integer("hour", 0, 23, "7"),
+            Integer("minute", 0, 59, "30"),
+            Switch("active", required: false),
+            new("start", CommandParameterKind.TimeOfDay, false, Example: "07:30"),
             new("weekdays", CommandParameterKind.Weekdays, false, MaxLength: 64, Example: "mon,tue")
         ];
 
@@ -470,9 +479,9 @@ public static class CommandParameters
             [CommandCase.SetAmpLimit] = [Integer("amps", 6, 64, "16")],
             [CommandCase.StartChargingOverride] = [],
             [CommandCase.StopChargingOverride] = [],
-            [CommandCase.SetGlobalChargeTimer] = Timer(),
+            [CommandCase.SetGlobalChargeTimer] = DailyTimer(),
             [CommandCase.SetClimateTimer] =
-                [.. Timer(), Text("id", required: false), Integer("index", 0, 31, "0", required: false)],
+                [.. ClimateTimer(), Text("id", required: false), Integer("index", 0, 31, "0", required: false)],
             [CommandCase.DeleteClimateTimer] = [Text("id")],
             [CommandCase.ScheduleOta] = [Integer("minutes", 2, 10_080, "120")],
             [CommandCase.InstallOtaNow] = [],
@@ -480,12 +489,14 @@ public static class CommandParameters
             [CommandCase.CreateChargeLocationAtCar] =
             [
                 new("alias", CommandParameterKind.Text, true, MaxLength: 64, Example: "Home"),
-                Integer("amps", 6, 64, "16", required: false),
+                // 0 is a real value for a saved place: it means the location has no current
+                // limit of its own. The provider omits the field rather than clamping it to 6.
+                Integer("amps", 0, 64, "16", required: false),
                 Integer("soc", 0, 100, "40", required: false),
                 Switch("optimisedCharging", required: false)
             ],
             [CommandCase.UpdateChargeLocationAlias] = [Text("id"), new("alias", CommandParameterKind.Text, true, MaxLength: 64, Example: "Work")],
-            [CommandCase.UpdateChargeLocationAmpLimit] = [Text("id"), Integer("amps", 6, 64, "16")],
+            [CommandCase.UpdateChargeLocationAmpLimit] = [Text("id"), Integer("amps", 0, 64, "16")],
             [CommandCase.UpdateChargeLocationMinimumSoc] = [Text("id"), Integer("percent", 0, 100, "40")],
             [CommandCase.SetChargeLocationOptimisedCharging] = [Text("id"), Switch("enabled")],
             [CommandCase.DeleteChargeLocation] = [Text("id")],
@@ -714,7 +725,7 @@ public sealed class CommandAuthority
     private readonly HashSet<string> delivered = new(StringComparer.Ordinal);
     private readonly HashSet<string> observed = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTimeOffset> deliveredAt = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, (CommandCase Case, TripHistoryScope Scope)> undoTargets = new();
+    private readonly Dictionary<string, CommandRequest> undoTargets = new();
     private readonly Dictionary<(string Provider, string Account, string Vin, CommandCase Family), DateTimeOffset> unknownHolds = [];
     private readonly Func<DateTimeOffset> now;
     private readonly TimeSpan timeout;
@@ -1333,7 +1344,7 @@ public sealed class CommandAuthority
 
                 if (Reversal(request, out var inverse))
                 {
-                    undoTargets[receipt] = (inverse, request.Scope);
+                    undoTargets[receipt] = inverse;
                 }
             }
 
@@ -1383,7 +1394,7 @@ public sealed class CommandAuthority
         string receiptId, IOwnerVerifier verifier, ICommandTransport transport,
         CancellationToken cancellationToken = default)
     {
-        (CommandCase Case, TripHistoryScope Scope) target;
+        CommandRequest target;
         lock (gate)
         {
             if (!undoTargets.TryGetValue(receiptId, out target))
@@ -1400,10 +1411,7 @@ public sealed class CommandAuthority
             }
         }
 
-        var original = new CommandRequest(target.Case, target.Scope,
-            CommandParameters.DefaultsFor(target.Case), RemoteCommandsFeature,
-            target.Case.ToString(), true);
-        var result = await ExecuteAsync(original, verifier, transport, cancellationToken).ConfigureAwait(false);
+        var result = await ExecuteAsync(target, verifier, transport, cancellationToken).ConfigureAwait(false);
         if (result.Status == CommandStatus.Delivered)
         {
             lock (gate)
@@ -1467,9 +1475,9 @@ public sealed class CommandAuthority
         return result;
     }
 
-    private static bool Reversal(CommandRequest request, out CommandCase inverse)
+    private static bool Reversal(CommandRequest request, out CommandRequest inverse)
     {
-        inverse = request.Case switch
+        CommandCase? reverse = request.Case switch
         {
             CommandCase.Lock => CommandCase.Unlock,
             CommandCase.Unlock => CommandCase.Lock,
@@ -1481,12 +1489,45 @@ public sealed class CommandAuthority
             CommandCase.StopPreCleaning => CommandCase.StartPreCleaning,
             CommandCase.StartClimate => CommandCase.StopClimate,
             CommandCase.StopClimate => CommandCase.StartClimate,
-            _ => default
+            _ => null
         };
-        return request.Case is CommandCase.Lock or CommandCase.Unlock
-            or CommandCase.OpenWindows or CommandCase.CloseWindows
-            or CommandCase.OpenTailgate or CommandCase.CloseTailgate
-            or CommandCase.StartPreCleaning or CommandCase.StopPreCleaning
-            or CommandCase.StartClimate or CommandCase.StopClimate;
+
+        // A charge-target change is reversible only when the caller captured the target the car
+        // held before dispatch. Without it the previous state is unknown, so no undo is offered.
+        if (request.Case == CommandCase.SetChargeTarget)
+        {
+            if (request.PreviousChargeTarget is not { } previous
+                || !request.Parameters.TryGetValue("percent", out var raw)
+                || !int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var next)
+                || previous == next)
+            {
+                inverse = default;
+                return false;
+            }
+
+            inverse = request with
+            {
+                Parameters = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["percent"] = previous.ToString(CultureInfo.InvariantCulture)
+                },
+                PreviousChargeTarget = null
+            };
+            return true;
+        }
+
+        if (reverse is not { } command)
+        {
+            inverse = default;
+            return false;
+        }
+
+        inverse = request with
+        {
+            Case = command,
+            Parameters = CommandParameters.DefaultsFor(command),
+            PreviousChargeTarget = null
+        };
+        return true;
     }
 }

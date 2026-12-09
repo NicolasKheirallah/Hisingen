@@ -117,11 +117,12 @@
                             <!-- The side profile highlights only the panels the car reports open. -->
                             <Grid
                                 Visibility="{x:Bind DoorsSchematicVisibility}"
-                                AutomationProperties.AccessibilityView="Raw">
+                                AutomationProperties.Name="{x:Bind DoorsSchematicAutomationName}">
                                 <Canvas
                                     Width="260"
                                     Height="92"
-                                    HorizontalAlignment="Left">
+                                    HorizontalAlignment="Left"
+                                    AutomationProperties.AccessibilityView="Raw">
                                     <Path
                                         Data="M 18,64 L 18,40 Q 18,28 32,26 L 92,18 Q 118,10 150,10 L 196,10 Q 232,10 242,28 L 250,64 Z"
                                         Stroke="{ThemeResource HisingenInkBrush}"
@@ -141,12 +142,27 @@
                                     <Rectangle Canvas.Left="22" Canvas.Top="20" Width="78" Height="8" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind HoodOpenVisibility}" />
                                     <Rectangle Canvas.Left="204" Canvas.Top="20" Width="40" Height="8" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" />
                                     <Rectangle Canvas.Left="204" Canvas.Top="20" Width="40" Height="8" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind TailgateOpenVisibility}" />
+                                    <!-- Sunroof, fuel flap and charge lid complete the silhouette. Each mark
+                                         appears only when the provider reported that panel, so an older car
+                                         never claims a flap it does not have. -->
+                                    <Rectangle Canvas.Left="96" Canvas.Top="12" Width="72" Height="6" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" />
+                                    <Rectangle Canvas.Left="96" Canvas.Top="12" Width="72" Height="6" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind SunroofOpenVisibility}" />
+                                    <Rectangle Canvas.Left="30" Canvas.Top="60" Width="16" Height="6" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" />
+                                    <Rectangle Canvas.Left="30" Canvas.Top="60" Width="16" Height="6" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind FuelFlapOpenVisibility}" />
+                                    <Rectangle Canvas.Left="214" Canvas.Top="60" Width="16" Height="6" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" />
+                                    <Rectangle Canvas.Left="214" Canvas.Top="60" Width="16" Height="6" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind ChargeLidOpenVisibility}" />
                                     <Ellipse Canvas.Left="46" Canvas.Top="72" Width="22" Height="22" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1.5" />
                                     <Ellipse Canvas.Left="188" Canvas.Top="72" Width="22" Height="22" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1.5" />
                                 </Canvas>
                             </Grid>
+                            <TextBlock
+                                Style="{StaticResource CarDetailStyle}"
+                                Text="{x:Bind TyreSensorNote}"
+                                TextWrapping="Wrap"
+                                Visibility="{x:Bind TyreSensorNoteVisibility}" />
                             <Grid
                                 Visibility="{x:Bind TyreSchematicVisibility}"
+                                AutomationProperties.Name="{x:Bind TyreSchematicAutomationName}"
                                 SizeChanged="OnTyreLayoutSizeChanged">
                                 <Grid
                                     Tag="wide"
@@ -170,8 +186,8 @@
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate x:DataType="car:CarInfoReading">
                                                     <StackPanel Spacing="2">
-                                                        <TextBlock Style="{StaticResource HisSpecValueTextStyle}" Text="{x:Bind CornerValueText}" TextAlignment="Right" Visibility="{x:Bind NotLowVisibility}" />
-                                                        <TextBlock Style="{StaticResource HisSpecValueTextStyle}" Text="{x:Bind CornerValueText}" TextAlignment="Right" Foreground="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind LowVisibility}" />
+                                                        <TextBlock Style="{StaticResource HisSpecValueTextStyle}" Text="{x:Bind CornerValueText}" AutomationProperties.Name="{x:Bind AutomationNameValue}" TextAlignment="Right" Visibility="{x:Bind NotLowVisibility}" />
+                                                        <TextBlock Style="{StaticResource HisSpecValueTextStyle}" Text="{x:Bind CornerValueText}" AutomationProperties.Name="{x:Bind AutomationNameValue}" TextAlignment="Right" Foreground="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind LowVisibility}" />
                                                         <TextBlock Style="{StaticResource HisSpecLabelTextStyle}" Foreground="{ThemeResource HisingenMutedBrush}" Text="{x:Bind CornerLabel}" TextAlignment="Right" />
                                                     </StackPanel>
                                                 </DataTemplate>
@@ -186,8 +202,8 @@
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate x:DataType="car:CarInfoReading">
                                                     <StackPanel Spacing="2">
-                                                        <TextBlock Style="{StaticResource HisSpecValueTextStyle}" Text="{x:Bind CornerValueText}" TextAlignment="Right" Visibility="{x:Bind NotLowVisibility}" />
-                                                        <TextBlock Style="{StaticResource HisSpecValueTextStyle}" Text="{x:Bind CornerValueText}" TextAlignment="Right" Foreground="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind LowVisibility}" />
+                                                        <TextBlock Style="{StaticResource HisSpecValueTextStyle}" Text="{x:Bind CornerValueText}" AutomationProperties.Name="{x:Bind AutomationNameValue}" TextAlignment="Right" Visibility="{x:Bind NotLowVisibility}" />
+                                                        <TextBlock Style="{StaticResource HisSpecValueTextStyle}" Text="{x:Bind CornerValueText}" AutomationProperties.Name="{x:Bind AutomationNameValue}" TextAlignment="Right" Foreground="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind LowVisibility}" />
                                                         <TextBlock Style="{StaticResource HisSpecLabelTextStyle}" Foreground="{ThemeResource HisingenMutedBrush}" Text="{x:Bind CornerLabel}" TextAlignment="Right" />
                                                     </StackPanel>
                                                 </DataTemplate>
@@ -231,8 +247,8 @@
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate x:DataType="car:CarInfoReading">
                                                     <StackPanel Spacing="2">
-                                                        <TextBlock Style="{StaticResource HisSpecValueTextStyle}" Text="{x:Bind CornerValueText}" Visibility="{x:Bind NotLowVisibility}" />
-                                                        <TextBlock Style="{StaticResource HisSpecValueTextStyle}" Text="{x:Bind CornerValueText}" Foreground="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind LowVisibility}" />
+                                                        <TextBlock Style="{StaticResource HisSpecValueTextStyle}" Text="{x:Bind CornerValueText}" AutomationProperties.Name="{x:Bind AutomationNameValue}" Visibility="{x:Bind NotLowVisibility}" />
+                                                        <TextBlock Style="{StaticResource HisSpecValueTextStyle}" Text="{x:Bind CornerValueText}" AutomationProperties.Name="{x:Bind AutomationNameValue}" Foreground="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind LowVisibility}" />
                                                         <TextBlock Style="{StaticResource HisSpecLabelTextStyle}" Foreground="{ThemeResource HisingenMutedBrush}" Text="{x:Bind CornerLabel}" />
                                                     </StackPanel>
                                                 </DataTemplate>
@@ -247,8 +263,8 @@
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate x:DataType="car:CarInfoReading">
                                                     <StackPanel Spacing="2">
-                                                        <TextBlock Style="{StaticResource HisSpecValueTextStyle}" Text="{x:Bind CornerValueText}" Visibility="{x:Bind NotLowVisibility}" />
-                                                        <TextBlock Style="{StaticResource HisSpecValueTextStyle}" Text="{x:Bind CornerValueText}" Foreground="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind LowVisibility}" />
+                                                        <TextBlock Style="{StaticResource HisSpecValueTextStyle}" Text="{x:Bind CornerValueText}" AutomationProperties.Name="{x:Bind AutomationNameValue}" Visibility="{x:Bind NotLowVisibility}" />
+                                                        <TextBlock Style="{StaticResource HisSpecValueTextStyle}" Text="{x:Bind CornerValueText}" AutomationProperties.Name="{x:Bind AutomationNameValue}" Foreground="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind LowVisibility}" />
                                                         <TextBlock Style="{StaticResource HisSpecLabelTextStyle}" Foreground="{ThemeResource HisingenMutedBrush}" Text="{x:Bind CornerLabel}" />
                                                     </StackPanel>
                                                 </DataTemplate>
@@ -329,10 +345,30 @@
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
                                                 <StackPanel Spacing="2">
-                                                    <TextBlock
-                                                        Style="{StaticResource CarMutedBodyStyle}"
-                                                        Text="{x:Bind Label}"
-                                                        TextWrapping="Wrap" />
+                                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                                        <FontIcon
+                                                            Glyph="&#xE7BA;"
+                                                            FontSize="14"
+                                                            Foreground="{ThemeResource HisingenWarningBrush}"
+                                                            Visibility="{x:Bind RowWarningGlyphVisibility}"
+                                                            AutomationProperties.AccessibilityView="Raw" />
+                                                        <FontIcon
+                                                            Glyph="&#xE946;"
+                                                            FontSize="14"
+                                                            Foreground="{ThemeResource HisingenMutedBrush}"
+                                                            Visibility="{x:Bind RowInfoGlyphVisibility}"
+                                                            AutomationProperties.AccessibilityView="Raw" />
+                                                        <FontIcon
+                                                            Glyph="&#xE943;"
+                                                            FontSize="14"
+                                                            Foreground="{ThemeResource HisingenMutedBrush}"
+                                                            Visibility="{x:Bind RowRawGlyphVisibility}"
+                                                            AutomationProperties.AccessibilityView="Raw" />
+                                                        <TextBlock
+                                                            Style="{StaticResource CarMutedBodyStyle}"
+                                                            Text="{x:Bind Label}"
+                                                            TextWrapping="Wrap" />
+                                                    </StackPanel>
                                                     <TextBlock
                                                         Style="{StaticResource CarDetailStyle}"
                                                         Text="{x:Bind DetailTextValue}" />
@@ -425,6 +461,10 @@
                                 </ItemsControl>
                             </StackPanel>
                         </DataTemplate>
+        <car:CarCardTemplateSelector
+            x:Key="CarCardSelector"
+            SectionTemplate="{StaticResource CarSectionCardTemplate}"
+            CommandTemplate="{StaticResource CarCommandCardTemplate}" />
     </Page.Resources>
     <ScrollViewer x:Name="RootScroll" VerticalScrollBarVisibility="Auto">
         <local:PageCanvas>
@@ -520,9 +560,6 @@
                                 <MenuFlyoutItem
                                     x:Name="SavePassportButton"
                                     Click="SavePassportClick" />
-                                <MenuFlyoutItem
-                                    x:Name="ExportAwardButton"
-                                    Click="ExportAwardClick" />
                             </MenuFlyout>
                         </DropDownButton.Flyout>
                     </DropDownButton>
@@ -591,7 +628,10 @@
                 Text="No specifications reported"
                 Visibility="{x:Bind EmptyVisibility, Mode=OneTime}" />
 
-            <!-- The model, its year in muted text beside it. -->
+            <!-- Overview is pinned page chrome: the title, hero, VIN and figures are static
+                 x:Bind elements outside SpecificationRows, not an ItemsControl data template,
+                 so the saved card order cannot move them between cards. Its composition item
+                 still drives their visibility and the Overview jump entry scrolls here. -->
             <local:NowWrapPanel
                 x:Name="HeaderPanel"
                 HorizontalSpacing="12"
@@ -603,6 +643,14 @@
                     Text="{x:Bind ModelNameText, Mode=OneTime}"
                     TextWrapping="Wrap"
                     AutomationProperties.HeadingLevel="Level1" />
+                <TextBlock
+                    x:Name="ModelYearSeparator"
+                    Style="{StaticResource CarModelTitleStyle}"
+                    Foreground="{ThemeResource HisingenMutedBrush}"
+                    Text="&#x00B7;"
+                    VerticalAlignment="Bottom"
+                    Visibility="{x:Bind ModelYearSeparatorVisibility, Mode=OneTime}"
+                    AutomationProperties.AccessibilityView="Raw" />
                 <TextBlock
                     x:Name="ModelYearText"
                     Style="{StaticResource CarModelTitleStyle}"
@@ -628,6 +676,7 @@
 
             <!-- The car and its identity sit side by side when the window holds two columns. -->
             <local:AdaptiveColumns
+                x:Name="HeaderColumns"
                 MaxColumns="2"
                 MinColumnWidth="460"
                 ColumnSpacing="56"
@@ -862,11 +911,14 @@
                         <local:AdaptiveColumns MaxColumns="2" MinColumnWidth="440" ColumnSpacing="48" RowSpacing="32" />
                     </ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplateSelector>
-                    <car:CarCardTemplateSelector
-                        SectionTemplate="{StaticResource CarSectionCardTemplate}"
-                        CommandTemplate="{StaticResource CarCommandCardTemplate}" />
-                </ItemsControl.ItemTemplateSelector>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <ContentControl
+                            Content="{Binding}"
+                            Loaded="OnCardContentLoaded"
+                            HorizontalContentAlignment="Stretch" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
             </ItemsControl>
 
             <!-- Muted footer note, closing the page. -->

@@ -465,7 +465,8 @@ public sealed record FormatPolicy(
     TimeZoneInfo? HomeTimeZone = null,
     FuelVolumeUnit FuelVolume = FuelVolumeUnit.Liters,
     FuelEconomyUnit FuelEconomy = FuelEconomyUnit.LitersPer100Km,
-    EnergyConsumptionUnit Consumption = EnergyConsumptionUnit.KwhPer100Km)
+    EnergyConsumptionUnit Consumption = EnergyConsumptionUnit.KwhPer100Km,
+    PressureUnit Pressure = PressureUnit.Kilopascals)
 {
     public ClockCycle EffectiveClock => ClockOverride
         ? Clock
@@ -479,6 +480,37 @@ public sealed record FormatPolicy(
 
     public string FormatTemperature(double celsius, int decimals = 1) =>
         $"{Number(TemperatureUnit.ToDisplay(celsius), decimals)} {TemperatureUnit.Suffix()}";
+
+    /// <summary>Formats a value already converted into the display temperature scale.</summary>
+    public string FormatTemperatureFromDisplay(double value, int decimals = 1) =>
+        $"{Number(value, decimals)} {TemperatureUnit.Suffix()}";
+
+    /// <summary>The stored kilopascal reading converted into the reader's pressure unit.</summary>
+    public string FormatPressure(double kilopascals) =>
+        double.IsFinite(kilopascals) && kilopascals >= 0
+            ? $"{Number(Pressure.FromKilopascals(kilopascals), Pressure.DisplayDecimals())} {Pressure.Suffix()}"
+            : "–";
+
+    public string FormatPressureValue(double kilopascals) =>
+        Number(Pressure.FromKilopascals(kilopascals), Pressure.DisplayDecimals());
+
+    /// <summary>Formats a value that is already in the display unit, such as a plotted axis.</summary>
+    public string FormatPressureFromDisplay(double value) =>
+        $"{Number(value, Pressure.DisplayDecimals())} {Pressure.Suffix()}";
+
+    public string PressureSuffix => Pressure.Suffix();
+
+    /// <summary>Speed converts with the same distance preference as every other length.</summary>
+    public string FormatSpeed(double kmh, int decimals = 0)
+    {
+        if (!double.IsFinite(kmh) || kmh < 0)
+        {
+            return "–";
+        }
+
+        var value = DistanceUnit == DistanceUnit.Miles ? kmh / 1.609344 : kmh;
+        return $"{Number(value, decimals)} {(DistanceUnit == DistanceUnit.Miles ? "mph" : "km/h")}";
+    }
 
     public string FormatEnergy(double kwh, int decimals = 1) =>
         $"{Number(EnergyUnit.ToDisplay(kwh), decimals)} {EnergyUnit.Suffix()}";

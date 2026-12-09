@@ -146,6 +146,141 @@ public sealed class HomeChargingPlanClient
         _ => new HomeChargingPlanException(HomeChargingPlanFailure.Rejected, error.Error.Description)
     };
 
+    /// <summary>
+    /// Reads the component's durable session capture. It is null when the component is not
+    /// installed (Home Assistant does not know the action), so the caller can fall back to its own
+    /// history instead of treating a missing service as an empty session list.
+    /// </summary>
+    public async Task<IReadOnlyList<HomeChargingSessionCandidate>?> GetSessionsAsync(
+        string chargerId, DateTimeOffset since, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(chargerId);
+        var body = JsonSerializer.Serialize(new
+        {
+            charger_id = chargerId,
+            since = FormatTimestamp(since)
+        });
+        string json;
+        try
+        {
+            json = await client.CallServiceForResponseAsync(
+                ComponentDomain, "get_sessions", body, cancellationToken).ConfigureAwait(false);
+        }
+        catch (HomeAssistantException error) when (error.Error.Kind == HomeAssistantFailure.NotFound
+            || (error.Error.Kind == HomeAssistantFailure.Rejected && error.Error.StatusCode == 400))
+        {
+            return null;
+        }
+        catch (HomeAssistantException error)
+        {
+            throw Map(error);
+        }
+
+        return ParseSessions(json, chargerId);
+    }
+
+    /// <summary>
+    /// Decodes the component's captured sessions, including the <c>service_response</c> wrapper
+    /// Home Assistant puts around a service that returns data. A missing reading stays missing:
+    /// the candidate is skipped rather than filled with a zero.
+    /// </summary>
+    public static IReadOnlyList<HomeChargingSessionCandidate> ParseSessions(string? json, string chargerId)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return Array.Empty<HomeChargingSessionCandidate>();
+        }
+
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(json);
+        }
+        catch (JsonException)
+        {
+            throw new HomeChargingPlanException(HomeChargingPlanFailure.MalformedResponse);
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                throw new HomeChargingPlanException(HomeChargingPlanFailure.MalformedResponse);
+            }
+
+            if (root.TryGetProperty("service_response", out var wrapped)
+                && wrapped.ValueKind == JsonValueKind.Object)
+            {
+                root = wrapped;
+            }
+
+            if (root.TryGetProperty("response", out var response)
+                && response.ValueKind == JsonValueKind.Object)
+            {
+                root = response;
+            }
+
+            if (!root.TryGetProperty("sessions", out var sessions)
+                || sessions.ValueKind != JsonValueKind.Array)
+            {
+                return Array.Empty<HomeChargingSessionCandidate>();
+            }
+
+            var result = new List<HomeChargingSessionCandidate>();
+            foreach (var entry in sessions.EnumerateArray())
+            {
+                if (entry.ValueKind != JsonValueKind.Object
+                    || ParseTimestamp(String(entry, "started_at")) is not { } started
+                    || ParseTimestamp(String(entry, "ended_at")) is not { } ended
+                    || ended <= started
+                    || Number(entry, "energy_kwh") is not { } energy
+                    || !double.IsFinite(energy)
+                    || energy < HomeSessionReconstructor.MinimumSessionKwh)
+                {
+                    continue;
+                }
+
+                var id = String(entry, "id");
+                var intervals = new List<HomeEnergyInterval>();
+                if (entry.TryGetProperty("intervals", out var rows) && rows.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var row in rows.EnumerateArray())
+                    {
+                        if (row.ValueKind == JsonValueKind.Object
+                            && ParseTimestamp(String(row, "start")) is { } intervalStart
+                            && ParseTimestamp(String(row, "end")) is { } intervalEnd
+                            && intervalEnd > intervalStart
+                            && Number(row, "kwh") is { } kwh && double.IsFinite(kwh) && kwh > 0)
+                        {
+                            intervals.Add(new HomeEnergyInterval(intervalStart, intervalEnd, kwh));
+                        }
+                    }
+                }
+
+                result.Add(new HomeChargingSessionCandidate
+                {
+                    Key = string.IsNullOrWhiteSpace(id)
+                        ? $"homeassistant:{chargerId}:{started:O}:{ended:O}"
+                        : "homeassistant:" + id,
+                    KeyKind = string.IsNullOrWhiteSpace(id)
+                        ? HomeChargingSessionKeyKind.VendorWindow
+                        : HomeChargingSessionKeyKind.VendorSessionId,
+                    ChargerId = chargerId,
+                    StartedAt = started,
+                    EndedAt = ended,
+                    EnergyKwh = energy,
+                    EnergySource = "home_assistant_capture",
+                    MeasuredAt = ended,
+                    Intervals = intervals,
+                    EnergyProfileNote = intervals.Count > 0 ? HomeEnergyProfile.Note : null
+                });
+            }
+
+            return result;
+        }
+    }
+
     public static string ServiceName(HomeChargingPlanService service) => service switch
     {
         HomeChargingPlanService.PreviewPlan => "preview_plan",

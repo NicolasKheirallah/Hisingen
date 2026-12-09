@@ -246,7 +246,12 @@ public sealed class PriceProviderException(PriceError error) : Exception(error.D
 public readonly record struct PriceRequest(
     string Method, Uri Uri, IReadOnlyDictionary<string, string> Headers, string? Body);
 
-public readonly record struct PriceResponse(int StatusCode, string? Body);
+public readonly record struct PriceResponse(int StatusCode, string? Body)
+{
+    // Allow a fixture's JSON literal to stand in for a recorded transport response; it always
+    // carries an implicit 200 OK so the response's body is the whole story.
+    public static implicit operator PriceResponse(string? body) => new(200, body);
+}
 
 public interface IPriceTransport
 {
@@ -488,6 +493,327 @@ public sealed class TibberPriceClient
             edges.Select(edge => (edge.Start, edge.Price, edge.Level)),
             from, to, PriceProvenance.TibberApi);
     }
+
+    /// <summary>
+    /// Whole-home consumption totals for a day, month or hour window. Pages are read back from the
+    /// newest period until one reaches <paramref name="from"/>; a period the meter did not report
+    /// stays missing instead of becoming a zero.
+    /// </summary>
+    public Task<IReadOnlyList<TibberConsumptionPeriod>> FetchConsumptionAsync(
+        string homeId, TibberEnergyResolution resolution, DateTimeOffset from, DateTimeOffset to,
+        CancellationToken cancellationToken = default) =>
+        FetchEnergyAsync(homeId, resolution, from, to, consumption: true, cancellationToken);
+
+    /// <summary>Whole-home production totals, read the same way as consumption. A home without a
+    /// production meter returns no periods, not zeros.</summary>
+    public Task<IReadOnlyList<TibberProductionPeriod>> FetchProductionAsync(
+        string homeId, TibberEnergyResolution resolution, DateTimeOffset from, DateTimeOffset to,
+        CancellationToken cancellationToken = default) =>
+        FetchProductionCoreAsync(homeId, resolution, from, to, cancellationToken);
+
+    /// <summary>The API's live-stream metadata. A home without a live reader reports
+    /// <see cref="TibberLiveStream.RealTimeEnabled"/> false, so no subscription is attempted.</summary>
+    public async Task<TibberLiveStream> FetchLiveStreamAsync(
+        string homeId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(homeId);
+        EnsureDirect();
+        var data = await GraphQLAsync(LiveStreamQuery, new Dictionary<string, object?> { ["homeId"] = homeId },
+            CurrentToken(), cancellationToken).ConfigureAwait(false);
+        var viewer = Property(data, "viewer");
+        var home = Property(viewer, "home");
+        var features = Property(home, "features");
+        var enabled = Property(features, "realTimeConsumptionEnabled").ValueKind == JsonValueKind.True;
+        var url = ReadString(viewer, "websocketSubscriptionUrl");
+        return new TibberLiveStream(enabled,
+            Uri.TryCreate(url, UriKind.Absolute, out var parsed) && parsed.Scheme is "wss" or "ws"
+                ? parsed : null);
+    }
+
+    /// <summary>The documented subscription query. Only the fields a card reads are selected.</summary>
+    public static string LiveSubscriptionQuery(string homeId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(homeId);
+        var escaped = homeId.Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("\"", "\\\"", StringComparison.Ordinal);
+        return "subscription { liveMeasurement(homeId: \"" + escaped + "\") { timestamp power powerProduction "
+            + "currentL1 currentL2 currentL3 voltagePhase1 voltagePhase2 voltagePhase3 "
+            + "accumulatedConsumption accumulatedCost currency } }";
+    }
+
+    /// <summary>
+    /// Decodes one graphql-transport-ws `next` frame into a measurement. Other protocol frames
+    /// (<c>ping</c>, <c>complete</c>, <c>error</c>) return null; a frame without a timestamp or
+    /// power reading is not a measurement and is skipped.
+    /// </summary>
+    public static TibberLiveMeasurement? ParseLiveFrame(string? frame)
+    {
+        if (string.IsNullOrWhiteSpace(frame))
+        {
+            return null;
+        }
+
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(frame);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || ReadString(root, "type") != "next"
+                || Property(root, "payload") is not { ValueKind: JsonValueKind.Object } payload
+                || Property(payload, "data") is not { ValueKind: JsonValueKind.Object } data
+                || Property(data, "liveMeasurement") is not { ValueKind: JsonValueKind.Object } measurement
+                || !TryInstant(ReadString(measurement, "timestamp"), out var observedAt)
+                || ReadNumber(measurement, "power") is not { } power || !double.IsFinite(power))
+            {
+                return null;
+            }
+
+            static IReadOnlyDictionary<int, double>? Phases(JsonElement source, string prefix)
+            {
+                var values = new Dictionary<int, double>();
+                for (var phase = 1; phase <= 3; phase++)
+                {
+                    if (ReadNumber(source, prefix + phase.ToString(CultureInfo.InvariantCulture)) is { } value
+                        && double.IsFinite(value))
+                    {
+                        values[phase] = value;
+                    }
+                }
+
+                return values.Count == 0 ? null : values;
+            }
+
+            var currency = ReadString(measurement, "currency");
+            return new TibberLiveMeasurement(
+                observedAt, power,
+                ReadNumber(measurement, "powerProduction"),
+                Phases(measurement, "currentL"),
+                Phases(measurement, "voltagePhase"),
+                ReadNumber(measurement, "accumulatedConsumption"),
+                ReadNumber(measurement, "accumulatedCost"),
+                string.IsNullOrWhiteSpace(currency) ? null : currency);
+        }
+    }
+
+    private async Task<IReadOnlyList<TibberConsumptionPeriod>> FetchEnergyAsync(
+        string homeId, TibberEnergyResolution resolution, DateTimeOffset from, DateTimeOffset to,
+        bool consumption, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(homeId);
+        EnsureDirect();
+        if (to <= from)
+        {
+            return [];
+        }
+
+        var (pageSize, maximumPages) = resolution switch
+        {
+            TibberEnergyResolution.Hourly => (744, 2),
+            TibberEnergyResolution.Daily => (90, 2),
+            _ => (24, 2)
+        };
+        var query = EnergyQuery(resolution, consumption);
+        var collected = new Dictionary<DateTimeOffset, TibberConsumptionPeriod>();
+        string? before = null;
+        for (var page = 0; page < maximumPages; page++)
+        {
+            var variables = new Dictionary<string, object?>
+            {
+                ["homeId"] = homeId,
+                ["last"] = pageSize
+            };
+            if (before is not null)
+            {
+                variables["before"] = before;
+            }
+
+            var data = await GraphQLAsync(query, variables, CurrentToken(), cancellationToken)
+                .ConfigureAwait(false);
+            var rows = EnergyEdges(data, consumption).ToArray();
+            if (rows.Length == 0)
+            {
+                break;
+            }
+
+            foreach (var row in rows)
+            {
+                if (row.Consumption is { } period)
+                {
+                    collected[row.Start] = period;
+                }
+            }
+
+            var oldest = rows.OrderBy(row => row.Start).First();
+            if (oldest.Start <= from || string.Equals(oldest.Cursor, before, StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            before = oldest.Cursor;
+        }
+
+        return collected.Values
+            .Where(period => period.End > from && period.Start < to)
+            .OrderBy(period => period.Start)
+            .ToArray();
+    }
+
+    private async Task<IReadOnlyList<TibberProductionPeriod>> FetchProductionCoreAsync(
+        string homeId, TibberEnergyResolution resolution, DateTimeOffset from, DateTimeOffset to,
+        CancellationToken cancellationToken)
+    {
+        // The production query returns the same envelopes with a `production` field instead of
+        // `consumption`; read it through the same paging loop and keep the vendor's totals.
+        ArgumentException.ThrowIfNullOrWhiteSpace(homeId);
+        EnsureDirect();
+        if (to <= from)
+        {
+            return [];
+        }
+
+        var (pageSize, maximumPages) = resolution switch
+        {
+            TibberEnergyResolution.Hourly => (744, 2),
+            TibberEnergyResolution.Daily => (90, 2),
+            _ => (24, 2)
+        };
+        var query = EnergyQuery(resolution, consumption: false);
+        var collected = new Dictionary<DateTimeOffset, TibberProductionPeriod>();
+        string? before = null;
+        for (var page = 0; page < maximumPages; page++)
+        {
+            var variables = new Dictionary<string, object?>
+            {
+                ["homeId"] = homeId,
+                ["last"] = pageSize
+            };
+            if (before is not null)
+            {
+                variables["before"] = before;
+            }
+
+            var data = await GraphQLAsync(query, variables, CurrentToken(), cancellationToken)
+                .ConfigureAwait(false);
+            var rows = EnergyEdges(data, consumption: false).ToArray();
+            if (rows.Length == 0)
+            {
+                break;
+            }
+
+            foreach (var row in rows)
+            {
+                if (row.Production is { } production)
+                {
+                    collected[row.Start] = production;
+                }
+            }
+
+            var oldest = rows.OrderBy(row => row.Start).First();
+            if (oldest.Start <= from || string.Equals(oldest.Cursor, before, StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            before = oldest.Cursor;
+        }
+
+        return collected.Values
+            .Where(period => period.End > from && period.Start < to)
+            .OrderBy(period => period.Start)
+            .ToArray();
+    }
+
+    private static string EnergyQuery(TibberEnergyResolution resolution, bool consumption)
+    {
+        var name = resolution switch
+        {
+            TibberEnergyResolution.Hourly => "HOURLY",
+            TibberEnergyResolution.Daily => "DAILY",
+            _ => "MONTHLY"
+        };
+        var field = consumption ? "consumption" : "production";
+        var value = consumption ? "consumption cost currency" : "production";
+        return "query ($homeId: ID!, $last: Int!, $before: String) { viewer { home(id: $homeId) { "
+            + field + "(resolution: " + name + ", last: $last, before: $before) { "
+            + "edges { cursor node { from to " + value + " } } } } } }";
+    }
+
+    private readonly record struct EnergyEdge(
+        string Cursor, DateTimeOffset Start, TibberConsumptionPeriod? Consumption,
+        TibberProductionPeriod? Production);
+
+    private static IEnumerable<EnergyEdge> EnergyEdges(JsonElement data, bool consumption)
+    {
+        var field = consumption ? "consumption" : "production";
+        var holder = Property(Property(Property(data, "viewer"), "home"), field);
+        var edges = Property(holder, "edges");
+        if (edges.ValueKind != JsonValueKind.Array)
+        {
+            yield break;
+        }
+
+        foreach (var row in edges.EnumerateArray())
+        {
+            var cursor = ReadString(row, "cursor") ?? string.Empty;
+            var node = Property(row, "node");
+            if (node.ValueKind != JsonValueKind.Object
+                || !TryInstant(ReadString(node, "from"), out var start)
+                || !TryInstant(ReadString(node, "to"), out var end)
+                || end <= start)
+            {
+                continue;
+            }
+
+            if (consumption)
+            {
+                // A null consumption is an hour without a reading, not an hour of zero.
+                if (ReadNumber(node, "consumption") is not { } kwh || !double.IsFinite(kwh) || kwh < 0)
+                {
+                    continue;
+                }
+
+                double? cost = ReadNumber(node, "cost") is { } billed && double.IsFinite(billed)
+                    ? billed : null;
+                var currency = ReadString(node, "currency");
+                yield return new EnergyEdge(cursor, start,
+                    new TibberConsumptionPeriod(start, end, kwh, cost,
+                        string.IsNullOrWhiteSpace(currency) ? null : currency), null);
+            }
+            else
+            {
+                if (ReadNumber(node, "production") is not { } kwh || !double.IsFinite(kwh) || kwh < 0)
+                {
+                    continue;
+                }
+
+                yield return new EnergyEdge(cursor, start, null,
+                    new TibberProductionPeriod(start, end, kwh));
+            }
+        }
+    }
+
+    private static bool TryInstant(string? text, out DateTimeOffset value) =>
+        DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out value);
+
+    private static double? ReadNumber(JsonElement parent, string name)
+    {
+        var value = Property(parent, name);
+        return value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number) && double.IsFinite(number)
+            ? number : null;
+    }
+
+    private const string LiveStreamQuery =
+        "query ($homeId: ID!) { viewer { websocketSubscriptionUrl home(id: $homeId) { " +
+        "features { realTimeConsumptionEnabled } } } }";
 
     /// <summary>Asks Home Assistant for <c>tibber.get_prices</c> and decodes its service response.
     /// A refused service yields no prices, never a fabricated flat series.</summary>

@@ -33,7 +33,8 @@ public sealed record SessionChartData(
     Func<double, string> FormatTime,
     string DataTableText,
     Func<double, string>? FormatPower = null,
-    Func<double, string>? FormatPrice = null);
+    Func<double, string>? FormatPrice = null,
+    double? PowerLimitKw = null);
 
 /// <summary>
 /// Charging power and price on separate, labelled scales with a shared time scrub.
@@ -229,8 +230,14 @@ public sealed class SessionPowerPriceChart : Canvas
             return;
         }
 
+        var powerValues = data.Power.Select(point => point.Value).ToList();
+        if (data.PowerLimitKw is > 0 && double.IsFinite(data.PowerLimitKw.Value))
+        {
+            powerValues.Add(data.PowerLimitKw.Value);
+        }
+
         var scale = HistoryChartRendering.Scale(
-            data.Power.Select(point => point.Value),
+            powerValues,
             includeZero: true,
             targetIntervals: 3);
         Func<double, double> y = value =>
@@ -244,6 +251,17 @@ public sealed class SessionPowerPriceChart : Canvas
         foreach (var segment in segments)
         {
             DrawLine(segment, y, Brush("HisingenChartAttentionBrush", 1), 2, null, true);
+        }
+
+        if (data.PowerLimitKw is > 0 && double.IsFinite(data.PowerLimitKw.Value))
+        {
+            var limit = new[]
+            {
+                new SessionChartPoint(0, data.PowerLimitKw.Value),
+                new SessionChartPoint(endMinute, data.PowerLimitKw.Value)
+            };
+            DrawLine(limit, y, Brush("HisingenChartInfoBrush", 1), 1,
+                new DoubleCollection { 4, 4 }, false);
         }
     }
 

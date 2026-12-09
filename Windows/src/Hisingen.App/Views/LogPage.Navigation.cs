@@ -288,7 +288,8 @@ public sealed partial class LogPage
             Text("LogExportDatasetFuel", "Fuel fill-ups"),
             Text("LogExportDatasetObservations", "Observations and maintenance"),
             Text("LogExportDatasetReport", "Period report"),
-            Text("LogExportDatasetAudit", "Remote commands")
+            Text("LogExportDatasetAudit", "Remote commands"),
+            Text("LogExportDatasetRecentJson", "Recent charging sessions (JSON)")
         };
         ExportDatasetBox.SelectedIndex = 0;
 
@@ -343,19 +344,22 @@ public sealed partial class LogPage
         var times = new List<LogFilterChip>
         {
             new("all", Text("LogFilterAll", "All")),
-            new("day", Text("LogTimeDay", "Daytime")),
-            new("night", Text("LogTimeNight", "Night"))
+            new("night", Text("LogTimeNight", "Night")),
+            new("morning", Text("LogTimeMorning", "Morning")),
+            new("afternoon", Text("LogTimeAfternoon", "Afternoon")),
+            new("evening", Text("LogTimeEvening", "Evening"))
         };
-        var prices = new List<LogFilterChip>
+        var powers = new List<LogFilterChip>
         {
             new("all", Text("LogFilterAll", "All")),
-            new("low", Text("LogPriceBelowAverage", "At or below average")),
-            new("high", Text("LogPriceAboveAverage", "Above average"))
+            new("low", Text("LogPowerBelow11", "Below 11 kW")),
+            new("mid", Text("LogPower11To50", "11–50 kW")),
+            new("high", Text("LogPowerAbove50", "Above 50 kW"))
         };
         SessionPlaceChips.ItemsSource = places;
         SessionMonthChips.ItemsSource = months;
         SessionTimeChips.ItemsSource = times;
-        SessionPeakChips.ItemsSource = prices;
+        SessionPeakChips.ItemsSource = powers;
 
         if (places.All(chip => chip.Key != placeFilter))
         {
@@ -365,6 +369,16 @@ public sealed partial class LogPage
         if (months.All(chip => chip.Key != monthFilter))
         {
             monthFilter = "all";
+        }
+
+        if (times.All(chip => chip.Key != timeFilter))
+        {
+            timeFilter = "all";
+        }
+
+        if (powers.All(chip => chip.Key != peakFilter))
+        {
+            peakFilter = "all";
         }
 
         SyncChips(SessionPlaceChips, placeFilter);
@@ -384,15 +398,7 @@ public sealed partial class LogPage
 
     private IReadOnlyList<HistoryChargingSession> FilterSessions(IReadOnlyList<HistoryChargingSession> source)
     {
-        var selection = peakFilter switch
-        {
-            "low" => HistoryInsights.SessionPriceSelection.AtOrBelowAverage,
-            "high" => HistoryInsights.SessionPriceSelection.AboveAverage,
-            _ => HistoryInsights.SessionPriceSelection.All
-        };
-        var priced = HistoryInsights.FilterSessionsByPrice(
-            source, ratePolicy, fallbackPricePerKwh, costCurrency, selection);
-        return priced.Where(session =>
+        return source.Where(session =>
         {
             if (sessionSearch.Length > 0)
             {
@@ -421,14 +427,26 @@ public sealed partial class LogPage
                 return false;
             }
 
+            if (peakFilter != "all")
+            {
+                var peak = session.PeakPowerKw
+                    ?? context.SessionDetails.FirstOrDefault(detail => detail.SessionId == session.Id)?.PeakPowerKw;
+                if (!HistoryInsights.MatchesPeakPower(peak, peakFilter))
+                {
+                    return false;
+                }
+            }
+
             return true;
         }).ToArray();
     }
 
-    private static string PlaceName(HistoryChargingSession session) =>
-        string.IsNullOrWhiteSpace(session.LocationName)
-            ? Text("LogUnknownLocation", "Unknown location")
-            : session.LocationName!.Trim();
+    private string PlaceName(HistoryChargingSession session) =>
+        placeNames.GetValueOrDefault(session.Id) is { Length: > 0 } alias
+            ? alias
+            : string.IsNullOrWhiteSpace(session.LocationName)
+                ? Text("LogUnknownLocation", "Unknown location")
+                : session.LocationName!.Trim();
 
     private string MonthKey(HistoryChargingSession session)
     {
@@ -448,11 +466,14 @@ public sealed partial class LogPage
         return key;
     }
 
-    private string TimeOfDay(HistoryChargingSession session)
-    {
-        var hour = TimeZoneInfo.ConvertTime(session.StartedAt, format.HomeZone).Hour;
-        return hour >= 6 && hour < 22 ? "day" : "night";
-    }
+    private string TimeOfDay(HistoryChargingSession session) =>
+        HistoryInsights.TimeOfDayFor(session.StartedAt, format.HomeZone) switch
+        {
+            TimeOfDayBucket.Night => "night",
+            TimeOfDayBucket.Morning => "morning",
+            TimeOfDayBucket.Afternoon => "afternoon",
+            _ => "evening"
+        };
 
     private IReadOnlyList<DetectedTrip> FilterTrips(IReadOnlyList<DetectedTrip> source)
     {

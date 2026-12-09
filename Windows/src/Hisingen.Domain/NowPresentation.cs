@@ -783,6 +783,38 @@ public readonly record struct PlannerChargeWindow(
     double CurrentPrice,
     double Savings);
 
+/// <summary>The planner needs its own permission and a price source; neither alone is enough.</summary>
+public static class PlannerPermissions
+{
+    public static bool Available(bool smartChargingPlannerEnabled, bool priceSourceConfigured) =>
+        smartChargingPlannerEnabled && priceSourceConfigured;
+
+    /// <summary>An automatic series needs a source; a fixed rate is always its own source.</summary>
+    public static bool HasPriceSource(bool automatic, bool tibberHomeConnected, bool swedishMarket,
+        bool europeanZoneConfigured) =>
+        !automatic || tibberHomeConnected || swedishMarket || europeanZoneConfigured;
+
+    /// <summary>
+    /// A usable Tibber series wins; an empty or unusable one falls back to the Swedish spot
+    /// series beside it. The flag lets the card name the fallback instead of calling it Tibber.
+    /// </summary>
+    public static (IReadOnlyList<PlannerPriceSlot> Slots, bool FellBack) TibberOrSpot(
+        IEnumerable<PlannerPriceSlot> tibberSlots,
+        IEnumerable<PlannerPriceSlot> spotSlots)
+    {
+        ArgumentNullException.ThrowIfNull(tibberSlots);
+        ArgumentNullException.ThrowIfNull(spotSlots);
+        var tibber = tibberSlots.ToArray();
+        if (tibber.Length > 0)
+        {
+            return (tibber, false);
+        }
+
+        var spot = spotSlots.ToArray();
+        return (spot, spot.Length > 0);
+    }
+}
+
 /// <summary>A bare time interval on the planner's timeline, without a price series.</summary>
 public readonly record struct PlannerWindow(DateTimeOffset Start, DateTimeOffset End)
 {
@@ -829,6 +861,24 @@ public static class ChargingPlanner
             .FirstOrDefault();
     }
 
+    /// <summary>
+    /// The first slot that has not ended yet, for a series that starts after the current instant.
+    /// A provider can publish today's file after midnight, so "no price covers right now" is not
+    /// the same as "no price is available"; the planner uses this slot as its do-nothing baseline.
+    /// </summary>
+    public static PlannerPriceSlot? FirstFutureSlot(IEnumerable<PlannerPriceSlot> prices, DateTimeOffset at)
+    {
+        ArgumentNullException.ThrowIfNull(prices);
+        return prices
+            .Where(slot => slot.End > at && slot.End > slot.Start && double.IsFinite(slot.SekPerKwh))
+            .OrderBy(slot => slot.Start)
+            .Select(slot => (PlannerPriceSlot?)slot)
+            .FirstOrDefault();
+    }
+
+    public static double? FirstFuturePrice(IEnumerable<PlannerPriceSlot> prices, DateTimeOffset at) =>
+        FirstFutureSlot(prices, at)?.SekPerKwh;
+
     /// <summary>Last instant the series can speak for; null when there are no slots.</summary>
     public static DateTimeOffset? DataHorizonEnd(IEnumerable<PlannerPriceSlot> prices)
     {
@@ -847,7 +897,8 @@ public static class ChargingPlanner
         DateTimeOffset now,
         double energyKwh,
         double chargerPowerKw,
-        TimeSpan? granularity = null)
+        TimeSpan? granularity = null,
+        Func<PlannerWindow, bool>? canSchedule = null)
     {
         ArgumentNullException.ThrowIfNull(prices);
         if (!double.IsFinite(energyKwh) || energyKwh <= 0
@@ -876,10 +927,9 @@ public static class ChargingPlanner
             return null;
         }
 
-        if (CurrentPrice(slots, now) is not { } current)
-        {
-            return null;
-        }
+        // A series that starts later than now still describes a usable first future slot. Using
+        // it as the baseline keeps the savings figure honest instead of refusing the whole plan.
+        var current = CurrentPrice(slots, now) ?? slots[0].SekPerKwh;
         double? bestAverage = null;
         var bestStart = slots[0].Start;
         var horizonEnd = slots.Max(slot => slot.End);
@@ -927,7 +977,8 @@ public static class ChargingPlanner
             }
 
             var average = accumulatedCost / accumulatedSeconds;
-            if (bestAverage is null || average < bestAverage.Value)
+            if ((bestAverage is null || average < bestAverage.Value)
+                && (canSchedule is null || canSchedule(new PlannerWindow(windowStart, windowEnd))))
             {
                 bestAverage = average;
                 bestStart = windowStart;

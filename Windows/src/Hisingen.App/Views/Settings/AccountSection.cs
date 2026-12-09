@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 
+using Hisingen.App.Platform;
 namespace Hisingen.App.Views.Settings;
 
 internal sealed class AccountSection : IDisposable
@@ -118,6 +119,12 @@ internal sealed class AccountSection : IDisposable
             card.Children.Add(header);
             card.Children.Add(HealthBanner(account));
             card.Children.Add(ActionRow(account, displayName, isActive));
+            if (string.Equals(account.Provider, Hisingen.Persistence.Providers.PolestarProvider.ProviderName,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                card.Children.Add(PolestarConnectionModeRow(account));
+            }
+
             accounts.Children.Add(card);
         }
 
@@ -214,6 +221,46 @@ internal sealed class AccountSection : IDisposable
         }
 
         return line;
+    }
+
+    private UIElement PolestarConnectionModeRow(ConnectedAccount account)
+    {
+        var current = preferences.Get(PreferenceKeys.PolestarConnectionMode,
+            PreferenceScope.Account(account.Provider, account.AccountId));
+        var mode = SettingsUi.Choice(
+            SettingsUi.Loc("Settings.Account.ConnectionMode", "Polestar connection mode"),
+            new[]
+            {
+                (SettingsUi.Loc("Settings.Account.ConnectionConsumer", "Polestar ID (interactive)"),
+                    "polestarID"),
+                (SettingsUi.Loc("Settings.Account.ConnectionDataPortal", "Data Portal (read-only developer)"),
+                    "dataPortal"),
+                (SettingsUi.Loc("Settings.Account.ConnectionAugmented", "Augmented (sign-in + Data Portal keys)"),
+                    "augmented")
+            },
+            current);
+        var note = SettingsUi.Label(
+            SettingsUi.Loc("Settings.Account.ConnectionModeNote",
+                "Consumer mode uses sign-in; Data Portal needs developer keys in Edit credentials; augmented uses both. Restart Hisingen after switching."),
+            "HisLabelTextStyle", muted: true);
+        note.TextWrapping = TextWrapping.Wrap;
+        mode.SelectionChanged += (_, _) =>
+        {
+            if (SettingsUi.Selected<string>(mode) is { } value)
+            {
+                preferences.Set(PreferenceKeys.PolestarConnectionMode, value,
+                    PreferenceScope.Account(account.Provider, account.AccountId));
+                status.Text = SettingsUi.Loc("Settings.Account.ConnectionModeSaved",
+                    "Connection mode saved. Restart Hisingen to apply it.");
+            }
+        };
+        return SettingsUi.Rows(
+            SettingsUi.Row(
+                SettingsUi.Loc("Settings.Account.ConnectionMode", "Polestar connection mode"),
+                mode,
+                SettingsUi.Loc("Settings.Account.ConnectionModeHelp",
+                    "Chooses the Polestar data source for this account.")),
+            note);
     }
 
     private UIElement HealthBanner(ConnectedAccount account)
@@ -342,6 +389,8 @@ internal sealed class AccountSection : IDisposable
         var dialog = new ContentDialog
         {
             XamlRoot = status.XamlRoot,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+            CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
             Title = SettingsUi.Loc("Settings.Account.EditCredentials", "Edit credentials…")
                 + " · " + displayName,
             Content = panel,
@@ -350,6 +399,7 @@ internal sealed class AccountSection : IDisposable
             DefaultButton = ContentDialogButton.Primary,
             IsPrimaryButtonEnabled = false
         };
+        DialogTheme.Apply(dialog);
 
         void Validate()
         {
@@ -409,6 +459,8 @@ internal sealed class AccountSection : IDisposable
             var dialog = new ContentDialog
             {
                 XamlRoot = status.XamlRoot,
+                PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+                CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
                 Title = SettingsUi.Loc("Settings.Account.SignOutTitle", "Sign out?")
                     + " · " + displayName,
                 Content = SettingsUi.Label(
@@ -427,6 +479,7 @@ internal sealed class AccountSection : IDisposable
                 CloseButtonText = SettingsUi.Loc("Settings.Common.Cancel", "Cancel"),
                 DefaultButton = ContentDialogButton.Close
             };
+            DialogTheme.Apply(dialog);
 
             ContentDialogResult answer;
             try
@@ -533,7 +586,7 @@ internal sealed class AccountSection : IDisposable
         RefreshActionAvailability();
     }
 
-    private void RefreshActionAvailability()
+    internal void RefreshActionAvailability()
     {
         var actionsAvailable = ActionRequested is not null;
         foreach (var button in accountActions)
@@ -568,6 +621,18 @@ internal sealed class AccountSection : IDisposable
                 "Settings.Account.SignInUnavailable",
                 "Account sign-in is not available in this build.");
         }
+        else if (!pending
+            && (status.Text == SettingsUi.Loc(
+                    "Settings.Account.ActionsUnavailable",
+                    "Account actions are not available in this build.")
+                || status.Text == SettingsUi.Loc(
+                    "Settings.Account.SignInUnavailable",
+                    "Account sign-in is not available in this build.")))
+        {
+            // The first refresh runs before the page subscribes; clear that provisional notice
+            // once the handlers exist instead of leaving a false unavailable banner.
+            status.Text = string.Empty;
+        }
     }
 
     private async Task<SettingsSignOutScope?> ConfirmSignOutAsync(
@@ -579,6 +644,8 @@ internal sealed class AccountSection : IDisposable
             var dialog = new ContentDialog
             {
                 XamlRoot = status.XamlRoot,
+                PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+                CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
                 Title = SettingsUi.Loc("Settings.Account.SignOutTitle", "Sign out?")
                     + " · " + displayName,
                 Content = SettingsUi.Label(
@@ -592,6 +659,7 @@ internal sealed class AccountSection : IDisposable
                 CloseButtonText = SettingsUi.Loc("Settings.Common.Cancel", "Cancel"),
                 DefaultButton = ContentDialogButton.Close
             };
+            DialogTheme.Apply(dialog);
             var answer = await dialog.ShowAsync();
             return answer switch
             {

@@ -1245,10 +1245,13 @@ public sealed partial class App
         var dialog = new ContentDialog
         {
             XamlRoot = root,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+            CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
             Title = Localized("NowChargerPlanTitle", "Home charging plan"),
             Content = content,
             CloseButtonText = Localized("Close", "Close")
         };
+        DialogTheme.Apply(dialog);
         try
         {
             await dialog.ShowAsync();

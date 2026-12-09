@@ -40,6 +40,7 @@ public sealed partial class App
 {
     private readonly Dictionary<string, bool> automationGeofenceState = new(StringComparer.Ordinal);
     private readonly BoundedFiredSet automationCalendarFired = new();
+    private readonly HashSet<string> deferredRecurringReportOccurrences = new(StringComparer.Ordinal);
     private DateTimeOffset? lastPriceAlertAt;
     private DateTimeOffset? lastPriceAlertedSlotStart;
     private DateOnly? lastDailySummaryAttemptDay;
@@ -413,6 +414,13 @@ public sealed partial class App
             var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, home.Zone).DateTime);
             foreach (var occurrence in RecurringReports.Due(rules, context, at))
             {
+                // A quiet-hours deferral is already in the publisher's retry queue. Leave the
+                // period unclaimed and skip duplicate drafts while that queue owns the retry.
+                if (deferredRecurringReportOccurrences.Contains(occurrence.OccurrenceKey))
+                {
+                    continue;
+                }
+
                 var rule = rules.FirstOrDefault(candidate =>
                     string.Equals(candidate.Id, occurrence.RuleId, StringComparison.Ordinal));
                 if (rule is null || !rule.AllowsVehicle(scope.Vin))
@@ -428,9 +436,13 @@ public sealed partial class App
                 }
 
                 var decision = notifications.Publish(notice);
-                if (decision.Status == ActivationStatus.Suppressed)
+                switch (RecurringReportNotice.DispositionOf(decision.Status))
                 {
-                    continue;
+                    case RecurringReportDisposition.Queued:
+                        deferredRecurringReportOccurrences.Add(occurrence.OccurrenceKey);
+                        continue;
+                    case RecurringReportDisposition.Suppressed:
+                        continue;
                 }
 
                 automationRules.MarkFired(rule.Id, today);

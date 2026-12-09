@@ -158,8 +158,12 @@ public sealed partial class App
                 // The daily portal budget survives a restart; an archive never carries it.
                 var quota = new PolestarQuotaBudget(
                     preferences?.Get(PreferenceKeys.PolestarQuotaBudget) ?? default);
-                var connectionMode = preferences?.Get(PreferenceKeys.PolestarConnectionMode) == "dataPortal"
-                    ? PolestarMode.DataPortal : PolestarMode.Consumer;
+                var connectionMode = preferences?.Get(PreferenceKeys.PolestarConnectionMode) switch
+                {
+                    "dataPortal" => PolestarMode.DataPortal,
+                    "augmented" => PolestarMode.Augmented,
+                    _ => PolestarMode.Consumer
+                };
                 var provider = new PolestarProvider(
                     transport, credentials, readLifecycle, () => DateTimeOffset.UtcNow,
                     mode: connectionMode,
@@ -201,7 +205,8 @@ public sealed partial class App
                 lifetime => lifetime > 0 ? Math.Min(300, lifetime / 2) : 300, TimeSpan.FromSeconds(10)));
             volvoProvider = new VolvoProvider(
                 transport, credentials, tokens, () => DateTimeOffset.UtcNow,
-                options: transport.CreateProviderOptions(), authority: oauthAuthority);
+                options: transport.CreateProviderOptions(), authority: oauthAuthority,
+                scopeStore: preferences is null ? null : new PreferencesVolvoScopeStore(preferences));
             volvoSignIn = new VolvoSignInHost(volvoProvider);
         });
 
@@ -239,7 +244,8 @@ public sealed partial class App
             session = new VehicleSessionHost(
                 providers, recorder, history, trips, preferences, retention, receipts,
                 () => DateTimeOffset.UtcNow, credentials, null,
-                priceSlots: _ => PlannerMarketSlots());
+                priceSlots: _ => PlannerMarketSlots(),
+                historicalPriceSlots: HistoricalMarketSlotsAsync);
 
             lifecycle = new AppLifecycleCoordinator(
                 new VehicleRefreshLifecycleAdapter(refresh),
@@ -257,7 +263,8 @@ public sealed partial class App
             // Fail closed: a missing or unreadable consent preference leaves remote commands denied.
             SyncRemoteCommandConsent();
             commandRouter = new CommandRouter(commands, store);
-            commandSink = new ProviderCommandSink(volvo: volvoProvider?.CreateCommandSink(), polestar: PolestarCommands());
+            commandSink = ProviderCommandSink.Create(
+                volvo: volvoProvider?.CreateCommandSink(), polestar: PolestarCommands());
             // The verifier is bound to the main window after it exists (below). Until then the
             // command path stays fail-closed; no command is sent from a window without an HWND.
             ownerVerifier = new WindowsHelloOwnerVerifier(IntPtr.Zero, RequireOwnerForEveryCommand);
@@ -447,6 +454,9 @@ public sealed partial class App
                 keepAwakeTimer.Tick += (_, _) => TryRun("keep-awake-tick", UpdateKeepAwake);
                 keepAwakeTimer.Start();
             });
+            // The planner owns its minute tick, persisted window and keep-awake assertion once
+            // these services exist; no panel has to be open for a window to start.
+            StartChargingPlannerController();
 
             // Two distinct Window instances: the expanded app and its transient tray panel.
             var panelWindow = new CompactPanelWindow();
@@ -561,6 +571,7 @@ public sealed partial class App
             StartRefreshSchedule();
             startupAccountRestore = RestoreAccountsAsync();
             startupHomeAssistantRestore = RestoreHomeAssistantAsync();
+            startupEnergyProvidersRestore = RestoreEnergyProvidersAsync();
         }
         catch (Exception exception)
         {

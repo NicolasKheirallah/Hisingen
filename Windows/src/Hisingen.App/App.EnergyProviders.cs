@@ -22,6 +22,9 @@ public sealed partial class App
     private static readonly PreferenceDescriptor<double> TibberSekPerCurrencyUnit =
         new("tibber_sek_per_currency_unit", 0d,
             value => double.IsFinite(value) && value > 0 ? value : 0d);
+    /// <summary>A saved charge location id, or empty for the car's own reported position.</summary>
+    private static readonly PreferenceDescriptor<string> SolarForecastLocationId =
+        new("solar_forecast_location_id", string.Empty, value => value.Trim());
     private static readonly CredentialScope TibberGrant = new(TibberPriceClientOptions.DefaultProviderName,
         TibberPriceClientOptions.DefaultAccountId, CredentialGrant.ApiKey);
     private static readonly CredentialScope PerificGrant = new(PerificPriceClientOptions.DefaultProviderName,
@@ -44,7 +47,8 @@ public sealed partial class App
     private bool energyPricesBackfilled;
     private GridCarbonReading? gridCarbonReading;
     private DateTimeOffset gridCarbonCheckedAt;
-    private sealed record SolarForecastReading(TripHistoryScope? Scope, SolarForecast Forecast);
+    private sealed record SolarForecastReading(
+        TripHistoryScope? Scope, string? PlaceId, SolarForecast Forecast);
     private SolarForecastReading? solarForecast;
 
     private async Task<SettingsActionResult> HandleEnergyProvider(ProviderSetupArgs request)
@@ -559,22 +563,81 @@ public sealed partial class App
             return;
         }
 
+        var place = SolarPlace(scope, location);
         if (solarForecast is { } cached && cached.Scope == scope
+            && cached.PlaceId == place.Id
             && DateTimeOffset.UtcNow - (cached.Forecast.FetchedAt ?? DateTimeOffset.MinValue)
                 < TimeSpan.FromMinutes(20))
         {
             return;
         }
 
-        SolarArray? array = TryGetPreference(SettingsPreferences.SolarKwp, 0d) > 0
+        var kwp = TryGetPreference(SettingsPreferences.SolarKwp, 0d);
+        SolarArray? array = kwp > 0
             ? new SolarArray(TryGetPreference(SettingsPreferences.SolarTilt, 35d),
-                TryGetPreference(SettingsPreferences.SolarAzimuth, 0d))
+                TryGetPreference(SettingsPreferences.SolarAzimuth, 0d), kwp)
             : null;
         var forecast = await SolarClient.FetchAsync(
-            location.Latitude, location.Longitude, array, token).ConfigureAwait(false);
+            place.Latitude, place.Longitude, array, token).ConfigureAwait(false);
         if (forecast is not null && session?.SelectedScope() == scope)
         {
-            solarForecast = new SolarForecastReading(scope, forecast);
+            solarForecast = new SolarForecastReading(scope, place.Id, forecast);
+        }
+    }
+
+    /// <summary>The saved charge location the reader selected, or the car's own position when no
+    /// saved place matches. A saved id whose coordinates are unknown falls back to the car rather
+    /// than requesting a forecast for a fabricated point.</summary>
+    private SolarForecastPlace SolarPlace(
+        TripHistoryScope scope, (double Latitude, double Longitude) vehicle)
+    {
+        var selected = TryGetPreference(SolarForecastLocationId, string.Empty);
+        if (selected.Length == 0)
+        {
+            return SolarForecastPlace.Vehicle(vehicle.Latitude, vehicle.Longitude);
+        }
+
+        var saved = polestarProvider?.CarData(scope)?.ChargeLocations?
+            .FirstOrDefault(location => string.Equals(location.Id, selected, StringComparison.Ordinal));
+        if (saved is { Latitude: { } latitude, Longitude: { } longitude }
+            && double.IsFinite(latitude) && double.IsFinite(longitude)
+            && latitude is >= -90 and <= 90 && longitude is >= -180 and <= 180)
+        {
+            return SolarForecastPlace.Saved(saved.Id, saved.Name ?? saved.Id, latitude, longitude);
+        }
+
+        return SolarForecastPlace.Vehicle(vehicle.Latitude, vehicle.Longitude);
+    }
+
+    private async Task RestoreEnergyProvidersAsync()
+    {
+        if (credentials is not { } store || preferences is null)
+        {
+            return;
+        }
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try
+        {
+            if (tibber is null)
+            {
+                await RestoreTibberAsync(store, timeout.Token).ConfigureAwait(false);
+            }
+
+            if (perific is null)
+            {
+                var candidate = new PerificPriceClient(store, EnergyTransport);
+                if (await candidate.RestoreAsync(timeout.Token).ConfigureAwait(false) is { } restored)
+                {
+                    perific = candidate;
+                    perificMeters = restored.Meters;
+                }
+            }
+        }
+        catch (Exception exception) when (exception is PriceProviderException or OperationCanceledException
+            or IOException or UnauthorizedAccessException)
+        {
+            StartupLog.Write("energy-provider-restore", exception);
         }
     }
 
@@ -606,6 +669,71 @@ public sealed partial class App
         // grid transfer fee is added once after that retail figure. The server's own currency
         // travels beside the slots; a zone's expected code is only the fallback.
         return (prices.Points.Select(point => point.ToPlannerSlot()).ToArray(), prices.Currency);
+    }
+
+    /// <summary>
+    /// Historical market slots for per-session backfill. The selected source is the same one the
+    /// planner reads: Tibber pages back through its API, Sweden reads the day files, and other
+    /// markets use the ENTSO-E day-ahead client. A missing credential returns no slots rather than
+    /// borrowing another source's prices.
+    /// </summary>
+    internal async Task<IReadOnlyList<PlannerPriceSlot>> HistoricalMarketSlotsAsync(
+        DateTimeOffset from, DateTimeOffset to, CancellationToken token)
+    {
+        if (preferences is null || to <= from
+            || TryGetPreference(SettingsPreferences.RateMode, "fixed") != "automatic")
+        {
+            return [];
+        }
+
+        var provider = TryGetPreference(SettingsPreferences.ElectricityProvider, "other");
+        if (string.Equals(provider, "tibber", StringComparison.OrdinalIgnoreCase))
+        {
+            var id = TryGetPreference(TibberHomeId, string.Empty);
+            var home = tibberHomes.FirstOrDefault(item => item.Id == id);
+            if (id.Length > 0 && credentials is not null && tibber != null
+                && home?.Currency is { Length: > 0 } currency)
+            {
+                var fetched = await tibber.FetchPricesAsync(id, from, to, token).ConfigureAwait(false);
+                var homeCurrency = EnergyCurrencyGuard.Normalize(currency) ?? currency;
+                if (EnergyCurrencyGuard.TryConvertToSek(
+                        fetched, homeCurrency, TryGetPreference(TibberSekPerCurrencyUnit, 0d), out var prices))
+                {
+                    return ApplyTibberFees(prices, homeCurrency, preferences)
+                        .Select(slot => slot.ToPlannerSlot())
+                        .ToArray();
+                }
+            }
+
+            // The planner already falls back to Swedish spot when a Tibber home cannot answer.
+            if (TryGetPreference(SettingsPreferences.MarketCountry, "sweden") != "sweden")
+            {
+                return [];
+            }
+        }
+
+        if (TryGetPreference(SettingsPreferences.MarketCountry, "sweden") == "sweden")
+        {
+            var zone = TryGetPreference(SettingsPreferences.PriceZone, "SE3");
+            var days = new List<PlannerPriceSlot>();
+            var startDay = TimeZoneInfo.ConvertTime(from, Stockholm).Date;
+            var endDay = TimeZoneInfo.ConvertTime(to, Stockholm).Date;
+            for (var day = startDay; day <= endDay; day = day.AddDays(1))
+            {
+                days.AddRange(await ReadSpotDayAsync(zone, day, token).ConfigureAwait(false));
+            }
+
+            return days.OrderBy(slot => slot.Start).ToArray();
+        }
+
+        if (EuropeanSpotZoneFromPreference() is { } zoneId
+            && credentials?.Read(EntsoeGrant) is { Length: > 0 } authToken)
+        {
+            var prices = await EntsoeClient.FetchAsync(zoneId, authToken, from, to, token).ConfigureAwait(false);
+            return prices?.Points.Select(point => point.ToPlannerSlot()).ToArray() ?? [];
+        }
+
+        return [];
     }
 
     /// <summary>Validates and stores the ENTSO-E token and zone the European spot path reads. The

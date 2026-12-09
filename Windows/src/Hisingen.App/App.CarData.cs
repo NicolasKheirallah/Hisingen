@@ -214,10 +214,8 @@ public sealed partial class App
             Row("Car.Data.Originator", "Originator", software.Originator);
             Row("Car.Data.SoftwareSummary", "Summary", software.ShortDescription);
             Row("Car.Info.LastChecked", "Status reported", When(software.UpdatedAt), software.UpdatedAt);
-            foreach (var raw in software.RawFields ?? [])
-            {
-                Row("Car.Data.RawField", "Raw field", raw);
-            }
+            // Raw software fields are appended once by CarInfoBuilder.SoftwareRawFields; copying
+            // them into the card as well would render every raw row twice on Car.
 
             cards.Add(Take("software", "Car.Data.Software", "Software", "Service"));
         }
@@ -375,11 +373,8 @@ public sealed partial class App
                         Localized("Car.Data.FilterLifeValue", "≈ {0} days"), (int)Math.Round(life)));
             }
 
-            foreach (var raw in air.RawFields ?? [])
-            {
-                Row("Car.Data.RawField", "Raw field", raw);
-            }
-
+            // Raw fields are appended once by CarInfoBuilder.AirQualityRawFields, not copied
+            // into the decoded card as well.
             cards.Add(Take("air-quality", "Car.Data.Air", "CleanZone Air Quality", "Access", at));
         }
 

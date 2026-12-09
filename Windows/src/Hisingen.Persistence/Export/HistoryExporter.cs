@@ -265,17 +265,28 @@ public sealed class HistoryExporter
 
     private string DatasetDelimited(HistoryDataset dataset, char separator)
     {
-        var rows = new List<string>
-        {
-            string.Join(separator, dataset.Columns.Select(column => HistoryDataset.Escape(column, separator)))
-        };
+        using var writer = new StringWriter(CultureInfo.InvariantCulture);
+        WriteDelimited(writer, dataset, separator);
+        return writer.ToString();
+    }
+
+    /// <summary>
+    /// Streams one table to a writer row by row. The caller can hand this a file stream, so a
+    /// full-history export does not need a second complete copy of the document in memory.
+    /// </summary>
+    public void WriteDelimited(TextWriter writer, HistoryDataset dataset, char separator = ',')
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(dataset);
+        writer.Write(string.Join(separator,
+            dataset.Columns.Select(column => HistoryDataset.Escape(column, separator))));
+        writer.Write('\n');
         foreach (var row in dataset.Rows)
         {
-            rows.Add(string.Join(separator, row.Select(cell =>
+            writer.Write(string.Join(separator, row.Select(cell =>
                 HistoryDataset.Escape(Neutralize(cell ?? string.Empty), separator))));
+            writer.Write('\n');
         }
-
-        return string.Join('\n', rows) + "\n";
     }
 
     private string DatasetJson(HistoryDataset dataset)

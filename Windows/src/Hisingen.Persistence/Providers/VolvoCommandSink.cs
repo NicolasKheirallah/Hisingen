@@ -112,7 +112,9 @@ public sealed class VolvoCommandSink : IProviderCommandSink
             var delivery = await post(endpoint, scope, parameters, cancellationToken).ConfigureAwait(false);
             if (!delivery.Accepted)
             {
-                return Refused("transport_failed");
+                // Keep a provider's own rejection detail (a 422 reason, a missing grant, an
+                // unsupported endpoint) instead of flattening every answer into transport_failed.
+                return Refused(delivery.Error ?? "transport_failed");
             }
 
             if (string.IsNullOrWhiteSpace(delivery.RemoteReceipt))

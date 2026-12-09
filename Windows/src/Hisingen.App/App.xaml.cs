@@ -118,6 +118,7 @@ public sealed partial class App : Application
     private TaskbarProgressService? taskbarProgress;
     private Task startupAccountRestore = Task.CompletedTask;
     private Task startupHomeAssistantRestore = Task.CompletedTask;
+    private Task startupEnergyProvidersRestore = Task.CompletedTask;
     private long jumpListGeneration = long.MinValue;
     // Roots the UISettings that owns the AnimationsEnabledChanged subscription; without a managed
     // reference the event source can be collected and reduced-motion changes stop propagating.
@@ -257,6 +258,9 @@ public sealed partial class App : Application
             await ObserveStartupRestoreAsync(
                 startupHomeAssistantRestore,
                 Identifier("home-charger-restore", "home charger restore"));
+            await ObserveStartupRestoreAsync(
+                startupEnergyProvidersRestore,
+                Identifier("energy-provider-restore", "energy provider restore"));
             startupReady.TrySetResult(true);
             if (notificationRegistrationUnavailable && OAuthProtocolRegistration.HasPackagedIdentity())
             {

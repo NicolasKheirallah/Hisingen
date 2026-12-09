@@ -695,6 +695,12 @@ public static class LocalDataBackup
         {
             payload["filterRemainingPercent"] = filter;
         }
+
+        if (Number(row, "hepaFilterPercent", "hepaPercent") is { } hepa
+            && !payload.ContainsKey("hepaFilterRemainingPercent"))
+        {
+            payload["hepaFilterRemainingPercent"] = hepa;
+        }
     }
 
     private static void NormalizeWarning(JsonElement row, JsonObject payload)

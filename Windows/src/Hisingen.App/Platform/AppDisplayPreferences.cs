@@ -29,6 +29,7 @@ public static class AppDisplayPreferences
             ClockOverride: true,
             FuelVolume: ConsumptionUnits.FuelVolume(preferences?.Get(PreferenceKeys.FuelVolumeUnit)),
             FuelEconomy: ConsumptionUnits.FuelEconomy(preferences?.Get(PreferenceKeys.FuelEconomyUnit)),
-            Consumption: ConsumptionUnits.EnergyConsumption(preferences?.Get(PreferenceKeys.EnergyConsumptionUnit)));
+            Consumption: ConsumptionUnits.EnergyConsumption(preferences?.Get(PreferenceKeys.EnergyConsumptionUnit)),
+            Pressure: PressureUnitExtensions.Parse(preferences?.Get(PreferenceKeys.TyrePressureUnit)));
     }
 }

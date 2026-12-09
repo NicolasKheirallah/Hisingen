@@ -1,0 +1,1 @@
+- **Vehicle Data settings reflect support and powertrain.** Unsupported features are badged, and battery capacity/WLTP references are hidden for combustion vehicles.

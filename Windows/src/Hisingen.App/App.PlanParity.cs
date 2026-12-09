@@ -42,7 +42,8 @@ public sealed partial class App
             PlanVehicleName());
         page.ApplyLiveCharging(PlanLiveChargingOf());
         page.ApplyRoutines(PlanRoutines());
-        page.ApplyChargerSchedule(PlanChargerScheduleOf(page));
+        var chargerSchedule = PlanChargerScheduleOf(page, out var canWriteChargerTimer);
+        page.ApplyChargerSchedule(chargerSchedule, canWriteChargerTimer);
         page.ApplyScheduleAuthoring(PlanScheduleAuthoringOf());
         page.ApplyClimateState(PlanClimateStateOf());
         page.ApplyChargeControls(PlanChargeControlsOf());
@@ -262,16 +263,19 @@ public sealed partial class App
                 ? cached
                 : null;
         var profile = snapshot?.Profile;
+        var enabledFeatures = EnabledFeaturesOf();
         var kinds = new HashSet<ScheduleKind> { ScheduleKind.Departure };
         if (scope?.Provider == PolestarProvider.ProviderName && profile is not null && commandSink is { } sink)
         {
-            if (ProfileAllows(profile, VehicleCapability.ChargingSchedule, CommandCase.SetGlobalChargeTimer)
+            if (PlanScheduleGate.Allows(ScheduleKind.GlobalCharging, enabledFeatures)
+                && ProfileAllows(profile, VehicleCapability.ChargingSchedule, CommandCase.SetGlobalChargeTimer)
                 && sink.Supports(CommandCase.SetGlobalChargeTimer, scope))
             {
                 kinds.Add(ScheduleKind.GlobalCharging);
             }
 
-            if (ProfileAllows(profile, VehicleCapability.ClimateTimers, CommandCase.SetClimateTimer)
+            if (PlanScheduleGate.Allows(ScheduleKind.Climate, enabledFeatures)
+                && ProfileAllows(profile, VehicleCapability.ClimateTimers, CommandCase.SetClimateTimer)
                 && sink.Supports(CommandCase.SetClimateTimer, scope))
             {
                 kinds.Add(ScheduleKind.Climate);
@@ -279,10 +283,16 @@ public sealed partial class App
         }
 
         var reading = lastSnapshot?.Result.Reading?.Snapshot;
-        var queued = NowTelemetry.Flag(reading, "globalChargeTimerPending") == true
-            || NowTelemetry.Flag(reading, "globalChargeTimerSyncPending") == true
-            || NowTelemetry.Number(reading, "pendingClimateTimersCount") is > 0
-            || NowTelemetry.Number(reading, "pendingClimateTimerDeletionCount") is > 0;
+        // These flags only exist on the Developer Portal read surface. C3 mode has no pending
+        // timer reading, so its queued note comes from the local write tracker on the Plan page
+        // instead of borrowing a portal-only key that would read as idle.
+        var portalMode = scope?.Provider == PolestarProvider.ProviderName
+            && polestarProvider?.Mode != PolestarMode.Consumer;
+        var queued = portalMode
+            && (NowTelemetry.Flag(reading, "globalChargeTimerPending") == true
+                || NowTelemetry.Flag(reading, "globalChargeTimerSyncPending") == true
+                || NowTelemetry.Number(reading, "pendingClimateTimersCount") is > 0
+                || NowTelemetry.Number(reading, "pendingClimateTimerDeletionCount") is > 0);
         var reported = lastSnapshot?.Schedules?.Count(schedule =>
             schedule.Kind != ScheduleKind.Departure || schedule.BackendId is not null) ?? 0;
         var readingStale = lastSnapshot?.Now is { IsCached: true } or { IsOffline: true } or { IsStale: true };
@@ -799,8 +809,9 @@ public sealed partial class App
     /// endpoint; a provider without that contract leaves the rows absent rather than inventing a
     /// call. A one-minute cache keeps a projection pass from polling the charger repeatedly.
     /// </summary>
-    private PlanChargerSchedule? PlanChargerScheduleOf(PlanPage page)
+    private PlanChargerSchedule? PlanChargerScheduleOf(PlanPage page, out bool canWrite)
     {
+        canWrite = false;
         if (session?.SelectedScope() is not { } scope
             || ReadNowChargerPair(scope) is not { } pair
             || pair.DirectProvider is not { Length: > 0 } source
@@ -808,6 +819,8 @@ public sealed partial class App
         {
             return null;
         }
+
+        canWrite = provider is IDirectChargerScheduleWriter;
 
         var key = source + "|" + pair.Id;
         if (planChargerScheduleCache.TryGetValue(key, out var known)
@@ -834,7 +847,7 @@ public sealed partial class App
             planChargerScheduleCache[key] = (schedule, DateTimeOffset.UtcNow);
             if (session?.SelectedScope() == scope)
             {
-                page.ApplyChargerSchedule(schedule);
+                page.ApplyChargerSchedule(schedule, provider is IDirectChargerScheduleWriter);
             }
         }
         catch (DirectChargerException exception)
@@ -843,7 +856,7 @@ public sealed partial class App
             planChargerScheduleCache[key] = (null, DateTimeOffset.UtcNow);
             if (session?.SelectedScope() == scope)
             {
-                page.ApplyChargerSchedule(null);
+                page.ApplyChargerSchedule(null, provider is IDirectChargerScheduleWriter);
             }
         }
         catch (Exception exception)
@@ -854,6 +867,63 @@ public sealed partial class App
         finally
         {
             planChargerScheduleLoading.Remove(key);
+        }
+    }
+
+    /// <summary>
+    /// Saves one previewed charger timer through the provider's own write contract, then reloads
+    /// the list from the charger. A refused write leaves the editor open with an honest reason.
+    /// </summary>
+    internal async Task SavePlanChargerTimerAsync(PlanPage page, PlanChargerTimerDraft draft)
+    {
+        if (session?.SelectedScope() is not { } scope
+            || ReadNowChargerPair(scope) is not { } pair
+            || pair.DirectProvider is not { Length: > 0 } source
+            || DirectProviderFor(source) is not IDirectChargerScheduleWriter writer)
+        {
+            page.ApplyChargerTimerFeedback(Localized(
+                "PlanChargerTimerNoHost",
+                "This charger does not accept timer writes from Hisingen."), false);
+            return;
+        }
+
+        var key = source + "|" + pair.Id;
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            await writer.WriteTimerAsync(
+                pair.Id,
+                new PlanChargerScheduleItem(
+                    draft.StartHour,
+                    draft.StartMinute,
+                    draft.EndHour,
+                    draft.EndMinute,
+                    draft.Enabled,
+                    ScheduleCurrentLimit: null,
+                    RepeatDays: draft.RepeatDays),
+                draft.ScheduleIndex,
+                timeout.Token).ConfigureAwait(false);
+            planChargerScheduleCache.Remove(key);
+            page.ApplyChargerTimerFeedback(Localized(
+                "PlanChargerTimerSaved", "The timer was saved to the charger."), true);
+            if (DirectProviderFor(source) is IDirectChargerScheduleProvider reader)
+            {
+                _ = LoadPlanChargerScheduleAsync(page, reader, pair.Id, key, scope);
+            }
+        }
+        catch (DirectChargerException exception)
+        {
+            StartupLog.Write("plan-charger-timer", exception);
+            page.ApplyChargerTimerFeedback(Localized(
+                "PlanChargerTimerRefused",
+                "The charger refused the timer. Nothing was changed."), false);
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("plan-charger-timer", exception);
+            page.ApplyChargerTimerFeedback(Localized(
+                "PlanChargerTimerFailed",
+                "The timer could not be confirmed. Check the charger before trying again."), false);
         }
     }
 

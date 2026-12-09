@@ -1,0 +1,1 @@
+- **Windows no longer installs an empty default command sink when provider wiring is missing.** The composite returns no sink when neither provider exists, keeps each provider on its live sink, and the App composition test proves a missing pair cannot masquerade as a working command path.

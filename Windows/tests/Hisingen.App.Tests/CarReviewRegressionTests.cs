@@ -309,4 +309,168 @@ public sealed class CarReviewRegressionTests
         CollectionAssert.Contains(air.Rows.Select(row => row.ValueText).ToArray(), "Field 12: 99");
         CollectionAssert.Contains(battery.Rows.Select(row => row.ValueText).ToArray(), "Field 31: 7");
     }
+
+    [TestMethod]
+    public void AProviderShapedAirCardDoesNotDuplicateRawFields()
+    {
+        var details = new CarInfoDetails
+        {
+            AirQualityRawFields = new[] { "Field 12: 99", "Field 13: 4" },
+            Cards = new[]
+            {
+                new CarInfoCard("air-quality", "CleanZone Air Quality", "Access",
+                    new[]
+                    {
+                        new CarInfoReading("Air quality index", "25 AQI"),
+                        new CarInfoReading("Raw field", "Field 12: 99")
+                    })
+            }
+        };
+
+        var air = Build(details, Features(AppFeature.AirQuality))
+            .Single(section => section.AnchorId == "air-quality");
+        var values = air.Rows.Select(row => row.Value).ToArray();
+
+        Assert.AreEqual(1, values.Count(value => value == "Field 12: 99"));
+        Assert.AreEqual(1, values.Count(value => value == "Field 13: 4"));
+    }
+
+    [TestMethod]
+    public void SoftwareRawFieldsRenderOnce()
+    {
+        var details = new CarInfoDetails
+        {
+            SoftwareRawFields = new[] { "Field 40: 1" },
+            Cards = new[]
+            {
+                new CarInfoCard("software", "Software", "Service",
+                    new[] { new CarInfoReading("Installed version", "3.1.1") })
+            }
+        };
+
+        var software = Build(details, Features(AppFeature.SoftwareUpdates))
+            .Single(section => section.AnchorId == "ota");
+        var values = software.Rows.Select(row => row.Value).ToArray();
+
+        Assert.AreEqual(1, values.Count(value => value == "Field 40: 1"));
+    }
+
+    [TestMethod]
+    public void OverviewJoinsTheJumpMenuAtItsCompositionRank()
+    {
+        var overview = CarChromeRules.OverviewSection(canExposeIdentity: true, overviewComposed: true);
+
+        Assert.IsNotNull(overview);
+        Assert.AreEqual("Overview", overview!.HeadingText);
+
+        var tyres = Section("tyres");
+        var locks = Command("controls-locks");
+        var ranks = new Dictionary<string, int>
+        {
+            ["controls-locks"] = 1,
+            ["overview"] = 2,
+            ["tyres"] = 3
+        };
+
+        var entries = CarJumpMenu.Build(
+            new[] { overview, tyres }, new[] { locks },
+            id => ranks.GetValueOrDefault(id, 99));
+
+        CollectionAssert.AreEqual(
+            new[] { "controls-locks", "overview", "tyres" },
+            entries.Select(entry => entry.Id).ToArray());
+    }
+
+    [TestMethod]
+    public void OverviewLeavesTheJumpMenuWhenCompositionOrIdentityHidesIt()
+    {
+        Assert.IsNull(CarChromeRules.OverviewSection(canExposeIdentity: true, overviewComposed: false));
+        Assert.IsNull(CarChromeRules.OverviewSection(canExposeIdentity: false, overviewComposed: true));
+    }
+
+    [TestMethod]
+    public async Task HttpsHeroImageDownloadsOnceToATempFile()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(), "hisingen-hero-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var bytes = new byte[] { 1, 2, 3, 4 };
+            var downloads = 0;
+            var cache = new CarHeroImageCache(
+                _ =>
+                {
+                    downloads++;
+                    return Task.FromResult(bytes);
+                },
+                directory);
+            var uri = new Uri("https://images.example.invalid/exterior.jpg");
+
+            var first = await cache.ResolveAsync(uri);
+            var second = await cache.ResolveAsync(uri);
+
+            Assert.IsNotNull(first);
+            Assert.AreEqual(first, second);
+            Assert.AreEqual(1, downloads);
+            StringAssert.EndsWith(first!, ".jpg");
+            CollectionAssert.AreEqual(bytes, await File.ReadAllBytesAsync(first!));
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [TestMethod]
+    public async Task AnOversizedHttpsHeroImageIsRejectedWithoutWritingAFile()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(), "hisingen-hero-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var cache = new CarHeroImageCache(
+                _ => Task.FromResult(new byte[CarHeroImageCache.MaxBytes + 1]), directory);
+
+            var path = await cache.ResolveAsync(
+                new Uri("https://images.example.invalid/oversized.png"));
+
+            Assert.IsNull(path);
+            Assert.IsFalse(Directory.Exists(directory));
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [TestMethod]
+    public async Task AFileHeroImageStaysLocalAndSkipsTheDownloader()
+    {
+        var path = Path.Combine(
+            Path.GetTempPath(), "hisingen-hero-test-" + Guid.NewGuid().ToString("N") + ".png");
+        await File.WriteAllBytesAsync(path, new byte[] { 1 });
+        try
+        {
+            var downloads = 0;
+            var cache = new CarHeroImageCache(
+                _ =>
+                {
+                    downloads++;
+                    return Task.FromResult(Array.Empty<byte>());
+                });
+
+            Assert.AreEqual(path, await cache.ResolveAsync(new Uri(path)));
+            Assert.AreEqual(0, downloads);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

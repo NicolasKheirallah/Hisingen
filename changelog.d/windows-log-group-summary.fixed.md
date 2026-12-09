@@ -1,0 +1,1 @@
+- **The Log summary kept "Energy charged" and the charging cards over Driving, Cabin and Status lists.** The summary now follows the selected group: Driving reads distance driven over its trip count, Cabin/Activity/Status hide the charging headline, and each group shows only the cards that belong to it. Manual records stay disabled until the history read finishes.

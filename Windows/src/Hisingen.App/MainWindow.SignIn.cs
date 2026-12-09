@@ -421,12 +421,15 @@ public sealed partial class MainWindow
         var dialog = new ContentDialog
         {
             XamlRoot = root,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+            CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
             Title = Localized("SignInChooseCarTitle", "Choose your car"),
             Content = picker,
             PrimaryButtonText = Localized("SignInChooseCarConfirm", "Use this car"),
             CloseButtonText = Localized("SignInChooseCarCancel", "Cancel"),
             DefaultButton = ContentDialogButton.Primary
         };
+        DialogTheme.Apply(dialog);
         try
         {
             return await dialog.ShowAsync() == ContentDialogResult.Primary

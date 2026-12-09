@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 
+using Hisingen.App.Platform;
 namespace Hisingen.App.Views.Settings;
 
 /// <summary>
@@ -531,6 +532,8 @@ internal sealed class HomeChargingSection
             var dialog = new ContentDialog
             {
                 XamlRoot = directStatus.XamlRoot,
+                PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+                CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
                 Title = SettingsUi.Loc(
                     "Settings.HomeCharging.DirectDisconnectTitle", "Remove charger account?"),
                 Content = SettingsUi.Label(SettingsUi.Loc(
@@ -541,6 +544,7 @@ internal sealed class HomeChargingSection
                 CloseButtonText = SettingsUi.Loc("Settings.Common.Cancel", "Cancel"),
                 DefaultButton = ContentDialogButton.Close
             };
+            DialogTheme.Apply(dialog);
             return await dialog.ShowAsync() == ContentDialogResult.Primary;
         }
         catch (Exception)
@@ -758,6 +762,8 @@ internal sealed class HomeChargingSection
             var dialog = new ContentDialog
             {
                 XamlRoot = status.XamlRoot,
+                PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+                CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
                 Title = SettingsUi.Loc("Settings.HomeCharging.EraseTitle", "Erase Home Assistant?"),
                 Content = SettingsUi.Label(SettingsUi.Loc("Settings.HomeCharging.EraseBody",
                     "This removes the stored token and the paired session. The address is kept.")),
@@ -765,6 +771,7 @@ internal sealed class HomeChargingSection
                 CloseButtonText = SettingsUi.Loc("Settings.Common.Cancel", "Cancel"),
                 DefaultButton = ContentDialogButton.Close
             };
+            DialogTheme.Apply(dialog);
             return await dialog.ShowAsync() == ContentDialogResult.Primary;
         }
         catch (Exception)

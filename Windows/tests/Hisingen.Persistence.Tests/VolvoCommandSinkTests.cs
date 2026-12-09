@@ -131,7 +131,7 @@ public sealed class VolvoCommandSinkTests
             CredentialGrant.Write, CancellationToken.None);
 
         Assert.IsFalse(result.Accepted);
-        Assert.AreEqual("transport_failed", result.Error);
+        Assert.AreEqual("rejected", result.Error);
     }
 
     [TestMethod]

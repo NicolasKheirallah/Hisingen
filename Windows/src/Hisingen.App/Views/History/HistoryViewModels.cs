@@ -39,7 +39,8 @@ public sealed record LogChargeSample(
     double? PricePerKwh = null,
     bool IsPaused = false,
     double? CurrentAmps = null,
-    double? VoltageVolts = null);
+    double? VoltageVolts = null,
+    string? ChargingType = null);
 
 /// <summary>Details a charging session may have. Nothing here is inferred when it is missing.</summary>
 public sealed record LogSessionDetail(
@@ -108,6 +109,31 @@ public sealed class LogHistoryContext
     public IReadOnlyList<LogAuditRow> CommandAudit { get; set; } = Array.Empty<LogAuditRow>();
 
     public IReadOnlyList<MaintenanceEntry> Maintenance { get; set; } = Array.Empty<MaintenanceEntry>();
+
+    public IReadOnlyList<AirQualityReading> AirQualityReadings { get; set; } = Array.Empty<AirQualityReading>();
+
+    public IReadOnlyList<TyrePressureReading> TyrePressureReadings { get; set; } = Array.Empty<TyrePressureReading>();
+
+    public IReadOnlyList<BatteryLevelPoint> BatteryLevels { get; set; } = Array.Empty<BatteryLevelPoint>();
+
+    public IReadOnlyList<HistoryInsights.SoftwareChange> SoftwareChanges { get; set; } =
+        Array.Empty<HistoryInsights.SoftwareChange>();
+
+    public IReadOnlyList<HistoryInsights.SavedChargingLocation> SavedLocations { get; set; } =
+        Array.Empty<HistoryInsights.SavedChargingLocation>();
+
+    public IReadOnlyList<EnergyBreakdownReading> EnergyBreakdowns { get; set; } =
+        Array.Empty<EnergyBreakdownReading>();
+
+    public VehiclePowertrain Powertrain { get; set; } = VehiclePowertrain.Unknown;
+
+    /// <summary>Provider-reported warranty limits, when this vehicle exposes them.</summary>
+    public Warranty? Warranty { get; set; }
+
+    /// <summary>The vehicle's own service countdown, when it reports one.</summary>
+    public Service? Service { get; set; }
+
+    public double? OdometerKm { get; set; }
 
     public LogRecordingCoverage? Coverage { get; set; }
 

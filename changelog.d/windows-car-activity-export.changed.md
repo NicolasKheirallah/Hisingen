@@ -1,0 +1,1 @@
+- **Car activity history now reads all stored charging sessions and trips, and Car export prompts include an explicit message when no window is available.** Covered by the focused regression tests and review.

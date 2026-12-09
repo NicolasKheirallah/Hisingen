@@ -7,6 +7,7 @@ using Hisingen.Persistence.Providers;
 using Hisingen.Persistence.Trips;
 using Microsoft.UI.Xaml.Controls;
 
+using Microsoft.UI.Xaml;
 namespace Hisingen.App;
 
 public sealed partial class App
@@ -84,10 +85,13 @@ public sealed partial class App
             var detail = new ContentDialog
             {
                 XamlRoot = page.XamlRoot,
+                PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+                CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
                 Title = Localized("PlanDetailsAction", "Details"),
                 Content = Localized("PlanOnboardScheduleNote", "This schedule is stored on the vehicle."),
                 CloseButtonText = Localized("Close", "Close")
             };
+            DialogTheme.Apply(detail);
             await detail.ShowAsync();
             return;
         }
@@ -115,12 +119,15 @@ public sealed partial class App
             var choice = new ContentDialog
             {
                 XamlRoot = page.XamlRoot,
+                PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+                CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
                 Title = Localized("PlanAddScheduleTitle", "Add a schedule"),
                 Content = picker,
                 PrimaryButtonText = Localized("Continue", "Continue"),
                 CloseButtonText = Localized("Cancel", "Cancel"),
                 DefaultButton = ContentDialogButton.Primary
             };
+            DialogTheme.Apply(choice);
             if (await choice.ShowAsync() != ContentDialogResult.Primary)
             {
                 return;
@@ -176,6 +183,8 @@ public sealed partial class App
         var dialog = new ContentDialog
         {
             XamlRoot = page.XamlRoot,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+            CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
             Title = kind == ScheduleKind.Departure
                 ? Localized("PlanLocalDepartureTitle", "Local departure")
                 : schedule is null
@@ -186,6 +195,7 @@ public sealed partial class App
             CloseButtonText = Localized("Cancel", "Cancel"),
             DefaultButton = ContentDialogButton.Primary
         };
+        DialogTheme.Apply(dialog);
         void RequireDay() => dialog.IsPrimaryButtonEnabled =
             kind == ScheduleKind.GlobalCharging || days.Any(day => day.Toggle.IsChecked == true);
         foreach (var day in days)
@@ -253,7 +263,8 @@ public sealed partial class App
             && commandRouter?.Describe(request).Blocked == false;
     }
 
-    private async Task SendOnboardScheduleAsync(PlanPage page, TripHistoryScope scope, PlanSchedule schedule,
+    private async Task<CommandStatus?> SendOnboardScheduleAsync(
+        PlanPage page, TripHistoryScope scope, PlanSchedule schedule,
         PlanSchedule? expected, bool delete)
     {
         var unchanged = expected is not { } original
@@ -264,9 +275,12 @@ public sealed partial class App
             || !unchanged || ScheduleRequest(scope, schedule, delete) is not { } request)
         {
             page.ApplyError(Localized("PlanOnboardScheduleUnavailable", "This onboard schedule is no longer available."));
-            return;
+            return null;
         }
 
+        // The authority has admitted the write; keep the queued note until the car reports this
+        // exact schedule (or the tracker's bounded lifetime expires).
+        page.NoteTimerUpdateQueued(schedule, delete);
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         page.ApplyBusy(true);
         page.SetCommandSending(request.Case);
@@ -283,7 +297,14 @@ public sealed partial class App
                 "The schedule request did not receive a final reply. Check the car before trying again.");
             page.ApplyError(timedOut);
             page.ApplyCommandFeedback(timedOut, false);
-            return;
+            // A deadline may still have reached the car, so the note stays until it is reported
+            // or the tracker expires rather than claiming the write never left.
+            return null;
+        }
+        catch (Exception)
+        {
+            page.ClearTimerUpdateQueued();
+            throw;
         }
         finally
         {
@@ -291,9 +312,14 @@ public sealed partial class App
         }
 
         FileNowCommand(scope, result, request);
+        if (result.Status is not (CommandStatus.Delivered or CommandStatus.UnknownOutcome))
+        {
+            page.ClearTimerUpdateQueued();
+        }
+
         if (session?.SelectedScope() != scope)
         {
-            return;
+            return result.Status;
         }
 
         var message = result.Status switch
@@ -310,6 +336,8 @@ public sealed partial class App
         {
             OnRefreshRequested();
         }
+
+        return result.Status;
     }
 
     private static CommandRequest? ScheduleRequest(TripHistoryScope scope, PlanSchedule schedule, bool delete) =>

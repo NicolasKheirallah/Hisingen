@@ -149,6 +149,16 @@ public sealed class NotificationPolicy
         NotificationKind.VehicleWarning or NotificationKind.OpeningsLeftOpen
         or NotificationKind.RainWithWindows or NotificationKind.EveningUnlocked;
 
+    /// <summary>
+    /// Audible alert kinds. Sound follows the same urgency split as macOS: urgent security banners
+    /// and attention alerts both play, while informational/background digests stay silent. Quiet
+    /// hours and the master Sounds switch still gate playback in the native publisher.
+    /// </summary>
+    public static bool IsAudible(NotificationKind kind) => IsUrgent(kind) || kind is
+        NotificationKind.ChargingProblem or NotificationKind.LowBattery
+        or NotificationKind.SlowCharging or NotificationKind.ChargerConnection
+        or NotificationKind.ClimateChange or NotificationKind.PluginReminder;
+
     /// <summary>The families that are vehicle warnings for the optional Windows badge.</summary>
     public static bool IsWarningBadgeKind(NotificationKind kind) => kind is NotificationKind.VehicleWarning;
 

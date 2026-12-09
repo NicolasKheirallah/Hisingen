@@ -9,7 +9,12 @@ public sealed class PackageLanguageTests
     [TestMethod]
     public void ManifestDeclaresEveryShippedResourceLanguage()
     {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        var root = Environment.GetEnvironmentVariable("HISINGEN_REPO_ROOT");
+        var windowsRoot = root is { Length: > 0 } ? Path.Combine(root, "Windows") : null;
+        var directory = windowsRoot is not null
+            && File.Exists(Path.Combine(windowsRoot, "packaging", "AppxManifest.xml"))
+                ? new DirectoryInfo(windowsRoot)
+                : new DirectoryInfo(AppContext.BaseDirectory);
         while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "packaging", "AppxManifest.xml")))
         {
             directory = directory.Parent;

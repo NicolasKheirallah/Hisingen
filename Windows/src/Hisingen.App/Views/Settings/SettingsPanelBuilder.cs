@@ -557,7 +557,7 @@ public sealed class SettingsPanelBuilder
             SettingsUi.Label(Loc("Settings.Hotkeys.Heading", "Keyboard shortcuts")),
             SettingsUi.Label(
                 Loc("Settings.Hotkeys.Note",
-                    "Work while Hisingen runs. These shortcuts never send commands to a car."),
+                    "Work while Hisingen runs. These shortcuts never send commands to a car. Use a modifier and a letter, for example Ctrl+Alt+P."),
                 "HisLabelTextStyle", muted: true)
         };
 
@@ -622,9 +622,7 @@ public sealed class SettingsPanelBuilder
                 }
             };
 
-            rows.Add(SettingsUi.Row(
-                actionLabel, field,
-                Loc("Settings.Hotkeys.Format", "Use a modifier and a letter, for example Ctrl+Alt+P.")));
+            rows.Add(SettingsUi.Row(actionLabel, field));
             rows.Add(error);
         }
 
@@ -918,11 +916,10 @@ public sealed class SettingsPanelBuilder
                     PreferenceKeys.RequireBiometricsForRemoteControls),
                 Loc("Settings.Privacy.OwnerAuthenticationNote",
                     "Applies to remote commands. On Windows this uses Windows Hello when the host wires it.")),
-            Row(Loc("Settings.Privacy.Storage", "Where secrets are stored"),
-                SettingsUi.Label(
-                    Loc("Settings.Privacy.StorageNote",
-                        "Windows uses DPAPI-protected files and SQLite databases. There is no Keychain copy; nothing here exports a credential."),
-                    "HisLabelTextStyle", muted: true))
+            SettingsUi.Explained(
+                Loc("Settings.Privacy.Storage", "Where secrets are stored"),
+                Loc("Settings.Privacy.StorageNote",
+                    "Windows uses DPAPI-protected files and SQLite databases. There is no Keychain copy; nothing here exports a credential."))
         };
         if (Diagnostics is { } log)
         {

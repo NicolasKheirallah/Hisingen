@@ -125,10 +125,22 @@ public sealed record EuropeanSpotPrices(IReadOnlyList<SpotPricePoint> Points, st
 
 /// <summary>The panel array the reader described. Only the two angles ever leave the machine;
 /// the array size is used locally for display and is never part of a request.</summary>
-public readonly record struct SolarArray(double TiltDegrees, double AzimuthDegrees)
+public readonly record struct SolarArray(double TiltDegrees, double AzimuthDegrees, double Kwp = 0)
 {
+    public const double SystemEfficiency = 0.8;
+    public const double MaximumKwp = 100;
+
     public bool IsUsable => double.IsFinite(TiltDegrees) && double.IsFinite(AzimuthDegrees)
         && TiltDegrees is >= 0 and <= 90 && AzimuthDegrees is >= -180 and <= 180;
+
+    public bool HasSize => double.IsFinite(Kwp) && Kwp > 0;
+
+    /// <summary>Estimated output for an hour with `tiltedWatts` W/m² on the panel plane, in kW.
+    /// The size is clamped to the documented maximum; no size means no estimate.</summary>
+    public double EstimatedKw(double tiltedWatts) =>
+        HasSize && double.IsFinite(tiltedWatts)
+            ? Math.Min(Kwp, MaximumKwp) * Math.Max(0, tiltedWatts) / 1_000 * SystemEfficiency
+            : 0;
 }
 
 /// <summary>One forecast hour. Open-Meteo stamps the end of the hour each mean covers.</summary>
@@ -144,6 +156,61 @@ public readonly record struct SolarForecastPoint(
     public bool IsUsable => double.IsFinite(WattsPerSquareMeter) && WattsPerSquareMeter >= 0;
 }
 
+/// <summary>How Tibber groups a whole-home consumption or production total.</summary>
+public enum TibberEnergyResolution
+{
+    Hourly,
+    Daily,
+    Monthly
+}
+
+/// <summary>One Tibber whole-home consumption period. A null cost stays unknown; it is never a
+/// zero. The currency travels beside the cost the vendor billed.</summary>
+public sealed record TibberConsumptionPeriod(
+    DateTimeOffset Start,
+    DateTimeOffset End,
+    double Kwh,
+    double? Cost = null,
+    string? Currency = null)
+{
+    public bool IsUsable => End > Start && double.IsFinite(Kwh) && Kwh >= 0;
+}
+
+/// <summary>One Tibber production period. A home without a production meter answers with no
+/// periods at all, which stays an empty answer and never becomes zeros.</summary>
+public sealed record TibberProductionPeriod(DateTimeOffset Start, DateTimeOffset End, double Kwh)
+{
+    public bool IsUsable => End > Start && double.IsFinite(Kwh) && Kwh >= 0;
+}
+
+/// <summary>What the Tibber API names for the live stream: whether the home has a Pulse or Watty
+/// reader paired, and the subscription URL when one is published.</summary>
+public sealed record TibberLiveStream(bool RealTimeEnabled, Uri? Url);
+
+/// <summary>One live frame, reduced to what a card reads. Power is the grid meter's momentary
+/// import in watts; production is the production meter's momentary net output.</summary>
+public sealed record TibberLiveMeasurement(
+    DateTimeOffset ObservedAt,
+    double PowerW,
+    double? ProductionW = null,
+    IReadOnlyDictionary<int, double>? PhaseCurrentsAmps = null,
+    IReadOnlyDictionary<int, double>? PhaseVoltages = null,
+    double? AccumulatedConsumptionKwh = null,
+    double? AccumulatedCost = null,
+    string? Currency = null)
+{
+    public static readonly TimeSpan StaleAfter = TimeSpan.FromSeconds(180);
+
+    public double ImportKw => Math.Max(0, PowerW) / 1_000;
+
+    public double? ProductionKw => ProductionW is { } watts ? Math.Max(0, watts) / 1_000 : null;
+
+    public TimeSpan Age(DateTimeOffset now) =>
+        now > ObservedAt ? now - ObservedAt : TimeSpan.Zero;
+
+    public bool IsCurrent(DateTimeOffset now) => Age(now) <= StaleAfter;
+}
+
 /// <summary>Open-Meteo's hourly radiation for one rounded place, in that place's own clock.</summary>
 public sealed record SolarForecast(
     IReadOnlyList<SolarForecastPoint> Points,
@@ -156,6 +223,85 @@ public sealed record SolarForecast(
     /// intersect the window is left out rather than clamped to a zero.</summary>
     public IReadOnlyList<SolarForecastPoint> PointsBetween(DateTimeOffset from, DateTimeOffset to) =>
         Points.Where(point => point.End > from && point.Start < to).OrderBy(point => point.Start).ToArray();
+
+    /// <summary>The hours that have not ended by `now` and begin before the horizon ahead.</summary>
+    public IReadOnlyList<SolarForecastPoint> Upcoming(
+        DateTimeOffset now, TimeSpan? horizon = null)
+    {
+        var limit = now + (horizon ?? TimeSpan.FromHours(48));
+        return Points.Where(point => point.End > now && point.Start < limit)
+            .OrderBy(point => point.Start).ToArray();
+    }
+
+    public SolarForecastPoint? Peak(DateTimeOffset now, TimeSpan? horizon = null)
+    {
+        var points = Upcoming(now, horizon);
+        return points.Count == 0
+            ? null
+            : points.OrderByDescending(point => point.WattsPerSquareMeter).First();
+    }
+
+    /// <summary>Today's and tomorrow's whole-day totals, each null when that day is incomplete.</summary>
+    public (double? Today, double? Tomorrow) DayTotals(DateTimeOffset now)
+    {
+        var today = DailyTotal(now);
+        var tomorrow = DailyTotal(now.AddDays(1));
+        return (today, tomorrow);
+    }
+
+    /// <summary>Today's and tomorrow's estimated output, each null when the day is incomplete or
+    /// any hour lacks a tilted-plane reading.</summary>
+    public (double? Today, double? Tomorrow) DayEstimates(DateTimeOffset now, SolarArray array)
+    {
+        var today = DailyEstimate(now, array);
+        var tomorrow = DailyEstimate(now.AddDays(1), array);
+        return (today, tomorrow);
+    }
+
+    private IReadOnlyList<SolarForecastPoint>? CompleteHours(DateTimeOffset date)
+    {
+        var local = TimeZoneInfo.ConvertTime(date, TimeZone);
+        var day = local.Date;
+        var hours = Points.Where(point =>
+        {
+            var pointLocal = TimeZoneInfo.ConvertTime(point.Start, TimeZone);
+            return pointLocal.Date == day;
+        }).ToArray();
+        var present = hours.Select(point => TimeZoneInfo.ConvertTime(point.Start, TimeZone).Hour).ToHashSet();
+        return Enumerable.Range(0, 23).All(present.Contains) ? hours : null;
+    }
+
+    private double? DailyTotal(DateTimeOffset date)
+    {
+        if (CompleteHours(date) is not { } hours)
+        {
+            return null;
+        }
+
+        var wattHours = hours.Sum(point => point.WattsPerSquareMeter);
+        return double.IsFinite(wattHours) ? wattHours / 1_000 : null;
+    }
+
+    private double? DailyEstimate(DateTimeOffset date, SolarArray array)
+    {
+        if (CompleteHours(date) is not { } hours)
+        {
+            return null;
+        }
+
+        var total = 0.0;
+        foreach (var hour in hours)
+        {
+            if (hour.TiltedWattsPerSquareMeter is not { } tilted)
+            {
+                return null;
+            }
+
+            total += array.EstimatedKw(tilted);
+        }
+
+        return double.IsFinite(total) ? total : null;
+    }
 }
 
 /// <summary>Live grid carbon intensity for one zone. A reading needs a finite, non-negative

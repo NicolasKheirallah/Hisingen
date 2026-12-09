@@ -92,6 +92,17 @@ internal static class SettingsUi
         return grid;
     }
 
+    /// <summary>A full-width label and explanation for a row that has no control on the right.</summary>
+    public static Grid Explained(string label, string note)
+    {
+        var text = new StackPanel { Spacing = 2 };
+        text.Children.Add(Label(label));
+        text.Children.Add(Label(note, "HisLabelTextStyle", muted: true));
+        var grid = new Grid();
+        grid.Children.Add(text);
+        return grid;
+    }
+
     public static StackPanel Stack(params UIElement[] children)
     {
         var panel = new StackPanel { Spacing = 6 };

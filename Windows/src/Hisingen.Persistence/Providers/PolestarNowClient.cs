@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using Hisingen.Domain;
 using Hisingen.Persistence.Refresh;
@@ -17,6 +18,10 @@ internal sealed class PolestarNowClient(
     PolestarCommandClient transport, Func<DateTimeOffset>? now = null)
 {
     private readonly Func<DateTimeOffset> now = now ?? (() => DateTimeOffset.UtcNow);
+    private readonly C3ReadCache reads = new();
+    // A service that has nothing to report is not asked again on every refresh. The optional
+    // read cache only holds successful decodes, so an empty answer needs its own stand-down.
+    private readonly ConcurrentDictionary<string, DateTimeOffset> backoff = new(StringComparer.Ordinal);
     private static readonly Uri Pccs = new(PolestarCommandClient.PccsEndpoint);
 
     internal async Task<IReadOnlyDictionary<string, double?>> ReadAsync(
@@ -29,13 +34,24 @@ internal sealed class PolestarNowClient(
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(8));
         var token = deadline.Token;
-        var reads = new List<Task<IReadOnlyDictionary<string, double?>>>();
-        CarHealth? carHealth = null;
-        string? usageMode = null;
-        ProtoMessage? batteryMessage = null;
+        var reads = new List<Task<EndpointResult>>();
         bool Enabled(AppFeature feature) => features.Contains(AppFeatures.Id(feature));
-        void Add(Uri host, string path, ProtoWriter request, Action<ProtoMessage, Dictionary<string, double?>> decode,
-            bool envelope = true) => reads.Add(ReadOneAsync(host, path, vin, accessToken, request, decode, envelope, token));
+        void Add(string reading, IReadOnlyList<Endpoint> endpoints, ProtoWriter request,
+            Func<ProtoMessage, EndpointResult> decode, TimeSpan lifetime)
+        {
+            if (endpoints.Any(endpoint => endpoint.Host is not null))
+            {
+                reads.Add(ReadEndpointAsync(
+                    reading, endpoints, vin, accessToken, request, decode, lifetime, token));
+            }
+        }
+
+        static EndpointResult Values(ProtoMessage message, Action<ProtoMessage, Dictionary<string, double?>> decode)
+        {
+            var values = new Dictionary<string, double?>(StringComparer.Ordinal);
+            decode(message, values);
+            return new EndpointResult(values);
+        }
 
         var charging = Enabled(AppFeature.ChargingDetails) || Enabled(AppFeature.RemoteCharging);
         if (charging)
@@ -43,10 +59,15 @@ internal sealed class PolestarNowClient(
             var chronos = new ProtoWriter().Message(1, new ProtoWriter().String(1, Guid.NewGuid().ToString())
                 .String(2, vin).String(3, "RCS").Message(4, new ProtoWriter()
                     .Int(1, (long)TimeZoneInfo.Local.GetUtcOffset(DateTimeOffset.UtcNow).TotalMinutes)));
-            Add(Pccs, "/pccs.chronos.services.v1.TargetSocService/GetTargetSoc", chronos,
-                (message, values) => Put(values, "targetSoc", Whole(message, 1, 1, 100)));
-            Add(Pccs, "/pccs.chronos.services.v1.AmpLimitService/GetAmpLimit", chronos,
-                (message, values) => Put(values, VolvoProvider.ChargingCurrentLimitKey, Whole(message, 1, 1, 64)));
+            Add("target-soc",
+                [new(Pccs, "/pccs.chronos.services.v1.TargetSocService/GetTargetSoc", true)], chronos,
+                message => Values(message, (payload, values) => Put(values, "targetSoc", Whole(payload, 1, 1, 100))),
+                C3OptionalReadPolicy.Settings);
+            Add("amp-limit",
+                [new(Pccs, "/pccs.chronos.services.v1.AmpLimitService/GetAmpLimit", true)], chronos,
+                message => Values(message, (payload, values) =>
+                    Put(values, VolvoProvider.ChargingCurrentLimitKey, Whole(payload, 1, 1, 64))),
+                C3OptionalReadPolicy.Settings);
         }
 
         try
@@ -58,57 +79,104 @@ internal sealed class PolestarNowClient(
                 var vinField1 = new ProtoWriter().String(1, vin);
                 if (Enabled(AppFeature.VehicleAvailability))
                 {
-                    Add(c3, "/services.vehiclestates.availability.AvailabilityService/GetLatestAvailability",
-                        vehicle, (message, values) =>
+                    Add("availability",
+                        [new(c3, "/services.vehiclestates.availability.AvailabilityService/GetLatestAvailability", true)],
+                        vehicle, message =>
                         {
+                            var values = new Dictionary<string, double?>(StringComparer.Ordinal);
                             Availability(message, values);
-                            usageMode = UsageMode(message);
-                        });
+                            return new EndpointResult(values, UsageMode: UsageMode(message));
+                        },
+                        C3OptionalReadPolicy.Live);
                 }
                 if (charging)
                 {
-                    Add(c3, "/services.vehiclestates.battery.BatteryService/GetLatestBattery", vehicle,
-                        (message, values) =>
+                    Add("battery",
+                        [new(c3, "/services.vehiclestates.battery.BatteryService/GetLatestBattery", true)],
+                        vehicle, message =>
                         {
+                            var values = new Dictionary<string, double?>(StringComparer.Ordinal);
                             Battery(message, values);
-                            batteryMessage = message;
-                        });
+                            return new EndpointResult(values, BatteryRawFields: BatteryRawFields(message));
+                        },
+                        C3OptionalReadPolicy.Live);
+                }
+
+                if (Enabled(AppFeature.TripMeters))
+                {
+                    Add("odometer",
+                        [new(c3, "/services.vehiclestates.odometer.OdometerService/GetOdometer", true)],
+                        vinField2, message => Values(message, (payload, values) =>
+                        {
+                            if (payload.Number(2) is { } metres && metres > 0)
+                            {
+                                Put(values, "odometer", metres / 1000d);
+                            }
+                        }),
+                        C3OptionalReadPolicy.Live);
                 }
 
                 if (Enabled(AppFeature.ExteriorStatus) || Enabled(AppFeature.RemoteLocks) || Enabled(AppFeature.RemoteWindows))
                 {
-                    Add(c3, "/services.vehiclestates.exterior.ExteriorService/GetLatestExterior", vehicle, Exterior);
+                    Add("exterior",
+                        [new(c3, "/services.vehiclestates.exterior.ExteriorService/GetLatestExterior", true)],
+                        vehicle, message => Values(message, Exterior), C3OptionalReadPolicy.Live);
                 }
 
                 if (Enabled(AppFeature.TyreAndWarnings) || Enabled(AppFeature.VehicleHealth))
                 {
-                    Add(c3, "/services.vehiclestates.health.HealthService/GetHealth", vinField2,
-                        (message, values) =>
+                    Add("health",
+                        [new(c3, "/services.vehiclestates.health.HealthService/GetHealth", true)],
+                        vinField2, message =>
                         {
+                            var values = new Dictionary<string, double?>(StringComparer.Ordinal);
                             Health(message, values);
-                            carHealth = PolestarCarDataClient.Health(message);
-                        });
+                            return new EndpointResult(values, Health: PolestarCarDataClient.Health(message));
+                        },
+                        C3OptionalReadPolicy.Live);
                 }
 
                 if (Enabled(AppFeature.ClimateStatus) || Enabled(AppFeature.RemoteClimate))
                 {
-                    Add(c3, "/services.vehiclestates.parkingclimatization.ParkingClimatizationService/GetLatestParkingClimatization",
-                        vehicle, Climate);
+                    Add("climate-status",
+                        [new(c3, "/services.vehiclestates.parkingclimatization.ParkingClimatizationService/GetLatestParkingClimatization", true)],
+                        vehicle, message => Values(message, Climate), C3OptionalReadPolicy.Live);
                 }
 
                 if (Enabled(AppFeature.AirQuality) || Enabled(AppFeature.RemotePreCleaning))
                 {
-                    Add(c3, "/services.vehiclestates.precleaning.PreCleaningService/GetPreCleaning", vinField2, Cleaning);
+                    Add("air-quality",
+                        [
+                            new(c3, "/services.vehiclestates.precleaning.PreCleaningService/GetPreCleaning", true),
+                            new(c3, "/services.vehiclestates.precleaning.PreCleaningService/GetLatestPreCleaning", true),
+                            new(c3, "/services.vehiclestates.airquality.AirQualityService/GetLatestAirQuality", true),
+                            new(c3, "/services.vehiclestates.airquality.AirQualityService/GetAirQuality", true)
+                        ],
+                        vinField2, message => Values(message, Cleaning), C3OptionalReadPolicy.Live);
                 }
 
                 if (Enabled(AppFeature.VehicleWeather))
                 {
-                    Add(c3, "/weather.WeatherService/GetWeatherReport", vinField1, Weather, envelope: false);
+                    Add("weather",
+                        [
+                            new(c3, "/weather.WeatherService/GetWeatherReport"),
+                            new(c3, "/services.vehiclestates.weather.WeatherService/GetLatestWeather", true),
+                            new(Pccs, "/weather.WeatherService/GetWeatherReport")
+                        ],
+                        vinField1, message => Values(message, Weather), C3OptionalReadPolicy.Settings);
                 }
 
                 if (Enabled(AppFeature.VehicleLocation))
                 {
-                    Add(c3, "/dtlinternet.DtlInternetService/GetLastKnownLocation", vinField1, Location, envelope: false);
+                    Add("location",
+                        [
+                            new(c3, "/dtlinternet.DtlInternetService/GetLastKnownLocation"),
+                            new(c3, "/services.vehiclestates.location.LocationService/GetLatestLocation"),
+                            new(c3, "/dtlinternet.DtlInternetService/GetLocation"),
+                            new(Pccs, "/pccs.chronos.services.v1.LocationService/GetLocation"),
+                            new(c3, "/services.vehiclestates.location.LocationService/GetLocation")
+                        ],
+                        vinField1, message => Values(message, Location), C3OptionalReadPolicy.Live);
                 }
             }
         }
@@ -117,55 +185,143 @@ internal sealed class PolestarNowClient(
         }
 
         var result = new Dictionary<string, double?>(StringComparer.Ordinal);
+        CarHealth? carHealth = null;
+        string? usageMode = null;
+        IReadOnlyList<string>? batteryRawFields = null;
         foreach (var read in await Task.WhenAll(reads).ConfigureAwait(false))
         {
-            foreach (var (key, value) in read)
+            foreach (var (key, value) in read.Values)
             {
                 result[key] = value;
             }
+
+            carHealth ??= read.Health;
+            usageMode ??= read.UsageMode;
+            batteryRawFields ??= read.BatteryRawFields;
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        return new PolestarNowRead(
-            result, carHealth, usageMode,
-            batteryMessage is null ? null : BatteryRawFields(batteryMessage));
+        return new PolestarNowRead(result, carHealth, usageMode, batteryRawFields);
     }
 
-    private async Task<IReadOnlyDictionary<string, double?>> ReadOneAsync(
-        Uri host, string path, string vin, string token, ProtoWriter request,
-        Action<ProtoMessage, Dictionary<string, double?>> decode, bool envelope, CancellationToken cancellationToken)
+    private readonly record struct Endpoint(Uri? Host, string Path, bool Envelope = false);
+
+    private sealed record EndpointResult(
+        Dictionary<string, double?> Values,
+        string? UsageMode = null,
+        CarHealth? Health = null,
+        IReadOnlyList<string>? BatteryRawFields = null)
     {
-        var values = new Dictionary<string, double?>(StringComparer.Ordinal);
-        try
-        {
-            var reply = await transport.ReadVehicleReplyAsync(host, path, vin, token, request, cancellationToken)
-                .ConfigureAwait(false);
-            var data = reply.Message;
-            if (data is null || ProtoMessage.TryParse(data) is not { } response)
-            {
-                return values;
-            }
-
-            if (envelope && response.Data(2) is { Length: > 0 } reported
-                && !Encoding.UTF8.GetString(reported).Equals(vin, StringComparison.OrdinalIgnoreCase))
-            {
-                return values;
-            }
-
-            if ((envelope ? Nested(response, 3) : response) is { } message)
-            {
-                decode(message, values);
-                StampSuccessfulObservation(path, values);
-            }
-        }
-        catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException or IOException)
-        {
-            // Optional endpoints can be unavailable independently of the main telemetry read.
-        }
-
-        return values;
+        public bool HasReading => Values.Count > 0 || Health is not null || UsageMode is not null
+            || BatteryRawFields is { Count: > 0 };
     }
 
+    private async Task<EndpointResult> ReadEndpointAsync(
+        string reading, IReadOnlyList<Endpoint> endpoints, string vin, string accessToken,
+        ProtoWriter request, Func<ProtoMessage, EndpointResult> decode, TimeSpan lifetime,
+        CancellationToken cancellationToken)
+    {
+        var key = vin + "/" + reading;
+        var at = now();
+        if (reads.TryGet<EndpointResult>(key, at, out var cached) && cached is not null)
+        {
+            return cached;
+        }
+
+        if (backoff.TryGetValue(key, out var retryAt) && retryAt > at)
+        {
+            return new EndpointResult(new Dictionary<string, double?>(StringComparer.Ordinal));
+        }
+
+        return (await reads.CoalesceAsync<EndpointResult>(key,
+            () => ReadEndpointUncached(
+                reading, endpoints, vin, accessToken, request, decode, lifetime, key, cancellationToken))
+            .ConfigureAwait(false)) ?? new EndpointResult(new Dictionary<string, double?>(StringComparer.Ordinal));
+    }
+
+    private async Task<EndpointResult?> ReadEndpointUncached(
+        string reading, IReadOnlyList<Endpoint> endpoints, string vin, string accessToken,
+        ProtoWriter request, Func<ProtoMessage, EndpointResult> decode, TimeSpan lifetime, string key,
+        CancellationToken cancellationToken)
+    {
+        foreach (var endpoint in endpoints)
+        {
+            if (endpoint.Host is null)
+            {
+                continue;
+            }
+
+            try
+            {
+                var reply = await transport.ReadVehicleReplyAsync(
+                    endpoint.Host, endpoint.Path, vin, accessToken, request, cancellationToken).ConfigureAwait(false);
+                if (reply.UnauthorizedStatus is 401 or 403)
+                {
+                    return new EndpointResult(new Dictionary<string, double?>(StringComparer.Ordinal));
+                }
+
+                if (Body(reply.Message, endpoint.Envelope, vin) is not { } message)
+                {
+                    continue;
+                }
+
+                var result = decode(message);
+                if (result.HasReading)
+                {
+                    StampSuccessfulObservation(endpoint.Path, result.Values);
+                    reads.Store(key, now(), lifetime, result);
+                    backoff.TryRemove(key, out _);
+                    return result;
+                }
+
+                if (reply.Refusal is { } refusal && !PolestarCarDataClient.CanTryAlternative(refusal))
+                {
+                    backoff[key] = now() + StandDown(lifetime);
+                    return new EndpointResult(new Dictionary<string, double?>(StringComparer.Ordinal));
+                }
+            }
+            catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException or IOException)
+            {
+                // Optional endpoints can be unavailable independently of the main telemetry read.
+            }
+        }
+
+        backoff[key] = now() + StandDown(lifetime);
+        return new EndpointResult(new Dictionary<string, double?>(StringComparer.Ordinal));
+    }
+
+    private static TimeSpan StandDown(TimeSpan lifetime) =>
+        lifetime >= C3OptionalReadPolicy.Static ? TimeSpan.FromHours(1) : TimeSpan.FromMinutes(5);
+
+    /// <summary>Clears cached readings and stand-downs when the account signs out or changes.</summary>
+    internal void Reset()
+    {
+        reads.Clear();
+        backoff.Clear();
+    }
+
+    private static ProtoMessage? Body(byte[]? data, bool envelope, string vin)
+    {
+        if (data is null || ProtoMessage.TryParse(data) is not { } response)
+        {
+            return null;
+        }
+
+        if (!envelope)
+        {
+            return response;
+        }
+
+        // The payload sits beside the VIN it answers for. A missing VIN field is accepted; a
+        // different VIN is another car's frame and must not be decoded for this one.
+        if (response.Data(2) is { Length: > 0 } reported
+            && !Encoding.UTF8.GetString(reported).Equals(vin, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        return Nested(response, 3) ?? Nested(response, 1) ?? response;
+    }
     private void StampSuccessfulObservation(string path, Dictionary<string, double?> values)
     {
         var observedAt = now().ToUnixTimeSeconds();

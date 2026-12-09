@@ -94,6 +94,8 @@ public sealed partial class LogPage
         // false claim that the whole history is empty.
         filteredTrips = TripsVisibility == Visibility.Visible ? rangeTrips : Array.Empty<DetectedTrip>();
         filteredSessions = SessionsVisibility == Visibility.Visible ? rangeSessions : Array.Empty<HistoryChargingSession>();
+        placeNames = HistoryInsights.GroupedChargingLocationNames(
+            rangeSessions, context.SavedLocations);
 
         BuildChipSets();
         visibleSessions = FilterSessions(filteredSessions);

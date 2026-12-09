@@ -255,7 +255,7 @@
                 ColumnSpacing="48"
                 RowSpacing="24"
                 Visibility="Collapsed">
-                <StackPanel Spacing="24">
+                <StackPanel x:Name="SummaryHeadline" Spacing="24">
                     <StackPanel Spacing="2">
                         <TextBlock
                             x:Name="PeriodFigure"
@@ -306,6 +306,13 @@
 
                 <history:HistoryChart x:Name="DailyEnergyChart" />
 
+                <!-- Charging, driving, comparison, emissions and lifetime cards. Each card is built only
+                     when its composed section reports real data; a missing reading hides it. -->
+                <ContentControl
+                    x:Name="SummaryCards"
+                    local:AdaptiveColumns.FullSpan="True"
+                    HorizontalContentAlignment="Stretch" />
+
                 <!-- An empty period says so plainly and offers the month, as the empty-Log state does. -->
                 <StackPanel
                     x:Name="EmptyPeriodPanel"
@@ -313,6 +320,7 @@
                     Spacing="12"
                     Visibility="Collapsed">
                     <TextBlock
+                        x:Name="EmptyPeriodTitle"
                         x:Uid="LogNoSessions"
                         Style="{StaticResource HisBodyTextStyle}"
                         Text="No charging sessions in this period." />
@@ -902,6 +910,35 @@
                 MaxColumns="3"
                 MinColumnWidth="420"
                 RowSpacing="{StaticResource HisSectionSpacing}">
+                <StackPanel
+                    local:AdaptiveColumns.FullSpan="True"
+                    Orientation="Horizontal"
+                    Spacing="8">
+                    <Button
+                        x:Name="AddFuelButton"
+                        x:Uid="LogAddFuel"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Add fill-up"
+                        Click="OnAddFuelClick" />
+                    <Button
+                        x:Name="EditFuelButton"
+                        x:Uid="LogEditFuel"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Edit fill-up…"
+                        Click="OnEditFuelClick" />
+                    <Button
+                        x:Name="AddMaintenanceButton"
+                        x:Uid="LogAddMaintenance"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Add maintenance"
+                        Click="OnAddMaintenanceClick" />
+                    <Button
+                        x:Name="EditMaintenanceButton"
+                        x:Uid="LogEditMaintenance"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Edit maintenance…"
+                        Click="OnEditMaintenanceClick" />
+                </StackPanel>
                 <ContentControl x:Name="FuelSection" HorizontalContentAlignment="Stretch" />
                 <ContentControl x:Name="WarningsSection" HorizontalContentAlignment="Stretch" />
                 <ContentControl x:Name="AirCleaningSection" HorizontalContentAlignment="Stretch" />

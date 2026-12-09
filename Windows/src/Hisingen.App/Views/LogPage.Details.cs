@@ -2,6 +2,7 @@ using Hisingen.App.Platform;
 using System.ComponentModel;
 using System.Globalization;
 using Hisingen.App.Views.History;
+using Hisingen.App.Views.Settings;
 using Hisingen.Domain;
 using Hisingen.Domain.Trips;
 using Hisingen.Persistence.Export;
@@ -181,10 +182,76 @@ public sealed partial class LogPage
                 Text("LogAnomalies", "Anomalies"))
         };
         var samples = detail?.Samples ?? Array.Empty<LogChargeSample>();
-        var summary = HistorySessionDetails.Summarize(
-            session,
-            samples.Select(sample => new SessionSamplePoint(
-                sample.Timestamp, sample.StateOfChargePercent, sample.PowerKw)));
+        var samplePoints = samples.Select(sample => new SessionSamplePoint(
+            sample.Timestamp, sample.StateOfChargePercent, sample.PowerKw,
+            sample.ChargingType, sample.VoltageVolts, sample.CurrentAmps)).ToArray();
+        var summary = HistorySessionDetails.Summarize(session, samplePoints);
+        var curve = HistoryInsights.ChargingCurve(samplePoints);
+        var chargingType = HistoryInsights.ChargingTypeOf(
+            samplePoints, detail?.PeakPowerKw ?? session.PeakPowerKw);
+        if (chargingType != ChargingType.Unknown)
+        {
+            rows.Add(new LogValueRow(
+                chargingType == ChargingType.DirectCurrent
+                    ? Text("LogChargingTypeDc", "DC fast charging")
+                    : Text("LogChargingTypeAc", "AC charging"),
+                Text("LogChargingType", "Charging type")));
+        }
+
+        if (HistoryInsights.TenToEightyDuration(curve) is { } tenToEighty)
+        {
+            rows.Add(new LogValueRow(Duration(tenToEighty), Text("LogTenToEighty", "10–80 % time")));
+        }
+
+        if (HistoryInsights.IdleTailDuration(curve) is { } idleTail)
+        {
+            rows.Add(new LogValueRow(Duration(idleTail), Text("LogIdleTail", "Idle tail")));
+        }
+
+        if (HistoryInsights.AcLossPercent(
+                session.WallboxEnergyKwh, session.HasKnownEnergy ? energy.Kwh : null) is { } lossPercent)
+        {
+            var lossKwh = HistoryInsights.AcLossKwh(session.WallboxEnergyKwh, energy.Kwh) ?? 0;
+            rows.Add(new LogValueRow(
+                lossPercent.ToString("0.#", CultureInfo.CurrentCulture) + " % · "
+                    + format.FormatEnergy(lossKwh),
+                Text("LogAcLoss", "Charger-to-battery loss")));
+        }
+
+        if (HistoryInsights.SessionPeakAnomalies(sessions, context.SavedLocations).Contains(session.Id))
+        {
+            rows.Add(new LogValueRow(
+                Text("LogPeakAnomalyValue", "Below the usual peak at this location"),
+                Text("LogPeakAnomaly", "Anomaly")));
+        }
+
+        if (HistoryInsights.TariffSplit(
+                session,
+                session.TariffPricePerKwh ?? fallbackPricePerKwh,
+                session.NightTariffPricePerKwh
+                    ?? ((Application.Current as App)?.ComposedPreferences?
+                        .Get(SettingsPreferences.NightPrice) is > 0
+                            ? (Application.Current as App)!.ComposedPreferences!.Get(SettingsPreferences.NightPrice)
+                            : null),
+                session.NightTariffStartHour
+                    ?? (Application.Current as App)?.ComposedPreferences?.Get(SettingsPreferences.NightStart),
+                session.NightTariffEndHour
+                    ?? (Application.Current as App)?.ComposedPreferences?.Get(SettingsPreferences.NightEnd),
+                costCurrency,
+                format.HomeZone) is { } split)
+        {
+            rows.Add(new LogValueRow(
+                format.FormatEnergy(split.DayKwh) + " · " + format.FormatEnergy(split.NightKwh),
+                Text("LogTariffSplit", "Day · night energy"),
+                format.FormatCurrency(split.DayCost + split.NightCost)));
+        }
+
+        if (HistoryInsights.CheapestSlotSaving(session, priceSlots, priceSlotsAreAllIn) is { } savings)
+        {
+            rows.Add(new LogValueRow(
+                Money(savings, costCurrency),
+                Text("LogCheapestSlotSaving", "Saving vs the priciest covered hour")));
+        }
         if (summary.StartSocPercent is { } startSoc)
         {
             rows.Add(new LogValueRow(
@@ -273,14 +340,17 @@ public sealed partial class LogPage
         var chargeSamples = (detail?.Samples ?? Array.Empty<LogChargeSample>())
             .OrderBy(sample => sample.Timestamp).ToArray();
         var power = chargeSamples
-            .Where(sample => sample.PowerKw is { } kw && double.IsFinite(kw))
+            .Where(sample => sample.PowerKw is { } kw && double.IsFinite(kw)
+                && kw >= 0 && kw <= HistoryInsights.MaxPlausiblePowerKw)
             .Select(sample => new SessionChartPoint(
                 (sample.Timestamp - session.StartedAt).TotalMinutes, sample.PowerKw!.Value))
+            .OrderBy(point => point.Minute)
             .ToArray();
         var price = chargeSamples
-            .Where(sample => sample.PricePerKwh is { } value && double.IsFinite(value))
+            .Where(sample => sample.PricePerKwh is { } value && double.IsFinite(value) && value >= 0)
             .Select(sample => new SessionChartPoint(
                 (sample.Timestamp - session.StartedAt).TotalMinutes, sample.PricePerKwh!.Value))
+            .OrderBy(point => point.Minute)
             .ToArray();
         var bands = (detail?.CheapestSlots ?? Array.Empty<HistoryChartBand>())
             .Where(band => band.To > band.From)
@@ -329,7 +399,8 @@ public sealed partial class LogPage
                 minutes => ClockText(session.StartedAt.AddMinutes(minutes)),
                 chartText,
                 value => value.ToString("0.#", CultureInfo.CurrentCulture) + " kW",
-                value => format.FormatCurrency(value) + "/kWh")
+                value => format.FormatCurrency(value) + "/kWh",
+                session.ChargerMaxPowerKw)
             : null);
         SetSessionChartTextMode(false);
 
@@ -365,16 +436,70 @@ public sealed partial class LogPage
 
     private void RefreshSessionCurve(HistoryChargingSession session, LogSessionDetail? detail)
     {
+        if (!Composed(TabItemId.HistoryChargingCurve))
+        {
+            SessionCurveCard.Visibility = Visibility.Collapsed;
+            sessionCurveCard.Visibility = Visibility.Collapsed;
+            return;
+        }
+
         AttachOnce(SessionCurveCard, sessionCurveCard);
+        SessionCurveCard.Visibility = Visibility.Visible;
+        sessionCurveCard.Visibility = Visibility.Visible;
         var samples = detail?.Samples ?? Array.Empty<LogChargeSample>();
         var ordered = samples
             .OrderBy(sample => sample.Timestamp)
             .ToArray();
-        var soc = ordered.Where(sample => sample.StateOfChargePercent is { } value && double.IsFinite(value))
-            .Select(sample => new HistoryChartPoint(
-                (sample.Timestamp - session.StartedAt).TotalMinutes,
-                sample.StateOfChargePercent!.Value,
-                sample.Timestamp)).ToArray();
+        var curve = HistoryInsights.ChargingCurve(
+            ordered.Select(sample => new SessionSamplePoint(
+                sample.Timestamp, sample.StateOfChargePercent, sample.PowerKw,
+                sample.ChargingType, sample.VoltageVolts, sample.CurrentAmps)));
+        var soc = curve.Select(point => new HistoryChartPoint(
+            (point.Timestamp - session.StartedAt).TotalMinutes,
+            point.Soc,
+            point.Timestamp)).ToArray();
+        var series = new List<HistoryChartSeries>
+        {
+            new(Text("LogStateOfCharge", "State of charge (%)"), soc)
+        };
+        // The previous session at the same scale answers "did this one charge more slowly?"
+        // without needing the reader to calculate it. It starts at its own zero, like this one.
+        var previous = sessions
+            .Where(item => !item.IsActive && item.StartedAt < session.StartedAt)
+            .OrderByDescending(item => item.StartedAt)
+            .FirstOrDefault();
+        if (previous is not null
+            && context.SessionDetails.FirstOrDefault(item => item.SessionId == previous.Id) is { } previousDetail)
+        {
+            var previousCurve = HistoryInsights.ChargingCurve((previousDetail.Samples
+                    ?? Array.Empty<LogChargeSample>())
+                .Select(sample => new SessionSamplePoint(
+                    sample.Timestamp, sample.StateOfChargePercent, sample.PowerKw,
+                    sample.ChargingType, sample.VoltageVolts, sample.CurrentAmps)));
+            if (previousCurve.Count >= 2)
+            {
+                series.Add(new HistoryChartSeries(
+                    Text("LogPreviousSession", "Previous session"),
+                    previousCurve.Select(point => new HistoryChartPoint(
+                        (point.Timestamp - previous.StartedAt).TotalMinutes,
+                        point.Soc)).ToArray(),
+                    Dashed: true));
+            }
+        }
+
+        if (session.TargetSocPercent is { } target && soc.Length > 0)
+        {
+            series.Add(new HistoryChartSeries(
+                string.Format(CultureInfo.CurrentCulture, Text("LogTargetSocSeries", "Target {0} %"), target),
+                new[]
+                {
+                    new HistoryChartPoint(soc[0].X, target),
+                    new HistoryChartPoint(soc[^1].X, target)
+                },
+                Dashed: true,
+                MarkerShape: HistoryChartMarkerShape.None));
+        }
+
         var bands = new List<HistoryChartBand>();
         if (detail?.CheapestSlots is { Count: > 0 } slots)
         {
@@ -399,12 +524,12 @@ public sealed partial class LogPage
                 Text("LogChargeLevelCaption",
                     "State of charge is drawn only from samples reported for this session. Paused bands are shaded."),
                 HistoryChartKind.Line,
-                new HistoryChartSeries[] { new(Text("LogStateOfCharge", "State of charge (%)"), soc) },
+                series,
                 bands,
                 minutes => minutes.ToString("0", CultureInfo.CurrentCulture) + " min",
                 percent => percent.ToString("0", CultureInfo.CurrentCulture) + " %",
-                string.Join("\n", soc.Select(point => When(point.Timestamp!.Value) + " · "
-                    + point.Y.ToString("0", CultureInfo.CurrentCulture) + " %")),
+                string.Join("\n", curve.Select(point => When(point.Timestamp) + " · "
+                    + point.Soc.ToString("0", CultureInfo.CurrentCulture) + " %")),
                 MaxGapX: 15,
                 XAxisLabel: Text("LogChartAxisElapsed", "Elapsed"),
                 YAxisLabel: Text("LogChartAxisCharge", "Charge"));
@@ -419,6 +544,13 @@ public sealed partial class LogPage
 
     private void RefreshSessionElectricalCurves(HistoryChargingSession session, LogSessionDetail? detail)
     {
+        if (!Composed(TabItemId.HistoryChargingCurve))
+        {
+            SessionCurrentCard.Visibility = Visibility.Collapsed;
+            SessionVoltageCard.Visibility = Visibility.Collapsed;
+            return;
+        }
+
         var samples = (detail?.Samples ?? Array.Empty<LogChargeSample>())
             .OrderBy(sample => sample.Timestamp)
             .ToArray();
@@ -485,6 +617,16 @@ public sealed partial class LogPage
         host.Visibility = spec is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
+    private static string Duration(TimeSpan span)
+    {
+        if (span.TotalHours >= 1)
+        {
+            return span.TotalHours.ToString("0.#", CultureInfo.CurrentCulture) + " h";
+        }
+
+        return Math.Max(0, (int)Math.Round(span.TotalMinutes)).ToString(CultureInfo.CurrentCulture) + " min";
+    }
+
     private static double SessionDurationMinutes(
         HistoryChargingSession session,
         IReadOnlyList<LogChargeSample> samples)
@@ -548,14 +690,18 @@ public sealed partial class LogPage
         }
 
         var duration = trip.EndedAt - trip.StartedAt;
-        var speed = duration.TotalHours > 0 ? trip.DistanceKm / duration.TotalHours : (double?)null;
+        var speed = duration.TotalSeconds >= 30
+            ? trip.DistanceKm / duration.TotalHours is var candidate && candidate <= 200
+                ? candidate
+                : (double?)null
+            : null;
         var rows = new List<LogValueRow>
         {
             new(format.FormatDistance(trip.DistanceKm), Text("LogDistanceLabel", "Distance")),
             new(When(trip.StartedAt) + " – " + When(trip.EndedAt), Text("LogPeriodLabel", "Period")),
             new(duration.TotalMinutes.ToString("0", CultureInfo.CurrentCulture) + " min",
                 Text("LogDurationLabel", "Duration")),
-            new(speed is { } kmh ? kmh.ToString("0", CultureInfo.CurrentCulture) + " km/h" : string.Empty,
+            new(speed is { } kmh ? format.FormatSpeed(kmh) : string.Empty,
                 Text("LogAverageSpeed", "Average speed")),
             new(trip.AmbientTemperatureCelsius is { } temp ? format.FormatTemperature(temp) : string.Empty,
                 Text("LogAmbientTemperature", "Ambient temperature")),
@@ -669,6 +815,8 @@ public sealed partial class LogPage
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
             Title = Text("LogEditSessionTitle", "Edit session details"),
             Content = new ScrollViewer { Content = panel, MaxHeight = 560 },
             PrimaryButtonText = Text("LogEditSave", "Save"),
@@ -774,6 +922,8 @@ public sealed partial class LogPage
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
             Title = Text("LogAddSessionTitle", "Add charging session"),
             Content = new ScrollViewer { Content = panel, MaxHeight = 520 },
             PrimaryButtonText = Text("LogAddSave", "Add"),
