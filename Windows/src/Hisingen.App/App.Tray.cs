@@ -49,7 +49,7 @@ public sealed partial class App
             return;
         }
 
-        tray.SetChargingAnimation(true);
+        ApplyTrayAnimations(tray);
         compactPanel?.SetTrayActions(() => main.BuildTrayAccessibilityActions(this, OnRefreshRequested));
         compactPanel?.TabActivated += key => Enqueue(() =>
         {
@@ -135,17 +135,22 @@ public sealed partial class App
     internal TrayCommandModel BuildTrayCommandModel(NowVehicleSnapshot? now)
     {
         var updateGroup = TrayUpdateGroup();
+        var layoutGroups = TrayLayoutGroups();
         var scope = session?.SelectedScope();
         if (scope is null || lastSnapshot is not { } snapshot || snapshot.Result.Scope != scope
             || now is not { IsSignedIn: true } || now.SelectedCarId != CarId(scope))
         {
-            return updateGroup is null
-                ? TrayCommandModel.Empty
-                : new TrayCommandModel((TrayCommandGroup[])[updateGroup], [], [], null);
+            var idle = new List<TrayCommandGroup>(layoutGroups);
+            if (updateGroup is not null)
+            {
+                idle.Add(updateGroup);
+            }
+
+            return new TrayCommandModel(idle, [], [], null);
         }
 
         var vehicleId = CarId(scope);
-        var groups = new List<TrayCommandGroup>();
+        var groups = new List<TrayCommandGroup>(layoutGroups);
         if (updateGroup is not null)
         {
             groups.Add(updateGroup);
@@ -181,6 +186,99 @@ public sealed partial class App
         var fleet = TrayFleetEntries(scope);
         return new TrayCommandModel(groups, fleet, [], TraySignInHint(fleet));
     }
+
+    /// <summary>
+    /// The context-menu equivalents of the macOS Panel Size, Content Density, label and animation
+    /// switches. They are available before a car is selected because they only change local
+    /// presentation; the check mark and accessible name keep the current value explicit.
+    /// </summary>
+    private IReadOnlyList<TrayCommandGroup> TrayLayoutGroups()
+    {
+        var panel = preferences?.Get(PreferenceKeys.PanelSize) ?? "standard";
+        var density = preferences?.Get(PreferenceKeys.ContentDensity) ?? "standard";
+        var display = preferences?.Get(SettingsPreferences.StatusbarDisplayOption) ?? "battery";
+        var animations = preferences?.Get(SettingsPreferences.TrayAnimations) ?? true;
+        return new TrayCommandGroup[]
+        {
+            new TrayCommandGroup(
+                Localized("Settings.Panel.Size", "Panel size"),
+                TrayLayoutChoices(
+                    panel,
+                    value => SetLayoutPreference(PreferenceKeys.PanelSize, value),
+                    ("compact", "Settings.Panel.SizeCompact", "Compact"),
+                    ("standard", "Settings.Panel.SizeStandard", "Standard"),
+                    ("large", "Settings.Panel.SizeLarge", "Large (tall)"),
+                    ("wide", "Settings.Panel.SizeWide", "Wide"),
+                    ("grand", "Settings.Panel.SizeGrand", "Grand (wide and tall)"))),
+            new TrayCommandGroup(
+                Localized("Settings.Panel.Density", "Content density"),
+                TrayLayoutChoices(
+                    density,
+                    value => SetLayoutPreference(PreferenceKeys.ContentDensity, value),
+                    ("compact", "Settings.Panel.DensityCompact", "Compact"),
+                    ("standard", "Settings.Panel.DensityStandard", "Standard"),
+                    ("relaxed", "Settings.Panel.DensityRelaxed", "Relaxed"))),
+            new TrayCommandGroup(
+                Localized("Settings.Tray.Display", "Tray label"),
+                TrayLayoutChoices(
+                    display,
+                    value => SetLayoutPreference(SettingsPreferences.StatusbarDisplayOption, value),
+                    ("battery", "Settings.Tray.DisplayBattery", "Battery percentage"),
+                    ("battery-and-range", "Settings.Tray.DisplayBatteryRange", "Battery and range"),
+                    ("range", "Settings.Tray.DisplayRange", "Range"),
+                    ("icon-only", "Settings.Tray.DisplayIconOnly", "Icon only"))),
+            new TrayCommandGroup(
+                Localized("Settings.Tray.Animations", "Animate the tray icon"),
+                new TrayCommandRequest[]
+                {
+                    TrayLayoutRow(
+                        Localized("Settings.Tray.AnimationsOn", "On"), animations,
+                        () => SetTrayAnimationPreference(true)),
+                    TrayLayoutRow(
+                        Localized("Settings.Tray.AnimationsOff", "Off"), !animations,
+                        () => SetTrayAnimationPreference(false))
+                })
+        };
+    }
+
+    private IReadOnlyList<TrayCommandRequest> TrayLayoutChoices(
+        string current,
+        Action<string> apply,
+        params (string Value, string Key, string Fallback)[] choices) =>
+        choices.Select(choice => TrayLayoutRow(
+            Localized(choice.Key, choice.Fallback),
+            string.Equals(choice.Value, current, StringComparison.Ordinal),
+            () => apply(choice.Value))).ToArray();
+
+    private TrayCommandRequest TrayLayoutRow(string label, bool selected, Action apply) =>
+        new(
+            CommandCase.Lock,
+            string.Empty,
+            (selected ? "✓ " : string.Empty) + label,
+            accessibilityName: label,
+            helpText: selected
+                ? Localized("Notification.Tray.Current", "Current setting")
+                : null,
+            invoke: apply);
+
+    private void SetLayoutPreference(PreferenceDescriptor<string> key, string value)
+    {
+        preferences?.Set(key, value);
+        PresentSettingsChange();
+    }
+
+    private void SetTrayAnimationPreference(bool enabled)
+    {
+        preferences?.Set(SettingsPreferences.TrayAnimations, enabled);
+        ApplyTrayAnimations();
+        PresentSettingsChange();
+    }
+
+    internal void ApplyTrayAnimations() => ApplyTrayAnimations(window?.Tray);
+
+    private void ApplyTrayAnimations(TrayIcon? tray) =>
+        tray?.SetChargingAnimation(
+            TryGetPreference(SettingsPreferences.TrayAnimations, true));
 
     private IReadOnlyList<TrayCommandRequest> TrayQuickControlRows(
         TripHistoryScope scope, string vehicleId)
@@ -545,6 +643,10 @@ public sealed partial class App
 
         var signedIn = lastSnapshot?.SignedIn == true;
         var display = AppDisplayPreferences.CreateFormatPolicy(preferences);
+        var trayStyle = preferences?.Get(SettingsPreferences.StatusbarDisplayOption) ?? "battery";
+        var showBattery = trayStyle is "battery" or "battery-and-range";
+        var showRange = trayStyle is "range" or "battery-and-range";
+        var showReadouts = trayStyle is not "icon-only";
         return fleet.VisibleVehicles.Select(vehicle =>
         {
             var reading = refresh?.Read(vehicle.Scope)?.Snapshot;
@@ -553,7 +655,7 @@ public sealed partial class App
             var range = NowTelemetry.Number(reading, VolvoProvider.ElectricRangeKey)
                 ?? NowTelemetry.Number(reading, NowTelemetry.FuelRange);
             var locked = NowTelemetry.Flag(reading, NowTelemetry.Locked);
-            var batteryText = battery is >= 0 and <= 100
+            var batteryText = showReadouts && showBattery && battery is >= 0 and <= 100
                 ? battery.Value.ToString("0.#", CultureInfo.CurrentCulture) + "%"
                 : null;
             if (batteryText is not null
@@ -570,17 +672,21 @@ public sealed partial class App
                 selected is { } scope && vehicle.Scope == scope,
                 !signedIn,
                 batteryText,
-                fuel is >= 0 and <= 100
+                showReadouts && showBattery && fuel is >= 0 and <= 100
                     ? Localized("TrayFleetFuelFormat", "{0}% fuel",
                         fuel.Value.ToString("0.#", CultureInfo.CurrentCulture))
                     : null,
-                range is >= 0 ? display.FormatDistance(range.Value) : null,
-                locked switch
-                {
-                    true => Localized("TrayMenuLocked", "Locked"),
-                    false => Localized("TrayMenuUnlocked", "Unlocked"),
-                    _ => null
-                });
+                showReadouts && showRange && range is >= 0
+                    ? display.FormatDistance(range.Value)
+                    : null,
+                showReadouts
+                    ? locked switch
+                    {
+                        true => Localized("TrayMenuLocked", "Locked"),
+                        false => Localized("TrayMenuUnlocked", "Unlocked"),
+                        _ => null
+                    }
+                    : null);
         }).ToArray();
     }
 
@@ -611,6 +717,11 @@ public sealed partial class App
     {
         if (string.IsNullOrWhiteSpace(text)
             || preferences?.Get(SettingsPreferences.MasterNotifications) == false)
+        {
+            return;
+        }
+
+        if (vehicleId is { Length: > 0 } vin && IsNotificationMuted(vin))
         {
             return;
         }

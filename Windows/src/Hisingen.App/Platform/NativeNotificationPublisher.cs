@@ -324,8 +324,12 @@ internal sealed class NativeNotificationPublisher : IDisposable
     }
 
     private PublishDecision Evaluate(NotificationDraft draft, string deepLink, bool confirmed, DateTimeOffset now,
-        NotificationPolicy currentSettings) =>
-        policy.Evaluate(new PublishIntent(draft, deepLink, confirmed), currentSettings, now);
+        NotificationPolicy currentSettings)
+    {
+        currentSettings.PrivateDetailsBody = Localized(
+            "Notification.PrivateDetailsBody", "Open Hisingen for details.");
+        return policy.Evaluate(new PublishIntent(draft, deepLink, confirmed), currentSettings, now);
+    }
 
     private void UpdateWarningState(NotificationDraft draft, NotificationPolicy currentSettings)
     {
@@ -415,9 +419,26 @@ internal sealed class NativeNotificationPublisher : IDisposable
             builder.MuteAudio();
         }
 
-        // A quick action is the explicit primary action for the banner. Its arguments carry the
+        // Quick actions are the explicit primary actions for the banner. Their arguments carry the
         // opaque car reference, so a cold-start press still selects the same car; Dismiss never
         // opens the app. Body taps remain hints because the action argument is button-only.
+        var buttons = new List<AppNotificationButton>();
+        foreach (var action in NotificationActionCatalog.For(decision.Kind))
+        {
+            var button = new AppNotificationButton(
+                    Localized(action.LabelKey, action.FallbackLabel))
+                .AddArgument(ArgumentKey, tag)
+                .AddArgument(ActionKey, action.Action)
+                .AddArgument(DestinationKey, destination)
+                .AddArgument(KindKey, decision.Kind.ToString());
+            if (vehicleReference.Length > 0)
+            {
+                button.AddArgument(VehicleKey, vehicleReference);
+            }
+
+            buttons.Add(button);
+        }
+
         var open = new AppNotificationButton(PrimaryActionLabel(decision.Kind))
             .AddArgument(ArgumentKey, tag)
             .AddArgument(ActionKey, NotificationActivationRouter.OpenAction)
@@ -428,10 +449,19 @@ internal sealed class NativeNotificationPublisher : IDisposable
             open.AddArgument(VehicleKey, vehicleReference);
         }
 
-        builder.AddButton(open);
-        builder.AddButton(new AppNotificationButton("Dismiss")
-            .AddArgument(ArgumentKey, tag)
-            .AddArgument(ActionKey, NotificationActivationRouter.DismissAction));
+        buttons.Add(open);
+        if (buttons.Count < 5)
+        {
+            buttons.Add(new AppNotificationButton(
+                    Localized("Notification.Action.Dismiss", "Dismiss"))
+                .AddArgument(ArgumentKey, tag)
+                .AddArgument(ActionKey, NotificationActivationRouter.DismissAction));
+        }
+
+        foreach (var button in buttons)
+        {
+            builder.AddButton(button);
+        }
 
         var notification = builder.BuildNotification();
         notification.ExpiresOnReboot = false;
@@ -585,12 +615,17 @@ internal sealed class NativeNotificationPublisher : IDisposable
         NotificationKind.PlannerWindowStart or NotificationKind.ChargingStarted
             or NotificationKind.ChargingComplete or NotificationKind.ChargingProblem
             or NotificationKind.SlowCharging or NotificationKind.PriceAlert
-            or NotificationKind.ChargerConnection or NotificationKind.PlannerPricesPublished => "Open plan",
+            or NotificationKind.ChargerConnection or NotificationKind.PlannerPricesPublished =>
+                Localized("Notification.Action.OpenPlan", "Open plan"),
         NotificationKind.SoftwareUpdate or NotificationKind.VehicleWarning
             or NotificationKind.OpeningsLeftOpen or NotificationKind.RainWithWindows
-            or NotificationKind.EveningUnlocked or NotificationKind.ServiceDue => "Open car",
-        _ => "Open Now"
+            or NotificationKind.EveningUnlocked or NotificationKind.ServiceDue =>
+                Localized("Notification.Action.OpenCar", "Open car"),
+        _ => Localized("Notification.Action.OpenNow", "Open Now")
     };
+
+    private static string Localized(string key, string fallback) =>
+        AppStrings.Get(key, fallback);
 
     private static NotificationPublishPolicy CreateDefaultPolicy()
     {

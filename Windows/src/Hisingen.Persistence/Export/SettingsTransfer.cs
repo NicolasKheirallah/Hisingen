@@ -160,18 +160,122 @@ public static class SettingsTransfer
     {
         // The last step before the file picker writes: a transferable key whose value smuggled a
         // raw VIN, a coordinate or a token is refused whole. Structured collections carry
-        // generated UUID identifiers; only those are masked for the audit.
+        // generated UUID identifiers; only those fields are masked for the audit. A UUID-shaped
+        // secret under any other field must still reach the audit and refuse the export.
         var audited = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (key, value) in values)
         {
-            audited[key] = IsDataKey(key) || IsThemeSelectionKey(key)
-                ? IdentifierPattern.Replace(value, "<id>")
-                : value;
+            audited[key] = AuditValue(key, value);
         }
 
         ExportAudit.InspectOrThrow(
             documentName, JsonSerializer.Serialize(audited, AuditJson), context: "settings");
     }
+
+    private static string AuditValue(string key, string value)
+    {
+        if (IsThemeSelectionKey(key))
+        {
+            return MaskThemeIdentifier(value);
+        }
+
+        if (!IsDataKey(key))
+        {
+            return value;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(UnwrapStoredText(value));
+            using var stream = new MemoryStream();
+            using (var writer = new Utf8JsonWriter(stream))
+            {
+                MaskDataIdentifiers(document.RootElement, writer);
+            }
+
+            return Encoding.UTF8.GetString(stream.ToArray());
+        }
+        catch (JsonException)
+        {
+            // Malformed data is refused on import and has no identifiers to preserve. Leave it
+            // untouched so the audit sees any credential material it carries.
+            return value;
+        }
+    }
+
+    /// <summary>Masks exactly one UUID-shaped theme identifier, including the <c>custom:</c>
+    /// prefix the Settings picker writes. Any other value is not a theme selection and is
+    /// audited as written.</summary>
+    private static string MaskThemeIdentifier(string value)
+    {
+        var text = value;
+        if (text.Length >= 2 && text[0] == '"' && text[^1] == '"')
+        {
+            try
+            {
+                text = JsonSerializer.Deserialize<string>(text) ?? text;
+            }
+            catch (JsonException)
+            {
+                return value;
+            }
+        }
+
+        var identifier = text.StartsWith("custom:", StringComparison.Ordinal)
+            ? text["custom:".Length..]
+            : text;
+        return IsSingleIdentifier(identifier)
+            ? value.Replace(identifier, "<id>", StringComparison.Ordinal)
+            : value;
+    }
+
+    private static void MaskDataIdentifiers(JsonElement element, Utf8JsonWriter writer)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                writer.WriteStartObject();
+                foreach (var property in element.EnumerateObject())
+                {
+                    writer.WritePropertyName(property.Name);
+                    if (property.Value.ValueKind == JsonValueKind.String
+                        && IsIdentifierField(property.Name)
+                        && IsSingleIdentifier(property.Value.GetString()))
+                    {
+                        writer.WriteStringValue("<id>");
+                    }
+                    else
+                    {
+                        MaskDataIdentifiers(property.Value, writer);
+                    }
+                }
+
+                writer.WriteEndObject();
+                return;
+            case JsonValueKind.Array:
+                writer.WriteStartArray();
+                foreach (var item in element.EnumerateArray())
+                {
+                    MaskDataIdentifiers(item, writer);
+                }
+
+                writer.WriteEndArray();
+                return;
+            default:
+                element.WriteTo(writer);
+                return;
+        }
+    }
+
+    private static bool IsIdentifierField(string name) =>
+        name.Equals("id", StringComparison.OrdinalIgnoreCase)
+        || name.EndsWith("Id", StringComparison.OrdinalIgnoreCase)
+        || name.EndsWith("_id", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsSingleIdentifier(string? value) =>
+        value is not null
+        && IdentifierPattern.IsMatch(value)
+        && IdentifierPattern.Replace(value, string.Empty).Length == 0;
 
     /// <summary>
     /// Validates an archive before touching <paramref name="prefs"/>. Non-transferable keys,
@@ -375,6 +479,7 @@ public static class SettingsTransfer
                 throw new InvalidDataException("The settings archive contains an unsupported value.");
             }
 
+            value = WindowsValue(name, value);
             incoming[name] = name == FeaturesKey ? TransferableFeatures(value) : value;
         }
 
@@ -535,8 +640,9 @@ public static class SettingsTransfer
         return ToPropertyListValue(document.RootElement);
     }
 
-    /// <summary>The macOS importer stores language and pressure by source name, not by the
-    /// Windows canonical tag. Convert only the two keys whose vocabularies differ.</summary>
+    /// <summary>The macOS importer stores language, pressure and update-interval values by source
+    /// name, not by the Windows canonical tag. Convert the values whose vocabularies differ and
+    /// drop the Windows-only manual interval, which macOS would silently read as daily.</summary>
     private static string MacOsValue(string key, string raw)
     {
         string text = raw;
@@ -566,6 +672,7 @@ public static class SettingsTransfer
                 "it" => "italian",
                 "ko" => "korean",
                 "nb" => "norwegian",
+                "nn" => "norwegian",
                 "nl" => "dutch",
                 "pl" => "polish",
                 "pt" => "portuguese",
@@ -580,7 +687,7 @@ public static class SettingsTransfer
             var unit = text switch
             {
                 "kpa" => "kilopascals",
-                "bar" => "bars",
+                "bar" => "kilopascals",
                 "psi" => "psi",
                 _ => text
             };
@@ -598,7 +705,31 @@ public static class SettingsTransfer
             return layout == text ? raw : JsonSerializer.Serialize(layout);
         }
 
+        if (key == "update_check_interval" && text == "manual")
+        {
+            return JsonSerializer.Serialize("daily");
+        }
+
         return raw;
+    }
+
+    /// <summary>The inverse of <see cref="MacOsValue"/> for a property list the Mac wrote.
+    /// Language and pressure are already coerced by their descriptors when read; canonicalizing
+    /// here keeps the imported dictionary consistent with the JSON path and maps the card-layout
+    /// names the Mac stores.</summary>
+    private static string WindowsValue(string key, string value)
+    {
+        if (key == "wide_card_layout")
+        {
+            return value switch
+            {
+                "fullWidth" => "full-width",
+                "twoColumns" => "two-columns",
+                _ => value
+            };
+        }
+
+        return value;
     }
 
     /// <summary>

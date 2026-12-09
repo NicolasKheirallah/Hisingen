@@ -258,7 +258,9 @@ internal sealed class PolestarCarDataClient(
                     : phoneNames.Where((_, index) => phones.Number(index + 1) is > 0).ToArray(),
                 MonitoredLights: lights.Length == 0 ? null : lights)
             {
-                AdvertisedCapabilities = PolestarCommandClient.ReadAdvertisedCapabilities(car)
+                AdvertisedCapabilities = PolestarCommandClient.ReadAdvertisedCapabilities(car),
+                ContentCodes = Text(car, 47)?
+                    .Split('-', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             };
         }
 
@@ -288,12 +290,28 @@ internal sealed class PolestarCarDataClient(
         var title = Text(description, 1);
         // The long description is the release notes; the short one is the fallback when the
         // backend only carries the summary.
-        var releaseNotes = Text(description, 3) ?? Text(description, 2);
+        var longDescription = Text(description, 3);
+        var shortDescription = Text(description, 2);
+        var releaseNotes = longDescription ?? shortDescription;
         var updated = Time(Nested(message, 10));
         var scheduled = Time(Nested(Nested(message, 8), 2));
+        var installDuration = Nested(message, 5)?.Number(1) is > 0 and <= int.MaxValue and { } seconds
+            ? (int)seconds : (int?)null;
+        // `new_sw_version` is the target while an update is pending and the running version in a
+        // settled state. Keep that distinction instead of claiming both at once.
+        var settled = raw is 0 or 9;
         return version is null && title is null && releaseNotes is null && raw == 0 && updated is null
             ? null
-            : new CarSoftware(version, title, state, updated, scheduled, releaseNotes);
+            : new CarSoftware(version, title, state, updated, scheduled, releaseNotes)
+            {
+                RawState = raw is > 0 and <= int.MaxValue ? (int)raw : null,
+                EstimatedInstallDurationSeconds = installDuration,
+                InstalledVersion = settled ? version : null,
+                LatestAvailableVersion = settled ? null : version,
+                QbCode = Text(message, 3),
+                Originator = Text(message, 11),
+                ShortDescription = shortDescription
+            };
     }
 
     /// <summary>
@@ -350,19 +368,51 @@ internal sealed class PolestarCarDataClient(
         var network = Label(message, 3, "Unknown", "CDMA 1X", "CDMA EVDO", "WCDMA", "GSM", "LTE", "5G");
         var signal = Label(message, 4, "Unknown", "Poor", "Good", "Strong");
         var wake = Label(message, 6, "Scheduled climate", "Charging active", "Telemetry poll");
+        var bars = message.Number(4) switch { 2 => 1, 3 => 3, 4 => 4, _ => (int?)null };
         return state is null && network is null && signal is null && wake is null
             ? null
-            : new CarConnectivity(state ?? "Unknown", network, signal, wake, Time(Nested(message, 2)));
+            : new CarConnectivity(state ?? "Unknown", network, signal, wake, Time(Nested(message, 2)))
+            {
+                SignalBars = bars
+            };
     }
 
     internal static CarAirQuality? AirQuality(ProtoMessage message)
     {
         var result = new CarAirQuality(Whole(message, 9), Whole(message, 10), Whole(message, 14),
-            Whole(message, 15), Whole(message, 16), Time(Nested(message, 2)));
+            Whole(message, 15), Whole(message, 16), Time(Nested(message, 2)))
+        {
+            CleaningState = message.Number(6) switch
+            {
+                1 => "On",
+                2 => "Off",
+                3 => "Pending",
+                _ => null
+            },
+            RuntimeRemainingMinutes = Whole(message, 11),
+            StartedAt = Time(Nested(message, 4)),
+            EndingAt = Time(Nested(message, 5)),
+            StartReason = message.Number(7) is >= 1 and <= 4 and { } reason ? (int)reason : null,
+            LastCycleValid = message.Number(8) is { } valid ? valid != 0 : null,
+            ErrorKind = message.Number(13) is >= 0 and <= 5 and { } error ? (int)error : null,
+            RawFields = ProtoRawFields.Unknown(message, AirQualityFields)
+        };
         return result is { Index: null, Pm25: null, Pm10: null, OutsidePm25: null, FilterPercent: null }
+            && result.CleaningState is null
+            && result.RuntimeRemainingMinutes is null
+            && result.StartedAt is null
+            && result.EndingAt is null
+            && result.StartReason is null
+            && result.LastCycleValid is null
+            && result.ErrorKind is null
+            && result.RawFields is not { Count: > 0 }
             ? null
             : result;
     }
+
+    /// <summary>The PreCleaning fields this build understands; everything else stays raw.</summary>
+    private static readonly IReadOnlySet<int> AirQualityFields =
+        new HashSet<int> { 2, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16 };
 
     internal static CarHealth? Health(ProtoMessage message)
     {
@@ -468,9 +518,18 @@ internal sealed class PolestarCarDataClient(
     internal static IReadOnlyList<CarChargeLocation> Locations(ProtoMessage reply) =>
         reply.RepeatedData(3).Select(Parse)
             .Where(location => location is not null && Text(location, 2) is not null)
-            .Select(location => new CarChargeLocation(
-                Text(location, 2)!, Text(location, 3), Whole(location, 5), Whole(location, 6),
-                location!.Number(7) == 1))
+            .Select(location =>
+            {
+                // The coordinate message carries longitude first, then latitude.
+                var coordinate = Nested(location, 4);
+                var longitude = Numeric(coordinate, 1);
+                var latitude = Numeric(coordinate, 2);
+                return new CarChargeLocation(
+                    Text(location, 2)!, Text(location, 3), Whole(location, 5), Whole(location, 6),
+                    location!.Number(7) == 1,
+                    latitude is >= -90 and <= 90 ? latitude : null,
+                    longitude is >= -180 and <= 180 ? longitude : null);
+            })
             .ToArray();
 
     internal static IReadOnlyList<PlanSchedule> LocationSchedules(ProtoMessage reply)

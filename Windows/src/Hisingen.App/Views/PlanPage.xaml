@@ -265,6 +265,13 @@
                     TextWrapping="Wrap"
                     AutomationProperties.LiveSetting="Polite"
                     Visibility="Collapsed" />
+                <TextBlock
+                    x:Name="ScheduleStateNote"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    Margin="0,8,0,0"
+                    TextWrapping="Wrap"
+                    AutomationProperties.LiveSetting="Polite"
+                    Visibility="Collapsed" />
                 <StackPanel
                     x:Name="CalendarWriteBackPanel"
                     Spacing="2"
@@ -316,6 +323,13 @@
                     Text="Routines"
                     AutomationProperties.HeadingLevel="Level2" />
                 <Rectangle Style="{StaticResource HisHairline}" />
+                <local:NowWrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                    <Button
+                        x:Name="NewRoutineButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="New routine"
+                        Click="NewRoutineClick" />
+                </local:NowWrapPanel>
                 <TextBlock
                     x:Name="RoutinesEmpty"
                     Style="{StaticResource HisLabelTextStyle}"
@@ -342,18 +356,40 @@
                                         Text="{x:Bind StepsText}"
                                         TextWrapping="Wrap" />
                                 </StackPanel>
-                                <Button
+                                <local:NowWrapPanel
                                     Grid.Column="1"
-                                    Style="{StaticResource HisOutlinedButtonStyle}"
-                                    VerticalAlignment="Center"
-                                    Content="{x:Bind RunLabel}"
-                                    IsEnabled="{x:Bind RunEnabled}"
-                                    Click="RoutineRunClick"
-                                    AutomationProperties.Name="{x:Bind RunAutomationName}" />
+                                    HorizontalSpacing="8"
+                                    VerticalSpacing="6"
+                                    VerticalAlignment="Center">
+                                    <Button
+                                        Style="{StaticResource HisTextButtonStyle}"
+                                        Content="{x:Bind EditLabel}"
+                                        IsEnabled="{x:Bind CanEdit}"
+                                        Click="RoutineEditClick"
+                                        AutomationProperties.Name="{x:Bind EditAutomationName}" />
+                                    <Button
+                                        Style="{StaticResource HisTextButtonStyle}"
+                                        Content="{x:Bind DuplicateLabel}"
+                                        IsEnabled="{x:Bind CanEdit}"
+                                        Click="RoutineDuplicateClick"
+                                        AutomationProperties.Name="{x:Bind DuplicateAutomationName}" />
+                                    <Button
+                                        Style="{StaticResource HisOutlinedButtonStyle}"
+                                        Content="{x:Bind RunLabel}"
+                                        IsEnabled="{x:Bind RunEnabled}"
+                                        Click="RoutineRunClick"
+                                        AutomationProperties.Name="{x:Bind RunAutomationName}" />
+                                </local:NowWrapPanel>
                             </Grid>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
+                <TextBlock
+                    x:Name="RoutineReportText"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
+                    AutomationProperties.LiveSetting="Polite"
+                    Visibility="Collapsed" />
             </StackPanel>
 
             <!-- Charging: the target, the current limit with its presets, then the two commands. -->
@@ -364,6 +400,11 @@
                     AutomationProperties.HeadingLevel="Level2" />
                 <Rectangle Style="{StaticResource HisHairline}" />
 
+                <TextBlock
+                    x:Name="ChargeLastKnownText"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -378,12 +419,26 @@
                         x:Uid="PlanChargeTargetValue"
                         Style="{StaticResource HisValueTextStyle}" />
                 </Grid>
+                <TextBlock
+                    x:Name="ChargeTargetDailyText"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
+                <local:NowWrapPanel
+                    x:Name="ChargeTargetPresets"
+                    HorizontalSpacing="16"
+                    VerticalSpacing="8" />
                 <Slider
                     x:Name="ChargeTargetSlider"
                     Minimum="50"
                     Maximum="100"
                     StepFrequency="5"
                     IsEnabled="False"
+                    Visibility="Collapsed" />
+                <TextBlock
+                    x:Name="ChargeTargetNoReadingText"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
                     Visibility="Collapsed" />
 
                 <local:AdaptiveColumns
@@ -534,6 +589,16 @@
                     Style="{StaticResource HisLabelTextStyle}"
                     Text="Places saved on the car. Each change is sent as its own command."
                     TextWrapping="Wrap" />
+                <TextBlock
+                    x:Name="SavedLocationsPresenceText"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
+                <TextBlock
+                    x:Name="SavedLocationsCoordinatesText"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
                 <ItemsControl x:Name="SavedLocationList" IsTabStop="False" />
                 <TextBlock
                     x:Name="SavedLocationsEmpty"
@@ -597,7 +662,7 @@
                     Visibility="Collapsed" />
             </StackPanel>
 
-            <!-- Climate: the temperature with square steppers, then the seat and wheel heat choices. -->
+            <!-- Climate: live temperatures, the target with bounded presets, and the saved settings. -->
             <StackPanel x:Name="ClimateSection" Spacing="4">
                 <TextBlock
                     x:Uid="PlanClimateHeading"
@@ -607,6 +672,21 @@
                     x:Uid="PlanClimateCaption"
                     Style="{StaticResource HisLabelTextStyle}"
                     Margin="0,0,0,8" />
+                <TextBlock
+                    x:Name="ClimateStatusText"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
+                <TextBlock
+                    x:Name="ClimateTemperaturesText"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
+                <TextBlock
+                    x:Name="ClimateCapabilitiesText"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
                 <TextBlock
                     x:Name="ClimateActionAvailability"
                     Style="{StaticResource HisLabelTextStyle}"
@@ -651,6 +731,10 @@
                         </local:NowWrapPanel>
                     </local:AdaptiveColumns>
                 </Border>
+                <local:NowWrapPanel
+                    x:Name="ClimatePresets"
+                    HorizontalSpacing="16"
+                    VerticalSpacing="8" />
                 <Rectangle Style="{StaticResource HisHairline}" />
                 <Border Padding="0,10">
                     <local:AdaptiveColumns
@@ -682,6 +766,75 @@
                         ColumnSpacing="12"
                         RowSpacing="8">
                         <TextBlock
+                            x:Name="PassengerHeatLabel"
+                            Style="{StaticResource HisBodyTextStyle}"
+                            TextWrapping="Wrap"
+                            VerticalAlignment="Center" />
+                        <local:NowWrapPanel
+                            HorizontalAlignment="Right"
+                            HorizontalSpacing="20"
+                            VerticalSpacing="8">
+                            <RadioButton x:Name="PassengerSeatOff" GroupName="PassengerSeatHeat" x:Uid="PlanHeatOff" Style="{StaticResource HisUnderlinedChoiceStyle}" IsEnabled="False" />
+                            <RadioButton x:Name="PassengerSeatLow" GroupName="PassengerSeatHeat" x:Uid="PlanHeatLow" Style="{StaticResource HisUnderlinedChoiceStyle}" IsEnabled="False" />
+                            <RadioButton x:Name="PassengerSeatMedium" GroupName="PassengerSeatHeat" x:Uid="PlanHeatMedium" Style="{StaticResource HisUnderlinedChoiceStyle}" IsEnabled="False" />
+                            <RadioButton x:Name="PassengerSeatHigh" GroupName="PassengerSeatHeat" x:Uid="PlanHeatHigh" Style="{StaticResource HisUnderlinedChoiceStyle}" IsEnabled="False" />
+                        </local:NowWrapPanel>
+                    </local:AdaptiveColumns>
+                </Border>
+                <Rectangle Style="{StaticResource HisHairline}" />
+                <Border Padding="0,10">
+                    <local:AdaptiveColumns
+                        MaxColumns="2"
+                        MinColumnWidth="176"
+                        ColumnSpacing="12"
+                        RowSpacing="8">
+                        <TextBlock
+                            x:Name="RearLeftHeatLabel"
+                            Style="{StaticResource HisBodyTextStyle}"
+                            TextWrapping="Wrap"
+                            VerticalAlignment="Center" />
+                        <local:NowWrapPanel
+                            HorizontalAlignment="Right"
+                            HorizontalSpacing="20"
+                            VerticalSpacing="8">
+                            <RadioButton x:Name="RearLeftSeatOff" GroupName="RearLeftSeatHeat" x:Uid="PlanHeatOff" Style="{StaticResource HisUnderlinedChoiceStyle}" IsEnabled="False" />
+                            <RadioButton x:Name="RearLeftSeatLow" GroupName="RearLeftSeatHeat" x:Uid="PlanHeatLow" Style="{StaticResource HisUnderlinedChoiceStyle}" IsEnabled="False" />
+                            <RadioButton x:Name="RearLeftSeatMedium" GroupName="RearLeftSeatHeat" x:Uid="PlanHeatMedium" Style="{StaticResource HisUnderlinedChoiceStyle}" IsEnabled="False" />
+                            <RadioButton x:Name="RearLeftSeatHigh" GroupName="RearLeftSeatHeat" x:Uid="PlanHeatHigh" Style="{StaticResource HisUnderlinedChoiceStyle}" IsEnabled="False" />
+                        </local:NowWrapPanel>
+                    </local:AdaptiveColumns>
+                </Border>
+                <Rectangle Style="{StaticResource HisHairline}" />
+                <Border Padding="0,10">
+                    <local:AdaptiveColumns
+                        MaxColumns="2"
+                        MinColumnWidth="176"
+                        ColumnSpacing="12"
+                        RowSpacing="8">
+                        <TextBlock
+                            x:Name="RearRightHeatLabel"
+                            Style="{StaticResource HisBodyTextStyle}"
+                            TextWrapping="Wrap"
+                            VerticalAlignment="Center" />
+                        <local:NowWrapPanel
+                            HorizontalAlignment="Right"
+                            HorizontalSpacing="20"
+                            VerticalSpacing="8">
+                            <RadioButton x:Name="RearRightSeatOff" GroupName="RearRightSeatHeat" x:Uid="PlanHeatOff" Style="{StaticResource HisUnderlinedChoiceStyle}" IsEnabled="False" />
+                            <RadioButton x:Name="RearRightSeatLow" GroupName="RearRightSeatHeat" x:Uid="PlanHeatLow" Style="{StaticResource HisUnderlinedChoiceStyle}" IsEnabled="False" />
+                            <RadioButton x:Name="RearRightSeatMedium" GroupName="RearRightSeatHeat" x:Uid="PlanHeatMedium" Style="{StaticResource HisUnderlinedChoiceStyle}" IsEnabled="False" />
+                            <RadioButton x:Name="RearRightSeatHigh" GroupName="RearRightSeatHeat" x:Uid="PlanHeatHigh" Style="{StaticResource HisUnderlinedChoiceStyle}" IsEnabled="False" />
+                        </local:NowWrapPanel>
+                    </local:AdaptiveColumns>
+                </Border>
+                <Rectangle Style="{StaticResource HisHairline}" />
+                <Border Padding="0,10">
+                    <local:AdaptiveColumns
+                        MaxColumns="2"
+                        MinColumnWidth="176"
+                        ColumnSpacing="12"
+                        RowSpacing="8">
+                        <TextBlock
                             x:Uid="PlanSteeringLabel" x:Name="WheelHeatLabel"
                             Style="{StaticResource HisBodyTextStyle}"
                             TextWrapping="Wrap"
@@ -696,6 +849,38 @@
                     </local:AdaptiveColumns>
                 </Border>
                 <Rectangle Style="{StaticResource HisHairline}" />
+                <TextBlock
+                    x:Name="ClimateTimerText"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
+                <local:NowWrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                    <Button
+                        x:Name="MaxHeatButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Max Heat"
+                        Click="MaxHeatClick" />
+                    <Button
+                        x:Name="StartClimateButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Start climate"
+                        Click="StartClimateClick" />
+                    <Button
+                        x:Name="StopClimateButton"
+                        Style="{StaticResource HisTextButtonStyle}"
+                        Content="Stop climate"
+                        Click="StopClimateClick" />
+                    <Button
+                        x:Name="PreCleaningButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Clean cabin air"
+                        Click="PreCleaningClick" />
+                    <Button
+                        x:Name="ClimateScheduleButton"
+                        Style="{StaticResource HisTextButtonStyle}"
+                        Content="Schedule departure preconditioning…"
+                        Click="ClimateScheduleClick" />
+                </local:NowWrapPanel>
             </StackPanel>
 
             <!-- Remote engine start: only a car that advertises engine start draws this card. -->

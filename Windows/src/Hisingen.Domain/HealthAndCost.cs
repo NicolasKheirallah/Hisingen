@@ -93,9 +93,9 @@ public sealed record VehicleHealthState(
     {
         get
         {
-            if (Powertrain == VehiclePowertrain.PlugInHybrid && PhevPack is { } phev)
+            if (Powertrain == VehiclePowertrain.PlugInHybrid)
             {
-                return phev.NominalKwh;
+                return PhevPack is { } phev ? phev.NominalKwh : 0;
             }
 
             return HasShared2024Pack ? Shared2024PackNominalKwh : ModelNominalCapacityKwh(Model);
@@ -106,9 +106,9 @@ public sealed record VehicleHealthState(
     {
         get
         {
-            if (Powertrain == VehiclePowertrain.PlugInHybrid && PhevPack is { } phev)
+            if (Powertrain == VehiclePowertrain.PlugInHybrid)
             {
-                return phev.UsableKwh;
+                return PhevPack is { } phev ? phev.UsableKwh : 0;
             }
 
             return HasShared2024Pack ? Shared2024PackUsableKwh : ModelUsableCapacityKwh(Model);
@@ -138,10 +138,10 @@ public sealed record VehicleHealthState(
                 case VehicleHealthModel.VolvoV90:
                     // SPA packs have no electric WLTP of their own, so range health stays
                     // unavailable until the reader supplies one. A missing year is unknown,
-                    // not a claim that this is the older pack.
+                    // not a claim that this is the older pack, so no pack reference is given.
                     if (ModelYear is not { } yearText || !int.TryParse(yearText, out var year))
                     {
-                        return new PhevPackReference(0, 0, null);
+                        return null;
                     }
 
                     return year >= 2022

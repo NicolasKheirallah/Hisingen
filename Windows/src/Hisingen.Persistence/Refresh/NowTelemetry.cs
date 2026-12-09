@@ -12,6 +12,7 @@ public static class NowTelemetry
     public const string Cleaning = "preCleaningActive";
     public const string ClimateMinutes = "climateMinutesRemaining";
     public const string ClimateReportedAt = "climateReportedAtUnixSeconds";
+    public const string MainClimateState = "mainClimateState";
     public const string AmbientTemperature = "ambientTemperatureCelsius";
     public const string ChargingOverride = "chargingOverride";
     public const string ChargingCurrent = "chargingCurrentAmps";

@@ -4089,26 +4089,269 @@
   <data name="SignInConnectButton.AutomationProperties.HelpText" xml:space="preserve">
     <value>Open the browser to sign in with the chosen account.</value>
   </data>
-  <data name="NowChargingPower" xml:space="preserve">
-    <value>Charging · {0}</value>
-  </data>
-  <data name="NowCharging" xml:space="preserve">
-    <value>Recharge</value>
-  </data>
-  <data name="NowRefreshFailed" xml:space="preserve">
-    <value>The vehicle could not be reached. No new readings were shown.</value>
-  </data>
-  <data name="NowRefreshCancelled" xml:space="preserve">
-    <value>The refresh was cancelled. Readings were not changed.</value>
-  </data>
-  <data name="PlanDataUnavailable" xml:space="preserve">
-    <value>Planner figures were not reported for this car.</value>
+  <data name="CommandNotice.Name" xml:space="preserve">
+    <value>Command result</value>
   </data>
   <data name="LogReadFailed" xml:space="preserve">
     <value>History could not be read. Nothing was changed.</value>
   </data>
-  <data name="CommandNotice.Name" xml:space="preserve">
-    <value>Command result</value>
+  <data name="Notification.Action.Dismiss" xml:space="preserve">
+    <value>Fermer</value>
+  </data>
+  <data name="Notification.Action.Lock" xml:space="preserve">
+    <value>Verrouiller</value>
+  </data>
+  <data name="Notification.Action.Mute" xml:space="preserve">
+    <value>Mute this vehicle</value>
+  </data>
+  <data name="Notification.Action.Open" xml:space="preserve">
+    <value>View details</value>
+  </data>
+  <data name="Notification.Action.OpenCar" xml:space="preserve">
+    <value>Open car</value>
+  </data>
+  <data name="Notification.Action.OpenNow" xml:space="preserve">
+    <value>Open Now</value>
+  </data>
+  <data name="Notification.Action.OpenPlan" xml:space="preserve">
+    <value>Open plan</value>
+  </data>
+  <data name="Notification.Action.ResumeSchedule" xml:space="preserve">
+    <value>Resume schedule</value>
+  </data>
+  <data name="Notification.Action.StartClimate" xml:space="preserve">
+    <value>Démarrer la climatisation</value>
+  </data>
+  <data name="Notification.Action.Unlock" xml:space="preserve">
+    <value>Déverrouiller</value>
+  </data>
+  <data name="Notification.CableConnectedBody" xml:space="preserve">
+    <value>Câble de recharge branché.</value>
+  </data>
+  <data name="Notification.CableConnectedBodyBattery" xml:space="preserve">
+    <value>Charging cable connected at {0}.</value>
+  </data>
+  <data name="Notification.CableDisconnectedBody" xml:space="preserve">
+    <value>Câble de recharge débranché.</value>
+  </data>
+  <data name="Notification.ChargingCompleteBody" xml:space="preserve">
+    <value>Finished charging at {0}.</value>
+  </data>
+  <data name="Notification.ChargingCompleteBodyPrivate" xml:space="preserve">
+    <value>Recharge terminée.</value>
+  </data>
+  <data name="Notification.ChargingProblemBody" xml:space="preserve">
+    <value>Le véhicule a signalé un défaut de charge.</value>
+  </data>
+  <data name="Notification.ChargingStartedBody" xml:space="preserve">
+    <value>Started charging at {0}.</value>
+  </data>
+  <data name="Notification.ChargingStartedBodyPrivate" xml:space="preserve">
+    <value>Charge démarrée.</value>
+  </data>
+  <data name="Notification.ClimateStartedBody" xml:space="preserve">
+    <value>Cabin climate started.</value>
+  </data>
+  <data name="Notification.ClimateStoppedBody" xml:space="preserve">
+    <value>Cabin climate stopped.</value>
+  </data>
+  <data name="Notification.DailySummaryAlarm" xml:space="preserve">
+    <value>Alarme déclenchée</value>
+  </data>
+  <data name="Notification.DailySummaryBattery" xml:space="preserve">
+    <value>{0}% battery</value>
+  </data>
+  <data name="Notification.DailySummaryBatteryNotReported" xml:space="preserve">
+    <value>Batterie non signalée</value>
+  </data>
+  <data name="Notification.DailySummaryCharged" xml:space="preserve">
+    <value>{0} charged</value>
+  </data>
+  <data name="Notification.DailySummaryChargedAbout" xml:space="preserve">
+    <value>About {0} charged</value>
+  </data>
+  <data name="Notification.DailySummaryEmpty" xml:space="preserve">
+    <value>No new vehicle readings today.</value>
+  </data>
+  <data name="Notification.DailySummaryFailedCommands" xml:space="preserve">
+    <value>{0} failed commands in 24 h</value>
+  </data>
+  <data name="Notification.DailySummaryNoWarnings" xml:space="preserve">
+    <value>Aucune alerte</value>
+  </data>
+  <data name="Notification.DailySummaryOneFailedCommand" xml:space="preserve">
+    <value>1 commande échouée en 24 h</value>
+  </data>
+  <data name="Notification.DailySummaryOneWarning" xml:space="preserve">
+    <value>1 alerte</value>
+  </data>
+  <data name="Notification.DailySummaryRange" xml:space="preserve">
+    <value>{0} range</value>
+  </data>
+  <data name="Notification.DailySummaryRangeNotReported" xml:space="preserve">
+    <value>Autonomie non signalée</value>
+  </data>
+  <data name="Notification.DailySummaryServiceDue" xml:space="preserve">
+    <value>Entretien bientôt</value>
+  </data>
+  <data name="Notification.DailySummaryStale" xml:space="preserve">
+    <value>The latest vehicle data is stale.</value>
+  </data>
+  <data name="Notification.DailySummaryVehicle" xml:space="preserve">
+    <value>Your vehicle</value>
+  </data>
+  <data name="Notification.DailySummaryWarnings" xml:space="preserve">
+    <value>{0} warnings</value>
+  </data>
+  <data name="Notification.DailySummaryWarningsNotReported" xml:space="preserve">
+    <value>Alertes et entretien non signalés</value>
+  </data>
+  <data name="Notification.EveningUnlockedBody" xml:space="preserve">
+    <value>The vehicle is parked and currently unlocked.</value>
+  </data>
+  <data name="Notification.EveningUnlockedBodyPrivate" xml:space="preserve">
+    <value>Stationné et actuellement déverrouillé.</value>
+  </data>
+  <data name="Notification.LowBatteryBody" xml:space="preserve">
+    <value>Battery is low at {0}.</value>
+  </data>
+  <data name="Notification.LowBatteryBodyPrivate" xml:space="preserve">
+    <value>La batterie est faible.</value>
+  </data>
+  <data name="Notification.OpeningsBody" xml:space="preserve">
+    <value>A door or window has been left open.</value>
+  </data>
+  <data name="Notification.PlannerWindowBody" xml:space="preserve">
+    <value>The cheapest charging window starts at {0}.</value>
+  </data>
+  <data name="Notification.PluginReminderBody" xml:space="preserve">
+    <value>Parked at {0} and unplugged. Connect to a charger to ensure departure range.</value>
+  </data>
+  <data name="Notification.PluginReminderBodyPrivate" xml:space="preserve">
+    <value>Stationné et non branché. Branchez un chargeur pour garantir l'autonomie au départ.</value>
+  </data>
+  <data name="Notification.PriceThresholdBody" xml:space="preserve">
+    <value>The current price is {0} {1} per kWh.</value>
+  </data>
+  <data name="Notification.RainWithWindowsBody" xml:space="preserve">
+    <value>Rain was detected near the vehicle while a window is open.</value>
+  </data>
+  <data name="Notification.ServiceDays" xml:space="preserve">
+    <value>{0} days</value>
+  </data>
+  <data name="Notification.ServiceDistance" xml:space="preserve">
+    <value>{0} km</value>
+  </data>
+  <data name="Notification.ServiceDueBody" xml:space="preserve">
+    <value>Service is due soon.</value>
+  </data>
+  <data name="Notification.SlowChargingBody" xml:space="preserve">
+    <value>Charging power is {0} kW.</value>
+  </data>
+  <data name="Notification.SlowChargingBodyPrivate" xml:space="preserve">
+    <value>Charging power is unusually low.</value>
+  </data>
+  <data name="Notification.SoftwareAvailableBody" xml:space="preserve">
+    <value>Version {0} is available.</value>
+  </data>
+  <data name="Notification.SoftwareAvailableBodyGeneric" xml:space="preserve">
+    <value>A vehicle software update is available.</value>
+  </data>
+  <data name="Notification.SoftwareDownloadingBody" xml:space="preserve">
+    <value>Downloading version {0}.</value>
+  </data>
+  <data name="Notification.SoftwareDownloadingBodyGeneric" xml:space="preserve">
+    <value>The vehicle is downloading a software update.</value>
+  </data>
+  <data name="Notification.SoftwareFailedBody" xml:space="preserve">
+    <value>Update to {0} failed.</value>
+  </data>
+  <data name="Notification.SoftwareFailedBodyGeneric" xml:space="preserve">
+    <value>The vehicle reported that the software update failed.</value>
+  </data>
+  <data name="Notification.SoftwareInstallingBody" xml:space="preserve">
+    <value>Installing version {0}.</value>
+  </data>
+  <data name="Notification.SoftwareInstallingBodyGeneric" xml:space="preserve">
+    <value>The vehicle is installing a software update.</value>
+  </data>
+  <data name="Notification.SoftwareScheduledBody" xml:space="preserve">
+    <value>The vehicle has scheduled a software update.</value>
+  </data>
+  <data name="Notification.SoftwareUpdatedBody" xml:space="preserve">
+    <value>Le véhicule a terminé sa mise à jour logicielle.</value>
+  </data>
+  <data name="Notification.StaleBody" xml:space="preserve">
+    <value>The vehicle's readings are temporarily unavailable.</value>
+  </data>
+  <data name="Notification.TomorrowPricesBody" xml:space="preserve">
+    <value>Tomorrow's cheapest charging hour is {0} at {1} {2}/kWh.</value>
+  </data>
+  <data name="Notification.Tray.Current" xml:space="preserve">
+    <value>Current setting</value>
+  </data>
+  <data name="Notification.VehicleAlarmBody" xml:space="preserve">
+    <value>The vehicle alarm was triggered.</value>
+  </data>
+  <data name="Notification.VehicleWarningBody" xml:space="preserve">
+    <value>The vehicle reported a warning.</value>
+  </data>
+  <data name="Notification.WarningBadge.Multiple" xml:space="preserve">
+    <value>{0} vehicles need attention</value>
+  </data>
+  <data name="Notification.WarningBadge.VehicleWarning" xml:space="preserve">
+    <value>Alerte du véhicule</value>
+  </data>
+  <data name="NotificationQuickActionNoVehicle" xml:space="preserve">
+    <value>That notification's car is no longer available. Nothing was sent.</value>
+  </data>
+  <data name="NowCharging" xml:space="preserve">
+    <value>Recharge</value>
+  </data>
+  <data name="NowChargingPower" xml:space="preserve">
+    <value>Charging · {0}</value>
+  </data>
+  <data name="NowRefreshCancelled" xml:space="preserve">
+    <value>The refresh was cancelled. Readings were not changed.</value>
+  </data>
+  <data name="NowRefreshFailed" xml:space="preserve">
+    <value>The vehicle could not be reached. No new readings were shown.</value>
+  </data>
+  <data name="PlanDataUnavailable" xml:space="preserve">
+    <value>Planner figures were not reported for this car.</value>
+  </data>
+  <data name="Settings.Notifications.MuteNote" xml:space="preserve">
+    <value>A muted car keeps refreshing but sends no banners and adds no warning badge.</value>
+  </data>
+  <data name="Settings.Notifications.NoVehicles" xml:space="preserve">
+    <value>Sign in and select a car to choose a per-vehicle mute.</value>
+  </data>
+  <data name="Settings.Notifications.PerVehicle" xml:space="preserve">
+    <value>Per vehicle</value>
+  </data>
+  <data name="Settings.Notifications.RequestPermission" xml:space="preserve">
+    <value>Request notification access…</value>
+  </data>
+  <data name="Settings.Notifications.RequestPermissionHelp" xml:space="preserve">
+    <value>Register again and report the Windows permission state. Windows has no in-app prompt.</value>
+  </data>
+  <data name="Settings.Notifications.TomorrowPrices" xml:space="preserve">
+    <value>Tomorrow's prices</value>
+  </data>
+  <data name="Settings.Notifications.VehicleFallback" xml:space="preserve">
+    <value>Véhicule</value>
+  </data>
+  <data name="Settings.Tray.Animations" xml:space="preserve">
+    <value>Animate the tray icon</value>
+  </data>
+  <data name="Settings.Tray.AnimationsOff" xml:space="preserve">
+    <value>Désactivé</value>
+  </data>
+  <data name="Settings.Tray.AnimationsOn" xml:space="preserve">
+    <value>On</value>
+  </data>
+  <data name="Settings.Tray.Preview" xml:space="preserve">
+    <value>Preview</value>
   </data>
   <data name="WelcomeChooseBrand" xml:space="preserve">
     <value>Choose a car brand first.</value>

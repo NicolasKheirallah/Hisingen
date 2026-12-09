@@ -117,7 +117,17 @@
                                             Text="Ambient conditions"
                                             Style="{StaticResource HisSectionHeadingTextStyle}"
                                             AutomationProperties.HeadingLevel="Level2" />
-                                        <TextBlock x:Name="WeatherDetail" Style="{StaticResource HisBodyTextStyle}" />
+                                        <StackPanel x:Name="WeatherRows" Spacing="4" />
+                                        <TextBlock
+                                            x:Name="WeatherAdvice"
+                                            Style="{StaticResource HisLabelTextStyle}"
+                                            TextWrapping="Wrap"
+                                            Visibility="Collapsed" />
+                                        <TextBlock
+                                            x:Name="WeatherSourceNote"
+                                            Style="{StaticResource HisLabelTextStyle}"
+                                            Text="Observations, not a forecast."
+                                            TextWrapping="Wrap" />
                                     </StackPanel>
                                 </Flyout>
                             </Button.Flyout>

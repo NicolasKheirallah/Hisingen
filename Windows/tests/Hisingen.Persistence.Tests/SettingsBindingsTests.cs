@@ -48,6 +48,31 @@ public sealed class SettingsBindingsTests
     }
 
     [TestMethod]
+    public void DistanceChoiceCascadesTheMacTyreUnit()
+    {
+        Assert.AreEqual("psi", SettingsBindings.TyrePressureUnitForDistance("miles"));
+        Assert.AreEqual("kpa", SettingsBindings.TyrePressureUnitForDistance("kilometers"));
+        Assert.AreEqual("kpa", SettingsBindings.TyrePressureUnitForDistance(null));
+    }
+
+    [TestMethod]
+    public void PriceThresholdsAreKeptPerCurrency()
+    {
+        var map = SettingsBindings.SetPriceThresholdFor("EUR", 0.30, "{}");
+        Assert.AreEqual(0.30, SettingsBindings.PriceThresholdFor("EUR", 1.25, map), 1e-9);
+        Assert.AreEqual(1.25, SettingsBindings.PriceThresholdFor("SEK", 1.25, map), 1e-9);
+        Assert.AreEqual(0, SettingsBindings.PriceThresholdFor("USD", 1.25, map), 1e-9);
+
+        map = SettingsBindings.SetPriceThresholdFor("€", 0.42, map);
+        Assert.AreEqual(0.42, SettingsBindings.PriceThresholdFor("EUR", 1.25, map), 1e-9);
+
+        // SEK is the original scalar preference; setting it leaves the other currencies alone.
+        var afterSek = SettingsBindings.SetPriceThresholdFor("kr", 2.0, map);
+        Assert.AreEqual(0.42, SettingsBindings.PriceThresholdFor("EUR", 2.0, afterSek), 1e-9);
+        Assert.AreEqual("{}", SettingsBindings.NormalizePriceThresholdMap("not json"));
+    }
+
+    [TestMethod]
     public void QuietHoursOutOfRangeFallBackToDefaults()
     {
         var store = new PreferencesStore(filePath);

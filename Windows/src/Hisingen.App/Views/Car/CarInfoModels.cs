@@ -124,6 +124,99 @@ public static class CarIdentityRules
         canExposeIdentity && !redact && !string.IsNullOrWhiteSpace(vin) ? vin.Trim() : null;
 }
 
+/// <summary>
+/// Composes the studio images the hero can show from the cached render and any provider-supplied
+/// HTTPS pictures. A missing view is left out so the page keeps its explicit placeholder.
+/// </summary>
+public static class CarStudioImages
+{
+    public static IReadOnlyDictionary<string, Uri>? Compose(
+        Uri? cachedExterior, Uri? providerExterior, Uri? providerInterior)
+    {
+        var images = new Dictionary<string, Uri>(StringComparer.Ordinal);
+        if (providerInterior is not null)
+        {
+            images["interior"] = providerInterior;
+        }
+
+        if ((cachedExterior ?? providerExterior) is { } exterior)
+        {
+            images["exterior"] = exterior;
+        }
+
+        return images.Count > 0 ? images : null;
+    }
+}
+
+/// <summary>The providers' usage-mode words, kept distinct from availability.</summary>
+public static class CarConnectivityText
+{
+    public static string? UsageMode(string? raw, Func<string, string, string> text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var token = raw.Trim().ToUpperInvariant();
+        if (token.StartsWith("USAGE_MODE_", StringComparison.Ordinal))
+        {
+            token = token["USAGE_MODE_".Length..];
+        }
+
+        switch (token)
+        {
+            case "" or "0" or "UNSPECIFIED":
+                return null;
+            case "ABANDONED":
+                return text("Car.Data.ModeAbandoned", "Abandoned");
+            case "INACTIVE":
+                return text("Car.Data.ModeInactive", "Inactive");
+            case "CONVENIENCE":
+                return text("Car.Data.ModeConvenience", "Convenience");
+            case "ACTIVE":
+                return text("Car.Data.ModeActive", "Active");
+            case "DRIVING":
+                return text("Car.Data.ModeDriving", "Driving");
+            case "ENGINE_ON":
+                return text("Car.Data.ModeEngineOn", "Engine running");
+            case "ENGINE_OFF":
+                return text("Car.Data.ModeEngineOff", "Engine stopped");
+            default:
+                var template = text("Car.Data.ModeUnrecognised", "Unrecognised state: {0}");
+                return template.Contains("{0}", StringComparison.Ordinal)
+                    ? string.Format(
+                        System.Globalization.CultureInfo.CurrentCulture, template,
+                        token.Replace('_', ' ').ToLowerInvariant())
+                    : token;
+        }
+    }
+}
+
+/// <summary>
+/// Combines a provider/host warranty record with the reader's in-service date and the latest
+/// odometer. A field the source did not supply stays absent; a null date never becomes the epoch.
+/// </summary>
+public static class CarWarranty
+{
+    public static Warranty? Merge(
+        Warranty? supplied, DateTimeOffset? inServiceDate, double? odometer)
+    {
+        if (supplied is null && inServiceDate is null)
+        {
+            return null;
+        }
+
+        var warranty = supplied ?? new Warranty();
+        return warranty with
+        {
+            InServiceDate = inServiceDate ?? warranty.InServiceDate,
+            OdometerKm = odometer ?? warranty.OdometerKm
+        };
+    }
+}
+
 /// <summary>The composition item each page anchor belongs to.</summary>
 public static class CarSectionComposition
 {
@@ -261,7 +354,8 @@ public sealed record CarInfoReading
         string? reason = null,
         bool isPrivate = false,
         bool valueMissingMeansNotReported = true,
-        string? key = null)
+        string? key = null,
+        bool isWarning = false)
     {
         Label = string.IsNullOrWhiteSpace(label)
             ? CarPage.Text("Car.Info.Reading", "Reading")
@@ -273,6 +367,7 @@ public sealed record CarInfoReading
         IsPrivate = isPrivate;
         ValueMissingMeansNotReported = valueMissingMeansNotReported;
         Key = string.IsNullOrWhiteSpace(key) ? null : key!.Trim();
+        IsWarning = isWarning;
     }
 
     public string Label { get; }
@@ -282,6 +377,15 @@ public sealed record CarInfoReading
     public string? Reason { get; }
     public bool IsPrivate { get; }
     public bool ValueMissingMeansNotReported { get; }
+
+    /// <summary>A reading the reader should look at, such as expired cover or a poor AQI.</summary>
+    public bool IsWarning { get; }
+
+    public Microsoft.UI.Xaml.Visibility WarningVisibility =>
+        IsWarning ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    public Microsoft.UI.Xaml.Visibility NormalVisibility =>
+        IsWarning ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
 
     /// <summary>A stable wire key for rows that drive a drawing, such as an opening panel.</summary>
     public string? Key { get; }
@@ -423,6 +527,26 @@ public enum CarInfoState
     NotSupplied
 }
 
+/// <summary>One stored connectivity observation for the Car history summary.</summary>
+public sealed record CarConnectivitySample(
+    DateTimeOffset At,
+    int? SignalBars,
+    string? WakeReason,
+    string? Network = null)
+{
+    public double BarHeight => SignalBars is >= 0 and <= 4 and { } bars ? 4 + bars * 5 : 4;
+
+    public string AutomationName => SignalBars is { } bars
+        ? $"{At.ToLocalTime():g}: {bars}/4"
+        : $"{At.ToLocalTime():g}: no signal";
+}
+
+/// <summary>One stored air-quality observation used for the filter-life estimate.</summary>
+public sealed record CarAirQualitySample(
+    DateTimeOffset At,
+    int? FilterPercent,
+    int? Index = null);
+
 /// <summary>
 /// Optional detail the Car page can render. Every field is a projection of data a host already
 /// owns; nothing is inferred here. A null field becomes an explicit unavailable row, not a guess.
@@ -437,6 +561,26 @@ public sealed record CarInfoDetails
     public BatteryHealthEstimate? BatteryHealth { get; init; }
     public VehicleHealthState? HealthState { get; init; }
     public IReadOnlyList<BatteryHealthRecord>? BatteryHistory { get; init; }
+
+    /// <summary>The reader's VIN-specific capacity and WLTP references, when entered.</summary>
+    public VehicleSpecificationOverride? BatteryOverride { get; init; }
+
+    /// <summary>Reference/equipment fields the provider reported alongside the reading.</summary>
+    public string? ChargePort { get; init; }
+    public IReadOnlyList<string>? ContentCodes { get; init; }
+    public string? FuelType { get; init; }
+    public double? FuelLevelPercent { get; init; }
+    public double? AverageFuelConsumptionLPer100Km { get; init; }
+    public double? AutomaticFuelConsumptionLPer100Km { get; init; }
+
+    /// <summary>Recent stored connectivity and air-quality observations.</summary>
+    public IReadOnlyList<CarConnectivitySample>? ConnectivityHistory { get; init; }
+    public IReadOnlyList<CarAirQualitySample>? AirQualityHistory { get; init; }
+
+    /// <summary>Backend fields the current decode does not understand, shown raw when supplied.</summary>
+    public IReadOnlyList<string>? BatteryRawFields { get; init; }
+    public IReadOnlyList<string>? AirQualityRawFields { get; init; }
+    public IReadOnlyList<string>? SoftwareRawFields { get; init; }
 
     /// <summary>Extra cards keyed by a stable id such as connectivity, fluids, awards or scope.</summary>
     public IReadOnlyList<CarInfoCard>? Cards { get; init; }
@@ -502,6 +646,12 @@ public sealed class CarInfoSection
     public string Title { get; }
     public string Group { get; }
     public IReadOnlyList<CarInfoReading> Rows { get; private set; }
+
+    public void AddRows(IEnumerable<CarInfoReading> extra)
+    {
+        ArgumentNullException.ThrowIfNull(extra);
+        Rows = Rows.Concat(extra).ToArray();
+    }
 
     /// <summary>Drops private readings before they can be bound, copied or exported.</summary>
     public void ApplyRedaction(bool redact)
@@ -589,6 +739,44 @@ public sealed class CarInfoSection
         string.IsNullOrWhiteSpace(NavigationLabel)
             ? AutomationName
             : NavigationLabel;
+
+    /// <summary>A second destination, used for the battery/air-quality history links.</summary>
+    public ViewSurface? SecondaryNavigationDestination { get; set; }
+
+    public string SecondaryNavigationLabel { get; set; } = string.Empty;
+
+    public Microsoft.UI.Xaml.Visibility SecondaryNavigationVisibility =>
+        SecondaryNavigationDestination is not null
+            ? Microsoft.UI.Xaml.Visibility.Visible
+            : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    public string SecondaryNavigationAutomationName =>
+        string.IsNullOrWhiteSpace(SecondaryNavigationLabel)
+            ? AutomationName
+            : SecondaryNavigationLabel;
+
+    /// <summary>An optional progress track, such as the HEPA filter or state of health.</summary>
+    public double? ProgressValue { get; set; }
+
+    public double ProgressBarValue => ProgressValue ?? 0d;
+
+    public double ProgressMaximum { get; set; } = 100d;
+
+    public string ProgressLabel { get; set; } = string.Empty;
+
+    public Microsoft.UI.Xaml.Visibility ProgressVisibility =>
+        ProgressValue is not null
+            ? Microsoft.UI.Xaml.Visibility.Visible
+            : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    /// <summary>Recent connectivity samples drawn as a small signal bar chart.</summary>
+    public IReadOnlyList<CarConnectivitySample> ConnectivitySamples { get; set; } =
+        Array.Empty<CarConnectivitySample>();
+
+    public Microsoft.UI.Xaml.Visibility SignalChartVisibility =>
+        ConnectivitySamples.Count >= 2
+            ? Microsoft.UI.Xaml.Visibility.Visible
+            : Microsoft.UI.Xaml.Visibility.Collapsed;
 
     /// <summary>The heading the page draws. Exports and the jump menu keep using the catalogue title.</summary>
     public string? TitleOverride { get; set; }

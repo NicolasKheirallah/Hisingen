@@ -156,6 +156,11 @@ internal sealed class ProtoMessage
     public IEnumerable<byte[]> RepeatedData(int field) =>
         fields.Where(entry => entry.Field == field && entry.Wire == 2).Select(entry => entry.Data).OfType<byte[]>();
 
+    /// <summary>Every wire field in the message, in the order the payload carried them.
+    /// A decoder uses this to keep the fields it does not understand visible.</summary>
+    public IReadOnlyList<(int Field, int Wire, ulong Number, byte[]? Data)> Entries =>
+        fields.Select(entry => (entry.Field, entry.Wire, entry.Number, entry.Data)).ToArray();
+
     /// <summary>A repeated varint field, whether the sender packed it or not.</summary>
     public IEnumerable<ulong> RepeatedNumbers(int field)
     {
@@ -219,5 +224,49 @@ internal sealed class ProtoMessage
         }
 
         return false;
+    }
+}
+
+/// <summary>
+/// Keeps a wire field the current decoder does not understand visible as text. Scalars print
+/// their value; a length-delimited field prints a nested wire summary when it parses, otherwise
+/// its hex bytes. Nothing here guesses a meaning.
+/// </summary>
+internal static class ProtoRawFields
+{
+    public static IReadOnlyList<string> Unknown(
+        ProtoMessage message, IReadOnlySet<int> known, string prefix = "Field")
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(known);
+        return message.Entries
+            .Where(entry => !known.Contains(entry.Field))
+            .Select(entry => $"{prefix} {entry.Field}: {Describe(entry.Wire, entry.Number, entry.Data)}")
+            .ToArray();
+    }
+
+    private static string Describe(int wire, ulong number, byte[]? data) => wire switch
+    {
+        0 => number.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        1 when data is { Length: 8 } => BinaryPrimitives.ReadDoubleLittleEndian(data)
+            .ToString("0.######", System.Globalization.CultureInfo.InvariantCulture),
+        5 when data is { Length: 4 } => BinaryPrimitives.ReadSingleLittleEndian(data)
+            .ToString("0.######", System.Globalization.CultureInfo.InvariantCulture),
+        2 when data is { Length: > 0 } bytes => Nested(bytes),
+        _ => data is { Length: > 0 } bytes ? Convert.ToHexString(bytes) : string.Empty
+    };
+
+    private static string Nested(byte[] bytes)
+    {
+        if (ProtoMessage.TryParse(bytes) is not { } nested)
+        {
+            return Convert.ToHexString(bytes);
+        }
+
+        var summary = nested.Entries
+            .Take(8)
+            .Select(entry => $"{entry.Field}: {Describe(entry.Wire, entry.Number, entry.Data)}")
+            .ToArray();
+        return summary.Length > 0 ? "{" + string.Join(", ", summary) + "}" : Convert.ToHexString(bytes);
     }
 }

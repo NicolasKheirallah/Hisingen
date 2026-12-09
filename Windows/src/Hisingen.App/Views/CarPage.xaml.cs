@@ -43,11 +43,13 @@ public sealed partial class CarPage : Page
     private readonly ObservableCollection<CarSpecificationRow> rows = [];
     private readonly ObservableCollection<CarInfoSection> sectionItems = [];
     private readonly ObservableCollection<CarCommandCard> commandCards = [];
+    private readonly ObservableCollection<object> cardItems = [];
     private TabComposition composition = TabComposition.Default;
     private readonly ObservableCollection<CarSpecFigure> specFigures = [];
     private readonly ObservableCollection<CarHeroAngle> heroAngles = [];
     private IReadOnlyList<CarRender> galleryRenders = [];
     private IReadOnlyList<CarInfoSection> allSections = [];
+    private IReadOnlyList<CarJumpEntry> jumpEntries = [];
     private CarInfoDetails? details;
     private bool commandHostAvailable;
     private string commandFeedbackText = string.Empty;
@@ -140,6 +142,7 @@ public sealed partial class CarPage : Page
             // The filter controls live in the nav bar; hiding it cannot leave the page filtered
             // with no visible way back to All.
             segment = CarInfoSegment.All;
+            UpdateSegmentVisuals();
         }
 
         Rebuild();
@@ -360,6 +363,12 @@ public sealed partial class CarPage : Page
     /// <summary>The rendered control cards, in the page's order.</summary>
     public ObservableCollection<CarCommandCard> CommandCards => commandCards;
 
+    /// <summary>Command cards and Info sections in one composition order, as on macOS. A card
+    /// the reader moved above a section appears above it, not in a separate container.</summary>
+    public ObservableCollection<object> CardItems => cardItems;
+
+    public Visibility CardRowsVisibility => VisibleWhen(HasContent && cardItems.Count > 0);
+
     public Visibility CommandCardsVisibility =>
         VisibleWhen(HasContent && commandCards.Count > 0);
 
@@ -469,16 +478,19 @@ public sealed partial class CarPage : Page
             Build?.RegistrationNumber,
             Specifications?.Vin ?? Build?.Vin);
 
-    // The title and VIN are identity readings, so they pass the same gate as the identity section.
-    public Visibility HeaderVisibility =>
-        VisibleWhen(CanExposeIdentity);
+    // The title, VIN and factory figures belong to the Overview card, so hiding or filtering
+    // that card takes them with it. They are not a second, always-present identity surface.
+    private bool OverviewVisible =>
+        CarChromeRules.ShowsHeader(CanExposeIdentity, Composed("overview"), segment);
+
+    public Visibility HeaderVisibility => VisibleWhen(OverviewVisible);
 
     public Visibility SectionRowsVisibility => VisibleWhen(HasContent && sectionItems.Count > 0);
 
     public Visibility NavBarVisibility =>
         VisibleWhen(HasContent && composition.Shows(TabItemId.InfoNavBar, TabRef.Info));
 
-    public Visibility JumpVisibility => VisibleWhen(HasContent && JumpSections().Any());
+    public Visibility JumpVisibility => VisibleWhen(HasContent && jumpEntries.Count > 0);
 
     public Visibility AvailabilityVisibility => VisibleWhen(HasContent);
 
@@ -487,9 +499,7 @@ public sealed partial class CarPage : Page
 
     public Visibility GateNoticeVisibility => VisibleWhen(StatusSummaryText.Length > 0 && !isLoading);
 
-    public Visibility HeroVisibility => VisibleWhen(CanExposeIdentity
-        && composition.Shows(TabItemId.InfoOverview, TabRef.Info)
-        && MatchesSegment("overview"));
+    public Visibility HeroVisibility => VisibleWhen(OverviewVisible);
 
     public Visibility SegmentVisibility => VisibleWhen(HasContent);
 
@@ -718,7 +728,7 @@ public sealed partial class CarPage : Page
     public ObservableCollection<CarSpecFigure> SpecFigures => specFigures;
 
     public Visibility SpecFigureVisibility =>
-        VisibleWhen(CanExposeIdentity && specFigures.Count > 0);
+        VisibleWhen(OverviewVisible && specFigures.Count > 0);
 
     public bool HeroExteriorChecked => heroView == "exterior";
 
@@ -853,6 +863,56 @@ public sealed partial class CarPage : Page
                     "Car.Info.EditVehicleReferences", "Edit vehicle references");
             }
 
+            if (string.Equals(section.AnchorId, "connectivity", StringComparison.Ordinal)
+                && details?.ConnectivityHistory is { Count: > 0 } connectivity)
+            {
+                section.ConnectivitySamples = connectivity
+                    .OrderBy(sample => sample.At)
+                    .TakeLast(20)
+                    .ToArray();
+            }
+
+            if (string.Equals(section.AnchorId, "battery-health", StringComparison.Ordinal)
+                || string.Equals(section.AnchorId, "air-quality", StringComparison.Ordinal))
+            {
+                section.SecondaryNavigationDestination = ViewSurface.Log;
+                section.SecondaryNavigationLabel = string.Equals(
+                    section.AnchorId, "battery-health", StringComparison.Ordinal)
+                        ? Text("Car.Info.OpenBatteryHistory", "Open battery health history")
+                        : Text("Car.Info.OpenAirHistory", "Open air quality history");
+            }
+
+            if (string.Equals(section.AnchorId, "air-quality", StringComparison.Ordinal))
+            {
+                section.NavigationDestination = ViewSurface.Plan;
+                section.NavigationLabel = Text("Car.Info.OpenInPlan", "Open in Plan");
+            }
+
+            if (string.Equals(section.AnchorId, "climate", StringComparison.Ordinal)
+                && FeatureEnabled(AppFeature.RemoteClimate))
+            {
+                section.NavigationDestination = ViewSurface.Plan;
+                section.NavigationLabel = Text("Car.Info.OpenInPlan", "Open in Plan");
+            }
+
+            if (string.Equals(section.AnchorId, "air-quality", StringComparison.Ordinal)
+                && details?.Card("air-quality") is { } airCard)
+            {
+                var filterRow = airCard.Rows.FirstOrDefault(row =>
+                    row.Label.Contains("filter", StringComparison.OrdinalIgnoreCase));
+                if (filterRow?.Value is { } filterText)
+                {
+                    var digits = new string(filterText.TakeWhile(character =>
+                        char.IsDigit(character) || character is '.' or ',').ToArray());
+                    if (double.TryParse(digits, NumberStyles.Float, CultureInfo.CurrentCulture,
+                            out var percent))
+                    {
+                        section.ProgressValue = Math.Clamp(percent, 0, 100);
+                        section.ProgressLabel = filterRow.Label;
+                    }
+                }
+            }
+
             foreach (var row in section.Rows)
             {
                 row.Detail = row.DetailText(Now, AgeWithTime);
@@ -867,6 +927,7 @@ public sealed partial class CarPage : Page
         RebuildHeroAngles();
         ApplyFigureWidths();
         RebuildSections();
+        RebuildCardItems();
         RebuildMenu();
         ShowHeroImage();
         Refresh();
@@ -879,17 +940,7 @@ public sealed partial class CarPage : Page
     private void RebuildCommandCards()
     {
         commandCards.Clear();
-        var context = details?.Commands;
-        if (context is not null)
-        {
-            context = context with { HostAvailable = commandHostAvailable };
-        }
-
-        foreach (var card in CarInfoBuilder.BuildCommands(
-                     context, (key, fallback) => Text(key, fallback))
-                 .Where(card => Composed(card.Id))
-                 .Where(card => MatchesSegment(card.Id))
-                 .OrderBy(card => CompositionRank(card.Id)))
+        foreach (var card in AllComposedCommandCards().Where(card => MatchesSegment(card.Id)))
         {
             commandCards.Add(card);
         }
@@ -898,6 +949,24 @@ public sealed partial class CarPage : Page
         {
             commandFeedbackText = string.Empty;
         }
+    }
+
+    /// <summary>
+    /// Every composed command card, independent of the active filter. The jump menu reaches the
+    /// same cards the page can draw after switching back to All.
+    /// </summary>
+    private IReadOnlyList<CarCommandCard> AllComposedCommandCards()
+    {
+        var context = details?.Commands;
+        if (context is not null)
+        {
+            context = context with { HostAvailable = commandHostAvailable };
+        }
+
+        return CarInfoBuilder.BuildCommands(context, (key, fallback) => Text(key, fallback))
+            .Where(card => Composed(card.Id))
+            .OrderBy(card => CompositionRank(card.Id))
+            .ToArray();
     }
 
     /// <summary>The spec headings for the sections the car page names. Other sections keep their catalogue title.</summary>
@@ -1083,6 +1152,20 @@ public sealed partial class CarPage : Page
 
     private bool MatchesSegment(CarInfoSection section) => MatchesSegment(section.AnchorId);
 
+    /// <summary>
+    /// Merges the visible command cards and sections by the reader's composition order. The
+    /// builder order only breaks ties between anchors that share a composition item.
+    /// </summary>
+    private void RebuildCardItems()
+    {
+        cardItems.Clear();
+        foreach (var item in CarCardOrder.Merge(
+                     sectionItems.ToArray(), commandCards.ToArray(), CompositionRank))
+        {
+            cardItems.Add(item);
+        }
+    }
+
     private bool MatchesSegment(string anchorId) => CarSectionComposition.Matches(segment, anchorId);
 
     /// <summary>
@@ -1096,14 +1179,20 @@ public sealed partial class CarPage : Page
 
     private void RebuildMenu()
     {
+        jumpEntries = CarJumpMenu.Build(
+            JumpSections().ToArray(), AllComposedCommandCards(), CompositionRank);
         SectionMenu.Items.Clear();
-        foreach (var section in JumpSections())
+        foreach (var entry in jumpEntries)
         {
-            var entry = new MenuFlyoutItem { Text = section.HeadingText, Tag = section.AnchorId };
-            AutomationProperties.SetName(entry, section.AutomationName);
-            AutomationProperties.SetHelpText(entry, section.AutomationHelpText);
-            entry.Click += OnJumpItemClick;
-            SectionMenu.Items.Add(entry);
+            var item = new MenuFlyoutItem { Text = entry.Title, Tag = entry.Id };
+            AutomationProperties.SetName(item, entry.AutomationName);
+            if (!string.IsNullOrWhiteSpace(entry.AutomationHelp))
+            {
+                AutomationProperties.SetHelpText(item, entry.AutomationHelp);
+            }
+
+            item.Click += OnJumpItemClick;
+            SectionMenu.Items.Add(item);
         }
     }
 
@@ -1178,11 +1267,14 @@ public sealed partial class CarPage : Page
         SpecificationCategory.Powertrain => Build?.DriveType is not null
             || Build?.EnginePowerKw is not null
             || Build?.GrossWeightKg is not null
+            || Build?.Gearbox is not null
+            || Build?.FuelType is not null
             || details?.Card("powertrain") is { Rows.Count: > 0 },
         SpecificationCategory.Exterior => !string.IsNullOrWhiteSpace(Build?.ExteriorColour)
             || details?.Card("exterior") is { Rows.Count: > 0 },
         SpecificationCategory.Interior => !string.IsNullOrWhiteSpace(Build?.Upholstery)
             || Build?.NumberOfSeats is not null
+            || Build?.SteeringOrientation is not null
             || details?.Card("interior") is { Rows.Count: > 0 },
         SpecificationCategory.Parking => details?.Card("parking") is { Rows.Count: > 0 },
         SpecificationCategory.Openings => details?.Card("openings") is { Rows.Count: > 0 },
@@ -1247,6 +1339,7 @@ public sealed partial class CarPage : Page
         UpdateSegmentVisuals();
         RebuildSections();
         RebuildCommandCards();
+        RebuildCardItems();
         RebuildMenu();
         if (RootScroll is not null)
         {
@@ -1290,17 +1383,22 @@ public sealed partial class CarPage : Page
     {
         var section = JumpSections().FirstOrDefault(candidate =>
             string.Equals(candidate.AnchorId, anchorId, StringComparison.Ordinal));
-        if (section is null)
+        var card = section is null
+            ? AllComposedCommandCards().FirstOrDefault(candidate =>
+                string.Equals(candidate.Id, anchorId, StringComparison.Ordinal))
+            : null;
+        if (section is null && card is null)
         {
             return;
         }
 
-        if (!MatchesSegment(section))
+        if (!MatchesSegment(anchorId))
         {
             segment = CarInfoSegment.All;
             UpdateSegmentVisuals();
             RebuildSections();
             RebuildCommandCards();
+            RebuildCardItems();
             RebuildMenu();
             Refresh();
         }
@@ -1316,9 +1414,15 @@ public sealed partial class CarPage : Page
     private void ScrollToAnchor(string anchorId)
     {
         var index = -1;
-        for (var position = 0; position < sectionItems.Count; position++)
+        for (var position = 0; position < cardItems.Count; position++)
         {
-            if (string.Equals(sectionItems[position].AnchorId, anchorId, StringComparison.Ordinal))
+            var candidate = cardItems[position] switch
+            {
+                CarInfoSection section => section.AnchorId,
+                CarCommandCard card => card.Id,
+                _ => null
+            };
+            if (string.Equals(candidate, anchorId, StringComparison.Ordinal))
             {
                 index = position;
                 break;
@@ -1949,6 +2053,17 @@ public sealed partial class CarPage : Page
             SettingsRequested?.Invoke(this, settings);
         }
         else if (section?.NavigationDestination is { } destination)
+        {
+            Request(destination);
+        }
+    }
+
+    private void OpenSectionSecondaryNavigationClick(object sender, RoutedEventArgs e)
+    {
+        var anchor = (sender as Button)?.Tag as string;
+        var section = allSections.FirstOrDefault(candidate =>
+            string.Equals(candidate.AnchorId, anchor, StringComparison.Ordinal));
+        if (section?.SecondaryNavigationDestination is { } destination)
         {
             Request(destination);
         }

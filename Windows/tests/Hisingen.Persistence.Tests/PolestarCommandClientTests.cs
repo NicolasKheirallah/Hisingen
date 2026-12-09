@@ -458,6 +458,73 @@ public sealed class PolestarCommandClientTests
     }
 
     [TestMethod]
+    public async Task LocationCommandsFollowTheChargingProfileWriteFlags()
+    {
+        var currentSettings = new ProtoWriter().Int(1, 1).Int(2, 1).Int(3, 6).Int(4, 64);
+        var charging = new ProtoWriter()
+            .Int(1, 1)
+            .Int(4, 1)
+            .Int(10, 3)
+            .Int(16, 4)
+            .Message(9, currentSettings);
+        var car = new ProtoWriter().String(1, Vin).Message(35, charging);
+        var response = new ProtoWriter()
+            .Message(1, new ProtoWriter().Message(1, car)).ToArray();
+        var handler = new Handler(request => request.Method == HttpMethod.Get
+            ? Discovery()
+            : Reply(response));
+
+        var profile = await Client(handler).ReadCommandProfileAsync(Vin, Tokens.AccessToken);
+
+        foreach (var command in new[]
+                 {
+                     CommandCase.CreateChargeLocationAtCar,
+                     CommandCase.UpdateChargeLocationAlias,
+                     CommandCase.UpdateChargeLocationAmpLimit,
+                     CommandCase.UpdateChargeLocationMinimumSoc,
+                     CommandCase.SetChargeLocationOptimisedCharging,
+                     CommandCase.DeleteChargeLocation
+                 })
+        {
+            Assert.IsTrue(profile.Supported.Contains(command), command.ToString());
+        }
+
+        Assert.AreEqual(true, profile.LocationAmperage);
+        Assert.AreEqual(true, profile.LocationOptimisation);
+        Assert.AreEqual(4, profile.ChargeLocationMaximum);
+        Assert.AreEqual(true, profile.AdvertisedCapabilities![VehicleCapability.ChargeLocations]);
+
+        var plainCar = new ProtoWriter().String(1, Vin);
+        var plain = await Client(new Handler(request => request.Method == HttpMethod.Get
+                ? Discovery()
+                : Reply(new ProtoWriter().Message(1,
+                    new ProtoWriter().Message(1, plainCar)).ToArray())))
+            .ReadCommandProfileAsync(Vin, Tokens.AccessToken);
+        Assert.IsFalse(plain.Supported.Contains(CommandCase.DeleteChargeLocation));
+    }
+
+    [TestMethod]
+    public void SavedLocationCoordinatesAreReadFromTheirNestedMessage()
+    {
+        var location = new ProtoWriter()
+            .String(2, "loc-1")
+            .String(3, "Home")
+            .Message(4, new ProtoWriter().Float(1, 11.9f).Float(2, 57.7f))
+            .Int(5, 16)
+            .Int(6, 40)
+            .Int(7, 1);
+        var reply = new ProtoWriter().Message(3, location).ToArray();
+
+        var places = PolestarCarDataClient.Locations(ProtoMessage.TryParse(reply)!);
+
+        var place = places.Single();
+        Assert.AreEqual("loc-1", place.Id);
+        Assert.AreEqual("Home", place.Name);
+        Assert.AreEqual(11.9, place.Longitude!.Value, 0.0001);
+        Assert.AreEqual(57.7, place.Latitude!.Value, 0.0001);
+    }
+
+    [TestMethod]
     public async Task CapabilitiesDoNotUseAFrameFollowedByARefusal()
     {
         var car = new ProtoWriter().String(1, Vin).Message(36, new ProtoWriter().Int(1, 2));

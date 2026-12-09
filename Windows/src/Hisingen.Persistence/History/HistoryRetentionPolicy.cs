@@ -187,7 +187,7 @@ public static class WarningRetention
                 return !closed;
             }
 
-            foreach (var key in new[] { "endedAt", "closedAt", "resolvedAt", "clearedAt" })
+            foreach (var key in new[] { "endedAt", "closedAt", "resolvedAt", "clearedAt", "cleared_at" })
             {
                 if (!root.TryGetProperty(key, out var value))
                 {

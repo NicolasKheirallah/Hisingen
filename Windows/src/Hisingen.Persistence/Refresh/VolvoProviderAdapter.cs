@@ -61,10 +61,13 @@ public sealed class VolvoProviderAdapter : IProviderAdapter
                 new FactoryBuild(vehicle.Vin.Trim(), ModelName: Label(vehicle),
                     ModelYear: vehicle.ModelYear?.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     ExteriorColour: vehicle.ExteriorColour, DriveType: vehicle.DriveType,
-                    EnginePowerKw: vehicle.EnginePowerKw),
+                    EnginePowerKw: vehicle.EnginePowerKw, Gearbox: vehicle.Gearbox,
+                    FuelType: vehicle.FuelType, SteeringOrientation: vehicle.SteeringOrientation),
                 reportedBatteryCapacityKwh: vehicle.ReportedBatteryCapacityKwh)
             {
-                VolvoCapabilities = vehicle.Capabilities
+                VolvoCapabilities = vehicle.Capabilities,
+                ExteriorImageUri = HttpsUri(vehicle.ExteriorImageUrl),
+                InteriorImageUri = HttpsUri(vehicle.InteriorImageUrl)
             })];
     }
 
@@ -96,6 +99,11 @@ public sealed class VolvoProviderAdapter : IProviderAdapter
 
     private static string? Label(VolvoDiscoveredVehicle vehicle) =>
         string.IsNullOrWhiteSpace(vehicle.Model) ? null : vehicle.Model.Trim();
+
+    private static Uri? HttpsUri(string? value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
+            ? uri
+            : null;
 
     private static ReadingSnapshot EmptySnapshot() =>
         new(DateTimeOffset.UtcNow,

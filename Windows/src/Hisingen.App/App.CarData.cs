@@ -32,6 +32,7 @@ public sealed partial class App
             Market = build.Market ?? equipment?.Market,
             DriveType = build.DriveType ?? equipment?.Drivetrain,
             GrossWeightKg = build.GrossWeightKg ?? equipment?.GrossWeightKg,
+            FuelType = build.FuelType ?? equipment?.Motor,
             SoftwareVersion = build.SoftwareVersion ?? equipment?.InstalledSoftwareVersion
                 ?? (data.Software?.State == "Up to date" ? data.Software.Version : null)
         };
@@ -81,17 +82,25 @@ public sealed partial class App
         }
     }
 
-    private IEnumerable<CarInfoCard> CarDataCards(PolestarCarData data, string source, DateTimeOffset? fetchedAt,
-        double? fallbackOdometerKm, DateTimeOffset? fallbackOdometerAt)
+    private IEnumerable<CarInfoCard> CarDataCards(
+        PolestarCarData data,
+        ReadingSnapshot? reading,
+        string source,
+        DateTimeOffset? fetchedAt,
+        double? fallbackOdometerKm,
+        DateTimeOffset? fallbackOdometerAt,
+        IReadOnlyList<CarConnectivitySample>? connectivityHistory,
+        IReadOnlyList<CarAirQualitySample>? airHistory)
     {
         var culture = CultureInfo.CurrentCulture;
         var format = AppDisplayPreferences.CreateFormatPolicy(preferences);
         var rows = new List<CarInfoReading>();
-        void Row(string key, string label, string? value, DateTimeOffset? at = null)
+        void Row(string key, string label, string? value, DateTimeOffset? at = null, bool warning = false)
         {
             if (!string.IsNullOrWhiteSpace(value))
             {
-                rows.Add(new CarInfoReading(Localized(key, label), value, source, at ?? fetchedAt));
+                rows.Add(new CarInfoReading(
+                    Localized(key, label), value, source, at ?? fetchedAt, isWarning: warning));
             }
         }
 
@@ -114,13 +123,38 @@ public sealed partial class App
                 format.DistanceUnit == DistanceUnit.Miles ? "mph" : "km/h") : null;
         string? Particles(int? value) => value is { } amount ? string.Format(culture, "{0} µg/m³", amount) : null;
         string? When(DateTimeOffset? at) => at?.ToLocalTime().ToString("g", culture);
+        double? FilterLifeEstimate(IReadOnlyList<CarAirQualitySample>? history)
+        {
+            var points = (history ?? [])
+                .Where(sample => sample.FilterPercent is >= 0 and <= 100)
+                .OrderBy(sample => sample.At)
+                .ToArray();
+            if (points.Length < 2 || points[0].FilterPercent is not { } first ||
+                points[^1].FilterPercent is not { } last)
+            {
+                return null;
+            }
+
+            var span = (points[^1].At - points[0].At).TotalDays;
+            var drop = first - last;
+            if (span < 1 || drop <= 0)
+            {
+                return null;
+            }
+
+            var perDay = drop / span;
+            return perDay > 0 ? last / perDay : null;
+        }
 
         var cards = new List<CarInfoCard?>();
         if (data.Equipment is { } equipment)
         {
-            Row("Car.Data.Motor", "Motor", equipment.Motor);
+            Row("Car.Data.Motor", "Motor / fuel", equipment.Motor);
             Row("Car.Data.BatteryCapacity", "Battery capacity (factory record)",
                 equipment.BatteryCapacityKwh is { } capacity ? string.Format(culture, "{0:0.#} kWh", capacity) : null);
+            Row("Car.Data.ChargePort", "Charge port reference", equipment.ChargePort);
+            Row("Car.Data.ContentCodes", "Factory content codes",
+                equipment.ContentCodes is { Count: > 0 } codes ? string.Join(" · ", codes) : null);
             Row("Car.Data.DailyTarget", "Daily charge target",
                 equipment.DailyChargeTarget is { } daily ? string.Format(culture, "{0} %", daily) : null);
             Row("Car.Data.PlugAndCharge", "Plug and charge", equipment.PlugAndCharge is { } plug
@@ -128,7 +162,6 @@ public sealed partial class App
             cards.Add(Take("powertrain", "Car.Data.Powertrain", "Powertrain & Specs", "Specifications"));
 
             Row("Car.Data.Doors", "Doors", equipment.Doors?.ToString(culture));
-            Row("Car.Data.ChargePort", "Charge port side", equipment.ChargePort);
             Row("Car.Data.DriverSide", "Driver side", equipment.DriverSide);
             cards.Add(Take("exterior", "Car.Data.Exterior", "Exterior & Styling", "Specifications"));
 
@@ -141,47 +174,212 @@ public sealed partial class App
 
         if (data.Software is { } software)
         {
-            Row("Car.Data.Update", "Update", software.State);
-            Row("Car.Data.UpdateVersion", "Update version", software.Version);
-            Row("Car.Data.UpdateTitle", "Update name", software.Title == software.Version ? null : software.Title);
-            Row("Car.Info.LastChecked", "Last checked", When(software.UpdatedAt), software.UpdatedAt);
-            Row("Car.Data.Scheduled", "Scheduled", When(software.ScheduledAt));
+            var installed = software.InstalledVersion
+                ?? (software.RawState is null or 0 or 9 ? software.Version : null);
+            var available = software.LatestAvailableVersion
+                ?? (software.RawState is null or 0 or 9 ? null : software.Version);
+            var failed = software.State.Contains("fail", StringComparison.OrdinalIgnoreCase)
+                || software.State.Contains("abort", StringComparison.OrdinalIgnoreCase);
+            Row("Car.Data.InstalledVersion", "Installed version", installed);
+            Row("Car.Data.AvailableVersion", "Available version", available, warning: true);
+            Row("Car.Data.UpdateAvailable", "Newer version available",
+                available is not null
+                && !string.Equals(available, installed, StringComparison.OrdinalIgnoreCase)
+                    ? Localized("Car.Data.Yes", "Yes")
+                    : null,
+                warning: true);
+            Row("Car.Data.Update", "Update state", software.State, warning: failed);
+            Row("Car.Data.UpdateTitle", "Update name",
+                software.Title == software.Version ? null : software.Title);
+            if (software.ScheduledAt is { } scheduled)
+            {
+                var by = software.ScheduleSetBy switch
+                {
+                    1 => Localized("Car.Data.SetByApp", "App"),
+                    2 => Localized("Car.Data.SetByCar", "Car display"),
+                    3 => Localized("Car.Data.SetByCloud", "Cloud"),
+                    _ => null
+                };
+                Row("Car.Data.Scheduled", "Install scheduled",
+                    by is null ? When(scheduled) : $"{When(scheduled)} ({by})", scheduled);
+            }
+
+            Row("Car.Data.ScheduleMinutes", "Installs in",
+                software.ScheduleRelativeMinutes is > 0 and { } minutes
+                    ? string.Format(culture, Localized("Car.Info.Minutes", "{0:0} min"), minutes) : null);
+            Row("Car.Data.InstallDuration", "Estimated install time",
+                software.EstimatedInstallDurationSeconds is > 0 and { } seconds
+                    ? string.Format(culture, Localized("Car.Data.Minutes", "{0:0} min"), seconds / 60d) : null);
+            Row("Car.Data.BuildCode", "Build code", software.QbCode);
+            Row("Car.Data.Originator", "Originator", software.Originator);
+            Row("Car.Data.SoftwareSummary", "Summary", software.ShortDescription);
+            Row("Car.Info.LastChecked", "Status reported", When(software.UpdatedAt), software.UpdatedAt);
+            foreach (var raw in software.RawFields ?? [])
+            {
+                Row("Car.Data.RawField", "Raw field", raw);
+            }
+
             cards.Add(Take("software", "Car.Data.Software", "Software", "Service"));
         }
 
         if (data.Trips is { } trips)
         {
             var at = trips.ReportedAt;
-            Row("Car.Info.Odometer", "Odometer", Distance(trips.OdometerKm ?? fallbackOdometerKm),
+            var odometer = Number(reading, VolvoProvider.OdometerKey) ?? trips.OdometerKm ?? fallbackOdometerKm;
+            var manualSpeed = trips.ManualSpeedKmH
+                ?? (Number(reading, "averageSpeedKmh") is { } manualAverage ? (int)manualAverage : null);
+            var automaticSpeed = trips.AutomaticSpeedKmH
+                ?? (Number(reading, "averageSpeedAutomaticKmh") is { } automaticAverage
+                    ? (int)automaticAverage : null);
+            Row("Car.Info.Odometer", "Total distance",
+                odometer is { } km
+                    ? format.FormatDistance(km, decimals: Math.Abs(km - Math.Round(km)) > 0.05 ? 1 : 0)
+                    : null,
                 trips.OdometerKm is null ? fallbackOdometerAt : at);
-            Row("Car.Data.TripManual", "Manual trip", Distance(trips.ManualKm), at);
-            Row("Car.Data.TripManualSpeed", "Manual trip average speed", Speed(trips.ManualSpeedKmH), at);
-            Row("Car.Data.TripAutomatic", "Automatic trip", Distance(trips.AutomaticKm), at);
-            Row("Car.Data.TripAutomaticSpeed", "Automatic trip average speed", Speed(trips.AutomaticSpeedKmH), at);
+            Row("Car.Data.TripManual", "Trip meter (TM)", Distance(trips.ManualKm), at);
+            Row("Car.Data.TripManualSpeed", "Average speed (TM)", Speed(manualSpeed), at);
+            Row("Car.Data.TripAutomatic", "Automatic trip (AT)", Distance(trips.AutomaticKm), at);
+            Row("Car.Data.TripAutomaticSpeed", "Average speed (AT)", Speed(automaticSpeed), at);
             Row("Car.Data.TripSinceCharge", "Since last charge", Distance(trips.SinceChargeKm), at);
-            Row("Car.Data.TripSinceChargeSpeed", "Since charge average speed",
+            Row("Car.Data.TripSinceChargeSpeed", "Average speed (charge)",
                 Speed(trips.SinceChargeSpeedKmH), at);
+            Row("Car.Data.TripElectric", "Electric driving", Distance(Number(reading, "electricDistanceKm")), at);
+            Row("Car.Data.TripFuel", "Combustion driving", Distance(Number(reading, "fuelDistanceKm")), at);
+            Row("Car.Data.TripRegenerated", "Regenerated energy",
+                Number(reading, "regeneratedEnergyKwh") is { } regen
+                    ? string.Format(culture, "{0:0.00} kWh", regen) : null, at);
+            Row("Car.Data.TripAverage", "Average speed",
+                Number(reading, "averageSpeedKmh") is { } overall
+                    ? Speed((int)Math.Round(overall)) : null, at);
             cards.Add(Take("trip-computer", "Car.Info.TripComputer", "Trip Computer & Odometer", "Specifications", at));
         }
 
         if (data.Connectivity is { } link)
         {
-            Row("Car.Data.Connection", "Connection", link.State, link.UpdatedAt);
+            Row("Car.Data.UsageMode", "Vehicle mode",
+                CarConnectivityText.UsageMode(link.UsageMode, Localized), link.UpdatedAt);
+            Row("Car.Data.Availability", "Availability",
+                Number(reading, NowTelemetry.VehicleAvailable) switch
+                {
+                    1d => Localized("Car.Data.ModeAvailable", "Available"),
+                    0d => Localized("Car.Data.ModeUnavailable", "Unavailable / asleep"),
+                    _ => null
+                }, link.UpdatedAt);
+            if (!string.IsNullOrWhiteSpace(link.State)
+                && !string.Equals(link.State, "Unknown", StringComparison.OrdinalIgnoreCase))
+            {
+                Row("Car.Data.Connection", "Reported connection", link.State, link.UpdatedAt);
+            }
             Row("Car.Data.Network", "Network", link.Network, link.UpdatedAt);
-            Row("Car.Data.Signal", "Signal", link.Signal, link.UpdatedAt);
-            Row("Car.Data.Wake", "Last wake reason", link.WakeReason, link.UpdatedAt);
+            Row("Car.Data.Signal", "Signal bars",
+                link.SignalBars is >= 0 and <= 4 and { } bars ? $"{bars}/4" : null, link.UpdatedAt);
+            Row("Car.Data.SignalStrength", "Signal strength",
+                string.Equals(link.Signal, "Unknown", StringComparison.OrdinalIgnoreCase) ? null : link.Signal,
+                link.UpdatedAt);
+            Row("Car.Data.Wake", "Awake because", link.WakeReason, link.UpdatedAt);
+            Row("Car.Data.ConnectivityHint", "Connection hint",
+                link.State switch
+                {
+                    "Connected" => Localized("Car.Data.ConnectedHint",
+                        "A reported connection does not guarantee that the car can accept a command immediately."),
+                    "Disconnected" or "Unavailable" => Localized("Car.Data.OfflineHint",
+                        "The car is not currently reachable; a command may wait until it wakes."),
+                    _ => null
+                }, link.UpdatedAt);
+            if (connectivityHistory is { Count: >= 2 })
+            {
+                var recent = connectivityHistory
+                    .Where(sample => sample.SignalBars is >= 0 and <= 4)
+                    .Take(12)
+                    .ToArray();
+                if (recent.Length >= 2)
+                {
+                    Row("Car.Data.SignalHistory", "Recent signal history",
+                        string.Join(" · ", recent.Select(sample => sample.SignalBars!.Value.ToString(culture))));
+                }
+
+                var wakes = connectivityHistory
+                    .Select(sample => sample.WakeReason)
+                    .Where(reason => !string.IsNullOrWhiteSpace(reason))
+                    .GroupBy(reason => reason!, StringComparer.CurrentCulture)
+                    .OrderBy(group => group.Key, StringComparer.CurrentCulture)
+                    .Select(group => $"{group.Key} ×{group.Count()}")
+                    .ToArray();
+                if (wakes.Length > 0)
+                {
+                    Row("Car.Data.RecentWakes", "Recent wake reasons", string.Join(" · ", wakes));
+                }
+            }
+
             cards.Add(Take("connectivity", "Car.Data.Connectivity", "Connectivity & Wake", "Access", link.UpdatedAt));
         }
 
         if (data.AirQuality is { } air)
         {
             var at = air.MeasuredAt;
-            Row("Car.Data.AirIndex", "Air quality index", air.Index?.ToString(culture), at);
+            var aqi = air.Index;
+            var band = aqi switch
+            {
+                <= 50 => Localized("Car.Data.AqiGood", "Good"),
+                <= 100 => Localized("Car.Data.AqiModerate", "Moderate"),
+                > 100 => Localized("Car.Data.AqiUnhealthy", "Unhealthy"),
+                _ => null
+            };
+            Row("Car.Data.AirIndex", "Air quality index",
+                aqi is { } index ? $"{index} AQI" + (band is null ? string.Empty : $" ({band})") : null,
+                at, warning: aqi > 100);
             Row("Car.Data.Pm25", "Cabin PM2.5", Particles(air.Pm25), at);
             Row("Car.Data.Pm10", "Cabin PM10", Particles(air.Pm10), at);
             Row("Car.Data.OutsidePm25", "Outside PM2.5", Particles(air.OutsidePm25), at);
-            Row("Car.Data.Filter", "Filter remaining",
-                air.FilterPercent is { } left ? string.Format(culture, "{0} %", left) : null, at);
+            Row("Car.Data.PurifierDelta", "Purifier effect",
+                air is { OutsidePm25: { } outside, Pm25: { } cabin } && outside > cabin
+                    ? string.Format(culture,
+                        Localized("Car.Data.PurifierDeltaValue", "{0} µg/m³ PM2.5 removed"), outside - cabin)
+                    : air is { OutsidePm25: not null, Pm25: not null }
+                        ? Localized("Car.Data.PurifierNoDelta", "No measurable reduction")
+                        : null, at);
+            Row("Car.Data.CleaningState", "Cleaning state", air.CleaningState, at,
+                warning: string.Equals(air.CleaningState, "Pending", StringComparison.Ordinal));
+            Row("Car.Data.CleaningRuntime", "Purification time left",
+                air.RuntimeRemainingMinutes is > 0 and { } runtime
+                    ? string.Format(culture, Localized("Car.Info.Minutes", "{0:0} min"), runtime) : null, at);
+            Row("Car.Data.CleaningStarted", "Cycle started", When(air.StartedAt), air.StartedAt);
+            Row("Car.Data.CleaningEnds", "Cycle ends", When(air.EndingAt), air.EndingAt);
+            Row("Car.Data.CleaningReason", "Started by", air.StartReason switch
+            {
+                1 => Localized("Car.Data.StartedByCar", "Car"),
+                2 => Localized("Car.Data.StartedByApp", "App"),
+                3 => Localized("Car.Data.StartedByTimer", "Timer"),
+                4 => Localized("Car.Data.StartedByKeep", "Keep climate"),
+                _ => null
+            }, at);
+            Row("Car.Data.LastCycle", "Last cycle", air.LastCycleValid switch
+            {
+                true => Localized("Car.Data.CycleComplete", "Completed normally"),
+                false => Localized("Car.Data.CycleIncomplete", "Did not complete"),
+                _ => null
+            }, at, warning: air.LastCycleValid == false);
+            Row("Car.Data.CleaningError", "Purifier status", air.ErrorKind switch
+            {
+                1 => Localized("Car.Data.CleaningErrorGeneric", "Error reported"),
+                2 => Localized("Car.Data.CleaningErrorInterrupted", "Cycle interrupted"),
+                _ => null
+            }, at, warning: air.ErrorKind is > 0);
+            Row("Car.Data.Filter", "HEPA filter remaining",
+                air.FilterPercent is { } left ? string.Format(culture, "{0} %", left) : null, at,
+                warning: air.FilterPercent is < 20);
+            if (FilterLifeEstimate(airHistory) is { } life)
+            {
+                Row("Car.Data.FilterLife", "Filter replacement (estimate)",
+                    string.Format(culture,
+                        Localized("Car.Data.FilterLifeValue", "≈ {0} days"), (int)Math.Round(life)));
+            }
+
+            foreach (var raw in air.RawFields ?? [])
+            {
+                Row("Car.Data.RawField", "Raw field", raw);
+            }
+
             cards.Add(Take("air-quality", "Car.Data.Air", "CleanZone Air Quality", "Access", at));
         }
 

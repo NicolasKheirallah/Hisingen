@@ -38,6 +38,32 @@ public sealed class BatteryHealthEstimatorTests
     }
 
     [TestMethod]
+    public void UnknownYearPhevHasNoModelPackReferenceInsteadOfZeroKwh()
+    {
+        var unknown = Vehicle(
+            powertrain: VehiclePowertrain.PlugInHybrid,
+            model: VehicleHealthModel.VolvoXC60,
+            modelYear: null,
+            battery: 50,
+            range: 40);
+
+        Assert.AreEqual(0d, unknown.FactoryUsableBatteryCapacityKwh);
+        Assert.AreEqual(0d, unknown.FactoryNominalBatteryCapacityKwh);
+        Assert.IsNull(unknown.MeasuredCapacityReference(null));
+        Assert.IsNull(BatteryHealthEstimator.Estimate(unknown));
+
+        var reported = unknown with { ReportedBatteryCapacityKwh = 18.8 };
+        Assert.AreEqual(18.8, reported.MeasuredCapacityReference(null)!.Value.Kwh, 1e-9);
+        Assert.AreEqual(CapacityReferenceSource.ProviderReported,
+            reported.MeasuredCapacityReference(null)!.Value.Source);
+
+        var dated = unknown with { ModelYear = "2023" };
+        Assert.AreEqual(14.9, dated.FactoryUsableBatteryCapacityKwh, 1e-9);
+        Assert.AreEqual(18.8, dated.FactoryNominalBatteryCapacityKwh, 1e-9);
+        Assert.IsNotNull(dated.MeasuredCapacityReference(null));
+    }
+
+    [TestMethod]
     public void FullChargeRangeDefinesStateOfHealth()
     {
         var estimate = BatteryHealthEstimator.Estimate(Vehicle(), Specification);

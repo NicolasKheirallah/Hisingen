@@ -247,7 +247,8 @@ public readonly record struct ActivationRequest(
     string DeepLink,
     DateTimeOffset? CreatedAt = null,
     bool Confirmed = false,
-    string VehicleReference = "");
+    string VehicleReference = "",
+    NotificationQuickAction QuickAction = NotificationQuickAction.Body);
 
 /// <summary>
 /// Single policy gate for banner activation. Disabled kinds and stale deliveries are dropped,

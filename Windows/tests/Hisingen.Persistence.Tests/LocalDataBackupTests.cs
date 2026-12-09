@@ -1,7 +1,10 @@
+using System.IO.Compression;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Hisingen.Domain;
 using Hisingen.Persistence.Export;
 using Hisingen.Persistence.History;
+using Hisingen.Persistence.Notifications;
 using Hisingen.Persistence.Preferences;
 using Hisingen.Persistence.Trips;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -67,6 +70,51 @@ public sealed class LocalDataBackupTests
         Assert.AreEqual("24h", new PreferencesStore(preferencesPath).Get(PreferenceKeys.TimeFormat));
         Assert.IsTrue(File.Exists(historyPath + ".pre-restore"));
         Assert.IsTrue(File.Exists(preferencesPath + ".pre-restore"));
+    }
+
+    [TestMethod]
+    public void ABackupCarriesTheNotificationClaimLedgerAndRestoresIt()
+    {
+        var history = new VehicleHistoryStore(historyPath);
+        var claimsPath = Path.Combine(root, "notification-claims.sqlite3");
+        var claims = new NotificationClaimStore(claimsPath);
+        var claimedAt = new DateTimeOffset(2026, 6, 1, 8, 0, 0, TimeSpan.Zero);
+        const string key = "2026-06-01|DailySummary|opaque-car";
+        Assert.IsTrue(claims.TryClaim(key, claimedAt));
+        var backupPath = Path.Combine(root, "claims-backup.zip");
+        var stores = new Dictionary<string, string>
+        {
+            ["history.sqlite3"] = historyPath,
+            ["notification-claims.sqlite3"] = claimsPath
+        };
+
+        var manifest = LocalDataBackup.Export(backupPath, stores);
+
+        Assert.HasCount(2, manifest.Files);
+        claims.Clear();
+        Assert.AreEqual(2, LocalDataBackup.Restore(backupPath, stores));
+        Assert.IsFalse(new NotificationClaimStore(claimsPath).TryClaim(key, claimedAt),
+            "The restored ledger still holds the claim.");
+    }
+
+    [TestMethod]
+    public void RestoreRefusesAStoreWhoseUserVersionDiffersFromTheManifest()
+    {
+        var history = new VehicleHistoryStore(historyPath);
+        history.Append(Scope, HistoryKind.Health, DateTimeOffset.UtcNow, """{"battery":90}""");
+        var backupPath = Path.Combine(root, "schema-backup.zip");
+        var stores = new Dictionary<string, string>
+        {
+            ["history.sqlite3"] = historyPath
+        };
+        LocalDataBackup.Export(backupPath, stores);
+        history.Append(Scope, HistoryKind.Health, DateTimeOffset.UtcNow, """{"battery":80}""");
+
+        RewriteManifestUserVersion(backupPath, "history.sqlite3", 999);
+
+        Assert.ThrowsExactly<InvalidDataException>(() => LocalDataBackup.Restore(backupPath, stores));
+        Assert.AreEqual(2L, new VehicleHistoryStore(historyPath).Count(Scope, HistoryKind.Health),
+            "A refused restore must not touch the live store.");
     }
 
     [TestMethod]
@@ -513,6 +561,28 @@ public sealed class LocalDataBackupTests
         Assert.AreEqual(1L, history.Count(Scope, HistoryKind.CabinClimate));
         Assert.AreEqual(1L, history.Count(Scope, HistoryKind.Fuel));
         Assert.AreEqual(1L, history.Count(Scope, HistoryKind.Maintenance));
+    }
+
+    private static void RewriteManifestUserVersion(string backupPath, string name, long version)
+    {
+        using var archive = ZipFile.Open(backupPath, ZipArchiveMode.Update);
+        var manifestEntry = archive.GetEntry("manifest.json")!;
+        LocalBackupManifest manifest;
+        using (var reader = new StreamReader(manifestEntry.Open()))
+        {
+            manifest = JsonSerializer.Deserialize<LocalBackupManifest>(reader.ReadToEnd())!;
+        }
+
+        manifestEntry.Delete();
+        var updated = manifest with
+        {
+            Files = manifest.Files
+                .Select(entry => entry.Name == name ? entry with { UserVersion = version } : entry)
+                .ToArray()
+        };
+        var replacement = archive.CreateEntry("manifest.json");
+        using var writer = new StreamWriter(replacement.Open());
+        writer.Write(JsonSerializer.Serialize(updated));
     }
 
     private static JsonObject MacBackup(bool includesCoordinates = false)

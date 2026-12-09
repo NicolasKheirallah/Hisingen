@@ -5,9 +5,13 @@ using Hisingen.Persistence.Refresh;
 namespace Hisingen.Persistence.Providers;
 
 /// <summary>The numeric Now readings together with the one health payload they came from. The
-/// provider hands the health half to <see cref="PolestarCarData"/> instead of asking C3 twice.</summary>
+/// provider hands the health half to <see cref="PolestarCarData"/> instead of asking C3 twice.
+/// The availability word and any undecoded battery wire fields travel beside the numbers.</summary>
 internal sealed record PolestarNowRead(
-    IReadOnlyDictionary<string, double?> Values, CarHealth? Health);
+    IReadOnlyDictionary<string, double?> Values,
+    CarHealth? Health,
+    string? UsageMode = null,
+    IReadOnlyList<string>? BatteryRawFields = null);
 
 internal sealed class PolestarNowClient(
     PolestarCommandClient transport, Func<DateTimeOffset>? now = null)
@@ -27,6 +31,8 @@ internal sealed class PolestarNowClient(
         var token = deadline.Token;
         var reads = new List<Task<IReadOnlyDictionary<string, double?>>>();
         CarHealth? carHealth = null;
+        string? usageMode = null;
+        ProtoMessage? batteryMessage = null;
         bool Enabled(AppFeature feature) => features.Contains(AppFeatures.Id(feature));
         void Add(Uri host, string path, ProtoWriter request, Action<ProtoMessage, Dictionary<string, double?>> decode,
             bool envelope = true) => reads.Add(ReadOneAsync(host, path, vin, accessToken, request, decode, envelope, token));
@@ -53,11 +59,20 @@ internal sealed class PolestarNowClient(
                 if (Enabled(AppFeature.VehicleAvailability))
                 {
                     Add(c3, "/services.vehiclestates.availability.AvailabilityService/GetLatestAvailability",
-                        vehicle, Availability);
+                        vehicle, (message, values) =>
+                        {
+                            Availability(message, values);
+                            usageMode = UsageMode(message);
+                        });
                 }
                 if (charging)
                 {
-                    Add(c3, "/services.vehiclestates.battery.BatteryService/GetLatestBattery", vehicle, Battery);
+                    Add(c3, "/services.vehiclestates.battery.BatteryService/GetLatestBattery", vehicle,
+                        (message, values) =>
+                        {
+                            Battery(message, values);
+                            batteryMessage = message;
+                        });
                 }
 
                 if (Enabled(AppFeature.ExteriorStatus) || Enabled(AppFeature.RemoteLocks) || Enabled(AppFeature.RemoteWindows))
@@ -111,7 +126,9 @@ internal sealed class PolestarNowClient(
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        return new PolestarNowRead(result, carHealth);
+        return new PolestarNowRead(
+            result, carHealth, usageMode,
+            batteryMessage is null ? null : BatteryRawFields(batteryMessage));
     }
 
     private async Task<IReadOnlyDictionary<string, double?>> ReadOneAsync(
@@ -199,6 +216,28 @@ internal sealed class PolestarNowClient(
             Put(values, NowTelemetry.AvailabilityReportedAt, Timestamp(message, 1));
         }
     }
+
+    /// <summary>Availability field 5 is the usage mode word, distinct from availability itself.</summary>
+    internal static string? UsageMode(ProtoMessage message) => message.Number(5) switch
+    {
+        1 => "ABANDONED",
+        2 => "INACTIVE",
+        3 => "CONVENIENCE",
+        4 => "ACTIVE",
+        5 => "DRIVING",
+        6 => "ENGINE_ON",
+        7 => "ENGINE_OFF",
+        _ => null
+    };
+
+    private static readonly IReadOnlySet<int> BatteryDecodedFields =
+        new HashSet<int> { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+            20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30 };
+
+    internal static IReadOnlyList<string>? BatteryRawFields(ProtoMessage message) =>
+        ProtoRawFields.Unknown(message, BatteryDecodedFields) is { Count: > 0 } fields
+            ? fields
+            : null;
 
     private static void Battery(ProtoMessage message, Dictionary<string, double?> values)
     {

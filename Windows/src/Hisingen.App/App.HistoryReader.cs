@@ -140,7 +140,7 @@ public sealed partial class App
                 .Select(receipt => new LogAuditRow(
                     receipt.IssuedAt,
                     receipt.Command.ToString(),
-                    AuditOutcome(receipt),
+                    CommandObservation.AuditOutcome(receipt),
                     receipt.ObservedAt is { } observed && observed >= receipt.IssuedAt
                         ? (observed - receipt.IssuedAt).TotalMilliseconds
                         : null,
@@ -153,20 +153,6 @@ public sealed partial class App
             return [];
         }
     }
-
-    private static string AuditOutcome(CommandReceiptRecord receipt) =>
-        receipt.OutcomeUncertain ? "Uncertain"
-        : receipt.State switch
-        {
-            CommandReceiptStatus.Confirmed => "Confirmed",
-            CommandReceiptStatus.Expired => "No observation",
-            _ => receipt.ProviderStage switch
-            {
-                ProviderCommandStage.Accepted => "Accepted",
-                ProviderCommandStage.Completed => "Completed",
-                _ => "Delivered"
-            }
-        };
 
     /// <summary>
     /// Hides, restores or reclassifies one trip. The host owns persistence; the page calls this

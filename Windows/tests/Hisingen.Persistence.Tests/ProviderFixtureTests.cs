@@ -439,9 +439,16 @@ public sealed class ProviderFixtureTests
         Assert.AreEqual(1d, result.Values[NowTelemetry.SteeringWheelHeating]);
         Assert.AreEqual(2d, result.Values["climateVentilation"]);
         Assert.AreEqual(1_716_299_980d, result.Values["climateSessionStartedAtUnixSeconds"]);
+        Assert.AreEqual(1d, result.Values[NowTelemetry.MainClimateState]);
         Assert.AreEqual(0d, result.Values[NowTelemetry.Cleaning]);
         Assert.AreEqual(25d, result.Values["airQualityIndex"]);
         Assert.AreEqual(8d, result.Values["particulateMatter25"]);
+
+        // The portal breakdown uses the same Wh keys the diagnostics card reads.
+        Assert.AreEqual(1_022_760d, result.Values["energyManualTripDrivingWh"]);
+        Assert.AreEqual(25_900d, result.Values["energySinceChargeDrivingWh"]);
+        Assert.IsFalse(result.Values.ContainsKey("energyManualTripDriving"));
+        Assert.AreEqual("INACTIVE", provider.CarData(VehicleScope)?.Connectivity?.UsageMode);
 
         var paths = transport.Calls.Select(uri => uri.AbsolutePath).ToArray();
         string[] chargingDomains =
@@ -482,6 +489,7 @@ public sealed class ProviderFixtureTests
     public async Task PolestarPortalOptionalDomainErrorsKeepSiblingReadingsAndStayExplicit()
     {
         var failOptional = false;
+        var forbidOptional = false;
         var odometerMeters = 42_150_800L;
         var transport = new FakePolestarTransport((uri, _) =>
         {
@@ -505,16 +513,20 @@ public sealed class ProviderFixtureTests
 
             if (path.EndsWith("/charging/target-soc", StringComparison.Ordinal))
             {
-                return failOptional
-                    ? PolestarHttpResponse.Json(404, """{"error":"missing"}""")
-                    : PolestarHttpResponse.Json(200, Text(PolestarTargetSoc));
+                return forbidOptional
+                    ? PolestarHttpResponse.Json(403, """{"error":"forbidden"}""")
+                    : failOptional
+                        ? PolestarHttpResponse.Json(404, """{"error":"missing"}""")
+                        : PolestarHttpResponse.Json(200, Text(PolestarTargetSoc));
             }
 
             if (path.EndsWith("/charging/amp-limit", StringComparison.Ordinal))
             {
-                return failOptional
-                    ? PolestarHttpResponse.Json(500, """{"error":"server"}""")
-                    : PolestarHttpResponse.Json(200, Text(PolestarAmpLimit));
+                return forbidOptional
+                    ? PolestarHttpResponse.Json(403, """{"error":"forbidden"}""")
+                    : failOptional
+                        ? PolestarHttpResponse.Json(500, """{"error":"server"}""")
+                        : PolestarHttpResponse.Json(200, Text(PolestarAmpLimit));
             }
 
             if (path.EndsWith("/charging/charge-locations", StringComparison.Ordinal))
@@ -590,6 +602,18 @@ public sealed class ProviderFixtureTests
         Assert.IsFalse(fresh.Values.ContainsKey(VolvoProvider.ChargingCurrentLimitKey));
         Assert.IsFalse(fresh.Values.ContainsKey("chargeLocationsCount"));
         Assert.IsFalse(fresh.Values.ContainsKey(NowTelemetry.ChargingOverride));
+
+        // A domain-scoped 403 is a permission on that endpoint, not a dead VIN bearer: the
+        // sibling battery and odometer still decode in the same refresh.
+        forbidOptional = true;
+        var forbidden = await NewPolestarProvider(transport, PolestarMode.DataPortal)
+            .ReadTelemetryAsync(VehicleScope, default, features);
+        Assert.AreEqual(78.5d, forbidden.Values["battery"]);
+        Assert.AreEqual(42_200d, forbidden.Values["odometer"]);
+        CollectionAssert.Contains(forbidden.FailedDomains.ToArray(), "target-soc");
+        CollectionAssert.Contains(forbidden.FailedDomains.ToArray(), "amp-limit");
+        Assert.IsTrue(forbidden.Warnings.Any(warning =>
+            warning.StartsWith("domain-forbidden:target-soc", StringComparison.Ordinal)));
     }
 
     [TestMethod]
@@ -849,6 +873,24 @@ public sealed class ProviderFixtureTests
         tokens.Adopt(new TokenLifecycle.Grant("fixture-access-token", null, 3600), Now);
         return new PolestarProvider(
             transport, new InMemoryCredentialStore(), tokens, () => Now, mode);
+    }
+
+    [TestMethod]
+    public async Task PolestarPortalKeepsUndecodedBatteryFieldsForTheDiagnosticsCard()
+    {
+        var battery = JsonNode.Parse(Text(PolestarBattery))!.AsObject();
+        battery["data"]!.AsObject()["futureBatteryField"] = 12.5;
+        var transport = new FakePolestarTransport((uri, _) =>
+            uri.AbsolutePath.EndsWith("/telemetry/battery", StringComparison.Ordinal)
+                ? PolestarHttpResponse.Json(200, battery.ToJsonString())
+                : PolestarHttpResponse.Json(200, Text(PolestarOdometer)));
+        var provider = NewPolestarProvider(transport, PolestarMode.DataPortal);
+
+        await provider.ReadTelemetryAsync(VehicleScope);
+
+        CollectionAssert.Contains(
+            provider.CarData(VehicleScope)!.BatteryRawFields!.ToArray(),
+            "futureBatteryField: 12.5");
     }
 
     private static FakePolestarTransport PortalFixtureTransport()

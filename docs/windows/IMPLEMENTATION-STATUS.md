@@ -1,6 +1,21 @@
 # Implementation status
 
-Baseline `a228c8aeb62f6f11df04d31aa4093c4edce816a6`. Local branch `feature/windows-foundation`.
+Baseline `a228c8aeb62f6f11df04d31aa4093c4edce816a6`. Local branch `main`.
+
+> **9 Dec 2026 P0 close-out.** Commit `2819e084` closes the release-blocking parity
+> backlog: trip segmentation, charging energy and tariff-aware cost, direct-charger merge,
+> currency/fallback honesty, history caps, backup import, period report and command audit,
+> Home Assistant response transport, Polestar Data Portal paths, command-grant matrix,
+> NexBlue result/token rotation, Volvo command-grant preservation, the Remote Command
+> Permissions destination, Car feature gates and controls, Unicode PDF export and a new
+> WinUI App test project. Evidence: solution x64 Release 0 warnings/0 errors; Domain
+> 842/842, Persistence 1355/1355, App 7/7; `dotnet format --verify-no-changes`, changelog,
+> shell-resource and documentation-link checks pass. The Windows literal-localization
+> ratchet still reports pre-existing English literals from the earlier parity pass, so
+> L10N-01 remains open. Live Polestar, Tibber, NexBlue and Perific probes pass; Volvo needs an
+> interactive sign-in and Home Assistant needs a live endpoint/token. Signed MSIX/App Installer,
+> ARM64 hardware and manual Narrator/DPI/keyboard evidence remain external.
+
 
 | Deliverable | Result |
 | --- | --- |

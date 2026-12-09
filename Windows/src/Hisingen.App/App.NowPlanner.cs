@@ -4,9 +4,11 @@ using Hisingen.App.Platform;
 using Hisingen.App.Views;
 using Hisingen.App.Views.Settings;
 using Hisingen.Domain;
+using Hisingen.Persistence.Commands;
 using Hisingen.Persistence.Energy;
 using Hisingen.Persistence.Http;
 using Hisingen.Persistence.Preferences;
+using Hisingen.Persistence.Providers;
 using Hisingen.Persistence.Refresh;
 using Hisingen.Persistence.Trips;
 
@@ -202,6 +204,10 @@ public sealed partial class App
         return figures with
         {
             SupportedCommands = supported,
+            // Local routine authoring can use the last profile after it expires (or the
+            // provider's implemented set before the first profile arrives). Sending still goes
+            // through the fresh capability and grant checks above.
+            RoutineCommands = scope is null ? null : KnownCommandCapabilitiesFor(scope),
             EnabledFeatures = EnabledFeaturesOf(),
             EngineRunning = Number(reading, NowTelemetry.EngineRunning) is { } engine && engine != 0,
             Software = software is null ? null : new PlanSoftwareStatus(
@@ -213,6 +219,47 @@ public sealed partial class App
                 software.State == "Scheduled")
         };
     }
+
+    /// <summary>
+    /// The commands a locally stored routine may offer while its editor is open. The fresh set is
+    /// preferred; a last-known profile keeps the choices stable after the profile expires, and
+    /// before any profile arrives the provider's implemented set is the only honest baseline.
+    /// </summary>
+    private IReadOnlySet<CommandCase> KnownCommandCapabilitiesFor(TripHistoryScope scope)
+    {
+        var profile = scope.Provider == PolestarProvider.ProviderName
+            && polestarCommandCapabilities is { } cached && cached.Scope == scope
+                ? cached.Profile
+                : null;
+        IReadOnlySet<CommandCase> known = scope.Provider == PolestarProvider.ProviderName
+            ? profile?.Supported ?? PolestarCommandClient.Supported
+            : CommandCapabilitiesFor(scope);
+        return known
+            .Where(command => commandSink?.Supports(command, scope) == true)
+            .Where(command => profile is null || ProfileAllowsForRoutine(profile, command))
+            .ToHashSet();
+    }
+
+    /// <summary>The profile flags that still have to be true for a locally authored step.</summary>
+    private static bool ProfileAllowsForRoutine(PolestarCommandProfile profile, CommandCase command) =>
+        command switch
+        {
+            CommandCase.SetChargeTarget =>
+                ProfileAllows(profile, VehicleCapability.ChargeTarget, command),
+            CommandCase.SetAmpLimit =>
+                ProfileAllows(profile, VehicleCapability.ChargingCurrentLimit, command),
+            CommandCase.SetGlobalChargeTimer =>
+                ProfileAllows(profile, VehicleCapability.ChargingSchedule, command),
+            CommandCase.SetClimateTimer or CommandCase.DeleteClimateTimer =>
+                ProfileAllows(profile, VehicleCapability.ClimateTimers, command),
+            CommandCase.CreateChargeLocationAtCar or CommandCase.UpdateChargeLocationAlias
+                or CommandCase.UpdateChargeLocationAmpLimit
+                or CommandCase.UpdateChargeLocationMinimumSoc
+                or CommandCase.SetChargeLocationOptimisedCharging
+                or CommandCase.DeleteChargeLocation =>
+                ProfileAllows(profile, VehicleCapability.ChargeLocations, command),
+            _ => true
+        };
 
     private PlanFigures ApplyPlannerPrices(PlanFigures figures, ReadingSnapshot? reading,
         double? battery, int? target, DateTimeOffset now, FleetVehicle? vehicle, bool stale)

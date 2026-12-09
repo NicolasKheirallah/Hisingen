@@ -24,6 +24,8 @@ internal sealed class LocalDataSection : IDisposable
     private readonly SettingsServiceContext context;
     private readonly Func<nint> windowHandle;
     private readonly TextBlock status;
+    private readonly ComboBox exportDataset;
+    private StackPanel? statisticsPanel;
     private StackPanel? apiLogPanel;
 
     public LocalDataSection(PreferencesStore preferences, SettingsServiceContext context, Func<nint> windowHandle)
@@ -32,13 +34,20 @@ internal sealed class LocalDataSection : IDisposable
         this.context = context;
         this.windowHandle = windowHandle;
         status = Status();
+        exportDataset = SettingsUi.Choice(
+            SettingsUi.Loc("Settings.LocalData.ExportDataset", "Dataset"),
+            DatasetOptions(),
+            SettingsHistoryDataset.Trips);
         context.Changed += Refresh;
 
         Content = SettingsUi.Rows(
             SettingsUi.Label(SettingsUi.Loc("Settings.LocalData.Stats", "Database"), "HisBodyTextStyle"),
             Statistics(),
-            SettingsUi.Label(SettingsUi.Loc("Settings.LocalData.ExportRecentTrips", "Export recent trips"), "HisBodyTextStyle"),
-            SettingsUi.Label(SettingsUi.Loc("Settings.LocalData.ExportRecentTripsNote", "Uses up to 12,000 recent readings and 3,000 trips for the selected vehicle; older trips may be missing. Precise locations are excluded."), "HisLabelTextStyle", muted: true),
+            SettingsUi.Label(SettingsUi.Loc("Settings.LocalData.ExportHistory", "Export history"), "HisBodyTextStyle"),
+            SettingsUi.Label(SettingsUi.Loc("Settings.LocalData.ExportRecentTripsNote",
+                "Choose one dataset. Recent trips use up to 3,000 rows; other datasets include every stored row for the selected vehicle. Precise locations are excluded."), "HisLabelTextStyle", muted: true),
+            SettingsUi.Row(
+                SettingsUi.Loc("Settings.LocalData.ExportDataset", "Dataset"), exportDataset),
             ExportButtons(),
             SettingsUi.Label(SettingsUi.Loc("Settings.LocalData.ApiLog", "API log inspector"), "HisBodyTextStyle"),
             ApiLog(),
@@ -93,27 +102,118 @@ internal sealed class LocalDataSection : IDisposable
     private void Refresh()
     {
         status.Text = string.Empty;
+        RenderStatistics();
         RenderApiLog();
     }
 
     private UIElement Statistics()
     {
-        var panel = new StackPanel { Spacing = 6 };
-        if (context.DatabaseStatistics.Count == 0)
+        var panel = new StackPanel { Spacing = 8 };
+        statisticsPanel = new StackPanel { Spacing = 4 };
+        panel.Children.Add(statisticsPanel);
+
+        var refresh = SettingsUi.Button(
+            SettingsUi.Loc("Settings.LocalData.RefreshStats", "Refresh statistics"),
+            SettingsUi.Loc("Settings.LocalData.RefreshStatsHelp",
+                "Re-reads row counts, file sizes and free space from each local database."));
+        var vacuum = SettingsUi.Button(
+            SettingsUi.Loc("Settings.LocalData.Vacuum", "Compact databases…"),
+            SettingsUi.Loc("Settings.LocalData.VacuumHelp",
+                "Rebuilds every local SQLite file and truncates its journal. No history is deleted."));
+        var checkpoint = SettingsUi.Button(
+            SettingsUi.Loc("Settings.LocalData.Checkpoint", "Checkpoint journals…"),
+            SettingsUi.Loc("Settings.LocalData.CheckpointHelp",
+                "Moves write-ahead journal rows into the main database files and truncates the journals."));
+        Button[] actions = [refresh, vacuum, checkpoint];
+        refresh.Click += (_, _) =>
         {
-            panel.Children.Add(SettingsUi.Label(
+            RenderStatistics();
+            status.Text = SettingsUi.Loc("Settings.LocalData.StatsRefreshed",
+                "Database statistics refreshed.");
+        };
+        vacuum.Click += (_, _) => _ = RunMaintenanceAsync(
+            SettingsBackupAction.Vacuum, actions);
+        checkpoint.Click += (_, _) => _ = RunMaintenanceAsync(
+            SettingsBackupAction.Checkpoint, actions);
+
+        var buttons = new NowWrapPanel { Children = { refresh, vacuum, checkpoint } };
+        panel.Children.Add(buttons);
+        RenderStatistics();
+        return panel;
+    }
+
+    private void RenderStatistics()
+    {
+        if (statisticsPanel is null)
+        {
+            return;
+        }
+
+        statisticsPanel.Children.Clear();
+        IReadOnlyList<string> lines;
+        try
+        {
+            lines = context.DatabaseStatisticsSource?.Invoke() ?? context.DatabaseStatistics;
+        }
+        catch (Exception)
+        {
+            lines = [];
+        }
+
+        if (lines.Count == 0)
+        {
+            statisticsPanel.Children.Add(SettingsUi.Label(
                 SettingsUi.Loc("Settings.LocalData.NoStats",
                     "Database statistics are not available in this build."),
                 "HisLabelTextStyle", muted: true));
-            return panel;
+            return;
         }
 
-        foreach (var line in context.DatabaseStatistics)
+        foreach (var line in lines)
         {
-            panel.Children.Add(SettingsUi.Label(line, "HisLabelTextStyle"));
+            statisticsPanel.Children.Add(SettingsUi.Label(line, "HisLabelTextStyle"));
+        }
+    }
+
+    private async Task RunMaintenanceAsync(
+        SettingsBackupAction action, IReadOnlyList<Button> actions)
+    {
+        if (BackupActionRequested is null)
+        {
+            status.Text = SettingsUi.Loc("Settings.LocalData.MaintenanceUnavailable",
+                "Database maintenance is not available in this build.");
+            return;
         }
 
-        return panel;
+        var completion = new TaskCompletionSource<SettingsActionResult>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        foreach (var button in actions)
+        {
+            button.IsEnabled = false;
+        }
+
+        try
+        {
+            BackupActionRequested.Invoke(this, new BackupActionArgs
+            {
+                Action = action,
+                Path = string.Empty,
+                Completion = completion
+            });
+            var result = await SettingsUi.AwaitResult(completion, message => status.Text = message);
+            status.Text = result.Message;
+            if (result.Succeeded)
+            {
+                RenderStatistics();
+            }
+        }
+        finally
+        {
+            foreach (var button in actions)
+            {
+                button.IsEnabled = true;
+            }
+        }
     }
 
     /// <summary>
@@ -217,9 +317,9 @@ internal sealed class LocalDataSection : IDisposable
     private UIElement ExportButtons()
     {
         var csv = SettingsUi.Button("CSV…", SettingsUi.Loc("Settings.LocalData.ExportCsvHelp",
-            "Export the available history rows as CSV."));
+            "Export the selected dataset as CSV."));
         var json = SettingsUi.Button("JSON…", SettingsUi.Loc("Settings.LocalData.ExportJsonHelp",
-            "Export the available history rows as JSON."));
+            "Export the selected dataset as JSON."));
         Button[] actions = [csv, json];
         csv.Click += (_, _) => _ = ExportAsync(HistoryExportFormat.Csv, actions);
         json.Click += (_, _) => _ = ExportAsync(HistoryExportFormat.Json, actions);
@@ -228,6 +328,23 @@ internal sealed class LocalDataSection : IDisposable
         buttons.Children.Add(json);
         return buttons;
     }
+
+    private static (string Label, SettingsHistoryDataset Value)[] DatasetOptions() =>
+    [
+        (SettingsUi.Loc("Settings.LocalData.Dataset.Trips", "Recent trips"), SettingsHistoryDataset.Trips),
+        (SettingsUi.Loc("Settings.LocalData.Dataset.ChargingSessions", "Charging sessions"), SettingsHistoryDataset.ChargingSessions),
+        (SettingsUi.Loc("Settings.LocalData.Dataset.Telemetry", "Telemetry"), SettingsHistoryDataset.Telemetry),
+        (SettingsUi.Loc("Settings.LocalData.Dataset.ChargingSamples", "Charging samples"), SettingsHistoryDataset.ChargingSamples),
+        (SettingsUi.Loc("Settings.LocalData.Dataset.BatteryHealth", "Battery health"), SettingsHistoryDataset.BatteryHealth),
+        (SettingsUi.Loc("Settings.LocalData.Dataset.AirQuality", "Air quality"), SettingsHistoryDataset.AirQuality),
+        (SettingsUi.Loc("Settings.LocalData.Dataset.TyrePressure", "Tyre pressure"), SettingsHistoryDataset.TyrePressure),
+        (SettingsUi.Loc("Settings.LocalData.Dataset.Warnings", "Warnings"), SettingsHistoryDataset.Warnings),
+        (SettingsUi.Loc("Settings.LocalData.Dataset.Connectivity", "Connectivity"), SettingsHistoryDataset.Connectivity),
+        (SettingsUi.Loc("Settings.LocalData.Dataset.CabinClimate", "Cabin climate"), SettingsHistoryDataset.CabinClimate),
+        (SettingsUi.Loc("Settings.LocalData.Dataset.Fuel", "Fuel"), SettingsHistoryDataset.Fuel),
+        (SettingsUi.Loc("Settings.LocalData.Dataset.Maintenance", "Maintenance"), SettingsHistoryDataset.Maintenance),
+        (SettingsUi.Loc("Settings.LocalData.Dataset.Activity", "Activity"), SettingsHistoryDataset.Activity)
+    ];
 
     private async Task ExportAsync(
         HistoryExportFormat format,
@@ -247,6 +364,7 @@ internal sealed class LocalDataSection : IDisposable
             return;
         }
 
+        var dataset = SettingsUi.Selected<SettingsHistoryDataset>(exportDataset);
         var completion = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         foreach (var action in actions)
         {
@@ -258,6 +376,7 @@ internal sealed class LocalDataSection : IDisposable
             ExportRequested.Invoke(this, new HistoryExportArgs
             {
                 Format = format,
+                Dataset = dataset,
                 IncludePreciseLocation = false,
                 Scope = scope,
                 Completion = completion
@@ -273,7 +392,8 @@ internal sealed class LocalDataSection : IDisposable
 
             try
             {
-                var picker = new FileSavePicker { SuggestedFileName = "hisingen-history" };
+                var name = DatasetFileStem(dataset);
+                var picker = new FileSavePicker { SuggestedFileName = name };
                 picker.FileTypeChoices.Add(format == HistoryExportFormat.Csv ? "CSV" : "JSON",
                     new List<string> { format == HistoryExportFormat.Csv ? ".csv" : ".json" });
                 InitializeWithWindow.Initialize(picker, windowHandle());
@@ -297,6 +417,23 @@ internal sealed class LocalDataSection : IDisposable
             }
         }
     }
+
+    private static string DatasetFileStem(SettingsHistoryDataset dataset) => dataset switch
+    {
+        SettingsHistoryDataset.Trips => "hisingen-trips",
+        SettingsHistoryDataset.ChargingSessions => "hisingen-charging-sessions",
+        SettingsHistoryDataset.Telemetry => "hisingen-telemetry",
+        SettingsHistoryDataset.ChargingSamples => "hisingen-charging-samples",
+        SettingsHistoryDataset.BatteryHealth => "hisingen-battery-health",
+        SettingsHistoryDataset.AirQuality => "hisingen-air-quality",
+        SettingsHistoryDataset.TyrePressure => "hisingen-tyre-pressure",
+        SettingsHistoryDataset.Warnings => "hisingen-warnings",
+        SettingsHistoryDataset.Connectivity => "hisingen-connectivity",
+        SettingsHistoryDataset.CabinClimate => "hisingen-cabin-climate",
+        SettingsHistoryDataset.Fuel => "hisingen-fuel",
+        SettingsHistoryDataset.Maintenance => "hisingen-maintenance",
+        _ => "hisingen-activity"
+    };
 
     private UIElement WipeButtons()
     {
@@ -406,6 +543,10 @@ internal sealed class LocalDataSection : IDisposable
             var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
             picker.FileTypeFilter.Add(".zip");
             picker.FileTypeFilter.Add(".json");
+            // Raw macOS SQLite files and SQLite databases are selectable so the host can explain
+            // why they are not imported instead of silently refusing the picker.
+            picker.FileTypeFilter.Add(".sqlite3");
+            picker.FileTypeFilter.Add(".db");
             InitializeWithWindow.Initialize(picker, windowHandle());
             var file = await picker.PickSingleFileAsync();
             return string.IsNullOrWhiteSpace(file?.Path) ? null : file.Path;

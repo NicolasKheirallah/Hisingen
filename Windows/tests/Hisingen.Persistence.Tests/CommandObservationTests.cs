@@ -21,6 +21,26 @@ public sealed class CommandObservationTests
         new("r", command, Issued, RequestedValue: requested);
 
     [TestMethod]
+    public void CommandsWithoutTelemetryProofAreAcknowledgedSuccesses()
+    {
+        var timer = Receipt(CommandCase.SetClimateTimer) with
+        {
+            ProviderStage = ProviderCommandStage.Accepted
+        };
+        var lockCommand = Receipt(CommandCase.Lock) with
+        {
+            ProviderStage = ProviderCommandStage.Accepted
+        };
+
+        Assert.AreEqual("Acknowledged", CommandObservation.AuditOutcome(timer));
+        Assert.AreEqual("Accepted", CommandObservation.AuditOutcome(lockCommand));
+        Assert.AreEqual("Confirmed", CommandObservation.AuditOutcome(
+            lockCommand with { State = CommandReceiptStatus.Confirmed }));
+        Assert.AreEqual("Uncertain", CommandObservation.AuditOutcome(
+            timer with { OutcomeUncertain = true }));
+    }
+
+    [TestMethod]
     public void ALimitIsProvedOnlyByALaterFetchThatShowsTheRequestedValue()
     {
         var receipt = Receipt(CommandCase.SetChargeTarget, 90);

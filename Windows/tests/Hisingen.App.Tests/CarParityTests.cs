@@ -18,6 +18,28 @@ public sealed class CarParityTests
 
     private static string Text(string key, string fallback) => fallback;
 
+    private static IReadOnlyList<CarInfoSection> Build(
+        CarInfoDetails details,
+        IReadOnlySet<AppFeature> features,
+        FactoryBuild? build = null,
+        bool vehicleSleeping = false,
+        bool redact = false) =>
+        CarInfoBuilder.Build(
+            specifications: null,
+            build: build,
+            details: details,
+            signedIn: true,
+            enabledFeatures: features,
+            capabilitySupported: true,
+            supportedCategories: null,
+            vehicleSleeping: vehicleSleeping,
+            locationConsent: true,
+            redact: redact,
+            now: Now,
+            format: Format,
+            age: Age,
+            text: Text);
+
     [TestMethod]
     public void AnElevenMinuteRestingCarIsNeitherOldNorStale()
     {
@@ -163,5 +185,95 @@ public sealed class CarParityTests
         var parking = sections.Single(section => section.AnchorId == "parking");
         var row = parking.Rows.Single(row => row.Label == "GPS coordinates");
         Assert.AreEqual("Withheld", row.ValueText);
+    }
+
+    [TestMethod]
+    public void BatteryHealthIsNotDrawnForACombustionCar()
+    {
+        var details = new CarInfoDetails
+        {
+            HealthState = new VehicleHealthState(
+                VehiclePowertrain.Combustion, VehicleHealthModel.VolvoXC60,
+                50, 700, 70, Now, "2024"),
+            BatteryHealth = new BatteryHealthEstimate(
+                95, 95, 5, 66.5, 70, null, null, Now, false,
+                BatteryHealthEstimator.FullChargeRangeMethod)
+        };
+
+        var sections = Build(details, Features(AppFeature.BatteryDiagnostics));
+        Assert.IsFalse(sections.Any(section => section.AnchorId == "battery-health"));
+    }
+
+    [TestMethod]
+    public void BatteryHealthCarriesPackNominalAndWarrantyReferenceForABev()
+    {
+        var details = new CarInfoDetails
+        {
+            HealthState = new VehicleHealthState(
+                VehiclePowertrain.BatteryElectric, VehicleHealthModel.Polestar2,
+                100, 480, 75, Now, "2024"),
+            BatteryHealth = new BatteryHealthEstimate(
+                95, 96, 5, 71.3, 75, 480, 480, Now, false,
+                BatteryHealthEstimator.FullChargeRangeMethod)
+        };
+
+        var section = Build(details, Features(AppFeature.BatteryDiagnostics))
+            .Single(candidate => candidate.AnchorId == "battery-health");
+        var labels = section.Rows.Select(row => row.Label).ToArray();
+
+        Assert.IsTrue(labels.Contains("Battery pack"));
+        Assert.IsTrue(labels.Contains("Typical warranty reference"));
+        Assert.IsTrue(labels.Contains("Last 100% calculation"));
+        Assert.AreEqual(95d, section.ProgressValue!.Value);
+    }
+
+    [TestMethod]
+    public void WarrantyBatteryDateAndDistanceStaySeparate()
+    {
+        var details = new CarInfoDetails
+        {
+            Warranty = new Warranty(
+                BatteryValidUntil: Now.AddYears(2),
+                BatteryLimitKm: 160_000,
+                OdometerKm: 170_000)
+        };
+
+        var section = Build(details, Features())
+            .Single(candidate => candidate.AnchorId == "warranty");
+        var date = section.Rows.Single(row => row.Label == "EV battery cover (date)");
+        var distance = section.Rows.Single(row => row.Label == "EV battery cover (distance)");
+
+        StringAssert.StartsWith(date.ValueText, "Covered until");
+        Assert.IsTrue(distance.IsWarning);
+        StringAssert.Contains(distance.ValueText, "remaining");
+    }
+
+    [TestMethod]
+    public void PowertrainOmitsFieldsTheBuildDidNotReport()
+    {
+        var build = new FactoryBuild(
+            "VIN", ModelName: "Polestar 2", DriveType: "AWD", EnginePowerKw: 300);
+        var details = new CarInfoDetails
+        {
+            HealthState = new VehicleHealthState(
+                VehiclePowertrain.BatteryElectric, VehicleHealthModel.Polestar2,
+                50, 300, null, Now, "2024")
+        };
+
+        var section = Build(details, Features(AppFeature.VehicleIdentity), build)
+            .Single(candidate => candidate.AnchorId == "powertrain");
+        var labels = section.Rows.Select(row => row.Label).ToArray();
+
+        Assert.IsTrue(labels.Contains("Architecture"));
+        Assert.IsTrue(labels.Contains("Drive type"));
+        Assert.IsFalse(labels.Contains("Transmission"));
+        Assert.IsFalse(labels.Contains("Gross weight"));
+    }
+
+    [TestMethod]
+    public void SoftwareWithoutAReportDoesNotClaimNotReportedRows()
+    {
+        var sections = Build(new CarInfoDetails(), Features(AppFeature.SoftwareUpdates));
+        Assert.IsFalse(sections.Any(section => section.AnchorId == "ota"));
     }
 }

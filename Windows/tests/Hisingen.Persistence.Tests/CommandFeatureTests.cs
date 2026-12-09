@@ -14,6 +14,10 @@ public sealed class CommandFeatureTests
         Assert.AreEqual(AppFeature.RemoteClimate, CommandFeature.For(CommandCase.StartClimate));
         Assert.AreEqual(AppFeature.RemoteCharging, CommandFeature.For(CommandCase.SetChargeTarget));
         Assert.AreEqual(AppFeature.RemoteSchedules, CommandFeature.For(CommandCase.SetClimateTimer));
+        Assert.AreEqual(AppFeature.RemoteCharging,
+            CommandFeature.For(CommandCase.CreateChargeLocationAtCar));
+        Assert.AreEqual(AppFeature.RemoteCharging,
+            CommandFeature.For(CommandCase.UpdateChargeLocationMinimumSoc));
         Assert.AreEqual(AppFeature.RemoteHonkFlash, CommandFeature.For(CommandCase.HonkAndFlash));
         Assert.AreEqual(AppFeature.RemoteLocks, CommandFeature.For(CommandCase.Lock));
         Assert.IsNull(CommandFeature.For((CommandCase)int.MaxValue));

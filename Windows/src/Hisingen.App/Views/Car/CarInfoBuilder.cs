@@ -48,11 +48,15 @@ public static class CarInfoBuilder
             SpecificationCategory.Powertrain => build?.DriveType is not null
                 || build?.EnginePowerKw is not null
                 || build?.GrossWeightKg is not null
+                || build?.Gearbox is not null
+                || build?.FuelType is not null
+                || details?.HealthState is not null
                 || details?.Card("powertrain") is { Rows.Count: > 0 },
             SpecificationCategory.Exterior => !string.IsNullOrWhiteSpace(build?.ExteriorColour)
                 || details?.Card("exterior") is { Rows.Count: > 0 },
             SpecificationCategory.Interior => !string.IsNullOrWhiteSpace(build?.Upholstery)
                 || build?.NumberOfSeats is not null
+                || build?.SteeringOrientation is not null
                 || details?.Card("interior") is { Rows.Count: > 0 },
             SpecificationCategory.Parking => details?.Card("parking") is { Rows.Count: > 0 },
             SpecificationCategory.Openings => details?.Card("openings") is { Rows.Count: > 0 },
@@ -115,7 +119,8 @@ public static class CarInfoBuilder
             SpecificationCategory category,
             string group,
             Func<List<CarInfoReading>> values,
-            string missingReason)
+            string missingReason,
+            bool showWhenEmpty = false)
         {
             if (!CategoryFeatureEnabled(category))
             {
@@ -130,7 +135,8 @@ public static class CarInfoBuilder
             // A switched-off feature is omitted, not relabelled as missing data. Sign-in and
             // capability refusals stay on the page with their own explanation, because the
             // reader cannot fix those by changing the reading.
-            if (!verdict.IsRenderable)
+            if (!verdict.IsRenderable
+                && !(showWhenEmpty && verdict.Code == SpecificationAvailabilityCode.NotReported))
             {
                 if (verdict.Code is SpecificationAvailabilityCode.NotReported
                     or SpecificationAvailabilityCode.SwitchedOff)
@@ -165,6 +171,10 @@ public static class CarInfoBuilder
                     admitted.Add(Reading(title, null, category,
                         text("Car.Info.RedactionWithheld", "Withheld - privacy redaction is on")));
                 }
+                else if (showWhenEmpty)
+                {
+                    admitted.Add(Reading(title, null, category, missingReason));
+                }
                 else
                 {
                     return null;
@@ -189,7 +199,7 @@ public static class CarInfoBuilder
                 row.Reason, row.IsPrivate, key: row.Key)));
         }
 
-        void AddCard(
+        CarInfoSection? AddCard(
             string id,
             string anchor,
             string title,
@@ -199,7 +209,7 @@ public static class CarInfoBuilder
         {
             if (FeatureForCard(id) is { } required && !FeatureEnabled(required))
             {
-                return;
+                return null;
             }
 
             var card = details?.Card(id);
@@ -217,10 +227,12 @@ public static class CarInfoBuilder
                     .ToArray();
                 if (rows.Length > 0)
                 {
-                    sections.Add(new CarInfoSection(anchor, card.Title, card.Group, rows));
+                    var added = new CarInfoSection(anchor, card.Title, card.Group, rows);
+                    sections.Add(added);
+                    return added;
                 }
 
-                return;
+                return null;
             }
 
             // A card with no provider answer is simply absent: the Car page does not invent a
@@ -228,7 +240,7 @@ public static class CarInfoBuilder
             // Loading, unreadable and empty answers are different: those are explicit states.
             if (card is null && !showWhenMissing)
             {
-                return;
+                return null;
             }
 
             var stateReason = state switch
@@ -242,11 +254,13 @@ public static class CarInfoBuilder
                     "Car.Info.State.Empty", "No entries reported for this vehicle"),
                 _ => card?.Reason ?? missingReason
             };
-            sections.Add(new CarInfoSection(anchor, title, group,
+            var stateSection = new CarInfoSection(anchor, title, group,
                 new CarInfoReading[]
                 {
                     new(title, null, reason: stateReason, valueMissingMeansNotReported: false)
-                }));
+                });
+            sections.Add(stateSection);
+            return stateSection;
         }
 
         // Specifications ---------------------------------------------------------------
@@ -345,26 +359,95 @@ public static class CarInfoBuilder
         AddCategory(SpecificationCategory.Powertrain, "Specifications", () =>
         {
             var rows = new List<CarInfoReading>();
+            void Add(string label, string? value, string? sourceNote = null)
+            {
+                if (!string.IsNullOrWhiteSpace(value))
+                {
+                    rows.Add(Reading(label, value, SpecificationCategory.Powertrain,
+                        sourceOverride: sourceNote));
+                }
+            }
+
+            var state = details?.HealthState;
+            var powertrain = state?.Powertrain ?? VehiclePowertrain.Unknown;
+            var electric = powertrain is VehiclePowertrain.BatteryElectric or VehiclePowertrain.PlugInHybrid;
+            Add(text("Car.Info.Architecture", "Architecture"), powertrain switch
+            {
+                VehiclePowertrain.BatteryElectric => text("Car.Info.PowertrainBev", "Battery electric"),
+                VehiclePowertrain.PlugInHybrid => text("Car.Info.PowertrainPhev", "Plug-in hybrid"),
+                VehiclePowertrain.MildHybrid => text("Car.Info.PowertrainMhev", "Mild hybrid"),
+                VehiclePowertrain.Combustion => text("Car.Info.PowertrainIce", "Combustion"),
+                _ => null
+            });
             if (build is not null)
             {
-                void Add(string label, string? value) =>
-                    rows.Add(Reading(label, value, SpecificationCategory.Powertrain));
-
                 Add(text("CarSpecDriveType", "Drive type"), build.DriveType);
                 Add(text("CarSpecEnginePower", "Engine power"),
                     build.EnginePowerKw is { } power ? power.ToString("0.#", number) + " kW" : null);
-                Add(text("CarSpecGearbox", "Gearbox"), build.Gearbox);
+                Add(text("CarSpecGearbox", "Transmission"), build.Gearbox);
                 Add(text("CarSpecGrossWeight", "Gross weight"),
                     build.GrossWeightKg is { } weight ? weight.ToString("N0", number) + " kg" : null);
-                Add(text("Car.Info.CapacityReference", "Capacity reference"),
-                    details?.HealthState?.ReportedBatteryCapacityKwh is { } capacity
-                        ? string.Format(number, "{0:0.#} kWh", capacity)
-                        : null);
-                Add(text("Car.Info.WltpReference", "WLTP note"),
-                    details?.HealthState?.ReferenceElectricWltpRangeKm is { } wltp
-                        ? Format("Car.Info.WltpReferenceValue", "{0} electric WLTP reference",
-                            format.FormatDistance(wltp, decimals: 0))
-                        : null);
+            }
+
+            if (electric && state is not null)
+            {
+                var reference = state.MeasuredCapacityReference(details?.BatteryOverride);
+                if (reference is { } capacityReference && capacityReference.Kwh > 0)
+                {
+                    var label = capacityReference.Source switch
+                    {
+                        CapacityReferenceSource.UserEntered =>
+                            text("Car.Info.UserCapacity", "User-entered usable capacity"),
+                        CapacityReferenceSource.ProviderReported =>
+                            text("Car.Info.ReportedCapacity", "Reported battery capacity"),
+                        _ => text("Car.Info.ModelCapacity", "Model-reference battery capacity")
+                    };
+                    Add(label, string.Format(number, "{0:0.#} kWh", capacityReference.Kwh),
+                        capacityReference.Source == CapacityReferenceSource.ModelReference
+                            ? text("Car.Info.ModelCapacitySource",
+                                "Static model-family reference, not provider telemetry")
+                            : null);
+                }
+
+                var userWltp = details?.BatteryOverride?.WltpRangeKm;
+                var wltp = userWltp is > 0 ? userWltp : state.ReferenceElectricWltpRangeKm;
+                if (wltp is > 0 and { } wltpRange)
+                {
+                    Add(userWltp is not null
+                            ? text("Car.Info.UserWltp", "User-entered WLTP range")
+                            : text("Car.Info.ModelWltp", "Model-reference WLTP range"),
+                        format.FormatDistance(wltpRange, decimals: 0),
+                        userWltp is not null
+                            ? text("Car.Info.UserWltpSource", "VIN-specific reference entered in Settings")
+                            : text("Car.Info.ModelWltpSource",
+                                "Static model-family benchmark, not a VIN-specific rating"));
+                }
+            }
+
+            Add(text("Car.Info.ChargePortReference", "Charge port reference"), details?.ChargePort);
+            Add(text("CarSpecFuelType", "Fuel type"), build?.FuelType ?? details?.FuelType);
+            if (details?.FuelLevelPercent is { } fuel)
+            {
+                Add(text("Car.Info.FuelLevel", "Fuel level"),
+                    string.Format(number, "{0:0} %", fuel));
+            }
+
+            if (details?.AverageFuelConsumptionLPer100Km is { } averageFuel and > 0)
+            {
+                Add(text("Car.Info.AverageFuelConsumption", "Average fuel consumption"),
+                    format.FormatFuelEconomy(averageFuel));
+            }
+
+            if (details?.AutomaticFuelConsumptionLPer100Km is { } automaticFuel and > 0)
+            {
+                Add(text("Car.Info.AverageFuelConsumptionAutomatic", "Average fuel consumption (AT)"),
+                    format.FormatFuelEconomy(automaticFuel));
+            }
+
+            if (details?.ContentCodes is { Count: > 0 } contentCodes)
+            {
+                Add(text("Car.Info.ContentCodes", "Factory content codes"),
+                    string.Join(" · ", contentCodes));
             }
 
             AddCardRows(rows, "powertrain");
@@ -390,11 +473,18 @@ public static class CarInfoBuilder
             var rows = new List<CarInfoReading>();
             if (build is not null)
             {
-                void Add(string label, string? value) =>
-                    rows.Add(Reading(label, value, SpecificationCategory.Interior));
+                void Add(string label, string? value)
+                {
+                    if (!string.IsNullOrWhiteSpace(value))
+                    {
+                        rows.Add(Reading(label, value, SpecificationCategory.Interior));
+                    }
+                }
 
-                Add(text("CarSpecUpholstery", "Upholstery"), build.Upholstery);
+                Add(text("CarSpecUpholstery", "Interior trim"), build.Upholstery);
                 Add(text("CarSpecSeats", "Seats"), build.NumberOfSeats?.ToString(number));
+                Add(text("CarSpecSteeringOrientation", "Steering orientation"),
+                    SteeringOrientation(build.SteeringOrientation, text));
             }
 
             AddCardRows(rows, "interior");
@@ -510,9 +600,17 @@ public static class CarInfoBuilder
             text("Car.Info.ConnectivityMissing",
                 "No signal, wake reason or connectivity history was supplied."));
 
-        AddCard("air-quality", "air-quality",
+        var airQuality = AddCard("air-quality", "air-quality",
             text("Car.Info.AirQuality", "CleanZone Air Quality"), "Access",
-            text("Car.Info.AirQualityMissing", "No AQI, particulate or HEPA-life reading was supplied."));
+            text("Car.Info.AirQualityMissing", "No AQI, particulate or HEPA-life reading was supplied."),
+            showWhenMissing: details?.AirQualityRawFields is { Count: > 0 });
+        if (airQuality is not null && details?.AirQualityRawFields is { Count: > 0 } airRaw)
+        {
+            var airSource = details?.Provenance ?? CarInfoProvenance.None;
+            airQuality.AddRows(airRaw.Select(raw =>
+                new CarInfoReading(text("Car.Info.RawField", "Raw field"), raw,
+                    airSource.Source, airSource.ReportedAt)));
+        }
 
         // Service ----------------------------------------------------------------------
         AddCategory(SpecificationCategory.Service, "Service", () =>
@@ -579,34 +677,35 @@ public static class CarInfoBuilder
             var rows = new List<CarInfoReading>();
             if (details?.Warranty is { } warranty)
             {
-                void Add(string label, string? value, string? reason = null, string? sourceNote = null) =>
-                    rows.Add(new CarInfoReading(label, value, sourceNote ?? details.Provenance.Source,
-                        details.Provenance.ReportedAt, reason));
-
-                void Coverage(string label, WarrantyCoverage coverage, DateTimeOffset? until)
+                void Add(string label, string? value, bool warning = false, string? reason = null,
+                    string? sourceNote = null)
                 {
-                    // A missing end date is unknown cover, not an expired or covered claim. The row
-                    // simply stays out; the in-service date and plan are the records that exist.
-                    if (coverage == WarrantyCoverage.Unknown || until is not { } date)
+                    if (!string.IsNullOrWhiteSpace(value) || reason is not null)
+                    {
+                        rows.Add(new CarInfoReading(
+                            label, value, sourceNote ?? details.Provenance.Source,
+                            details.Provenance.ReportedAt, reason, isWarning: warning));
+                    }
+                }
+
+                void Coverage(string label, DateTimeOffset? until, DateTimeOffset at,
+                    string? sourceNote = null)
+                {
+                    if (until is not { } date)
                     {
                         return;
                     }
 
-                    Add(label, coverage == WarrantyCoverage.Covered
-                        ? Format("Car.Info.WarrantyCoveredUntil", "Covered until {0:d}", date)
-                        : Format("Car.Info.WarrantyExpiredOn", "Expired on {0:d}", date));
+                    var expired = date < at;
+                    Add(label,
+                        expired
+                            ? Format("Car.Info.WarrantyExpiredOn", "Expired on {0:d}", date)
+                            : Format("Car.Info.WarrantyCoveredUntil", "Covered until {0:d}", date),
+                        warning: expired, sourceNote: sourceNote);
                 }
 
-                if (!string.IsNullOrWhiteSpace(warranty.PlanName))
-                {
-                    Add(text("Car.Info.WarrantyPlan", "Plan"), warranty.PlanName);
-                }
-
-                if (!string.IsNullOrWhiteSpace(warranty.Status))
-                {
-                    Add(text("Car.Info.WarrantyStatus", "Status"), warranty.Status);
-                }
-
+                Add(text("Car.Info.WarrantyPlan", "Plan"), warranty.PlanName);
+                Add(text("Car.Info.WarrantyStatus", "Status"), warranty.Status);
                 if (warranty.InServiceDate is { } inService)
                 {
                     Add(text("Car.Info.InServiceDate", "In-service date"),
@@ -615,32 +714,46 @@ public static class CarInfoBuilder
                             "Entered by the reader; the vehicle API does not report this date"));
                 }
 
-                Coverage(text("Car.Info.FactoryCover", "Factory cover"), warranty.FactoryCoverage(now), warranty.FactoryValidUntil);
-                Coverage(text("Car.Info.BatteryCover", "Battery cover"), warranty.BatteryCoverage(now), warranty.BatteryValidUntil);
-                Coverage(text("Car.Info.RoadsideCover", "Roadside cover"), warranty.RoadsideCoverage(now), warranty.RoadsideValidUntil);
-                Coverage(text("Car.Info.CorrosionCover", "Corrosion cover"), warranty.CorrosionCoverage(now), warranty.CorrosionValidUntil);
-                Coverage(text("Car.Info.DigitalServicesCover", "Digital services"), warranty.DigitalServicesCoverage(now), warranty.DigitalServicesValidUntil);
+                Coverage(text("Car.Info.FactoryCover", "Manufacturer warranty"),
+                    warranty.FactoryValidUntil, now);
+                if (warranty.BatteryValidUntil is { } batteryUntil)
+                {
+                    Coverage(text("Car.Info.BatteryCoverDate", "EV battery cover (date)"),
+                        batteryUntil, now);
+                }
+
                 if (warranty.BatteryLimitKm is { } limit)
                 {
-                    Add(text("Car.Info.BatteryLimit", "Battery distance limit"),
-                        format.FormatDistance(limit, decimals: 0));
+                    var odometer = warranty.OdometerKm;
+                    var expired = odometer >= limit;
+                    var remaining = warranty.BatteryKilometresRemaining;
+                    Add(text("Car.Info.BatteryCoverDistance", "EV battery cover (distance)"),
+                        remaining is { } left
+                            ? Format("Car.Info.BatteryDistanceRemaining", "{0} remaining of {1}",
+                                format.FormatDistance(left, decimals: 0),
+                                format.FormatDistance(limit, decimals: 0))
+                            : Format("Car.Info.BatteryDistanceLimit", "Limit {0}",
+                                format.FormatDistance(limit, decimals: 0)),
+                        warning: expired,
+                        reason: odometer is null
+                            ? text("Car.Info.WarrantyRemainingMissing",
+                                "An odometer reading is needed to calculate the remaining distance")
+                            : null,
+                        sourceNote: odometer is null
+                            ? text("Car.Info.WarrantyDistanceSource",
+                                "Distance limit reported by the warranty record")
+                            : null);
                 }
 
-                if (warranty.BatteryKilometresRemaining is { } remaining)
-                {
-                    Add(text("Car.Info.BatteryRemaining", "Battery cover remaining"),
-                        format.FormatDistance(remaining, decimals: 0));
-                }
-                else if (warranty.BatteryLimitKm is not null)
-                {
-                    Add(text("Car.Info.BatteryRemaining", "Battery cover remaining"), null,
-                        text("Car.Info.WarrantyRemainingMissing",
-                            "Both the distance limit and an odometer reading are needed"));
-                }
-
+                Coverage(text("Car.Info.RoadsideCover", "Roadside assistance"),
+                    warranty.RoadsideValidUntil, now);
+                Coverage(text("Car.Info.CorrosionCover", "Corrosion protection"),
+                    warranty.CorrosionValidUntil, now);
+                Coverage(text("Car.Info.DigitalServicesCover", "Digital services"),
+                    warranty.DigitalServicesValidUntil, now);
                 if (warranty.IncludedMaintenance is { } included)
                 {
-                    Add(text("Car.Info.Maintenance", "Maintenance included"),
+                    Add(text("Car.Info.Maintenance", "Scheduled maintenance"),
                         included
                             ? text("Car.Info.WarrantyIncluded", "Included")
                             : text("Car.Info.WarrantyNotIncluded", "Not included"));
@@ -653,40 +766,58 @@ public static class CarInfoBuilder
             }
 
             return rows;
-        }, text("Car.Info.WarrantyMissing", "No warranty or protection record was reported."));
+        }, text("Car.Info.WarrantyPrompt",
+            "Add the in-service date from your warranty documents to see cover dates."),
+            showWhenEmpty: true);
 
         AddCategory(SpecificationCategory.Ota, "Service", () =>
         {
             var rows = new List<CarInfoReading>();
-            rows.Add(Reading(text("Car.Info.Version", "Version"),
-                build is not null && !string.IsNullOrWhiteSpace(build.SoftwareVersion) ? build.SoftwareVersion : null,
-                SpecificationCategory.Ota,
-                text("Car.Info.SoftwareVersionMissing", "The factory build did not report a software version")));
+            if (build is not null && !string.IsNullOrWhiteSpace(build.SoftwareVersion))
+            {
+                rows.Add(Reading(text("Car.Info.Version", "Installed version"),
+                    build.SoftwareVersion, SpecificationCategory.Ota));
+            }
 
             var card = details?.Card("software");
             if (card is not null)
             {
-                rows.AddRange(card.Rows.Select(row => new CarInfoReading(row.Label, row.Value,
-                    row.Source ?? card.Provenance.Source, row.ReportedAt ?? card.Provenance.ReportedAt,
-                    row.Reason, row.IsPrivate)));
-            }
-            else
-            {
-                rows.Add(new CarInfoReading(text("Car.Info.Update", "Update"), null,
-                    reason: text("Car.Info.UpdateMissing", "The provider did not report an update state"),
-                    valueMissingMeansNotReported: false));
-                rows.Add(new CarInfoReading(text("Car.Info.LastChecked", "Last checked"), null,
-                    reason: text("Car.Info.LastCheckedMissing",
-                        "The provider did not report when software was last checked"),
-                    valueMissingMeansNotReported: false));
+                foreach (var row in card.Rows)
+                {
+                    rows.Add(new CarInfoReading(row.Label, row.Value,
+                        row.Source ?? card.Provenance.Source,
+                        row.ReportedAt ?? card.Provenance.ReportedAt,
+                        row.Reason, row.IsPrivate, isWarning: row.IsWarning));
+                }
+
+                var failed = card.Rows.Any(row =>
+                    row.Label.Contains("state", StringComparison.OrdinalIgnoreCase)
+                    && (row.Value?.Contains("fail", StringComparison.OrdinalIgnoreCase) == true
+                        || row.Value?.Contains("abort", StringComparison.OrdinalIgnoreCase) == true));
+                if (failed)
+                {
+                    rows.Add(new CarInfoReading(
+                        text("Car.Info.UpdateFailed", "Update failed"),
+                        text("Car.Info.UpdateFailedExplanation",
+                            "The backend recorded a failed update event. This is an event record, not a live vehicle fault. A Polestar workshop can apply the update directly if it keeps failing."),
+                        card.Provenance.Source, card.Provenance.ReportedAt,
+                        isWarning: true));
+                }
             }
 
-            rows.Add(new CarInfoReading(text("Car.Info.ReleaseNotes", "Release notes"),
-                details?.ReleaseNotes, details?.Provenance.Source,
-                details?.Provenance.ReportedAt,
-                details?.ReleaseNotes is null
-                    ? text("Car.Info.ReleaseNotesMissing", "Release notes are not available for this build")
-                    : null));
+            if (!string.IsNullOrWhiteSpace(details?.ReleaseNotes))
+            {
+                rows.Add(new CarInfoReading(text("Car.Info.ReleaseNotes", "Release notes"),
+                    details.ReleaseNotes, details.Provenance.Source,
+                    details.Provenance.ReportedAt));
+            }
+
+            foreach (var raw in details?.SoftwareRawFields ?? Array.Empty<string>())
+            {
+                rows.Add(new CarInfoReading(text("Car.Info.RawField", "Raw field"), raw,
+                    details?.Provenance.Source, details?.Provenance.ReportedAt));
+            }
+
             return rows;
         }, text("Car.Info.SoftwareMissing", "No software build or update state was reported."));
 
@@ -696,80 +827,146 @@ public static class CarInfoBuilder
             showWhenMissing: true);
 
         // Battery ----------------------------------------------------------------------
-        if (FeatureEnabled(AppFeature.BatteryDiagnostics)
-            && (details?.BatteryHealth is not null || details?.HealthState is not null))
+        var batteryState = details?.HealthState;
+        var electric = batteryState?.Powertrain is VehiclePowertrain.BatteryElectric
+            or VehiclePowertrain.PlugInHybrid;
+        if (FeatureEnabled(AppFeature.BatteryDiagnostics) && electric && batteryState is { } battery)
         {
             var batteryRows = new List<CarInfoReading>();
+            var source = details?.Provenance.Source ?? CarInfoProvenance.None.Source;
+            var reported = details?.Provenance.ReportedAt;
+            void Add(string label, string? value, bool warning = false, string? reason = null,
+                string? sourceNote = null)
+            {
+                if (!string.IsNullOrWhiteSpace(value) || reason is not null)
+                {
+                    batteryRows.Add(new CarInfoReading(
+                        label, value, sourceNote ?? source, reported, reason, isWarning: warning));
+                }
+            }
+
+            // An unknown-year SPA plug-in hybrid has no model pack reference. Its factory
+            // figures are zero, which means unknown, so the row must not claim a 0 kWh pack.
+            void AddPackRow()
+            {
+                if (battery.FactoryUsableBatteryCapacityKwh > 0
+                    && battery.FactoryNominalBatteryCapacityKwh > 0)
+                {
+                    Add(text("Car.Info.BatteryPack", "Battery pack"),
+                        Format("Car.Info.BatteryPackValue", "{0:0.#} kWh usable / {1:0.#} kWh nominal (model reference)",
+                            battery.FactoryUsableBatteryCapacityKwh,
+                            battery.FactoryNominalBatteryCapacityKwh),
+                        sourceNote: text("Car.Info.BatteryPackSource",
+                            "Manufacturer model reference, not a measured pack"));
+                }
+            }
+
             if (details?.BatteryHealth is { } health)
             {
-                var source = details.Provenance.Source;
-                var reported = details.Provenance.ReportedAt ?? health.RecordedAt;
-                void Add(string label, string? value, string? reason = null, string? sourceNote = null) =>
-                    batteryRows.Add(new CarInfoReading(label, value, sourceNote ?? source, reported, reason));
-
-                Add(text("Car.Info.StateOfHealth", "State of health"),
-                    health.StateOfHealthPercent.ToString("0.#", number) + " %");
-                Add(text("Car.Info.Degradation", "Degradation"),
-                    health.DegradationPercent.ToString("0.#", number) + " %");
-                Add(text("Car.Info.UsableCapacity", "Estimated usable capacity"),
-                    Format("Car.Info.UsableCapacityValue", "{0} kWh of {1} kWh reference",
-                        health.EstimatedUsableCapacityKwh.ToString("0.#", number),
-                        health.ReferenceUsableCapacityKwh.ToString("0.#", number)));
+                reported ??= health.RecordedAt;
+                Add(text("Car.Info.StateOfHealth", "Calculated state of health (SoH)"),
+                    health.StateOfHealthPercent.ToString("0.#", number) + " %",
+                    warning: health.StateOfHealthPercent < 80);
+                Add(text("Car.Info.Degradation", "Calculated degradation"),
+                    health.DegradationPercent.ToString("0.#", number) + " %",
+                    warning: health.DegradationPercent > 15);
+                if (health.ReferenceUsableCapacityKwh > 0)
+                {
+                    var nominal = battery.FactoryNominalBatteryCapacityKwh;
+                    Add(text("Car.Info.UsableCapacity", "Estimated usable capacity"),
+                        nominal > 0
+                            ? Format("Car.Info.UsableCapacityValue",
+                                "{0:0.#} kWh of {1:0.#} kWh reference ({2:0.#} kWh nominal)",
+                                health.EstimatedUsableCapacityKwh,
+                                health.ReferenceUsableCapacityKwh,
+                                nominal)
+                            : Format("Car.Info.UsableCapacityValueNoNominal",
+                                "{0:0.#} kWh of {1:0.#} kWh reference",
+                                health.EstimatedUsableCapacityKwh,
+                                health.ReferenceUsableCapacityKwh));
+                }
                 Add(text("Car.Info.RawStateOfHealth", "Raw estimate"),
                     health.RawStateOfHealthPercent.ToString("0.#", number) + " %",
                     sourceNote: text("Car.Info.BatteryHealthSource",
                         "Diagnostic figure behind the capped display value"));
                 Add(text("Car.Info.Method", "Method"), health.Method);
-                Add(text("Car.Info.Methodology", "Methodology"),
-                    text("Car.Info.MethodologySummary", BatteryHealthEstimate.MethodologySummary),
-                    sourceNote: text("Car.Info.BatteryMethodSource",
-                        "Estimate definition, not a vehicle reading"));
-                Add(text("Car.Info.FullChargeRange", "Full-charge range"),
-                    health.FullChargeRangeKm is { } range ? format.FormatDistance(range, decimals: 0) : null);
-                Add(text("Car.Info.Remembered", "Remembered estimate"),
+                if (health.FullChargeRangeKm is { } range)
+                {
+                    Add(text("Car.Info.FullChargeRange", "Range at 100% charge"),
+                        format.FormatDistance(range, decimals: 0));
+                }
+
+                if (health.WltpReferenceRangeKm is { } wltp)
+                {
+                    Add(text("Car.Info.WltpUsed", "WLTP range used"),
+                        format.FormatDistance(wltp, decimals: 0));
+                }
+
+                Add(text("Car.Info.LastCalculation", "Last 100% calculation"),
+                    health.RecordedAt.ToLocalTime().ToString("g", number));
+                Add(text("Car.Info.Remembered", "Estimate status"),
                     health.IsRemembered
                         ? text("Car.Info.BatteryRememberedStored", "Stored from an earlier full charge")
                         : text("Car.Info.BatteryRememberedComputed", "Computed from the current reading"));
+                AddPackRow();
+                Add(text("Car.Info.WarrantyReference", "Typical warranty reference"),
+                    text("Car.Info.WarrantyReferenceValue", "70% / 160,000 km (8 years)"),
+                    sourceNote: text("Car.Info.WarrantyReferenceSource",
+                        "General reference only; verify the vehicle documents"));
 
                 if (details.BatteryHistory is { Count: > 0 })
                 {
                     foreach (var milestone in details.BatteryHistory.Take(3))
                     {
-                        Add(milestone.Timestamp.ToString("d", number),
+                        Add(milestone.Timestamp.ToLocalTime().ToString("d", number),
                             milestone.StateOfHealthPct.ToString("0.#", number) + " %",
                             sourceNote: milestone.MeasurementSource
                                 ?? text("Car.Info.BatteryMilestoneSource", "Stored health milestone"));
                     }
                 }
             }
-            else if (details?.HealthState is { } state)
+            else
             {
-                batteryRows.Add(new CarInfoReading(text("Car.Info.StateOfHealth", "State of health"), null,
-                    details.Provenance.Source, details.Provenance.ReportedAt,
-                    text("Car.Info.BatteryHealthMissing",
-                        "A full-charge range or a high-confidence charging session with a pack reference is required")));
-                batteryRows.Add(new CarInfoReading(text("Car.Info.ReportedCapacity", "Reported capacity"),
-                    state.ReportedBatteryCapacityKwh is { } reportedCapacity
-                        ? reportedCapacity.ToString("0.#", number) + " kWh"
-                        : null,
-                    details.Provenance.Source, details.Provenance.ReportedAt,
-                    state.ReportedBatteryCapacityKwh is null
-                        ? text("Car.Info.BatteryCapacityMissing", "The car did not report a usable capacity")
-                        : null));
+                Add(text("Car.Info.StateOfHealth", "Calculated state of health (SoH)"), null,
+                    reason: text("Car.Info.BatteryAwaitingFullCharge",
+                        "Charge the vehicle to 100% to create the first estimate"));
+                AddPackRow();
+                if (battery.ReportedBatteryCapacityKwh is { } reportedCapacity)
+                {
+                    Add(text("Car.Info.ReportedCapacity", "Reported capacity"),
+                        reportedCapacity.ToString("0.#", number) + " kWh");
+                }
             }
 
-            if (batteryRows.Any(row => row.HasValue))
+            var section = new CarInfoSection("battery-health",
+                text("Car.Info.BatteryHealth", "Battery Health"), "Battery", batteryRows)
             {
-                sections.Add(new CarInfoSection("battery-health",
-                    text("Car.Info.BatteryHealth", "Battery Health"), "Battery",
-                    batteryRows));
+                InfoText = string.Join(" ",
+                    text("Car.Info.BatteryGuidance",
+                        "For the closest estimate, set the car's range display to Standard, not Dynamic."),
+                    BatteryHealthEstimate.MethodologySummary)
+            };
+            if (details?.BatteryHealth is { } progressHealth)
+            {
+                section.ProgressValue = progressHealth.StateOfHealthPercent;
+                section.ProgressLabel = text("Car.Info.StateOfHealth", "State of health");
             }
+
+            sections.Add(section);
         }
 
-        AddCard("battery-diagnostics", "battery-diagnostics",
+        var batteryDiagnostics = AddCard("battery-diagnostics", "battery-diagnostics",
             text("Car.Info.BatteryDiagnostics", "Battery Diagnostics"), "Battery",
             text("Car.Info.BatteryDiagnosticsMissing",
-                "No cell voltages, temperatures or battery-management fields were supplied."));
+                "No cell voltages, temperatures or battery-management fields were supplied."),
+            showWhenMissing: details?.BatteryRawFields is { Count: > 0 });
+        if (batteryDiagnostics is not null && details?.BatteryRawFields is { Count: > 0 } batteryRaw)
+        {
+            var batterySource = details?.Provenance ?? CarInfoProvenance.None;
+            batteryDiagnostics.AddRows(batteryRaw.Select(raw =>
+                new CarInfoReading(text("Car.Info.RawField", "Raw field"), raw,
+                    batterySource.Source, batterySource.ReportedAt)));
+        }
 
         // Capabilities and freshness ---------------------------------------------------
         var capabilityRows = new List<CarInfoReading>();
@@ -1222,6 +1419,23 @@ public static class CarInfoBuilder
         return locked.Any(value => value.Contains("Locked", StringComparison.OrdinalIgnoreCase))
             ? CarPage.Text("Car.Info.OpeningsClosedLocked", "All closed & locked")
             : CarPage.Text("Car.Info.OpeningsClosed", "All closed");
+    }
+
+    /// <summary>A provider word such as LEFT becomes the reader-facing side, not a raw token.</summary>
+    private static string? SteeringOrientation(string? raw, Func<string, string, string> text)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var value = raw.Trim();
+        var upper = value.ToUpperInvariant();
+        return upper == "LEFT" || upper.Contains("LHD", StringComparison.Ordinal)
+            ? text("Car.Info.SteeringLeft", "Left-hand drive")
+            : upper == "RIGHT" || upper.Contains("RHD", StringComparison.Ordinal)
+                ? text("Car.Info.SteeringRight", "Right-hand drive")
+                : value;
     }
 
     /// <summary>"ChargingCurrentLimit" reads as "Charging current limit"; the wire key stays diagnostic-only.</summary>

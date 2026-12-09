@@ -172,6 +172,46 @@ public sealed class AutomationEngineTests
     }
 
     [TestMethod]
+    public void CalendarSelectionFiltersKnownCalendarIdsAndKeepsLegacyEvents()
+    {
+        var fired = new HashSet<string>(StringComparer.Ordinal);
+        var sink = new FakeSink();
+        var rule = new AutomationRule
+        {
+            Id = "work-calendar",
+            Trigger = CalendarEventTrigger.Create(15),
+            Command = CommandCase.StartClimate,
+            CalendarIds = ["work"]
+        };
+        AutomationContext With(params CalendarEvent[] events) => new()
+        {
+            Authorized = true,
+            Capabilities = Cap("StartClimate"),
+            GrantedCommands = AllGrants(),
+            CalendarEvents = events,
+            FiredCalendarOccurrences = fired,
+            Sink = sink
+        };
+
+        // A different named calendar is excluded; a rule without an id list still sees every event.
+        Assert.AreEqual(0, AutomationEngine.Evaluate(
+            [rule], With(new CalendarEvent("home-event", Now.AddMinutes(10), false, Now,
+                "home")), Now).Count);
+        rule.LastFiredDay = null;
+        Assert.AreEqual(1, AutomationEngine.Evaluate(
+            [rule], With(new CalendarEvent("work-event", Now.AddMinutes(10), false, Now,
+                "work")), Now).Count);
+        Assert.AreEqual("calendar lead 15", sink.Dispatches[^1].Reason);
+
+        // Events from a reader that does not name a calendar keep the previous all-events behavior.
+        fired.Clear();
+        rule.LastFiredDay = null;
+        Assert.AreEqual(1, AutomationEngine.Evaluate(
+            [rule], With(new CalendarEvent("legacy-event", Now.AddMinutes(10), false, Now)),
+            Now).Count);
+    }
+
+    [TestMethod]
     public void PriceThresholdAlertsOnARetailCrossingAndHonoursThePriceBasis()
     {
         var hourStart = new DateTimeOffset(2026, 6, 1, 11, 0, 0, TimeSpan.Zero);
@@ -328,6 +368,36 @@ public sealed class AutomationEngineTests
         Assert.AreEqual(RoutineOutcome.Completed, report.Outcome);
         Assert.AreEqual(3, report.SentSteps.Count);
         Assert.AreEqual(3, sink.Dispatches.Count);
+    }
+
+    [TestMethod]
+    public void InteractiveRoutineLetsTheRouterConfirmASecuritySensitiveStep()
+    {
+        var routine = new Routine
+        {
+            Name = "Unlock and load",
+            Steps =
+            [
+                new RoutineStep(CommandCase.StartClimate, true),
+                new RoutineStep(CommandCase.Unlock, true),
+                new RoutineStep(CommandCase.OpenTailgate, true)
+            ]
+        };
+        var context = AuthorizedContext(out var interactiveSink) with
+        {
+            OwnerVerificationRequiredForEveryCommand = true
+        };
+
+        var unattended = routine.Run(interactiveSink, Now, context);
+        Assert.AreEqual(RoutineOutcome.Stopped, unattended.Outcome);
+        Assert.AreEqual(0, interactiveSink.Dispatches.Count);
+
+        var interactive = routine.RunInteractive(interactiveSink, Now, context);
+        Assert.AreEqual(RoutineOutcome.Completed, interactive.Outcome);
+        CollectionAssert.AreEqual(
+            new[] { CommandCase.StartClimate, CommandCase.Unlock, CommandCase.OpenTailgate },
+            interactive.SentSteps.ToArray());
+        Assert.AreEqual(3, interactiveSink.Dispatches.Count);
     }
 
     private static AutomationRule Scheduled(string id, AutomationTrigger trigger, CommandCase command) =>

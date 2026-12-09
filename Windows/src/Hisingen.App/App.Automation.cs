@@ -94,17 +94,126 @@ public sealed partial class App
         }
 
         var profile = polestarCommandCapabilities;
-        IReadOnlySet<CommandCase> supported = profile?.Scope == scope
-            ? (profile.Profile.Supported.Where(command =>
+        var profileUsable = profile is { } current
+            && current.Scope == scope
+            && current.CanUseFor(scope, DateTimeOffset.Now);
+        IReadOnlySet<CommandCase> supported = profileUsable
+            ? (profile!.Profile.Supported.Where(command =>
                 commandSink?.Supports(command, scope) == true)).ToHashSet()
             : NoPolestarCapabilities;
-        return SelectedAutomationSession.Create(scope, profile?.Scope,
-            supported, profile?.ReadAt ?? default,
+        var selectedGrants = GrantedCommandsFor(scope);
+        var capabilitiesByVin = new Dictionary<string, IReadOnlySet<CommandCase>>(StringComparer.OrdinalIgnoreCase);
+        var grantsByVin = new Dictionary<string, IReadOnlySet<CommandCase>>(StringComparer.OrdinalIgnoreCase);
+        var visible = providers?.Fleet.VisibleVehicles ?? [];
+        // A VIN alone cannot identify a car when two providers or accounts list the same one. Do
+        // not attach one car's proven capability to the other: those VINs stay absent and are
+        // refused with the explicit per-vehicle reason in the host.
+        var ambiguousVins = visible
+            .GroupBy(vehicle => vehicle.Vin, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var vehicle in visible)
+        {
+            var vehicleScope = vehicle.Scope;
+            if (ambiguousVins.Contains(vehicle.Vin))
+            {
+                continue;
+            }
+
+            capabilitiesByVin[vehicle.Vin] = vehicleScope == scope
+                ? supported
+                : ProvenCapabilitiesFor(vehicleScope);
+            grantsByVin[vehicle.Vin] = vehicleScope == scope
+                ? selectedGrants
+                : GrantedCommandsFor(vehicleScope);
+        }
+
+        if (!ambiguousVins.Contains(scope.Vin))
+        {
+            capabilitiesByVin[scope.Vin] = supported;
+            grantsByVin[scope.Vin] = selectedGrants;
+        }
+
+        // Reading the selected scope and the protected grant store is itself a live observation.
+        // A missing command profile then reports "capability missing" instead of hiding the
+        // reason behind "not authorized"; no capability is added when the provider did not
+        // discover it. The command gates still check each proven grant below.
+        var observedAt = profileUsable ? profile!.ReadAt : DateTimeOffset.Now;
+        return SelectedAutomationSession.Create(scope, scope,
+            supported, observedAt,
             DateTimeOffset.Now, PreferenceFlag(PreferenceKeys.AutomationEnabled),
             PreferenceFlag(PreferenceKeys.RemoteControlsConsent),
-            scope.Provider == PolestarProvider.ProviderName && polestarProvider?.HasCommandGrant(scope.AccountId) == true,
+            selectedGrants.Count > 0,
             ownerVerifier?.RequiredForEveryCommand ?? true,
-            AppHomeTimeZone());
+            AppHomeTimeZone(), selectedGrants, capabilitiesByVin, grantsByVin);
+    }
+
+    /// <summary>
+    /// Commands the provider has actually discovered for one car. Until the selected car's live
+    /// profile exists there is nothing to copy to another VIN, so the entry stays empty rather
+    /// than borrowing provider-wide support as a per-car capability.
+    /// </summary>
+    private IReadOnlySet<CommandCase> ProvenCapabilitiesFor(TripHistoryScope scope)
+    {
+        if (scope.Provider == PolestarProvider.ProviderName)
+        {
+            return polestarCommandCapabilities is { } profile
+                && profile.Scope == scope
+                && profile.CanUseFor(scope, DateTimeOffset.UtcNow)
+                    ? profile.Profile.Supported
+                        .Where(command => commandSink?.Supports(command, scope) == true)
+                        .ToHashSet()
+                    : NoPolestarCapabilities;
+        }
+
+        return volvoCommandCapabilities is { } volvo
+            && volvo.IsCurrent(scope, DateTimeOffset.UtcNow)
+                ? volvo.Commands
+                    .Where(command => commandSink?.Supports(command, scope) == true)
+                    .ToHashSet()
+                : NoPolestarCapabilities;
+    }
+
+    /// <summary>
+    /// Every command whose required credential grant is present for this provider/account. This is
+    /// the same protected-storage check the command router performs, not an inferred capability.
+    /// </summary>
+    private IReadOnlySet<CommandCase> GrantedCommandsFor(TripHistoryScope scope)
+    {
+        var granted = new HashSet<CommandCase>();
+        if (credentials is null || string.IsNullOrWhiteSpace(scope.AccountId))
+        {
+            return granted;
+        }
+
+        var write = credentials.Read(
+            new CredentialScope(scope.Provider, scope.AccountId, CredentialGrant.Write)) is not null;
+        var read = write || credentials.Read(
+            new CredentialScope(scope.Provider, scope.AccountId, CredentialGrant.Read)) is not null;
+        foreach (var command in Enum.GetValues<CommandCase>())
+        {
+            if (ProviderCommandCatalog.Binding(scope.Provider, command) is not { } binding)
+            {
+                continue;
+            }
+
+            if (binding.Grant == CredentialGrant.Write ? write : read)
+            {
+                granted.Add(command);
+            }
+        }
+
+        return granted;
+    }
+
+    /// <summary>The live readiness the editor uses for a rule's disabled line and run-now.</summary>
+    internal AutomationRuleReadiness AutomationReadiness(AutomationRule rule)
+    {
+        var snapshot = AutomationSnapshot();
+        return snapshot is null
+            ? new AutomationRuleReadiness(false, AutomationRuleBlock.NoSelectedVehicle)
+            : AutomationEngine.Readiness(rule, AutomationContext.ForSession(snapshot));
     }
 
     /// <summary>
@@ -114,6 +223,9 @@ public sealed partial class App
     /// </summary>
     private async void EvaluateStoredRules()
     {
+        // A completed-window report is the more specific banner. Publish it first so the generic
+        // daily summary does not spend the one summary banner on the same day.
+        PublishRecurringReportsIfDue();
         PublishDailySummaryIfDue();
         if (automation is null || automationRules is null || preferences is null)
         {
@@ -173,14 +285,16 @@ public sealed partial class App
     }
 
     /// <summary>
-    /// One summary per car per local day after the configured hour. The existing daily-summary
-    /// switch and hour decide whether it is due; the publish policy applies quiet hours, private
-    /// details, mute and the durable once-per-day claim exactly as for every other banner.
+    /// One summary per local day after the configured hour, covering every unmuted visible car.
+    /// The existing daily-summary switch and hour decide whether it is due; the publish policy
+    /// applies quiet hours, private details and the durable once-per-day claim exactly as for every
+    /// other banner. All figures come from the last reading and the history/receipt stores; an
+    /// unknown value is omitted, never printed as zero.
     /// </summary>
     private void PublishDailySummaryIfDue()
     {
-        if (notifications is null || preferences is null || lastSnapshot is not { } snapshot
-            || snapshot.Result.Scope is not { } scope)
+        if (notifications is null || preferences is null || providers?.Fleet is not { } fleet
+            || lastSnapshot is not { SignedIn: true })
         {
             return;
         }
@@ -189,24 +303,54 @@ public sealed partial class App
         {
             var localNow = DateTimeOffset.Now;
             var homeZone = AppHomeTimeZone().Zone;
-            var label = snapshot.Now.ModelTitle;
-            if (!string.IsNullOrWhiteSpace(label)
-                && label.Contains(scope.Vin, StringComparison.OrdinalIgnoreCase))
+            var features = NowFeaturesOf(EnabledFeaturesOf());
+            var format = AppDisplayPreferences.CreateFormatPolicy(preferences);
+            var since = localNow.AddHours(-24);
+            var vehicles = new List<DailySummaryVehicle>();
+            foreach (var vehicle in fleet.VisibleVehicles)
             {
-                label = null;
+                var scope = vehicle.Scope;
+                if (scope is null || IsNotificationMuted(scope.Vin))
+                {
+                    continue;
+                }
+
+                var reading = lastReadingByVin.TryGetValue(scope.Vin, out var cached)
+                    ? cached
+                    : refresh?.Read(scope)?.Snapshot;
+                var battery = Number(
+                    reading, VehicleNotificationRules.BatteryKey,
+                    VolvoProvider.BatteryChargeLevelKey);
+                var range = Number(reading, VolvoProvider.ElectricRangeKey);
+                var warnings = reading is { } currentReading
+                    ? NowWarningsOf(currentReading, features, CarDataOf(scope)?.Health).Count
+                    : (int?)null;
+                var service = scope == lastSnapshot?.Result.Scope
+                    ? lastSnapshot?.CarDetails?.Service
+                    : null;
+                var serviceDue = reading is { } serviceReading
+                    ? VehicleNotificationRules.IsServiceDueSoon(serviceReading, service)
+                    : (bool?)null;
+                var alarm = reading is not null && TraySignals.From(reading).AlarmTriggered;
+                var charged = ChargedEnergySince(scope, since, out var estimated);
+                vehicles.Add(new DailySummaryVehicle(
+                    scope.Vin,
+                    VehicleDisplayName(vehicle),
+                    BatteryPercentage: battery,
+                    RangeText: range is { } km ? format.FormatDistance(km, decimals: 0) : null,
+                    ChargedEnergyKwh: charged,
+                    ChargedEnergyIsEstimate: estimated,
+                    WarningCount: warnings,
+                    ServiceDueSoon: serviceDue,
+                    AlarmTriggered: alarm,
+                    FailedCommands: FailedCommandsSince(scope, since),
+                    IsOffline: reading is null,
+                    IsStale: reading is { } reported
+                        && DateTimeOffset.UtcNow - reported.FetchedAt > TimeSpan.FromMinutes(10)));
             }
 
             var draft = DailySummaryNotice.Evaluate(
-                new DailySummaryInputs(
-                    scope.Vin,
-                    label,
-                    snapshot.Now.BatteryText,
-                    snapshot.Now.BatteryPercentage,
-                    snapshot.Now.RangeText,
-                    snapshot.Now.ChargingStateText,
-                    snapshot.Now.AttentionText,
-                    snapshot.Now.IsOffline,
-                    snapshot.Now.IsStale),
+                vehicles,
                 preferences.Get(SettingsPreferences.MasterNotifications),
                 preferences.Get(SettingsPreferences.NotifyDailySummary),
                 preferences.Get(SettingsPreferences.DailySummaryHour),
@@ -226,6 +370,229 @@ public sealed partial class App
         catch (Exception exception)
         {
             StartupLog.Write("notification-daily-summary", exception);
+        }
+    }
+
+    /// <summary>
+    /// The production recurring-report producer. Every enabled, confirmed, opted-in report rule
+    /// whose completed window has ended is read from the selected car's own trip and charging
+    /// history, drafted as a banner, and passed through the same notification policy as every
+    /// other notice. The fired day is persisted so a relaunch cannot post the same window twice.
+    /// </summary>
+    private void PublishRecurringReportsIfDue()
+    {
+        if (automationRules is null || notifications is null || preferences is null
+            || history is null || trips is null
+            || session?.SelectedScope() is not { } scope
+            || !PreferenceFlag(PreferenceKeys.AutomationEnabled)
+            || !PreferenceFlag(SettingsPreferences.MasterNotifications)
+            || !PreferenceFlag(SettingsPreferences.NotifyDailySummary)
+            || !PreferenceFlag(PreferenceKeys.RemoteControlsConsent))
+        {
+            return;
+        }
+
+        try
+        {
+            var at = DateTimeOffset.Now;
+            var home = AppHomeTimeZone();
+            var snapshot = new AutomationCapabilitySnapshot
+            {
+                Authorized = true,
+                ActiveTarget = AutomationTarget.Create(scope.Provider, scope.AccountId, scope.Vin),
+                ObservedAt = at,
+                HomeTimeZone = home
+            };
+            var context = new AutomationContext
+            {
+                Authorized = true,
+                Session = snapshot,
+                HomeTimeZone = home.Zone
+            };
+            var rules = automationRules.List();
+            var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, home.Zone).DateTime);
+            foreach (var occurrence in RecurringReports.Due(rules, context, at))
+            {
+                var rule = rules.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Id, occurrence.RuleId, StringComparison.Ordinal));
+                if (rule is null || !rule.AllowsVehicle(scope.Vin))
+                {
+                    continue;
+                }
+
+                var report = BuildRecurringReportInput(scope, occurrence, at);
+                var draft = RecurringReportNotice.Evaluate(occurrence, report, AppStrings.Get);
+                if (draft is not { } notice)
+                {
+                    continue;
+                }
+
+                var decision = notifications.Publish(notice);
+                if (decision.Status == ActivationStatus.Suppressed)
+                {
+                    continue;
+                }
+
+                automationRules.MarkFired(rule.Id, today);
+                // The report is the day's summary banner; do not also spend the daily summary on it.
+                lastDailySummaryAttemptDay = today;
+            }
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("automation-recurring-report", exception);
+        }
+    }
+
+    /// <summary>The completed window as the same report record the History page builds.</summary>
+    private PeriodReportInput BuildRecurringReportInput(
+        TripHistoryScope scope, RecurringReportOccurrence occurrence, DateTimeOffset at)
+    {
+        var home = AppHomeTimeZone().Zone;
+        var start = GridTariffZones.ResolveWallTime(
+            new DateTime(occurrence.WindowStart.Year, occurrence.WindowStart.Month,
+                occurrence.WindowStart.Day, 0, 0, 0, DateTimeKind.Unspecified), home);
+        var end = GridTariffZones.ResolveWallTime(
+            new DateTime(occurrence.WindowEnd.Year, occurrence.WindowEnd.Month,
+                occurrence.WindowEnd.Day, 0, 0, 0, DateTimeKind.Unspecified), home);
+        var currency = CurrencyCode.Normalize(
+            TryGetPreference(PreferenceKeys.ElectricityCurrencySymbol, "SEK"), "SEK");
+        var reportTrips = new List<PeriodReportTrip>();
+        foreach (var trip in trips?.ReadTrips(scope, limit: 10_000) ?? [])
+        {
+            if (trip.EndedAt < start || trip.EndedAt >= end)
+            {
+                continue;
+            }
+
+            reportTrips.Add(new PeriodReportTrip(
+                trip.EndedAt,
+                trip.DistanceKm,
+                TripCost.EnergyKwh(trip.DistanceKm, trip.AverageConsumption)));
+        }
+
+        var charges = new List<PeriodReportCharge>();
+        if (history is { } store)
+        {
+            foreach (var record in store.Read(
+                         scope, HistoryKind.ChargingSession, start, end, limit: 2_000))
+            {
+                try
+                {
+                    using var document = JsonDocument.Parse(record.Payload);
+                    var root = document.RootElement;
+                    var energy = Number(root, "energyKwh", "wallboxEnergyKwh");
+                    if (energy is not > 0)
+                    {
+                        continue;
+                    }
+
+                    var sessionCurrency = CurrencyCode.Normalize(
+                        String(root, "currency") ?? String(root, "currencySymbol") ?? currency, currency);
+                    var cost = CurrencyCode.Same(sessionCurrency, currency)
+                        ? Number(root, "storedCost", "estimatedCost")
+                        : null;
+                    var startedAt = DateTimeOffset.TryParse(
+                        String(root, "startedAt"),
+                        CultureInfo.InvariantCulture,
+                        DateTimeStyles.RoundtripKind,
+                        out var parsed)
+                        ? parsed
+                        : record.RecordedAt;
+                    charges.Add(new PeriodReportCharge(startedAt, energy.Value, cost));
+                }
+                catch (JsonException)
+                {
+                }
+            }
+        }
+
+        var vehicle = providers?.Fleet.VisibleVehicles
+            .FirstOrDefault(candidate => candidate.Scope == scope);
+        var name = vehicle is { } found ? VehicleDisplayName(found) : "Hisingen";
+        var cadence = occurrence.Cadence == Hisingen.Persistence.Automation.ReportCadence.Monthly
+            ? Hisingen.Domain.ReportCadence.Monthly
+            : Hisingen.Domain.ReportCadence.Weekly;
+        return new PeriodReportInput(
+            name,
+            scope.Vin,
+            new ReportPeriod(cadence, start, end),
+            reportTrips,
+            charges,
+            [],
+            null,
+            null,
+            null,
+            null,
+            currency,
+            preferences is { } current
+                ? AppDisplayPreferences.CreateFormatPolicy(current).DistanceUnit
+                : DistanceUnit.Kilometers,
+            at,
+            PrivacyRedactionEnabled);
+    }
+
+    /// <summary>Completed-session energy in the summary window, with its provenance.</summary>
+    private double? ChargedEnergySince(
+        TripHistoryScope scope, DateTimeOffset since, out bool estimated)
+    {
+        estimated = false;
+        if (history is not { } store)
+        {
+            return null;
+        }
+
+        try
+        {
+            var total = 0d;
+            var seen = false;
+            foreach (var record in store.Read(
+                         scope, HistoryKind.ChargingSession, since, limit: 200))
+            {
+                using var document = JsonDocument.Parse(record.Payload);
+                var root = document.RootElement;
+                var energy = Number(root, "energyKwh", "wallboxEnergyKwh");
+                if (energy is not > 0)
+                {
+                    continue;
+                }
+
+                total += energy.Value;
+                seen = true;
+                if (String(root, "energySource") is { } source
+                    && !string.Equals(source, "observedPowerIntegration", StringComparison.Ordinal))
+                {
+                    estimated = true;
+                }
+            }
+
+            return seen ? total : null;
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("notification-daily-summary-energy", exception);
+            return null;
+        }
+    }
+
+    /// <summary>Terminal command failures in the summary window, never inferred from delivery.</summary>
+    private int FailedCommandsSince(TripHistoryScope scope, DateTimeOffset since)
+    {
+        if (receipts is not { } store)
+        {
+            return 0;
+        }
+
+        try
+        {
+            return store.ReadAll(scope, since)
+                .Count(record => record.State == CommandReceiptStatus.Expired
+                    || record.OutcomeUncertain);
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("notification-daily-summary-commands", exception);
+            return 0;
         }
     }
 

@@ -277,16 +277,43 @@ public sealed partial class App
             return;
         }
 
-        ShowExpanded();
         if (!request.Confirmed)
         {
             // A plain banner is a hint, not a confirmed navigation. Open Now and keep the
             // vehicle when the packer knew it; never synthesize a destination.
+            ShowExpanded();
             SelectNotificationVehicle(request.VehicleId, request.VehicleReference);
             window?.OpenSurface(ViewSurface.Now);
             return;
         }
 
+        if (request.QuickAction is NotificationQuickAction.Lock
+            or NotificationQuickAction.Unlock
+            or NotificationQuickAction.StartClimate
+            or NotificationQuickAction.ResumeChargeSchedule
+            or NotificationQuickAction.Mute)
+        {
+            if (!TryResolveNotificationVehicle(request, out var quickScope))
+            {
+                window?.ShowFailureNotice(
+                    Identifier("notification-quick-action", "notification quick action"),
+                    Localized("NotificationQuickActionNoVehicle",
+                        "That notification's car is no longer available. Nothing was sent."));
+                return;
+            }
+
+            if (request.QuickAction == NotificationQuickAction.Mute)
+            {
+                SetNotificationMuted(quickScope.Vin, true);
+                return;
+            }
+
+            ShowExpanded();
+            RequestNotificationQuickAction(request, quickScope);
+            return;
+        }
+
+        ShowExpanded();
         if (ViewNavigation.TryParseDeepLink(request.DeepLink, out var surface, out _))
         {
             SelectNotificationVehicle(request.VehicleId, request.VehicleReference);
@@ -322,6 +349,40 @@ public sealed partial class App
         {
             SwitchCar(CarId(vehicle));
         }
+    }
+
+    /// <summary>
+    /// Resolves a quick action's opaque reference (or the optional VIN carried in-process) and
+    /// selects that car before a command is dispatched. A reference that no longer names a visible
+    /// car returns false, so the caller refuses rather than falling through to another vehicle.
+    /// </summary>
+    private bool TryResolveNotificationVehicle(
+        ActivationRequest request, out TripHistoryScope scope)
+    {
+        scope = null!;
+        if (providers?.Fleet is not { } fleet)
+        {
+            return false;
+        }
+
+        var vehicle = fleet.VisibleVehicles.FirstOrDefault(candidate =>
+            (!string.IsNullOrWhiteSpace(request.VehicleId)
+                && string.Equals(candidate.Scope?.Vin, request.VehicleId, StringComparison.OrdinalIgnoreCase))
+            || (!string.IsNullOrWhiteSpace(request.VehicleReference)
+                && NotificationVehicleReference.Matches(
+                    request.VehicleReference, candidate.Scope?.Vin)));
+        if (vehicle.Scope is not { } resolved)
+        {
+            return false;
+        }
+
+        scope = resolved;
+        if (session?.SelectedScope() != resolved)
+        {
+            SwitchCar(CarId(vehicle));
+        }
+
+        return session?.SelectedScope() == resolved;
     }
 
     private static bool TryProtocolUri(AppActivationArguments activation, out Uri callback)

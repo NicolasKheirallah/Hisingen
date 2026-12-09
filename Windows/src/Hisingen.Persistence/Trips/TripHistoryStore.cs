@@ -1,4 +1,5 @@
 using Hisingen.Domain.Trips;
+using Hisingen.Persistence.History;
 using Hisingen.Persistence.Storage;
 using Microsoft.Data.Sqlite;
 
@@ -267,6 +268,45 @@ public sealed partial class TripHistoryStore
         }
 
         return changed;
+    }
+
+    /// <summary>Row counts and SQLite page figures for the Local Data panel.</summary>
+    public LocalDatabaseStatistics GetStatistics()
+    {
+        using var connection = OpenConnection(connectionString);
+        using var command = connection.CreateCommand();
+        var counts = new Dictionary<string, long>(StringComparer.Ordinal);
+        command.CommandText = "SELECT COUNT(*) FROM trip_samples";
+        counts["samples"] = (long)command.ExecuteScalar()!;
+        command.CommandText = "SELECT COUNT(*) FROM trip_privacy";
+        counts["scopes"] = (long)command.ExecuteScalar()!;
+        return LocalDatabaseStatistics.Read(DatabasePath, counts);
+    }
+
+    /// <summary>Rebuilds the trip file and truncates its journal.</summary>
+    public void Vacuum()
+    {
+        using var connection = OpenConnection(connectionString);
+        using var command = connection.CreateCommand();
+        command.CommandText = "VACUUM";
+        command.ExecuteNonQuery();
+        command.CommandText = "PRAGMA wal_checkpoint(TRUNCATE)";
+        if ((long)command.ExecuteScalar()! != 0)
+        {
+            throw new IOException("The trip history journal could not be truncated.");
+        }
+    }
+
+    /// <summary>Flushes the write-ahead log into the main file and truncates it.</summary>
+    public void Checkpoint()
+    {
+        using var connection = OpenConnection(connectionString);
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA wal_checkpoint(TRUNCATE)";
+        if ((long)command.ExecuteScalar()! != 0)
+        {
+            throw new IOException("The trip history journal could not be truncated.");
+        }
     }
 
     private static SqliteConnection OpenConnection(string options)

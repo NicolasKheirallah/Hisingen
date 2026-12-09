@@ -59,9 +59,13 @@ public sealed partial class App
         var carData = CarDataOf(scope);
         var format = AppDisplayPreferences.CreateFormatPolicy(preferences);
         var odometer = Number(reading, VolvoProvider.OdometerKey) ?? carData?.Trips?.OdometerKm;
+        var connectivityHistory = CarConnectivityHistoryOf(scope);
+        var airQualityHistory = CarAirQualityHistoryOf(scope);
         if (carData is not null)
         {
-            cards.AddRange(CarDataCards(carData, source, reading?.FetchedAt, odometer, reportedAt));
+            cards.AddRange(CarDataCards(
+                carData, reading, source, reading?.FetchedAt, odometer, reportedAt,
+                connectivityHistory, airQualityHistory));
         }
 
         if (carData?.Trips is null && odometer is { } distance)
@@ -79,6 +83,8 @@ public sealed partial class App
         }
 
         var image = CarImageOf(scope);
+        var studioCar = providers?.Fleet.Selected is { } carForImage && carForImage.Scope == scope
+            ? carForImage : (FleetVehicle?)null;
         var enabled = EnabledFeaturesOf();
         if (enabled.Contains(AppFeatures.Id(AppFeature.ExteriorStatus)))
         {
@@ -204,7 +210,7 @@ public sealed partial class App
         }
 
         if (enabled.Contains(AppFeatures.Id(AppFeature.BatteryDiagnostics))
-            && BatteryDiagnosticsCardOf(reading, source) is { } diagnostics)
+            && Views.Car.CarBatteryDiagnostics.Build(reading, source, format, Localized) is { } diagnostics)
         {
             cards.Add(diagnostics);
         }
@@ -248,7 +254,23 @@ public sealed partial class App
             BatteryHealth = batteryHealth,
             BatteryHistory = batteryHistory,
             HealthState = providers?.Fleet.Selected is { } picked && picked.Scope == scope
-                ? HealthStateOf(picked, reading) : null,
+                ? BatteryHealthStateOf(picked, reading) : null,
+            BatteryOverride = preferences is { } batteryStore
+                ? new VehicleSpecificationOverride(
+                    VehiclePreferenceStore.Specification(batteryStore, scope.Vin).Capacity,
+                    VehiclePreferenceStore.Specification(batteryStore, scope.Vin).Range)
+                : null,
+            ChargePort = carData?.Equipment?.ChargePort,
+            ContentCodes = carData?.Equipment?.ContentCodes,
+            FuelType = carData?.Equipment?.Motor,
+            FuelLevelPercent = Number(reading, VolvoProvider.FuelLevelKey),
+            AverageFuelConsumptionLPer100Km = Number(reading, "averageFuelConsumptionLPer100Km"),
+            AutomaticFuelConsumptionLPer100Km = Number(reading, "averageFuelConsumptionAutomaticLPer100Km"),
+            ConnectivityHistory = connectivityHistory,
+            AirQualityHistory = airQualityHistory,
+            BatteryRawFields = carData?.BatteryRawFields,
+            AirQualityRawFields = carData?.AirQuality?.RawFields,
+            SoftwareRawFields = carData?.Software?.RawFields,
             ActivityState = cards.Any(card => string.Equals(card.Id, "activity", StringComparison.Ordinal))
                 ? Views.Car.CarInfoState.Ready
                 : Views.Car.CarInfoState.Empty,
@@ -259,7 +281,8 @@ public sealed partial class App
             Provenance = provenance,
             LocationConsent = preferences?.Get(PreferenceKeys.PersistLocationHistory) ?? false,
             IsCharging = VehicleReadouts.ChargingStateOf(reading).IsActivelyCharging(),
-            StudioImages = image is null ? null : new Dictionary<string, Uri> { ["exterior"] = image },
+            StudioImages = Views.Car.CarStudioImages.Compose(
+                image, studioCar?.ExteriorImageUri, studioCar?.InteriorImageUri),
             HandoverSessions = sessions,
             HandoverTrips = trips,
             OdometerKm = odometer,
@@ -413,6 +436,15 @@ public sealed partial class App
                     Localized("Car.Info.Minutes", "{0:0} min"), minutes), source, at));
         }
 
+        if (NowTelemetry.Flag(reading, NowTelemetry.MainClimateState) is { } mainClimate)
+        {
+            rows.Add(new Views.Car.CarInfoReading(
+                Localized("Car.Info.MainClimate", "Main climate"),
+                mainClimate
+                    ? Localized("Car.Info.MainClimateOn", "On")
+                    : Localized("Car.Info.MainClimateOff", "Off"), source, at));
+        }
+
         if (NowTelemetry.Number(reading, NowTelemetry.ClimateRequestedTemperature) is { } requested)
         {
             rows.Add(new Views.Car.CarInfoReading(
@@ -420,18 +452,90 @@ public sealed partial class App
                 format.FormatTemperature(requested), source, at));
         }
 
+        if (NowTelemetry.Number(reading, "interiorTemperatureCelsius") is { } interior)
+        {
+            rows.Add(new Views.Car.CarInfoReading(
+                Localized("Car.Info.CabinTemperature", "Cabin temperature"),
+                format.FormatTemperature(interior), source, at));
+        }
+
+        if (NowTelemetry.Number(reading, "climateVentilation") is { } ventilation)
+        {
+            rows.Add(new Views.Car.CarInfoReading(
+                Localized("Car.Info.Ventilation", "Ventilation"),
+                ventilation switch
+                {
+                    1d => Localized("Car.Info.VentilationCooling", "Cooling"),
+                    2d => Localized("Car.Info.VentilationHeating", "Heating"),
+                    3d => Localized("Car.Info.VentilationNeutral", "Neutral"),
+                    _ => Localized("Car.Info.Unavailable", "Unavailable")
+                }, source, at));
+        }
+
         foreach (var (key, label) in new[]
         {
             (NowTelemetry.DriverSeatHeating, Localized("Car.Info.DriverSeatHeating", "Driver seat heating")),
+            ("passengerSeatHeatingLevel", Localized("Car.Info.PassengerSeatHeating", "Passenger seat heating")),
+            ("rearLeftSeatHeatingLevel", Localized("Car.Info.RearLeftSeatHeating", "Rear left seat heating")),
+            ("rearRightSeatHeatingLevel", Localized("Car.Info.RearRightSeatHeating", "Rear right seat heating")),
             (NowTelemetry.SteeringWheelHeating, Localized("Car.Info.SteeringWheelHeating", "Steering wheel heating"))
         })
         {
             if (NowTelemetry.Number(reading, key) is { } level)
             {
                 rows.Add(new Views.Car.CarInfoReading(label,
-                    string.Format(CultureInfo.CurrentCulture,
-                        Localized("Car.Info.Level", "Level {0:0}"), level), source, at));
+                    level <= 0
+                        ? Localized("Car.Info.Off", "Off")
+                        : string.Format(CultureInfo.CurrentCulture,
+                            Localized("Car.Info.Level", "Level {0:0}"), level), source, at));
             }
+        }
+
+        if (NowTelemetry.Number(reading, "climateStartReason") is { } reason)
+        {
+            rows.Add(new Views.Car.CarInfoReading(
+                Localized("Car.Info.StartedBy", "Started by"),
+                reason switch
+                {
+                    1d => Localized("Car.Info.StartedByCar", "Car"),
+                    2d => Localized("Car.Info.StartedByRemote", "Remote"),
+                    3d => Localized("Car.Info.StartedByTimer", "Timer"),
+                    4d => Localized("Car.Info.StartedByKeep", "Keep climate"),
+                    _ => Localized("Car.Info.Unavailable", "Unavailable")
+                }, source, at));
+        }
+
+        foreach (var (key, label) in new[]
+        {
+            ("climateSessionStartedAtUnixSeconds", Localized("Car.Info.SessionStarted", "Session started")),
+            ("climateSessionEndsAtUnixSeconds", Localized("Car.Info.CycleEnds", "Cycle ends"))
+        })
+        {
+            if (NowTelemetry.Number(reading, key) is >= 1 and <= 253402300799 and { } seconds)
+            {
+                rows.Add(new Views.Car.CarInfoReading(label,
+                    DateTimeOffset.FromUnixTimeSeconds((long)seconds).ToLocalTime()
+                        .ToString("g", CultureInfo.CurrentCulture), source, at));
+            }
+        }
+
+        var matrix = new[]
+        {
+            (NowTelemetry.DriverSeatHeating, Localized("Car.Info.DriverShort", "Driver")),
+            ("passengerSeatHeatingLevel", Localized("Car.Info.PassengerShort", "Passenger")),
+            ("rearLeftSeatHeatingLevel", Localized("Car.Info.RearLeftShort", "Rear left")),
+            ("rearRightSeatHeatingLevel", Localized("Car.Info.RearRightShort", "Rear right")),
+            (NowTelemetry.SteeringWheelHeating, Localized("Car.Info.SteeringShort", "Steering"))
+        }
+            .Select(item => (item.Item2, Level: NowTelemetry.Number(reading, item.Item1)))
+            .Where(item => item.Level is not null)
+            .Select(item => $"{item.Item2} {item.Level:0}")
+            .ToArray();
+        if (matrix.Length > 0)
+        {
+            rows.Add(new Views.Car.CarInfoReading(
+                Localized("Car.Info.ThermalMatrix", "Thermal matrix"),
+                string.Join(" · ", matrix), source, at));
         }
 
         return rows.Count == 0
@@ -441,64 +545,6 @@ public sealed partial class App
                 new Views.Car.CarInfoProvenance(source, at));
     }
 
-    private Views.Car.CarInfoCard? BatteryDiagnosticsCardOf(ReadingSnapshot? reading, string source)
-    {
-        var at = ReadingTime(reading, "chargingReportedAtUnixSeconds")
-            ?? ReadingTime(reading, "reportedAtUnixSeconds");
-        var rows = new List<Views.Car.CarInfoReading>();
-        if (Number(reading, VolvoProvider.BatteryChargeLevelKey, "battery") is { } battery)
-        {
-            rows.Add(new Views.Car.CarInfoReading(
-                Localized("Car.Info.StateOfCharge", "State of charge"),
-                string.Format(CultureInfo.CurrentCulture, "{0:0} %", battery), source, at));
-        }
-
-        if (Number(reading, "targetSoc", VolvoProvider.TargetChargeLevelKey) is { } target)
-        {
-            rows.Add(new Views.Car.CarInfoReading(
-                Localized("Car.Info.ChargeTarget", "Charge target"),
-                string.Format(CultureInfo.CurrentCulture, "{0:0} %", target), source, at));
-        }
-
-        if (Number(reading, "chargingPowerWatts") is { } watts)
-        {
-            rows.Add(new Views.Car.CarInfoReading(
-                Localized("Car.Info.ChargingPower", "Charging power"),
-                string.Format(CultureInfo.CurrentCulture, "{0:0.#} kW", watts / 1000), source, at));
-        }
-
-        AddReading(rows, reading, NowTelemetry.ChargingCurrent, Localized("Car.Info.ChargingCurrent", "Charging current"), "A", source, at);
-        AddReading(rows, reading, NowTelemetry.ChargingVoltage, Localized("Car.Info.ChargingVoltage", "Charging voltage"), "V", source, at);
-        if (Number(reading, "minutesToFull") is { } minutes)
-        {
-            rows.Add(new Views.Car.CarInfoReading(
-                Localized("Car.Info.TimeToFull", "Time to full"),
-                string.Format(CultureInfo.CurrentCulture,
-                    Localized("Car.Info.Minutes", "{0:0} min"), minutes), source, at));
-        }
-
-        return rows.Count == 0
-            ? null
-            : new Views.Car.CarInfoCard("battery-diagnostics",
-                Localized("Car.Info.BatteryDiagnostics", "Battery diagnostics"), "Battery", rows,
-                new Views.Car.CarInfoProvenance(source, at));
-    }
-
-    private static void AddReading(
-        ICollection<Views.Car.CarInfoReading> rows, ReadingSnapshot? reading, string key,
-        string label, string unit, string source, DateTimeOffset? at)
-    {
-        if (NowTelemetry.Number(reading, key) is { } value)
-        {
-            rows.Add(new Views.Car.CarInfoReading(label,
-                string.Format(CultureInfo.CurrentCulture, "{0:0.#} {1}", value, unit), source, at));
-        }
-    }
-
-    /// <summary>
-    /// Brake-pad rows from the values the providers decode: a wear percentage when one exists, or
-    /// the Volvo OK/LOW status the brake read returns. No threshold is invented for a missing state.
-    /// </summary>
     private Views.Car.CarInfoCard? BrakesCardOf(ReadingSnapshot? reading, string source)
     {
         var at = ReadingTime(reading, "healthReportedAtUnixSeconds");
@@ -699,6 +745,80 @@ public sealed partial class App
         return samples.OrderBy(sample => sample.Timestamp).ToArray();
     }
 
+    private IReadOnlyList<Views.Car.CarConnectivitySample> CarConnectivityHistoryOf(
+        TripHistoryScope scope)
+    {
+        if (history is null)
+        {
+            return [];
+        }
+
+        try
+        {
+            return history.Read(scope, HistoryKind.Connectivity, limit: 50)
+                .Select(record =>
+                {
+                    using var document = JsonDocument.Parse(record.Payload);
+                    var root = document.RootElement;
+                    var note = String(root, "note") ?? string.Empty;
+                    var parts = note.Split(" · ", StringSplitOptions.RemoveEmptyEntries);
+                    var signal = parts.FirstOrDefault(part =>
+                        part is "Poor" or "Good" or "Strong" or "Unknown");
+                    var bars = signal switch
+                    {
+                        "Poor" => 1,
+                        "Good" => 3,
+                        "Strong" => 4,
+                        _ => (int?)null
+                    };
+                    var wake = parts.FirstOrDefault(part =>
+                        part.Contains("climate", StringComparison.OrdinalIgnoreCase)
+                        || part.Contains("charging", StringComparison.OrdinalIgnoreCase)
+                        || part.Contains("telemetry", StringComparison.OrdinalIgnoreCase));
+                    return new Views.Car.CarConnectivitySample(
+                        Instant(root, "reportedAt") ?? record.RecordedAt,
+                        bars,
+                        wake,
+                        String(root, "title"));
+                })
+                .OrderByDescending(sample => sample.At)
+                .ToArray();
+        }
+        catch (Exception exception) when (exception is JsonException or IOException)
+        {
+            return [];
+        }
+    }
+
+    private IReadOnlyList<Views.Car.CarAirQualitySample> CarAirQualityHistoryOf(
+        TripHistoryScope scope)
+    {
+        if (history is null)
+        {
+            return [];
+        }
+
+        try
+        {
+            return history.Read(scope, HistoryKind.AirQuality, limit: 200)
+                .Select(record =>
+                {
+                    using var document = JsonDocument.Parse(record.Payload);
+                    var root = document.RootElement;
+                    return new Views.Car.CarAirQualitySample(
+                        Instant(root, "reportedAt") ?? record.RecordedAt,
+                        Number(root, "filterRemainingPercent") is { } filter ? (int)filter : null,
+                        Number(root, "airQualityIndex") is { } aqi ? (int)aqi : null);
+                })
+                .OrderByDescending(sample => sample.At)
+                .ToArray();
+        }
+        catch (Exception exception) when (exception is JsonException or IOException)
+        {
+            return [];
+        }
+    }
+
     private IReadOnlyList<BatteryHealthRecord> CarBatteryHistoryOf(TripHistoryScope scope)
     {
         if (history is null)
@@ -732,6 +852,32 @@ public sealed partial class App
         }
     }
 
+    /// <summary>
+    /// Battery-health inputs. A provider capacity is used when reported, but its absence no
+    /// longer suppresses the estimate: <see cref="VehicleHealthState"/> can fall back to the
+    /// model-family reference. Combustion cars keep a state for reference only; the builder
+    /// never draws a battery-health card for them.
+    /// </summary>
+    private static VehicleHealthState? BatteryHealthStateOf(
+        FleetVehicle? vehicle, ReadingSnapshot? reading)
+    {
+        if (vehicle is not { } car || reading is not { } current)
+        {
+            return null;
+        }
+
+        var capacity = Number(reading, "usableBatteryCapacityKwh")
+            ?? (car.ReportedBatteryCapacityKwh is > 0 ? car.ReportedBatteryCapacityKwh : null);
+        return new VehicleHealthState(
+            car.Powertrain,
+            HealthModelOf(car.Label),
+            Number(reading, VolvoProvider.BatteryChargeLevelKey),
+            Number(reading, VolvoProvider.ElectricRangeKey),
+            capacity,
+            current.FetchedAt,
+            car.Build?.ModelYear);
+    }
+
     private BatteryHealthEstimate? CarBatteryHealthOf(
         TripHistoryScope scope, ReadingSnapshot? reading, PolestarCarData? carData,
         IReadOnlyList<BatteryHealthRecord> historyRecords)
@@ -741,8 +887,10 @@ public sealed partial class App
             return null;
         }
 
-        var state = HealthStateOf(vehicle, reading);
-        if (state is null)
+        var state = BatteryHealthStateOf(vehicle, reading);
+        if (state is null
+            || state.Powertrain is not (VehiclePowertrain.BatteryElectric
+                or VehiclePowertrain.PlugInHybrid))
         {
             return null;
         }
@@ -751,33 +899,84 @@ public sealed partial class App
             ? VehiclePreferenceStore.Specification(store, scope.Vin)
             : (Capacity: (double?)null, Range: (double?)null);
         var overrides = new VehicleSpecificationOverride(specification.Capacity, specification.Range);
-        if (BatteryHealthEstimator.Estimate(state, overrides) is { } current)
-        {
-            return current;
-        }
-
-        if (historyRecords.Count == 0)
-        {
-            return null;
-        }
-
-        var latest = historyRecords[0];
+        var live = BatteryHealthEstimator.Estimate(state, overrides);
         var reference = state.MeasuredCapacityReference(overrides)?.Kwh
             ?? state.FactoryUsableBatteryCapacityKwh;
         if (!(reference > 0))
         {
+            reference = state.FactoryUsableBatteryCapacityKwh;
+        }
+
+        static bool RangeSource(string? source) => source is null
+            or "full-charge-range" or "calculated" or "legacy-estimate";
+        static bool SessionSource(string? source) => string.Equals(
+            source, BatteryHealthEstimator.SessionEnergyMethod, StringComparison.Ordinal);
+
+        var latestRange = historyRecords.FirstOrDefault(record => RangeSource(record.MeasurementSource));
+        var latestSession = historyRecords.FirstOrDefault(record => SessionSource(record.MeasurementSource));
+        var fused = BatteryHealthEstimator.FusedSoH(
+            live?.StateOfHealthPercent ?? latestRange?.StateOfHealthPct,
+            live is not null || latestRange is not null ? latestSession?.StateOfHealthPct : null);
+        if (fused is { } value && reference > 0
+            && (live is not null || latestRange is not null)
+            && latestSession is not null)
+        {
+            var recordedAt = new[]
+                {
+                    live?.RecordedAt,
+                    latestRange?.Timestamp,
+                    latestSession.Timestamp
+                }
+                .Where(at => at is not null)
+                .Select(at => at!.Value)
+                .DefaultIfEmpty(DateTimeOffset.UtcNow)
+                .Max();
+            var raw = live?.RawStateOfHealthPercent
+                ?? latestRange?.StateOfHealthPct
+                ?? value;
+            return new BatteryHealthEstimate(
+                value,
+                raw,
+                RoundTenths(100 - value),
+                RoundTenths(reference * value / 100),
+                reference,
+                live?.FullChargeRangeKm,
+                overrides.WltpRangeKm is > 0
+                    ? overrides.WltpRangeKm
+                    : live?.WltpReferenceRangeKm ?? state.ReferenceElectricWltpRangeKm,
+                recordedAt,
+                false,
+                BatteryHealthEstimator.FusedMethod);
+        }
+
+        if (live is not null)
+        {
+            return live;
+        }
+
+        var saved = new[] { latestRange, latestSession }
+            .Where(record => record is not null)
+            .Select(record => record!)
+            .MaxBy(record => record.Timestamp);
+        if (saved is null || !(reference > 0))
+        {
             return null;
         }
 
-        var usable = latest.EffectiveUsableKwh ?? reference * latest.StateOfHealthPct / 100;
+        var savedUsable = saved.EffectiveUsableKwh ?? reference * saved.StateOfHealthPct / 100;
         return BatteryHealthEstimator.Remembered(
-            latest.StateOfHealthPct,
-            latest.DegradationPct ?? Math.Max(0, 100 - latest.StateOfHealthPct),
-            usable,
-            latest.Timestamp,
+            saved.StateOfHealthPct,
+            saved.DegradationPct ?? Math.Max(0, 100 - saved.StateOfHealthPct),
+            savedUsable,
+            saved.Timestamp,
             reference,
-            latest.MeasurementSource ?? BatteryHealthEstimator.FullChargeRangeMethod);
+            SessionSource(saved.MeasurementSource)
+                ? BatteryHealthEstimator.SessionEnergyMethod
+                : BatteryHealthEstimator.FullChargeRangeMethod);
     }
+
+    private static double RoundTenths(double value) =>
+        Math.Round(value * 10, MidpointRounding.AwayFromZero) / 10;
 
     private Views.Car.CarInfoCard? CarActivityCardOf(
         IReadOnlyList<CarHandoverSession> sessions, IReadOnlyList<DetectedTrip> trips,
@@ -816,14 +1015,10 @@ public sealed partial class App
         }
 
         var seconds = VehiclePreferenceStore.InServiceSeconds(preferences, scope.Vin);
-        if (seconds is null)
-        {
-            return null;
-        }
-
-        return new Warranty(
-            InServiceDate: DateTimeOffset.FromUnixTimeSeconds((long)seconds.Value),
-            OdometerKm: odometer);
+        var inService = seconds is { } value
+            ? DateTimeOffset.FromUnixTimeSeconds((long)value)
+            : (DateTimeOffset?)null;
+        return Views.Car.CarWarranty.Merge(null, inService, odometer);
     }
 
     /// <summary>The window the shell pages are drawn in; file pickers need its HWND.</summary>

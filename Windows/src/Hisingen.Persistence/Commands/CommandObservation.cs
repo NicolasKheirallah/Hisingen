@@ -120,6 +120,37 @@ public static class CommandObservation
                 : CommandSettlement.Awaiting;
     }
 
+    /// <summary>
+    /// The audit label for a receipt. A command with no telemetry proof is acknowledged when the
+    /// provider accepted it, matching the macOS coordinator; an observable command is never
+    /// promoted past what the car reported.
+    /// </summary>
+    public static string AuditOutcome(CommandReceiptRecord receipt)
+    {
+        ArgumentNullException.ThrowIfNull(receipt);
+        if (receipt.OutcomeUncertain)
+        {
+            return "Uncertain";
+        }
+
+        if (!CanObserve(receipt.Command))
+        {
+            return "Acknowledged";
+        }
+
+        return receipt.State switch
+        {
+            CommandReceiptStatus.Confirmed => "Confirmed",
+            CommandReceiptStatus.Expired => "No observation",
+            _ => receipt.ProviderStage switch
+            {
+                ProviderCommandStage.Accepted => "Accepted",
+                ProviderCommandStage.Completed => "Completed",
+                _ => "Delivered"
+            }
+        };
+    }
+
     private static bool AllWindows(ReadingSnapshot reading, DomainOpeningState expected) =>
         SideWindows.All(window => NowTelemetry.Opening(reading, window) == expected);
 

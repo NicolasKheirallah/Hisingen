@@ -188,6 +188,28 @@
                     </Grid>
                 </StackPanel>
 
+                <StackPanel x:Name="NarrativePanel" Spacing="4" Visibility="Collapsed" />
+
+                <StackPanel x:Name="CurveBlock" Spacing="4" Visibility="Collapsed">
+                    <TextBlock
+                        x:Name="CurveLabel"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        TextWrapping="Wrap" />
+                    <Canvas
+                        x:Name="CurveCanvas"
+                        Height="72"
+                        SizeChanged="CurveCanvasSizeChanged"
+                        AutomationProperties.Name="Charging curve" />
+                </StackPanel>
+
+                <StackPanel x:Name="HistoryBlock" Spacing="4" Visibility="Collapsed">
+                    <TextBlock
+                        x:Name="HistoryLabel"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        TextWrapping="Wrap" />
+                    <StackPanel x:Name="HistoryRows" Spacing="3" />
+                </StackPanel>
+
                 <local:AdaptiveColumns
                     x:Name="MetricsGrid"
                     MaxColumns="3"

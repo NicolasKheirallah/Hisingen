@@ -16,6 +16,10 @@ public readonly record struct FleetVehicle(
 {
     public IReadOnlyDictionary<string, VolvoCapabilityFlag>? VolvoCapabilities { get; init; }
 
+    /// <summary>Provider-supplied HTTPS pictures, when the provider reported them.</summary>
+    public Uri? ExteriorImageUri { get; init; }
+    public Uri? InteriorImageUri { get; init; }
+
     public FleetVehicle(
         string provider, string accountId, string vin, string? label = null,
         VehiclePowertrain powertrain = VehiclePowertrain.Unknown, FactoryBuild? build = null,

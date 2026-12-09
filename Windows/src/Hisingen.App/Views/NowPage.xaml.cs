@@ -1,6 +1,8 @@
 using System.Globalization;
+using Hisingen.App.Platform;
 using Hisingen.Domain;
 using Hisingen.Persistence.Commands;
+using Hisingen.Persistence.Refresh;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -9,6 +11,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.ApplicationModel.DataTransfer;
 
 namespace Hisingen.App.Views;
 
@@ -32,6 +35,17 @@ public sealed record NowControlDetail(
 
 public sealed record NowChargingMetric(ChargingStat Stat, string Label, string Value);
 
+/// <summary>One point on the live charging curve. A missing power value is not zero.</summary>
+public sealed record NowChargingCurvePoint(
+    DateTimeOffset At, double BatteryPercentage, double? PowerKilowatts = null);
+
+/// <summary>One completed or active session under the charging card's history.</summary>
+public sealed record NowChargingSessionRow(
+    DateTimeOffset StartedAt,
+    string EnergyText,
+    string? CostText,
+    string DurationText);
+
 public sealed record NowChargingDetail(
     string? Status,
     double? BatteryPercentage,
@@ -39,7 +53,74 @@ public sealed record NowChargingDetail(
     int? TargetPercentage,
     string? TargetText,
     IReadOnlyList<NowChargingMetric> Metrics,
-    string? LastSessionText);
+    string? LastSessionText,
+    string? ScheduleVerdict = null,
+    string? TimeToFullText = null,
+    string? EnergyBreakdownText = null,
+    string? BottleneckText = null,
+    string? CostToTargetText = null,
+    string? TargetSourceText = null,
+    IReadOnlyList<NowChargingCurvePoint>? Curve = null,
+    IReadOnlyList<NowChargingSessionRow>? History = null);
+
+/// <summary>One clickable exception row and the Car or Plan surface that explains it.</summary>
+public sealed record NowDetailRow(
+    string Text,
+    string? AnchorId = null,
+    bool IsWarning = false,
+    ViewSurface Destination = ViewSurface.Car);
+
+/// <summary>One panel on the opening schematic and its chip grid.</summary>
+public sealed record NowOpeningReading(
+    string Key, string Label, DomainOpeningState State, bool IsOpen);
+
+public sealed record NowOpeningsDetail(
+    IReadOnlyList<NowOpeningReading> Readings,
+    bool? Locked,
+    bool? TailgateLocked);
+
+/// <summary>One tyre corner: a measured pressure, an iTPMS warning, or both.</summary>
+public sealed record NowTyreReading(
+    string Key,
+    string Label,
+    double? PressureKpa,
+    double? ReferenceKpa,
+    NowTyreWarning? Warning,
+    string? WarningText)
+{
+    public string? PressureText { get; init; }
+    public string? ReferenceText { get; init; }
+    public bool NeedsAttention => Warning is
+        NowTyreWarning.Low or NowTyreWarning.VeryLow or NowTyreWarning.High or NowTyreWarning.SensorFault;
+}
+
+/// <summary>The four corners plus the summary and temperature note the tyre card writes.</summary>
+public sealed record NowTyresDetail(
+    IReadOnlyList<NowTyreReading> Readings,
+    string? Summary,
+    string? TemperatureNote,
+    bool WarningLevelOnly);
+
+/// <summary>Location fields the card may draw. Withheld means screenshot privacy hid them.</summary>
+public sealed record NowLocationDetail(
+    double Latitude,
+    double Longitude,
+    string? Address,
+    double? AltitudeMeters,
+    double? AccuracyMeters,
+    double? HeadingDegrees,
+    double? SpeedKmh,
+    bool? ParkingBrake,
+    string? Gear,
+    DateTimeOffset? ReportedAt,
+    bool Withheld)
+{
+    public string? SpeedText { get; init; }
+    public string? HeadingText { get; init; }
+    public string? AltitudeText { get; init; }
+    public string? AccuracyText { get; init; }
+    public string? ReportedText { get; init; }
+}
 
 /// <summary>
 /// One vehicle state supplied by the host at a single instant. Text arrives already formatted by
@@ -99,7 +180,9 @@ public sealed record NowVehicleSnapshot(
     NowVehiclePresentation? Presentation = null);
 
 public sealed record NowDetailCard(string Heading, IReadOnlyList<string> Lines, ViewSurface? Destination = null,
-    Uri? Link = null, bool HasReading = true, NowChargingDetail? Charging = null);
+    Uri? Link = null, bool HasReading = true, NowChargingDetail? Charging = null,
+    IReadOnlyList<NowDetailRow>? Rows = null, NowOpeningsDetail? Openings = null,
+    NowTyresDetail? Tyres = null, NowLocationDetail? Location = null);
 
 /// <summary>
 /// The Appearance choices that move the title and badges. Text is already formatted by the
@@ -254,7 +337,13 @@ public sealed partial class NowPage : Page
     {
         snapshot = value;
         reducedMotion = value?.ReducedMotion ?? false;
+        var redactionChanged = redactSensitive != (value?.PrivacyRedaction ?? false);
         redactSensitive = value?.PrivacyRedaction ?? false;
+        if (redactionChanged)
+        {
+            renderedDetails.Remove(TabItemId.VehicleLocation);
+        }
+
         Render();
         PlayRefreshCue();
     }
@@ -399,6 +488,7 @@ public sealed partial class NowPage : Page
     public void ApplyPrivacyRedaction(bool enabled)
     {
         redactSensitive = enabled;
+        renderedDetails.Remove(TabItemId.VehicleLocation);
         RenderIdentity();
         if (snapshot is { } current)
         {
@@ -513,8 +603,7 @@ public sealed partial class NowPage : Page
             && weatherAvailability is NowCardAvailability.Drawable or NowCardAvailability.NotReported);
         WeatherBlock.Visibility = WeatherButton.Visibility;
         WeatherTemperature.Text = FigureText(weather);
-        WeatherDetail.Text = weather.HasValue ? ComposeWeather(current) : Text("NowReadingUnavailable", "Reading unavailable");
-        WeatherDetail.Visibility = Visible(WeatherDetail.Text.Length > 0);
+        RenderWeatherReadout(current, weather.HasValue);
         AutomationProperties.SetName(
             WeatherButton, Text("NowWeatherButtonLabel.Text", "Weather") + ", " + WeatherTemperature.Text);
 
@@ -549,8 +638,17 @@ public sealed partial class NowPage : Page
         }
 
         var openLabel = Text("NowAttentionOpenCarLabel.Text", "Open in Car");
+        var exceptionAlarm = current.DetailCards?.GetValueOrDefault(NowCardKind.Exceptions)?.Rows
+            ?.Any(row => row.AnchorId == "openings"
+                && row.Text.Contains(NowAttentionPresentation.Label(NowAttentionKind.Alarm), StringComparison.OrdinalIgnoreCase)) == true;
         foreach (var row in NowAttentionPresentation.Decode(current.AttentionText))
         {
+            if (exceptionAlarm
+                && row.Text.Contains(NowAttentionPresentation.Label(NowAttentionKind.Alarm), StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
             var content = new Grid { ColumnSpacing = 8 };
             content.ColumnDefinitions.Add(new ColumnDefinition());
             content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -585,6 +683,11 @@ public sealed partial class NowPage : Page
             button.Click += (_, _) => RequestCarAnchor(anchor);
             AttentionRows.Children.Add(button);
         }
+
+        if (AttentionRows.Children.Count == 0)
+        {
+            AttentionNotice.Visibility = Visibility.Collapsed;
+        }
     }
 
     private void RequestCarAnchor(string? anchorId)
@@ -616,8 +719,7 @@ public sealed partial class NowPage : Page
         {
             var item = CardItem(kind);
             var availability = kind.PlacementAvailability(features, current.Placement);
-            if (!Placed(current, item) || availability is not (NowCardAvailability.Drawable or NowCardAvailability.NotReported)
-                || (kind == NowCardKind.Location && redactSensitive))
+            if (!Placed(current, item) || availability is not (NowCardAvailability.Drawable or NowCardAvailability.NotReported))
             {
                 continue;
             }
@@ -629,7 +731,11 @@ public sealed partial class NowPage : Page
                 && previous.Card.Link == card.Link
                 && previous.Card.HasReading == card.HasReading
                 && previous.Card.Lines.SequenceEqual(card.Lines)
-                && SameCharging(previous.Card.Charging, card.Charging))
+                && SameCharging(previous.Card.Charging, card.Charging)
+                && SameRows(previous.Card.Rows, card.Rows)
+                && SameOpenings(previous.Card.Openings, card.Openings)
+                && SameTyres(previous.Card.Tyres, card.Tyres)
+                && SameLocation(previous.Card.Location, card.Location))
             {
                 if (previous.Panel.Children.OfType<NowChargingCard>().FirstOrDefault() is { } charging)
                 {
@@ -655,15 +761,24 @@ public sealed partial class NowPage : Page
             }
             else
             {
-                var heading = new TextBlock { Text = card.Heading, TextWrapping = TextWrapping.Wrap };
-                AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
-                if (Application.Current.Resources.TryGetValue("HisSectionHeadingTextStyle", out var style))
+                AddDetailHeading(panel, card.Heading);
+                if (card.Rows is { Count: > 0 })
                 {
-                    heading.Style = style as Style;
+                    AddExceptionRows(panel, card.Rows);
                 }
-
-                panel.Children.Add(heading);
-                if (card.Lines.Count > 0)
+                else if (card.Openings is { } openings)
+                {
+                    AddOpeningsCard(panel, openings, summary);
+                }
+                else if (card.Tyres is { } tyres)
+                {
+                    AddTyresCard(panel, tyres, summary);
+                }
+                else if (card.Location is { } location)
+                {
+                    AddLocationCard(panel, location, summary, card.Link);
+                }
+                else if (card.Lines.Count > 0)
                 {
                     panel.Children.Add(new ItemsControl
                     {
@@ -686,7 +801,7 @@ public sealed partial class NowPage : Page
                     panel.Children.Add(button);
                 }
 
-                if (!summary && card.Link is { } link)
+                if (!summary && card.Link is { } link && card.Location is null)
                 {
                     panel.Children.Add(new HyperlinkButton
                     {
@@ -777,6 +892,505 @@ public sealed partial class NowPage : Page
             Text("ChargingMiniPanelChargeLine.AutomationProperties.Name", "Charging progress"));
     }
 
+    private void AddDetailHeading(StackPanel panel, string heading)
+    {
+        var block = new TextBlock { Text = heading, TextWrapping = TextWrapping.Wrap };
+        AutomationProperties.SetHeadingLevel(block, AutomationHeadingLevel.Level2);
+        if (Application.Current.Resources.TryGetValue("HisSectionHeadingTextStyle", out var style))
+        {
+            block.Style = style as Style;
+        }
+
+        panel.Children.Add(block);
+    }
+
+    private void AddExceptionRows(StackPanel panel, IReadOnlyList<NowDetailRow> rows)
+    {
+        foreach (var row in rows)
+        {
+            var openLabel = row.Destination == ViewSurface.Plan
+                ? Text("NowOpenPlanLabel.Text", "Open Plan")
+                : Text("NowAttentionOpenCarLabel.Text", "Open in Car");
+            var content = new Grid { ColumnSpacing = 8 };
+            content.ColumnDefinitions.Add(new ColumnDefinition());
+            content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            content.Children.Add(new TextBlock
+            {
+                Text = row.Text,
+                Style = NowStyle("HisBodyTextStyle"),
+                Foreground = row.IsWarning ? BrushFor("HisingenWarningBrush", Colors.DarkOrange) : null,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            var arrow = new FontIcon
+            {
+                Glyph = "\uE76C",
+                FontSize = 14,
+                MirroredWhenRightToLeft = true,
+                Foreground = BrushFor("HisingenMutedBrush", Colors.Gray),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(arrow, 1);
+            content.Children.Add(arrow);
+            var button = new Button
+            {
+                Style = NowStyle("HisTextButtonStyle"),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Content = content
+            };
+            AutomationProperties.SetName(button, row.Text + ", " + openLabel);
+            AutomationProperties.SetHelpText(button, openLabel);
+            var captured = row;
+            button.Click += (_, _) => RequestRow(captured);
+            panel.Children.Add(button);
+        }
+    }
+
+    private void RequestRow(NowDetailRow row)
+    {
+        if (row.Destination == ViewSurface.Plan)
+        {
+            Navigation = Navigation.SelectTab(ViewSurface.Plan, row.AnchorId);
+            NavigateRequested?.Invoke(this, ViewSurface.Plan);
+            return;
+        }
+
+        RequestCarAnchor(row.AnchorId);
+    }
+
+    private void AddOpeningsCard(StackPanel panel, NowOpeningsDetail detail, bool summary)
+    {
+        var open = detail.Readings.Where(reading => reading.IsOpen).ToArray();
+        var status = open.Length > 0
+            ? string.Format(CultureInfo.CurrentCulture,
+                Text("NowOpeningsOpenCount", "{0} open"), open.Length)
+            : detail.Locked switch
+            {
+                true => Text("NowOpeningsAllLocked", "All closed & locked"),
+                false => Text("NowOpeningsAllClosed", "All closed"),
+                _ => Text("NowOpeningsAllClosedUnknownLock", "All closed")
+            };
+        panel.Children.Add(StatusBlock(status, open.Length > 0));
+
+        var schematic = new Grid
+        {
+            Height = 112,
+            ColumnSpacing = 6,
+            RowSpacing = 4,
+            Margin = new Thickness(0, 4, 0, 4)
+        };
+        schematic.ColumnDefinitions.Add(new ColumnDefinition());
+        schematic.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        schematic.ColumnDefinitions.Add(new ColumnDefinition());
+        schematic.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        schematic.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        schematic.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var body = new Border
+        {
+            BorderBrush = BrushFor("HisingenHairlineBrush", Colors.LightGray),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(24),
+            Background = BrushFor("HisingenLiveWashBrush", Colors.Transparent),
+            Margin = new Thickness(4, 2, 4, 2),
+            MinHeight = 48
+        };
+        Grid.SetColumn(body, 0);
+        Grid.SetColumnSpan(body, 3);
+        Grid.SetRow(body, 1);
+        schematic.Children.Add(body);
+
+        void Place(NowOpeningReading? reading, string fallback, int row, int column)
+        {
+            var chip = SchematicChip(reading, fallback);
+            Grid.SetRow(chip, row);
+            Grid.SetColumn(chip, column);
+            schematic.Children.Add(chip);
+        }
+
+        Place(detail.Readings.FirstOrDefault(item => item.Key == "rearLeftWindow"), "RL window", 0, 0);
+        Place(detail.Readings.FirstOrDefault(item => item.Key == "frontLeftWindow"), "FL window", 0, 2);
+        Place(detail.Readings.FirstOrDefault(item => item.Key == "rearLeftDoor"), "RL door", 2, 0);
+        Place(detail.Readings.FirstOrDefault(item => item.Key == "frontLeftDoor"), "FL door", 2, 2);
+        panel.Children.Add(schematic);
+
+        var chips = new StackPanel { Spacing = 4 };
+        for (var index = 0; index < detail.Readings.Count; index += 2)
+        {
+            var row = new Grid { ColumnSpacing = 4 };
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            var first = OpeningChip(detail.Readings[index]);
+            Grid.SetColumn(first, 0);
+            row.Children.Add(first);
+            if (index + 1 < detail.Readings.Count)
+            {
+                var second = OpeningChip(detail.Readings[index + 1]);
+                Grid.SetColumn(second, 1);
+                row.Children.Add(second);
+            }
+
+            chips.Children.Add(row);
+        }
+
+        panel.Children.Add(chips);
+
+        if (detail.TailgateLocked is { } tailgateLocked)
+        {
+            panel.Children.Add(StatusBlock(
+                tailgateLocked
+                    ? Text("NowTailgateLocked", "Tailgate locked")
+                    : Text("NowTailgateUnlocked", "Tailgate unlocked"),
+                !tailgateLocked));
+        }
+    }
+
+    private Border SchematicChip(NowOpeningReading? reading, string fallback)
+    {
+        var label = reading?.Label ?? fallback;
+        var state = reading is null ? string.Empty : OpeningStateText(reading.State);
+        var open = reading?.IsOpen == true;
+        var border = new Border
+        {
+            Padding = new Thickness(6, 3, 6, 3),
+            CornerRadius = new CornerRadius(4),
+            BorderThickness = new Thickness(1),
+            BorderBrush = open
+                ? BrushFor("HisingenWarningBrush", Colors.DarkOrange)
+                : BrushFor("HisingenHairlineBrush", Colors.LightGray),
+            Background = open
+                ? BrushFor("HisingenWarningWashBrush", Colors.Transparent)
+                : BrushFor("HisingenCanvasBrush", Colors.Transparent),
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        var text = new StackPanel { Spacing = 1 };
+        text.Children.Add(new TextBlock
+        {
+            Text = label,
+            FontSize = 10,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Foreground = open ? BrushFor("HisingenWarningBrush", Colors.DarkOrange) : null
+        });
+        text.Children.Add(new TextBlock
+        {
+            Text = state,
+            FontSize = 10,
+            Opacity = 0.8,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        border.Child = text;
+        AutomationProperties.SetName(border, label + ", " + (state.Length > 0 ? state : Text("NowStatusNotReported.Text", "Not reported")));
+        return border;
+    }
+
+    private Border OpeningChip(NowOpeningReading reading)
+    {
+        var open = reading.IsOpen;
+        var border = new Border
+        {
+            Padding = new Thickness(8, 6, 8, 6),
+            CornerRadius = new CornerRadius(4),
+            BorderThickness = new Thickness(1),
+            BorderBrush = open
+                ? BrushFor("HisingenWarningBrush", Colors.DarkOrange)
+                : BrushFor("HisingenHairlineBrush", Colors.LightGray),
+            Background = open
+                ? BrushFor("HisingenWarningWashBrush", Colors.Transparent)
+                : BrushFor("HisingenCanvasBrush", Colors.Transparent)
+        };
+        border.Child = new StackPanel
+        {
+            Spacing = 2,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = reading.Label,
+                    FontSize = 12,
+                    TextWrapping = TextWrapping.Wrap,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                },
+                new TextBlock
+                {
+                    Text = OpeningStateText(reading.State),
+                    FontSize = 11,
+                    Opacity = 0.82,
+                    Foreground = open ? BrushFor("HisingenWarningBrush", Colors.DarkOrange) : null
+                }
+            }
+        };
+        AutomationProperties.SetName(border, reading.Label + ", " + OpeningStateText(reading.State));
+        return border;
+    }
+
+    private string OpeningStateText(DomainOpeningState state) => state switch
+    {
+        DomainOpeningState.Open => Text("NowOpeningOpen", "Open"),
+        DomainOpeningState.Closed => Text("NowOpeningClosed", "Closed"),
+        DomainOpeningState.Ajar => Text("NowOpeningAjar", "Ajar"),
+        _ => Text("NowStatusNotReported.Text", "Not reported")
+    };
+
+    private TextBlock StatusBlock(string text, bool warning)
+    {
+        var block = new TextBlock
+        {
+            Text = text,
+            Style = NowStyle("HisBodyTextStyle"),
+            Foreground = warning ? BrushFor("HisingenWarningBrush", Colors.DarkOrange) : null,
+            TextWrapping = TextWrapping.Wrap
+        };
+        return block;
+    }
+
+    private void AddTyresCard(StackPanel panel, NowTyresDetail detail, bool summary)
+    {
+        var warning = detail.Readings.Any(reading => reading.NeedsAttention);
+        panel.Children.Add(StatusBlock(detail.Summary ?? string.Empty, warning));
+        if (detail.WarningLevelOnly)
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = Text("NowTyreITpmsNote",
+                    "This vehicle's indirect TPMS reports a warning level per tyre, not an exact pressure reading."),
+                Style = NowStyle("HisLabelTextStyle"),
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+
+        if (!string.IsNullOrWhiteSpace(detail.TemperatureNote))
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = detail.TemperatureNote,
+                Style = NowStyle("HisLabelTextStyle"),
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+
+        var schematic = new Grid
+        {
+            ColumnSpacing = 8,
+            RowSpacing = 6,
+            Margin = new Thickness(0, 4, 0, 4)
+        };
+        schematic.ColumnDefinitions.Add(new ColumnDefinition());
+        schematic.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        schematic.ColumnDefinitions.Add(new ColumnDefinition());
+        schematic.RowDefinitions.Add(new RowDefinition());
+        schematic.RowDefinitions.Add(new RowDefinition());
+
+        var body = new Border
+        {
+            BorderBrush = BrushFor("HisingenHairlineBrush", Colors.LightGray),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(20),
+            Background = BrushFor("HisingenLiveWashBrush", Colors.Transparent),
+            MinHeight = 44,
+            Margin = new Thickness(4, 2, 4, 2),
+            Child = new FontIcon
+            {
+                Glyph = "\uE804",
+                FontSize = 22,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = BrushFor("HisingenMutedBrush", Colors.Gray)
+            }
+        };
+        Grid.SetColumn(body, 1);
+        Grid.SetRow(body, 0);
+        Grid.SetRowSpan(body, 2);
+        schematic.Children.Add(body);
+
+        void Place(string key, int row, int column)
+        {
+            var reading = detail.Readings.FirstOrDefault(item => item.Key == key);
+            var pill = TyrePill(reading);
+            Grid.SetRow(pill, row);
+            Grid.SetColumn(pill, column);
+            schematic.Children.Add(pill);
+        }
+
+        Place("frontLeft", 0, 0);
+        Place("frontRight", 0, 2);
+        Place("rearLeft", 1, 0);
+        Place("rearRight", 1, 2);
+        panel.Children.Add(schematic);
+    }
+
+    private Border TyrePill(NowTyreReading? reading)
+    {
+        var attention = reading?.NeedsAttention == true;
+        var status = reading is null
+            ? Text("NowStatusNotReported.Text", "Not reported")
+            : reading.PressureText ?? reading.WarningText ?? Text("NowStatusNotReported.Text", "Not reported");
+        var reference = reading?.ReferenceText is { Length: > 0 } target
+            ? string.Format(CultureInfo.CurrentCulture, Text("NowTyrePillTarget", "Target {0}"), target)
+            : null;
+        var border = new Border
+        {
+            Padding = new Thickness(8, 6, 8, 6),
+            CornerRadius = new CornerRadius(4),
+            BorderThickness = new Thickness(1),
+            BorderBrush = attention
+                ? BrushFor("HisingenWarningBrush", Colors.DarkOrange)
+                : BrushFor("HisingenHairlineBrush", Colors.LightGray),
+            Background = attention
+                ? BrushFor("HisingenWarningWashBrush", Colors.Transparent)
+                : BrushFor("HisingenCanvasBrush", Colors.Transparent)
+        };
+        var content = new StackPanel { Spacing = 2 };
+        content.Children.Add(new TextBlock
+        {
+            Text = reading?.Label ?? string.Empty,
+            FontSize = 11,
+            TextWrapping = TextWrapping.Wrap
+        });
+        content.Children.Add(new TextBlock
+        {
+            Text = status,
+            FontSize = 13,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Foreground = attention ? BrushFor("HisingenWarningBrush", Colors.DarkOrange) : null,
+            TextWrapping = TextWrapping.Wrap
+        });
+        if (reference is not null)
+        {
+            content.Children.Add(new TextBlock
+            {
+                Text = reference,
+                FontSize = 10,
+                Opacity = 0.8,
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+
+        if (reading?.WarningText is { Length: > 0 } warning && reading.PressureText is not null)
+        {
+            content.Children.Add(new TextBlock
+            {
+                Text = warning,
+                FontSize = 10,
+                Foreground = attention ? BrushFor("HisingenWarningBrush", Colors.DarkOrange) : null,
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+
+        border.Child = content;
+        AutomationProperties.SetName(border,
+            (reading?.Label ?? Text("NowTyresHeading", "Tyre status")) + ", " + status);
+        return border;
+    }
+
+    private void AddLocationCard(StackPanel panel, NowLocationDetail detail, bool summary, Uri? link)
+    {
+        if (detail.Withheld || redactSensitive)
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = Text("NowLocationWithheld", "Hidden by screenshot privacy"),
+                Style = NowStyle("HisBodyTextStyle"),
+                TextWrapping = TextWrapping.Wrap
+            });
+            return;
+        }
+
+        var moving = detail.SpeedKmh is > 3;
+        var status = moving
+            ? Text("NowLocationMoving", "Moving now")
+            : detail.ReportedText ?? Text("NowLocationParked", "Parked here");
+        panel.Children.Add(StatusBlock(status, moving));
+        if (!string.IsNullOrWhiteSpace(detail.Address))
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = detail.Address.Trim(),
+                Style = NowStyle("HisBodyTextStyle"),
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+
+        var coordinateRow = new Grid { ColumnSpacing = 8 };
+        coordinateRow.ColumnDefinitions.Add(new ColumnDefinition());
+        coordinateRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var coordinates = new TextBlock
+        {
+            Text = FormattableString.Invariant($"GPS: {detail.Latitude:0.00000}, {detail.Longitude:0.00000}"),
+            Style = NowStyle("HisLabelTextStyle"),
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        coordinateRow.Children.Add(coordinates);
+        var copy = new Button
+        {
+            Content = new FontIcon { Glyph = "\uE8C8", FontSize = 14 },
+            Style = NowStyle("HisTextButtonStyle"),
+            Padding = new Thickness(6, 2, 6, 2)
+        };
+        AutomationProperties.SetName(copy, Text("NowLocationCopyCoordinates", "Copy coordinates"));
+        AutomationProperties.SetHelpText(copy, Text("NowLocationCopyCoordinates", "Copy coordinates"));
+        copy.Click += (_, _) => CopyCoordinates(detail.Latitude, detail.Longitude);
+        Grid.SetColumn(copy, 1);
+        coordinateRow.Children.Add(copy);
+        panel.Children.Add(coordinateRow);
+
+        if (detail.ReportedText is { Length: > 0 } observed && status != observed)
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = observed,
+                Style = NowStyle("HisLabelTextStyle"),
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+
+        void AddRow(string? text)
+        {
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                panel.Children.Add(new TextBlock
+                {
+                    Text = text,
+                    Style = NowStyle("HisLabelTextStyle"),
+                    TextWrapping = TextWrapping.Wrap
+                });
+            }
+        }
+
+        AddRow(detail.SpeedText is { } speed && detail.HeadingText is { } heading
+            ? speed + " · " + heading : detail.SpeedText ?? detail.HeadingText);
+        AddRow(detail.AltitudeText is { } altitude && detail.AccuracyText is { } accuracy
+            ? altitude + " · " + accuracy : detail.AltitudeText ?? detail.AccuracyText);
+        AddRow(detail.ParkingBrake == true ? Text("NowLocationBrakeSet", "Parking brake set") : null);
+        AddRow(detail.Gear is { Length: > 0 } gear
+            ? string.Format(CultureInfo.CurrentCulture, Text("NowLocationGear", "Gear {0}"), gear) : null);
+
+        if (link is not null)
+        {
+            var mapButton = new HyperlinkButton
+            {
+                Content = Text("Car.Info.OpenMaps", "Open in Maps"),
+                NavigateUri = link
+            };
+            panel.Children.Add(mapButton);
+        }
+    }
+
+    private void CopyCoordinates(double latitude, double longitude)
+    {
+        try
+        {
+            var package = new DataPackage();
+            package.SetText(FormattableString.Invariant($"{latitude:0.000000}, {longitude:0.000000}"));
+            Clipboard.SetContent(package);
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("now-copy-coordinates", exception);
+        }
+    }
+
     private static ViewSurface? DetailDestination(NowDetailCard card, bool summary, NowCardKind kind) =>
         card.Destination ?? (summary && kind is NowCardKind.Openings or NowCardKind.Location ? ViewSurface.Car : null);
 
@@ -801,8 +1415,57 @@ public sealed partial class NowPage : Page
             && left.TargetPercentage == right.TargetPercentage
             && left.TargetText == right.TargetText
             && left.LastSessionText == right.LastSessionText
-            && left.Metrics.SequenceEqual(right.Metrics);
+            && left.ScheduleVerdict == right.ScheduleVerdict
+            && left.TimeToFullText == right.TimeToFullText
+            && left.EnergyBreakdownText == right.EnergyBreakdownText
+            && left.BottleneckText == right.BottleneckText
+            && left.CostToTargetText == right.CostToTargetText
+            && left.TargetSourceText == right.TargetSourceText
+            && left.Metrics.SequenceEqual(right.Metrics)
+            && (left.Curve ?? []).SequenceEqual(right.Curve ?? [])
+            && (left.History ?? []).SequenceEqual(right.History ?? []);
     }
+
+    private static bool SameRows(IReadOnlyList<NowDetailRow>? left, IReadOnlyList<NowDetailRow>? right) =>
+        (left is null && right is null) || (left is not null && right is not null && left.SequenceEqual(right));
+
+    private static bool SameOpenings(NowOpeningsDetail? left, NowOpeningsDetail? right)
+    {
+        if (ReferenceEquals(left, right)) return true;
+        if (left is null || right is null || left.Locked != right.Locked
+            || left.TailgateLocked != right.TailgateLocked || left.Readings.Count != right.Readings.Count)
+        {
+            return false;
+        }
+
+        return left.Readings.Zip(right.Readings).All(pair =>
+            pair.First.Key == pair.Second.Key && pair.First.Label == pair.Second.Label
+            && pair.First.State == pair.Second.State && pair.First.IsOpen == pair.Second.IsOpen);
+    }
+
+    private static bool SameTyres(NowTyresDetail? left, NowTyresDetail? right)
+    {
+        if (ReferenceEquals(left, right)) return true;
+        if (left is null || right is null || left.Summary != right.Summary
+            || left.TemperatureNote != right.TemperatureNote
+            || left.WarningLevelOnly != right.WarningLevelOnly
+            || left.Readings.Count != right.Readings.Count)
+        {
+            return false;
+        }
+
+        return left.Readings.Zip(right.Readings).All(pair =>
+            pair.First.Key == pair.Second.Key && pair.First.Label == pair.Second.Label
+            && pair.First.PressureKpa == pair.Second.PressureKpa
+            && pair.First.ReferenceKpa == pair.Second.ReferenceKpa
+            && pair.First.Warning == pair.Second.Warning
+            && pair.First.WarningText == pair.Second.WarningText
+            && pair.First.PressureText == pair.Second.PressureText
+            && pair.First.ReferenceText == pair.Second.ReferenceText);
+    }
+
+    private static bool SameLocation(NowLocationDetail? left, NowLocationDetail? right) =>
+        left == right;
 
     private ItemsPanelTemplate DetailLinesPanel(string key, string fallback) =>
         (ItemsPanelTemplate)Resources[key];
@@ -1278,6 +1941,49 @@ public sealed partial class NowPage : Page
         }
 
         return string.Join(" · ", parts);
+    }
+
+    private void RenderWeatherReadout(NowVehicleSnapshot current, bool hasWeather)
+    {
+        WeatherRows.Children.Clear();
+        var lines = new List<string>();
+        if (hasWeather && !string.IsNullOrWhiteSpace(current.WeatherConditionText))
+        {
+            lines.AddRange(current.WeatherConditionText!
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Select(line => line.Trim())
+                .Where(line => line.Length > 0));
+        }
+
+        if (!string.IsNullOrWhiteSpace(current.WeatherObservedText))
+        {
+            lines.Add(current.WeatherObservedText!.Trim());
+        }
+
+        if (current.IsCached || current.IsStale)
+        {
+            lines.Add(Text("NowWeatherLastKnown", "Last known readings"));
+        }
+
+        foreach (var line in lines)
+        {
+            WeatherRows.Children.Add(new TextBlock
+            {
+                Text = line,
+                Style = NowStyle("HisBodyTextStyle"),
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+
+        var advice = string.Join(" · ", new[]
+        {
+            current.RangeForecastText?.Trim(),
+            current.DepartureAdviceText?.Trim()
+        }.Where(part => !string.IsNullOrWhiteSpace(part)));
+        WeatherAdvice.Text = advice;
+        WeatherAdvice.Visibility = Visible(advice.Length > 0);
+        WeatherRows.Visibility = Visible(WeatherRows.Children.Count > 0);
+        WeatherSourceNote.Visibility = Visible(WeatherRows.Children.Count > 0);
     }
 
     private static string ComposeWeather(NowVehicleSnapshot current)

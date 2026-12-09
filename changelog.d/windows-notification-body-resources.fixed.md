@@ -1,0 +1,1 @@
+- **Ship the notification body copy in the app resources.** Charging, software, service, charger, climate and planner banners no longer depend on a hard-coded English fallback.

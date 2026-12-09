@@ -109,7 +109,8 @@ public static class PlannerNotificationRules
         bool enabled,
         DateOnly? lastAttemptDay,
         string vehicleId,
-        NotificationLocalizer? localize = null)
+        NotificationLocalizer? localize = null,
+        Func<DateTimeOffset, string>? formatTime = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(vehicleId);
         ArgumentNullException.ThrowIfNull(input.HomeTimeZone);
@@ -147,8 +148,9 @@ public static class PlannerNotificationRules
         }
 
         var copy = NotificationCopy.OrEnglish(localize);
-        var start = TimeZoneInfo.ConvertTime(chosen.Start, input.HomeTimeZone)
-            .ToString("HH:mm", CultureInfo.CurrentCulture);
+        var localStart = TimeZoneInfo.ConvertTime(chosen.Start, input.HomeTimeZone);
+        var start = formatTime?.Invoke(localStart)
+            ?? localStart.ToString("HH:mm", CultureInfo.CurrentCulture);
         var body = string.Format(
             CultureInfo.CurrentCulture,
             copy("Notification.TomorrowPricesBody",

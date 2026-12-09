@@ -74,6 +74,7 @@ public sealed partial class MainWindow
         HomeAssistantSessionHost? HomeAssistant = null,
         DiagnosticsSnapshot? DiagnosticsSnapshot = null,
         Func<IReadOnlyList<HotkeyApplyResult>>? ApplyHotkeys = null,
+        Func<IReadOnlyList<string>>? ReadDatabaseStatistics = null,
         bool UpdateCheckAvailable = false);
 
     internal void AttachSettingsServices(SettingsHostServices services)
@@ -130,9 +131,11 @@ public sealed partial class MainWindow
             context.ReadRemoteStatus = app.ReadSettingsRemoteStatus;
             context.ReadVehicleCapabilities = app.ReadVehicleCapabilities;
             context.ReadAccountHealth = app.ReadSettingsAccountHealth;
+            context.AutomationReadiness = app.AutomationReadiness;
         }
         context.AutomationRules = services.AutomationRules;
         context.DatabaseStatistics = services.DatabaseStatistics;
+        context.DatabaseStatisticsSource = services.ReadDatabaseStatistics;
         context.ApiLogEntries = services.ApiLogEntries;
         context.HomeAssistant = services.HomeAssistant;
         settingsPage.DiagnosticsSnapshot = services.DiagnosticsSnapshot;

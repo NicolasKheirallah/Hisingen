@@ -45,9 +45,14 @@ public sealed class VolvoProviderTests
             "modelYear": 2024,
             "fuelType": "ELECTRIC",
             "batteryCapacityKWH": 64.0,
+            "gearbox": "AUTOMATIC",
             "externalColours": [{ "name": "Fixture Blue" }],
             "specifications": { "enginePowerKw": 200 },
-            "descriptions": { "model": "EX30", "upholstery": "Fixture Textile" },
+            "descriptions": { "model": "EX30", "upholstery": "Fixture Textile", "steering": "LEFT" },
+            "images": {
+              "exteriorImageUrl": "https://images.example.invalid/exterior.jpg",
+              "interiorImageUrl": "https://images.example.invalid/interior.jpg"
+            },
             "capabilities": { "batteryChargeLevel": { "isSupported": true } }
           }
         }
@@ -361,6 +366,12 @@ public sealed class VolvoProviderTests
         Assert.AreEqual(64d, vehicles[0].ReportedBatteryCapacityKwh);
         Assert.AreEqual("Fixture Blue", vehicles[0].ExteriorColour);
         Assert.AreEqual(200d, vehicles[0].EnginePowerKw);
+        Assert.AreEqual("AUTOMATIC", vehicles[0].Gearbox);
+        Assert.AreEqual("LEFT", vehicles[0].SteeringOrientation);
+        Assert.AreEqual("https://images.example.invalid/exterior.jpg",
+            vehicles[0].ExteriorImageUrl);
+        Assert.AreEqual("https://images.example.invalid/interior.jpg",
+            vehicles[0].InteriorImageUrl);
         Assert.AreEqual(VolvoCapabilityStatus.Supported,
             vehicles[0].CapabilityStatus("batteryChargeLevel"));
         Assert.AreEqual(VolvoCapabilityStatus.Unknown,
@@ -384,6 +395,30 @@ public sealed class VolvoProviderTests
         Assert.AreEqual(VolvoDrivetrainKind.Unknown, vehicles[4].Drivetrain.Kind);
         Assert.AreEqual("Concept Recharge X", vehicles[4].Model);
         Assert.AreEqual(VolvoCapabilityStatus.Unknown, vehicles[4].CapabilityStatus("chargingStatus"));
+    }
+
+    [TestMethod]
+    public async Task VolvoAdapterCarriesFuelGearboxSteeringAndHttpsImagesIntoTheFactoryBuild()
+    {
+        var provider = NewProvider(out var transport, out _, out _);
+        transport.Set("/vehicles", Ok(VehicleListJson));
+        transport.Set("/vehicles/YV1FIXTURE0000001", Ok(BevDetailsJson));
+        transport.Set("/vehicles/YV1FIXTURE0000002", Ok(PhevDetailsJson));
+        transport.Set("/vehicles/YV1FIXTURE0000003", Ok(IceDetailsJson));
+        transport.Set("/vehicles/YV1FIXTURE0000004", Ok(PartialDetailsJson));
+        transport.Set("/vehicles/YV1FIXTURE0000005", Ok(UnknownDetailsJson));
+        var adapter = new VolvoProviderAdapter(provider);
+
+        var cars = await adapter.DiscoverAsync(Account, default);
+
+        var bev = cars.Single(car => car.Vin == FixtureVin);
+        Assert.AreEqual("ELECTRIC", bev.Build!.FuelType);
+        Assert.AreEqual("AUTOMATIC", bev.Build.Gearbox);
+        Assert.AreEqual("LEFT", bev.Build.SteeringOrientation);
+        Assert.AreEqual("https://images.example.invalid/exterior.jpg",
+            bev.ExteriorImageUri!.AbsoluteUri);
+        Assert.AreEqual("https://images.example.invalid/interior.jpg",
+            bev.InteriorImageUri!.AbsoluteUri);
     }
 
     [TestMethod]

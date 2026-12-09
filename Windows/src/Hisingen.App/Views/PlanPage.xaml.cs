@@ -76,11 +76,18 @@ public sealed record PlanFigures(
     IReadOnlySet<CommandCase>? SupportedCommands = null,
     IReadOnlySet<string>? EnabledFeatures = null,
     PlanSoftwareStatus? Software = null,
-    bool? EngineRunning = null);
+    bool? EngineRunning = null,
+    IReadOnlySet<CommandCase>? RoutineCommands = null);
 
 /// <summary>One place saved on the car, as the car reports it.</summary>
 public sealed record SavedChargeLocation(
-    string Id, string? Name, int? AmpLimit, int? MinimumCharge, bool OptimisedCharging);
+    string Id,
+    string? Name,
+    int? AmpLimit,
+    int? MinimumCharge,
+    bool OptimisedCharging,
+    double? Latitude = null,
+    double? Longitude = null);
 
 /// <summary>
 /// The car's own software reading, already words from the provider decoder. The three action
@@ -95,6 +102,65 @@ public sealed record PlanSoftwareStatus(
     bool CanSchedule,
     bool CanCancel);
 
+/// <summary>One saved-location field the vehicle profile says this account may write.</summary>
+public sealed record PlanLocationWrites(
+    bool Create = false,
+    bool Rename = false,
+    bool Amperage = false,
+    bool MinimumSoc = false,
+    bool Optimisation = false,
+    bool Delete = false,
+    bool AmperageManagedByVehicle = false,
+    bool OptimisationManagedByVehicle = false);
+
+/// <summary>The vehicle's own charge limits and whether this account may change each one.</summary>
+public sealed record PlanChargeControls(
+    VehicleChargeBounds Bounds,
+    bool CanSetTarget,
+    bool CanSetCurrent,
+    bool LastKnown)
+{
+    /// <summary>Per-field saved-location writes, derived from the same profile as the sliders.</summary>
+    public PlanLocationWrites Locations { get; init; } = new();
+}
+
+/// <summary>Readings and capability answers for the Plan climate card. Nothing is inferred.</summary>
+public sealed record PlanClimateState(
+    double? CabinCelsius = null,
+    double? RequestedCelsius = null,
+    double? ExteriorCelsius = null,
+    bool Active = false,
+    int? MinutesRemaining = null,
+    bool PreCleaningActive = false,
+    bool SupportsTemperature = false,
+    bool SupportsFrontSeats = false,
+    bool SupportsRearSeats = false,
+    bool SupportsSteeringWheel = false,
+    bool SupportsPreCleaning = false,
+    double MinimumCelsius = 16d,
+    double MaximumCelsius = 30d,
+    string? StartReason = null,
+    DateTimeOffset? SessionStartedAt = null,
+    DateTimeOffset? SessionEndsAt = null);
+
+/// <summary>Which schedule kinds this vehicle/account can author, and its queued/stale state.</summary>
+public sealed record PlanScheduleAuthoring(
+    IReadOnlySet<ScheduleKind> Kinds,
+    bool Queued,
+    bool Stale,
+    int ReportedCount);
+
+/// <summary>A routine as the Plan editor drafts it, before the app persists it.</summary>
+public sealed record PlanRoutineDraft(
+    string Id,
+    string Name,
+    IReadOnlyList<PlanRoutineStepDraft> Steps);
+
+/// <summary>One routine step and the values the command needs.</summary>
+public sealed record PlanRoutineStepDraft(
+    CommandCase Command,
+    IReadOnlyDictionary<string, string> Parameters);
+
 /// <summary>One schedule row, keyed by the domain identity so display order cannot rename it.</summary>
 public sealed class PlanScheduleRow
 {
@@ -102,6 +168,7 @@ public sealed class PlanScheduleRow
     public string TimeText { get; init; } = string.Empty;
     public string KindText { get; init; } = string.Empty;
     public string DetailText { get; init; } = string.Empty;
+    public string StateText { get; init; } = string.Empty;
     public string ActionLabel { get; init; } = string.Empty;
     public string ActionName { get; init; } = string.Empty;
     public bool ActionEnabled { get; init; }
@@ -113,10 +180,13 @@ public sealed class PlanScheduleRow
     public string ActionHelp { get; init; } = string.Empty;
     public string DeleteHelp { get; init; } = string.Empty;
 
-    /// <summary>Kind and detail on one muted line under the time.</summary>
-    public string SummaryText => string.IsNullOrWhiteSpace(DetailText)
-        ? KindText
-        : KindText + " · " + DetailText;
+    /// <summary>Kind, detail and reported state on one muted line under the time.</summary>
+    public string SummaryText => string.Join(" · ", new[]
+    {
+        KindText,
+        DetailText,
+        StateText
+    }.Where(part => !string.IsNullOrWhiteSpace(part)));
 
     /// <summary>What a screen reader announces for the row: time, kind and detail.</summary>
     public string AutomationName => TimeText + ", " + SummaryText;
@@ -179,6 +249,14 @@ public sealed partial class PlanPage : Page
     private DispatcherQueueTimer? feedbackTimer;
     private int engineRuntimeMinutes = 15;
     private int otaDelayMinutes = 120;
+    private PlanChargeControls chargeControls = new(VehicleChargeBounds.Fallback, false, false, false);
+    private PlanClimateState climateState = new();
+    private PlanScheduleAuthoring scheduleAuthoring = new(
+        new HashSet<ScheduleKind>(), false, false, 0);
+    private string? chargeLocationPresence;
+    private double? chargeLocationLatitude;
+    private double? chargeLocationLongitude;
+    private bool scheduleSaving;
 
     public PlanPage()
     {
@@ -393,6 +471,12 @@ public sealed partial class PlanPage : Page
         RefreshSchedules();
     }
 
+    internal void SetScheduleSaving(bool value)
+    {
+        scheduleSaving = value;
+        RefreshSchedules();
+    }
+
     /// <summary>
     /// Shows the one command the page has just handed to the host. The banner is cleared by the
     /// host's feedback or after the same 45 seconds the shell notices use.
@@ -412,6 +496,14 @@ public sealed partial class PlanPage : Page
     /// <summary>Replaces the sending note with the outcome the host actually observed.</summary>
     public void ApplyCommandFeedback(string? message, bool sent)
     {
+        // A timer write that the C3/gRPC service has accepted is still queued until the car
+        // reports it back. Keep that state visible between the reply and the next refresh.
+        if (sent && sendingCommand is (CommandCase.SetGlobalChargeTimer
+            or CommandCase.SetClimateTimer or CommandCase.DeleteClimateTimer))
+        {
+            timerUpdateQueued = true;
+        }
+
         sending = false;
         sendingCommand = null;
         if (string.IsNullOrWhiteSpace(message))
@@ -628,10 +720,22 @@ public sealed partial class PlanPage : Page
         DriverSeatLow.Click += (_, _) => SaveDriverHeat?.Invoke(1);
         DriverSeatMedium.Click += (_, _) => SaveDriverHeat?.Invoke(2);
         DriverSeatHigh.Click += (_, _) => SaveDriverHeat?.Invoke(3);
+        PassengerSeatOff.Click += (_, _) => SavePassengerHeat?.Invoke(0);
+        PassengerSeatLow.Click += (_, _) => SavePassengerHeat?.Invoke(1);
+        PassengerSeatMedium.Click += (_, _) => SavePassengerHeat?.Invoke(2);
+        PassengerSeatHigh.Click += (_, _) => SavePassengerHeat?.Invoke(3);
+        RearLeftSeatOff.Click += (_, _) => SaveRearLeftHeat?.Invoke(0);
+        RearLeftSeatLow.Click += (_, _) => SaveRearLeftHeat?.Invoke(1);
+        RearLeftSeatMedium.Click += (_, _) => SaveRearLeftHeat?.Invoke(2);
+        RearLeftSeatHigh.Click += (_, _) => SaveRearLeftHeat?.Invoke(3);
+        RearRightSeatOff.Click += (_, _) => SaveRearRightHeat?.Invoke(0);
+        RearRightSeatLow.Click += (_, _) => SaveRearRightHeat?.Invoke(1);
+        RearRightSeatMedium.Click += (_, _) => SaveRearRightHeat?.Invoke(2);
+        RearRightSeatHigh.Click += (_, _) => SaveRearRightHeat?.Invoke(3);
         SteeringOff.Click += (_, _) => SaveWheelHeat?.Invoke(0);
         SteeringOn.Click += (_, _) => SaveWheelHeat?.Invoke(1);
-        TemperatureLowerButton.Click += (_, _) => ChangeClimateTemperature(-0.5);
-        TemperatureRaiseButton.Click += (_, _) => ChangeClimateTemperature(0.5);
+        TemperatureLowerButton.Click += (_, _) => ChangeClimateTemperatureByDisplayStep(-1);
+        TemperatureRaiseButton.Click += (_, _) => ChangeClimateTemperatureByDisplayStep(1);
         ChargeTargetSlider.PointerCaptureLost += (_, _) => CommitChargeTarget();
         ChargeTargetSlider.LostFocus += (_, _) => CommitChargeTarget();
         ChargeTargetSlider.KeyUp += (_, _) => CommitChargeTarget();
@@ -747,6 +851,7 @@ public sealed partial class PlanPage : Page
         BuildRuler();
         RefreshSchedules();
         RefreshSavedLocations();
+        RefreshPlanRoutines();
         RefreshFigures();
         RefreshPlanner();
         RefreshEngine();
@@ -848,7 +953,8 @@ public sealed partial class PlanPage : Page
     private void RefreshClimateVisibility()
     {
         ClimateSection.Visibility = Composed(TabItemId.ControlsClimate)
-            && FeatureEnabled(AppFeature.RemoteClimate)
+            && (FeatureEnabled(AppFeature.RemoteClimate)
+                || FeatureEnabled(AppFeature.RemotePreCleaning))
                 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -1202,19 +1308,23 @@ public sealed partial class PlanPage : Page
                 TimeText = start is { } instant ? format.FormatTime(instant) : ClockText(schedule),
                 KindText = KindText(schedule.Kind),
                 DetailText = DetailText(schedule, start),
+                StateText = schedule.Kind == ScheduleKind.Departure && schedule.BackendId is null
+                    ? Localized("PlanScheduleStateDevice", "Saved on this device")
+                    : Localized("PlanScheduleStateVehicle", "Reported by the car"),
                 ActionLabel = Localized(editable ? "PlanEditAction" : "PlanDetailsAction",
                     editable ? "Edit" : "Details"),
                 ActionName = actionName,
                 ActionEnabled = true,
-                // Details only reads; a command host is not a precondition for showing them.
-                ActionIsEnabled = editable ? CommandsWired && !busy : true,
+                // Details only reads. Editing uses the page's own editor and the app's store or
+                // command authority; the legacy dispatcher is only needed for delete.
+                ActionIsEnabled = editable ? !busy && !scheduleSaving : true,
                 IsEdit = editable,
                 DeleteEnabled = deletable,
-                DeleteIsEnabled = CommandsWired && deletable && !busy,
+                DeleteIsEnabled = CommandsWired && deletable && !busy && !scheduleSaving,
                 DeleteName = Localized("PlanScheduleDelete",
                     "Delete {0} schedule {1}", KindText(schedule.Kind), HiddenIdentity(identity)),
-                ActionHelp = editable && !CommandsWired
-                    ? Localized("PlanActionNoHost", "Connect a command host to create a schedule")
+                ActionHelp = editable && busy
+                    ? Localized("PlanSavingSchedule", "Saving the schedule change…")
                     : string.Empty,
                 DeleteHelp = CommandsWired
                     ? string.Empty
@@ -1224,21 +1334,49 @@ public sealed partial class PlanPage : Page
 
         ScheduleList.ItemsSource = rows;
 
-        // Actions stay visible with a reason so the reader can see what is missing. The dispatcher
-        // guard in Dispatch is the only thing that can actually send a write.
-        AddScheduleButton.Visibility = Visibility.Visible;
-        AddScheduleButton.IsEnabled = CommandsWired && !busy;
-        AutomationProperties.SetHelpText(AddScheduleButton, CommandsWired
-            ? Localized("PlanAddScheduleHelp", "Create a new schedule")
-            : Localized("PlanActionNoHost", "Connect a command host to create a schedule"));
-        ScheduleActionAvailability.Text = busy
-            ? Localized("PlanSavingSchedule", "Saving the schedule change…")
-            : CommandsWired
-                ? string.Empty
-                : Localized("PlanActionNoHost", "Connect a command host to create a schedule");
-        ScheduleActionAvailability.Visibility = busy || !CommandsWired
+        // Actions stay visible with a reason so the reader can see what is missing. The app's
+        // save path enforces the authority; this guard keeps a second write from being queued.
+        AddScheduleButton.Visibility = scheduleAuthoring.Kinds.Count > 0
             ? Visibility.Visible : Visibility.Collapsed;
-        QueuedNote.Visibility = timerUpdateQueued ? Visibility.Visible : Visibility.Collapsed;
+        AddScheduleButton.IsEnabled = scheduleAuthoring.Kinds.Count > 0 && !busy && !scheduleSaving;
+        AutomationProperties.SetHelpText(AddScheduleButton,
+            scheduleAuthoring.Kinds.Count > 0
+                ? Localized("PlanAddScheduleHelp", "Create a new schedule")
+                : Localized("PlanNoScheduleKinds",
+                    "This car or account does not report a schedule type that can be changed here."));
+        ScheduleActionAvailability.Text = busy || scheduleSaving
+            ? Localized("PlanSavingSchedule", "Saving the schedule change…")
+            : scheduleAuthoring.Kinds.Count == 0
+                ? Localized("PlanNoScheduleKinds",
+                    "This car or account does not report a schedule type that can be changed here.")
+                : string.Empty;
+        ScheduleActionAvailability.Visibility = busy || scheduleSaving
+            || scheduleAuthoring.Kinds.Count == 0
+                ? Visibility.Visible : Visibility.Collapsed;
+        QueuedNote.Visibility = timerUpdateQueued || scheduleAuthoring.Queued
+            ? Visibility.Visible : Visibility.Collapsed;
+        var stateParts = new List<string>();
+        if (scheduleAuthoring.ReportedCount > 0)
+        {
+            stateParts.Add(Localized("PlanScheduleReported",
+                "{0} reported by the car", scheduleAuthoring.ReportedCount));
+        }
+
+        if (scheduleAuthoring.Queued)
+        {
+            stateParts.Add(Localized("PlanScheduleQueued",
+                "An update is queued and applies when the car wakes."));
+        }
+
+        if (scheduleAuthoring.Stale)
+        {
+            stateParts.Add(Localized("PlanScheduleStale",
+                "Last known schedules. Refresh to confirm with the car."));
+        }
+
+        ScheduleStateNote.Text = string.Join(" · ", stateParts);
+        ScheduleStateNote.Visibility = stateParts.Count > 0
+            ? Visibility.Visible : Visibility.Collapsed;
         RefreshDeletePanel();
     }
 
@@ -1345,15 +1483,40 @@ public sealed partial class PlanPage : Page
         ChargingCard.Visibility = ChargingMode != PlacementMode.SwitchedOff
             ? Visibility.Visible : Visibility.Collapsed;
 
+        var bounds = chargeControls.Bounds;
         var target = figures?.ChargeTargetPercent;
         SetReading(
             ChargeTargetValue,
             target is { Value: { } percent } ? percent.ToString("0", CultureInfo.CurrentCulture) + "%" : null,
             "HisValueTextStyle", "PlanMutedValueStyle",
             target is { } reading ? SourceLine(reading) : null);
-        // The slider draws only a reported target inside its range; it never stands in for a missing one.
-        ChargeTargetSlider.Visibility = target is { Value: { } targetValue } && targetValue is >= 50d and <= 100d
+        ChargeLastKnownText.Text = chargeControls.LastKnown
+            ? Localized("PlanChargeLastKnown",
+                "Last known readings. Charging changes are disabled until a fresh read arrives.")
+            : string.Empty;
+        ChargeLastKnownText.Visibility = chargeControls.LastKnown
             ? Visibility.Visible : Visibility.Collapsed;
+        ChargeTargetDailyText.Text = bounds.DailyTarget is { } daily
+            ? Localized("PlanChargeDailyTarget", "Daily target {0}%", daily)
+            : string.Empty;
+        ChargeTargetDailyText.Visibility = bounds.DailyTarget is null
+            ? Visibility.Collapsed : Visibility.Visible;
+
+        var targetInRange = target is { Value: { } targetValue }
+            && bounds.AllowsTarget((int)Math.Round(targetValue));
+        ChargeTargetSlider.Minimum = bounds.TargetRange.Lower;
+        ChargeTargetSlider.Maximum = bounds.TargetRange.Upper;
+        // A last-known reading keeps the slider in place, disabled, instead of hiding a value the
+        // car really reported. Only a missing target removes it.
+        ChargeTargetSlider.Visibility = target is { Value: not null }
+            ? Visibility.Visible : Visibility.Collapsed;
+        ChargeTargetNoReadingText.Text = target is null || !targetInRange
+            ? Localized("PlanChargeNoTarget",
+                "The car did not report a target in its own range. Choose a preset to set one.")
+            : string.Empty;
+        ChargeTargetNoReadingText.Visibility = target is null || !targetInRange
+            ? Visibility.Visible : Visibility.Collapsed;
+
         var current = figures?.ChargeCurrentAmps;
         SetReading(
             ChargeCurrentValue,
@@ -1361,7 +1524,9 @@ public sealed partial class PlanPage : Page
             "HisValueTextStyle", "PlanMutedValueStyle",
             current is { } limit ? SourceLine(limit) : null);
         var reportedAmps = current is { Value: { } ampsValue } ? ampsValue : (double?)null;
-        CurrentLimitSlider.Visibility = reportedAmps is >= 6d and <= 32d
+        CurrentLimitSlider.Minimum = bounds.AmperageRange.Lower;
+        CurrentLimitSlider.Maximum = bounds.AmperageRange.Upper;
+        CurrentLimitSlider.Visibility = current is { Value: not null }
             ? Visibility.Visible : Visibility.Collapsed;
 
         applyingChargingValue = true;
@@ -1369,12 +1534,14 @@ public sealed partial class PlanPage : Page
         {
             if (target is { Value: { } sliderValue })
             {
-                ChargeTargetSlider.Value = sliderValue;
+                ChargeTargetSlider.Value = Math.Clamp(sliderValue, bounds.TargetRange.Lower,
+                    bounds.TargetRange.Upper);
             }
 
             if (reportedAmps is { } limitValue)
             {
-                CurrentLimitSlider.Value = limitValue;
+                CurrentLimitSlider.Value = Math.Clamp(limitValue, bounds.AmperageRange.Lower,
+                    bounds.AmperageRange.Upper);
             }
         }
         finally
@@ -1382,26 +1549,45 @@ public sealed partial class PlanPage : Page
             applyingChargingValue = false;
         }
 
+        RefreshChargeTargetPresets(target?.Value);
         RefreshCurrentLimitPresets(reportedAmps);
         RefreshDisabledCommands();
-
-        // The climate rows show what the car reports; an unreported setting marks no choice.
-        ClimateTemperatureValue.Text = (savedClimateTemperature ?? figures?.ClimateTemperatureCelsius?.Value) is { } degrees
-            ? format.FormatTemperature(degrees)
-            : Localized("PlanFigureUnavailable", "Unavailable");
-        var seat = SaveDriverHeat is null ? figures?.DriverSeatHeatingLevel : driverHeat;
-        DriverSeatOff.IsChecked = seat == 0;
-        DriverSeatLow.IsChecked = seat == 1;
-        DriverSeatMedium.IsChecked = seat == 2;
-        DriverSeatHigh.IsChecked = seat == 3;
-        var wheel = SaveWheelHeat is null ? figures?.SteeringWheelHeatingLevel : wheelHeat;
-        SteeringOff.IsChecked = wheel == 0;
-        SteeringOn.IsChecked = wheel is > 0;
+        RefreshClimateCard();
 
         var status = PlannerStatus(figures);
         PlannerStatusPanel.Visibility = PlannerMode == PlacementMode.Drawable && status is not null
             ? Visibility.Visible : Visibility.Collapsed;
         PlannerStatusText.Text = status ?? string.Empty;
+    }
+
+    /// <summary>Presets come from the vehicle's own target range, with its daily target named.</summary>
+    private void RefreshChargeTargetPresets(double? reportedTarget)
+    {
+        ChargeTargetPresets.Children.Clear();
+        foreach (var value in chargeControls.Bounds.TargetPresets())
+        {
+            var isDaily = chargeControls.Bounds.DailyTarget == value;
+            var isReported = reportedTarget is { } reported
+                && Math.Abs(reported - value) < 0.5;
+            var label = isDaily
+                ? Localized("PlanChargeDailyPreset", "Daily {0}%", value)
+                : value.ToString(CultureInfo.InvariantCulture) + "%";
+            var button = new RadioButton
+            {
+                GroupName = "ChargeTargetPresetGroup",
+                Style = StyleFor("HisUnderlinedChoiceStyle"),
+                Content = isReported
+                    ? Localized("PlanChargePresetReported", "{0} · reported", label)
+                    : label,
+                IsChecked = isReported,
+                IsEnabled = CommandsWired && remoteChargingEnabled
+                    && chargeControls.CanSetTarget && !chargeControls.LastKnown && !sending
+            };
+            button.Click += (_, _) => RequestChargeTarget(value);
+            AutomationProperties.SetName(button,
+                Localized("PlanSetChargeTarget", "Set charge target to {0}%", value));
+            ChargeTargetPresets.Children.Add(button);
+        }
     }
 
     /// <summary>
@@ -1411,8 +1597,9 @@ public sealed partial class PlanPage : Page
     private void RefreshCurrentLimitPresets(double? reportedAmps)
     {
         CurrentLimitPresets.Children.Clear();
-        var values = new SortedSet<int> { 6, 10, 13, 16, 32 };
-        if (reportedAmps is { } amps && amps == Math.Round(amps) && amps is >= 6d and <= 32d)
+        var values = new SortedSet<int>(chargeControls.Bounds.AmperagePresets());
+        if (reportedAmps is { } amps && amps == Math.Round(amps)
+            && chargeControls.Bounds.AllowsAmperage((int)amps))
         {
             values.Add((int)amps);
         }
@@ -1425,7 +1612,8 @@ public sealed partial class PlanPage : Page
             {
                 GroupName = "CurrentLimitPresetGroup",
                 Style = StyleFor("HisUnderlinedChoiceStyle"),
-                IsEnabled = CommandsWired && remoteChargingEnabled && !sending,
+                IsEnabled = CommandsWired && remoteChargingEnabled
+                    && chargeControls.CanSetCurrent && !chargeControls.LastKnown && !sending,
                 IsChecked = reported,
                 Content = reported ? Localized("PlanPresetReported", "{0} · reported", label) : label
             };
@@ -1442,11 +1630,15 @@ public sealed partial class PlanPage : Page
     {
         var target = figures?.ChargeTargetPercent?.Value;
         var amps = figures?.ChargeCurrentAmps?.Value;
-        var wired = CommandsWired && remoteChargingEnabled && !sending;
+        var wired = CommandsWired && remoteChargingEnabled && !sending && !chargeControls.LastKnown;
 
-        ChargeTargetSlider.IsEnabled = wired && target is >= 50d and <= 100d;
-        CurrentLimitSlider.IsEnabled = wired && amps is >= 6d and <= 32d;
-        CurrentLimitEdit.IsEnabled = wired && amps is >= 6d and <= 32d;
+        ChargeTargetSlider.IsEnabled = wired && chargeControls.CanSetTarget
+            && target is { } targetValue
+            && chargeControls.Bounds.AllowsTarget((int)Math.Round(targetValue));
+        CurrentLimitSlider.IsEnabled = wired && chargeControls.CanSetCurrent
+            && amps is { } ampsValue
+            && chargeControls.Bounds.AllowsAmperage((int)Math.Round(ampsValue));
+        CurrentLimitEdit.IsEnabled = wired && chargeControls.CanSetCurrent;
         ChargeNowButton.IsEnabled = wired && canStartCharging;
         ResumeScheduleButton.IsEnabled = wired && canStopCharging;
         ChargeNowButton.Visibility = canStartCharging ? Visibility.Visible : Visibility.Collapsed;
@@ -1462,6 +1654,17 @@ public sealed partial class PlanPage : Page
         {
             reason = Localized("PlanChargingFeatureOff",
                 "Remote charging is switched off for this car.");
+        }
+        else if (chargeControls.LastKnown)
+        {
+            reason = Localized("PlanChargingLastKnown",
+                "Charging changes wait for a fresh reading.");
+        }
+        else if (!chargeControls.CanSetTarget && !chargeControls.CanSetCurrent
+            && !ChargeNowButton.IsEnabled && !ResumeScheduleButton.IsEnabled)
+        {
+            reason = Localized("PlanChargingUnsupported",
+                "This car or account does not report a changeable charge target or current limit.");
         }
         else if (!ChargeTargetSlider.IsEnabled && !CurrentLimitSlider.IsEnabled
             && !ChargeNowButton.IsEnabled && !ResumeScheduleButton.IsEnabled)
@@ -1492,31 +1695,45 @@ public sealed partial class PlanPage : Page
 
     private void CommitChargeTarget()
     {
-        if (applyingChargingValue || !CommandsWired || !remoteChargingEnabled
+        if (applyingChargingValue || !CanChangeTarget()
             || !ChargeTargetSlider.IsEnabled)
         {
             return;
         }
 
-        var value = Math.Round(ChargeTargetSlider.Value, MidpointRounding.AwayFromZero);
+        var value = (int)Math.Round(ChargeTargetSlider.Value, MidpointRounding.AwayFromZero);
         var reported = figures?.ChargeTargetPercent?.Value;
         if (reported is { } current && Math.Abs(current - value) < 0.5)
         {
             return;
         }
 
-        if (value is < 50 or > 100 || !CanSendCharging())
+        RequestChargeTarget(value);
+    }
+
+    private void RequestChargeTarget(int percent)
+    {
+        if (!CanChangeTarget() || !chargeControls.Bounds.AllowsTarget(percent)
+            || !CanSendCharging())
         {
             return;
         }
 
         RaiseCharging(CommandCase.SetChargeTarget, "percent",
-            value.ToString(CultureInfo.InvariantCulture));
+            percent.ToString(CultureInfo.InvariantCulture));
     }
+
+    private bool CanChangeTarget() =>
+        CommandsWired && remoteChargingEnabled && !chargeControls.LastKnown
+        && chargeControls.CanSetTarget && !sending;
+
+    private bool CanChangeCurrent() =>
+        CommandsWired && remoteChargingEnabled && !chargeControls.LastKnown
+        && chargeControls.CanSetCurrent && !sending;
 
     private void CommitCurrentLimit()
     {
-        if (applyingChargingValue || !CommandsWired || !remoteChargingEnabled
+        if (applyingChargingValue || !CanChangeCurrent()
             || !CurrentLimitSlider.IsEnabled)
         {
             return;
@@ -1529,26 +1746,24 @@ public sealed partial class PlanPage : Page
             return;
         }
 
-        if (value is < 6 or > 32)
-        {
-            return;
-        }
-
         RequestCurrentLimit(value);
     }
 
     private async Task EditCurrentLimitAsync()
     {
-        if (!CommandsWired || !remoteChargingEnabled || XamlRoot is not { } root)
+        if (!CanChangeCurrent() || XamlRoot is not { } root)
         {
             return;
         }
 
+        var bounds = chargeControls.Bounds.AmperageRange;
         var reported = figures?.ChargeCurrentAmps?.Value;
         var field = new TextBox
         {
             Header = Localized("PlanCurrentLimitEntry", "Current limit (A)"),
-            Text = reported is { } amps ? amps.ToString("0", CultureInfo.CurrentCulture) : "16",
+            Text = reported is { } amps && chargeControls.Bounds.AllowsAmperage((int)Math.Round(amps))
+                ? amps.ToString("0", CultureInfo.CurrentCulture)
+                : bounds.Lower.ToString(CultureInfo.CurrentCulture),
             InputScope = new InputScope
             {
                 Names = { new InputScopeName { NameValue = InputScopeNameValue.Number } }
@@ -1566,7 +1781,7 @@ public sealed partial class PlanPage : Page
         field.TextChanged += (_, _) =>
             dialog.IsPrimaryButtonEnabled =
             int.TryParse(field.Text.Trim(), NumberStyles.Integer, CultureInfo.CurrentCulture, out var amps)
-            && amps is >= 6 and <= 32;
+            && chargeControls.Bounds.AllowsAmperage(amps);
         try
         {
             if (await dialog.ShowAsync() == ContentDialogResult.Primary
@@ -1583,7 +1798,8 @@ public sealed partial class PlanPage : Page
 
     private void RequestCurrentLimit(int amps)
     {
-        if (amps is < 6 or > 32 || !CanSendCharging())
+        if (!CanChangeCurrent() || !chargeControls.Bounds.AllowsAmperage(amps)
+            || !CanSendCharging())
         {
             return;
         }
@@ -1623,6 +1839,10 @@ public sealed partial class PlanPage : Page
 
         ChargingCommandRequested?.Invoke(this, new PlanChargingRequest(command, parameters));
     }
+
+    private void RaiseCharging(CommandCase command, IReadOnlyDictionary<string, string> parameters) =>
+        ChargingCommandRequested?.Invoke(this, new PlanChargingRequest(
+            command, new Dictionary<string, string>(parameters, StringComparer.Ordinal)));
 
     private bool Supports(CommandCase command) =>
         figures?.SupportedCommands?.Contains(command) == true;
@@ -2332,22 +2552,66 @@ public sealed partial class PlanPage : Page
             return;
         }
 
-        var wired = CommandsWired && signedIn;
+        var baseWired = signedIn && remoteChargingEnabled && !chargeControls.LastKnown;
+        var writes = chargeControls.Locations;
+        var wired = baseWired && writes.Create;
         AddLocationButton.IsEnabled = wired;
         AutomationProperties.SetHelpText(AddLocationButton, wired
             ? Localized("PlanAddLocationHelp", "Save a charge location at the car's current position")
-            : Localized("PlanSavedLocationsNoHost", "Connect a command host to edit saved locations"));
-        SavedLocationsAvailability.Text = wired
-            ? string.Empty
-            : Localized("PlanSavedLocationsNoHost", "Connect a command host to edit saved locations");
-        SavedLocationsAvailability.Visibility = wired ? Visibility.Collapsed : Visibility.Visible;
+            : !baseWired
+                ? SavedLocationsUnavailableReason()
+                : Localized("PlanSavedLocationCreateUnsupported",
+                    "This vehicle does not advertise adding a saved charge location."));
 
-        var rows = places.Select(place => SavedLocationRow(place, wired)).ToArray();
+        SavedLocationsPresenceText.Text = chargeLocationPresence is { Length: > 0 } presence
+            ? redactSensitive
+                ? Localized("PlanSavedLocationHidden", "Saved place")
+                : presence
+            : string.Empty;
+        SavedLocationsPresenceText.Visibility = SavedLocationsPresenceText.Text.Length > 0
+            ? Visibility.Visible : Visibility.Collapsed;
+        var coordinates = chargeLocationLatitude is { } latitude
+            && chargeLocationLongitude is { } longitude
+                ? string.Format(CultureInfo.CurrentCulture, "{0:0.0000}, {1:0.0000}",
+                    latitude, longitude)
+                : null;
+        SavedLocationsCoordinatesText.Text = coordinates is not null && !redactSensitive
+            ? Localized("PlanSavedLocationCoordinates", "Current position {0}", coordinates)
+            : string.Empty;
+        SavedLocationsCoordinatesText.Visibility = SavedLocationsCoordinatesText.Text.Length > 0
+            ? Visibility.Visible : Visibility.Collapsed;
+
+        var rows = places.Select(place => SavedLocationRow(place, baseWired, writes)).ToArray();
         SavedLocationList.ItemsSource = rows;
         SavedLocationsEmpty.Visibility = places.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SavedLocationsAvailability.Text = baseWired
+            ? string.Empty : SavedLocationsUnavailableReason();
+        SavedLocationsAvailability.Visibility = baseWired
+            ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private UIElement SavedLocationRow(SavedChargeLocation place, bool wired)
+    private string SavedLocationsUnavailableReason()
+    {
+        if (!signedIn)
+        {
+            return Localized("PlanAvailability.not-signed-in", "Sign in to see these figures.");
+        }
+
+        if (!remoteChargingEnabled)
+        {
+            return Localized("PlanChargingFeatureOff", "Remote charging is switched off for this car.");
+        }
+
+        if (chargeControls.LastKnown)
+        {
+            return Localized("PlanChargingLastKnown", "Charging changes wait for a fresh reading.");
+        }
+
+        return Localized("PlanSavedLocationsNoHost", "This car or account does not allow charge location changes.");
+    }
+
+    private UIElement SavedLocationRow(
+        SavedChargeLocation place, bool wired, PlanLocationWrites writes)
     {
         var name = DisplayLocationName(place.Name);
         var details = new List<string>();
@@ -2355,6 +2619,10 @@ public sealed partial class PlanPage : Page
         {
             details.Add(string.Format(CultureInfo.CurrentCulture,
                 Localized("PlanSavedLocationAmps", "{0} A"), amps));
+        }
+        else
+        {
+            details.Add(Localized("PlanSavedLocationVehicleDefault", "Vehicle default current"));
         }
 
         if (place.MinimumCharge is { } percent)
@@ -2367,6 +2635,12 @@ public sealed partial class PlanPage : Page
             ? Localized("PlanSavedLocationOptimisedOn", "Optimised charging on")
             : Localized("PlanSavedLocationOptimisedOff", "Optimised charging off"));
 
+        if (!redactSensitive && place.Latitude is { } latitude && place.Longitude is { } longitude)
+        {
+            details.Add(string.Format(CultureInfo.CurrentCulture, "{0:0.0000}, {1:0.0000}",
+                latitude, longitude));
+        }
+
         var label = new TextBlock
         {
             Text = name + " · " + string.Join(" · ", details),
@@ -2374,30 +2648,75 @@ public sealed partial class PlanPage : Page
             TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Center
         };
+        var hasId = !string.IsNullOrWhiteSpace(place.Id);
+        string ReasonFor(bool supported, string fieldExplanation)
+        {
+            if (!wired)
+            {
+                return SavedLocationsUnavailableReason();
+            }
+
+            if (!hasId)
+            {
+                return Localized("PlanSavedLocationNoIdentifier",
+                    "The car did not report an identifier for this place, so it cannot be changed.");
+            }
+
+            return supported
+                ? string.Empty
+                : fieldExplanation;
+        }
+
+        var canRename = hasId && wired && writes.Rename;
+        var canAmps = hasId && wired && writes.Amperage;
+        var canMinimum = hasId && wired && writes.MinimumSoc;
+        var canOptimise = hasId && wired && writes.Optimisation;
+        var canDelete = hasId && wired && writes.Delete;
         var actions = new NowWrapPanel { HorizontalSpacing = 8, VerticalSpacing = 6 };
         actions.Children.Add(LocationActionButton(
-            Localized("PlanSavedLocationRename", "Rename…"), wired,
-            async () => await RenameChargeLocationAsync(place)));
+            Localized("PlanSavedLocationRename", "Rename…"), canRename,
+            async () => await RenameChargeLocationAsync(place),
+            reason: ReasonFor(writes.Rename,
+                Localized("PlanLocationRenameUnsupported",
+                    "This vehicle does not advertise renaming saved places."))));
         actions.Children.Add(LocationActionButton(
-            Localized("PlanSavedLocationSetAmps", "Amps…"), wired,
-            async () => await SetChargeLocationAmpsAsync(place)));
+            Localized("PlanSavedLocationSetAmps", "Amps…"), canAmps,
+            async () => await SetChargeLocationAmpsAsync(place),
+            reason: writes.AmperageManagedByVehicle
+                ? Localized("PlanLocationAmperageManaged",
+                    "This vehicle manages location-specific current limits itself.")
+                : ReasonFor(writes.Amperage,
+                    Localized("PlanLocationAmperageUnsupported",
+                        "This vehicle does not advertise a current limit for saved places."))));
         actions.Children.Add(LocationActionButton(
-            Localized("PlanSavedLocationSetMinimum", "Minimum…"), wired,
-            async () => await SetChargeLocationMinimumAsync(place)));
+            Localized("PlanSavedLocationSetMinimum", "Minimum…"), canMinimum,
+            async () => await SetChargeLocationMinimumAsync(place),
+            reason: ReasonFor(writes.MinimumSoc,
+                Localized("PlanLocationMinimumUnsupported",
+                    "This vehicle does not advertise a minimum charge for saved places."))));
         actions.Children.Add(LocationActionButton(
             place.OptimisedCharging
                 ? Localized("PlanSavedLocationDisableOptimised", "Turn optimisation off")
                 : Localized("PlanSavedLocationEnableOptimised", "Turn optimisation on"),
-            wired,
+            canOptimise,
             () =>
             {
                 SendLocationCommand(CommandCase.SetChargeLocationOptimisedCharging,
                     ("id", place.Id), ("enabled", place.OptimisedCharging ? "false" : "true"));
                 return Task.CompletedTask;
-            }));
+            },
+            reason: writes.OptimisationManagedByVehicle
+                ? Localized("PlanLocationOptimisationManaged",
+                    "This vehicle manages optimised charging itself.")
+                : ReasonFor(writes.Optimisation,
+                    Localized("PlanLocationOptimisationUnsupported",
+                        "This vehicle does not advertise optimised charging for saved places."))));
         actions.Children.Add(LocationActionButton(
-            Localized("PlanSavedLocationDelete", "Delete…"), wired,
-            async () => await DeleteChargeLocationAsync(place), destructive: true));
+            Localized("PlanSavedLocationDelete", "Delete…"), canDelete,
+            async () => await DeleteChargeLocationAsync(place), destructive: true,
+            reason: ReasonFor(writes.Delete,
+                Localized("PlanLocationDeleteUnsupported",
+                    "This vehicle does not advertise deleting saved places."))));
 
         var row = new StackPanel { Spacing = 6 };
         row.Children.Add(label);
@@ -2410,7 +2729,8 @@ public sealed partial class PlanPage : Page
         Application.Current.Resources.TryGetValue(key, out var value) ? value as Style : null;
 
     private Button LocationActionButton(
-        string caption, bool enabled, Func<Task> action, bool destructive = false)
+        string caption, bool enabled, Func<Task> action, bool destructive = false,
+        string? reason = null)
     {
         var button = new Button
         {
@@ -2418,6 +2738,10 @@ public sealed partial class PlanPage : Page
             Style = ResourceStyle("HisTextButtonStyle"),
             IsEnabled = enabled
         };
+        AutomationProperties.SetHelpText(button,
+            enabled ? string.Empty : reason
+                ?? Localized("PlanSavedLocationsNoHost",
+                    "This car or account does not allow charge location changes."));
         if (destructive)
         {
             if (Application.Current.Resources.TryGetValue("HisingenCriticalBrush", out var brush)
@@ -2443,17 +2767,118 @@ public sealed partial class PlanPage : Page
 
     private async Task AddChargeLocationAsync()
     {
-        var alias = await PromptTextAsync(
-            Localized("PlanAddLocationTitle", "Add this place"),
-            Localized("PlanSavedLocationName", "Name"),
-            string.Empty, 64);
-        if (alias is null)
+        if (XamlRoot is not { } root)
         {
             return;
         }
 
-        SendLocationCommand(CommandCase.CreateChargeLocationAtCar, ("alias", alias));
+        var alias = new TextBox
+        {
+            Header = Localized("PlanSavedLocationName", "Name"),
+            MaxLength = 64,
+            PlaceholderText = Localized("PlanSavedLocationNamePlaceholder", "Home, Office…")
+        };
+        var bounds = chargeControls.Bounds.AmperageRange;
+        var amps = new NumberBox
+        {
+            Header = Localized("PlanLocationAmpsTitle", "Current limit"),
+            Minimum = bounds.Lower,
+            Maximum = bounds.Upper,
+            Value = placeDefaultAmps(chargeControls),
+            SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact
+        };
+        var useVehicleDefault = new CheckBox
+        {
+            Content = Localized("PlanSavedLocationVehicleDefault", "Vehicle default current")
+        };
+        var minimum = new NumberBox
+        {
+            Header = Localized("PlanLocationMinimumTitle", "Minimum charge"),
+            Minimum = 0,
+            Maximum = 100,
+            Value = 0,
+            SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact
+        };
+        var optimised = new ToggleSwitch
+        {
+            Header = Localized("PlanSavedLocationOptimised", "Optimised charging"),
+            IsOn = false
+        };
+        var location = new TextBlock
+        {
+            Style = StyleFor("HisLabelTextStyle"),
+            TextWrapping = TextWrapping.Wrap,
+            Text = chargeLocationLatitude is { } latitude && chargeLocationLongitude is { } longitude
+                && !redactSensitive
+                    ? Localized("PlanSavedLocationSavePosition",
+                        "Saves the car's current position ({0:0.0000}, {1:0.0000}).",
+                        latitude, longitude)
+                    : Localized("PlanSavedLocationSavePositionUnknown",
+                        "Saves the car's current position as reported.")
+        };
+        var panel = new StackPanel { Spacing = 10, MinWidth = 320 };
+        panel.Children.Add(location);
+        panel.Children.Add(alias);
+        panel.Children.Add(amps);
+        panel.Children.Add(useVehicleDefault);
+        panel.Children.Add(minimum);
+        panel.Children.Add(optimised);
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = root,
+            Title = Localized("PlanAddLocationTitle", "Add this place"),
+            Content = panel,
+            PrimaryButtonText = Localized("Save", "Save"),
+            CloseButtonText = Localized("Cancel", "Cancel"),
+            DefaultButton = ContentDialogButton.Primary,
+            IsPrimaryButtonEnabled = false
+        };
+        void Validate() => dialog.IsPrimaryButtonEnabled =
+            !string.IsNullOrWhiteSpace(alias.Text)
+            && double.IsFinite(minimum.Value) && minimum.Value is >= 0 and <= 100
+            && (useVehicleDefault.IsChecked == true
+                || (double.IsFinite(amps.Value)
+                    && chargeControls.Bounds.AllowsAmperage((int)Math.Round(amps.Value))));
+        alias.TextChanged += (_, _) => Validate();
+        useVehicleDefault.Checked += (_, _) => Validate();
+        useVehicleDefault.Unchecked += (_, _) => Validate();
+        amps.ValueChanged += (_, _) => Validate();
+        minimum.ValueChanged += (_, _) => Validate();
+        Validate();
+
+        try
+        {
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+            {
+                return;
+            }
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("plan-add-location", exception);
+            return;
+        }
+
+        var parameters = new List<(string Key, string Value)>
+        {
+            ("alias", alias.Text.Trim()),
+            ("soc", ((int)Math.Round(minimum.Value, MidpointRounding.AwayFromZero))
+                .ToString(CultureInfo.InvariantCulture)),
+            ("optimisedCharging", optimised.IsOn ? "true" : "false")
+        };
+        if (useVehicleDefault.IsChecked != true && double.IsFinite(amps.Value))
+        {
+            parameters.Add(("amps",
+                ((int)Math.Round(amps.Value, MidpointRounding.AwayFromZero))
+                    .ToString(CultureInfo.InvariantCulture)));
+        }
+
+        SendLocationCommand(CommandCase.CreateChargeLocationAtCar, parameters.ToArray());
     }
+
+    private static double placeDefaultAmps(PlanChargeControls controls) =>
+        controls.Bounds.AmperageRange.Lower;
 
     private async Task RenameChargeLocationAsync(SavedChargeLocation place)
     {
@@ -2472,10 +2897,12 @@ public sealed partial class PlanPage : Page
 
     private async Task SetChargeLocationAmpsAsync(SavedChargeLocation place)
     {
+        var bounds = chargeControls.Bounds.AmperageRange;
         var amps = await PromptNumberAsync(
             Localized("PlanLocationAmpsTitle", "Current limit"),
-            Localized("PlanSavedLocationAmps", "{0} A"), 6, 32, place.AmpLimit);
-        if (amps is { } value)
+            Localized("PlanSavedLocationAmps", "{0} A"),
+            bounds.Lower, bounds.Upper, place.AmpLimit);
+        if (amps is { } value && chargeControls.Bounds.AllowsAmperage(value))
         {
             SendLocationCommand(CommandCase.UpdateChargeLocationAmpLimit,
                 ("id", place.Id), ("amps", value.ToString(CultureInfo.InvariantCulture)));
@@ -2532,7 +2959,9 @@ public sealed partial class PlanPage : Page
 
     private void SendLocationCommand(CommandCase command, params (string Key, string Value)[] parameters)
     {
-        if (!CommandsWired || !signedIn)
+        if (!CommandsWired || !signedIn || !remoteChargingEnabled || chargeControls.LastKnown
+            || !Supports(command)
+            || parameters.Any(pair => pair.Key == "id" && string.IsNullOrWhiteSpace(pair.Value)))
         {
             return;
         }
@@ -2622,8 +3051,14 @@ public sealed partial class PlanPage : Page
     private DateTimeOffset lastChargingRequestAt = DateTimeOffset.MinValue;
 
     private int? driverHeat;
+    private int? passengerHeat;
+    private int? rearLeftHeat;
+    private int? rearRightHeat;
     private int? wheelHeat;
     private Action<int>? SaveDriverHeat;
+    private Action<int>? SavePassengerHeat;
+    private Action<int>? SaveRearLeftHeat;
+    private Action<int>? SaveRearRightHeat;
     private Action<int>? SaveWheelHeat;
 
     internal void ConfigureClimateHeat(int? driver, int? wheel, Action<int>? saveDriver, Action<int>? saveWheel)
@@ -2632,13 +3067,33 @@ public sealed partial class PlanPage : Page
         wheelHeat = wheel;
         SaveDriverHeat = saveDriver;
         SaveWheelHeat = saveWheel;
-        DriverSeatOff.IsEnabled = DriverSeatLow.IsEnabled = DriverSeatMedium.IsEnabled = DriverSeatHigh.IsEnabled = saveDriver is not null;
-        SteeringOff.IsEnabled = SteeringOn.IsEnabled = saveWheel is not null;
-        DriverHeatLabel.Text = saveDriver is null ? Localized("PlanDriverSeatLabel.Text", "Driver seat")
-            : Localized("PlanNextDriverHeat", "Driver seat for next climate start");
-        WheelHeatLabel.Text = saveWheel is null ? Localized("PlanSteeringLabel.Text", "Steering wheel")
-            : Localized("PlanNextWheelHeat", "Steering wheel for next climate start");
-        RefreshClimateAvailability();
+        RefreshClimateCard();
+    }
+
+    /// <summary>The app supplies every seat and steering choice the vehicle actually admits.</summary>
+    internal void ConfigureClimateSeats(
+        int? driver,
+        int? passenger,
+        int? rearLeft,
+        int? rearRight,
+        int? wheel,
+        Action<int>? saveDriver,
+        Action<int>? savePassenger,
+        Action<int>? saveRearLeft,
+        Action<int>? saveRearRight,
+        Action<int>? saveWheel)
+    {
+        driverHeat = driver;
+        passengerHeat = passenger;
+        rearLeftHeat = rearLeft;
+        rearRightHeat = rearRight;
+        wheelHeat = wheel;
+        SaveDriverHeat = saveDriver;
+        SavePassengerHeat = savePassenger;
+        SaveRearLeftHeat = saveRearLeft;
+        SaveRearRightHeat = saveRearRight;
+        SaveWheelHeat = saveWheel;
+        RefreshClimateCard();
     }
 
     private double? savedClimateTemperature;
@@ -2648,32 +3103,350 @@ public sealed partial class PlanPage : Page
     {
         savedClimateTemperature = temperature;
         saveClimateTemperature = save;
-        ClimateTemperatureLabel.Text = temperature.HasValue
+        RefreshClimateCard();
+    }
+
+    /// <summary>Applies the live climate readings and capability answers from the host.</summary>
+    internal void ApplyClimateState(PlanClimateState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        climateState = state;
+        RefreshClimateCard();
+    }
+
+    /// <summary>Applies the vehicle's own charging ranges and per-command support.</summary>
+    internal void ApplyChargeControls(PlanChargeControls controls)
+    {
+        ArgumentNullException.ThrowIfNull(controls);
+        chargeControls = controls;
+        RefreshFigures();
+        RefreshSavedLocations();
+        RefreshPlanRoutines();
+    }
+
+    internal void ApplyChargeLocationContext(string? presence, double? latitude, double? longitude)
+    {
+        chargeLocationPresence = presence;
+        chargeLocationLatitude = latitude;
+        chargeLocationLongitude = longitude;
+        RefreshSavedLocations();
+    }
+
+    internal void ApplyScheduleAuthoring(PlanScheduleAuthoring authoring)
+    {
+        ArgumentNullException.ThrowIfNull(authoring);
+        scheduleAuthoring = authoring;
+        RefreshSchedules();
+    }
+
+    private void RefreshClimateCard()
+    {
+        var bounds = (Lower: Math.Max(16d, climateState.MinimumCelsius),
+            Upper: Math.Min(30d, climateState.MaximumCelsius));
+        if (bounds.Upper < bounds.Lower)
+        {
+            bounds = (16d, 30d);
+        }
+
+        var target = savedClimateTemperature ?? climateState.RequestedCelsius ?? 21d;
+        target = Math.Clamp(target, bounds.Lower, bounds.Upper);
+        ClimateTemperatureLabel.Text = savedClimateTemperature.HasValue || climateState.RequestedCelsius.HasValue
             ? Localized("PlanNextClimateTemperature", "Temperature for next climate start")
             : Localized("PlanClimateTemperature.Text", "Climate temperature");
-        TemperatureLowerButton.IsEnabled = save is not null && temperature > 16;
-        TemperatureRaiseButton.IsEnabled = save is not null && temperature < 30;
+        SetReading(
+            ClimateTemperatureValue,
+            format.FormatTemperature(target),
+            "HisValueTextStyle", "PlanMutedValueStyle");
+        TemperatureLowerButton.IsEnabled = saveClimateTemperature is not null
+            && climateState.SupportsTemperature
+            && target > bounds.Lower + 0.001;
+        TemperatureRaiseButton.IsEnabled = saveClimateTemperature is not null
+            && climateState.SupportsTemperature
+            && target < bounds.Upper - 0.001;
+
+        ClimatePresets.Children.Clear();
+        foreach (var preset in new[] { 19d, 20d, 21d, 22d, 23d }
+                     .Where(value => value >= bounds.Lower && value <= bounds.Upper))
+        {
+            var button = new RadioButton
+            {
+                GroupName = "ClimatePresetGroup",
+                Style = StyleFor("HisUnderlinedChoiceStyle"),
+                Content = format.FormatTemperature(preset, decimals: 0),
+                IsChecked = Math.Abs(target - preset) < 0.25,
+                IsEnabled = saveClimateTemperature is not null
+                    && climateState.SupportsTemperature
+            };
+            button.Click += (_, _) => saveClimateTemperature?.Invoke(preset);
+            AutomationProperties.SetName(button,
+                Localized("PlanSetClimatePreset", "Set target to {0}",
+                    format.FormatTemperature(preset, decimals: 0)));
+            ClimatePresets.Children.Add(button);
+        }
+
+        var temperatures = new List<string>();
+        if (climateState.CabinCelsius is { } cabin)
+        {
+            temperatures.Add(Localized("PlanClimateCurrent", "Cabin {0}",
+                format.FormatTemperature(cabin)));
+        }
+
+        if (climateState.RequestedCelsius is { } requested)
+        {
+            temperatures.Add(Localized("PlanClimateRequested", "Requested {0}",
+                format.FormatTemperature(requested)));
+        }
+
+        if (climateState.ExteriorCelsius is { } exterior)
+        {
+            temperatures.Add(Localized("PlanClimateOutside", "Outside {0}",
+                format.FormatTemperature(exterior)));
+        }
+
+        ClimateTemperaturesText.Text = string.Join(" · ", temperatures);
+        ClimateTemperaturesText.Visibility = temperatures.Count > 0
+            ? Visibility.Visible : Visibility.Collapsed;
+
+        var status = new List<string>();
+        status.Add(climateState.Active
+            ? Localized("PlanClimateActive", "Climate active")
+            : Localized("PlanClimateInactive", "Climate off"));
+        if (climateState.Active && climateState.MinutesRemaining is { } remaining && remaining > 0)
+        {
+            status.Add(Localized("PlanClimateRemaining", "{0} min remaining", remaining));
+        }
+
+        if (climateState.PreCleaningActive)
+        {
+            status.Add(Localized("PlanClimateCleaning", "Air cleaning active"));
+        }
+
+        if (!string.IsNullOrWhiteSpace(climateState.StartReason))
+        {
+            status.Add(climateState.StartReason);
+        }
+
+        if (climateState.SessionEndsAt is { } ends)
+        {
+            status.Add(Localized("PlanClimateSessionEnds", "Session ends {0}",
+                TimeZoneInfo.ConvertTime(ends, format.HomeZone).ToString("t", CultureInfo.CurrentCulture)));
+        }
+
+        if (climateState.SessionStartedAt is { } started)
+        {
+            status.Add(Localized("PlanClimateSessionStarted", "Started {0}",
+                TimeZoneInfo.ConvertTime(started, format.HomeZone).ToString("t", CultureInfo.CurrentCulture)));
+        }
+
+        ClimateStatusText.Text = string.Join(" · ", status);
+        ClimateStatusText.Visibility = status.Count > 0
+            ? Visibility.Visible : Visibility.Collapsed;
+
+        var capabilities = new List<string>();
+        AddCapability(capabilities, climateState.SupportsTemperature,
+            Localized("PlanClimateCapTemperature", "Temperature"));
+        AddCapability(capabilities, climateState.SupportsFrontSeats,
+            Localized("PlanClimateCapFrontSeats", "Front seats"));
+        AddCapability(capabilities, climateState.SupportsRearSeats,
+            Localized("PlanClimateCapRearSeats", "Rear seats"));
+        AddCapability(capabilities, climateState.SupportsSteeringWheel,
+            Localized("PlanClimateCapSteering", "Steering wheel"));
+        AddCapability(capabilities, climateState.SupportsPreCleaning,
+            Localized("PlanClimateCapPreCleaning", "Pre-cleaning"));
+        ClimateCapabilitiesText.Text = capabilities.Count > 0
+            ? Localized("PlanClimateCapabilities", "Remote settings: {0}",
+                string.Join(" · ", capabilities))
+            : Localized("PlanClimateNoCapabilities",
+                "The car did not report which remote climate settings it accepts.");
+        ClimateCapabilitiesText.Visibility = Visibility.Visible;
+
+        DriverHeatLabel.Text = SaveDriverHeat is null
+            ? Localized("PlanDriverSeatLabel.Text", "Driver seat")
+            : Localized("PlanNextDriverHeat", "Driver seat for next climate start");
+        PassengerHeatLabel.Text = Localized("PlanPassengerSeatLabel", "Passenger seat");
+        RearLeftHeatLabel.Text = Localized("PlanRearLeftSeatLabel", "Rear left seat");
+        RearRightHeatLabel.Text = Localized("PlanRearRightSeatLabel", "Rear right seat");
+        WheelHeatLabel.Text = SaveWheelHeat is null
+            ? Localized("PlanSteeringLabel.Text", "Steering wheel")
+            : Localized("PlanNextWheelHeat", "Steering wheel for next climate start");
+
+        SetSeatChoices(DriverSeatOff, DriverSeatLow, DriverSeatMedium, DriverSeatHigh,
+            SaveDriverHeat is not null && climateState.SupportsFrontSeats ? driverHeat : null,
+            SaveDriverHeat is not null && climateState.SupportsFrontSeats);
+        SetSeatChoices(PassengerSeatOff, PassengerSeatLow, PassengerSeatMedium, PassengerSeatHigh,
+            SavePassengerHeat is not null && climateState.SupportsFrontSeats ? passengerHeat : null,
+            SavePassengerHeat is not null && climateState.SupportsFrontSeats);
+        SetSeatChoices(RearLeftSeatOff, RearLeftSeatLow, RearLeftSeatMedium, RearLeftSeatHigh,
+            SaveRearLeftHeat is not null && climateState.SupportsRearSeats ? rearLeftHeat : null,
+            SaveRearLeftHeat is not null && climateState.SupportsRearSeats);
+        SetSeatChoices(RearRightSeatOff, RearRightSeatLow, RearRightSeatMedium, RearRightSeatHigh,
+            SaveRearRightHeat is not null && climateState.SupportsRearSeats ? rearRightHeat : null,
+            SaveRearRightHeat is not null && climateState.SupportsRearSeats);
+        SteeringOff.IsChecked = wheelHeat == 0;
+        SteeringOn.IsChecked = wheelHeat is > 0;
+        SteeringOff.IsEnabled = SteeringOn.IsEnabled =
+            SaveWheelHeat is not null && climateState.SupportsSteeringWheel;
+        PassengerHeatLabel.Visibility = climateState.SupportsFrontSeats
+            ? Visibility.Visible : Visibility.Collapsed;
+        RearLeftHeatLabel.Visibility = RearRightHeatLabel.Visibility = climateState.SupportsRearSeats
+            ? Visibility.Visible : Visibility.Collapsed;
+
+        var supportsStart = Supports(CommandCase.StartClimate);
+        var supportsStop = Supports(CommandCase.StopClimate);
+        MaxHeatButton.Visibility = supportsStart ? Visibility.Visible : Visibility.Collapsed;
+        StartClimateButton.Visibility = supportsStart && !climateState.Active
+            ? Visibility.Visible : Visibility.Collapsed;
+        StopClimateButton.Visibility = supportsStop && climateState.Active
+            ? Visibility.Visible : Visibility.Collapsed;
+        PreCleaningButton.Visibility = climateState.SupportsPreCleaning
+            || Supports(CommandCase.StartPreCleaning) || Supports(CommandCase.StopPreCleaning)
+                ? Visibility.Visible : Visibility.Collapsed;
+        PreCleaningButton.Content = climateState.PreCleaningActive
+            ? Localized("PlanStopAirCleaning", "Stop air cleaning")
+            : Localized("PlanStartAirCleaning", "Clean cabin air");
+        MaxHeatButton.IsEnabled = supportsStart && !sending;
+        StartClimateButton.IsEnabled = supportsStart && !sending;
+        StopClimateButton.IsEnabled = supportsStop && !sending;
+        PreCleaningButton.IsEnabled = !sending
+            && (Supports(CommandCase.StartPreCleaning) || Supports(CommandCase.StopPreCleaning));
+        ClimateScheduleButton.IsEnabled = scheduleAuthoring.Kinds.Contains(ScheduleKind.Climate)
+            && !sending;
+
+        var timer = schedules
+            .Where(schedule => schedule.Kind == ScheduleKind.Climate)
+            .Select(schedule => PlanTimeline.NextStart(schedule, referenceNow))
+            .Where(start => start.HasValue)
+            .Select(start => start!.Value)
+            .OrderBy(start => start)
+            .FirstOrDefault();
+        ClimateTimerText.Text = timer == default
+            ? Localized("PlanClimateNoTimer", "No climate timer reported.")
+            : Localized("PlanClimateNextTimer", "Next climate timer {0}",
+                format.FormatTime(timer));
+        ClimateTimerText.Visibility = Visibility.Visible;
+
         RefreshClimateAvailability();
+    }
+
+    private static void AddCapability(List<string> list, bool supported, string label)
+    {
+        if (supported)
+        {
+            list.Add(label);
+        }
+    }
+
+    private static void SetSeatChoices(
+        RadioButton off, RadioButton low, RadioButton medium, RadioButton high,
+        int? level, bool enabled)
+    {
+        off.IsChecked = level == 0;
+        low.IsChecked = level == 1;
+        medium.IsChecked = level == 2;
+        high.IsChecked = level == 3;
+        off.IsEnabled = low.IsEnabled = medium.IsEnabled = high.IsEnabled = enabled;
     }
 
     private void RefreshClimateAvailability()
     {
-        var hasEveryChoice = saveClimateTemperature is not null
-            && SaveDriverHeat is not null
-            && SaveWheelHeat is not null;
-        ClimateActionAvailability.Text = hasEveryChoice
+        var hasTemperature = saveClimateTemperature is not null && climateState.SupportsTemperature;
+        var hasSeats = (SaveDriverHeat is not null || SavePassengerHeat is not null)
+            && climateState.SupportsFrontSeats
+            || (SaveRearLeftHeat is not null || SaveRearRightHeat is not null)
+                && climateState.SupportsRearSeats;
+        var hasSteering = SaveWheelHeat is not null && climateState.SupportsSteeringWheel;
+        var hasPreCleaning = climateState.SupportsPreCleaning || Supports(CommandCase.StartPreCleaning);
+        var hasAnything = hasTemperature || hasSeats || hasSteering || hasPreCleaning;
+        ClimateActionAvailability.Text = hasAnything
             ? string.Empty
             : Localized("PlanClimateChoicesUnavailable",
                 "Some choices are not available for this car or command account.");
-        ClimateActionAvailability.Visibility = hasEveryChoice ? Visibility.Collapsed : Visibility.Visible;
+        ClimateActionAvailability.Visibility = hasAnything
+            ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private void ChangeClimateTemperature(double step)
+    private void ChangeClimateTemperatureByDisplayStep(double direction)
     {
-        if (savedClimateTemperature is { } degrees && saveClimateTemperature is { } save)
+        if (savedClimateTemperature is not { } degrees || saveClimateTemperature is not { } save)
         {
-            save(Math.Clamp(degrees + step, 16, 30));
+            return;
         }
+
+        var bounds = (Lower: Math.Max(16d, climateState.MinimumCelsius),
+            Upper: Math.Min(30d, climateState.MaximumCelsius));
+        var display = format.TemperatureUnit.ToDisplay(degrees);
+        var step = format.TemperatureUnit == TemperatureUnitKind.Fahrenheit ? 1d : 0.5d;
+        var nextDisplay = display + direction * step;
+        var nextCelsius = format.TemperatureUnit == TemperatureUnitKind.Fahrenheit
+            ? (nextDisplay - 32) * 5 / 9
+            : nextDisplay;
+        var rounded = Math.Round(nextCelsius * 2, MidpointRounding.AwayFromZero) / 2;
+        save(Math.Clamp(rounded, bounds.Lower, bounds.Upper));
+    }
+
+    private void StartClimateClick(object sender, RoutedEventArgs e) =>
+        SendStartClimate(MaxHeat: false);
+
+    private void MaxHeatClick(object sender, RoutedEventArgs e) =>
+        SendStartClimate(MaxHeat: true);
+
+    private void StopClimateClick(object sender, RoutedEventArgs e)
+    {
+        if (Supports(CommandCase.StopClimate) && !sending)
+        {
+            RaiseCharging(CommandCase.StopClimate);
+        }
+    }
+
+    private void PreCleaningClick(object sender, RoutedEventArgs e)
+    {
+        var command = climateState.PreCleaningActive
+            ? CommandCase.StopPreCleaning : CommandCase.StartPreCleaning;
+        if (RaiseNowIntent(NowQuickControl.AirCleaning, command))
+        {
+            return;
+        }
+
+        if (Supports(command) && !sending)
+        {
+            RaiseCharging(command);
+        }
+    }
+
+    private void SendStartClimate(bool MaxHeat)
+    {
+        if (!Supports(CommandCase.StartClimate) || sending)
+        {
+            return;
+        }
+
+        var target = MaxHeat
+            ? 30d
+            : savedClimateTemperature ?? climateState.RequestedCelsius ?? 21d;
+        var parameters = ClimateCommandParameters.Build(
+            climateState.SupportsTemperature,
+            climateState.SupportsFrontSeats,
+            climateState.SupportsRearSeats,
+            climateState.SupportsSteeringWheel,
+            target,
+            frontLeftSeat: MaxHeat && climateState.SupportsFrontSeats ? 3 : driverHeat,
+            frontRightSeat: MaxHeat && climateState.SupportsFrontSeats ? 3 : passengerHeat,
+            rearLeftSeat: MaxHeat && climateState.SupportsRearSeats ? 3 : rearLeftHeat,
+            rearRightSeat: MaxHeat && climateState.SupportsRearSeats ? 3 : rearRightHeat,
+            steeringWheel: MaxHeat && climateState.SupportsSteeringWheel ? 3 : wheelHeat);
+        RaiseCharging(CommandCase.StartClimate, parameters);
+    }
+
+    private void ClimateScheduleClick(object sender, RoutedEventArgs e)
+    {
+        if (!scheduleAuthoring.Kinds.Contains(ScheduleKind.Climate))
+        {
+            ApplyError(Localized("PlanNoClimateSchedule",
+                "This car or account does not report a climate timer that can be changed here."));
+            return;
+        }
+
+        _ = OpenScheduleEditorAsync(ScheduleKind.Climate, null);
     }
 
     private static string NotReported() =>
@@ -2806,8 +3579,246 @@ public sealed partial class PlanPage : Page
         AddScheduleButton.Focus(FocusState.Programmatic);
     }
 
+    /// <summary>
+    /// Authors a schedule in the page, using only the kinds the vehicle reports. The saved
+    /// schedule is then handed to the app, which owns the local store and the onboard command.
+    /// </summary>
+    private async Task OpenScheduleEditorAsync(ScheduleKind initialKind, PlanSchedule? original)
+    {
+        if (XamlRoot is not { } root)
+        {
+            return;
+        }
+
+        var kinds = scheduleAuthoring.Kinds.ToList();
+        if (original is { } existing && !kinds.Contains(existing.Kind))
+        {
+            kinds.Add(existing.Kind);
+        }
+
+        if (kinds.Count == 0)
+        {
+            ApplyError(Localized("PlanNoScheduleKinds",
+                "This car or account does not report a schedule type that can be changed here."));
+            return;
+        }
+
+        var selectedKind = kinds.Contains(initialKind) ? initialKind : kinds[0];
+        var kindPicker = new ComboBox { Header = Localized("PlanScheduleType", "Schedule type") };
+        foreach (var kind in kinds)
+        {
+            kindPicker.Items.Add(new ComboBoxItem { Content = KindText(kind), Tag = kind });
+            if (kind == selectedKind)
+            {
+                kindPicker.SelectedIndex = kindPicker.Items.Count - 1;
+            }
+        }
+
+        // A saved schedule's type is backend identity, not an editable value. macOS locks it the
+        // same way: changing it would create a different timer instead of editing this one.
+        kindPicker.IsEnabled = original is null;
+
+        var start = new TimePicker
+        {
+            Header = Localized("PlanStartTime", "Start time"),
+            Time = new TimeSpan(original?.StartHour ?? 7, original?.StartMinute ?? 0, 0)
+        };
+        var end = new TimePicker
+        {
+            Header = Localized("PlanEndTime", "End time"),
+            Time = new TimeSpan(original?.EndHour ?? 6, original?.EndMinute ?? 0, 0)
+        };
+        var active = new CheckBox
+        {
+            Content = Localized("PlanScheduleEnabled", "Enabled"),
+            IsChecked = original?.IsActive ?? true
+        };
+        var weekdayToggles = Enum.GetValues<PlanWeekday>()
+            .Select(day => (Day: day, Toggle: new CheckBox
+            {
+                Content = Localized("PlanWeekday." + day, day.ToString()),
+                IsChecked = original?.Weekdays is { Count: > 0 } selected
+                    ? selected.Contains(day)
+                    : day is PlanWeekday.Monday or PlanWeekday.Tuesday or PlanWeekday.Wednesday
+                        or PlanWeekday.Thursday or PlanWeekday.Friday
+            }))
+            .ToArray();
+        var validation = new TextBlock
+        {
+            Style = StyleFor("HisLabelTextStyle"),
+            TextWrapping = TextWrapping.Wrap,
+            Visibility = Visibility.Collapsed
+        };
+        var weekdayPanel = new StackPanel { Spacing = 2 };
+        foreach (var day in weekdayToggles)
+        {
+            weekdayPanel.Children.Add(day.Toggle);
+        }
+
+        var endPanel = new StackPanel { Spacing = 6 };
+        endPanel.Children.Add(end);
+        var content = new StackPanel { Spacing = 10, MinWidth = 320 };
+        content.Children.Add(kindPicker);
+        content.Children.Add(start);
+        content.Children.Add(endPanel);
+        content.Children.Add(weekdayPanel);
+        content.Children.Add(active);
+        content.Children.Add(validation);
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = root,
+            Title = original is null
+                ? Localized("PlanAddScheduleTitle", "Add a schedule")
+                : Localized("PlanEditScheduleTitle", "Edit schedule"),
+            Content = content,
+            PrimaryButtonText = Localized("Save", "Save"),
+            CloseButtonText = Localized("Cancel", "Cancel"),
+            DefaultButton = ContentDialogButton.Primary
+        };
+
+        ScheduleKind CurrentKind() =>
+            kindPicker.SelectedItem is ComboBoxItem { Tag: ScheduleKind kind } ? kind : selectedKind;
+
+        bool HasWeekday() => weekdayToggles.Any(day => day.Toggle.IsChecked == true);
+
+        bool IsInvalidWallTime(int hour, int minute, bool endOfWindow)
+        {
+            var kind = CurrentKind();
+            var selectedDays = weekdayToggles
+                .Where(day => day.Toggle.IsChecked == true)
+                .Select(day => day.Day)
+                .ToArray();
+            var occurrence = PlanTimeline.NextOccurrenceDate(
+                new PlanSchedule(
+                    kind,
+                    StartHour: start.Time.Hours,
+                    StartMinute: start.Time.Minutes,
+                    Weekdays: kind == ScheduleKind.GlobalCharging ? [] : selectedDays,
+                    IsActive: true),
+                referenceNow,
+                format.HomeZone);
+            if (occurrence is not { } date)
+            {
+                return false;
+            }
+
+            if (endOfWindow)
+            {
+                var startTotal = start.Time.Hours * 60 + start.Time.Minutes;
+                var endTotal = hour * 60 + minute;
+                if (endTotal <= startTotal)
+                {
+                    date = date.AddDays(1);
+                }
+            }
+
+            var wall = new DateTime(date.Year, date.Month, date.Day, hour, minute, 0,
+                DateTimeKind.Unspecified);
+            return format.HomeZone.IsInvalidTime(wall);
+        }
+
+        void Validate()
+        {
+            var kind = CurrentKind();
+            var global = kind == ScheduleKind.GlobalCharging;
+            var startHour = start.Time.Hours;
+            var startMinute = start.Time.Minutes;
+            var endHour = end.Time.Hours;
+            var endMinute = end.Time.Minutes;
+            string? error = null;
+            if (!scheduleAuthoring.Kinds.Contains(kind))
+            {
+                error = Localized("PlanScheduleKindUnsupported",
+                    "This car does not accept this schedule type.");
+            }
+            else if (IsInvalidWallTime(startHour, startMinute, endOfWindow: false)
+                || (global && IsInvalidWallTime(endHour, endMinute, endOfWindow: true)))
+            {
+                error = Localized("PlanScheduleDstInvalid",
+                    "That clock time does not exist on a daylight-saving change. Choose another time.");
+            }
+            else if (global && startHour == endHour && startMinute == endMinute)
+            {
+                error = Localized("PlanChargingWindowEmpty",
+                    "Start and end time cannot be the same.");
+            }
+            else if (!global && !HasWeekday())
+            {
+                error = Localized("PlanScheduleWeekdaysRequired",
+                    "Choose at least one day for this schedule.");
+            }
+
+            validation.Text = error ?? string.Empty;
+            validation.Visibility = error is null ? Visibility.Collapsed : Visibility.Visible;
+            dialog.IsPrimaryButtonEnabled = error is null;
+            endPanel.Visibility = global ? Visibility.Visible : Visibility.Collapsed;
+            weekdayPanel.Visibility = global ? Visibility.Collapsed : Visibility.Visible;
+            start.Header = global
+                ? Localized("PlanChargingStartTime", "Charging start")
+                : kind == ScheduleKind.Climate
+                    ? Localized("PlanClimateStartTime", "Climate start")
+                    : Localized("PlanLocalDepartureTime", "Departure time");
+        }
+
+        kindPicker.SelectionChanged += (_, _) => Validate();
+        start.TimeChanged += (_, _) => Validate();
+        end.TimeChanged += (_, _) => Validate();
+        active.Checked += (_, _) => Validate();
+        active.Unchecked += (_, _) => Validate();
+        foreach (var day in weekdayToggles)
+        {
+            day.Toggle.Checked += (_, _) => Validate();
+            day.Toggle.Unchecked += (_, _) => Validate();
+        }
+
+        Validate();
+        bool saved;
+        try
+        {
+            saved = await dialog.ShowAsync() == ContentDialogResult.Primary;
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("plan-schedule-editor", exception);
+            return;
+        }
+
+        if (!saved)
+        {
+            return;
+        }
+
+        var kindValue = CurrentKind();
+        var updated = new PlanSchedule(
+            kindValue,
+            original?.BackendId,
+            original?.Index,
+            start.Time.Hours,
+            start.Time.Minutes,
+            kindValue == ScheduleKind.GlobalCharging ? end.Time.Hours : null,
+            kindValue == ScheduleKind.GlobalCharging ? end.Time.Minutes : null,
+            kindValue == ScheduleKind.GlobalCharging
+                ? []
+                : weekdayToggles.Where(day => day.Toggle.IsChecked == true).Select(day => day.Day).ToArray(),
+            active.IsChecked == true,
+            original?.LocationName,
+            original?.OneShotDate);
+        if (Application.Current is App app)
+        {
+            await app.SavePlanScheduleAsync(this, updated, original);
+            return;
+        }
+
+        Dispatch(original is null ? PlanCommand.AddSchedule : PlanCommand.EditSchedule, updated);
+    }
+
     private void AddScheduleClick(object sender, RoutedEventArgs e) =>
-        Dispatch(PlanCommand.AddSchedule, null);
+        _ = OpenScheduleEditorAsync(
+            scheduleAuthoring.Kinds.Contains(ScheduleKind.Departure)
+                ? ScheduleKind.Departure
+                : scheduleAuthoring.Kinds.FirstOrDefault(),
+            null);
 
     private void RetryClick(object sender, RoutedEventArgs e) =>
         Dispatch(PlanCommand.Retry, null);
@@ -2822,7 +3833,7 @@ public sealed partial class PlanPage : Page
 
         if (row.IsEdit)
         {
-            Dispatch(PlanCommand.EditSchedule, schedule);
+            _ = OpenScheduleEditorAsync(schedule.Kind, schedule);
             return;
         }
 

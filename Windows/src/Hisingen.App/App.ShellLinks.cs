@@ -3,7 +3,9 @@ using Hisingen.App.Platform;
 using Hisingen.App.Views;
 using Hisingen.Domain;
 using Hisingen.Persistence.Commands;
+using Hisingen.Persistence.Notifications;
 using Hisingen.Persistence.Preferences;
+using Hisingen.Persistence.Trips;
 
 namespace Hisingen.App;
 
@@ -131,6 +133,37 @@ public sealed partial class App
         SwitchCar(CarId(scope));
         return providers?.Fleet.Selected is { } current
             && string.Equals(CarId(current), CarId(scope), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A quick action is a confirmed user gesture, but it still uses the same command request,
+    /// router, verifier, provider sink and one-at-a-time gate as a Now card. Mute never reaches the
+    /// command path; the caller applies it to the local preference instead.
+    /// </summary>
+    private void RequestNotificationQuickAction(
+        ActivationRequest request, TripHistoryScope scope)
+    {
+        if (NotificationActionCommand.For(request.QuickAction) is not { } command)
+        {
+            return;
+        }
+
+        var control = request.QuickAction switch
+        {
+            NotificationQuickAction.Lock or NotificationQuickAction.Unlock => NowQuickControl.Locks,
+            NotificationQuickAction.StartClimate => NowQuickControl.Climate,
+            NotificationQuickAction.ResumeChargeSchedule => NowQuickControl.Charging,
+            _ => NowQuickControl.Locks
+        };
+        var parameters = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (command == CommandCase.StartClimate)
+        {
+            parameters["temperature"] = DefaultClimateTemperature
+                .ToString("0.#", CultureInfo.InvariantCulture);
+        }
+
+        window?.RequestRemoteCommand(new NowCommandRequest(
+            control, command, parameters, RequiresValue: false, VehicleId: CarId(scope)));
     }
 
     private double DefaultClimateTemperature =>

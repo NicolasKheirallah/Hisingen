@@ -383,7 +383,9 @@ public sealed record FactoryBuild(
     double? EnginePowerKw = null,
     string? Gearbox = null,
     double? GrossWeightKg = null,
-    string? SoftwareVersion = null)
+    string? SoftwareVersion = null,
+    string? FuelType = null,
+    string? SteeringOrientation = null)
 {
     /// <summary>ISO week from the dated build record; otherwise the raw structure week, if any.</summary>
     public string? BuildWeekLabel => BuildDate is { } date

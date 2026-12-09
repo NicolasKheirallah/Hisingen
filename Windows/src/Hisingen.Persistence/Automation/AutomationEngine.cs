@@ -98,7 +98,8 @@ public readonly record struct VehiclePosition(double Latitude, double Longitude,
 
 /// <summary>A candidate calendar occurrence. All-day and already started events are never due.</summary>
 public readonly record struct CalendarEvent(
-    string Id, DateTimeOffset Start, bool IsAllDay, DateTimeOffset? ObservedAt = null);
+    string Id, DateTimeOffset Start, bool IsAllDay, DateTimeOffset? ObservedAt = null,
+    string CalendarId = "");
 
 /// <summary>One settled market slot. The series is already resolved to the contract's resolution.</summary>
 public readonly record struct PriceSlot(DateTimeOffset Start, DateTimeOffset End, double SekPerKwh);
@@ -620,26 +621,59 @@ public sealed record AutomationCapabilitySnapshot
     public bool IsPresent => ObservedAt != default;
 
     /// <summary>True only with a live snapshot, the opt-in, a capability and a write grant.</summary>
-    public bool Allows(AutomationTarget target, CommandCase command)
+    public bool Allows(AutomationTarget target, CommandCase command) =>
+        DenialFor(target, command) == AutomationAccessDenial.None;
+
+    /// <summary>
+    /// Why a target cannot receive a command. The active car may use the snapshot-wide sets; any
+    /// other car must have its own proven capability and grant entries, so a fleet broadcast can
+    /// never borrow the selected car's capability for a different VIN.
+    /// </summary>
+    public AutomationAccessDenial DenialFor(AutomationTarget target, CommandCase command)
     {
-        if (!IsPresent || !Authorized)
+        if (!IsPresent)
         {
-            return false;
+            return AutomationAccessDenial.NoSnapshot;
+        }
+
+        if (!Authorized)
+        {
+            return AutomationAccessDenial.NotAuthorized;
         }
 
         var selected = target.IsEmpty ? ActiveTarget : target;
         if (!selected.IsValid || selected.IsEmpty)
         {
-            return false;
+            return AutomationAccessDenial.InvalidTarget;
         }
 
         var vin = selected.Vin.ToUpperInvariant();
         var isActive = selected.Equals(ActiveTarget);
         var hasOwnCapabilities = PerVehicleCapabilities.TryGetValue(vin, out var ownCapabilities);
         var hasOwnGrants = PerVehicleGrants.TryGetValue(vin, out var ownGrants);
-        if (!isActive && (!hasOwnCapabilities || !hasOwnGrants))
+        if (!isActive)
         {
-            return false;
+            if (!hasOwnCapabilities || ownCapabilities is not { Count: > 0 })
+            {
+                return AutomationAccessDenial.MissingCapabilities;
+            }
+
+            if (!ownCapabilities.Contains(command.ToString()))
+            {
+                return AutomationAccessDenial.MissingCommandCapability;
+            }
+
+            if (!hasOwnGrants || ownGrants is not { Count: > 0 })
+            {
+                return AutomationAccessDenial.MissingGrant;
+            }
+
+            if (!ownGrants.Contains(command))
+            {
+                return AutomationAccessDenial.MissingCommandGrant;
+            }
+
+            return AutomationAccessDenial.None;
         }
 
         var capabilities = hasOwnCapabilities && ownCapabilities is not null
@@ -648,8 +682,30 @@ public sealed record AutomationCapabilitySnapshot
         var grants = hasOwnGrants && ownGrants is not null
             ? ownGrants
             : GrantedCommands;
-        return capabilities.Contains(command.ToString()) && grants.Contains(command);
+        if (!capabilities.Contains(command.ToString()))
+        {
+            return AutomationAccessDenial.MissingCommandCapability;
+        }
+
+        return grants.Contains(command)
+            ? AutomationAccessDenial.None
+            : AutomationAccessDenial.MissingCommandGrant;
     }
+}
+
+/// <summary>Why one target/command pair is not admitted by a capability snapshot.</summary>
+public enum AutomationAccessDenial
+{
+    None,
+    NoSnapshot,
+    NotAuthorized,
+    InvalidTarget,
+    /// <summary>A non-selected car has no proven per-vehicle capability entry.</summary>
+    MissingCapabilities,
+    MissingCommandCapability,
+    /// <summary>A non-selected car has no proven per-vehicle grant entry.</summary>
+    MissingGrant,
+    MissingCommandGrant
 }
 
 /// <summary>
@@ -768,12 +824,166 @@ public sealed record AutomationContext
         this with { CalendarEvents = events ?? [] };
 }
 
+/// <summary>Stable reason why a rule can or cannot run, for the editor and the run-now path.</summary>
+public enum AutomationRuleBlock
+{
+    None,
+    RuleDisabled,
+    InvalidRule,
+    NotAuthorized,
+    NoSelectedVehicle,
+    TargetNotSelected,
+    MissingCapability,
+    MissingGrant,
+    InteractiveCommand,
+    OwnerConfirmationRequired,
+    FleetOptInMissing,
+    NoOptedInVehicle
+}
+
+/// <summary>One readiness answer. <see cref="Detail"/> carries the validator or access reason.</summary>
+public readonly record struct AutomationRuleReadiness(
+    bool CanRun, AutomationRuleBlock Block, string Detail = "");
+
 /// <summary>
 /// Pure scheduler for saved automations. A rule produces at most one dispatch per day, only after
 /// an explicit authorization flag, a capability check and the command's routine-risk gate pass.
 /// </summary>
 public static class AutomationEngine
 {
+    /// <summary>
+    /// The non-trigger gates shared by evaluation, the editor's disabled reason and run-now. A
+    /// missing capability and a missing grant stay distinct so the reader can fix the right one.
+    /// </summary>
+    public static AutomationRuleReadiness Readiness(AutomationRule rule, AutomationContext context)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        ArgumentNullException.ThrowIfNull(context);
+        if (!rule.Enabled)
+        {
+            return new(false, AutomationRuleBlock.RuleDisabled);
+        }
+
+        if (!AutomationRuleValidator.TryValidate(rule, out var invalidReason))
+        {
+            return new(false, AutomationRuleBlock.InvalidRule, invalidReason);
+        }
+
+        if (!context.Authorized)
+        {
+            return new(false, AutomationRuleBlock.NotAuthorized);
+        }
+
+        var fleet = rule.Kind is AutomationRuleKind.Broadcast or AutomationRuleKind.RecurringReport;
+        if (fleet)
+        {
+            if (!rule.FleetOptIn || !AutomationRuleValidator.HasVehicleOptIn(rule))
+            {
+                return new(false, AutomationRuleBlock.FleetOptInMissing);
+            }
+
+            // A report reads the selected car's history. A broadcast may target another car, but
+            // only through its per-vehicle capability entry; the broadcast path reports each skip.
+            if (rule.Kind == AutomationRuleKind.RecurringReport && context.Session is { } reportSession)
+            {
+                var reportTarget = rule.Target.IsEmpty ? reportSession.ActiveTarget : rule.Target;
+                if (reportTarget.IsEmpty || !reportTarget.IsValid)
+                {
+                    return new(false, AutomationRuleBlock.NoSelectedVehicle);
+                }
+
+                if (!reportTarget.Equals(reportSession.ActiveTarget))
+                {
+                    return new(false, AutomationRuleBlock.TargetNotSelected);
+                }
+            }
+
+            return new(true, AutomationRuleBlock.None);
+        }
+
+        if (context.Session is { } session)
+        {
+            var target = rule.Target.IsEmpty ? session.ActiveTarget : rule.Target;
+            if (target.IsEmpty || !target.IsValid)
+            {
+                return new(false, AutomationRuleBlock.NoSelectedVehicle);
+            }
+
+            // Trigger-style rules follow the garage. Only a fleet broadcast may address another
+            // vehicle, and that path checks each per-vehicle entry separately.
+            if (!rule.Target.IsEmpty && !rule.Target.Equals(session.ActiveTarget))
+            {
+                return new(false, AutomationRuleBlock.TargetNotSelected);
+            }
+
+            var denial = session.DenialFor(target, rule.Command);
+            if (denial is AutomationAccessDenial.MissingCapabilities
+                or AutomationAccessDenial.MissingCommandCapability)
+            {
+                return new(false, AutomationRuleBlock.MissingCapability);
+            }
+
+            if (denial is AutomationAccessDenial.MissingGrant or AutomationAccessDenial.MissingCommandGrant)
+            {
+                return new(false, AutomationRuleBlock.MissingGrant);
+            }
+
+            if (denial != AutomationAccessDenial.None)
+            {
+                return new(false, AutomationRuleBlock.NotAuthorized, denial.ToString());
+            }
+        }
+        else
+        {
+            if (!rule.Target.IsValid)
+            {
+                return new(false, AutomationRuleBlock.InvalidRule, "target");
+            }
+
+            if (!context.Capabilities.Contains(rule.Command.ToString()))
+            {
+                return new(false, AutomationRuleBlock.MissingCapability);
+            }
+
+            if (context.GrantedCommands?.Contains(rule.Command) != true)
+            {
+                return new(false, AutomationRuleBlock.MissingGrant);
+            }
+        }
+
+        if (rule.RequiresConfirmation || CommandRisk.RequiresConfirmation(rule.Command))
+        {
+            return new(false, AutomationRuleBlock.InteractiveCommand);
+        }
+
+        if (context.OwnerVerificationRequiredForEveryCommand && !rule.ConfirmedByOwner)
+        {
+            return new(false, AutomationRuleBlock.OwnerConfirmationRequired);
+        }
+
+        return new(true, AutomationRuleBlock.None);
+    }
+
+    /// <summary>
+    /// The dispatch one genuine run-now produces. It deliberately ignores the trigger: the reader
+    /// asked for this rule now. Every non-trigger gate still applies, and the occurrence is unique
+    /// so a manual run neither pretends the schedule fired nor closes the scheduled day.
+    /// </summary>
+    public static AutomationDispatch? ForcedDispatch(
+        AutomationRule rule, AutomationContext context, DateTimeOffset now)
+    {
+        var readiness = Readiness(rule, context);
+        if (!readiness.CanRun || rule.Kind is AutomationRuleKind.Broadcast or AutomationRuleKind.RecurringReport)
+        {
+            return null;
+        }
+
+        var target = rule.Target.IsEmpty ? context.Session?.ActiveTarget ?? AutomationTarget.Empty : rule.Target;
+        var key = FormattableString.Invariant(
+            $"run-now|{rule.Id}|{target.Vin}|{now.UtcTicks}|{(int)rule.Command}");
+        return new AutomationDispatch(rule.Id, rule.Command, now, "run now", key, rule.Target, rule.Parameters);
+    }
+
     public static IReadOnlyList<AutomationDispatch> Evaluate(
         IReadOnlyList<AutomationRule> rules, AutomationContext context, DateTimeOffset now)
     {
@@ -787,11 +997,8 @@ public static class AutomationEngine
         {
             // Broadcast and recurring reports are not trigger/command rules: they are sent or
             // surfaced through their own public APIs below.
-            if (!rule.Enabled || !rule.Target.IsValid
-                || rule.Kind is AutomationRuleKind.Broadcast or AutomationRuleKind.RecurringReport
-                || !context.Authorized || !HasCapabilityAndGrant(rule, context)
-                || rule.RequiresConfirmation || CommandRisk.RequiresConfirmation(rule.Command)
-                || (context.OwnerVerificationRequiredForEveryCommand && !rule.ConfirmedByOwner))
+            if (rule.Kind is AutomationRuleKind.Broadcast or AutomationRuleKind.RecurringReport
+                || !Readiness(rule, context).CanRun)
             {
                 continue;
             }
@@ -822,22 +1029,6 @@ public static class AutomationEngine
         }
 
         return dispatches;
-    }
-
-    /// <summary>
-    /// A shell session is authoritative and demands both capability and write grant. A legacy
-    /// context must supply its grant set explicitly; an absent set is denied, so no caller can
-    /// accidentally fire a command that lacks a write grant.
-    /// </summary>
-    private static bool HasCapabilityAndGrant(AutomationRule rule, AutomationContext context)
-    {
-        if (context.Session is { } session)
-        {
-            return session.Allows(rule.Target.IsEmpty ? session.ActiveTarget : rule.Target, rule.Command);
-        }
-
-        var grant = context.GrantedCommands?.Contains(rule.Command) ?? false;
-        return context.Capabilities.Contains(rule.Command.ToString()) && grant;
     }
 
     private static string? TriggerReason(AutomationRule rule, AutomationContext context, DateTimeOffset now) =>
@@ -931,7 +1122,9 @@ public static class AutomationEngine
             if (calendarEvent.IsAllDay || calendarEvent.Start <= now || calendarEvent.Start - lead > now
                 || (calendarEvent.ObservedAt is { } observed
                     && (now - observed > context.StaleWindow
-                        || observed - now > TimeSpan.FromMinutes(1))))
+                        || observed - now > TimeSpan.FromMinutes(1)))
+                || (rule.CalendarIds.Count > 0 && calendarEvent.CalendarId.Length > 0
+                    && !rule.CalendarIds.Contains(calendarEvent.CalendarId, StringComparer.Ordinal)))
             {
                 continue;
             }
@@ -1035,7 +1228,8 @@ public static class RecurringReports
         foreach (var rule in rules)
         {
             if (rule.Kind != AutomationRuleKind.RecurringReport || !rule.Enabled || !rule.ConfirmedByOwner
-                || !rule.FleetOptIn || !context.Authorized || !HasContextVehicle(context, rule.Target)
+                || !rule.FleetOptIn || !context.Authorized || rule.LastFiredDay == today
+                || !HasContextVehicle(context, rule.Target)
                 || !rule.AllowsVehicle(Vin(context, rule.Target)) || !IsDue(today, rule.ReportCadence))
             {
                 continue;
@@ -1059,7 +1253,8 @@ public static class RecurringReports
         if (context.Session is { } session)
         {
             var selected = target.IsEmpty ? session.ActiveTarget : target;
-            return session.IsPresent && selected.IsValid && !selected.IsEmpty;
+            return session.IsPresent && selected.IsValid && !selected.IsEmpty
+                && (target.IsEmpty || target.Equals(session.ActiveTarget));
         }
 
         return !target.IsEmpty || context.Capabilities.Count > 0;
@@ -1236,13 +1431,37 @@ public sealed class Routine
             context.GrantedCommands);
     }
 
+    /// <summary>
+    /// Runs a routine the owner started from the Plan editor. Capability, grant and step flags
+    /// still apply, but the unattended confirmation gate does not: the Plan sheet listed every
+    /// step before the run, and the command router asks for owner verification when a step needs
+    /// it. This is the path that lets a saved routine contain unlock, windows, tailgate or engine
+    /// steps instead of stopping at the first one.
+    /// </summary>
+    public RoutineReport RunInteractive(IAutomationSink sink, DateTimeOffset at, AutomationContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var session = context.Session;
+        return Execute(
+            sink,
+            at,
+            context.Authorized,
+            command => session is { } live
+                ? live.Allows(live.ActiveTarget, command)
+                : context.Capabilities.Contains(command.ToString()),
+            ownerVerificationRequired: false,
+            context.GrantedCommands,
+            interactive: true);
+    }
+
     private RoutineReport Execute(
         IAutomationSink sink,
         DateTimeOffset at,
         bool optedIn,
         Func<CommandCase, bool>? capabilityCheck,
         bool ownerVerificationRequired,
-        IReadOnlySet<CommandCase>? grants = null)
+        IReadOnlySet<CommandCase>? grants = null,
+        bool interactive = false)
     {
         ArgumentNullException.ThrowIfNull(sink);
         var sent = new List<CommandCase>();
@@ -1261,7 +1480,8 @@ public sealed class Routine
                 return Stopped(index, "unattended automation is not opted in");
             }
 
-            if (CommandRisk.RequiresConfirmation(step.Command) || ownerVerificationRequired)
+            if (!interactive
+                && (CommandRisk.RequiresConfirmation(step.Command) || ownerVerificationRequired))
             {
                 return Stopped(index, "owner confirmation required");
             }

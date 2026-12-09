@@ -47,7 +47,7 @@ public sealed class ChargeLocationCommandTests
     {
         var authority = new CommandAuthority();
         authority.Select(Car.Provider, Car.AccountId, Car.Vin);
-        authority.SetOptIn(AppFeatures.Id(AppFeature.RemoteSchedules), true);
+        authority.SetOptIn(AppFeatures.Id(AppFeature.RemoteCharging), true);
         foreach (var command in new[]
                  {
                      CommandCase.UpdateChargeLocationAlias,
@@ -70,7 +70,7 @@ public sealed class ChargeLocationCommandTests
             CommandCase.UpdateChargeLocationMinimumSoc,
             Car,
             new Dictionary<string, string> { ["id"] = "loc-1", ["percent"] = "40" },
-            AppFeatures.Id(AppFeature.RemoteSchedules),
+            AppFeatures.Id(AppFeature.RemoteCharging),
             CommandCase.UpdateChargeLocationMinimumSoc.ToString(),
             RequiresConfirmation: false);
         var result = await router.DispatchAsync(request, new Verifier(), sink);

@@ -50,7 +50,7 @@ public sealed class TrayMenuModelTests
     {
         var model = Compose(Car() with { BatteryText = null, RangeText = " ", CarName = null });
 
-        Assert.AreEqual("-- · -- · --", model.SummaryRow);
+        Assert.IsNull(model.SummaryRow);
     }
 
     [TestMethod]
@@ -225,7 +225,7 @@ public sealed class TrayMenuModelTests
         var tip = TrayMenuComposer.ComposeTooltip(
             Car() with { BatteryText = null, RangeText = null }, Text, TrayState.Normal, "Hisingen", "Hisingen");
 
-        Assert.AreEqual("Hisingen\nEX30 · -- · --", tip);
+        Assert.AreEqual("Hisingen\nEX30", tip);
     }
 
     [TestMethod]

@@ -110,6 +110,7 @@ public sealed partial class App
         }
 
         ApplyInterfaceLanguage();
+        ApplyTrayAnimations();
         ShellPresetChanged?.Invoke(CurrentShellPreset);
         if (lastSnapshot is { } previous)
         {
@@ -123,7 +124,7 @@ public sealed partial class App
         UpdateKeepAwake();
         ApplyConfiguredHotkeys();
         panelController?.SetFloatingAutoShow(
-            TryGetPreference(PreferenceKeys.FloatingChargingPanel, true));
+            TryGetPreference(PreferenceKeys.FloatingChargingPanel, false));
         window?.UpdateSettingsDiagnostics(BuildDiagnosticsSnapshot());
     }
 

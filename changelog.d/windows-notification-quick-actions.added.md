@@ -1,3 +1,1 @@
-- **Windows banners now offer Open and Dismiss quick actions that keep the right car.** A cold-start
-  press rebuilds the vehicle from an opaque reference carried in the notification arguments, so the
-  app selects the same car without a VIN in shell storage, and Dismiss never opens the window.
+- **Windows banners now offer the full quick-action set and keep the right car.** Lock, Unlock, Start climate, Resume schedule and Mute join Open and Dismiss; command actions route through the shared authority, and a press on a cold start rebuilds the car from an opaque reference without carrying a VIN.

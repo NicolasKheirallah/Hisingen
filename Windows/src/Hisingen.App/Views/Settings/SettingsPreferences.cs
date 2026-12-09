@@ -84,7 +84,8 @@ public static class SettingsPreferences
 
     public static readonly PreferenceDescriptor<string> WideCardLayout = new(
         "wide_card_layout", "full-width",
-        value => value is "two-columns" ? "two-columns" : "full-width", transferable: true);
+        value => value is "two-columns" or "twoColumns" ? "two-columns" : "full-width",
+        transferable: true);
 
     public static readonly PreferenceDescriptor<string> StatusbarDisplayOption = new(
         "statusbar_display_option", "battery",
@@ -93,6 +94,10 @@ public static class SettingsPreferences
 
     public static readonly PreferenceDescriptor<bool> TintMenuBarIcon =
         Bool("tint_menu_bar_icon", true, transferable: true);
+
+    /// <summary>Ambient pulse for remote-operation and charge-complete glyphs, plus charging.</summary>
+    public static readonly PreferenceDescriptor<bool> TrayAnimations =
+        Bool("tray_animations_enabled", true, transferable: true);
 
     public static readonly PreferenceDescriptor<string> VehicleModelBadgePosition = new(
         "vehicle_model_badge_position", "inline-header",
@@ -422,6 +427,9 @@ public static class SettingsPreferences
         Bool("notify_price_threshold", false);
     public static readonly PreferenceDescriptor<double> PriceThreshold =
         Number("notify_price_threshold_value", 0, 0, 1_000);
+    public static readonly PreferenceDescriptor<string> PriceThresholdByCurrency =
+        new("notify_price_threshold_by_currency", "{}",
+            SettingsBindings.NormalizePriceThresholdMap, transferable: true);
     public static readonly PreferenceDescriptor<int> PriceQuietMinutes =
         Whole("notify_price_threshold_quiet_minutes", 60, 15, 720);
 

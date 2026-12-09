@@ -175,6 +175,7 @@ public sealed class PolestarProvider
             NowTelemetry.ClimateMinutes, NowTelemetry.ClimateReportedAt,
             NowTelemetry.ClimateRequestedTemperature, NowTelemetry.DriverSeatHeating,
             NowTelemetry.SteeringWheelHeating, NowTelemetry.Cleaning, NowTelemetry.LocationReportedAt,
+            NowTelemetry.MainClimateState,
             TraySignals.PluggedInKey, TraySignals.AlarmTriggeredKey, TraySignals.ClimateActiveKey,
             VolvoProvider.ChargingCurrentLimitKey, NowTelemetry.ChargingOverride,
             CarTelemetry.AltitudeKey, VolvoProvider.SpeedKey, CarTelemetry.HeadingKey
@@ -543,6 +544,46 @@ public sealed class PolestarProvider
             }
         }
 
+        // The availability domain and the C3 battery frame each carry facts the numeric readings
+        // cannot hold: the provider's usage-mode word and the wire fields this build left raw.
+        var usageMode = fetched.Responses
+                .Select(response => response.UsageMode)
+                .FirstOrDefault(mode => !string.IsNullOrWhiteSpace(mode))
+            ?? extras?.UsageMode;
+        var batteryRawFields = fetched.Responses
+            .SelectMany(response => response.RawFields ?? [])
+            .Concat(extras?.BatteryRawFields ?? [])
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (usageMode is not null || batteryRawFields.Length > 0)
+        {
+            lock (gate)
+            {
+                if (epoch == capturedEpoch)
+                {
+                    var data = carData.GetValueOrDefault(scope) ?? new PolestarCarData();
+                    var connectivity = data.Connectivity;
+                    if (usageMode is not null)
+                    {
+                        connectivity = connectivity is { } existing
+                            ? existing with { UsageMode = usageMode }
+                            : new CarConnectivity("Unknown", null, null, null, null)
+                            {
+                                UsageMode = usageMode
+                            };
+                    }
+
+                    carData[scope] = data with
+                    {
+                        Connectivity = connectivity,
+                        BatteryRawFields = batteryRawFields.Length > 0
+                            ? batteryRawFields
+                            : data.BatteryRawFields
+                    };
+                }
+            }
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
         lock (gate)
         {
@@ -675,9 +716,27 @@ public sealed class PolestarProvider
             {
                 var response = await GetAsync(PortalUri(scope, PortalDomainPath(domain)), token, cancellationToken)
                     .ConfigureAwait(false);
-                if (response.StatusCode is 401 or 403)
+                if (response.StatusCode is 401)
                 {
+                    // A refused bearer is token-level; renew once after the sweep.
                     unauthorizedStatus = response.StatusCode;
+                    continue;
+                }
+
+                if (response.StatusCode is 403)
+                {
+                    if (IsRequiredPortalDomain(domain))
+                    {
+                        // A core domain refused for this VIN is authorization-level.
+                        unauthorizedStatus = response.StatusCode;
+                    }
+                    else
+                    {
+                        // A domain-scoped permission must not discard battery or odometer.
+                        failedDomains.Add(domain);
+                        warnings.Add($"domain-forbidden:{domain}:HTTP 403");
+                    }
+
                     continue;
                 }
 
@@ -1550,9 +1609,9 @@ public sealed class PolestarProvider
                 decoder.Double(discharge, "energyAvailableIncrease"), 0, 1_000_000);
         }
 
-        AddPortalEnergyBreakdown(decoded, payload, decoder, "energyConsumptionWhManual", "energyManualTrip");
-        AddPortalEnergyBreakdown(decoded, payload, decoder, "energyConsumptionWhAutomatic", "energyAutomaticTrip");
-        AddPortalEnergyBreakdown(decoded, payload, decoder, "energyConsumptionWhSinceCharge", "energySinceCharge");
+        AddPortalEnergyBreakdown(decoded, payload, decoder, "energyConsumptionWhManual", "energyManualTrip", wh: true);
+        AddPortalEnergyBreakdown(decoded, payload, decoder, "energyConsumptionWhAutomatic", "energyAutomaticTrip", wh: true);
+        AddPortalEnergyBreakdown(decoded, payload, decoder, "energyConsumptionWhSinceCharge", "energySinceCharge", wh: true);
         AddPortalEnergyBreakdown(decoded, payload, decoder, "energyConsumptionPercentageManual", "energyManualTripPercent");
         AddPortalEnergyBreakdown(decoded, payload, decoder, "energyConsumptionPercentageAutomatic", "energyAutomaticTripPercent");
         AddPortalEnergyBreakdown(decoded, payload, decoder, "energyConsumptionPercentageSinceCharge", "energySinceChargePercent");
@@ -1661,21 +1720,58 @@ public sealed class PolestarProvider
                     new ProvenanceValue<double>(endsAt, ReadingProvenance.Observed));
             }
         }
+
+        decoded.RawFields = UnknownPortalFields(payload, BatteryPayloadFields);
+    }
+
+    /// <summary>The battery fields this decode understands; everything else stays raw.</summary>
+    private static readonly IReadOnlySet<string> BatteryPayloadFields = new HashSet<string>(
+        StringComparer.Ordinal)
+    {
+        "vin", "timestamp", "metaReceivedAt", "metaEventId",
+        "batteryChargeLevelPercentage", "estimatedDistanceToEmptyKm", "estimatedDistanceToEmptyMiles",
+        "chargingPowerWatts", "chargingCurrentAmps", "chargingVoltageVolts", "chargingType",
+        "chargerPowerStatus", "chargerConnectionStatus", "chargingStatus", "chargingStatusV2",
+        "estimatedChargingTimeToFullMinutes", "estimatedChargingTimeMinutesToMinimumSoc",
+        "estimatedChargingTimeMinutesToTargetDistance", "averageEnergyConsumptionKwhPer100Km",
+        "averageEnergyConsumptionKwhPer100KmAutomatic",
+        "averageEnergyConsumptionKwhPer100KmSinceCharge", "totalEnergyConsumptionWh",
+        "totalEnergyConsumptionWhAutomatic", "totalEnergyConsumptionWhSinceCharge",
+        "dischargeInfo", "energyConsumptionWhManual", "energyConsumptionWhAutomatic",
+        "energyConsumptionWhSinceCharge", "energyConsumptionPercentageManual",
+        "energyConsumptionPercentageAutomatic", "energyConsumptionPercentageSinceCharge",
+        "manualPreconditioning", "targetSoc", "targetSocPercentage", "batteryChargeTargetLevel"
+    };
+
+    private static IReadOnlyList<string>? UnknownPortalFields(
+        JsonElement payload, IReadOnlySet<string> known)
+    {
+        if (payload.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var fields = payload.EnumerateObject()
+            .Where(property => !known.Contains(property.Name))
+            .Select(property => $"{property.Name}: {property.Value.GetRawText()}")
+            .ToArray();
+        return fields.Length > 0 ? fields : null;
     }
 
     private static void AddPortalEnergyBreakdown(
         DecodedTelemetryResponse decoded, JsonElement payload, GraphQLFieldDecoder decoder,
-        string sourceField, string prefix)
+        string sourceField, string prefix, bool wh = false)
     {
         if (!TryObject(payload, sourceField, out var source))
         {
             return;
         }
 
-        AddRanged(decoded, prefix + "Driving", decoder.Double(source, "driving"), 0, 1e12);
-        AddRanged(decoded, prefix + "Climate", decoder.Double(source, "climate"), 0, 1e12);
-        AddRanged(decoded, prefix + "Battery", decoder.Double(source, "battery"), 0, 1e12);
-        AddRanged(decoded, prefix + "Other", decoder.Double(source, "other"), 0, 1e12);
+        var suffix = wh ? "Wh" : string.Empty;
+        AddRanged(decoded, prefix + "Driving" + suffix, decoder.Double(source, "driving"), 0, 1e12);
+        AddRanged(decoded, prefix + "Climate" + suffix, decoder.Double(source, "climate"), 0, 1e12);
+        AddRanged(decoded, prefix + "Battery" + suffix, decoder.Double(source, "battery"), 0, 1e12);
+        AddRanged(decoded, prefix + "Other" + suffix, decoder.Double(source, "other"), 0, 1e12);
     }
 
     private static void DecodePortalOdometer(
@@ -1947,6 +2043,12 @@ public sealed class PolestarProvider
             }
         }
 
+        var usageMode = decoder.FlexibleString(payload, "usageMode");
+        if (usageMode.IsAvailable && usageMode.Value is { } mode)
+        {
+            decoded.UsageMode = mode;
+        }
+
         if (ReportedSeconds(payload) is { } reportedAt)
         {
             decoded.With(NowTelemetry.AvailabilityReportedAt,
@@ -2036,6 +2138,20 @@ public sealed class PolestarProvider
             {
                 decoded.With("climateVentilation",
                     new ProvenanceValue<double>(reported, ventilation.Provenance));
+            }
+        }
+
+        var mainClimate = decoder.FlexibleString(payload, "mainClimateRunningStatus");
+        if (mainClimate.IsAvailable && mainClimate.Value is { } mainToken)
+        {
+            var upper = mainToken.ToUpperInvariant();
+            var value = upper.EndsWith("_ON", StringComparison.Ordinal) ? 1d
+                : upper.EndsWith("_OFF", StringComparison.Ordinal) ? 0d
+                : (double?)null;
+            if (value is { } reported)
+            {
+                decoded.With(NowTelemetry.MainClimateState,
+                    new ProvenanceValue<double>(reported, mainClimate.Provenance));
             }
         }
 

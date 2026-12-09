@@ -334,7 +334,15 @@ public sealed class SettingsPanelBuilder
                         (Loc("Settings.Choice.Miles", "Miles"), "miles")
                     },
                     preferences.Get(PreferenceKeys.DistanceUnit),
-                    value => { preferences.Set(PreferenceKeys.DistanceUnit, value); Saved?.Invoke(); })),
+                    value =>
+                    {
+                        preferences.Set(PreferenceKeys.DistanceUnit, value);
+                        // The macOS picker cascades the tyre unit so miles never starts on kPa.
+                        preferences.Set(
+                            PreferenceKeys.TyrePressureUnit,
+                            SettingsBindings.TyrePressureUnitForDistance(value));
+                        Saved?.Invoke();
+                    })),
             UnitChoice(
                 Loc("Settings.General.Temperature", "Temperature unit"),
                 PreferenceKeys.TemperatureUnit,
@@ -951,14 +959,35 @@ public sealed class SettingsPanelBuilder
                 preferences.Set(SettingsPreferences.StatusbarDisplayOption, value);
                 Saved?.Invoke();
             });
+        static string PreviewText(string style) => style switch
+        {
+            "battery-and-range" => "Hisingen · 82% · 312 km",
+            "range" => "Hisingen · 312 km",
+            "icon-only" => "Hisingen",
+            _ => "Hisingen · 82%"
+        };
+        var preview = SettingsUi.Label(
+            PreviewText(preferences.Get(SettingsPreferences.StatusbarDisplayOption)),
+            "HisBodyTextStyle");
+        statusbar.SelectionChanged += (_, _) =>
+        {
+            if (SettingsUi.Selected<string>(statusbar) is { Length: > 0 } selected)
+            {
+                preview.Text = PreviewText(selected);
+            }
+        };
         return Stack(
             Rows(
                 Setting(Loc("Settings.Tray.StatusIcon", "Show vehicle status in the tray icon"),
                     PreferenceKeys.TrayStatusIcon),
                 Row(Loc("Settings.Tray.Display", "Tray label"), statusbar,
-                    Loc("Settings.Tray.DisplayNote", "Text shown beside or instead of the tray icon.")),
+                    Loc("Settings.Tray.DisplayNote",
+                        "The figures shown in the tray tooltip and menu.")),
+                Row(Loc("Settings.Tray.Preview", "Preview"), preview),
                 Setting(Loc("Settings.Tray.Tint", "Tint the tray icon with the theme"),
                     SettingsPreferences.TintMenuBarIcon),
+                Setting(Loc("Settings.Tray.Animations", "Animate the tray icon"),
+                    SettingsPreferences.TrayAnimations),
                 Setting(Loc("Settings.Tray.VehicleTooltip", "Show vehicle details in the tray tooltip"),
                     PreferenceKeys.TrayVehicleTooltip),
                 Setting(Loc("Settings.Tray.TaskbarProgress", "Show charging progress on the taskbar"),

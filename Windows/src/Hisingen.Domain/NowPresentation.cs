@@ -485,6 +485,74 @@ public static class PlanTimeline
         return null;
     }
 
+    /// <summary>
+    /// The local date of the next occurrence whose wall-clock time is still ahead. Authoring uses
+    /// this to test daylight-saving validity on the day the schedule will actually run, rather
+    /// than rejecting every time that happens to fall in the next eight days.
+    /// </summary>
+    public static DateOnly? NextOccurrenceDate(
+        PlanSchedule schedule, DateTimeOffset now, TimeZoneInfo? zone = null)
+    {
+        var home = HomeClock.Resolve(zone);
+        var homeNow = TimeZoneInfo.ConvertTime(now, home);
+        if (schedule.OneShotDate is { } once)
+        {
+            return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(once, home).DateTime);
+        }
+
+        if (schedule.StartHour is not { } hour || hour is < 0 or > 23)
+        {
+            return null;
+        }
+
+        var minute = schedule.StartMinute ?? 0;
+        if (minute is < 0 or > 59)
+        {
+            return null;
+        }
+
+        var today = DateOnly.FromDateTime(homeNow.DateTime);
+        var nowWall = homeNow.DateTime;
+        bool Ahead(DateOnly day)
+        {
+            var wall = new DateTime(day.Year, day.Month, day.Day, hour, minute, 0,
+                DateTimeKind.Unspecified);
+            return wall > nowWall;
+        }
+
+        if (schedule.Weekdays is { Count: > 0 } weekdays)
+        {
+            var wanted = weekdays.ToHashSet();
+            for (var offset = 0; offset < 8; offset++)
+            {
+                var day = today.AddDays(offset);
+                if (wanted.Contains(PlanWeekdayFrom(day.ToDateTime(TimeOnly.MinValue)))
+                    && Ahead(day))
+                {
+                    return day;
+                }
+            }
+
+            return null;
+        }
+
+        if (schedule.Kind != ScheduleKind.GlobalCharging)
+        {
+            return null;
+        }
+
+        for (var offset = 0; offset < 2; offset++)
+        {
+            var day = today.AddDays(offset);
+            if (Ahead(day))
+            {
+                return day;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Stable row identity and calendar dedupe key, independent of display order.</summary>
     public static string Identity(PlanSchedule schedule)
     {

@@ -396,6 +396,7 @@ public sealed partial class App
                 OnNotificationTest: HandleSettingsNotificationTest,
                 OnUpdateCheck: updater is null ? null : _ => created.CheckForPackageUpdateAsync(updater),
                 UpdateCheckAvailable: updater is not null,
+                ReadDatabaseStatistics: ReadLocalDatabaseStatistics,
                 HomeAssistant: homeAssistantSession,
                 DiagnosticsSnapshot: BuildDiagnosticsSnapshot(),
                 ApplyHotkeys: ApplyConfiguredHotkeys));
@@ -409,7 +410,7 @@ public sealed partial class App
             created.SettingsChanged += () => Enqueue(PresentSettingsChange);
             created.FloatingAutoShowChanged += () => Enqueue(() =>
                 panelController?.SetFloatingAutoShow(
-                    TryGetPreference(PreferenceKeys.FloatingChargingPanel, true)));
+                    TryGetPreference(PreferenceKeys.FloatingChargingPanel, false)));
             // Bind the owner verifier to the real window so Hello prompts have an owner. A failure
             // clears the verifier below, leaving every command entry point inert.
             try
@@ -484,7 +485,7 @@ public sealed partial class App
                     floatingArea.Y + floatingArea.Height - height - margin,
                     width, height);
                 panelController.SetFloatingAutoShow(
-                    preferences?.Get(PreferenceKeys.FloatingChargingPanel) ?? true, defaultFrame);
+                    preferences?.Get(PreferenceKeys.FloatingChargingPanel) ?? false, defaultFrame);
             }
             catch (Exception exception)
             {

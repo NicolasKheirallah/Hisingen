@@ -312,12 +312,13 @@ public sealed partial class App
             && lastPlannerNoticeWindow != windowStart)
         {
             var local = TimeZoneInfo.ConvertTime(windowStart, AppHomeTimeZone().Zone);
+            var format = AppDisplayPreferences.CreateFormatPolicy(preferences);
             var draft = PlannerNotificationRules.WindowStartingSoon(
                 windowStart,
                 TryGetPreference(SettingsPreferences.PlannerLeadMinutes, 15),
                 now,
                 scope.Vin,
-                local.ToString("HH:mm", CultureInfo.CurrentCulture),
+                format.FormatTime(local),
                 Localized);
             if (draft is { } windowNotice)
             {
@@ -326,10 +327,13 @@ public sealed partial class App
             }
         }
 
-        var threshold = TryGetPreference(SettingsPreferences.PriceThreshold, 0d);
+        var unit = figures?.PriceUnit ?? "SEK";
+        var threshold = SettingsBindings.PriceThresholdFor(
+            unit,
+            TryGetPreference(SettingsPreferences.PriceThreshold, 0d),
+            TryGetPreference(SettingsPreferences.PriceThresholdByCurrency, "{}"));
         if (figures?.PriceNow?.Value is { } price)
         {
-            var unit = figures.PriceUnit ?? "SEK";
             var draft = PlannerNotificationRules.PriceAboveThreshold(
                 price,
                 threshold,
@@ -393,7 +397,8 @@ public sealed partial class App
             enabled,
             lastTomorrowPricesAttemptDay,
             scope.Vin,
-            Localized);
+            Localized,
+            formatTime: AppDisplayPreferences.CreateFormatPolicy(preferences).FormatTime);
         if (draft is not { } notice)
         {
             return;

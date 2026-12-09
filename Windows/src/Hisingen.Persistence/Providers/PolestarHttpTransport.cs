@@ -430,7 +430,7 @@ public sealed class PolestarHttpTransport : IPolestarTransport, IDisposable
                 break;
             }
 
-            location = new Uri(current, response.Location);
+            location = UpgradeTrustedRedirect(new Uri(current, response.Location));
             if (IsCallback(location) || !IsFetchable(location))
             {
                 break;
@@ -948,21 +948,21 @@ public sealed class PolestarHttpTransport : IPolestarTransport, IDisposable
         {
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object
-                || !root.TryGetProperty("access_token", out var access)
+                || !TryProperty(root, out var access, "access_token", "accessToken")
                 || access.ValueKind != JsonValueKind.String
                 || string.IsNullOrWhiteSpace(access.GetString()))
             {
                 throw new PolestarProviderException("The Polestar token response had no access token.");
             }
 
-            if (root.TryGetProperty("token_type", out var kind)
+            if (TryProperty(root, out var kind, "token_type", "tokenType")
                 && kind.ValueKind == JsonValueKind.String
                 && !string.Equals(kind.GetString(), "Bearer", StringComparison.OrdinalIgnoreCase))
             {
                 throw new PolestarProviderException("The Polestar token response used an unsupported token type.");
             }
 
-            if (!root.TryGetProperty("expires_in", out var lifetime)
+            if (!TryProperty(root, out var lifetime, "expires_in", "expiresIn")
                 || lifetime.ValueKind != JsonValueKind.Number
                 || !lifetime.TryGetDouble(out var expires)
                 || !TokenLifetimePolicy.IsValid(expires))
@@ -971,7 +971,8 @@ public sealed class PolestarHttpTransport : IPolestarTransport, IDisposable
             }
 
             string? refresh = null;
-            if (root.TryGetProperty("refresh_token", out var rotated) && rotated.ValueKind == JsonValueKind.String)
+            if (TryProperty(root, out var rotated, "refresh_token", "refreshToken")
+                && rotated.ValueKind == JsonValueKind.String)
             {
                 var text = rotated.GetString();
                 refresh = string.IsNullOrWhiteSpace(text)
@@ -980,6 +981,23 @@ public sealed class PolestarHttpTransport : IPolestarTransport, IDisposable
 
             return new TokenLifecycle.Grant(access.GetString()!, refresh, expires);
         }
+    }
+
+    /// <summary>The consumer grant is OAuth snake_case; the Data Portal M2M endpoint answers
+    /// camelCase. Both shapes are the same grant and are accepted explicitly.</summary>
+    private static bool TryProperty(
+        JsonElement root, out JsonElement value, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (root.TryGetProperty(name, out value))
+            {
+                return true;
+            }
+        }
+
+        value = default;
+        return false;
     }
 
     private static async Task<byte[]> ReadBoundedAsync(
@@ -1097,6 +1115,24 @@ public sealed class PolestarHttpTransport : IPolestarTransport, IDisposable
 
         return string.Equals(uri.Host, "polestar.com", StringComparison.OrdinalIgnoreCase)
             || uri.Host.EndsWith(".polestar.com", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Keycloak can emit an <c>http</c> hop on a trusted Polestar host. Upgrade the
+    /// scheme instead of following a downgrade or losing an otherwise valid sign-in.</summary>
+    internal static Uri UpgradeTrustedRedirect(Uri location)
+    {
+        ArgumentNullException.ThrowIfNull(location);
+        if (location.Scheme != Uri.UriSchemeHttp)
+        {
+            return location;
+        }
+
+        var upgraded = new UriBuilder(location)
+        {
+            Scheme = Uri.UriSchemeHttps,
+            Port = -1
+        }.Uri;
+        return TrustedEndpoint(upgraded.AbsoluteUri) ? upgraded : location;
     }
 
     private readonly record struct RawResponse(

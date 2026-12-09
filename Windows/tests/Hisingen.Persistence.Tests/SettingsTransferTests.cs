@@ -409,6 +409,53 @@ public sealed class SettingsTransferTests
     }
 
     [TestMethod]
+    public void PlistUsesMacSupportedFallbacksForWindowsOnlyVocabulary()
+    {
+        var prefs = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["interface_language"] = "nn",
+            ["pressure_unit"] = "bar",
+            ["update_check_interval"] = "manual",
+            ["wide_card_layout"] = "two-columns"
+        };
+
+        var plist = SettingsTransfer.ExportPropertyList(prefs);
+
+        // macOS has one Norwegian, no bar pressure unit and no manual update interval.
+        StringAssert.Contains(plist, "<string>norwegian</string>");
+        StringAssert.Contains(plist, "<string>kilopascals</string>");
+        StringAssert.Contains(plist, "<string>daily</string>");
+        StringAssert.Contains(plist, "<string>twoColumns</string>");
+    }
+
+    [TestMethod]
+    public void UuidShapedSecretUnderANonIdentifierFieldIsStillRefused()
+    {
+        var prefs = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["custom_themes_v1"] =
+                """[{"id":"11111111-1111-4111-8111-111111111111","apiKey":"22222222-2222-4222-8222-222222222222"}]"""
+        };
+
+        Assert.ThrowsExactly<ExportAuditException>(() => SettingsTransfer.Export(prefs));
+        Assert.ThrowsExactly<ExportAuditException>(() => SettingsTransfer.ExportPropertyList(prefs));
+    }
+
+    [TestMethod]
+    public void MacCardLayoutNamesImportAsWindowsValues()
+    {
+        const string plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            + "<plist version=\"1.0\"><dict>"
+            + "<key>wide_card_layout</key><string>twoColumns</string>"
+            + "</dict></plist>";
+        var target = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        SettingsTransfer.Import(plist, target);
+
+        Assert.AreEqual("two-columns", target["wide_card_layout"]);
+    }
+
+    [TestMethod]
     public void PropertyListExportRoundTripsThemesLayoutAndOverstayRules()
     {
         const string themeJson = """

@@ -342,8 +342,9 @@ internal sealed class TrayIcon : IDisposable
     }
 
     /// <summary>
-    /// Turns the charging icon's size-step breathing on or off. With animation off, or when the
-    /// glyph is not charging, the static ICO selected by the priority ladder is used.
+    /// Turns the size-step breathing on or off for the activity glyphs: charging, an in-flight
+    /// remote operation and the brief charge-complete acknowledgement. With animation off, or when
+    /// the glyph is a resting state, the static ICO selected by the priority ladder is used.
     /// </summary>
     public void SetChargingAnimation(bool enabled)
     {
@@ -381,6 +382,7 @@ internal sealed class TrayIcon : IDisposable
         tintTrayIcon = enabled;
         tintColor = nextColor;
         ClearTintedIcons();
+        ClearAnimationFrames();
         if (registered)
         {
             lock (gate)
@@ -438,8 +440,12 @@ internal sealed class TrayIcon : IDisposable
     }
 
     private bool AnimationAllowed() =>
-        chargingAnimation && !displaySleeping && !reduceMotion && !tintTrayIcon
-        && string.Equals(glyph, global::Hisingen.Domain.TrayGlyphKey.Charging, StringComparison.Ordinal);
+        chargingAnimation && !displaySleeping && !reduceMotion
+        && (string.Equals(glyph, global::Hisingen.Domain.TrayGlyphKey.Charging, StringComparison.Ordinal)
+            || string.Equals(glyph, global::Hisingen.Domain.TrayGlyphKey.RemoteOperation,
+                StringComparison.Ordinal)
+            || string.Equals(glyph, global::Hisingen.Domain.TrayGlyphKey.ChargingComplete,
+                StringComparison.Ordinal));
 
     /// <summary>
     /// Builds at most <see cref="MaxAnimationFrames"/> HICON frames from the already-shipped
@@ -471,7 +477,18 @@ internal sealed class TrayIcon : IDisposable
             var frames = new List<nint>(MaxAnimationFrames);
             foreach (var step in steps)
             {
-                var handle = LoadIconAt(path, Math.Max(16, smallIconSize + step));
+                var source = LoadIconAt(path, Math.Max(16, smallIconSize + step));
+                var handle = source;
+                if (tintTrayIcon && source != 0)
+                {
+                    var tinted = TintIcon(source, tintColor);
+                    if (tinted != 0)
+                    {
+                        handle = tinted;
+                        Native.DestroyIcon(source);
+                    }
+                }
+
                 if (handle != 0)
                 {
                     frames.Add(handle);

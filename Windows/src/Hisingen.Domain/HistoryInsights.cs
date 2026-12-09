@@ -780,6 +780,7 @@ public static class HistoryInsights
         var audit = rows.Select(row => (
             Command: row.Command.Trim(),
             Succeeded: row.Outcome is "Confirmed" or "Completed"
+                || row.Outcome.Equals("acknowledged", StringComparison.OrdinalIgnoreCase)
                 || row.Outcome.Equals("success", StringComparison.OrdinalIgnoreCase),
             row.LatencyMs)).ToArray();
         var latencies = audit

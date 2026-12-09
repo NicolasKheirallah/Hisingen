@@ -136,8 +136,9 @@ public static class LocalDataBackup
 
     /// <summary>
     /// Replaces the named live databases from a backup. Every file is extracted and checked for a
-    /// readable SQLite header, <c>quick_check = ok</c> and the manifest's application id before the
-    /// first live file is touched. Returns the number of files restored.
+    /// readable SQLite header, <c>quick_check = ok</c>, and the manifest's application id and
+    /// schema <c>user_version</c> before the first live file is touched. Returns the number of
+    /// files restored.
     /// </summary>
     public static int Restore(string sourcePath, IReadOnlyDictionary<string, string> databases)
     {
@@ -188,6 +189,14 @@ public static class LocalDataBackup
                 if (!string.Equals(applicationId, entry.ApplicationId, StringComparison.Ordinal))
                 {
                     throw new InvalidDataException($"The backup's {entry.Name} names a different store.");
+                }
+
+                command.CommandText = "PRAGMA user_version";
+                var userVersion = (long)command.ExecuteScalar()!;
+                if (userVersion != entry.UserVersion)
+                {
+                    throw new InvalidDataException(
+                        $"The backup's {entry.Name} has a different schema version than its manifest.");
                 }
 
                 staged.Add((Path.GetFullPath(target), path));

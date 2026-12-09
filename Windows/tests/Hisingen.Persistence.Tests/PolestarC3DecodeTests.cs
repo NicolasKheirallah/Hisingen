@@ -165,6 +165,33 @@ public sealed class PolestarC3DecodeTests
         Assert.IsNull(health.LowVoltageWarning);
     }
 
+    [TestMethod]
+    public void AirQualityKeepsUndecodedWireFieldsVisible()
+    {
+        var message = ProtoMessage.TryParse(new ProtoWriter()
+            .Int(9, 25)
+            .Int(12, 99)
+            .ToArray())!;
+
+        var air = PolestarCarDataClient.AirQuality(message);
+
+        Assert.AreEqual(25, air!.Index);
+        CollectionAssert.Contains(air.RawFields!.ToArray(), "Field 12: 99");
+    }
+
+    [TestMethod]
+    public void BatteryDiagnosticsKeepUndecodedWireFieldsVisible()
+    {
+        var message = ProtoMessage.TryParse(new ProtoWriter()
+            .Int(2, 55)
+            .Int(31, 7)
+            .ToArray())!;
+
+        var fields = PolestarNowClient.BatteryRawFields(message);
+
+        CollectionAssert.Contains(fields!.ToArray(), "Field 31: 7");
+    }
+
     private static async Task<IReadOnlyDictionary<string, double?>> ReadAsync(
         (string Method, byte[] Payload) endpoint, params AppFeature[] features)
     {

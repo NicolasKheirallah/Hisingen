@@ -171,6 +171,10 @@ public readonly record struct VolvoDiscoveredVehicle(
     public const string UnknownLabel = "UNKNOWN";
     public string? ExteriorColour { get; init; }
     public double? EnginePowerKw { get; init; }
+    public string? Gearbox { get; init; }
+    public string? SteeringOrientation { get; init; }
+    public string? ExteriorImageUrl { get; init; }
+    public string? InteriorImageUrl { get; init; }
 
     public string BrandOrUnknown => Brand ?? UnknownLabel;
 
@@ -1649,6 +1653,7 @@ public sealed class VolvoProvider
         var source = detail ?? summary;
         var descriptions = Nested(source, "descriptions");
         var specifications = Nested(source, "specifications");
+        var images = Nested(source, "images");
         var fuel = FirstMeaningful(source, specifications, "fuelType", "fuel");
         var drive = FirstMeaningful(source, specifications, "driveType");
         var model = FirstMeaningful(descriptions, source, "model", "modelName");
@@ -1687,7 +1692,12 @@ public sealed class VolvoProvider
         {
             ExteriorColour = ExteriorColourOf(source),
             EnginePowerKw = specifications is { } specs && FirstNumber(specs, "enginePowerKw") is > 0 and { } power
-                && double.IsFinite(power) ? power : null
+                && double.IsFinite(power) ? power : null,
+            Gearbox = FirstMeaningful(source, specifications, "gearbox"),
+            SteeringOrientation = FirstMeaningful(descriptions, null, "steering"),
+            ExteriorImageUrl = FirstMeaningful(images, null, "exteriorImageUrl"),
+            InteriorImageUrl = FirstMeaningful(
+                images, null, "interiorImageUrl", "internalImageUrl")
         };
     }
 

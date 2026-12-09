@@ -1,0 +1,1 @@
+- **Refuse UUID-shaped secrets inside transferred settings data.** Only identifier fields are masked, so a token hidden under any other field still stops the export.

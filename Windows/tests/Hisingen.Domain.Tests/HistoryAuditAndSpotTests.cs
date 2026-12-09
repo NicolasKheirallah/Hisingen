@@ -27,6 +27,20 @@ public sealed class HistoryAuditAndSpotTests
     }
 
     [TestMethod]
+    public void AcknowledgedCommandsCountAsSuccesses()
+    {
+        var summary = HistoryInsights.SummarizeCommandAudit(
+        [
+            ("Timer", "Acknowledged", null),
+            ("Timer", "acknowledged", null),
+            ("Lock", "Accepted", null)
+        ]);
+
+        Assert.AreEqual(2, summary.Succeeded);
+        Assert.AreEqual(1, summary.Failed);
+    }
+
+    [TestMethod]
     public void CommandAuditCountsConfirmedCompletedAndSuccessAsSuccesses()
     {
         var summary = HistoryInsights.SummarizeCommandAudit(

@@ -352,10 +352,12 @@ public sealed class DirectChargerEnergyTests
     public async Task NexBlueSignInListsChargersWithTheLoginBearerAndKeepsTheTokenUnrotated()
     {
         var bearer = new List<string?>();
+        string? loginBody = null;
         var transport = new FakeTransport(request =>
         {
             if (request.Uri.AbsolutePath.EndsWith("/account/login", StringComparison.Ordinal))
             {
+                loginBody = request.Body;
                 return RefreshGrant("refresh-login");
             }
 
@@ -374,6 +376,9 @@ public sealed class DirectChargerEnergyTests
         Assert.AreEqual("refresh-login", setup.RefreshToken,
             "The login refresh token is returned untouched.");
         Assert.AreEqual(1, setup.Chargers.Count);
+        StringAssert.Contains(loginBody!, "\"account_type\":0");
+        Assert.IsFalse(loginBody!.Contains("\"account_type\":\"0\"", StringComparison.Ordinal),
+            "The live API rejects the string form of the account type.");
         CollectionAssert.AreEqual(new[] { "Bearer fixture-access-token" }, bearer,
             "Chargers are listed with the just-issued login bearer.");
         Assert.IsFalse(transport.Requests.Any(request =>

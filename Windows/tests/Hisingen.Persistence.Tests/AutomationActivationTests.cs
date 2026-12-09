@@ -374,7 +374,65 @@ public sealed class AutomationActivationTests
         var bothOptedIn = optedIn with { VehicleOptIns = OptIns(("VIN-1", true), ("VIN-2", true)) };
         var gated = host.BroadcastAsync(bothOptedIn, [Car, SecondCar], context, Now.AddMinutes(1)).GetAwaiter().GetResult();
         Assert.AreEqual(1, gated.SentCount);
-        Assert.AreEqual("capability or grant missing", gated.Skipped.Single().Reason);
+        Assert.AreEqual("capability not proven for this vehicle", gated.Skipped.Single().Reason);
+    }
+
+    [TestMethod]
+    public void BroadcastReachesANonSelectedCarWithItsOwnPerVehicleMaps()
+    {
+        var sent = new List<AutomationTarget>();
+        var host = new AutomationHost((command, scope) =>
+        {
+            sent.Add(new AutomationTarget(scope.Provider, scope.AccountId, scope.Vin));
+            return Task.FromResult(new CommandResult(CommandStatus.Delivered, "receipt", Now));
+        }, Vehicle);
+        IReadOnlySet<CommandCase> lockOnly = Cap(CommandCase.Lock);
+        var session = new AutomationCapabilitySnapshot
+        {
+            Authorized = true,
+            ActiveTarget = Car,
+            ObservedAt = Now,
+            Capabilities = Cap(("Lock", CommandCase.Lock)),
+            GrantedCommands = lockOnly,
+            PerVehicleCapabilities = new Dictionary<string, IReadOnlySet<string>>(StringComparer.OrdinalIgnoreCase)
+            {
+                [Car.Vin] = Cap(("Lock", CommandCase.Lock)),
+                [SecondCar.Vin] = Cap(("Lock", CommandCase.Lock))
+            },
+            PerVehicleGrants = new Dictionary<string, IReadOnlySet<CommandCase>>(StringComparer.OrdinalIgnoreCase)
+            {
+                [Car.Vin] = lockOnly,
+                [SecondCar.Vin] = lockOnly
+            }
+        };
+        var rule = new AutomationRule
+        {
+            Id = "fleet",
+            Kind = AutomationRuleKind.Broadcast,
+            Command = CommandCase.Lock,
+            ConfirmedByOwner = true,
+            FleetOptIn = true,
+            VehicleOptIns = OptIns(("VIN-1", true), ("VIN-2", true))
+        };
+
+        var report = host.BroadcastAsync(
+            rule, [Car, SecondCar], AutomationContext.ForSession(session), Now).GetAwaiter().GetResult();
+
+        Assert.AreEqual(2, report.SentCount);
+        Assert.IsEmpty(report.Skipped);
+        CollectionAssert.AreEquivalent(
+            new[] { Car.Vin.ToUpperInvariant(), SecondCar.Vin.ToUpperInvariant() },
+            sent.Select(target => target.Vin.ToUpperInvariant()).ToArray());
+    }
+
+    [TestMethod]
+    public void BroadcastSkipTextHidesTheVinWhenRedactionIsOn()
+    {
+        var skip = new BroadcastSkip(
+            AutomationTarget.Create("volvo", "account", "ABCDE12345"), "capability missing");
+
+        Assert.AreEqual("capability missing", AutomationHost.DescribeSkip(skip, redactVin: true));
+        Assert.AreEqual("2345 — capability missing", AutomationHost.DescribeSkip(skip, redactVin: false));
     }
 
     [TestMethod]
@@ -445,6 +503,35 @@ public sealed class AutomationActivationTests
         Assert.AreEqual(new DateOnly(2026, 6, 8), due[0].WindowEnd);
         Assert.IsEmpty(RecurringReports.Due(decoded, context, Now), "one banner per period");
         Assert.IsEmpty(RecurringReports.Due(decoded, context, Now.AddDays(1)));
+    }
+
+    [TestMethod]
+    public void APersistedReportDayStopsARelaunchFromRepeatingTheSameWindow()
+    {
+        var report = new AutomationRule
+        {
+            Id = "monthly",
+            Kind = AutomationRuleKind.RecurringReport,
+            ReportCadence = Hisingen.Persistence.Automation.ReportCadence.Monthly,
+            FleetOptIn = true,
+            ConfirmedByOwner = true,
+            VehicleOptIns = OptIns(("VIN-1", true)),
+            LastFiredDay = new DateOnly(2026, 6, 1)
+        };
+        var context = AutomationContext.ForSession(new AutomationCapabilitySnapshot
+        {
+            Authorized = true,
+            ActiveTarget = Car,
+            ObservedAt = Now
+        });
+
+        Assert.IsEmpty(RecurringReports.Due([report], context, Now));
+        report.LastFiredDay = null;
+        Assert.HasCount(1, RecurringReports.Due([report], context, Now));
+
+        // A report for another named car is not due while that car is not selected.
+        Assert.IsEmpty(RecurringReports.Due(
+            [report with { Target = SecondCar }], context, Now));
     }
 
     [TestMethod]

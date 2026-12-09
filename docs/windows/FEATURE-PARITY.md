@@ -1,5 +1,12 @@
 # Windows feature parity
 
+> **9 Dec 2026.** The release-blocking P0 close-out is commit `2819e084`: trip distance,
+> charging energy/cost, direct-charger merge, currency/fallback honesty, history caps, backup
+> import, report pricing, command audit, Home Assistant and Data Portal transports,
+> command-grant matrix, NexBlue/Volvo tokens, Remote Command Permissions, Car gates/controls,
+> Unicode PDF and the App test harness. Rows below marked Not started from the earlier pass
+> still need individual verification; see [IMPLEMENTATION-STATUS.md](IMPLEMENTATION-STATUS.md).
+
 Scope is upstream `a228c8aeb62f6f11df04d31aa4093c4edce816a6`. Paths in the Source column are relative to `Sources/Hisingen` unless prefixed with another repository directory. This matrix tracks implementation groups. The source catalogs linked below are the enumerations for individual cards, settings, commands, readings and tests. Expand these groups into individual acceptance rows before claiming complete parity.
 
 Statuses are Not started, In progress, Implemented, Tested, Verified, Platform equivalent, Blocked and Not applicable. Tested means an automated result exists. Verified requires all applicable source compatibility and runtime checks.
@@ -38,7 +45,7 @@ Documentation drift observed in the widget guide (current widgets and controls a
 
 ## Card and header inventory
 
-The identities, labels, rules and source descriptions below come from [TabItemCatalog.swift](../../Sources/Hisingen/Domain/TabItemCatalog.swift). Every row has Windows status **Not started**. Each row requires a native placement, the same availability checks, persisted composition and a manual UI verification of its normal and unavailable states. The feature column names the primary permission when the catalog declares one. Capability and sign-in checks can apply in addition.
+The identities, labels, rules and source descriptions below come from [TabItemCatalog.swift](../../Sources/Hisingen/Domain/TabItemCatalog.swift). Every row has a native Windows placement behind the same availability checks and persisted composition. The P0 wave added the Car control cards and per-section gates; the PLAN wave is wiring every portable card into composed tabs. Manual UI verification of normal and unavailable states remains open. The feature column names the primary permission when the catalog declares one. Capability and sign-in checks can apply in addition.
 
 | Stable ID | Intended tab | Surface | Source behavior | Primary feature | Summary destination |
 | --- | --- | --- | --- | --- | --- |
@@ -119,7 +126,7 @@ Retired IDs are `vehicle-more`, `vehicle-identity-detail`, `vehicle-lighting`, `
 
 ## Searchable Settings destinations
 
-Every destination is **Not started** on Windows. Preserve each destination's search terms, section, persistence and contextual capability or authentication requirements when implementing its individual controls. [SettingsNavigation.swift](../../Sources/Hisingen/UI/Settings/SettingsNavigation.swift)
+Every destination is implemented through `SettingsPanelBuilder`/`SettingsNavigation`, and search resolves each ID. The P0 close-out made `remoteAuthorization` a real anchored destination. Per-control parity and the "no inert preference" test remain tracked in the parity audit and [IMPLEMENTATION-STATUS.md](IMPLEMENTATION-STATUS.md). [SettingsNavigation.swift](../../Sources/Hisingen/UI/Settings/SettingsNavigation.swift)
 
 | Setting ID | Source label |
 | --- | --- |

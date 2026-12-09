@@ -432,7 +432,8 @@ public sealed partial class App
             SteeringWheelHeatingLevel: HeatingLevelOf(reading, NowTelemetry.SteeringWheelHeating),
             ChargeLocations: CarDataOf(scope)?.ChargeLocations?
                 .Select(place => new SavedChargeLocation(
-                    place.Id, place.Name, place.AmpLimit, place.MinimumCharge, place.OptimisedCharging))
+                    place.Id, place.Name, place.AmpLimit, place.MinimumCharge,
+                    place.OptimisedCharging, place.Latitude, place.Longitude))
                 .ToArray());
         return ApplyPlannerPrices(figures, reading, battery, targetValue, now,
             providers?.Fleet.Selected is { } vehicle && vehicle.Scope == scope ? vehicle : null, stale);

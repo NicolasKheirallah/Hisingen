@@ -1,4 +1,5 @@
 using Hisingen.App.Platform;
+using Hisingen.Domain;
 using Hisingen.Persistence.Notifications;
 using Hisingen.Persistence.Preferences;
 using Microsoft.UI.Xaml;
@@ -153,7 +154,28 @@ internal sealed class NotificationSection
         plannerToggles.Add(priceToggle);
         var priceLevelRow = DecimalPreference(
             SettingsUi.Loc("Settings.Notifications.PriceLevel", "Price alert level"),
-            SettingsPreferences.PriceThreshold, 0, 1_000);
+            SettingsPreferences.PriceThreshold, 0, 1_000,
+            () => SettingsBindings.PriceThresholdFor(
+                preferences.Get(PreferenceKeys.ElectricityCurrencySymbol),
+                preferences.Get(SettingsPreferences.PriceThreshold),
+                preferences.Get(SettingsPreferences.PriceThresholdByCurrency)),
+            value =>
+            {
+                var currency = CurrencyCode.Normalize(
+                    preferences.Get(PreferenceKeys.ElectricityCurrencySymbol), "SEK");
+                if (CurrencyCode.Same(currency, "SEK"))
+                {
+                    preferences.Set(SettingsPreferences.PriceThreshold, value);
+                    return;
+                }
+
+                preferences.Set(
+                    SettingsPreferences.PriceThresholdByCurrency,
+                    SettingsBindings.SetPriceThresholdFor(
+                        currency,
+                        value,
+                        preferences.Get(SettingsPreferences.PriceThresholdByCurrency)));
+            });
         var priceBlock = SettingsUi.Rows(
             SettingsUi.Row(priceLabel, priceToggle),
             priceLevelRow,
@@ -231,10 +253,12 @@ internal sealed class NotificationSection
     }
 
     private UIElement DecimalPreference(
-        string label, PreferenceDescriptor<double> descriptor, double min, double max)
+        string label, PreferenceDescriptor<double> descriptor, double min, double max,
+        Func<double>? read = null, Action<double>? write = null)
     {
+        var initial = read?.Invoke() ?? preferences.Get(descriptor);
         var field = SettingsUi.Number(
-            label, SettingsUi.Format(preferences.Get(descriptor)),
+            label, SettingsUi.Format(initial),
             text => SettingsUi.TryDecimal(text, out var value) && value >= min && value <= max,
             string.Format(System.Globalization.CultureInfo.CurrentCulture,
                 SettingsUi.Loc("Settings.Notifications.RangeError", "Enter a value from {0} to {1}."),
@@ -243,7 +267,14 @@ internal sealed class NotificationSection
         {
             if (SettingsUi.TryDecimal(field.Field.Text, out var value) && value >= min && value <= max)
             {
-                preferences.Set(descriptor, value);
+                if (write is { } setter)
+                {
+                    setter(value);
+                }
+                else
+                {
+                    preferences.Set(descriptor, value);
+                }
             }
         }
 

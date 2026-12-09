@@ -465,22 +465,34 @@ public sealed partial class App
         ReadingSnapshot? reading, IReadOnlySet<NowFeatureFlag> features, CarHealth? health)
     {
         var warnings = new List<string>();
+        var scope = session?.SelectedScope();
+        var carData = scope is null ? null : CarDataOf(scope);
+        health ??= carData?.Health;
         if (features.Contains(NowFeatureFlag.ExteriorStatus)
             && NowTelemetry.Openings.Any(key => IsOpen(NowTelemetry.Opening(reading, key))))
         {
             warnings.Add(Localized("NowOpeningsWarning", "A door, window or lid is open"));
         }
 
+        if (NowTelemetry.Flag(reading, NowTelemetry.VehicleAvailable) == false)
+        {
+            var reason = carData?.Connectivity?.State;
+            warnings.Add(string.IsNullOrWhiteSpace(reason)
+                ? Localized("NowExceptionConnectivity", "Cloud connectivity")
+                : Localized("NowExceptionConnectivity", "Cloud connectivity") + " · " + reason);
+        }
+
         if (features.Contains(NowFeatureFlag.TyreAndWarnings))
         {
-            foreach (var wheel in NowTelemetry.Wheels)
-            {
-                if (NowTelemetry.Number(reading, NowTelemetry.TyreWarning(wheel)) is
+            var count = NowTelemetry.Wheels.Count(wheel =>
+                NowTelemetry.Number(reading, NowTelemetry.TyreWarning(wheel)) is
                     (int)NowTyreWarning.Low or (int)NowTyreWarning.VeryLow or (int)NowTyreWarning.High
-                    or (int)NowTyreWarning.SensorFault)
-                {
-                    warnings.Add(Localized("NowTyreNeedsAttention", "{0} tyre needs attention", PositionText(wheel)));
-                }
+                    or (int)NowTyreWarning.SensorFault);
+            if (count > 0)
+            {
+                warnings.Add(Localized("NowExceptionTyres", "Tyre pressure") + " · "
+                    + string.Format(CultureInfo.CurrentCulture,
+                        Localized("NowExceptionTyreCount", "{0} tyre(s) need attention"), count));
             }
         }
 
@@ -507,6 +519,31 @@ public sealed partial class App
             }
         }
 
+        // A provider may report a numeric climate fault. The card says a fault exists without
+        // inventing a readable reason the car did not send.
+        if (NowTelemetry.Number(reading, "climateErrorCode") is > 0)
+        {
+            warnings.Add(Localized("NowExceptionClimate", "Climate system"));
+        }
+
+        if (NowTelemetry.Number(reading, "climateWarningCode") is > 0)
+        {
+            warnings.Add(Localized("NowExceptionClimateWarning", "Climate warning"));
+        }
+
+        if (carData?.ClimateObservation is { Complete: false })
+        {
+            warnings.Add(Localized("NowExceptionTimerSync", "Timer sync"));
+        }
+
+        if (carData?.Software?.State is { } software
+            && (software.Contains("fail", StringComparison.OrdinalIgnoreCase)
+                || software.Contains("error", StringComparison.OrdinalIgnoreCase)))
+        {
+            warnings.Add(Localized("NowExceptionSoftware", "Vehicle software") + " · "
+                + Localized("NowExceptionUpdateFailed", "Update failed"));
+        }
+
         return warnings;
     }
 
@@ -531,6 +568,314 @@ public sealed partial class App
         _ => key
     });
 
+    private string? ChargingTypeText(ReadingSnapshot? reading) =>
+        NowChargingText.Type(NowTelemetry.Number(reading, "chargingType"));
+
+    private string? ChargingPowerStateText(ReadingSnapshot? reading) =>
+        NowChargingText.PowerState(NowTelemetry.Number(reading, "chargerPowerState"));
+
+    private string? ChargingTargetModeText(ReadingSnapshot? reading) =>
+        NowChargingText.TargetMode(NowTelemetry.Number(reading, "chargeTargetSettingMode"));
+
+    private string? ChargingSourceSuffix(string? source) =>
+        string.IsNullOrWhiteSpace(source) ? null : " (" + source.Trim() + ")";
+
+    private string? ChargingScheduleVerdict(
+        IReadOnlyList<PlanSchedule>? schedules, DomainChargingState charging,
+        DateTimeOffset at, FormatPolicy format)
+    {
+        if (schedules is null)
+        {
+            return null;
+        }
+
+        var chargingSchedules = schedules
+            .Where(schedule => schedule.Kind is ScheduleKind.GlobalCharging or ScheduleKind.LocationCharging
+                && schedule.IsActive)
+            .ToArray();
+        if (chargingSchedules.Length == 0)
+        {
+            return Localized("NowChargingNoSchedule", "No charge plan");
+        }
+
+        var next = chargingSchedules
+            .Select(schedule => PlanTimeline.NextStart(schedule, at))
+            .Where(start => start.HasValue)
+            .Select(start => start!.Value)
+            .DefaultIfEmpty()
+            .Min();
+        if (next == default)
+        {
+            return charging is DomainChargingState.Charging or DomainChargingState.SmartCharging
+                ? Localized("NowChargingPlanActive", "Charge plan active")
+                : Localized("NowChargingPlanNoStart", "Charge plan has no next start");
+        }
+
+        return Localized("NowChargingPlanNext", "Charge plan · next {0}", format.FormatTime(next));
+    }
+
+    private string? ChargingEnergyBreakdown(ReadingSnapshot? reading)
+    {
+        var parts = new List<string>();
+        void Add(string key, string label)
+        {
+            if (NowTelemetry.Number(reading, key) is > 0 and { } wattHours)
+            {
+                parts.Add(label + " " + FormattableString.Invariant($"{wattHours / 1000d:0.#} kWh"));
+            }
+        }
+
+        Add("energySinceChargeDrivingWh", Localized("NowChargingEnergyDrive", "Traction"));
+        Add("energySinceChargeClimateWh", Localized("NowChargingEnergyClimate", "Climate"));
+        Add("energySinceChargeBatteryWh", Localized("NowChargingEnergyBattery", "Battery thermal"));
+        Add("energySinceChargeOtherWh", Localized("NowChargingEnergyOther", "Other"));
+        return parts.Count == 0 ? null : string.Join(" · ", parts);
+    }
+
+    private string? ChargingCostToTarget(
+        double? battery, int? target, double? capacityKwh, FormatPolicy format)
+    {
+        if (battery is not { } current || target is not { } wanted || capacityKwh is not > 0
+            || wanted <= current)
+        {
+            return null;
+        }
+
+        var price = TryGetPreference(
+            PreferenceKeys.ElectricityPricePerKwh, PreferenceKeys.ElectricityPricePerKwh.Default);
+        if (price <= 0)
+        {
+            return null;
+        }
+
+        var currency = TryGetPreference(
+            PreferenceKeys.ElectricityCurrencySymbol, PreferenceKeys.ElectricityCurrencySymbol.Default);
+        var cost = (wanted - current) / 100d * capacityKwh.Value * price;
+        var money = (format with { CurrencySymbol = currency }).FormatCurrency(cost, 0);
+        return Localized("NowChargingCostToTarget", "~{0} to target at {1}/kWh",
+            money, price.ToString("0.00", CultureInfo.CurrentCulture));
+    }
+
+    private static IReadOnlyList<NowChargingCurvePoint>? ChargingCurve(
+        HistoryChargingSession? latest, ShellHistoryData historyData)
+    {
+        if (latest is null)
+        {
+            return null;
+        }
+
+        var detail = historyData.SessionDetails?
+            .FirstOrDefault(item => string.Equals(item.SessionId, latest.Id, StringComparison.Ordinal));
+        if (detail?.Samples is not { Count: > 0 } samples)
+        {
+            return null;
+        }
+
+        var points = samples
+            .Where(sample => sample.StateOfChargePercent is { } percent
+                && double.IsFinite(percent) && percent is >= 0 and <= 100)
+            .OrderBy(sample => sample.Timestamp)
+            .Select(sample => new NowChargingCurvePoint(
+                sample.Timestamp,
+                Math.Clamp(sample.StateOfChargePercent!.Value, 0d, 100d),
+                sample.PowerKw is > 0 and { } power ? power : null))
+            .ToArray();
+        return points.Length >= 2 ? points : null;
+    }
+
+    private IReadOnlyList<NowChargingSessionRow>? ChargingHistory(
+        ShellHistoryData historyData, FormatPolicy format, DateTimeOffset at)
+    {
+        var rows = historyData.Sessions
+            .OrderByDescending(session => session.StartedAt)
+            .Take(4)
+            .Select(session =>
+            {
+                var energy = HistoryInsights.SessionEnergy(session);
+                var end = session.EndedAt ?? session.LastObservedAt ?? at;
+                var minutes = Math.Max(0, (end - session.StartedAt).TotalMinutes);
+                var costValue = session.WallboxCost ?? session.SpotCost ?? session.StoredCost
+                    ?? session.EstimatedCost ?? session.SpotEstimatedCost;
+                var currency = session.CurrencySymbol ?? TryGetPreference(
+                    PreferenceKeys.ElectricityCurrencySymbol, PreferenceKeys.ElectricityCurrencySymbol.Default);
+                var cost = costValue is { } amount && amount > 0
+                    ? (format with { CurrencySymbol = currency }).FormatCurrency(amount, 1)
+                    : null;
+                return new NowChargingSessionRow(
+                    session.StartedAt,
+                    session.HasKnownEnergy || energy.Kwh > 0
+                        ? format.FormatEnergy(energy.Kwh)
+                        : Localized("NowChargingEnergyUnknown", "Energy not reported"),
+                    cost,
+                    NowChargingText.Duration(minutes)
+                        ?? Localized("NowChargingSessionUnderMinute", "Under a minute"));
+            })
+            .ToArray();
+        return rows.Length == 0 ? null : rows;
+    }
+
+    private static string? FormatPressure(double? kilopascals, string unit)
+    {
+        if (kilopascals is not { } value || !double.IsFinite(value) || value < 0)
+        {
+            return null;
+        }
+
+        return unit switch
+        {
+            "bar" => (value / 100).ToString("0.00", CultureInfo.CurrentCulture) + " " + unit,
+            "psi" => (value / 6.894757293).ToString("0.0", CultureInfo.CurrentCulture) + " " + unit,
+            _ => value.ToString("0.#", CultureInfo.CurrentCulture) + " kPa"
+        };
+    }
+
+    private static string? FormatSpeedText(double? kmh, FormatPolicy format)
+    {
+        if (kmh is not { } value || !double.IsFinite(value) || value < 0)
+        {
+            return null;
+        }
+
+        return format.DistanceUnit == DistanceUnit.Miles
+            ? (value / 1.609344).ToString("0", CultureInfo.CurrentCulture) + " mph"
+            : value.ToString("0", CultureInfo.CurrentCulture) + " km/h";
+    }
+
+    private static string? FormatAltitudeText(double? meters) =>
+        meters is { } value && double.IsFinite(value)
+            ? value.ToString("0", CultureInfo.CurrentCulture) + " m"
+            : null;
+
+    private static string? FormatAccuracyText(double? meters) =>
+        meters is { } value && double.IsFinite(value) && value >= 0
+            ? "±" + value.ToString("0.0", CultureInfo.CurrentCulture) + " m"
+            : null;
+
+    private static string? FormatHeadingText(double? degrees) =>
+        degrees is { } value && double.IsFinite(value)
+            ? CarTelemetry.Cardinal(value) + " " + value.ToString("0", CultureInfo.CurrentCulture) + "°"
+            : null;
+
+    private string? TyreTemperatureNote(ReadingSnapshot? reading, IReadOnlyList<NowTyreReading> tyres)
+    {
+        var ambient = Number(reading, NowTelemetry.AmbientTemperature);
+        var shift = NowTyreTemperature.Note(
+            tyres.Select(tyre => tyre.PressureKpa).OfType<double>().ToArray(), ambient);
+        if (ambient is not { } air || shift is not { } change)
+        {
+            return null;
+        }
+
+        var format = AppDisplayPreferences.CreateFormatPolicy(preferences);
+        var unit = TryGetPreference(PreferenceKeys.TyrePressureUnit, PreferenceKeys.TyrePressureUnit.Default);
+        var amount = FormatPressure(Math.Abs(change), unit);
+        if (amount is null)
+        {
+            return null;
+        }
+
+        var template = change < 0
+            ? Localized("NowTyreColdNote",
+                "Tyres read lower in the cold: at {0} they sit about {1} below their value at {2}.")
+            : Localized("NowTyreHeatNote",
+                "Tyres read higher in the heat: at {0} they sit about {1} above their value at {2}.");
+        return string.Format(CultureInfo.CurrentCulture, template,
+            format.FormatTemperature(air, 0), amount, format.FormatTemperature(20, 0));
+    }
+
+    private string TyreSummary(IReadOnlyList<NowTyreReading> tyres, bool warningLevelOnly)
+    {
+        if (tyres.Any(tyre => tyre.Warning == NowTyreWarning.SensorFault))
+        {
+            return Localized("NowTyreSensorFault", "Sensor fault");
+        }
+
+        if (tyres.Any(tyre => tyre.NeedsAttention))
+        {
+            return Localized("NowTyreCheckPressure", "Check pressure");
+        }
+
+        if (warningLevelOnly)
+        {
+            return Localized("NowTyreNoWarnings", "No warnings reported");
+        }
+
+        var reported = tyres.Count(tyre => tyre.PressureKpa is not null || tyre.Warning is not null);
+        if (reported == tyres.Count && tyres.Count > 0)
+        {
+            return Localized("NowTyreEverythingGood", "Everything looks good");
+        }
+
+        return reported > 0
+            ? Localized("NowTyreNoWarnings", "No warnings reported")
+            : Localized("NowTyreUnavailable", "Data unavailable");
+    }
+
+    private string? GearText(ReadingSnapshot? reading) =>
+        NowTelemetry.Number(reading, "gearPosition") switch
+        {
+            1 => "P",
+            2 => "R",
+            3 => "N",
+            4 => "D",
+            _ => null
+        };
+
+    private NowExceptionInputs NowExceptionInputsOf(
+        ReadingSnapshot? reading, IReadOnlySet<NowFeatureFlag> features, CarHealth? health,
+        PolestarCarData? carData, IReadOnlyList<NowTyreReading> tyres,
+        IReadOnlyList<NowOpeningReading> openings)
+    {
+        var warnings = new List<NowHealthWarning>();
+        foreach (var (key, label, anchor) in new[]
+        {
+            ("brakeFluidWarning", "Brake fluid warning", "fluids"),
+            ("coolantWarning", "Coolant warning", "fluids"),
+            ("oilWarning", "Oil warning", "fluids"),
+            ("washerFluidWarning", "Washer fluid warning", "fluids"),
+            ("lowVoltageBatteryWarning", "Low-voltage battery warning", "battery-health")
+        })
+        {
+            if (NowTelemetry.Flag(reading, key) == true)
+            {
+                warnings.Add(new(Localized("NowWarning." + key, label), anchor));
+            }
+        }
+
+        if (health?.FailedLights is { Count: > 0 } failedLights)
+        {
+            warnings.Add(new(Localized("NowWarning.FailedLights", "Lamp failure: {0}",
+                string.Join(", ", failedLights)), "lighting"));
+        }
+
+        return new NowExceptionInputs(
+            AlarmTriggered: features.Contains(NowFeatureFlag.ExteriorStatus)
+                && NowTelemetry.Flag(reading, TraySignals.AlarmTriggeredKey) == true,
+            VehicleAvailable: NowTelemetry.Flag(reading, NowTelemetry.VehicleAvailable),
+            ConnectivityReason: carData?.Connectivity?.WakeReason ?? carData?.Connectivity?.State,
+            ServiceWarning: features.Contains(NowFeatureFlag.VehicleHealth)
+                && NowTelemetry.Flag(reading, "serviceWarning") == true,
+            FluidWarnings: features.Contains(NowFeatureFlag.VehicleHealth)
+                ? warnings.Where(warning => warning.AnchorId == "fluids").Select(warning => warning.Text).ToArray()
+                : [],
+            Openings: features.Contains(NowFeatureFlag.ExteriorStatus)
+                ? openings.Select(opening =>
+                    new NowOpeningAttention(opening.Label, opening.IsOpen)).ToArray()
+                : [],
+            TyresNeedingAttention: features.Contains(NowFeatureFlag.TyreAndWarnings)
+                ? tyres.Count(tyre => tyre.NeedsAttention) : 0,
+            HealthWarnings: warnings.Where(warning => warning.AnchorId != "fluids").ToArray(),
+            ClimateError: NowTelemetry.Number(reading, "climateErrorCode") is > 0
+                ? Localized("NowExceptionReported", "Reported by the car") : null,
+            ClimateWarning: NowTelemetry.Number(reading, "climateWarningCode") is > 0
+                ? Localized("NowExceptionReported", "Reported by the car") : null,
+            TimerSync: carData?.ClimateObservation is { Complete: false }
+                ? Localized("NowTimerSyncPending", "Climate timer change not confirmed") : null,
+            SoftwareFailed: carData?.Software?.State is { } software
+                && (software.Contains("fail", StringComparison.OrdinalIgnoreCase)
+                    || software.Contains("error", StringComparison.OrdinalIgnoreCase)));
+    }
+
     private IReadOnlyDictionary<NowCardKind, NowDetailCard> NowDetailCards(
         ReadingSnapshot? reading, IReadOnlySet<NowFeatureFlag> features, DomainChargingState charging,
         int? target, double? battery, string? batteryText, double? power, double? minutes,
@@ -544,11 +889,74 @@ public sealed partial class App
         }
 
         var vehicle = new NowVehicleContext(true, powertrain);
+        var scope = session?.SelectedScope();
+        var carData = scope is null ? null : CarDataOf(scope);
+        var schedules = SchedulesOf(carData, scope);
+        var format = AppDisplayPreferences.CreateFormatPolicy(preferences);
+        var tyreUnit = TryGetPreference(
+            PreferenceKeys.TyrePressureUnit, PreferenceKeys.TyrePressureUnit.Default);
+        var tyres = NowTelemetry.Wheels.Select(wheel =>
+        {
+            var warning = NowTelemetry.Number(reading, NowTelemetry.TyreWarning(wheel)) switch
+            {
+                (int)NowTyreWarning.None => NowTyreWarning.None,
+                (int)NowTyreWarning.Low => NowTyreWarning.Low,
+                (int)NowTyreWarning.VeryLow => NowTyreWarning.VeryLow,
+                (int)NowTyreWarning.High => NowTyreWarning.High,
+                (int)NowTyreWarning.SensorFault => NowTyreWarning.SensorFault,
+                _ => (NowTyreWarning?)null
+            };
+            var warningText = warning switch
+            {
+                NowTyreWarning.None => Localized("NowTyreNoWarning", "No pressure warning"),
+                NowTyreWarning.Low => Localized("NowTyreLow", "Low pressure"),
+                NowTyreWarning.VeryLow => Localized("NowTyreVeryLow", "Very low pressure"),
+                NowTyreWarning.High => Localized("NowTyreHigh", "High pressure"),
+                NowTyreWarning.SensorFault => Localized("NowTyreSensorFault", "Sensor fault"),
+                _ => null
+            };
+            var pressure = NowTelemetry.Number(reading, NowTelemetry.TyrePressure(wheel));
+            var reference = NowTelemetry.Number(reading, NowTelemetry.TyreReferencePressure(wheel));
+            return new NowTyreReading(
+                wheel,
+                PositionText(wheel),
+                pressure,
+                reference,
+                warning,
+                warningText)
+            {
+                PressureText = FormatPressure(pressure, tyreUnit),
+                ReferenceText = FormatPressure(reference, tyreUnit)
+            };
+        }).ToArray();
+        var warningLevelOnly = tyres.Length > 0 && tyres.All(tyre => tyre.PressureKpa is null);
+        var tyreDetail = new NowTyresDetail(
+            tyres,
+            TyreSummary(tyres, warningLevelOnly),
+            warningLevelOnly ? null : TyreTemperatureNote(reading, tyres),
+            warningLevelOnly);
+        var openings = NowTelemetry.Openings.Select(key =>
+        {
+            var state = NowTelemetry.Opening(reading, key);
+            return new NowOpeningReading(key, PositionText(key), state, IsOpen(state));
+        }).ToArray();
+        var openingsDetail = new NowOpeningsDetail(
+            openings,
+            NowTelemetry.Flag(reading, NowTelemetry.Locked),
+            NowTelemetry.Flag(reading, "tailgateLocked"));
+
         void Add(NowCardKind kind, string title, IEnumerable<string?> lines, ViewSurface? destination = null,
             Uri? link = null, bool showUnavailable = false, NowChargingDetail? chargingDetail = null,
-            DateTimeOffset? reportedAt = null)
+            DateTimeOffset? reportedAt = null, IReadOnlyList<NowDetailRow>? rows = null,
+            NowOpeningsDetail? openingData = null, NowTyresDetail? tyreData = null,
+            NowLocationDetail? locationData = null)
         {
             var reported = lines.OfType<string>().ToList();
+            if (rows is { Count: > 0 })
+            {
+                reported = rows.Select(row => row.Text).ToList();
+            }
+
             if (reported.Count > 0)
             {
                 if (reportedAt is { } stamp)
@@ -556,12 +964,14 @@ public sealed partial class App
                     reported.Add(Localized("NowObserved", "Reported {0}", AgePhrase(stamp, at)));
                 }
 
-                cards[kind] = new(title, reported, destination, link, Charging: chargingDetail);
+                cards[kind] = new(title, reported, destination, link, Charging: chargingDetail,
+                    Rows: rows, Openings: openingData, Tyres: tyreData, Location: locationData);
             }
             else if (showUnavailable)
             {
                 cards[kind] = new(title, (string[])[Localized("NowReadingUnavailable", "Reading unavailable")],
-                    destination, HasReading: false);
+                    destination, HasReading: false, Rows: rows, Openings: openingData,
+                    Tyres: tyreData, Location: locationData);
             }
         }
 
@@ -569,18 +979,47 @@ public sealed partial class App
         var chargingStatus = ChargingText(charging);
         var chargingLines = new List<string?> { chargingStatus };
         var chargingMetrics = new List<NowChargingMetric>();
+        var targetSource = ChargingTargetModeText(reading);
+        var targetSuffix = ChargingSourceSuffix(targetSource);
+        var timeToTarget = minutes is >= 0 and <= int.MaxValue
+            ? minutes
+            : NowTelemetry.Number(reading, "minutesToTarget");
+        var timeToFull = NowTelemetry.Number(reading, "minutesToFull")
+            ?? NowTelemetry.Number(reading, "estimatedChargingTimeToFullMinutes");
+        var energyBreakdown = ChargingEnergyBreakdown(reading);
+        var bottleneck = NowChargingText.Bottleneck(
+            power, NowTelemetry.Number(reading, NowTelemetry.ChargingCurrent),
+            NowTelemetry.Number(reading, VolvoProvider.ChargingCurrentLimitKey),
+            NowTelemetry.Number(reading, "chargerPowerState"),
+            charging.IsActivelyCharging(), charging == DomainChargingState.Paused);
+        var costToTarget = ChargingCostToTarget(
+            battery, target, carData?.Equipment?.BatteryCapacityKwh, format);
+        var scheduleVerdict = ChargingScheduleVerdict(schedules, charging, at, format);
+        var curve = charging.IsActivelyCharging() ? ChargingCurve(latest, historyData) : null;
+        var history = ChargingHistory(historyData, format, at);
+
         foreach (var stat in ChargingStatOrder.Read(TryGetPreference(PreferenceKeys.ChargingStats, "[]")))
         {
             var value = stat switch
             {
                 ChargingStat.Connection => ConnectionText(reading),
+                ChargingStat.Type => ChargingTypeText(reading),
                 ChargingStat.Power => power is { } watts ? FormatPower(watts) : null,
                 ChargingStat.Draw => Text(reading, NowTelemetry.ChargingCurrent, "A"),
                 ChargingStat.Limit => Text(reading, VolvoProvider.ChargingCurrentLimitKey, "A"),
                 ChargingStat.Voltage => Text(reading, NowTelemetry.ChargingVoltage, "V"),
-                ChargingStat.Target => target is { } percent ? $"{percent} %" : null,
-                ChargingStat.TimeToTarget => charging.IsActivelyCharging() && minutes is >= 0 and <= int.MaxValue and { } remaining
-                    ? Localized("NowMinutesRemaining", "{0} min remaining", (int)Math.Ceiling(remaining)) : null,
+                ChargingStat.Target => target is { } percent
+                    ? $"{percent} %{targetSuffix}" : null,
+                ChargingStat.PowerModule => ChargingPowerStateText(reading),
+                ChargingStat.TimeToTarget => NowChargingText.Duration(timeToTarget),
+                ChargingStat.TimeToMinSoc => NowChargingText.Duration(
+                    NowTelemetry.Number(reading, "minutesToMinimumSoc")),
+                ChargingStat.AvgConsumption => NowTelemetry.Number(reading, "averageConsumption") is { } avg
+                    ? format.FormatConsumption(avg) : null,
+                ChargingStat.AvgSinceCharge => NowTelemetry.Number(reading, "averageConsumptionSinceCharge") is { } since
+                    ? format.FormatConsumption(since) : null,
+                ChargingStat.EnergySinceCharge => NowChargingText.Energy(
+                    NowTelemetry.Number(reading, "energyUsedSinceChargeWh")),
                 _ => null
             };
             if (value is not null)
@@ -595,6 +1034,10 @@ public sealed partial class App
             ? Localized("NowLatestCharging", "Last saved session {0}", AgePhrase(saved.StartedAt, at))
             : null;
         chargingLines.Add(lastSession);
+        chargingLines.Add(scheduleVerdict);
+        chargingLines.Add(costToTarget);
+        chargingLines.Add(bottleneck);
+        chargingLines.Add(energyBreakdown);
         var chargingDetail = new NowChargingDetail(
             chargingStatus,
             battery,
@@ -604,7 +1047,15 @@ public sealed partial class App
                 ? Localized("NowTargetLabel.Text", "Target {0}%", targetPercent)
                 : null,
             chargingMetrics,
-            lastSession);
+            lastSession,
+            ScheduleVerdict: scheduleVerdict,
+            TimeToFullText: NowChargingText.Duration(timeToFull),
+            EnergyBreakdownText: energyBreakdown,
+            BottleneckText: bottleneck,
+            CostToTargetText: costToTarget,
+            TargetSourceText: targetSource,
+            Curve: curve,
+            History: history);
         Add(NowCardKind.Charging, Localized("NowControlCharging.Text", "Charging"), chargingLines,
             latest is null ? ViewSurface.Plan : ViewSurface.Log, showUnavailable: vehicle.HasElectricRange,
             chargingDetail: chargingDetail,
@@ -626,42 +1077,81 @@ public sealed partial class App
         }, showUnavailable: vehicle.HasCombustionEngine,
             reportedAt: ReadingTime(reading, "reportedAtUnixSeconds"));
 
-        Add(NowCardKind.Exceptions, Localized("NowExceptionsHeading", "Needs attention"), warnings,
+        var exceptionRows = NowExceptionPresentation.Rows(NowExceptionInputsOf(
+            reading, features, carData?.Health, carData, tyres, openings));
+        Add(NowCardKind.Exceptions, Localized("NowExceptionsHeading", "Needs attention"),
+            exceptionRows.Count > 0 ? exceptionRows.Select(row => row.Text) : warnings,
+            rows: exceptionRows.Count > 0 ? exceptionRows : null,
             reportedAt: ReadingTime(reading, "healthReportedAtUnixSeconds"));
         Add(NowCardKind.Openings, Localized("NowOpeningsHeading", "Doors & openings"),
-            NowTelemetry.Openings.Select(key => OpeningText(NowTelemetry.Opening(reading, key)) is { } state
-                ? $"{PositionText(key)} · {state}" : null), showUnavailable: true,
-            reportedAt: ReadingTime(reading, "openingsReportedAtUnixSeconds"));
+            openings.Select(opening => OpeningText(opening.State) is { } state
+                ? $"{opening.Label} · {state}" : null), showUnavailable: true,
+            reportedAt: ReadingTime(reading, "openingsReportedAtUnixSeconds"),
+            openingData: openingsDetail);
         Add(NowCardKind.Tyres, Localized("NowTyresHeading", "Tyre status"),
-            NowTelemetry.Wheels.Select(wheel => TyreLine(reading, wheel)), showUnavailable: true,
-            reportedAt: ReadingTime(reading, "healthReportedAtUnixSeconds"));
+            tyres.Select(tyre => TyreLine(reading, tyre.Key)), showUnavailable: true,
+            reportedAt: ReadingTime(reading, "healthReportedAtUnixSeconds"),
+            tyreData: tyreDetail);
 
-        if (features.Contains(NowFeatureFlag.VehicleLocation) && !PrivacyRedactionEnabled
-            && Number(reading, "latitude") is >= -90 and <= 90 and { } latitude
-            && Number(reading, "longitude") is >= -180 and <= 180 and { } longitude)
+        if (features.Contains(NowFeatureFlag.VehicleLocation))
         {
-            Add(NowCardKind.Location, Localized("NowLocationHeading", "Parking location"),
-                new[]
+            var hasLocation = Number(reading, "latitude") is >= -90 and <= 90
+                && Number(reading, "longitude") is >= -180 and <= 180;
+            if (PrivacyRedactionEnabled)
+            {
+                Add(NowCardKind.Location, Localized("NowLocationHeading", "Parking location"),
+                    new[] { Localized("NowLocationWithheld", "Hidden by screenshot privacy") },
+                    locationData: new NowLocationDetail(
+                        0, 0, null, null, null, null, null, null, null, null, Withheld: true));
+            }
+            else if (hasLocation)
+            {
+                var latitude = Number(reading, "latitude")!.Value;
+                var longitude = Number(reading, "longitude")!.Value;
+                var location = new NowLocationDetail(
+                    latitude,
+                    longitude,
+                    scope is null || !CanShareParkingAddress()
+                        ? null : ParkingAddressFor(scope, reading),
+                    Number(reading, CarTelemetry.AltitudeKey),
+                    Number(reading, CarTelemetry.AccuracyKey),
+                    Number(reading, CarTelemetry.HeadingKey),
+                    Number(reading, CarTelemetry.SpeedKey),
+                    NowTelemetry.Flag(reading, "parkingBrakeEngaged"),
+                    GearText(reading),
+                    ReadingTime(reading, NowTelemetry.LocationReportedAt),
+                    Withheld: false)
                 {
-                    FormattableString.Invariant($"{latitude:0.00000}, {longitude:0.00000}"),
-                    LocationSpeed(reading),
-                    ReadingTime(reading, NowTelemetry.LocationReportedAt) is { } reported
-                        ? Localized("NowWeatherObserved", "Observed {0}", AgePhrase(reported, at)) : null
-                }, link: NowMapsLink(latitude, longitude));
-        }
-        else if (features.Contains(NowFeatureFlag.VehicleLocation) && !PrivacyRedactionEnabled)
-        {
-            Add(NowCardKind.Location, Localized("NowLocationHeading", "Parking location"), [],
-                showUnavailable: true);
+                    SpeedText = FormatSpeedText(Number(reading, CarTelemetry.SpeedKey), format),
+                    HeadingText = FormatHeadingText(Number(reading, CarTelemetry.HeadingKey)),
+                    AltitudeText = FormatAltitudeText(Number(reading, CarTelemetry.AltitudeKey)),
+                    AccuracyText = FormatAccuracyText(Number(reading, CarTelemetry.AccuracyKey)),
+                    ReportedText = ReadingTime(reading, NowTelemetry.LocationReportedAt) is { } locationReported
+                        ? Localized("NowWeatherObserved", "Observed {0}", AgePhrase(locationReported, at))
+                        : null
+                };
+                Add(NowCardKind.Location, Localized("NowLocationHeading", "Parking location"),
+                    new[]
+                    {
+                        location.Address,
+                        FormattableString.Invariant($"{latitude:0.00000}, {longitude:0.00000}"),
+                        LocationSpeed(reading),
+                        ReadingTime(reading, NowTelemetry.LocationReportedAt) is { } reported
+                            ? Localized("NowWeatherObserved", "Observed {0}", AgePhrase(reported, at)) : null
+                    }, link: NowMapsLink(latitude, longitude), locationData: location);
+            }
+            else
+            {
+                Add(NowCardKind.Location, Localized("NowLocationHeading", "Parking location"), [],
+                    showUnavailable: true);
+            }
         }
 
         return cards;
     }
 
     private Uri? NowMapsLink(double latitude, double longitude) =>
-        TryGetPreference(PreferenceKeys.PersistLocationHistory, false) && !PrivacyRedactionEnabled
-            ? VehicleMapUri(latitude, longitude)
-            : null;
+        PrivacyRedactionEnabled ? null : VehicleMapUri(latitude, longitude);
 
     private static Uri VehicleMapUri(double latitude, double longitude) => new(FormattableString.Invariant(
         $"https://www.openstreetmap.org/?mlat={latitude:0.00000}&mlon={longitude:0.00000}#map=18/{latitude:0.00000}/{longitude:0.00000}"));

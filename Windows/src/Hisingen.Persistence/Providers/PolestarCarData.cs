@@ -21,6 +21,9 @@ public sealed record CarEquipment(
     IReadOnlyList<string>? MonitoredLights = null)
 {
     public IReadOnlyDictionary<VehicleCapability, bool>? AdvertisedCapabilities { get; init; }
+
+    /// <summary>Factory content-code groups, kept in their reported order.</summary>
+    public IReadOnlyList<string>? ContentCodes { get; init; }
 }
 
 public sealed record CarSoftware(
@@ -39,6 +42,25 @@ public sealed record CarSoftware(
 
     /// <summary>The scheduled software id, kept even when GetSoftwareInfo reported no version.</summary>
     public string? SoftwareId { get; init; }
+
+    /// <summary>The precise backend state value (0…15), preserving update-available vs download-ready.</summary>
+    public int? RawState { get; init; }
+
+    /// <summary>CarSoftwareInfo field 5 sub-field 1: estimated installation duration in seconds.</summary>
+    public int? EstimatedInstallDurationSeconds { get; init; }
+
+    /// <summary>The settled running version; null while an update is still pending.</summary>
+    public string? InstalledVersion { get; init; }
+
+    /// <summary>The advertised target version while an update is pending.</summary>
+    public string? LatestAvailableVersion { get; init; }
+
+    public string? QbCode { get; init; }
+    public string? Originator { get; init; }
+    public string? ShortDescription { get; init; }
+
+    /// <summary>Backend wire fields the current decode does not understand.</summary>
+    public IReadOnlyList<string>? RawFields { get; init; }
 }
 
 /// <summary>The OTA Scheduler service's answer beside GetSoftwareInfo. Every member stays null
@@ -64,7 +86,14 @@ public sealed record CarConnectivity(
     string? Network,
     string? Signal,
     string? WakeReason,
-    DateTimeOffset? UpdatedAt);
+    DateTimeOffset? UpdatedAt)
+{
+    /// <summary>The signal's 0…4 bar count when the reported word maps to one.</summary>
+    public int? SignalBars { get; init; }
+
+    /// <summary>The provider's usage-mode word, when a separate read supplied it.</summary>
+    public string? UsageMode { get; init; }
+}
 
 public sealed record CarAirQuality(
     int? Index,
@@ -72,7 +101,25 @@ public sealed record CarAirQuality(
     int? Pm10,
     int? OutsidePm25,
     int? FilterPercent,
-    DateTimeOffset? MeasuredAt);
+    DateTimeOffset? MeasuredAt)
+{
+    /// <summary>PreCleaning field 6: On, Off, Pending or Unknown.</summary>
+    public string? CleaningState { get; init; }
+
+    public int? RuntimeRemainingMinutes { get; init; }
+    public DateTimeOffset? StartedAt { get; init; }
+    public DateTimeOffset? EndingAt { get; init; }
+
+    /// <summary>PreCleaning field 7 start reason ordinal (1…4), kept raw for display.</summary>
+    public int? StartReason { get; init; }
+
+    public bool? LastCycleValid { get; init; }
+
+    /// <summary>PreCleaning field 13: 0 none, 1 generic, 2 interrupted.</summary>
+    public int? ErrorKind { get; init; }
+
+    public IReadOnlyList<string>? RawFields { get; init; }
+}
 
 /// <summary><see cref="FailedLights"/> is null when the car reported no light at all, and empty
 /// when it reported lights and none has failed.</summary>
@@ -87,7 +134,9 @@ public sealed record CarChargeLocation(
     string? Name,
     int? AmpLimit,
     int? MinimumCharge,
-    bool OptimisedCharging);
+    bool OptimisedCharging,
+    double? Latitude = null,
+    double? Longitude = null);
 
 /// <summary>
 /// The parts of a car's report that are not single numbers. Each member is null when its read was
@@ -113,6 +162,9 @@ public sealed record PolestarCarData(
             ? null
             : [.. GlobalChargingSchedules ?? [], .. LocationSchedules ?? [], .. ClimateSchedules ?? []];
 
+    /// <summary>Battery payload fields the current decode does not understand.</summary>
+    public IReadOnlyList<string>? BatteryRawFields { get; init; }
+
     public PolestarCarData Over(PolestarCarData? previous) => previous is null ? this : new(
         Equipment ?? previous.Equipment,
         Software ?? previous.Software,
@@ -125,7 +177,10 @@ public sealed record PolestarCarData(
         ClimateSchedules ?? previous.ClimateSchedules,
         ClimateSchedules is null ? previous.ClimateObservation : ClimateObservation,
         LocationSchedules ?? previous.LocationSchedules,
-        UnauthorizedStatus != 0 ? UnauthorizedStatus : previous.UnauthorizedStatus);
+        UnauthorizedStatus != 0 ? UnauthorizedStatus : previous.UnauthorizedStatus)
+    {
+        BatteryRawFields = BatteryRawFields ?? previous.BatteryRawFields
+    };
 }
 
 public sealed record ClimateScheduleObservation(DateTimeOffset ObservedAt, bool Complete);

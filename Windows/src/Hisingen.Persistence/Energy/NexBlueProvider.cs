@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Hisingen.Domain;
 
@@ -571,7 +572,12 @@ public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerSche
         IPriceTransport transport, Uri root, string action, Dictionary<string, string> fields,
         int invalidGrantCode, CancellationToken cancellationToken)
     {
-        var body = JsonSerializer.Serialize(fields);
+        var body = JsonSerializer.Serialize(fields.ToDictionary(
+            pair => pair.Key,
+            pair => pair.Key == "account_type"
+                && int.TryParse(pair.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var kind)
+                    ? (object)kind
+                    : pair.Value));
         var request = new PriceRequest("POST",
             DirectChargerSession.BuildUri(root, Root + "/account/" + action),
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)

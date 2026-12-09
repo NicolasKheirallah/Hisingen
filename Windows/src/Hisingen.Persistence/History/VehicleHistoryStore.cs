@@ -820,6 +820,49 @@ public sealed partial class VehicleHistoryStore
     }
 
     /// <summary>
+    /// Counts every stored kind plus the SQLite page and journal figures the Local Data panel
+    /// reports. The counts are read from the same database file the panel names, so the displayed
+    /// totals cannot drift from the store.
+    /// </summary>
+    public LocalDatabaseStatistics GetStatistics()
+    {
+        using var connection = OpenConnection(connectionString);
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT kind, COUNT(*) FROM history_records GROUP BY kind";
+        var counts = new Dictionary<string, long>(StringComparer.Ordinal);
+        using (var reader = command.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                var kind = (HistoryKind)reader.GetInt32(0);
+                counts[kind.ToString()] = reader.GetInt64(1);
+            }
+        }
+
+        return LocalDatabaseStatistics.Read(DatabasePath, counts);
+    }
+
+    /// <summary>Rebuilds the history file and truncates its journal so pruned rows leave the disk.</summary>
+    public void Vacuum()
+    {
+        using var connection = OpenConnection(connectionString);
+        using var command = connection.CreateCommand();
+        Compact(command);
+    }
+
+    /// <summary>Flushes the write-ahead log into the main file and truncates it.</summary>
+    public void Checkpoint()
+    {
+        using var connection = OpenConnection(connectionString);
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA wal_checkpoint(TRUNCATE)";
+        if ((long)command.ExecuteScalar()! != 0)
+        {
+            throw new IOException("The history journal could not be truncated.");
+        }
+    }
+
+    /// <summary>
     /// Prunes every expiring kind with a common cutoff. Durable rows and the rank-capped cache
     /// keep their own rules. Prefer the per-kind overload for production retention.
     /// </summary>
@@ -1498,5 +1541,62 @@ public sealed partial class VehicleHistoryStore
         command.Parameters.AddWithValue("$provider", scope.Provider);
         command.Parameters.AddWithValue("$account", scope.AccountId);
         command.Parameters.AddWithValue("$vin", scope.Vin);
+    }
+}
+
+/// <summary>
+/// What one SQLite store occupies on disk and how many rows its tables hold. Page figures come
+/// from the file itself, so the Local Data panel can show real free space rather than a guess.
+/// </summary>
+public sealed record LocalDatabaseStatistics(
+    string DatabasePath,
+    long FileBytes,
+    long JournalBytes,
+    long PageSize,
+    long PageCount,
+    long FreePageCount,
+    IReadOnlyDictionary<string, long> RowCounts)
+{
+    public long TotalRows => RowCounts.Values.Sum();
+
+    public long PageBytes => PageSize * PageCount;
+
+    public long FreeBytes => PageSize * FreePageCount;
+
+    /// <summary>Reads page and journal figures for an existing database file.</summary>
+    public static LocalDatabaseStatistics Read(
+        string path, IReadOnlyDictionary<string, long> rowCounts)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        ArgumentNullException.ThrowIfNull(rowCounts);
+        var full = Path.GetFullPath(path);
+        long pageSize = 0;
+        long pageCount = 0;
+        long freePages = 0;
+        if (File.Exists(full))
+        {
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = full,
+                Mode = SqliteOpenMode.ReadWrite,
+                DefaultTimeout = 5,
+                Pooling = false
+            }.ToString());
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA page_size";
+            pageSize = (long)(command.ExecuteScalar() ?? 0L);
+            command.CommandText = "PRAGMA page_count";
+            pageCount = (long)(command.ExecuteScalar() ?? 0L);
+            command.CommandText = "PRAGMA freelist_count";
+            freePages = (long)(command.ExecuteScalar() ?? 0L);
+        }
+
+        var fileBytes = File.Exists(full) ? new FileInfo(full).Length : 0;
+        var journalBytes = new[] { "-wal", "-shm" }
+            .Select(suffix => File.Exists(full + suffix) ? new FileInfo(full + suffix).Length : 0)
+            .Sum();
+        return new LocalDatabaseStatistics(
+            full, fileBytes, journalBytes, pageSize, pageCount, freePages, rowCounts);
     }
 }

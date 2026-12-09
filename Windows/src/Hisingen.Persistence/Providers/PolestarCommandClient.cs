@@ -49,6 +49,15 @@ public sealed record PolestarCommandProfile(
 
     /// <summary>Whether the profile advertised a selectable climate temperature.</summary>
     public bool ClimateTemperature { get; init; }
+
+    /// <summary>Whether saved locations can carry their own current limit (`Charging` 35.9.2).</summary>
+    public bool? LocationAmperage { get; init; }
+
+    /// <summary>Whether the vehicle manages optimised charging per location (`Charging` 35.4).</summary>
+    public bool? LocationOptimisation { get; init; }
+
+    /// <summary>The number of saved locations the car accepts (`Charging` 35.16), when reported.</summary>
+    public int? ChargeLocationMaximum { get; init; }
 }
 
 public sealed class PolestarCommandProfileUnavailableException(string message) : Exception(message);
@@ -277,10 +286,20 @@ public sealed class PolestarCommandClient
             Add(honkFlash is 3 or 5, CommandCase.HonkHorn);
             var targetSettings = Nested(charging, 8);
             var currentSettings = Nested(charging, 9);
+            var locationMaximum = charging?.Number(16);
+            var timerType = charging?.Number(10);
+            var supportsLocations = locationMaximum is > 0
+                || timerType == 3
+                || (locationMaximum is null or 0 && timerType is null or 0
+                    && charging?.Number(1) == 1);
             Add(charging?.Number(1) == 1, CommandCase.SetGlobalChargeTimer);
             Add((targetSettings?.Number(1) ?? charging?.Number(8)) == 1, CommandCase.SetChargeTarget);
             Add((currentSettings?.Number(1) ?? charging?.Number(9)) == 1, CommandCase.SetAmpLimit);
             Add(charging?.Number(15) == 1, CommandCase.StartChargingOverride, CommandCase.StopChargingOverride);
+            Add(supportsLocations, CommandCase.CreateChargeLocationAtCar,
+                CommandCase.UpdateChargeLocationAlias, CommandCase.UpdateChargeLocationAmpLimit,
+                CommandCase.UpdateChargeLocationMinimumSoc,
+                CommandCase.SetChargeLocationOptimisedCharging, CommandCase.DeleteChargeLocation);
             Add(car.Number(33) == 1, CommandCase.ScheduleOta, CommandCase.InstallOtaNow,
                 CommandCase.CancelOta);
             return new(result,
@@ -297,6 +316,12 @@ public sealed class PolestarCommandClient
                 DailyTarget = targetSettings?.Number(6) is > 0
                     ? Limit(targetSettings, 5, 1, 100)
                     : null,
+                LocationAmperage = currentSettings?.Number(2) is { } locationAmperage
+                    ? locationAmperage != 0 : null,
+                LocationOptimisation = charging?.Number(4) is { } locationOptimisation
+                    ? locationOptimisation != 0 : null,
+                ChargeLocationMaximum = locationMaximum is > 0 and <= int.MaxValue
+                    ? (int)locationMaximum : null,
                 AdvertisedCapabilities = ReadAdvertisedCapabilities(car)
             };
         }
@@ -314,6 +339,7 @@ public sealed class PolestarCommandClient
         var climate = Nested(car, 37);
         var targetSettings = Nested(charging, 8);
         var currentSettings = Nested(charging, 9);
+        var timers = Nested(climate, 13);
         var advertised = new Dictionary<VehicleCapability, bool>();
         void Record(VehicleCapability capability, ulong? flag)
         {
@@ -327,6 +353,15 @@ public sealed class PolestarCommandClient
         Record(VehicleCapability.ChargingCurrentLimit, currentSettings?.Number(1));
         Record(VehicleCapability.ChargingSchedule, charging?.Number(11));
         Record(VehicleCapability.ChargingScheduleOverride, charging?.Number(15));
+        Record(VehicleCapability.ClimateTimers,
+            timers?.Number(2) is { } repeated ? repeated
+                : timers?.Number(8));
+        var locationMaximum = charging?.Number(16);
+        var timerType = charging?.Number(10);
+        advertised[VehicleCapability.ChargeLocations] = locationMaximum is > 0
+            || timerType == 3
+            || (locationMaximum is null or 0 && timerType is null or 0
+                && charging?.Number(1) == 1);
         Record(VehicleCapability.Windows, locks?.Number(5));
         Record(VehicleCapability.PreCleaning, Nested(car, 34)?.Number(1));
         Record(VehicleCapability.TyrePressureValues, car.Number(50));
