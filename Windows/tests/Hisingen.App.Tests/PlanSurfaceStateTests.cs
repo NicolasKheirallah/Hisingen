@@ -22,10 +22,23 @@ public sealed class PlanSurfaceStateTests
     }
 
     [TestMethod]
-    public void ComposedCardDoesNotShowThePageLevelFallbackStates()
+    public void ComposedCardDoesNotShowThePageLevelLoadingState()
     {
         var state = PlanSurfaceStateRules.Evaluate(
             isLoading: true,
+            composedCardOnly: true,
+            nothingReported: true,
+            placedControls: true,
+            anyControl: false);
+
+        Assert.IsFalse(state.Loading);
+    }
+
+    [TestMethod]
+    public void ComposedCardDoesNotShowThePageLevelEmptyOrNoControlStates()
+    {
+        var state = PlanSurfaceStateRules.Evaluate(
+            isLoading: false,
             composedCardOnly: true,
             nothingReported: true,
             placedControls: true,

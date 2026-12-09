@@ -122,7 +122,7 @@ internal sealed class AccountSection : IDisposable
             if (string.Equals(account.Provider, Hisingen.Persistence.Providers.PolestarProvider.ProviderName,
                     StringComparison.OrdinalIgnoreCase))
             {
-                card.Children.Add(PolestarConnectionModeRow(account));
+                card.Children.Add(PolestarConnectionModeRow());
             }
 
             accounts.Children.Add(card);
@@ -223,7 +223,7 @@ internal sealed class AccountSection : IDisposable
         return line;
     }
 
-    private UIElement PolestarConnectionModeRow(ConnectedAccount account)
+    private UIElement PolestarConnectionModeRow()
     {
         // The app constructs one Polestar provider for the whole process, and composition reads
         // the global key. A per-account value here would look saved but never reach the provider.

@@ -2,6 +2,13 @@
 
 Baseline `a228c8aeb62f6f11df04d31aa4093c4edce816a6`. Local branch `main`.
 
+> **10 Dec 2026 final wave.** Commits `597055c0` and `d05ca896` complete the P1/P2 wave and
+> close the final live-review findings. The authoritative current per-row status, test counts and
+> blockers are in [WINDOWS-PARITY-STATUS.md](../../WINDOWS-PARITY-STATUS.md). This page keeps the
+> earlier implementation history; do not read an older “In progress” row as current without the
+> status file. L10N-01/02/04..06, live Volvo/Home Assistant, signed MSIX and ARM64 hardware
+> remain open or blocked.
+
 > **9 Dec 2026 P0 close-out.** Commit `2819e084` closes the release-blocking parity
 > backlog: trip segmentation, charging energy and tariff-aware cost, direct-charger merge,
 > currency/fallback honesty, history caps, backup import, period report and command audit,

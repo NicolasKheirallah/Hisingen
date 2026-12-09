@@ -79,9 +79,9 @@ pass's English literals; L10N-01 remains open.
 | NOW-05..10 | Charging card (all stat rows, schedule/curve/energy/cost), attention/exceptions, every opening, tyre schematic/iTPMS, location and full weather. Agent evidence: App 0/0, App 56/56, focused Now 6/6, Domain 68/68, Persistence 79/79. One documented platform gap: no “Add Reminder” action because Windows has no EventKit-equivalent path. |
 | PLAN-01/02/03 | Live cards in composed tabs; Plan composition/order/portable cards; correct default Plan sections; explicit unavailable cards instead of blank sections. Review PASS; live Plan heading and schedule/routine editors verified. |
 | PLAN-04..07 | Climate, charge, location, routine and schedule authoring. All three earlier blockers closed (feature-disabled schedule kinds, queued note cleared by refresh, timer profile-flag mismatch); review PASS. |
-| PLAN-08..18 | Planner controller/state, demand peaks, solar surplus, receipt retry mapping, NexBlue timer/editor, accessibility and composed Plan cards. App 101/101 includes `PlanScheduleGateTests`; Domain planner tests pass; live Plan verified. |
+| PLAN-08..18 | Planner controller/state, demand peaks, solar surplus, receipt retry mapping, NexBlue timer/editor, accessibility and composed Plan cards. App 104/104 includes `PlanScheduleGateTests`; Domain planner tests pass; live Plan verified. |
 | CAR-03..15 | Review fixes closed: Overview jump, provider HTTPS image display/copy/save, and duplicate raw air fields. Review PASS; live Car sections, chips and filters verified. |
-| CAR-16..25 | Report/handover/passport/activity/export/freshness/diagram/accessibility wave. App 101/101 includes `CarParityWaveTests`; focused Car tests green. Manual Narrator/DPI row remains in L10N-06. |
+| CAR-16..25 | Report/handover/passport/activity/export/freshness/diagram/accessibility wave. App 104/104 includes `CarParityWaveTests`; focused Car tests green. Manual Narrator/DPI row remains in L10N-06. |
 | SHELL-01/06/10/13 | Quick actions and multi-car daily summary; tray quick switches/animation; notification localization/12–24h; jump-list/shortcut/accessibility checks. SHELL-01/06/13 PASS; SHELL-10 passes at the resource/clock layer and the remaining full translation is L10N-02. |
 | SET-18/19 | Automation editor and local-data maintenance. SET-19 PASS (notification claims, `user_version` restore check); SET-18 retains one quiet-hours edge where a deferred recurring report is marked sent/fired. |
 
@@ -139,17 +139,23 @@ follow-up commit:
 - Settings: the Polestar connection-mode row wrote an account-scoped value while composition reads
   the global key. Both read and write now use the global mode.
 
+Re-review of `d05ca896` then returned **PASS with no remaining blockers** on all five checks
+(consumption card, Plan heading/loading, connection-mode scope, the new Plan state tests, and the
+0 A documentation). The unused account parameter, the test's vacuous empty/no-control assertions
+and the stale “account preference” wording were cleaned up in the same follow-up. Non-blocking
+notes retained: dead `CarCardSelector` wiring, the Log summary's Overview gate,
+packaged-but-unpinned update copy, the unexposed stale-command-list flag and a fatal timeout in the
+spot backfill.
+
 Area verdicts after the fixes: Car PASS, dialogs PASS, Log PASS, Settings PASS, Plan PASS,
-providers PASS (deterministic), changelog/docs PASS. Non-blocking notes retained: dead
-`CarCardSelector` wiring, the Log summary's Overview gate, packaged-but-unpinned update copy,
-unexposed stale-command-list flag and a fatal timeout in the spot backfill.
+providers PASS (deterministic), changelog/docs PASS.
 
 ## Verification at this checkpoint
 
 | Check | Result |
 | --- | --- |
 | Release x64 build (SDK 10.0.404, `EnableWinUIDesignTimeGeneratedXamlCompileItems=false`) | 0 warnings, 0 errors |
-| App tests | 103/103 passed |
+| App tests | 104/104 passed |
 | Domain tests | 964/964 passed |
 | Persistence tests | 1513 passed, 4 live probes skipped, 0 failed |
 | Changelog fragments | `python Scripts/changelog.py check`: 252 OK |

@@ -37,7 +37,7 @@ This is an explicit polling decision, not a claim of consumer live-stream parity
   consumer grant supplies identity overlays and remote commands. A missing consumer session still
   lists portal cars and adds `consumer-session-required`; portal values remain observed and
   consumer overlays are marked cached.
-- The account preference accepts `augmented`, and production composition maps it to
+- The global connection-mode preference accepts `augmented`, and production composition maps it to
   `PolestarMode.Augmented`. The Settings option names it “Augmented (sign-in + Data Portal keys)”,
   and the connection note explains that it uses both grants.
 

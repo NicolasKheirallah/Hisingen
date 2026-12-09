@@ -1,5 +1,15 @@
 # Windows feature parity
 
+> **10 Dec 2026 final wave.** Commits `597055c0` and `d05ca896` complete the P1/P2 provider,
+> Plan, Car, Log, Settings and shell rows and the final live-audit fixes. The current per-row
+> evidence and remaining blockers are in
+> [WINDOWS-PARITY-STATUS.md](../../WINDOWS-PARITY-STATUS.md); this matrix's status column is the
+> earlier pass and a row marked In progress is only current when the status file says so.
+> Verification: x64 Release build 0 warnings/0 errors; App 104/104, Domain 964/964,
+> Persistence 1513 passed + 4 live probes skipped; format, changelog, docs links and shell
+> resources pass. L10N-01/02/04..06, live Volvo/Home Assistant, signed MSIX and ARM64 hardware
+> remain open or blocked.
+>
 > **9 Dec 2026.** The release-blocking P0 close-out is commit `2819e084`: trip distance,
 > charging energy/cost, direct-charger merge, currency/fallback honesty, history caps, backup
 > import, report pricing, command audit, Home Assistant and Data Portal transports,
