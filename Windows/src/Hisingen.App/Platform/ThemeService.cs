@@ -193,8 +193,28 @@ internal static class StartupLog
             detail = inner;
         }
 
-        var line = Sanitize(
-            string.Join(": ", nameof(StartupLog), stage, detail.GetType().Name, detail.Message));
+        var message = Sanitize(detail.Message);
+        if (detail is System.Runtime.InteropServices.COMException { HResult: var hresult })
+        {
+            message += $" (0x{hresult:X8})";
+        }
+
+        if (detail.StackTrace is { Length: > 0 } trace)
+        {
+            var frames = trace
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Take(6);
+            message += " @ " + DiagnosticRedaction.Label(string.Join(" | ", frames));
+        }
+
+        // Keep the stage and exception type readable: they are labels, not values that can
+        // carry a token. The message and stack still go through the full value redactor.
+        var line = string.Join(
+            ": ",
+            nameof(StartupLog),
+            DiagnosticRedaction.Label(stage),
+            DiagnosticRedaction.Label(detail.GetType().Name),
+            message);
         try
         {
             Sink?.Invoke(line);
