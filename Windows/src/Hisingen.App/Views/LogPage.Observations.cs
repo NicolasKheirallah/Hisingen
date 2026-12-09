@@ -48,15 +48,15 @@ public sealed partial class LogPage
         var fills = context.FuelFills.Where(item => currentRange.Contains(item.Date))
             .OrderByDescending(item => item.Date).ToArray();
         var fuelRows = fills.Select(fill => new LogValueRow(
-            fill.Liters.ToString("0.0", CultureInfo.CurrentCulture) + " L",
+            format.FormatFuelVolume(fill.Liters),
             When(fill.Date) + " · Fuel fill",
             fill.OdometerKm is { } odo ? format.FormatDistance(odo) : string.Empty)).ToList();
         foreach (var economy in HistoryInsights.FuelEconomyBetweenFills(fills))
         {
             fuelRows.Add(new LogValueRow(
-                economy.LitersPer100Km.ToString("0.0", CultureInfo.CurrentCulture) + " L/100 km",
+                format.FormatFuelEconomy(economy.LitersPer100Km),
                 When(economy.Date) + " · Fuel economy",
-                format.FormatCurrency(economy.PricePerLiter) + "/L"));
+                format.FormatFuelPrice(economy.PricePerLiter)));
         }
 
         var showFuel = GroupIncludes(HistoryGroup.All, HistoryGroup.EnergyAndFuel);
@@ -116,7 +116,7 @@ public sealed partial class LogPage
                     Text("LogAuditLatency", "Average latency")));
             }
 
-            auditRows.AddRange(audit.Take(5).Select(item => new LogValueRow(
+            auditRows.AddRange(audit.Select(item => new LogValueRow(
                 item.Outcome,
                 When(item.Timestamp) + " · " + item.Command,
                 item.Failure ?? string.Empty)));
@@ -159,6 +159,7 @@ public sealed partial class LogPage
         LogObservationKind.AirQuality => "air-quality",
         LogObservationKind.CabinTemperature => "cabin",
         LogObservationKind.Health => "health",
+        LogObservationKind.Battery => "battery",
         _ => "other"
     };
 
@@ -170,7 +171,8 @@ public sealed partial class LogPage
         "cabin" => kind is LogObservationKind.AirCleaning or LogObservationKind.AirQuality
             or LogObservationKind.CabinTemperature,
         "activity" => kind is LogObservationKind.Activity or LogObservationKind.Warning,
-        "other" => kind is LogObservationKind.Tyre or LogObservationKind.Other,
+        "other" => kind is LogObservationKind.Tyre or LogObservationKind.Battery
+            or LogObservationKind.Other,
         "charging" or "trips" => false,
         _ => true
     };

@@ -1,0 +1,1 @@
+- **Windows now persists the Swedish spot, ENTSO-E day-ahead and Tibber price series across restarts.** The cache is keyed by zone or home and a token fingerprint, is cleared when the token or zone changes, and backfills the planner without ever treating an old slot as the current price.

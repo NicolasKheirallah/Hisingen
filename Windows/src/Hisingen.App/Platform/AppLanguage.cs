@@ -23,6 +23,13 @@ public static class AppLanguage
             {
                 Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = language;
             }
+
+            if (language.Length > 0)
+            {
+                var culture = new CultureInfo(language);
+                CultureInfo.DefaultThreadCurrentCulture = culture;
+                CultureInfo.DefaultThreadCurrentUICulture = culture;
+            }
         }
         catch (Exception exception)
         {

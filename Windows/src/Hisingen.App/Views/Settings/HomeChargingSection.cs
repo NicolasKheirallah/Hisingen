@@ -1,6 +1,8 @@
+using System.Text.Json;
 using Hisingen.Domain;
 using Hisingen.Persistence.Energy;
 using Hisingen.Persistence.Preferences;
+using Hisingen.Persistence.Security;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -35,6 +37,15 @@ internal sealed class HomeChargingSection
         Action<HomeChargerEntityMap, string?> Set)> fields = EntityFields();
     private readonly Dictionary<string, ComboBox> entityChoices = new(StringComparer.Ordinal);
     private HomeChargerEntityMap editing = new();
+    private readonly ComboBox directSource;
+    private readonly TextBox directAccount;
+    private readonly TextBox directUsername;
+    private readonly PasswordBox directSecret;
+    private readonly StackPanel directForm;
+    private readonly TextBlock directStatus;
+    private readonly TextBlock directAvailability;
+    private readonly Button directConnect;
+    private readonly Button directDisconnect;
 
     public HomeChargingSection(PreferencesStore preferences, SettingsServiceContext context)
     {
@@ -57,6 +68,44 @@ internal sealed class HomeChargingSection
         AutomationProperties.SetName(chargers,
             SettingsUi.Loc("Settings.HomeCharging.Charger", "Discovered charger"));
         mapping = new StackPanel { Spacing = 8 };
+
+        var savedSource = preferences.Get(SettingsParityPreferences.DirectChargerSource);
+        directSource = SettingsUi.Choice(
+            SettingsUi.Loc("Settings.HomeCharging.DirectSource", "Charger account"),
+            new[]
+            {
+                ("Easee", "easee"), ("Zaptec", "zaptec"), ("NexBlue", "nexblue")
+            },
+            savedSource is "zaptec" or "nexblue" ? savedSource : "easee");
+        directSource.SelectionChanged += (_, _) => RebuildDirectForm();
+        directAccount = SettingsUi.TextBox(
+            SettingsUi.Loc("Settings.HomeCharging.DirectAccountId", "Account id"), string.Empty, 220);
+        directUsername = SettingsUi.TextBox(
+            SettingsUi.Loc("Settings.HomeCharging.DirectUsername", "Username"), string.Empty, 220);
+        directSecret = SettingsUi.Password(
+            SettingsUi.Loc("Settings.HomeCharging.DirectPassword", "Password"));
+        directForm = new StackPanel { Spacing = 8 };
+        directStatus = SettingsUi.Label(string.Empty, "HisBodyTextStyle", muted: true);
+        AutomationProperties.SetLiveSetting(directStatus, AutomationLiveSetting.Polite);
+        directAvailability = SettingsUi.Label(string.Empty, "HisLabelTextStyle", muted: true);
+        AutomationProperties.SetLiveSetting(directAvailability, AutomationLiveSetting.Polite);
+
+        directConnect = SettingsUi.Button(
+            SettingsUi.Loc("Settings.HomeCharging.DirectConnect", "Save charger account"),
+            SettingsUi.Loc("Settings.HomeCharging.DirectConnectHelp",
+                "Store this account in protected storage. The password or token is never written to preferences."));
+        directConnect.Click += (_, _) => SaveDirectAccount();
+        directDisconnect = SettingsUi.Button(
+            SettingsUi.Loc("Settings.HomeCharging.DirectDisconnect", "Remove charger account…"),
+            SettingsUi.Loc("Settings.HomeCharging.DirectDisconnectHelp",
+                "Remove this account id and its protected credential."));
+        directDisconnect.Click += async (_, _) =>
+        {
+            if (await ConfirmDirectDisconnectAsync())
+            {
+                DisconnectDirectAccount();
+            }
+        };
 
         var connect = SettingsUi.Button(
             SettingsUi.Loc("Settings.HomeCharging.Connect", "Connect…"),
@@ -116,16 +165,38 @@ internal sealed class HomeChargingSection
             SettingsUi.Label(
                 SettingsUi.Loc("Settings.HomeCharging.Entities", "Entity mapping"), "HisBodyTextStyle"),
             mapping,
-            status);
+            status,
+            SettingsUi.Label(
+                SettingsUi.Loc("Settings.HomeCharging.DirectHeading", "Direct charger accounts"),
+                "HisBodyTextStyle"),
+            SettingsUi.Label(
+                SettingsUi.Loc("Settings.HomeCharging.DirectNote",
+                    "Easee, Zaptec and NexBlue accounts are signed in here. The account id is saved; the password or refresh token goes to protected storage and is erased from the field after saving. Restart Hisingen to apply a new account."),
+                "HisLabelTextStyle", muted: true),
+            SettingsUi.Row(
+                SettingsUi.Loc("Settings.HomeCharging.DirectSource", "Charger account"),
+                directSource),
+            directForm,
+            new NowWrapPanel { Children = { directConnect, directDisconnect } },
+            directAvailability,
+            directStatus);
+        RebuildDirectForm();
         if (Content is FrameworkElement root)
         {
-            root.Loaded += (_, _) => RefreshActionAvailability();
+            root.Loaded += (_, _) =>
+            {
+                RefreshActionAvailability();
+                RefreshDirectAvailability();
+            };
         }
     }
 
     public event EventHandler<HomeAssistantRequestArgs>? Requested;
 
     public event EventHandler<HomeAssistantPairArgs>? PairRequested;
+
+    /// <summary>Raised after a direct charger account changes so the host can re-read settings.</summary>
+    public event Action? Saved;
 
     public UIElement Content { get; }
 
@@ -239,6 +310,243 @@ internal sealed class HomeChargingSection
                 : SettingsUi.Loc(
                     "Settings.HomeCharging.ChargerReady",
                     "The selected charger can be paired with the entity mapping below.");
+    }
+
+    private void RebuildDirectForm()
+    {
+        directForm.Children.Clear();
+        var source = SettingsUi.Selected<string>(directSource) ?? "easee";
+        if (directAccount.Text.Length == 0)
+        {
+            directAccount.Text = preferences.Get(SettingsParityPreferences.DirectChargerAccount(source));
+        }
+
+        directForm.Children.Add(SettingsUi.Row(
+            SettingsUi.Loc("Settings.HomeCharging.DirectAccountId", "Account id"),
+            directAccount,
+            SettingsUi.Loc("Settings.HomeCharging.DirectAccountIdNote",
+                "The vendor account id or email this credential belongs to.")));
+        if (source != "nexblue")
+        {
+            directUsername.Header = SettingsUi.Loc(
+                "Settings.HomeCharging.DirectUsername", "Username");
+            directForm.Children.Add(SettingsUi.Row(
+                SettingsUi.Loc("Settings.HomeCharging.DirectUsername", "Username"),
+                directUsername,
+                SettingsUi.Loc("Settings.HomeCharging.DirectUsernameNote",
+                    "The sign-in name Easee or Zaptec uses. Defaults to the account id when left empty.")));
+            directSecret.Header = SettingsUi.Loc(
+                "Settings.HomeCharging.DirectPassword", "Password");
+        }
+        else
+        {
+            directSecret.Header = SettingsUi.Loc(
+                "Settings.HomeCharging.DirectToken", "Refresh token");
+        }
+
+        directForm.Children.Add(SettingsUi.Row(
+            directSecret.Header?.ToString() ?? SettingsUi.Loc(
+                "Settings.HomeCharging.DirectPassword", "Password"),
+            directSecret,
+            SettingsUi.Loc("Settings.HomeCharging.DirectSecretNote",
+                "Masked and transient. It is written to protected storage only when you save.")));
+        RefreshDirectAvailability();
+    }
+
+    private void RefreshDirectAvailability()
+    {
+        var source = SettingsUi.Selected<string>(directSource) ?? "easee";
+        var account = SettingsParityPreferences.DirectChargerAccount(source);
+        var saved = preferences.Get(account);
+        var hasCredential = false;
+        try
+        {
+            hasCredential = CredentialStore() is { } store
+                && (store.Read(new CredentialScope(source, saved, CredentialGrant.Password)) is { Length: > 0 }
+                    || store.Read(new CredentialScope(source, saved, CredentialGrant.ApiKey)) is { Length: > 0 });
+        }
+        catch (Exception)
+        {
+            hasCredential = false;
+        }
+
+        directConnect.IsEnabled = CredentialStore() is not null;
+        directDisconnect.IsEnabled = saved.Length > 0 || hasCredential;
+        directAvailability.Text = CredentialStore() is null
+            ? SettingsUi.Loc("Settings.HomeCharging.DirectUnavailable",
+                "Protected credential storage is not available in this build.")
+            : saved.Length == 0
+                ? SettingsUi.Loc("Settings.HomeCharging.DirectNotConfigured",
+                    "No direct charger account is saved for this vendor.")
+                : hasCredential
+                    ? string.Format(
+                        System.Globalization.CultureInfo.CurrentCulture,
+                        SettingsUi.Loc("Settings.HomeCharging.DirectConfigured",
+                            "A credential is stored for {0}."), saved)
+                    : SettingsUi.Loc("Settings.HomeCharging.DirectCredentialMissing",
+                        "The account id is saved but its protected credential is missing. Save it again.");
+    }
+
+    private void SaveDirectAccount()
+    {
+        var source = SettingsUi.Selected<string>(directSource) ?? "easee";
+        var account = directAccount.Text.Trim();
+        var username = directUsername.Text.Trim();
+        var secret = directSecret.Password;
+        if (account.Length == 0)
+        {
+            directStatus.Text = SettingsUi.Loc(
+                "Settings.HomeCharging.DirectAccountRequired", "Enter the account id first.");
+            return;
+        }
+
+        if ((source is "easee" or "zaptec") && username.Length == 0)
+        {
+            username = account;
+        }
+
+        if ((source is "easee" or "zaptec") && secret.Length == 0)
+        {
+            directStatus.Text = SettingsUi.Loc(
+                "Settings.HomeCharging.DirectCredentialsRequired",
+                "Enter the password for Easee or Zaptec.");
+            return;
+        }
+
+        if (source == "nexblue" && secret.Length == 0)
+        {
+            directStatus.Text = SettingsUi.Loc(
+                "Settings.HomeCharging.DirectTokenRequired", "Enter the NexBlue refresh token.");
+            return;
+        }
+
+        var store = CredentialStore();
+        if (store is null)
+        {
+            directStatus.Text = SettingsUi.Loc(
+                "Settings.HomeCharging.DirectUnavailable",
+                "Protected credential storage is not available in this build.");
+            return;
+        }
+
+        try
+        {
+            if (source == "nexblue")
+            {
+                store.Write(new CredentialScope("nexblue", account, CredentialGrant.ApiKey), secret);
+            }
+            else
+            {
+                store.Write(
+                    new CredentialScope(source, account, CredentialGrant.Password),
+                    JsonSerializer.Serialize(new { Username = username, Password = secret }));
+            }
+
+            preferences.Set(SettingsParityPreferences.DirectChargerAccount(source), account);
+            preferences.Set(SettingsParityPreferences.DirectChargerSource, source);
+            directSecret.Password = string.Empty;
+            directStatus.Text = SettingsUi.Loc(
+                "Settings.HomeCharging.DirectSaved",
+                "Charger account saved to protected storage. Restart Hisingen to connect it.");
+            Saved?.Invoke();
+        }
+        catch (Exception)
+        {
+            directStatus.Text = SettingsUi.Loc(
+                "Settings.HomeCharging.DirectSaveFailed",
+                "The charger account could not be saved. Nothing changed.");
+        }
+        finally
+        {
+            directSecret.Password = string.Empty;
+            RefreshDirectAvailability();
+        }
+    }
+
+    private void DisconnectDirectAccount()
+    {
+        var source = SettingsUi.Selected<string>(directSource) ?? "easee";
+        var account = preferences.Get(SettingsParityPreferences.DirectChargerAccount(source));
+        if (account.Length == 0)
+        {
+            directStatus.Text = SettingsUi.Loc(
+                "Settings.HomeCharging.DirectNotConfigured",
+                "No direct charger account is saved for this vendor.");
+            return;
+        }
+
+        try
+        {
+            if (CredentialStore() is { } store)
+            {
+                store.Delete(new CredentialScope(source, account, CredentialGrant.Password));
+                store.Delete(new CredentialScope(source, account, CredentialGrant.ApiKey));
+            }
+
+            preferences.Set(SettingsParityPreferences.DirectChargerAccount(source), string.Empty);
+            if (string.Equals(
+                    preferences.Get(SettingsParityPreferences.DirectChargerSource),
+                    source, StringComparison.Ordinal))
+            {
+                preferences.Set(SettingsParityPreferences.DirectChargerSource, string.Empty);
+            }
+
+            directStatus.Text = SettingsUi.Loc(
+                "Settings.HomeCharging.DirectRemoved", "The charger account was removed.");
+            Saved?.Invoke();
+        }
+        catch (Exception)
+        {
+            directStatus.Text = SettingsUi.Loc(
+                "Settings.HomeCharging.DirectRemoveFailed",
+                "The charger account could not be removed. Nothing changed.");
+        }
+        finally
+        {
+            directSecret.Password = string.Empty;
+            RefreshDirectAvailability();
+        }
+    }
+
+    private DpapiCredentialStore? CredentialStore()
+    {
+        try
+        {
+            var directory = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Hisingen", "Credentials");
+            Directory.CreateDirectory(directory);
+            return new DpapiCredentialStore(directory);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private async Task<bool> ConfirmDirectDisconnectAsync()
+    {
+        try
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = directStatus.XamlRoot,
+                Title = SettingsUi.Loc(
+                    "Settings.HomeCharging.DirectDisconnectTitle", "Remove charger account?"),
+                Content = SettingsUi.Label(SettingsUi.Loc(
+                    "Settings.HomeCharging.DirectDisconnectBody",
+                    "This removes the saved account id and its protected credential. Vehicle history stays.")),
+                PrimaryButtonText = SettingsUi.Loc(
+                    "Settings.HomeCharging.DirectDisconnect", "Remove charger account"),
+                CloseButtonText = SettingsUi.Loc("Settings.Common.Cancel", "Cancel"),
+                DefaultButton = ContentDialogButton.Close
+            };
+            return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     private bool TryAddress(out Uri? uri)

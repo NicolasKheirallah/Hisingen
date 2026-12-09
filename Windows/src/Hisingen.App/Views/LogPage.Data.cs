@@ -19,6 +19,7 @@ public sealed partial class LogPage
     {
         samples = values ?? Array.Empty<TelemetrySample>();
         storeUnreadable = false;
+        SyncLoadingWithHost();
         Recompute();
         Refresh();
     }
@@ -28,6 +29,7 @@ public sealed partial class LogPage
     {
         trips = values ?? Array.Empty<DetectedTrip>();
         storeUnreadable = false;
+        SyncLoadingWithHost();
         Recompute();
         Refresh();
     }
@@ -37,6 +39,7 @@ public sealed partial class LogPage
     {
         sessions = values ?? Array.Empty<HistoryChargingSession>();
         storeUnreadable = false;
+        SyncLoadingWithHost();
         Recompute();
         Refresh();
     }
@@ -45,6 +48,8 @@ public sealed partial class LogPage
     public void ApplyHistoryReadError(string? reason)
     {
         storeUnreadable = true;
+        isLoading = false;
+        StopRefreshWatchdog();
         UnreadableReason.Text = string.IsNullOrWhiteSpace(reason)
             ? defaultUnreadableReason
             : reason.Trim();
@@ -81,8 +86,8 @@ public sealed partial class LogPage
         rangeSessions = state.Sessions;
         trend = state.Trend;
         terminalState = ResolveTerminalState(state.Status);
-        tripsShown = PageSize;
-        sessionsShown = PageSize;
+        tripsShown = tripPageSize;
+        sessionsShown = sessionPageSize;
 
         // The group filter owns whole record kinds, not just the section list. Terminal state
         // stays a statement about the period, so a group with no rows is an empty list, not a
@@ -142,6 +147,8 @@ public sealed partial class LogPage
     {
         var distance = format.FormatDistance(trip.DistanceKm);
         var when = When(trip.EndedAt);
+        var accessibleName = string.Format(CultureInfo.CurrentCulture,
+            Text("LogTripRowName", "Trip, {0}, {1}"), when, distance);
         if (TripCost.EnergyKwh(trip.DistanceKm, trip.AverageConsumption) is { } kwh)
         {
             var energy = new AttributedEnergy(kwh, Attribution.Estimated);
@@ -150,11 +157,13 @@ public sealed partial class LogPage
                 when,
                 format.FormatEnergy(kwh),
                 energy.Label,
-                trip.Id);
+                trip.Id,
+                accessibleName);
         }
 
         return new LogValueRow(
-            distance, when + " · " + Text("LogEstimatedDistance", "Estimated Distance"), Key: trip.Id);
+            distance, when + " · " + Text("LogEstimatedDistance", "Estimated Distance"),
+            Key: trip.Id, AccessibleName: accessibleName);
     }
 
     /// <summary>
@@ -184,7 +193,12 @@ public sealed partial class LogPage
             price,
             cost is not null,
             session.Id,
-            session.Id == selectedSessionId);
+            session.Id == selectedSessionId,
+            session.IsActive,
+            string.Format(CultureInfo.CurrentCulture,
+                Text("LogSessionRowName", "Charging session, {0}, {1}"),
+                DayText(session.StartedAt),
+                time));
     }
 
     private string DayText(DateTimeOffset instant) =>
@@ -198,10 +212,11 @@ public sealed partial class LogPage
     }
 
     /// <summary>Uses only the domain's pricing resolution; no price is invented for a session.</summary>
-    private static AttributedCost? ResolvedCost(HistoryChargingSession session, string currency)
+    private AttributedCost? ResolvedCost(HistoryChargingSession session, string currency)
     {
-        var cost = HistoryInsights.SessionCost(session, NeutralPolicy, fallbackPricePerKwh: 0, currency);
-        return cost is { } value && (value.Source == Attribution.Measured || value.Note is null)
+        var cost = HistoryInsights.SessionCost(session, ratePolicy, fallbackPricePerKwh, currency);
+        return cost is { } value
+            && (value.Source == Attribution.Measured || value.Note is null || fallbackPricePerKwh > 0)
             ? value
             : null;
     }

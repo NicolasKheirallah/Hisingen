@@ -70,6 +70,9 @@ public sealed partial class App
             outerBounds.X + workArea.X, outerBounds.Y + workArea.Y, workArea.Width, workArea.Height);
     }
 
+    /// <summary>The app menu's Quit item and the tray Quit item share one shutdown path.</summary>
+    internal void RequestQuit() => Quit();
+
     private void Quit()
     {
         Enqueue(() =>

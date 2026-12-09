@@ -76,6 +76,28 @@ public sealed class DiagnosticsTests
     }
 
     [TestMethod]
+    public void ErasingTheLogRemovesTheCurrentAndRotatedFiles()
+    {
+        using var temp = new TempDirectory();
+        var log = new FileLog(temp.Root, maxFileBytes: 2048, rotatedFileCount: 2);
+        for (var index = 0; index < 200; index++)
+        {
+            log.Info("sync", new string('x', 100));
+        }
+
+        Assert.IsTrue(File.Exists(log.FilePath));
+        Assert.IsTrue(File.Exists(log.FilePath + ".1"));
+
+        Assert.AreEqual(3, log.EraseAll());
+        Assert.IsFalse(File.Exists(log.FilePath));
+        Assert.IsFalse(File.Exists(log.FilePath + ".1"));
+        Assert.IsFalse(File.Exists(log.FilePath + ".2"));
+
+        log.Info("sync", "after erase");
+        Assert.IsTrue(File.Exists(log.FilePath));
+    }
+
+    [TestMethod]
     public void FileLogRotatesAndKeepsDiskUseBounded()
     {
         using var temp = new TempDirectory();

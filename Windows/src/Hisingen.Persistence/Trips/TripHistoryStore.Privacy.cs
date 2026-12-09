@@ -146,6 +146,44 @@ public sealed partial class TripHistoryStore
         }
     }
 
+    /// <summary>
+    /// Removes every scope's samples and privacy rows, including pending barriers. The database
+    /// is compacted and its WAL truncated so the rows do not remain in free pages or the journal.
+    /// </summary>
+    public int EraseAllLocalData()
+    {
+        using var connection = OpenConnection(connectionString);
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "PRAGMA secure_delete = ON";
+            command.ExecuteNonQuery();
+        }
+
+        int changed;
+        using (var transaction = connection.BeginTransaction(deferred: false))
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = """
+                DELETE FROM trip_samples;
+                DELETE FROM trip_privacy;
+                """;
+            changed = command.ExecuteNonQuery();
+            transaction.Commit();
+        }
+
+        using var cleanup = connection.CreateCommand();
+        cleanup.CommandText = "VACUUM";
+        cleanup.ExecuteNonQuery();
+        cleanup.CommandText = "PRAGMA wal_checkpoint(TRUNCATE)";
+        if ((long)cleanup.ExecuteScalar()! != 0)
+        {
+            throw new IOException("Trip history was erased, but the SQLite journal could not be truncated.");
+        }
+
+        return changed;
+    }
+
     public int RetryPendingErase(TripHistoryScope scope) => RetryPendingErase(scope, 3);
 
     /// <summary>

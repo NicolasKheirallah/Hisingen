@@ -83,6 +83,21 @@ public sealed class HomeAssistantSessionHost
     public SessionConfirmation ConfirmChargerAction(ActionReceipt receipt, HomeAssistantChargerSnapshot observation) =>
         client?.ConfirmPaired(receipt, observation) ?? SessionConfirmation.Unconfirmed;
 
+    /// <summary>
+    /// The plan service for the currently validated connection, or null when Home Assistant is not
+    /// configured or is connected to a different endpoint than the paired charger's. A new wrapper
+    /// per read is cheap and always follows a reconnect to a new client.
+    /// </summary>
+    public HomeChargingPlanClient? PlansFor(Uri endpoint)
+    {
+        ArgumentNullException.ThrowIfNull(endpoint);
+        lock (gate)
+        {
+            return client is { IsConfigured: true } current && activeEndpoint == EndpointKey(endpoint)
+                ? new HomeChargingPlanClient(current) : null;
+        }
+    }
+
     public async Task<bool> RestoreAsync(Uri address, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(address);

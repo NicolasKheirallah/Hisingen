@@ -1,0 +1,1 @@
+- **Windows no longer prices a non-SEK Tibber home as if it billed in kronor.** The series is converted only with an explicit SEK rate; otherwise it is refused with its own currency visible and contributes no price to the SEK planner or session costs.

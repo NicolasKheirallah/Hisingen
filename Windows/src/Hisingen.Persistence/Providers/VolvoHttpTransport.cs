@@ -255,9 +255,13 @@ public sealed class VolvoHttpTransport : IVolvoTransport, IDisposable
         {
             Interlocked.Increment(ref telemetryCount);
             var endpoint = path[VolvoProvider.NowStatusPrefix.Length..];
-            var resource = endpoint == "location"
-                ? $"location/v1/vehicles/{Escape(requestVin!)}/location"
-                : $"connected-vehicle/v2/vehicles/{Escape(requestVin!)}/{endpoint}";
+            var resource = endpoint switch
+            {
+                "location" => $"location/v1/vehicles/{Escape(requestVin!)}/location",
+                "energy-capabilities" => $"energy/v2/vehicles/{Escape(requestVin!)}/capabilities",
+                "engine-diagnostics" => $"connected-vehicle/v2/vehicles/{Escape(requestVin!)}/engine",
+                _ => $"connected-vehicle/v2/vehicles/{Escape(requestVin!)}/{endpoint}"
+            };
             return await GetAsync(
                 Absolute($"{ApiBase}/{resource}"),
                 requestVin, bearer, cancellationToken).ConfigureAwait(false);

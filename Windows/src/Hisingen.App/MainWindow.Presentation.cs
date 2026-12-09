@@ -50,6 +50,7 @@ public sealed partial class MainWindow
 
             trayMenuInputs = snapshot.TrayMenu;
             UpdateTrayStatus(snapshot.Tray, snapshot.Result.Scope);
+            ApplyShellNotice(snapshot);
             if (lastNowSnapshot?.SelectedCarId != snapshot.Now.SelectedCarId)
             {
                 controlReceipts.Clear();
@@ -97,6 +98,9 @@ public sealed partial class MainWindow
                         || snapshot.Figures is not null,
                     snapshot.Figures is not null,
                     snapshot.Figures is not null);
+                plan.ApplyChargingFeature(
+                    snapshot.EnabledFeatures.Contains(AppFeatures.Id(AppFeature.RemoteCharging)));
+                plan.SetDepartureEvaluator(when => (Application.Current as App)?.AssessDepartureAt(when));
                 plan.ApplyFormatPolicy(AppDisplayPreferences.CreateFormatPolicy(preferences));
                 if (Application.Current is App scheduleApp)
                 {
@@ -106,6 +110,11 @@ public sealed partial class MainWindow
                 plan.SetCommandDispatcher(snapshot.Now.SelectedCarId is { } planVehicle && Application.Current is App app
                     ? (command, schedule) => app.EditDepartureScheduleAsync(plan, planVehicle, command, schedule) : null);
                 plan.ApplySchedules(snapshot.Schedules, DateTimeOffset.UtcNow);
+                var chargingIntent = snapshot.Now.CommandIntents?
+                    .GetValueOrDefault(NowQuickControl.Charging);
+                plan.ApplyChargingActions(
+                    chargingIntent?.Command == CommandCase.StartChargingOverride,
+                    chargingIntent?.Command == CommandCase.StopChargingOverride);
                 var climateScope = session?.SelectedScope();
                 if (climateScope?.Provider == ProviderRegistry.PolestarProviderName && preferences is { } climatePreferences)
                 {
@@ -141,6 +150,7 @@ public sealed partial class MainWindow
                 }
 
                 log.ApplyFormatPolicy(AppDisplayPreferences.CreateFormatPolicy(preferences));
+                log.ApplyCostPolicy(RatePolicy(), preferences?.Get(PreferenceKeys.ElectricityPricePerKwh) ?? 0);
                 log.HistoryRetentionDays = preferences?.Get(PreferenceKeys.HistorySampleRetentionDays);
                 log.ApplyHistoryContext(new LogHistoryContext
                 {
@@ -150,6 +160,7 @@ public sealed partial class MainWindow
                     SessionDetails = snapshot.History.SessionDetails ?? [],
                     OdometerSamples = snapshot.History.OdometerSamples ?? [],
                     BatteryHealthReadings = snapshot.History.BatteryHealthReadings ?? [],
+                    CommandAudit = snapshot.History.CommandAudit ?? [],
                     Offline = snapshot.Now.IsOffline,
                     LastRefreshAt = snapshot.Result.Reading is { Snapshot: { } observed }
                         ? observed.FetchedAt
@@ -162,6 +173,111 @@ public sealed partial class MainWindow
         {
             StartupLog.Write("session-projection", exception);
         }
+    }
+
+    /// <summary>
+    /// Shows or hides the shell notice for the current reading. A dismissed condition stays
+    /// dismissed until it clears and a different condition replaces it.
+    /// </summary>
+    private void ApplyShellNotice(ShellSnapshot snapshot)
+    {
+        var key = string.Empty;
+        NoticeContent? content = null;
+        var kind = onboardingActive
+            ? ShellNoticeKind.None
+            : ShellNoticePolicy.Choose(
+                snapshot.Selected, snapshot.SignedIn,
+                snapshot.Now.IsCached, snapshot.Now.IsStale, snapshot.Now.IsOffline);
+        switch (kind)
+        {
+            case ShellNoticeKind.SignInExpired:
+                key = "signin";
+                content = NoticePresets.SignInExpired();
+                break;
+            case ShellNoticeKind.RetainedData:
+                key = "retained";
+                content = NoticePresets.RetainedData(snapshot.Now.FreshnessText);
+                break;
+            case ShellNoticeKind.StaleReading:
+                key = "stale";
+                content = NoticePresets.StaleReading(snapshot.Now.FreshnessText);
+                break;
+        }
+
+        if (content is null)
+        {
+            shellNoticeKey = null;
+            shellNoticeContent = null;
+            dismissedShellNoticeKey = null;
+            ShellNoticeBanner.Hide();
+            ShellNoticeBanner.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        if (dismissedShellNoticeKey == key)
+        {
+            ShellNoticeBanner.Hide();
+            ShellNoticeBanner.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        if (shellNoticeKey == key && ShellNoticeBanner.IsVisible)
+        {
+            return;
+        }
+
+        shellNoticeKey = key;
+        shellNoticeContent = content;
+        ShellNoticeBanner.SetReducedMotion(ReducedMotion);
+        ShellNoticeBanner.Visibility = Visibility.Visible;
+        ShellNoticeBanner.SetContent(content);
+    }
+
+    private void OnShellNoticeDismissed()
+    {
+        dismissedShellNoticeKey = shellNoticeKey;
+        ShellNoticeBanner.Hide();
+        ShellNoticeBanner.Visibility = Visibility.Collapsed;
+    }
+
+    private async void OnShellNoticeHelpRequested()
+    {
+        if (shellNoticeContent?.HelpText is not { Length: > 0 } help)
+        {
+            return;
+        }
+
+        try
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = RootPanel.XamlRoot,
+                Title = shellNoticeContent.Title,
+                Content = help,
+                CloseButtonText = Localized("NoticeClose", "Close"),
+                DefaultButton = ContentDialogButton.Close
+            };
+            await dialog.ShowAsync();
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("shell-notice-help", exception);
+        }
+    }
+
+    /// <summary>
+    /// The one electricity-rate policy the planner, History and report figures share. A missing
+    /// preference falls back to the fixed-rate defaults instead of inventing a markup.
+    /// </summary>
+    private ElectricityRatePolicy RatePolicy()
+    {
+        var automatic = string.Equals(
+            preferences?.Get(SettingsPreferences.RateMode), "automatic", StringComparison.OrdinalIgnoreCase);
+        return new ElectricityRatePolicy(
+            automatic ? ElectricityRateMode.Automatic : ElectricityRateMode.Fixed,
+            preferences?.Get(SettingsPreferences.Markup) ?? 0,
+            preferences?.Get(SettingsPreferences.OtherCharges) ?? 0,
+            preferences?.Get(PreferenceKeys.ElectricityIncludesVat) ?? false);
     }
 
     /// <summary>
@@ -179,6 +295,7 @@ public sealed partial class MainWindow
         SettleCommandMessages();
         lastNowSnapshot = snapshot with
         {
+            CommandsBusy = commandDispatchGate.CurrentCount == 0,
             ControlFeedback = controlReceipts.Count == 0
                 ? null
                 : controlReceipts.ToDictionary(pair => pair.Key, pair => pair.Value.Text),

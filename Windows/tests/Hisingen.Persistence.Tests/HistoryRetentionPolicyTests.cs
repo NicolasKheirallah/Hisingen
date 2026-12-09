@@ -25,7 +25,14 @@ public sealed class HistoryRetentionPolicyTests
             [HistoryKind.Fuel] = 730,
             [HistoryKind.Maintenance] = 730,
             [HistoryKind.TripPurpose] = 730,
-            [HistoryKind.HiddenTrip] = 730
+            [HistoryKind.HiddenTrip] = 730,
+            [HistoryKind.TyrePressure] = 365,
+            [HistoryKind.AirQuality] = 365,
+            [HistoryKind.CabinClimate] = 180,
+            [HistoryKind.Connectivity] = 180,
+            [HistoryKind.SoftwareVersion] = 730,
+            [HistoryKind.BatteryLevel] = 365,
+            [HistoryKind.EnergyBreakdown] = 365
         };
         foreach (var (kind, days) in horizons)
         {
@@ -117,7 +124,8 @@ public sealed class HistoryRetentionPolicyTests
     {
         foreach (var kind in Enum.GetValues<HistoryKind>())
         {
-            var expected = kind is HistoryKind.ChargingSample or HistoryKind.ConsumptionUnit;
+            var expected = kind is HistoryKind.ChargingSample or HistoryKind.ConsumptionUnit
+                or HistoryKind.BatteryLevel or HistoryKind.EnergyBreakdown;
             Assert.AreEqual(expected, HistoryEraseScope.Samples.Includes(kind), $"sample scope for {kind}");
         }
 

@@ -49,9 +49,25 @@ public sealed partial class App
         var store = new DepartureScheduleStore(preferencesStore);
         if (command == PlanCommand.DeleteSchedule && schedule is { } removed && DepartureScheduleStore.IsLocal(removed))
         {
-            if (store.Delete(scope, removed))
+            try
             {
-                PresentSettingsChange();
+                if (store.Delete(scope, removed))
+                {
+                    PresentSettingsChange();
+                    page.ApplyCommandFeedback(
+                        Localized("PlanScheduleDeleted", "The saved departure was deleted."), true);
+                }
+                else
+                {
+                    page.ApplyError(Localized("PlanScheduleDeleteFailed",
+                        "The saved departure could not be deleted. It is still on this device."));
+                }
+            }
+            catch (Exception exception) when (exception is IOException or Microsoft.Data.Sqlite.SqliteException)
+            {
+                StartupLog.Write("departure-schedule-delete", exception);
+                page.ApplyError(Localized("PlanScheduleDeleteFailed",
+                    "The saved departure could not be deleted. It is still on this device."));
             }
 
             return;
@@ -83,10 +99,46 @@ public sealed partial class App
         }
 
         var kind = schedule?.Kind ?? ScheduleKind.Departure;
+        if (command == PlanCommand.AddSchedule && schedule is null)
+        {
+            var picker = new ComboBox
+            {
+                Header = Localized("PlanScheduleType", "Schedule type"),
+                ItemsSource = new[]
+                {
+                    Localized("PlanScheduleTypeDeparture", "Local departure"),
+                    Localized("PlanScheduleTypeCharging", "Charging timer"),
+                    Localized("PlanScheduleTypeClimate", "Climate timer")
+                },
+                SelectedIndex = 0
+            };
+            var choice = new ContentDialog
+            {
+                XamlRoot = page.XamlRoot,
+                Title = Localized("PlanAddScheduleTitle", "Add a schedule"),
+                Content = picker,
+                PrimaryButtonText = Localized("Continue", "Continue"),
+                CloseButtonText = Localized("Cancel", "Cancel"),
+                DefaultButton = ContentDialogButton.Primary
+            };
+            if (await choice.ShowAsync() != ContentDialogResult.Primary)
+            {
+                return;
+            }
+
+            kind = picker.SelectedIndex switch
+            {
+                1 => ScheduleKind.GlobalCharging,
+                2 => ScheduleKind.Climate,
+                _ => ScheduleKind.Departure
+            };
+        }
+
         var global = kind == ScheduleKind.GlobalCharging;
         var time = new TimePicker
         {
             Header = global ? Localized("PlanChargingStartTime", "Charging start")
+                : kind == ScheduleKind.Climate ? Localized("PlanClimateStartTime", "Climate start")
                 : Localized("PlanLocalDepartureTime", "Departure time"),
             Time = new TimeSpan(schedule?.StartHour ?? 7, schedule?.StartMinute ?? 0, 0)
         };
@@ -111,7 +163,7 @@ public sealed partial class App
         {
             Content = Localized("PlanWeekday." + day, day.ToString()),
             IsChecked = schedule?.Weekdays is { Count: > 0 } selected
-                ? selected.Contains(day) : kind == ScheduleKind.Departure
+                ? selected.Contains(day) : kind is ScheduleKind.Departure or ScheduleKind.Climate
         })).ToArray();
         if (!global)
         {
@@ -124,15 +176,18 @@ public sealed partial class App
         var dialog = new ContentDialog
         {
             XamlRoot = page.XamlRoot,
-            Title = kind == ScheduleKind.Departure ? Localized("PlanLocalDepartureTitle", "Local departure")
-                : Localized("PlanEditOnboardSchedule", "Edit onboard schedule"),
+            Title = kind == ScheduleKind.Departure
+                ? Localized("PlanLocalDepartureTitle", "Local departure")
+                : schedule is null
+                    ? Localized("PlanNewOnboardSchedule", "New onboard schedule")
+                    : Localized("PlanEditOnboardSchedule", "Edit onboard schedule"),
             Content = panel,
             PrimaryButtonText = Localized("Save", "Save"),
             CloseButtonText = Localized("Cancel", "Cancel"),
             DefaultButton = ContentDialogButton.Primary
         };
-        void RequireDay() => dialog.IsPrimaryButtonEnabled = kind != ScheduleKind.Departure
-            || days.Any(day => day.Toggle.IsChecked == true);
+        void RequireDay() => dialog.IsPrimaryButtonEnabled =
+            kind == ScheduleKind.GlobalCharging || days.Any(day => day.Toggle.IsChecked == true);
         foreach (var day in days)
         {
             day.Toggle.Checked += (_, _) => RequireDay();
@@ -144,17 +199,43 @@ public sealed partial class App
             return;
         }
 
+        if (global && time.Time == stopTime.Time)
+        {
+            page.ApplyError(Localized("PlanChargingWindowEmpty",
+                "Start and end time cannot be the same."));
+            return;
+        }
+
         var weekdays = days.Where(day => day.Toggle.IsChecked == true).Select(day => day.Day).ToArray();
         var updated = new PlanSchedule(kind, schedule?.BackendId, schedule?.Index,
             time.Time.Hours, time.Time.Minutes, global ? stopTime.Time.Hours : null,
             global ? stopTime.Time.Minutes : null, weekdays, active.IsChecked == true);
-        if (kind != ScheduleKind.Departure && schedule is { } original)
+        if (kind != ScheduleKind.Departure)
         {
-            await SendOnboardScheduleAsync(page, scope, updated, original, delete: false);
+            await SendOnboardScheduleAsync(page, scope, updated, schedule, delete: false);
         }
-        else if (kind == ScheduleKind.Departure && store.Save(scope, updated))
+        else
         {
-            PresentSettingsChange();
+            try
+            {
+                if (store.Save(scope, updated))
+                {
+                    PresentSettingsChange();
+                    page.ApplyCommandFeedback(
+                        Localized("PlanScheduleSaved", "The departure was saved on this device."), true);
+                }
+                else
+                {
+                    page.ApplyError(Localized("PlanScheduleSaveFailed",
+                        "The departure could not be saved. Nothing was changed."));
+                }
+            }
+            catch (Exception exception) when (exception is IOException or Microsoft.Data.Sqlite.SqliteException)
+            {
+                StartupLog.Write("departure-schedule-save", exception);
+                page.ApplyError(Localized("PlanScheduleSaveFailed",
+                    "The departure could not be saved. Nothing was changed."));
+            }
         }
     }
 
@@ -173,18 +254,22 @@ public sealed partial class App
     }
 
     private async Task SendOnboardScheduleAsync(PlanPage page, TripHistoryScope scope, PlanSchedule schedule,
-        PlanSchedule expected, bool delete)
+        PlanSchedule? expected, bool delete)
     {
+        var unchanged = expected is not { } original
+            || (MayChangePlanSchedule(original, delete)
+                && PlanScheduleCommand.IsCurrent(original, CarDataOf(scope), DateTimeOffset.UtcNow));
         if (session?.SelectedScope() != scope || commandRouter is not { } router
             || ownerVerifier is not { } verifier || commandSink is not { } sink
-            || !MayChangePlanSchedule(expected, delete) || ScheduleRequest(scope, schedule, delete) is not { } request
-            || !PlanScheduleCommand.IsCurrent(expected, CarDataOf(scope), DateTimeOffset.UtcNow))
+            || !unchanged || ScheduleRequest(scope, schedule, delete) is not { } request)
         {
             page.ApplyError(Localized("PlanOnboardScheduleUnavailable", "This onboard schedule is no longer available."));
             return;
         }
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        page.ApplyBusy(true);
+        page.SetCommandSending(request.Case);
         CommandResult result;
         try
         {
@@ -193,10 +278,16 @@ public sealed partial class App
         }
         catch (OperationCanceledException)
         {
-            page.ApplyError(Localized(
+            var timedOut = Localized(
                 "PlanScheduleTimedOut",
-                "The schedule request did not receive a final reply. Check the car before trying again."));
+                "The schedule request did not receive a final reply. Check the car before trying again.");
+            page.ApplyError(timedOut);
+            page.ApplyCommandFeedback(timedOut, false);
             return;
+        }
+        finally
+        {
+            page.ApplyBusy(false);
         }
 
         FileNowCommand(scope, result, request);
@@ -205,12 +296,16 @@ public sealed partial class App
             return;
         }
 
-        page.ApplyError(result.Status switch
+        var message = result.Status switch
         {
-            CommandStatus.Delivered => null,
-            CommandStatus.UnknownOutcome => Localized("PlanScheduleMayHaveReachedCar", "The change may have reached the car."),
+            CommandStatus.Delivered => Localized(
+                "PlanScheduleAccepted", "The car accepted the schedule change."),
+            CommandStatus.UnknownOutcome => Localized(
+                "PlanScheduleMayHaveReachedCar", "The change may have reached the car."),
             _ => Localized("PlanOnboardScheduleRefused", "The change could not be confirmed.")
-        });
+        };
+        page.ApplyError(result.Status == CommandStatus.Delivered ? null : message);
+        page.ApplyCommandFeedback(message, result.Status == CommandStatus.Delivered);
         if (result.Status is CommandStatus.Delivered or CommandStatus.UnknownOutcome)
         {
             OnRefreshRequested();

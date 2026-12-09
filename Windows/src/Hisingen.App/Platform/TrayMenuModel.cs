@@ -1,5 +1,5 @@
 using System.Collections.ObjectModel;
-using System.Globalization;
+using Hisingen.Domain;
 using Hisingen.Persistence.Commands;
 
 namespace Hisingen.App.Platform;
@@ -23,7 +23,8 @@ public sealed class TrayCommandRequest
         string? disabledReason = null,
         string? keyHint = null,
         string? helpText = null,
-        string? accessibilityName = null)
+        string? accessibilityName = null,
+        Action? invoke = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(label);
         Command = command;
@@ -37,6 +38,7 @@ public sealed class TrayCommandRequest
         KeyHint = string.IsNullOrWhiteSpace(keyHint) ? null : keyHint.Trim();
         HelpText = string.IsNullOrWhiteSpace(helpText) ? null : helpText.Trim();
         AccessibilityName = accessibilityName;
+        Invoke = invoke;
     }
 
     public CommandCase Command { get; }
@@ -57,6 +59,15 @@ public sealed class TrayCommandRequest
     public string? HelpText { get; }
 
     public string? AccessibilityName { get; }
+
+    /// <summary>
+    /// Set for a row that is a host action rather than a plain command, such as toggling a
+    /// reported timer. The tray still only raises the request; the host runs the action and
+    /// rechecks its own gate.
+    /// </summary>
+    public Action? Invoke { get; }
+
+    public bool IsCustom => Invoke is not null;
 
     public bool IsEnabled => DisabledReason is null;
 
@@ -95,82 +106,6 @@ public sealed record TrayCommandGroup(string Label, IReadOnlyList<TrayCommandReq
     }
 }
 
-/// <summary>
-/// One car in the fleet tooltip. Every figure is an already-localized string from the host;
-/// a null figure means "not reported" and is never shown as zero or filled in.
-/// </summary>
-public sealed record TrayFleetEntry(
-    string Id,
-    string Name,
-    string VinSuffix,
-    bool Selected,
-    bool SignInRequired,
-    string? BatteryText = null,
-    string? FuelText = null,
-    string? RangeText = null,
-    string? LockText = null)
-{
-    /// <summary>Figures available for this car, in the source order: battery, fuel, range, lock.</summary>
-    public IReadOnlyList<string> Figures
-    {
-        get
-        {
-            var figures = new List<string>(4);
-            if (!string.IsNullOrWhiteSpace(BatteryText))
-            {
-                figures.Add(BatteryText.Trim());
-            }
-
-            if (!string.IsNullOrWhiteSpace(FuelText))
-            {
-                figures.Add(FuelText.Trim());
-            }
-
-            if (!string.IsNullOrWhiteSpace(RangeText))
-            {
-                figures.Add(RangeText.Trim());
-            }
-
-            if (!string.IsNullOrWhiteSpace(LockText))
-            {
-                figures.Add(LockText.Trim());
-            }
-
-            return figures;
-        }
-    }
-
-    /// <summary>Compact Switch Vehicle label: name, VIN suffix and reported battery only.</summary>
-    public string SwitchLabel
-    {
-        get
-        {
-            var parts = new List<string>(3) { string.IsNullOrWhiteSpace(Name) ? VinSuffix : Name.Trim() };
-            if (!string.IsNullOrWhiteSpace(VinSuffix))
-            {
-                parts.Add("VIN " + VinSuffix.Trim());
-            }
-
-            if (!string.IsNullOrWhiteSpace(BatteryText))
-            {
-                parts.Add(BatteryText.Trim());
-            }
-
-            return string.Join(" · ", parts);
-        }
-    }
-}
-
-/// <summary>A brand with no signed-in car: it gets a Switch Vehicle row that asks for sign-in.</summary>
-public sealed record TrayDormantBrand(string Id, string Name);
-
-/// <summary>The fleet tooltip payload. The title is host-supplied and may already carry state text.</summary>
-public sealed record TrayFleetTooltip(
-    string Title,
-    IReadOnlyList<TrayFleetEntry> Vehicles,
-    IReadOnlyList<TrayDormantBrand> DormantBrands,
-    string? SignInHint = null);
-
 /// <summary>An item in the compact tray's Quick Controls menu. A null invocation makes it unavailable.</summary>
 public sealed record TrayAccessibilityActionDescriptor(
     string Id,
@@ -205,6 +140,7 @@ public static class TrayCommandCatalog
     public const string StartClimate = "start-climate";
     public const string StopClimate = "stop-climate";
     public const string StartAirCleaning = nameof(CommandCase.StartPreCleaning);
+    public const string StopAirCleaning = nameof(CommandCase.StopPreCleaning);
     public const string Flash = "flash-lights";
     public const string Honk = "honk-horn";
     public const string HonkFlash = "honk-flash";
@@ -224,6 +160,7 @@ public static class TrayCommandCatalog
     public const string InstallOta = "install-ota";
     public const string CancelOta = "cancel-ota";
     public const string SaveCurrentLocation = "save-current-location";
+    public const string SetChargeLocationOptimisedCharging = "set-charge-location-optimised-charging";
 
     /// <summary>A row definition: case, default parameters and, where needed, the value the host must add.</summary>
     public sealed record Definition(
@@ -254,6 +191,7 @@ public static class TrayCommandCatalog
         Def(StartClimate, CommandCase.StartClimate),
         Def(StopClimate, CommandCase.StopClimate),
         Def(StartAirCleaning, CommandCase.StartPreCleaning),
+        Def(StopAirCleaning, CommandCase.StopPreCleaning),
         Def(Flash, CommandCase.FlashLights),
         Def(Honk, CommandCase.HonkHorn),
         Def(HonkFlash, CommandCase.HonkAndFlash),
@@ -272,7 +210,8 @@ public static class TrayCommandCatalog
         Def(ScheduleOtaTwelveHours, CommandCase.ScheduleOta, null, "minutes", "720"),
         Def(InstallOta, CommandCase.InstallOtaNow),
         Def(CancelOta, CommandCase.CancelOta),
-        Def(SaveCurrentLocation, CommandCase.CreateChargeLocationAtCar, "alias")
+        Def(SaveCurrentLocation, CommandCase.CreateChargeLocationAtCar, "alias"),
+        Def(SetChargeLocationOptimisedCharging, CommandCase.SetChargeLocationOptimisedCharging, "id")
     ];
 
     /// <summary>The definition for a key, or null. Unknown keys never produce a request.</summary>
@@ -319,125 +258,5 @@ public static class TrayCommandCatalog
         return new TrayCommandRequest(
             definition.Command, vehicleId, label, parameters, reason,
             keyHint, helpText, accessibilityName);
-    }
-}
-
-/// <summary>
-/// Pure tooltip composition. Sign-in-required cars come first, then the active car, then the
-/// rest. Only strings the host supplied are printed; an absent figure is omitted. The result is
-/// clipped to the Shell_NotifyIcon tip limit without splitting a surrogate pair.
-/// </summary>
-public static class TrayFleetTooltipComposer
-{
-    public const int TipLimit = 127;
-    private const string Separator = " · ";
-    private const string Ellipsis = "…";
-    private const string ActiveMarker = "• ";
-
-    public static IReadOnlyList<string> Lines(TrayFleetTooltip tooltip)
-    {
-        ArgumentNullException.ThrowIfNull(tooltip);
-        var lines = new List<string> { tooltip.Title ?? string.Empty };
-        foreach (var car in Order(tooltip.Vehicles))
-        {
-            var marker = car.Selected ? ActiveMarker : string.Empty;
-            var figures = car.Figures;
-            var line = figures.Count == 0
-                ? marker + car.Name
-                : marker + car.Name + Separator + string.Join(Separator, figures);
-            lines.Add(line);
-        }
-
-        if (!string.IsNullOrWhiteSpace(tooltip.SignInHint))
-        {
-            lines.Add(tooltip.SignInHint.Trim());
-        }
-
-        return lines;
-    }
-
-    /// <summary>
-    /// The inline title line carries the active car's lock and battery, followed by the fleet
-    /// lines that fit. A long fleet is truncated with an explicit "+N more" line rather than
-    /// silently dropped cars.
-    /// </summary>
-    public static string Compose(TrayFleetTooltip tooltip, int limit = TipLimit)
-    {
-        var lines = new List<string>(Lines(tooltip));
-        var active = tooltip.Vehicles.FirstOrDefault(car => car.Selected && !car.SignInRequired);
-        var headline = tooltip.Title ?? string.Empty;
-        if (active is not null)
-        {
-            var inline = new List<string>(2);
-            if (!string.IsNullOrWhiteSpace(active.LockText))
-            {
-                inline.Add(active.LockText.Trim());
-            }
-
-            if (!string.IsNullOrWhiteSpace(active.BatteryText))
-            {
-                inline.Add(active.BatteryText.Trim());
-            }
-
-            if (inline.Count > 0)
-            {
-                headline += Separator + string.Join(Separator, inline);
-            }
-        }
-
-        lines[0] = headline;
-        var joined = string.Join("\n", lines);
-        if (joined.Length <= limit)
-        {
-            return joined;
-        }
-
-        var taken = new List<string> { lines[0] };
-        var length = lines[0].Length;
-        for (var index = 1; index < lines.Count; index++)
-        {
-            var cost = 1 + lines[index].Length;
-            if (length + cost > limit)
-            {
-                break;
-            }
-
-            taken.Add(lines[index]);
-            length += cost;
-        }
-
-        var hidden = lines.Count - taken.Count;
-        if (hidden > 0)
-        {
-            var more = string.Format(CultureInfo.CurrentCulture, "+{0} more", hidden);
-            var room = limit - length - 1 - more.Length;
-            if (room >= 0)
-            {
-                taken.Add(more);
-            }
-            else if (length + 1 + 1 <= limit)
-            {
-                taken.Add(Ellipsis);
-            }
-        }
-
-        var result = string.Join("\n", taken);
-        return result.Length <= limit ? result : Clip(result, limit);
-    }
-
-    private static IEnumerable<TrayFleetEntry> Order(IReadOnlyList<TrayFleetEntry> vehicles) =>
-        vehicles
-            .OrderBy(car => car.SignInRequired ? 0 : 1)
-            .ThenBy(car => car.Selected ? 0 : 1);
-
-    private static string Clip(string value, int limit)
-    {
-        if (value.Length <= limit)
-        {
-            return value;
-        }
-
-        var end = char.IsHighSurrogate(value[limit - 1]) ? limit - 1 : limit;
-        return value[..end];
     }
 }

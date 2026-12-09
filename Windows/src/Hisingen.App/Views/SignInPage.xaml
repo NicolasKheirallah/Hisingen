@@ -155,6 +155,12 @@
                     TabIndex="6"
                     Text="{Binding PolestarVin, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                     Visibility="{Binding PolestarVinVisibility}" />
+                <TextBlock
+                    Foreground="{ThemeResource HisingenMutedBrush}"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    Text="{Binding PolestarVinHint}"
+                    TextWrapping="Wrap"
+                    Visibility="{Binding PolestarVinHintVisibility}" />
 
                 <!-- Waiting state: shown while a sign-in the shell started has not finished. -->
                 <StackPanel Spacing="8" Visibility="{Binding WaitingVisibility}">

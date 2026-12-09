@@ -20,7 +20,7 @@ public sealed class NativeNotificationPublisherTests
         NotificationKind.ChargingStarted, "Charging started", Body, IsUrgent: false, "YV123456789");
 
     [TestMethod]
-    public void RedactedBodyIsUsedWhenPrivateDetailsAreEnabled()
+    public void PrivateDetailsReplaceTheWholeBodyWithAGenericSentence()
     {
         var policy = new NotificationPublishPolicy();
         var settings = new NotificationPolicy();
@@ -30,11 +30,11 @@ public sealed class NativeNotificationPublisherTests
         Assert.AreEqual(ActivationStatus.Allowed, decision.Status);
         Assert.IsTrue(decision.ShouldPost);
         Assert.AreEqual(Draft().Title, decision.Title);
-        Assert.AreEqual(Redactor.Redact(Draft(), privateDetailsEnabled: true).Body, decision.Body);
+        Assert.AreEqual(settings.PrivateDetailsBody, decision.Body);
         Assert.IsFalse(decision.Body.Contains("YV123456789", StringComparison.Ordinal));
         Assert.IsFalse(decision.Body.Contains("57.7089", StringComparison.Ordinal));
         Assert.IsFalse(decision.Body.Contains("eyJhbGciOiJIUzI1NiJ9abcdefghij", StringComparison.Ordinal));
-        Assert.IsTrue(decision.Body.Contains("****6789", StringComparison.Ordinal));
+        Assert.IsFalse(decision.Body.Contains("Vasagatan", StringComparison.Ordinal));
     }
 
     [TestMethod]

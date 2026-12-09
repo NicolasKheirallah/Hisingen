@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Text.Json;
+using Hisingen.Domain;
 using Hisingen.Persistence.Preferences;
 using Hisingen.Persistence.Storage;
 using Hisingen.Persistence.Trips;
@@ -19,7 +21,14 @@ public enum HistoryKind
     Maintenance = 8,
     TripPurpose = 9,
     HiddenTrip = 10,
-    Cache = 11
+    Cache = 11,
+    TyrePressure = 12,
+    AirQuality = 13,
+    CabinClimate = 14,
+    Connectivity = 15,
+    SoftwareVersion = 16,
+    BatteryLevel = 17,
+    EnergyBreakdown = 18
 }
 
 public enum HistoryEraseKind
@@ -44,7 +53,7 @@ internal readonly record struct CoordinatedErase(
 public sealed partial class VehicleHistoryStore
 {
     private const int ApplicationId = 0x48534853;
-    private const int SchemaVersion = 3;
+    private const int SchemaVersion = 4;
     private const string ScopeFilter = "provider = $provider AND account_id = $account AND vin = $vin";
     private readonly string connectionString;
 
@@ -219,6 +228,123 @@ public sealed partial class VehicleHistoryStore
         return result;
     }
 
+    /// <summary>
+    /// Offers one direct-charger session to history. The stored charging sessions are replayed
+    /// through the domain import set, so an overlapping report for the same charger is the same
+    /// session and is not stored twice. Returns true only when a row was added.
+    /// </summary>
+    public bool ImportChargingSession(TripHistoryScope scope, NormalizedChargingSession session)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(session);
+        if (!session.IsValid || !double.IsFinite(session.EnergyKwh) || session.EnergyKwh <= 0)
+        {
+            return false;
+        }
+
+        using var connection = OpenConnection(connectionString);
+        using var transaction = connection.BeginTransaction(deferred: false);
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        BindScope(command, scope);
+        if (GetPendingErase(connection, command, scope) is not null)
+        {
+            return false;
+        }
+
+        command.CommandText = $"""
+            SELECT payload FROM history_records
+            WHERE {ScopeFilter} AND kind = $kind
+            ORDER BY recorded_ticks DESC, id DESC LIMIT 10000
+            """;
+        command.Parameters.AddWithValue("$kind", (int)HistoryKind.ChargingSession);
+        var import = new ChargingSessionImportSet();
+        using (var reader = command.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                if (StoredChargingSession(reader.GetString(0), session.ChargerId) is { } stored)
+                {
+                    import.Import(stored);
+                }
+            }
+        }
+
+        if (!import.Import(session))
+        {
+            transaction.Commit();
+            return false;
+        }
+
+        command.Parameters.Clear();
+        BindScope(command, scope);
+        command.CommandText = """
+            INSERT INTO history_records (provider, account_id, vin, kind, recorded_ticks, payload)
+            VALUES ($provider, $account, $vin, $kind, $ticks, $payload)
+            """;
+        command.Parameters.AddWithValue("$kind", (int)HistoryKind.ChargingSession);
+        command.Parameters.AddWithValue("$ticks", session.StartedAt.UtcTicks);
+        command.Parameters.AddWithValue("$payload", JsonSerializer.Serialize(new
+        {
+            id = Guid.NewGuid().ToString("N"),
+            startedAt = session.StartedAt,
+            endedAt = session.EndedAt,
+            energyKwh = session.EnergyKwh,
+            energyKwhKnown = true,
+            wallboxEnergyKwh = session.EnergyKwh,
+            hasWallbox = true,
+            place = "home",
+            costManuallyEdited = false,
+            wallboxEndedAt = session.EndedAt,
+            wallboxChargerID = session.ChargerId,
+            lifecycleState = "completed",
+            source = "directCharger"
+        }));
+        command.ExecuteNonQuery();
+        transaction.Commit();
+        return true;
+    }
+
+    /// <summary>A stored session as the import set sees it. A row written from vehicle telemetry
+    /// has no charger id, so it takes this import's charger: both describe the same plug-in.</summary>
+    private static NormalizedChargingSession? StoredChargingSession(string payload, string fallbackChargerId)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(payload);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("startedAt", out var startedHolder)
+                || startedHolder.ValueKind != JsonValueKind.String
+                || !DateTimeOffset.TryParse(startedHolder.GetString(), CultureInfo.InvariantCulture,
+                    DateTimeStyles.RoundtripKind, out var started)
+                || !root.TryGetProperty("endedAt", out var endedHolder)
+                || endedHolder.ValueKind != JsonValueKind.String
+                || !DateTimeOffset.TryParse(endedHolder.GetString(), CultureInfo.InvariantCulture,
+                    DateTimeStyles.RoundtripKind, out var ended)
+                || ended <= started)
+            {
+                return null;
+            }
+
+            var energy = root.TryGetProperty("energyKwh", out var energyHolder)
+                && energyHolder.ValueKind == JsonValueKind.Number
+                && energyHolder.TryGetDouble(out var kwh)
+                && double.IsFinite(kwh) && kwh > 0
+                    ? kwh : 0;
+            var charger = root.TryGetProperty("wallboxChargerID", out var chargerHolder)
+                && chargerHolder.ValueKind == JsonValueKind.String
+                && chargerHolder.GetString() is { Length: > 0 } id
+                    ? id : fallbackChargerId;
+            return NormalizedChargingSession.Measured(
+                ChargerKind.HomeAssistant, charger, started, ended, energy);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     public long Count(TripHistoryScope scope, HistoryKind? kind = null)
     {
         ArgumentNullException.ThrowIfNull(scope);
@@ -378,6 +504,26 @@ public sealed partial class VehicleHistoryStore
         {
             id.Value = candidate;
             changed += delete.ExecuteNonQuery();
+        }
+
+        return changed;
+    }
+
+    /// <summary>Removes the durable reading cache for one scope, for a privacy or sign-out change.</summary>
+    public long ClearCache(TripHistoryScope scope)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        using var connection = OpenConnection(connectionString);
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA secure_delete = ON";
+        command.ExecuteNonQuery();
+        command.CommandText = $"DELETE FROM history_records WHERE {ScopeFilter} AND kind = $kind";
+        BindScope(command, scope);
+        command.Parameters.AddWithValue("$kind", (int)HistoryKind.Cache);
+        var changed = command.ExecuteNonQuery();
+        if (changed > 0)
+        {
+            Compact(command);
         }
 
         return changed;
@@ -836,6 +982,8 @@ public sealed partial class VehicleHistoryStore
             ) STRICT;
             CREATE INDEX IF NOT EXISTS history_records_by_scope
                 ON history_records (provider, account_id, vin, kind, recorded_ticks DESC, id DESC);
+            CREATE INDEX IF NOT EXISTS history_records_by_scope_recorded
+                ON history_records (provider, account_id, vin, recorded_ticks DESC);
             CREATE TABLE IF NOT EXISTS pending_erasures (
                 provider TEXT NOT NULL,
                 account_id TEXT NOT NULL,

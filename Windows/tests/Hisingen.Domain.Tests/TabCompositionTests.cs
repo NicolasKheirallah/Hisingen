@@ -31,6 +31,58 @@ public sealed class TabCompositionTests
     }
 
     [TestMethod]
+    public void TheRuntimePlanFollowsTheReadersTabOrderAndVisibility()
+    {
+        var composition = TabComposition.Default;
+        var shipped = TabRuntimePlan.Build(composition);
+        CollectionAssert.AreEqual(
+            new[] { ViewSurface.Now, ViewSurface.Plan, ViewSurface.Log, ViewSurface.Car },
+            shipped.Select(tab => tab.Surface!.Value).ToArray());
+        Assert.AreEqual(BuiltInTab.Vehicle, shipped[0].Ref.BuiltIn);
+        CollectionAssert.AreEqual(
+            TabCatalog.DefaultItems(BuiltInTab.Vehicle).Where(item =>
+                composition.Shows(item, TabRef.Vehicle)).ToArray(),
+            shipped[0].Items.ToArray());
+
+        composition.HiddenTabs.Add(BuiltInTab.Controls);
+        composition.MoveTab(TabRef.Info, -3);
+        var reduced = TabRuntimePlan.Build(composition);
+        CollectionAssert.AreEqual(
+            new[] { ViewSurface.Car, ViewSurface.Log, ViewSurface.Now },
+            reduced.Select(tab => tab.Surface!.Value).ToArray());
+        Assert.IsNull(TabRuntimePlan.Surface(reduced, ViewSurface.Plan));
+    }
+
+    [TestMethod]
+    public void TheRuntimePlanComposesACustomTabFromItsOwnCards()
+    {
+        var composition = TabComposition.Default;
+        var custom = composition.AddCustomTab("Weekend", "car.side");
+        composition.AddItem(TabItemId.VehicleCharging, custom);
+        composition.AddItem(TabItemId.VehicleHero, custom);
+        composition.SetItem(TabItemId.VehicleCharging, shown: false, custom);
+
+        var plan = TabRuntimePlan.Build(composition);
+        var tab = plan.Single(entry => entry.Ref == custom);
+
+        Assert.IsTrue(tab.IsCustom);
+        Assert.IsNull(tab.Surface);
+        Assert.AreEqual("Weekend", tab.Title);
+        CollectionAssert.Contains(tab.Cards.ToArray(), TabItemId.VehicleHero);
+        CollectionAssert.DoesNotContain(tab.Cards.ToArray(), TabItemId.VehicleCharging);
+    }
+
+    [TestMethod]
+    public void AHeaderInThePlanIsNotACard()
+    {
+        var plan = TabRuntimePlan.Build(TabComposition.Default);
+        var now = TabRuntimePlan.Surface(plan, ViewSurface.Now)!;
+
+        CollectionAssert.Contains(now.Items.ToArray(), TabItemId.VehicleSwitcher);
+        CollectionAssert.DoesNotContain(now.Cards.ToArray(), TabItemId.VehicleSwitcher);
+    }
+
+    [TestMethod]
     public void AliasesResolveToTheirCanonicalCards()
     {
         Assert.AreEqual(TabItemId.ControlsChargingPlanner,

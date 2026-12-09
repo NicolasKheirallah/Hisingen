@@ -35,126 +35,59 @@ namespace Hisingen.App;
 
 public sealed partial class MainWindow
 {
-    private static readonly string[] TrayCommandKeys =
-    [
-        TrayCommandCatalog.Lock, TrayCommandCatalog.Unlock, TrayCommandCatalog.StartClimate,
-        TrayCommandCatalog.StopClimate, TrayCommandCatalog.StartAirCleaning, TrayCommandCatalog.Flash, TrayCommandCatalog.Honk,
-        TrayCommandCatalog.HonkFlash, TrayCommandCatalog.UnlockTrunk,
-        TrayCommandCatalog.OpenTailgate, TrayCommandCatalog.CloseTailgate,
-        TrayCommandCatalog.CloseWindows, TrayCommandCatalog.VentWindows,
-        TrayCommandCatalog.ChargeNow, TrayCommandCatalog.StopCharging,
-        TrayCommandCatalog.ChargeTimer, TrayCommandCatalog.ClimateTimer,
-        TrayCommandCatalog.DeleteClimateTimer, TrayCommandCatalog.ScheduleOtaTwoHours,
-        TrayCommandCatalog.ScheduleOtaEightHours, TrayCommandCatalog.ScheduleOtaTwelveHours,
-        TrayCommandCatalog.InstallOta, TrayCommandCatalog.CancelOta,
-        TrayCommandCatalog.SaveCurrentLocation
-    ];
+    private const uint WmSysCommand = 0x0112;
+    private const uint MfString = 0x00000000;
+    private const uint MfSeparator = 0x00000800;
+    private const uint SystemMenuRefresh = 0x9001;
+    private const uint SystemMenuSettings = 0x9002;
+    private const uint SystemMenuUpdates = 0x9003;
+    private const uint SystemMenuAbout = 0x9004;
+    private const uint SystemMenuQuit = 0x9005;
 
-    private string TrayCommandLabel(string key) => key switch
-    {
-        TrayCommandCatalog.Lock => Localized("RemoteCommand.Lock", "Lock"),
-        TrayCommandCatalog.Unlock => Localized("RemoteCommand.Unlock", "Unlock"),
-        TrayCommandCatalog.StartClimate => Localized(
-            "RemoteCommand.StartClimate", "Start climate"),
-        TrayCommandCatalog.StopClimate => Localized(
-            "RemoteCommand.StopClimate", "Stop climate"),
-        TrayCommandCatalog.StartAirCleaning => Localized("RemoteCommand.StartPreCleaning", "Start air cleaning"),
-        TrayCommandCatalog.Flash => Localized("RemoteCommand.FlashLights", "Flash lights"),
-        TrayCommandCatalog.Honk => Localized("RemoteCommand.HonkHorn", "Honk"),
-        TrayCommandCatalog.HonkFlash => Localized("RemoteCommand.HonkAndFlash", "Honk and flash"),
-        TrayCommandCatalog.UnlockTrunk => Localized("RemoteCommand.UnlockTrunk", "Unlock trunk"),
-        TrayCommandCatalog.OpenTailgate => Localized("RemoteCommand.OpenTailgate", "Open tailgate"),
-        TrayCommandCatalog.CloseTailgate => Localized("RemoteCommand.CloseTailgate", "Close tailgate"),
-        TrayCommandCatalog.CloseWindows => Localized("RemoteCommand.CloseWindows", "Close windows"),
-        TrayCommandCatalog.VentWindows => Localized("RemoteCommand.OpenWindows", "Open windows"),
-        TrayCommandCatalog.ChargeNow => Localized(
-            "RemoteCommand.StartChargingOverride", "Charge now"),
-        TrayCommandCatalog.StopCharging => Localized(
-            "RemoteCommand.StopChargingOverride", "Stop charging"),
-        TrayCommandCatalog.ChargeTimer => Localized(
-            "RemoteCommand.SetGlobalChargeTimer", "Set charge timer"),
-        TrayCommandCatalog.ClimateTimer => Localized(
-            "RemoteCommand.SetClimateTimer", "Set climate timer"),
-        TrayCommandCatalog.DeleteClimateTimer => Localized(
-            "RemoteCommand.DeleteClimateTimer", "Delete climate timer"),
-        TrayCommandCatalog.ScheduleOtaTwoHours =>
-            Localized("RemoteCommand.ScheduleOta", "Schedule software update") + " · 2 h",
-        TrayCommandCatalog.ScheduleOtaEightHours =>
-            Localized("RemoteCommand.ScheduleOta", "Schedule software update") + " · 8 h",
-        TrayCommandCatalog.ScheduleOtaTwelveHours =>
-            Localized("RemoteCommand.ScheduleOta", "Schedule software update") + " · 12 h",
-        TrayCommandCatalog.InstallOta => Localized(
-            "RemoteCommand.InstallOtaNow", "Install software now"),
-        TrayCommandCatalog.CancelOta => Localized(
-            "RemoteCommand.CancelOta", "Cancel software installation"),
-        _ => Localized(
-            "RemoteCommand.CreateChargeLocationAtCar", "Save current location")
-    };
+    private bool systemMenuInstalled;
+    private string? trayCriticalLabel;
 
-    /// <summary>Rebuilt on every menu open so a row's reason and target follow the live session.</summary>
-    private Hisingen.App.Platform.TrayMenuModel BuildTrayCommandModel()
-    {
-        var scope = session?.SelectedScope();
-        if (scope is null || lastNowSnapshot?.IsSignedIn != true || lastNowSnapshot.SelectedCarId != VehicleId(scope))
-        {
-            return Hisingen.App.Platform.TrayMenuModel.Empty;
-        }
-
-        var vehicleId = VehicleId(scope);
-        var rows = TrayCommandKeys.Select(key =>
-        {
-            var fallback = TrayCommandLabel(key);
-            var definition = TrayCommandCatalog.Find(key)!;
-            var label = definition.Command == CommandCase.ScheduleOta
-                ? fallback
-                : Localized($"RemoteCommand.{definition.Command}", fallback);
-            var row = TrayCommandCatalog.Create(key, vehicleId, label);
-            string? reason = row.DisabledReason;
-            if (reason is null && (commandRouter is null || ownerVerifier is null || commandSink is null
-                || CommandFeature.For(row.Command) is null))
-            {
-                reason = Localized("QuickControlUnavailable", "Remote commands aren't connected in this session. Nothing was sent.");
-            }
-            else if (reason is null && commandRouter is { } router && CommandFeature.For(row.Command) is { } mapped)
-            {
-                try
-                {
-                    var request = new CommandRequest(row.Command, scope, row.Parameters,
-                        AppFeatures.Id(mapped), row.Command.ToString(), false);
-                    var availability = router.Describe(request);
-                    if (commandSink?.Supports(row.Command, scope) != true)
-                    {
-                        reason = Localized("QuickControlProviderUnavailable",
-                            "The selected car service cannot send this command in this build. Nothing will be sent.");
-                    }
-                    else
-                    {
-                        reason = availability.BlockingStatus == CommandStatus.DeniedCapability && availability.GrantAvailable
-                            ? (Application.Current as App)?.CommandDiscoveryBlocker() ?? availability.Reason
-                            : availability.Blocked ? availability.Reason : null;
-                    }
-                }
-                catch (Exception exception)
-                {
-                    StartupLog.Write("tray-command-availability", exception);
-                    reason = Localized("QuickControlUnavailable", "Remote commands aren't connected in this session. Nothing was sent.");
-                }
-            }
-
-            return new TrayCommandRequest(row.Command, row.VehicleId, row.Label, row.Parameters,
-                reason, row.KeyHint, row.HelpText, row.AccessibilityName);
-        }).ToArray();
-        return new Hisingen.App.Platform.TrayMenuModel(
-            (TrayCommandGroup[])[new TrayCommandGroup(Localized("TrayMenuQuickControls", "Quick Controls"), rows)], [], []);
-    }
+    /// <summary>
+    /// Rebuilt on every menu open so a row's direction, reason and target follow the live
+    /// session. The host composes the rows because it owns the schedules, software state and
+    /// per-car readings the submenus need.
+    /// </summary>
+    private Hisingen.App.Platform.TrayMenuModel BuildTrayCommandModel() =>
+        (Application.Current as App)?.BuildTrayCommandModel(lastNowSnapshot)
+        ?? Hisingen.App.Platform.TrayMenuModel.Empty;
 
     /// <summary>The tray only requests work; the same authority and sink handle it as a Now tap.</summary>
     private async void OnTrayCommandRequested(TrayCommandRequest request)
     {
-        if (!request.IsEnabled || commandRouter is null || ownerVerifier is null || commandSink is null
+        if (!request.IsEnabled)
+        {
+            if (request.DisabledReason is { Length: > 0 } reason)
+            {
+                ShowTrayOutcome(new CommandMessage(reason));
+            }
+
+            return;
+        }
+
+        if (request.Invoke is { } custom)
+        {
+            try
+            {
+                custom();
+            }
+            catch (Exception exception)
+            {
+                StartupLog.Write("tray-custom-action", exception);
+                ShowTrayOutcome(new CommandMessage(Localized("QuickControlFailed", "The command failed.")));
+            }
+
+            return;
+        }
+
+        if (commandRouter is null || ownerVerifier is null || commandSink is null
             || session?.SelectedScope() is not { } scope || VehicleId(scope) != request.VehicleId)
         {
-            ShowCommandNotice(new CommandMessage(Localized("QuickControlNoCar",
+            ShowTrayOutcome(new CommandMessage(Localized("QuickControlNoCar",
                 "Select a car first. Nothing was sent.")));
             return;
         }
@@ -171,7 +104,7 @@ public sealed partial class MainWindow
             RequiresConfirmation: false);
         if (!commandDispatchGate.Wait(0))
         {
-            ShowCommandNotice(new CommandMessage(Localized(
+            ShowTrayOutcome(new CommandMessage(Localized(
                 "QuickControlAlreadyPending",
                 "Another vehicle command is still pending. Check its status before trying again.")));
             return;
@@ -188,7 +121,7 @@ public sealed partial class MainWindow
                 $"command {request.Command} -> {result.Status}"));
             if (session.SelectedScope() == scope)
             {
-                ShowCommandNotice(MessageFor(request.Command, result, sink.LastError));
+                ShowTrayOutcome(MessageFor(request.Command, result, sink.LastError, sink.LastStage));
             }
         }
         catch (Exception exception)
@@ -196,7 +129,7 @@ public sealed partial class MainWindow
             StartupLog.Write("tray-command", exception);
             if (session?.SelectedScope() == scope)
             {
-                ShowCommandNotice(new CommandMessage(Localized("QuickControlFailed", "The command failed.")));
+                ShowTrayOutcome(new CommandMessage(Localized("QuickControlFailed", "The command failed.")));
             }
         }
         finally
@@ -205,10 +138,60 @@ public sealed partial class MainWindow
         }
     }
 
+    /// <summary>
+    /// An outcome is always kept in the shell notice so opening the window later can still show
+    /// it. While the window is hidden the same sentence also goes to a native banner, because a
+    /// notice inside a hidden window is invisible.
+    /// </summary>
+    private void ShowTrayOutcome(CommandMessage message)
+    {
+        ShowCommandNotice(message);
+        if (AppWindow.IsVisible)
+        {
+            // P3-38: the outcome row sits at the top of the expanded shell.
+            ScrollCurrentPageToTop();
+        }
+
+        if (AppWindow.IsVisible
+            && expandedPresenter.State != OverlappedPresenterState.Minimized)
+        {
+            return;
+        }
+
+        (Application.Current as App)?.NotifyTrayCommandOutcome(
+            message.Text, session?.SelectedScope()?.Vin);
+    }
+
+    /// <summary>Shows the expanded window and asks for the name the car will store.</summary>
+    internal void BeginTrayLocationEditor(TripHistoryScope scope)
+    {
+        if (Application.Current is App app)
+        {
+            OpenTrayLocationEditor(app, scope,
+                Localized("TraySaveCurrentLocation", "Save Current Location…"));
+        }
+    }
+
     private string TooltipFor(string key)
     {
         var localized = Localized(key, string.Empty);
         return string.IsNullOrEmpty(localized) ? staticTrayTooltip : localized;
+    }
+
+    /// <summary>A tray copy or maps outcome uses the shell's normal notice area.</summary>
+    internal void ShowTrayActionNotice(string message)
+    {
+        if (!string.IsNullOrWhiteSpace(message))
+        {
+            ShowCommandNotice(new CommandMessage(message));
+        }
+    }
+
+    /// <summary>The persistent Update available row opens the same destination the header menu uses.</summary>
+    internal void OpenUpdateSettings()
+    {
+        SelectSettings();
+        settingsPage?.SelectDestination("updates");
     }
 
     private TrayMenuInputs trayMenuInputs = TrayMenuInputs.Empty;
@@ -232,7 +215,11 @@ public sealed partial class MainWindow
     private global::Hisingen.Domain.TrayMenuModel ComposeTrayMenu() =>
         TrayMenuComposer.Compose(trayMenuInputs, TrayText(), static _ => false, DateTimeOffset.UtcNow);
 
-    /// <summary>Applies one host-supplied status. A charging-to-idle change starts the completion dwell.</summary>
+    /// <summary>
+    /// Applies one host-supplied status. A charging-to-idle change starts the completion dwell.
+    /// The tooltip is the tray icon's accessible name, so the title carries the critical
+    /// condition even when the offline glyph outranks it.
+    /// </summary>
     private void UpdateTrayStatus(TrayStatusInputs? inputs = null, TripHistoryScope? scope = null)
     {
         if (trayIcon is null)
@@ -243,22 +230,43 @@ public sealed partial class MainWindow
         try
         {
             // No inputs means re-evaluate (activation, show, hide), never "the car is at rest".
+            if (inputs is { } signals)
+            {
+                trayCriticalLabel = signals.AlarmTriggered
+                    ? Localized("TrayCriticalAlarm", "Alarm triggered")
+                    : signals.ChargingFault
+                        ? Localized("TrayCriticalChargingFault", "Charging fault")
+                        : null;
+            }
+
             var now = DateTimeOffset.UtcNow;
-            var status = inputs is { } signals
-                ? trayStatus.Update(signals, now, scope is null ? null : VehicleId(scope))
+            var status = inputs is { } supplied
+                ? trayStatus.Update(supplied, now, scope is null ? null : VehicleId(scope))
                 : trayStatus.Current(now);
             var menu = trayMenuInputs.ChargeFinishAt <= now
                 ? trayMenuInputs with { ChargeFinishAt = null }
                 : trayMenuInputs;
             var showDetails = preferences?.Get(PreferenceKeys.TrayVehicleTooltip) != false;
+            var title = TrayTooltipTitle(status);
             if (!showDetails)
             {
                 menu = menu with { HasCar = false, ChargeFinishAt = null };
             }
-            trayIcon.SetStatus(
-                preferences?.Get(PreferenceKeys.TrayStatusIcon) != false ? status.GlyphKey : TrayGlyphKey.Normal,
-                TrayMenuComposer.ComposeTooltip(
-                    menu, TrayText(), status.State, TooltipFor(status.TooltipKey), staticTrayTooltip));
+
+            var glyph = preferences?.Get(PreferenceKeys.TrayStatusIcon) != false
+                ? status.GlyphKey : TrayGlyphKey.Normal;
+            trayIcon.SetTint(preferences?.Get(SettingsPreferences.TintMenuBarIcon) != false);
+            if (showDetails
+                && (Application.Current as App)?.TrayFleetTooltipFor(title) is { } fleet)
+            {
+                trayIcon.SetFleetStatus(glyph, fleet);
+            }
+            else
+            {
+                trayIcon.SetStatus(glyph, TrayMenuComposer.ComposeTooltip(
+                    menu, TrayText(), status.State, title, staticTrayTooltip));
+            }
+
             trayStatusTimer?.Stop();
             var deadline = trayStatus.NextChange(now);
             if (showDetails && status.State == TrayState.Charging && menu.ChargeFinishAt is { } finish
@@ -286,20 +294,104 @@ public sealed partial class MainWindow
         }
     }
 
+    private string TrayTooltipTitle(TrayStatus status)
+    {
+        var stateText = TooltipFor(status.TooltipKey);
+        if (trayCriticalLabel is not { Length: > 0 } critical)
+        {
+            return stateText;
+        }
+
+        return status.State == TrayState.Warning ? critical : critical + " · " + stateText;
+    }
+
     private void InstallTrayRestartHook()
     {
         try
         {
             trayRestartMessage = RegisterWindowMessage("TaskbarCreated");
+            var hwnd = WindowNative.GetWindowHandle(this);
             if (trayRestartMessage != 0)
             {
-                trayRestartHooked = SetWindowSubclass(
-                    WindowNative.GetWindowHandle(this), trayRestartProcedure, 2, 0);
+                trayRestartHooked = SetWindowSubclass(hwnd, trayRestartProcedure, 2, 0);
             }
+
+            // P3-04/P1-14: the window system menu is the native Windows equivalent of the header
+            // menu. It is reachable from Alt+Space and the title-bar icon, so the same groups stay
+            // available when the in-app header is not.
+            InstallSystemMenu(hwnd);
         }
         catch (Exception exception)
         {
             StartupLog.Write("tray-restart-hook", exception);
+        }
+    }
+
+    private void InstallSystemMenu(nint hwnd)
+    {
+        if (systemMenuInstalled)
+        {
+            return;
+        }
+
+        try
+        {
+            var menu = GetSystemMenu(hwnd, false);
+            if (menu == 0)
+            {
+                return;
+            }
+
+            if (!AppendMenu(menu, MfSeparator, 0, null)
+                || !AppendMenu(menu, MfString, SystemMenuRefresh, "&" + Localized("TrayMenuRefresh", "Refresh"))
+                || !AppendMenu(menu, MfString, SystemMenuSettings, "&" + Localized("TrayMenuSettings", "Settings")))
+            {
+                return;
+            }
+
+            if (!AppendMenu(menu, MfString, SystemMenuUpdates, "&" + Localized("TrayMenuCheckForUpdates", "Check for Updates")))
+            {
+                return;
+            }
+
+            if (!AppendMenu(menu, MfString, SystemMenuAbout, "&" + Localized("MenuAbout", "About Hisingen")))
+            {
+                return;
+            }
+
+            if (AppendMenu(menu, MfSeparator, 0, null)
+                && AppendMenu(menu, MfString, SystemMenuQuit, Localized("QuitHisingen", "Quit Hisingen")))
+            {
+                systemMenuInstalled = true;
+            }
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("system-menu", exception);
+        }
+    }
+
+    private bool HandleSystemMenuCommand(uint command)
+    {
+        switch (command)
+        {
+            case SystemMenuRefresh:
+                RequestRefresh();
+                return true;
+            case SystemMenuSettings:
+                SelectSettings();
+                return true;
+            case SystemMenuUpdates:
+                OpenUpdateSettings();
+                return true;
+            case SystemMenuAbout:
+                _ = ShowAboutDialogAsync();
+                return true;
+            case SystemMenuQuit:
+                (Application.Current as App)?.RequestQuit();
+                return true;
+            default:
+                return false;
         }
     }
 
@@ -328,6 +420,12 @@ public sealed partial class MainWindow
         nint window, uint message, nuint wParam, nint lParam, nuint id, nuint reference)
     {
         TaskbarProgress?.HandleMessage(message);
+        if (message == WmSysCommand
+            && HandleSystemMenuCommand((uint)wParam & 0xFFF0))
+        {
+            return 0;
+        }
+
         if (trayRestartMessage != 0 && message == trayRestartMessage)
         {
             DispatcherQueue.TryEnqueue(() =>
@@ -351,4 +449,10 @@ public sealed partial class MainWindow
 
         return result;
     }
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern nint GetSystemMenu(nint window, bool revert);
+
+    [DllImport("user32.dll", EntryPoint = "AppendMenuW", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern bool AppendMenu(nint menu, uint flags, nuint id, string? text);
 }

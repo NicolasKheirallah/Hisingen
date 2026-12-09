@@ -18,6 +18,19 @@ public readonly record struct SettingsActionResult(
     public static SettingsActionResult Fail(string message) => new(false, message);
 }
 
+/// <summary>What the host can prove about one account, without reading a secret into the panel.</summary>
+public enum SettingsAccountHealthState
+{
+    Connected,
+    ReadOnly,
+    SignInRequired,
+    Unavailable
+}
+
+/// <summary>A short, already-localized health line for one account row.</summary>
+public readonly record struct AccountHealthSummary(
+    SettingsAccountHealthState State, string Title, string Detail);
+
 public enum SettingsAccountAction
 {
     SignIn,
@@ -50,12 +63,13 @@ public sealed class AccountActionArgs : EventArgs
     public string Vin { get; init; } = string.Empty;
     public string ClientId { get; init; } = string.Empty;
     public string ClientSecret { get; init; } = string.Empty;
+    public string ApiKey { get; init; } = string.Empty;
     public SettingsSignOutScope Scope { get; init; } = SettingsSignOutScope.Account;
     public bool EraseLocalHistory { get; init; }
     public TaskCompletionSource<SettingsActionResult>? Completion { get; init; }
 
     public override string ToString() =>
-        $"AccountActionArgs({Action}, {Provider}, account=redacted, secret=redacted)";
+        $"AccountActionArgs({Action}, {Provider}, account=redacted, secret=redacted, apiKey=redacted)";
 }
 
 /// <summary>One provider scope as the host knows it. Granted is never inferred from a UI choice.</summary>
@@ -105,7 +119,24 @@ public enum SettingsDataWipeScope
     Vehicle,
     Account,
     LocationEverywhere,
-    DerivedOnly
+    DerivedOnly,
+    Everything
+}
+
+public enum SettingsBackupAction
+{
+    ExportLocalBackup,
+    RestoreLocalBackup,
+    ImportMacHistory
+}
+
+/// <summary>One backup or restore request. The file path is chosen by the panel; the host owns
+/// the stores and reports the verified outcome.</summary>
+public sealed class BackupActionArgs : EventArgs
+{
+    public required SettingsBackupAction Action { get; init; }
+    public required string Path { get; init; }
+    public TaskCompletionSource<SettingsActionResult>? Completion { get; init; }
 }
 
 public sealed class DataWipeArgs : EventArgs
@@ -177,6 +208,9 @@ public sealed class SettingsServiceContext
 
     public IReadOnlyList<FleetVehicle> Vehicles { get; set; } = [];
 
+    /// <summary>The host's proof of an account's current health. Absent means the panel says so.</summary>
+    public Func<string, string, AccountHealthSummary>? ReadAccountHealth { get; set; }
+
     public Func<(string Status, IReadOnlyList<AuthorizationScopeSummary> Grants)>? ReadRemoteStatus { get; set; }
     public event Action? RemoteStatusChanged;
     public void RefreshRemoteStatus() => RemoteStatusChanged?.Invoke();
@@ -191,6 +225,9 @@ public sealed class SettingsServiceContext
 
     /// <summary>Redacted API log lines supplied by the host for the inspector.</summary>
     public IReadOnlyList<string> ApiLogEntries { get; set; } = [];
+
+    /// <summary>Clears the host's redacted API log. Absent means the clear action stays disabled.</summary>
+    public Action? ClearApiLog { get; set; }
 
     /// <summary>False until a host supplies a real updater; Check now stays disabled with a reason.</summary>
     public bool UpdateCheckAvailable { get; set; }

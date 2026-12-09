@@ -34,6 +34,17 @@ internal static class VehiclePreferenceStore
         Map(preferences, SettingsPreferences.VehicleThemes, vin)
             .GetValueOrDefault(Key(vin), string.Empty);
 
+    /// <summary>A brand-wide default between the per-car override and the global theme.</summary>
+    public static string BrandTheme(PreferencesStore preferences, string provider) =>
+        preferences.Get(BrandThemeKey(provider));
+
+    public static void SetBrandTheme(PreferencesStore preferences, string provider, string rawId) =>
+        preferences.Set(BrandThemeKey(provider), rawId);
+
+    private static PreferenceDescriptor<string> BrandThemeKey(string provider) => new(
+        "theme_for_" + provider.Trim().ToLowerInvariant(), string.Empty,
+        value => string.IsNullOrWhiteSpace(value) ? string.Empty : value.Trim());
+
     public static void SetTheme(PreferencesStore preferences, string vin, string rawId)
     {
         var map = Map(preferences, SettingsPreferences.VehicleThemes, vin);

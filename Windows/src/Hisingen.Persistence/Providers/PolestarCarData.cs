@@ -28,7 +28,26 @@ public sealed record CarSoftware(
     string? Title,
     string State,
     DateTimeOffset? UpdatedAt,
-    DateTimeOffset? ScheduledAt);
+    DateTimeOffset? ScheduledAt,
+    string? ReleaseNotes = null)
+{
+    /// <summary>Minutes until the scheduled install, when the Scheduler service reported one.</summary>
+    public int? ScheduleRelativeMinutes { get; init; }
+
+    /// <summary>The Scheduler service's SetBy enum: 0 unknown, 1 app, 2 car display, 3 cloud.</summary>
+    public int? ScheduleSetBy { get; init; }
+
+    /// <summary>The scheduled software id, kept even when GetSoftwareInfo reported no version.</summary>
+    public string? SoftwareId { get; init; }
+}
+
+/// <summary>The OTA Scheduler service's answer beside GetSoftwareInfo. Every member stays null
+/// when the scheduler did not report it.</summary>
+internal sealed record CarSoftwareSchedule(
+    DateTimeOffset? ScheduledAt,
+    int? RelativeMinutes,
+    int? SetBy,
+    string? SoftwareId);
 
 public sealed record CarTrips(
     double? OdometerKm,
@@ -85,7 +104,8 @@ public sealed record PolestarCarData(
     IReadOnlyList<PlanSchedule>? GlobalChargingSchedules = null,
     IReadOnlyList<PlanSchedule>? ClimateSchedules = null,
     ClimateScheduleObservation? ClimateObservation = null,
-    IReadOnlyList<PlanSchedule>? LocationSchedules = null)
+    IReadOnlyList<PlanSchedule>? LocationSchedules = null,
+    int UnauthorizedStatus = 0)
 {
     /// <summary>The car's own timers, or null when neither timer read has answered.</summary>
     public IReadOnlyList<PlanSchedule>? Schedules =>
@@ -104,7 +124,8 @@ public sealed record PolestarCarData(
         GlobalChargingSchedules ?? previous.GlobalChargingSchedules,
         ClimateSchedules ?? previous.ClimateSchedules,
         ClimateSchedules is null ? previous.ClimateObservation : ClimateObservation,
-        LocationSchedules ?? previous.LocationSchedules);
+        LocationSchedules ?? previous.LocationSchedules,
+        UnauthorizedStatus != 0 ? UnauthorizedStatus : previous.UnauthorizedStatus);
 }
 
 public sealed record ClimateScheduleObservation(DateTimeOffset ObservedAt, bool Complete);

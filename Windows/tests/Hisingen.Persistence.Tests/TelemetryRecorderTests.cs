@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Hisingen.Domain;
 using Hisingen.Persistence.History;
 using Hisingen.Persistence.Preferences;
 using Hisingen.Persistence.Refresh;
@@ -229,6 +230,44 @@ public sealed class TelemetryRecorderTests
         Assert.IsFalse(document.RootElement.GetProperty("values").TryGetProperty("latitude", out _));
         Assert.IsFalse(document.RootElement.GetProperty("values").TryGetProperty("longitude", out _));
     }
+
+    [TestMethod]
+    public void ChargingHistoryStaysOffUntilTheReaderOptsIn()
+    {
+        var preferences = new PreferencesStore(preferencesPath);
+        var trips = new TripHistoryStore(tripPath);
+        var history = new VehicleHistoryStore(historyPath);
+        var recorder = new TelemetryRecorder(trips, history, preferences, now: () => Epoch);
+
+        var off = recorder.BeginRefresh(Vehicle)!;
+        Assert.IsFalse(recorder.Record(off, Charging(Epoch, DomainChargingState.Charging, 6_000)));
+        Assert.AreEqual(0L, history.Count(Vehicle, HistoryKind.ChargingSession));
+        Assert.AreEqual(0L, history.Count(Vehicle, HistoryKind.ChargingSample));
+
+        preferences.Set(PreferenceKeys.StoreChargingHistory, true);
+        var start = recorder.BeginRefresh(Vehicle)!;
+        Assert.IsTrue(recorder.Record(start,
+            Charging(Epoch.AddMinutes(1), DomainChargingState.Charging, 6_000)));
+        var complete = recorder.BeginRefresh(Vehicle)!;
+        Assert.IsTrue(recorder.Record(complete,
+            Charging(Epoch.AddMinutes(2), DomainChargingState.Complete, 0)));
+
+        var session = history.Read(Vehicle, HistoryKind.ChargingSession).Single();
+        using var document = JsonDocument.Parse(session.Payload);
+        Assert.AreEqual(Epoch.AddMinutes(1),
+            document.RootElement.GetProperty("startedAt").GetDateTimeOffset());
+        Assert.AreEqual(1L, history.Count(Vehicle, HistoryKind.ChargingSession));
+    }
+
+    private static ReadingSnapshot Charging(
+        DateTimeOffset at, DomainChargingState state, double watts) =>
+        new(at, new Dictionary<string, double?>(StringComparer.Ordinal)
+        {
+            [VehicleReadouts.ChargingStateKey] = (int)state,
+            ["chargingPowerWatts"] = watts,
+            [NowTelemetry.ChargingReportedAt] = at.ToUnixTimeSeconds(),
+            [NowTelemetry.ChargingPowerReportedAt] = at.ToUnixTimeSeconds()
+        }, []);
 
     private static ReadingSnapshot Reading(double odometer) =>
         new(Epoch, new Dictionary<string, double?>(StringComparer.Ordinal) { ["odometerKm"] = odometer }, []);

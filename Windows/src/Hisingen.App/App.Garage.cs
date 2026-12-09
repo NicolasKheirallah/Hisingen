@@ -1,3 +1,4 @@
+using Hisingen.App.Views;
 using Hisingen.App.Views.Settings;
 using Hisingen.Domain;
 using Hisingen.Persistence.Refresh;
@@ -17,6 +18,50 @@ public sealed partial class App
         }
 
         return string.IsNullOrWhiteSpace(name) ? vehicle.Vin : name;
+    }
+
+    /// <summary>The model title the hero shows, kept apart from the reader's nickname.</summary>
+    private static string? VehicleModelTitle(FleetVehicle vehicle)
+    {
+        var model = !string.IsNullOrWhiteSpace(vehicle.Build?.ModelName)
+            ? vehicle.Build!.ModelName
+            : vehicle.Label;
+        if (string.IsNullOrWhiteSpace(model))
+        {
+            return null;
+        }
+
+        var year = vehicle.Build?.ModelYear?.Trim();
+        return string.IsNullOrWhiteSpace(year) ? model.Trim() : model.Trim() + " · " + year;
+    }
+
+    /// <summary>
+    /// The title and badge text the Appearance settings choose. The page receives already
+    /// formatted strings so it never re-reads a preference or invents a missing value.
+    /// </summary>
+    private NowVehiclePresentation? NowPresentationOf(FleetVehicle vehicle, bool redacted)
+    {
+        if (preferences is not { } prefs)
+        {
+            return null;
+        }
+
+        var presentation = SettingsPreferences.Presentation(prefs);
+        var nickname = VehiclePreferenceStore.Nickname(prefs, vehicle.Vin);
+        var model = vehicle.Build?.ModelName ?? vehicle.Label;
+        var year = vehicle.Build?.ModelYear;
+        var registration = vehicle.Build?.RegistrationNumber;
+        var title = VehiclePresentation.Title(
+            VehiclePresentation.ParseLabelFormat(presentation.VehicleLabelFormat),
+            nickname, registration, model, year, vehicle.Provider, redacted);
+        return new NowVehiclePresentation(
+            title,
+            VehiclePresentation.ModelBadge(title, model, year),
+            VehiclePresentation.RegistrationBadge(title, registration, redacted),
+            presentation.ModelBadgePosition,
+            presentation.RegistrationBadgePosition,
+            presentation.ReadingsPosition,
+            presentation.FirstReading);
     }
 
     internal void ApplyGaragePreferences()

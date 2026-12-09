@@ -22,19 +22,31 @@ public sealed record DetectedTrip(
     double? StartLatitude,
     double? StartLongitude,
     double? EndLatitude,
-    double? EndLongitude);
+    double? EndLongitude,
+    bool IsReconciledGap = false);
 
+/// <summary>Turns ascending telemetry into trips with the same counter rules as the macOS ledger.
+/// Movement must come from a plausible distance source; a source switch can either continue the
+/// trip (odometer falling back or trip meters swapping) or end it (a trip meter going back to the
+/// odometer), and a long silence normally ends a trip unless the caller asks to reconcile it.</summary>
 public static class TripSegmentation
 {
     private const double MinimumDistanceKm = 0.05;
     private const double MaximumDistanceKm = 2_000;
     private static readonly TimeSpan MaximumGap = TimeSpan.FromMinutes(45);
 
-    /// <summary>Detects the newest trips from readings in ascending timestamp order.</summary>
+    private enum DistanceSource
+    {
+        Odometer,
+        Automatic,
+        Manual
+    }
+
     public static IReadOnlyList<DetectedTrip> Detect(
         IReadOnlyList<TripReading> readings,
         string vin,
-        int limit)
+        int limit,
+        bool includeReconciledGaps = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(limit);
         if (limit == 0 || readings.Count < 2)
@@ -42,32 +54,39 @@ public static class TripSegmentation
             return [];
         }
 
-        var recent = new Queue<DetectedTrip>();
-        TripReading? first = null;
-        TripReading? last = null;
-        var distanceKm = 0d;
-        var consumption = new SampleAverage();
-        var temperature = new SampleAverage();
+        var trips = new List<DetectedTrip>();
+        TripReading? segmentStart = null;
+        TripReading? segmentEnd = null;
+        var segmentDistance = 0d;
+        DistanceSource? distanceSource = null;
+        var temperatureTotal = 0d;
+        var temperatureCount = 0;
+        var consumptionTotal = 0d;
+        var consumptionCount = 0;
+        var hasCounterTransition = false;
 
-        void FinishTrip()
+        void FinishSegment()
         {
-            if (first is not null && last is not null)
+            if (segmentStart is { } start && segmentEnd is { } end
+                && segmentDistance >= MinimumDistanceKm)
             {
-                if (recent.Count == limit)
-                {
-                    recent.Dequeue();
-                }
-
-                recent.Enqueue(new DetectedTrip(
-                    FormattableString.Invariant($"{first.Id}-{last.Id}"), vin,
-                    first.Timestamp, last.Timestamp, distanceKm, consumption.Value, temperature.Value,
-                    first.Latitude, first.Longitude, last.Latitude, last.Longitude));
+                trips.Add(new DetectedTrip(
+                    FormattableString.Invariant($"{start.Id}-{end.Id}"), vin,
+                    start.Timestamp, end.Timestamp, segmentDistance,
+                    hasCounterTransition && consumptionCount > 0
+                        ? consumptionTotal / consumptionCount : null,
+                    temperatureCount > 0 ? temperatureTotal / temperatureCount : null,
+                    start.Latitude, start.Longitude, end.Latitude, end.Longitude));
             }
 
-            first = last = null;
-            distanceKm = 0;
-            consumption = default;
-            temperature = default;
+            segmentStart = null;
+            segmentEnd = null;
+            segmentDistance = 0;
+            temperatureTotal = 0;
+            temperatureCount = 0;
+            consumptionTotal = 0;
+            consumptionCount = 0;
+            hasCounterTransition = false;
         }
 
         for (var index = 1; index < readings.Count; index++)
@@ -75,50 +94,138 @@ public static class TripSegmentation
             var start = readings[index - 1];
             var end = readings[index];
             var gap = end.Timestamp - start.Timestamp;
-            var distance = PlausibleDelta(start.OdometerKm, end.OdometerKm)
-                ?? PlausibleDelta(start.TripAutomaticKm, end.TripAutomaticKm)
-                ?? PlausibleDelta(start.TripManualKm, end.TripManualKm);
+            var odometerDelta = Delta(start.OdometerKm, end.OdometerKm);
+            var automaticDelta = Delta(start.TripAutomaticKm, end.TripAutomaticKm);
+            var manualDelta = Delta(start.TripManualKm, end.TripManualKm);
 
-            if (distance is null || gap < TimeSpan.Zero || gap > MaximumGap)
+            if (gap < TimeSpan.Zero || gap > MaximumGap)
             {
-                FinishTrip();
+                FinishSegment();
+                distanceSource = null;
+                if (includeReconciledGaps && gap > MaximumGap
+                    && odometerDelta is >= 1.0 and < MaximumDistanceKm)
+                {
+                    var averageTemperature = Average(
+                        start.AmbientTemperatureCelsius, end.AmbientTemperatureCelsius);
+                    trips.Add(new DetectedTrip(
+                        FormattableString.Invariant($"{start.Id}-{end.Id}-gap"), vin,
+                        start.Timestamp, end.Timestamp, odometerDelta.Value, null,
+                        averageTemperature, start.Latitude, start.Longitude,
+                        end.Latitude, end.Longitude, IsReconciledGap: true));
+                }
+
                 continue;
             }
 
-            first ??= start;
-            last = end;
-            distanceKm += distance.Value;
-            if (gap > TimeSpan.Zero)
+            var deltas = new List<(DistanceSource Source, double Distance)>(3);
+            if (odometerDelta is { } odometer && odometer < MaximumDistanceKm)
             {
-                consumption.Add(end.AverageConsumption ?? start.AverageConsumption);
-                temperature.Add(end.AmbientTemperatureCelsius ?? start.AmbientTemperatureCelsius);
+                deltas.Add((DistanceSource.Odometer, odometer));
+            }
+
+            if (automaticDelta is { } automatic && automatic < MaximumDistanceKm)
+            {
+                deltas.Add((DistanceSource.Automatic, automatic));
+            }
+
+            if (manualDelta is { } manual && manual < MaximumDistanceKm)
+            {
+                deltas.Add((DistanceSource.Manual, manual));
+            }
+
+            (DistanceSource Source, double Distance)? continued = null;
+            if (distanceSource is { } previousSource)
+            {
+                foreach (var item in deltas)
+                {
+                    if (item.Source == previousSource)
+                    {
+                        continued = item;
+                        break;
+                    }
+                }
+            }
+
+            var movement = continued
+                ?? (deltas.FirstOrDefault(item => item.Distance >= MinimumDistanceKm) is { } candidate
+                    && candidate.Distance > 0 ? candidate : null);
+            var counterAdvanced = movement is { Distance: >= MinimumDistanceKm };
+            if (distanceSource is { } previous && movement is { Distance: > 0 } moved && previous != moved.Source)
+            {
+                var fallbackMovesAwayFromOdometer = previous == DistanceSource.Odometer;
+                var switchesTripMeters = previous != DistanceSource.Odometer
+                    && moved.Source != DistanceSource.Odometer;
+                if (fallbackMovesAwayFromOdometer || switchesTripMeters)
+                {
+                    hasCounterTransition = true;
+                }
+                else
+                {
+                    FinishSegment();
+                    distanceSource = null;
+                }
+            }
+
+            var movingBetweenOdometerTicks = movement?.Source == DistanceSource.Odometer
+                && deltas.Any(item => item.Source != DistanceSource.Odometer
+                    && item.Distance >= MinimumDistanceKm);
+            if (!counterAdvanced && !movingBetweenOdometerTicks)
+            {
+                FinishSegment();
+                continue;
+            }
+
+            if (movement is { } chosen)
+            {
+                distanceSource = chosen.Source;
+                segmentStart ??= start;
+                segmentEnd = end;
+                if (counterAdvanced)
+                {
+                    segmentDistance += chosen.Distance;
+                }
+            }
+
+            if (end.AverageConsumption is { } consumption)
+            {
+                consumptionTotal += consumption;
+                consumptionCount++;
+            }
+
+            if (gap == TimeSpan.Zero)
+            {
+                continue;
+            }
+
+            var temperature = end.AmbientTemperatureCelsius ?? start.AmbientTemperatureCelsius;
+            if (temperature is { } value)
+            {
+                temperatureTotal += value;
+                temperatureCount++;
             }
         }
 
-        FinishTrip();
-        return recent.Reverse().ToArray();
+        FinishSegment();
+        return trips.Count <= limit ? trips.AsEnumerable().Reverse().ToArray()
+            : trips.Skip(trips.Count - limit).Reverse().ToArray();
     }
 
-    private static double? PlausibleDelta(double? start, double? end)
+    private static double? Delta(double? start, double? end)
     {
-        var delta = end - start;
-        return delta is >= MinimumDistanceKm and < MaximumDistanceKm ? delta : null;
-    }
-
-    private struct SampleAverage
-    {
-        private double total;
-        private int count;
-
-        public readonly double? Value => count > 0 ? total / count : null;
-
-        public void Add(double? sample)
+        if (start is not { } current || end is not { } next)
         {
-            if (sample is { } value)
-            {
-                total += value;
-                count++;
-            }
+            return null;
         }
+
+        var delta = next - current;
+        return delta >= 0 ? delta : null;
     }
+
+    private static double? Average(double? first, double? second) => (first, second) switch
+    {
+        ({ } a, { } b) => (a + b) / 2,
+        ({ } a, null) => a,
+        (null, { } b) => b,
+        _ => null
+    };
 }

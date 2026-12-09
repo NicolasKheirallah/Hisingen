@@ -25,7 +25,8 @@ public sealed partial class LogPage
         var hasData = !isLoading && terminalState == LogPeriodStatus.HasData;
         var emptyPeriod = !isLoading && terminalState == LogPeriodStatus.NothingInRange;
         var hasMeasuredSummary = rangeSessions.Count > 0 || rangeTrips.Count > 0;
-        SummaryPanel.Visibility = emptyPeriod || hasData && hasMeasuredSummary
+        SummaryPanel.Visibility = Composed(TabItemId.HistoryOverview)
+            && (emptyPeriod || hasData && hasMeasuredSummary)
             ? Visibility.Visible
             : Visibility.Collapsed;
         if (SummaryPanel.Visibility != Visibility.Visible)
@@ -47,6 +48,23 @@ public sealed partial class LogPage
             ? Text("LogSessionCountOne", "1 session")
             : string.Format(CultureInfo.CurrentCulture, Text("LogSessionCountMany", "{0} sessions"), sessionCount);
         PeriodLabel.Text = Text("LogEnergyLabel.Text", "Energy charged") + " · " + PeriodText + " · " + sessions;
+        // The split is the same pure calculation the trends total uses, so home and public energy
+        // cannot disagree with the figure above them.
+        if (HistoryInsights.HomePublicCostSplit(
+                rangeSessions, ratePolicy, fallbackPricePerKwh, format.CurrencySymbol) is { } split
+            && split.TotalSessionCount > 0)
+        {
+            var splitFormat = string.IsNullOrWhiteSpace(split.Currency)
+                ? format
+                : format with { CurrencySymbol = split.Currency };
+            static string Bucket(ChargingCostSplit.Bucket bucket, FormatPolicy money, FormatPolicy energyFormat) =>
+                energyFormat.FormatEnergy(bucket.EnergyKwh) + " (" + money.FormatCurrency(bucket.Amount) + ")";
+            PeriodLabel.Text += " · " + string.Format(
+                CultureInfo.CurrentCulture,
+                Text("LogHomePublicSplit", "Home {0} · Public {1}"),
+                Bucket(split.Home, splitFormat, format),
+                Bucket(split.PublicCharging, splitFormat, format));
+        }
 
         RefreshComparisons(totals);
         RefreshDailyChart();
@@ -61,41 +79,56 @@ public sealed partial class LogPage
     }
 
     /// <summary>
-    /// The three comparisons: this period's figure over the previous calendar month's figure.
-    /// A figure that cannot be known reads as unavailable, never as zero.
+    /// The three comparisons: this period's figure over the equal-length period immediately
+    /// before it. Comparing a partial period against a whole calendar month made every figure
+    /// look like a collapse; equal spans keep the comparison honest.
     /// </summary>
     private void RefreshComparisons(PeriodTotals totals)
     {
-        var anchor = period == HistoryPeriod.All ? filterNow : currentRange.End.AddTicks(-1);
-        var local = TimeZoneInfo.ConvertTime(anchor, format.HomeZone);
-        var previous = new DateTime(local.Year, local.Month, 1).AddMonths(-1);
-        var previousKey = previous.ToString("yyyy-MM", CultureInfo.InvariantCulture);
-        var previousSessions = sessions
-            .Where(session => MonthKeyOf(session.StartedAt) == previousKey).ToArray();
-        var previousTrips = trips
-            .Where(trip => !hiddenTripIds.Contains(trip.Id) && MonthKeyOf(trip.EndedAt) == previousKey).ToArray();
+        var span = period == HistoryPeriod.All
+            ? TimeSpan.Zero
+            : currentRange.Duration;
+        var previousStart = span > TimeSpan.Zero ? currentRange.Start - span : currentRange.Start;
+        var previousEnd = currentRange.Start;
+        var previousSessions = span > TimeSpan.Zero
+            ? sessions.Where(session => session.StartedAt >= previousStart && session.StartedAt < previousEnd).ToArray()
+            : Array.Empty<HistoryChargingSession>();
+        var previousTrips = span > TimeSpan.Zero
+            ? trips.Where(trip => !hiddenTripIds.Contains(trip.Id)
+                && trip.EndedAt >= previousStart && trip.EndedAt < previousEnd).ToArray()
+            : Array.Empty<DetectedTrip>();
         var last = Totals(previousSessions, previousTrips);
-        var monthName = previous.ToString("MMMM", CultureInfo.CurrentCulture);
+        var previousLabel = span > TimeSpan.Zero
+            ? DateRangeLabel(previousStart, previousEnd)
+            : Text("LogNoPreviousPeriod", "no earlier period");
 
         SetComparison(CostFigure, CostLabel, totals.Cost is { } cost ? format.FormatCurrency(cost) : null,
-            Text("LogCostLabel.Text", "Charging cost"), monthName,
+            Text("LogCostLabel.Text", "Charging cost"), previousLabel,
             last.Cost is { } previousCost ? format.FormatCurrency(previousCost) : null);
         SetComparison(RateFigure, RateLabel, totals.AverageRate is { } rate ? format.FormatCurrency(rate) : null,
-            Text("LogRateLabel.Text", "Average per kWh"), monthName,
+            Text("LogRateLabel.Text", "Average per kWh"), previousLabel,
             last.AverageRate is { } previousRate ? format.FormatCurrency(previousRate) : null);
         SetComparison(PerHundredFigure, PerHundredLabel,
-            totals.PerHundredKm is { } per ? format.FormatEnergy(per) : null,
-            Text("LogPer100Label.Text", "Per 100 km"), monthName,
-            last.PerHundredKm is { } previousPer ? format.FormatEnergy(previousPer) : null);
+            totals.DrivingKwhPer100Km is { } per ? format.FormatConsumption(per) : null,
+            Text("LogConsumptionPer100Label.Text", "Driving consumption"), previousLabel,
+            last.DrivingKwhPer100Km is { } previousPer ? format.FormatConsumption(previousPer) : null);
     }
 
-    private void SetComparison(TextBlock figure, TextBlock label, string? value, string title, string monthName, string? previous)
+    private string DateRangeLabel(DateTimeOffset start, DateTimeOffset end)
+    {
+        var homeStart = TimeZoneInfo.ConvertTime(start, format.HomeZone);
+        var homeEnd = TimeZoneInfo.ConvertTime(end.AddTicks(-1), format.HomeZone);
+        return homeStart.ToString("d MMM", CultureInfo.CurrentCulture) + " – "
+            + homeEnd.ToString("d MMM yyyy", CultureInfo.CurrentCulture);
+    }
+
+    private void SetComparison(TextBlock figure, TextBlock label, string? value, string title, string previousPeriod, string? previous)
     {
         figure.Style = StyleFor(value is null ? "LogMutedComparisonStyle" : "LogComparisonFigureStyle");
         figure.Text = value ?? Text("LogUnavailable", "Unavailable");
         var previousText = previous ?? Text("LogUnavailable", "Unavailable");
         label.Text = string.Format(CultureInfo.CurrentCulture,
-            Text("LogComparisonLabel.Text", "{0} · {1} {2}"), title, monthName, previousText);
+            Text("LogComparisonLabel.Text", "{0} · {1}: {2}"), title, previousPeriod, previousText);
     }
 
     /// <summary>Energy, distance and cost for a set of records. Only priced sessions feed the average rate.</summary>
@@ -123,24 +156,23 @@ public sealed partial class LogPage
         }
 
         var distance = tripRecords.Sum(trip => trip.DistanceKm);
-        return new PeriodTotals(energy, pricedEnergy, cost, distance, knownEnergy);
+        return new PeriodTotals(energy, pricedEnergy, cost, distance, knownEnergy,
+            HistoryInsights.DrivingKwhPer100Km(tripRecords));
     }
-
-    /// <summary>The calendar month of an instant in the reader's zone, as yyyy-MM.</summary>
-    private string MonthKeyOf(DateTimeOffset instant) =>
-        TimeZoneInfo.ConvertTime(instant, format.HomeZone).ToString("yyyy-MM", CultureInfo.InvariantCulture);
 
     private void RefreshLists()
     {
         // Rows carry the selected flag, so they are rebuilt whenever the selection can have changed.
         BuildRows();
         var hasData = !isLoading && terminalState == LogPeriodStatus.HasData;
-        var activityAllowsTrips = activityFilter is "all" or "trips";
-        var activityAllowsSessions = activityFilter is "all" or "charging";
-        var showTrips = hasData && TripsVisibility == Visibility.Visible && activityAllowsTrips;
-        var showSessions = hasData && SessionsVisibility == Visibility.Visible && activityAllowsSessions;
+        var showTrips = hasData && TripsVisibility == Visibility.Visible;
+        var showSessions = hasData && SessionsVisibility == Visibility.Visible;
 
         TripsSection.Visibility = showTrips ? Visibility.Visible : Visibility.Collapsed;
+        var filteringTrips = tripSearch.Length > 0;
+        TripsEmpty.Text = filteringTrips
+            ? Text("LogNoMatchingTrips", "No trips match this search.")
+            : Text("LogNoTrips", "No trips in this period.");
         TripsEmpty.Visibility = visibleTrips.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         TripItems.ItemsSource = tripRows;
         TripMoreButton.Visibility = visibleTrips.Count > tripsShown ? Visibility.Visible : Visibility.Collapsed;
@@ -153,6 +185,11 @@ public sealed partial class LogPage
         SessionFilterPanel.Visibility = showSessions && filteredSessions.Count > 0
             ? Visibility.Visible
             : Visibility.Collapsed;
+        var filteringSessions = sessionSearch.Length > 0 || placeFilter != "all"
+            || monthFilter != "all" || timeFilter != "all" || peakFilter != "all";
+        SessionsEmpty.Text = filteringSessions
+            ? Text("LogNoMatchingSessions", "No charging sessions match these filters.")
+            : Text("LogNoSessions", "No charging sessions in this period.");
         SessionsEmpty.Visibility = visibleSessions.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         SessionItems.ItemsSource = sessionRows;
         SessionMoreButton.Visibility = visibleSessions.Count > sessionsShown ? Visibility.Visible : Visibility.Collapsed;
@@ -203,7 +240,8 @@ public sealed partial class LogPage
             HistoryGroup.Cabin => kind is LogObservationKind.AirCleaning
                 or LogObservationKind.AirQuality or LogObservationKind.CabinTemperature,
             HistoryGroup.Status => kind is LogObservationKind.Warning or LogObservationKind.Activity
-                or LogObservationKind.Tyre or LogObservationKind.Health or LogObservationKind.Other,
+                or LogObservationKind.Tyre or LogObservationKind.Health or LogObservationKind.Other
+                or LogObservationKind.Battery,
             HistoryGroup.EnergyAndFuel => kind == LogObservationKind.Fuel,
             HistoryGroup.Activity => kind is LogObservationKind.Warning or LogObservationKind.Activity
                 or LogObservationKind.Other,
@@ -232,6 +270,7 @@ public sealed partial class LogPage
         RefreshCharts();
         RefreshObservedSections();
         RefreshExportState();
+        RefreshReport();
         RefreshFooter();
     }
 
@@ -246,20 +285,25 @@ public sealed partial class LogPage
     private void RefreshHeaderState()
     {
         var read = terminalState is LogPeriodStatus.HasData or LogPeriodStatus.NothingInRange;
-        StaleStrip.Visibility = context.Offline || !string.IsNullOrWhiteSpace(context.StaleReason)
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-        StaleStripText.Text = string.IsNullOrWhiteSpace(context.StaleReason)
-            ? Text("LogOfflineStrip", "History is offline. Figures are the last readings stored on this device.")
-            : context.StaleReason!.Trim();
+        // A descriptive freshness line is not a stale warning. Offline is the explicit state; an
+        // old reading is treated the same way so a cached snapshot does not look current.
+        var staleByAge = context.LastRefreshAt is { } lastReading
+            && DateTimeOffset.Now - lastReading > TimeSpan.FromMinutes(10);
+        var offline = context.Offline || staleByAge;
+        StaleStrip.Visibility = read && offline ? Visibility.Visible : Visibility.Collapsed;
+        StaleStripText.Text = !string.IsNullOrWhiteSpace(context.StaleReason)
+            ? context.StaleReason!.Trim()
+            : staleByAge && !context.Offline
+                ? Text("LogStaleStrip", "These readings are older than ten minutes. Refresh to check the car again.")
+                : Text("LogOfflineStrip", "History is offline. Figures are the last readings stored on this device.");
 
-        var stale = !string.IsNullOrWhiteSpace(context.StaleReason) || context.Offline;
-        FreshnessText.Visibility = read && (stale || context.LastRefreshAt is not null)
+        FreshnessText.Visibility = read && (offline || context.LastRefreshAt is not null)
             ? Visibility.Visible
             : Visibility.Collapsed;
         FreshnessText.Text = context.LastRefreshAt is { } refresh
             ? Text("LogLastChecked", "Last checked: ") + When(refresh)
-            : Text("LogFreshnessUnavailable", "Refresh time is not reported by this vehicle.");
+            : context.StaleReason?.Trim() ?? Text("LogFreshnessUnavailable",
+                "Refresh time is not reported by this vehicle.");
 
         // Only a range that actually reached the cap has hidden rows. Stored totals outside the
         // range say nothing about what this view drew.

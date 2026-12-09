@@ -46,6 +46,26 @@ public sealed class TripSegmentationTests
         CollectionAssert.AreEqual(expected, TripSegmentation.Detect(readings, item.Vin, item.Limit).ToArray());
     }
 
+    [TestMethod]
+    public void ReconciledGapUsesTheOdometerOnlyWhenRequested()
+    {
+        var readings = new[]
+        {
+            new TripReading(1, DateTimeOffset.UnixEpoch, OdometerKm: 1000, AmbientTemperatureCelsius: 10),
+            new TripReading(2, DateTimeOffset.UnixEpoch.AddMinutes(60), OdometerKm: 1010,
+                AmbientTemperatureCelsius: 20)
+        };
+
+        Assert.AreEqual(0, TripSegmentation.Detect(readings, "VIN", 10).Count);
+        var gap = TripSegmentation.Detect(readings, "VIN", 10, includeReconciledGaps: true);
+
+        Assert.AreEqual(1, gap.Count);
+        Assert.AreEqual("1-2-gap", gap[0].Id);
+        Assert.AreEqual(10, gap[0].DistanceKm, 1e-9);
+        Assert.AreEqual(15, gap[0].AmbientTemperatureCelsius!.Value, 1e-9);
+        Assert.IsTrue(gap[0].IsReconciledGap);
+    }
+
     private sealed record Fixture(long Epoch, string Vin, TripCase[] Cases);
 
     public sealed record TripCase(string Name, int Limit, Reading[] Readings, ExpectedTrip[] Expected)

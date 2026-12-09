@@ -24,7 +24,7 @@ public sealed class SettingsCatalogTests
         "electricity", "electricity", "electricity", "electricity", "electricity", "electricity",
         "tabsAndCards", "tabsAndCards", "tabsAndCards",
         "features", "features", "features", "features",
-        "notifications", "notifications", "privacyData", "privacyData", "privacyData", "privacyData", "updates"
+        "notifications", "notifications", "privacyData", "privacyData", "privacyData", "updates", "updates"
     ];
 
     private static readonly string[] CanonicalTransferableKeys =
@@ -118,6 +118,28 @@ public sealed class SettingsCatalogTests
     }
 
     [TestMethod]
+    public void SearchKeepsLettersFromEveryScriptAndMatchesSectionTitles()
+    {
+        var localized = new SettingsDestination(
+            "localized", "차량 데이터", "features", ["vehicle"], false, null);
+        CollectionAssert.AreEqual(
+            new[] { "localized" },
+            Ids(SettingsSearch.Search("차량", [localized])));
+        CollectionAssert.AreEqual(
+            new[] { "localized" },
+            Ids(SettingsSearch.Search("데이터", [localized])));
+
+        var privacy = SettingsCatalog.All.Where(item => item.Section == "privacyData").ToArray();
+        CollectionAssert.AreEqual(
+            new[] { "privacy", "localData", "backup" },
+            Ids(SettingsSearch.Search("privacy", privacy, "Privacy & data")));
+        var notifications = SettingsCatalog.All.Where(item => item.Section == "notifications").ToArray();
+        CollectionAssert.AreEqual(
+            new[] { "notifications", "plannerAlerts" },
+            Ids(SettingsSearch.Search("notifications", notifications, "Notifications")));
+    }
+
+    [TestMethod]
     public void UnknownQueryReturnsNoDestinations()
     {
         Assert.AreEqual(0, SettingsSearch.Search("qzxwv", SettingsCatalog.All).Count);
@@ -206,7 +228,8 @@ public sealed class SettingsCatalogTests
         foreach (var key in new[]
         {
             "notify_low_battery", "remote_charge_target", "night_rate_start",
-            "electricity_price_per_kwh", "theme_for_volvo"
+            "electricity_price_per_kwh", "grid_tariff_kind", "grid_tariff_fuse",
+            "theme_for_volvo"
         })
         {
             Assert.IsTrue(SettingsResetPolicy.IsTransferable(key), key);
@@ -238,7 +261,7 @@ public sealed class SettingsCatalogTests
     {
         var destination = SettingsCatalog.Find("diagnostics");
         Assert.IsNotNull(destination);
-        Assert.AreEqual("privacyData", destination!.Section);
+        Assert.AreEqual("updates", destination!.Section);
         Assert.IsFalse(destination.RequiresSignIn);
         Assert.IsNull(destination.RequiresFeature);
         Assert.IsTrue(SettingsCatalog.Visible(SettingsCatalog.All, false, new HashSet<string>())

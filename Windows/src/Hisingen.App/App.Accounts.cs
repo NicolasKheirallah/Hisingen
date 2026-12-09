@@ -47,6 +47,11 @@ public sealed partial class App
 
         try
         {
+            if (args.Action == SettingsAccountAction.SignOut && args.Scope == SettingsSignOutScope.Vehicle)
+            {
+                return SignOutVehicleAsync(args);
+            }
+
             if (args.Action == SettingsAccountAction.SignOut && args.Scope == SettingsSignOutScope.Account)
             {
                 var vehicles = providers.Fleet.For(args.Provider, args.AccountId);
@@ -68,6 +73,16 @@ public sealed partial class App
                     return EraseHistoryAfterSignOutAsync(args, vehicles.Select(vehicle => vehicle.Scope).ToArray());
                 }
                 return Task.FromResult(SettingsActionResult.Ok("Signed out."));
+            }
+
+            if (args.Action == SettingsAccountAction.EditCredentials)
+            {
+                return Task.FromResult(SaveProviderCredentials(args));
+            }
+
+            if (args.Action == SettingsAccountAction.TestConnection)
+            {
+                return TestAccountConnectionAsync(args);
             }
 
             if (args.Action == SettingsAccountAction.SetActive)
@@ -94,10 +109,167 @@ public sealed partial class App
         }
     }
 
-    /// <summary>
-    /// True only for a fresh sign-in this launch, when the one-time pass has not been recorded and
-    /// no restored account already carried the reader through it. Never true for an upgrade launch.
-    /// </summary>
+    /// <summary>Stores a provider's client registration in protected storage. A stored set applies at
+    /// the next launch because live transports are built before the window exists.</summary>
+    private SettingsActionResult SaveProviderCredentials(AccountActionArgs args)
+    {
+        if (credentials is null)
+        {
+            return SettingsActionResult.Fail(Localized(
+                "Settings.Account.CredentialsUnavailable",
+                "Protected credential storage is not available in this build."));
+        }
+
+        try
+        {
+            ProviderClientCredentialsStore.Write(
+                credentials, args.Provider, args.ClientId, args.ClientSecret, args.ApiKey);
+            return SettingsActionResult.Ok(Localized(
+                "Settings.Account.CredentialsSaved",
+                "Credentials saved. Restart Hisingen to apply them."));
+        }
+        catch (ArgumentException)
+        {
+            return SettingsActionResult.Fail(Localized(
+                "Settings.Account.CredentialsIncomplete",
+                "Enter the client id and secret. Volvo also needs its API key."));
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("settings-account-credentials", exception);
+            return SettingsActionResult.Fail(Localized(
+                "Settings.Account.CredentialsFailed",
+                "The credentials could not be saved. Nothing changed."));
+        }
+    }
+
+    /// <summary>Asks the provider for the account's car list without selecting or remembering one.</summary>
+    private async Task<SettingsActionResult> TestAccountConnectionAsync(AccountActionArgs args)
+    {
+        if (accounts is null)
+        {
+            return SettingsActionResult.Fail(Localized(
+                "Settings.Account.TestUnavailable", "Account testing is not available in this build."));
+        }
+
+        try
+        {
+            var result = await accounts.TestAsync(args.Provider, args.AccountId);
+            return result switch
+            {
+                AccountConnection.Connected => SettingsActionResult.Ok(Localized(
+                    "Settings.Account.TestConnected", "Connection checked: the account answered and lists at least one car.")),
+                AccountConnection.NoVehicles => SettingsActionResult.Fail(Localized(
+                    "Settings.Account.TestNoVehicles", "The account answered but lists no car.")),
+                AccountConnection.SignInRequired => SettingsActionResult.Fail(Localized(
+                    "Settings.Account.TestSignInRequired", "The saved sign-in is no longer valid. Re-sign in and try again.")),
+                _ => SettingsActionResult.Fail(Localized(
+                    "Settings.Account.TestUnavailableNow", "The provider could not be reached. The saved sign-in was kept."))
+            };
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("settings-account-test", exception);
+            return SettingsActionResult.Fail(Localized(
+                "Settings.Account.TestFailed", "The connection test could not be completed."));
+        }
+    }
+
+    /// <summary>Removes one vehicle from the garage while the account keeps its grants and other cars.</summary>
+    private Task<SettingsActionResult> SignOutVehicleAsync(AccountActionArgs args)
+    {
+        if (preferences is null || providers is null || string.IsNullOrWhiteSpace(args.Vin))
+        {
+            return Task.FromResult(SettingsActionResult.Fail(Localized(
+                "Settings.Account.VehicleSignOutUnavailable", "The vehicle could not be removed.")));
+        }
+
+        try
+        {
+            VehiclePreferenceStore.SetDetached(preferences, args.Vin, true);
+            ApplyGarageVisibility();
+            if (args.EraseLocalHistory && TryGetPreference(SettingsPreferences.EraseOnSignOut, false))
+            {
+                return EraseVehicleAfterSignOutAsync(args);
+            }
+
+            return Task.FromResult(SettingsActionResult.Ok(Localized(
+                "Settings.Account.VehicleSignedOut",
+                "This vehicle was removed. The account stays signed in for your other vehicles.")));
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("settings-account-vehicle-signout", exception);
+            return Task.FromResult(SettingsActionResult.Fail(Localized(
+                "Settings.Account.VehicleSignOutFailed", "The vehicle could not be removed.")));
+        }
+    }
+
+    private async Task<SettingsActionResult> EraseVehicleAfterSignOutAsync(AccountActionArgs args)
+    {
+        var erased = await HandleSettingsDataWipe(new DataWipeArgs
+        {
+            Scope = SettingsDataWipeScope.Vehicle,
+            Provider = args.Provider,
+            AccountId = args.AccountId,
+            Vin = args.Vin
+        });
+        return erased.Succeeded
+            ? SettingsActionResult.Ok(Localized(
+                "Settings.Account.VehicleSignedOutErased",
+                "This vehicle was removed and its saved history was erased."))
+            : SettingsActionResult.Fail(Localized(
+                "Settings.Account.VehicleSignedOutEraseFailed",
+                "This vehicle was removed, but some saved history could not be erased. Retry from SQLite storage."));
+    }
+
+    /// <summary>What the host can prove about an account without moving a token into the panel.</summary>
+    internal AccountHealthSummary ReadSettingsAccountHealth(string provider, string accountId)
+    {
+        if (accounts is null || credentials is null)
+        {
+            return new AccountHealthSummary(
+                SettingsAccountHealthState.Unavailable,
+                Localized("Settings.Account.HealthUnavailableTitle", "Account status unavailable"),
+                Localized("Settings.Account.HealthUnavailableDetail",
+                    "The host did not report a state for this account."));
+        }
+
+        var read = credentials.Read(new CredentialScope(provider, accountId, CredentialGrant.Read));
+        var write = credentials.Read(new CredentialScope(provider, accountId, CredentialGrant.Write));
+        if (read is null && write is null)
+        {
+            return new AccountHealthSummary(
+                SettingsAccountHealthState.SignInRequired,
+                Localized("Settings.Account.HealthSignInTitle", "Sign-in required"),
+                Localized("Settings.Account.HealthSignInDetail",
+                    "The saved sign-in is no longer valid. Re-sign in to continue."));
+        }
+
+        if (providers is null || !providers.IsRegistered(provider))
+        {
+            return new AccountHealthSummary(
+                SettingsAccountHealthState.Unavailable,
+                Localized("Settings.Account.HealthProviderUnavailableTitle", "Provider unavailable"),
+                Localized("Settings.Account.HealthProviderUnavailableDetail",
+                    "This provider is not available in this build."));
+        }
+
+        return write is null
+            ? new AccountHealthSummary(
+                SettingsAccountHealthState.ReadOnly,
+                Localized("Settings.Account.HealthReadOnlyTitle", "Connected · read only"),
+                Localized("Settings.Account.HealthReadOnlyDetail",
+                    "Readings are available. Authorize remote commands to send controls."))
+            : new AccountHealthSummary(
+                SettingsAccountHealthState.Connected,
+                Localized("Settings.Account.HealthConnectedTitle", "Connected"),
+                Localized("Settings.Account.HealthConnectedDetail",
+                    "Readings and remote commands are authorized for this account."));
+    }
+
+    /// <summary>True only for a fresh sign-in this launch, when the one-time pass has not been recorded and
+    /// no restored account already carried the reader through it. Never true for an upgrade launch.</summary>
     public bool SetupPassNeeded =>
         accountPresent && !restoredAccountAtStartup && !setupPassRequested
         && !TryGetPreference(SetupPassCompleteKey, false);
@@ -118,6 +290,24 @@ public sealed partial class App
     }
 
     /// <summary>
+    /// Applies the same feature sets as the macOS pass. Remote controls are never stored in the
+    /// data-feature list: the projection adds them from the separate consent switch.
+    /// </summary>
+    private void ApplySetupPreset(string preset, bool remoteConsent)
+    {
+        if (preferences is null)
+        {
+            return;
+        }
+
+        preferences.Set(PreferenceKeys.EnabledDataFeatures,
+            SetupPresets.FeatureIds(
+                preset,
+                preferences.Get(PreferenceKeys.EnabledDataFeatures),
+                remoteConsent));
+    }
+
+    /// <summary>
     /// Records a completed pass. Only an explicit remote grant writes consent; the two safe
     /// presets never grant or revoke it, and the recorded preset is non-transferable.
     /// </summary>
@@ -132,16 +322,15 @@ public sealed partial class App
         {
             preferences.Set(SetupPassCompleteKey, true);
             var existing = preferences.Get(PreferenceKeys.OnboardingPreset);
-            if (existing is "none" or "")
+            if (preset is "recommended" or "safe" or "remote")
             {
-                var wire = preset switch
+                ApplySetupPreset(preset, remoteConsent);
+                if (existing is "none" or "")
                 {
-                    "safe" => "safe",
-                    "remote" => "remote",
-                    _ => "recommended"
-                };
-                preferences.Set(PreferenceKeys.OnboardingPreset, wire);
+                    preferences.Set(PreferenceKeys.OnboardingPreset, preset);
+                }
             }
+
             if (remoteConsent)
             {
                 preferences.Set(PreferenceKeys.RemoteControlsConsent, true);

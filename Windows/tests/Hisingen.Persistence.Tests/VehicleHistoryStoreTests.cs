@@ -1,3 +1,4 @@
+using Hisingen.Domain;
 using Hisingen.Persistence.History;
 using Hisingen.Persistence.Trips;
 using Microsoft.Data.Sqlite;
@@ -26,6 +27,64 @@ public sealed class VehicleHistoryStoreTests
         {
             File.Delete(filePath + ".bak" + (index == 0 ? string.Empty : "." + index));
         }
+    }
+
+    [TestMethod]
+    public void ACompletedChargingSessionKeepsLocationPriceAndWallboxMetadata()
+    {
+        var store = new VehicleHistoryStore(filePath);
+        var revision = store.BeginWriter(Vehicle)!;
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision,
+            new ChargingObservation(Epoch, DomainChargingState.Charging, 11_000, 40,
+                LocationName: "Home",
+                WallboxEnergyKwh: 9.5,
+                WallboxCost: 21.4,
+                SpotCost: 12.3,
+                StoredCost: 18.8,
+                TariffPricePerKwh: 1.85,
+                CurrencySymbol: "SEK")));
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision,
+            new ChargingObservation(Epoch.AddMinutes(20), DomainChargingState.Complete, null, 52)));
+
+        var record = store.Read(Vehicle, HistoryKind.ChargingSession).Single();
+        using var document = System.Text.Json.JsonDocument.Parse(record.Payload);
+        var root = document.RootElement;
+        Assert.AreEqual("Home", root.GetProperty("locationName").GetString());
+        Assert.AreEqual(9.5, root.GetProperty("wallboxEnergyKwh").GetDouble(), 0.001);
+        Assert.AreEqual(21.4, root.GetProperty("wallboxCost").GetDouble(), 0.001);
+        Assert.IsTrue(root.GetProperty("hasWallbox").GetBoolean());
+        Assert.AreEqual(12.3, root.GetProperty("spotCost").GetDouble(), 0.001);
+        Assert.AreEqual(18.8, root.GetProperty("storedCost").GetDouble(), 0.001);
+        Assert.AreEqual(1.85, root.GetProperty("tariffPricePerKwh").GetDouble(), 0.001);
+        Assert.AreEqual("SEK", root.GetProperty("currencySymbol").GetString());
+    }
+
+    [TestMethod]
+    public void UpdatingASessionMergesOnlyTheFactsTheHostSupplies()
+    {
+        var store = new VehicleHistoryStore(filePath);
+        store.Append(Vehicle, HistoryKind.ChargingSession, Epoch,
+            """{"id":"session-1","startedAt":"2026-02-01T08:00:00+00:00","energyKwh":10,"energyKwhKnown":true}""");
+        var other = new TripHistoryScope("example", "account-2", Vehicle.Vin);
+        store.Append(other, HistoryKind.ChargingSession, Epoch, """{"id":"session-1"}""");
+
+        Assert.IsFalse(store.UpdateChargingSessionMetadata(other, "missing",
+            new ChargingSessionMetadata(LocationName: "Elsewhere")));
+        Assert.IsTrue(store.UpdateChargingSessionMetadata(Vehicle, "session-1",
+            new ChargingSessionMetadata(LocationName: "Work", WallboxCost: 14.25,
+                Note: "Paid at the meter", OverstayFee: 6.5)));
+
+        using var document = System.Text.Json.JsonDocument.Parse(
+            store.Read(Vehicle, HistoryKind.ChargingSession).Single().Payload);
+        var root = document.RootElement;
+        Assert.AreEqual("Work", root.GetProperty("locationName").GetString());
+        Assert.AreEqual(14.25, root.GetProperty("wallboxCost").GetDouble(), 0.001);
+        Assert.AreEqual("Paid at the meter", root.GetProperty("note").GetString());
+        Assert.AreEqual(6.5, root.GetProperty("overstayFee").GetDouble(), 0.001);
+        Assert.AreEqual(10, root.GetProperty("energyKwh").GetDouble(), 0.001);
+        Assert.IsFalse(root.TryGetProperty("spotCost", out _));
+        Assert.AreEqual("{\"id\":\"session-1\"}",
+            store.Read(other, HistoryKind.ChargingSession).Single().Payload);
     }
 
     [TestMethod]
@@ -194,9 +253,62 @@ public sealed class VehicleHistoryStoreTests
         }
 
         var store = new VehicleHistoryStore(filePath);
-        Assert.AreEqual(3L, Scalar("PRAGMA user_version"));
+        Assert.AreEqual(4L, Scalar("PRAGMA user_version"));
         Assert.AreEqual(1L, Scalar("SELECT COUNT(*) FROM sqlite_schema WHERE name = 'pending_erasures'"));
         Assert.HasCount(1, store.Read(Vehicle, HistoryKind.Health));
+    }
+
+    [TestMethod]
+    public void VersionThreeUpgradesWithoutLosingNewFamilyRows()
+    {
+        using (var connection = OpenForTest())
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                CREATE TABLE history_records (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    provider TEXT NOT NULL, account_id TEXT NOT NULL, vin TEXT NOT NULL,
+                    kind INTEGER NOT NULL, recorded_ticks INTEGER NOT NULL, payload TEXT NOT NULL
+                ) STRICT;
+                INSERT INTO history_records (provider, account_id, vin, kind, recorded_ticks, payload)
+                    VALUES ('example', 'account-1', 'TEST-VIN', 17, 0, '{"batteryPercent":62}');
+                INSERT INTO history_records (provider, account_id, vin, kind, recorded_ticks, payload)
+                    VALUES ('example', 'account-1', 'TEST-VIN', 12, 0, '{"position":"frontLeft","kilopascals":240}');
+                CREATE TABLE pending_erasures (
+                    provider TEXT NOT NULL, account_id TEXT NOT NULL, vin TEXT NOT NULL,
+                    kind INTEGER NOT NULL, revision TEXT NOT NULL,
+                    PRIMARY KEY (provider, account_id, vin)
+                ) STRICT;
+                CREATE TABLE coordinated_erasures (
+                    provider TEXT NOT NULL, account_id TEXT NOT NULL, vin TEXT NOT NULL,
+                    kind INTEGER NOT NULL, revision TEXT NOT NULL,
+                    PRIMARY KEY (provider, account_id, vin)
+                ) STRICT;
+                CREATE TABLE charging_recording (
+                    provider TEXT NOT NULL, account_id TEXT NOT NULL, vin TEXT NOT NULL,
+                    last_ticks INTEGER NOT NULL, active_session TEXT,
+                    PRIMARY KEY (provider, account_id, vin)
+                ) STRICT;
+                CREATE TABLE recording_epoch (
+                    id INTEGER PRIMARY KEY CHECK (id = 1), revision TEXT NOT NULL,
+                    erased_ticks INTEGER NOT NULL
+                ) STRICT;
+                INSERT INTO recording_epoch VALUES (1, 'revision', 0);
+                CREATE INDEX history_records_by_scope
+                    ON history_records (provider, account_id, vin, kind, recorded_ticks DESC, id DESC);
+                PRAGMA application_id = 1213417555;
+                PRAGMA user_version = 3;
+                """;
+            command.ExecuteNonQuery();
+        }
+
+        var store = new VehicleHistoryStore(filePath);
+
+        Assert.AreEqual(4L, Scalar("PRAGMA user_version"));
+        Assert.AreEqual(1L, Scalar(
+            "SELECT COUNT(*) FROM sqlite_schema WHERE name = 'history_records_by_scope_recorded'"));
+        Assert.HasCount(1, store.Read(Vehicle, HistoryKind.BatteryLevel));
+        Assert.HasCount(1, store.Read(Vehicle, HistoryKind.TyrePressure));
     }
 
     [TestMethod]

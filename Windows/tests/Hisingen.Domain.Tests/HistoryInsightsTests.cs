@@ -485,7 +485,7 @@ public sealed class VehiclePeriodReportTests
     {
         var lines = VehiclePeriodReport.Csv(Input()).Split('\n');
 
-        Assert.AreEqual(4, lines.Length);
+        Assert.AreEqual(5, lines.Length);
         Assert.AreEqual(
             "Type,Date,Distance (km),Energy (kWh),Cost,Currency,Kind,Title,Odometer (km)",
             lines[0]);
@@ -494,6 +494,7 @@ public sealed class VehiclePeriodReportTests
         Assert.AreEqual(
             "maintenance,2026-11-26T09:00:00Z,,,900.00,kr,service,\"Oil, filter\",12345",
             lines[3]);
+        StringAssert.StartsWith(lines[4], "depreciation,");
     }
 
     [TestMethod]
@@ -507,8 +508,9 @@ public sealed class VehiclePeriodReportTests
         };
 
         var lines = VehiclePeriodReport.Csv(input).Split('\n');
-        Assert.AreEqual(2, lines.Length);
+        Assert.AreEqual(3, lines.Length);
         Assert.AreEqual("charging,2026-11-25T02:00:00Z,,10.00,-12.50,kr,,,", lines[1]);
+        StringAssert.StartsWith(lines[2], "depreciation,");
     }
 
     [TestMethod]

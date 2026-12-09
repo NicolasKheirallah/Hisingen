@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.ComponentModel;
+using Hisingen.Persistence.Commands;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Controls;
@@ -7,14 +8,15 @@ using Microsoft.UI.Xaml.Controls;
 namespace Hisingen.App.Views;
 
 /// <summary>
-/// The four receipt states in evidence order: the service accepted the send, the service
-/// acknowledged it, a matching reading was observed, or the outcome could not be confirmed.
-/// A filled success mark belongs only to <see cref="CommandReceiptState.Confirmed"/>.
+/// The receipt states in evidence order: the service accepted the send, the service handed it
+/// to the car, the car completed it, a matching reading was observed, or the outcome could not be
+/// confirmed. A filled success mark belongs only to <see cref="CommandReceiptState.Confirmed"/>.
 /// </summary>
 public enum CommandReceiptState
 {
     Sent,
     Delivered,
+    Completed,
     Confirmed,
     Failed,
     Uncertain
@@ -31,6 +33,8 @@ public sealed class CommandReceiptViewModel : INotifyPropertyChanged
     private CommandReceiptState status;
     private string commandTitleText = string.Empty;
     public string? ReceiptId { get; init; }
+    public CommandCase? Command { get; init; }
+    public int? RequestedValue { get; init; }
     private string commandTitleAutomationName = string.Empty;
     private string detailText = string.Empty;
     private string retryAfterText = string.Empty;
@@ -255,6 +259,8 @@ public sealed partial class CommandReceiptCard : UserControl
             NowResources.Get("CommandReceiptConfirmed", "Text", "Matching vehicle reading observed"),
         CommandReceiptState.Delivered =>
             NowResources.Get("CommandReceiptDelivered", "Text", "Command acknowledged by the vehicle service"),
+        CommandReceiptState.Completed =>
+            NowResources.Get("CommandReceiptCompleted", "Text", "The vehicle completed the command"),
         CommandReceiptState.Failed =>
             NowResources.Get("CommandReceiptFailed", "Text", "Command outcome not confirmed"),
         CommandReceiptState.Uncertain =>
@@ -265,6 +271,7 @@ public sealed partial class CommandReceiptCard : UserControl
     /// <summary>A waiting receipt carries a live cue; a confirmed reading gets the filled mark alone.</summary>
     private Visibility CueVisible(CommandReceiptState current) =>
         current is CommandReceiptState.Sent or CommandReceiptState.Delivered
+            or CommandReceiptState.Completed
             ? Visibility.Visible
             : Visibility.Collapsed;
 
@@ -276,6 +283,7 @@ public sealed partial class CommandReceiptCard : UserControl
     private string Symbol(CommandReceiptState state) => state switch
     {
         CommandReceiptState.Confirmed => "\uEC61",
+        CommandReceiptState.Completed => "\uE930",
         CommandReceiptState.Delivered => "\uEA3A",
         CommandReceiptState.Failed => "\uE783",
         CommandReceiptState.Uncertain => "\uE783",

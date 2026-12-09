@@ -35,7 +35,7 @@ public static class PlanScheduleCommand
         ArgumentNullException.ThrowIfNull(scope);
         CommandCase? command = schedule.Kind switch
         {
-            ScheduleKind.Climate when schedule.BackendId is { Length: > 0 } =>
+            ScheduleKind.Climate when !delete || schedule.BackendId is { Length: > 0 } =>
                 delete ? CommandCase.DeleteClimateTimer : CommandCase.SetClimateTimer,
             ScheduleKind.GlobalCharging when !delete => CommandCase.SetGlobalChargeTimer,
             _ => null
@@ -66,7 +66,8 @@ public static class PlanScheduleCommand
             {
                 if (schedule.EndHour is not int end || end is < 0 or > 23
                     || schedule.EndMinute is not int until || until is < 0 or > 59
-                    || schedule.Weekdays is { Count: > 0 })
+                    || schedule.Weekdays is { Count: > 0 }
+                    || (end == hour && until == minute))
                 {
                     return null;
                 }

@@ -31,8 +31,8 @@ public enum ShellWindowPreset
 public sealed class ShellViewModel
 {
     private const int BaselineDpi = 96;
-    private const int CompactWidthDip = 440;
-    private const int CompactHeightDip = 620;
+    public const int CompactWidthDip = 440;
+    public const int CompactHeightDip = 620;
     private const int AnchorGap = 6;
 
     // Expanded-window presets, in device-independent pixels. The tray panel keeps its own,
@@ -139,10 +139,12 @@ public sealed class ShellViewModel
     }
 
     /// <summary>Places the compact panel against a tray anchor, scaled by DPI and clamped to a monitor.</summary>
-    public static ShellRect CompactBounds(ShellPoint anchor, ShellRect iconBounds, ShellRect workArea, int dpi)
+    public static ShellRect CompactBounds(
+        ShellPoint anchor, ShellRect iconBounds, ShellRect workArea, int dpi,
+        int widthDip = CompactWidthDip, int heightDip = CompactHeightDip)
     {
-        var width = Math.Max(0, Math.Min(Scaled(CompactWidthDip, dpi), workArea.Width));
-        var height = Math.Max(0, Math.Min(Scaled(CompactHeightDip, dpi), workArea.Height));
+        var width = Math.Max(0, Math.Min(Scaled(widthDip, dpi), workArea.Width));
+        var height = Math.Max(0, Math.Min(Scaled(heightDip, dpi), workArea.Height));
         return ClampToWorkArea(new ShellRect(
             AnchorX(anchor, iconBounds, workArea, width),
             AnchorY(anchor, iconBounds, workArea, height),
@@ -150,10 +152,11 @@ public sealed class ShellViewModel
     }
 
     /// <summary>Compact fallback when activation came from a shortcut and no icon bounds exist.</summary>
-    public static ShellRect DefaultCompactBounds(ShellRect workArea, int dpi)
+    public static ShellRect DefaultCompactBounds(
+        ShellRect workArea, int dpi, int widthDip = CompactWidthDip, int heightDip = CompactHeightDip)
     {
-        var width = Math.Max(0, Math.Min(Scaled(CompactWidthDip, dpi), workArea.Width));
-        var height = Math.Max(0, Math.Min(Scaled(CompactHeightDip, dpi), workArea.Height));
+        var width = Math.Max(0, Math.Min(Scaled(widthDip, dpi), workArea.Width));
+        var height = Math.Max(0, Math.Min(Scaled(heightDip, dpi), workArea.Height));
         return ClampToWorkArea(new ShellRect(
             workArea.X + (workArea.Width - width) / 2,
             workArea.Y + workArea.Height - height,

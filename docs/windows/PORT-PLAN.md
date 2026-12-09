@@ -13,6 +13,8 @@ This is the execution checklist. The [feature matrix](FEATURE-PARITY.md) owns th
 
 **WIN-06D and WIN-06E are in progress.** A scoped SQLite history store provides durable records, retention, version upgrades and recoverable erasure; a retention policy adds per-kind horizons and location/session erase scopes. Domain contracts now cover statistics, limit stepping, countdown, charging completion, schedules, readiness, energy/cost attribution, health and cost split. Independent reviews found the generic payload store is not yet full behavioral parity: typed per-domain consumers, store-level retention wiring and a startup resume caller remain. Cross-platform shared vectors exist only for Wave 1, the planner algorithm is unported, and Swift vector execution is pending macOS/Xcode. A typed preferences store covers app-wide, account and per-VIN settings with a recorder consent bridge; individual controls and full source-key mapping belong to WIN-09B/WIN-10G.
 
+**9 Dec 2026 — P1/P2/P3 parity pass implemented.** The 98 P1, 66 P2 and 48 P3 user-facing audit rows are implemented and locally verified; see [IMPLEMENTATION-STATUS.md](IMPLEMENTATION-STATUS.md). The WIN rows below remain the engineering and release ledger, including verification that needs approved vendor accounts, signed packaging and interactive Windows desktop hardware.
+
 ## 1. Baseline and local data
 
 | ID | Priority | Depends on | Status | Acceptance |

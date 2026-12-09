@@ -68,6 +68,33 @@ public static class WindowsUpdateChannel
 {
     public const string PinFileName = "app-installer-uri.txt";
     public const string PackageName = "Hisingen.Windows";
+    public const string NoChannelLabel = "No update channel";
+
+    /// <summary>The channel the running package was bound to, for the Settings footer.</summary>
+    public static string InstalledChannelLabel { get; private set; } = NoChannelLabel;
+
+    public static void RememberInstalledChannel(Uri? source)
+    {
+        InstalledChannelLabel = LabelFor(source);
+    }
+
+    /// <summary>A short label naming the architecture and installer the pinned URI selects.</summary>
+    public static string LabelFor(Uri? source)
+    {
+        if (source is null || !IsSafeChannel(source))
+        {
+            return NoChannelLabel;
+        }
+
+        if (HasArchitecture(source, WindowsPackageArchitecture.Arm64))
+        {
+            return "arm64 App Installer";
+        }
+
+        return HasArchitecture(source, WindowsPackageArchitecture.X64)
+            ? "x64 App Installer"
+            : NoChannelLabel;
+    }
 
     public static bool Matches(Uri? registered, string? pin) =>
         registered?.IsAbsoluteUri == true
@@ -147,8 +174,10 @@ public static class WindowsUpdateChannel
                 WindowsUpdateState.Failed,
             WindowsUpdateEvent.InstallDeferred when state == WindowsUpdateState.UpdateAvailable =>
                 WindowsUpdateState.Deferred,
+            // Failed is retryable on purpose: a refused download or install must not strand the
+            // updater, so the same install event restarts from UpdateAvailable, Deferred or Failed.
             WindowsUpdateEvent.InstallStarted when state is WindowsUpdateState.UpdateAvailable
-                or WindowsUpdateState.Deferred =>
+                or WindowsUpdateState.Deferred or WindowsUpdateState.Failed =>
                 WindowsUpdateState.Installing,
             WindowsUpdateEvent.InstallAccepted when state == WindowsUpdateState.Installing =>
                 WindowsUpdateState.Submitted,

@@ -38,6 +38,10 @@ namespace Hisingen.App;
 
 public sealed partial class App
 {
+    private DateTimeOffset? lastPlannerNoticeWindow;
+    private DateTimeOffset? lastPriceNoticeAt;
+    private DateTimeOffset? lastPriceNoticeSlot;
+
     private void StartRefreshSchedule()
     {
         TryRun("refresh-schedule", () =>
@@ -145,6 +149,8 @@ public sealed partial class App
                 var snapshot = Project(result, previous is not null && ReferenceEquals(previous.Result, result)
                     ? previous.History : refreshedHistory);
                 Present(snapshot);
+                PublishRefreshNotice(result);
+                PublishSnapshotNotifications(snapshot);
                 window?.UpdateSettingsAccounts(accounts?.Accounts ?? Array.Empty<ConnectedAccount>(),
                     providers?.Fleet.Vehicles ?? Array.Empty<FleetVehicle>());
             }
@@ -166,7 +172,6 @@ public sealed partial class App
             ReconcileNowReceipts(result);
             Enqueue(PresentCurrent);
             RequestCarImage(result);
-            PublishRefreshNotice(result);
             // A prune only has scopes once discovery/selection has run, so apply it after a
             // refresh as well as at startup (where it is necessarily a no-op on a fresh install).
             TryRun("retention", () => active.ApplyRetention());
@@ -200,6 +205,7 @@ public sealed partial class App
                     Enrich(RefreshHomeChargerAsync(scope, cancellationToken), "charger-read"),
                     Enrich(RefreshPlannerPricesAsync(result, cancellationToken), "planner-prices"),
                     Enrich(RefreshNowWeatherAsync(result, cancellationToken), "vehicle-weather"),
+                    Enrich(RefreshParkingAddressAsync(result, cancellationToken), "parking-address"),
                     Enrich(RefreshCapabilities(), "command-capabilities")).ConfigureAwait(false);
             }
 
@@ -207,6 +213,7 @@ public sealed partial class App
             {
                 BindAutomation(active);
                 EvaluateStoredRules();
+                _ = EvaluatePlannerAutoStartAsync();
             }
 
             if (cancellationToken.IsCancellationRequested)
@@ -230,8 +237,12 @@ public sealed partial class App
                 return RefreshOutcome.Succeeded(confirmationDelay, addsJitter: false);
             }
 
-            return RefreshOutcome.Succeeded(
-                RefreshCadence.ForReading(result.Reading?.Snapshot, DateTimeOffset.UtcNow));
+            var liveRequested = (TryGetPreference(
+                    PreferenceKeys.EnabledDataFeatures, Array.Empty<string>())
+                ?? Array.Empty<string>()).Contains(AppFeatures.Id(AppFeature.RealTimeUpdates));
+            return RefreshOutcome.Succeeded(liveRequested
+                ? RefreshCadence.LiveInterval
+                : RefreshCadence.ForReading(result.Reading?.Snapshot, DateTimeOffset.UtcNow));
         }
         catch (OperationCanceledException)
         {
@@ -280,6 +291,57 @@ public sealed partial class App
 
         TryRun("notification", () => notifications.Publish(
             new NotificationDraft(kind.Value, title, body, urgent, result.Scope.Vin)));
+    }
+
+    /// <summary>
+    /// Producers for the notices that need the projected planner rather than the raw reading:
+    /// the cheapest window opening and a price above the reader's threshold. Both are deduped by
+    /// window/hour so a refresh loop cannot repeat them.
+    /// </summary>
+    private void PublishSnapshotNotifications(ShellSnapshot snapshot)
+    {
+        if (notifications is null || snapshot.Result.Scope is not { } scope)
+        {
+            return;
+        }
+
+        var now = DateTimeOffset.Now;
+        var figures = snapshot.Figures;
+        if (figures?.CheapestWindowStart?.Value is { } windowStart
+            && TryGetPreference(SettingsPreferences.NotifyPlannerWindow, true)
+            && now >= windowStart.AddMinutes(-TryGetPreference(SettingsPreferences.PlannerLeadMinutes, 15))
+            && now < windowStart
+            && lastPlannerNoticeWindow != windowStart)
+        {
+            lastPlannerNoticeWindow = windowStart;
+            var local = TimeZoneInfo.ConvertTime(windowStart, AppHomeTimeZone().Zone);
+            TryRun("notification-planner", () => notifications.Publish(new NotificationDraft(
+                NotificationKind.PlannerWindowStart,
+                "Charging window starts soon",
+                "The cheapest charging window starts at " + local.ToString("HH:mm", CultureInfo.CurrentCulture) + ".",
+                false,
+                scope.Vin)));
+        }
+
+        var threshold = TryGetPreference(SettingsPreferences.PriceThreshold, 0d);
+        var slot = new DateTimeOffset(now.Ticks - now.Ticks % TimeSpan.TicksPerHour, now.Offset);
+        if (figures?.PriceNow?.Value is { } price && double.IsFinite(price)
+            && TryGetPreference(SettingsPreferences.NotifyPriceThreshold, false)
+            && threshold > 0 && price > threshold
+            && lastPriceNoticeSlot != slot
+            && (lastPriceNoticeAt is not { } last
+                || now - last >= TimeSpan.FromMinutes(TryGetPreference(SettingsPreferences.PriceQuietMinutes, 60))))
+        {
+            lastPriceNoticeAt = now;
+            lastPriceNoticeSlot = slot;
+            var unit = figures.PriceUnit ?? "SEK";
+            TryRun("notification-price", () => notifications.Publish(new NotificationDraft(
+                NotificationKind.PriceAlert,
+                "Electricity price above your threshold",
+                "The current price is " + price.ToString("0.00", CultureInfo.CurrentCulture) + " " + unit + " per kWh.",
+                NotificationPolicy.IsUrgent(NotificationKind.PriceAlert),
+                scope.Vin)));
+        }
     }
 
     /// <summary>Compares this fresh reading with the previous one for the same car.</summary>

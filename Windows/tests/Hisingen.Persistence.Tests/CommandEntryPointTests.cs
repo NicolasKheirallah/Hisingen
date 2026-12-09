@@ -297,14 +297,14 @@ public sealed class CommandEntryPointTests
         Assert.AreEqual(ActivationStatus.Allowed, decision.Status);
         Assert.IsTrue(decision.ShouldPost);
         Assert.AreEqual(draft.Title, decision.Title);
-        Assert.AreEqual(Redactor.Redact(draft, privateDetailsEnabled: true).Body, decision.Body);
+        // Private details replace the whole body with the generic sentence, not a masked copy.
+        Assert.AreEqual(new NotificationPolicy().PrivateDetailsBody, decision.Body);
         Assert.IsFalse(decision.Body.Contains("YV123456789", StringComparison.Ordinal));
         Assert.IsFalse(decision.Body.Contains("57.7089", StringComparison.Ordinal));
         Assert.IsFalse(decision.Body.Contains("11.9746", StringComparison.Ordinal));
         Assert.IsFalse(decision.Body.Contains("Vasagatan", StringComparison.Ordinal));
         Assert.IsFalse(decision.Body.Contains("eyJhbGciOiJIUzI1NiJ9abcdefghij", StringComparison.Ordinal));
-        Assert.IsTrue(decision.Body.Contains("****6789", StringComparison.Ordinal));
-        Assert.IsTrue(decision.Body.Contains("[redacted]", StringComparison.Ordinal));
+        Assert.IsFalse(decision.Body.Contains("****6789", StringComparison.Ordinal));
 
         // Opting into detailed copy keeps the vehicle label but never a location or a token.
         var detailed = new NotificationPublishPolicy().Evaluate(

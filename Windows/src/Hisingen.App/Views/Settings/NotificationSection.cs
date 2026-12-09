@@ -1,3 +1,5 @@
+using Hisingen.App.Platform;
+using Hisingen.Persistence.Notifications;
 using Hisingen.Persistence.Preferences;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -55,6 +57,9 @@ internal sealed class NotificationSection
 
     private readonly PreferencesStore preferences;
     private readonly TextBlock status;
+    private readonly StackPanel muteRows = new() { Spacing = 8 };
+    private readonly List<ToggleSwitch> eventToggles = [];
+    private readonly List<ToggleSwitch> plannerToggles = [];
 
     public NotificationSection(PreferencesStore preferences)
     {
@@ -75,8 +80,15 @@ internal sealed class NotificationSection
         var events = new StackPanel { Spacing = 8 };
         foreach (var (label, descriptor) in EventToggles)
         {
-            events.Children.Add(SettingsUi.Row(label, Toggle(label, descriptor)));
+            var toggle = Toggle(label, descriptor);
+            eventToggles.Add(toggle);
+            events.Children.Add(SettingsUi.Row(label, toggle));
         }
+
+        var badge = Toggle(
+            SettingsUi.Loc("Settings.Notifications.WarningBadge", "Warning badge"),
+            SettingsPreferences.ShowWarningBadge);
+        badge.Toggled += (_, _) => (Application.Current as App)?.RefreshNotificationWarningBadge();
 
         Content = SettingsUi.Rows(
             SettingsUi.Row(
@@ -85,6 +97,9 @@ internal sealed class NotificationSection
             SettingsUi.Stack(test, status),
             SettingsUi.Label(SettingsUi.Loc("Settings.Notifications.Events", "Alerts"), "HisBodyTextStyle"),
             events,
+            SettingsUi.Label(
+                SettingsUi.Loc("Settings.Notifications.PerVehicle", "Per vehicle"), "HisBodyTextStyle"),
+            muteRows,
             SettingsUi.Label(SettingsUi.Loc("Settings.Notifications.Thresholds", "Thresholds"), "HisBodyTextStyle"),
             Number(
                 SettingsUi.Loc("Settings.Notifications.LowBatteryLevel", "Low battery at (%)"),
@@ -110,11 +125,11 @@ internal sealed class NotificationSection
                 SettingsUi.Loc("Settings.Notifications.PrivateDetails", "Private notification details"),
                 Toggle(SettingsUi.Loc("Settings.Notifications.PrivateDetails", "Private notification details"),
                     PreferenceKeys.PrivateNotificationDetails),
-                SettingsUi.Loc("Settings.Note.TakesEffectOnStart", "Takes effect the next time Hisingen starts.")),
+                SettingsUi.Loc("Settings.Notifications.PrivateDetailsNote",
+                    "When on, a banner replaces the body with a generic sentence. Applies to banners posted from now on.")),
             SettingsUi.Row(
                 SettingsUi.Loc("Settings.Notifications.WarningBadge", "Warning badge"),
-                Toggle(SettingsUi.Loc("Settings.Notifications.WarningBadge", "Warning badge"),
-                    SettingsPreferences.ShowWarningBadge)),
+                badge),
             SettingsUi.Row(
                 SettingsUi.Loc("Settings.Notifications.QuietHours", "Quiet hours"),
                 Toggle(SettingsUi.Loc("Settings.Notifications.QuietHours", "Quiet hours"),
@@ -128,9 +143,13 @@ internal sealed class NotificationSection
 
         var windowLabel = SettingsUi.Loc("Settings.Notifications.PlannerWindow", "Planned cheap window");
         var priceLabel = SettingsUi.Loc("Settings.Notifications.PriceThreshold", "Price threshold");
+        var windowToggle = Toggle(windowLabel, SettingsPreferences.NotifyPlannerWindow);
+        var priceToggle = Toggle(priceLabel, SettingsPreferences.NotifyPriceThreshold);
+        plannerToggles.Add(windowToggle);
+        plannerToggles.Add(priceToggle);
         PlannerContent = SettingsUi.Rows(
-            SettingsUi.Row(windowLabel, Toggle(windowLabel, SettingsPreferences.NotifyPlannerWindow)),
-            SettingsUi.Row(priceLabel, Toggle(priceLabel, SettingsPreferences.NotifyPriceThreshold)),
+            SettingsUi.Row(windowLabel, windowToggle),
+            SettingsUi.Row(priceLabel, priceToggle),
             Number(
                 SettingsUi.Loc("Settings.Notifications.PlannerLead", "Planner alert lead (minutes)"),
                 SettingsPreferences.PlannerLeadMinutes, 0, 1_440),
@@ -140,6 +159,15 @@ internal sealed class NotificationSection
             Number(
                 SettingsUi.Loc("Settings.Notifications.PriceQuiet", "Price alert quiet period (minutes)"),
                 SettingsPreferences.PriceQuietMinutes, 15, 720));
+
+        master.Toggled += (_, _) =>
+        {
+            ApplyMasterGate(master.IsOn);
+            (Application.Current as App)?.RefreshNotificationWarningBadge();
+        };
+        ApplyMasterGate(master.IsOn);
+        muteRows.Loaded += (_, _) => PopulateMuteRows();
+        PopulateMuteRows();
     }
 
     public event EventHandler<NotificationTestArgs>? TestRequested;
@@ -235,8 +263,74 @@ internal sealed class NotificationSection
         return SettingsUi.Row(label, combo);
     }
 
+    private void ApplyMasterGate(bool enabled)
+    {
+        foreach (var toggle in eventToggles.Concat(plannerToggles))
+        {
+            toggle.IsEnabled = enabled;
+        }
+    }
+
+    private void PopulateMuteRows()
+    {
+        muteRows.Children.Clear();
+        var app = Application.Current as App;
+        var vehicles = app?.NotificationVehicles ?? [];
+        if (vehicles.Count == 0)
+        {
+            muteRows.Children.Add(SettingsUi.Label(
+                SettingsUi.Loc("Settings.Notifications.NoVehicles",
+                    "Sign in and select a car to choose a per-vehicle mute."),
+                "HisLabelTextStyle",
+                muted: true));
+            return;
+        }
+
+        foreach (var vehicle in vehicles)
+        {
+            var label = string.IsNullOrWhiteSpace(vehicle.Label)
+                ? SettingsUi.Loc("Settings.Notifications.VehicleFallback", "Vehicle")
+                : vehicle.Label!;
+            var toggle = SettingsUi.Toggle(label, app?.IsNotificationMuted(vehicle.Vin) == true);
+            toggle.Toggled += (_, _) => app?.SetNotificationMuted(vehicle.Vin, toggle.IsOn);
+            muteRows.Children.Add(SettingsUi.Row(
+                label,
+                toggle,
+                SettingsUi.Loc("Settings.Notifications.MuteNote",
+                    "A muted car keeps refreshing but sends no banners and adds no warning badge.")));
+        }
+    }
+
     private UIElement PermissionBanner()
     {
+        var app = Application.Current as App;
+        var permission = SettingsUi.Label(
+            NotificationPermissionText.Describe(
+                app?.QueryNotificationPermission() ?? NotificationPermissionState.RegistrationFailed),
+            "HisLabelTextStyle",
+            muted: true);
+        AutomationProperties.SetLiveSetting(permission, AutomationLiveSetting.Polite);
+
+        var request = SettingsUi.Button(
+            SettingsUi.Loc("Settings.Notifications.RequestPermission", "Request notification access…"),
+            SettingsUi.Loc("Settings.Notifications.RequestPermissionHelp",
+                "Register again and report the Windows permission state. Windows has no in-app prompt."));
+        request.Click += async (_, _) =>
+        {
+            request.IsEnabled = false;
+            try
+            {
+                var state = app is null
+                    ? NotificationPermissionState.RegistrationFailed
+                    : await app.RequestNotificationPermissionAsync();
+                permission.Text = NotificationPermissionText.Describe(state);
+            }
+            finally
+            {
+                request.IsEnabled = true;
+            }
+        };
+
         var open = SettingsUi.Button(
             SettingsUi.Loc("Settings.Notifications.OpenSystemSettings", "Open Windows notifications…"),
             SettingsUi.Loc("Settings.Notifications.OpenSystemSettingsHelp",
@@ -249,15 +343,17 @@ internal sealed class NotificationSection
             }
             catch (Exception)
             {
-                status.Text = SettingsUi.Loc("Settings.Notifications.SettingsUnavailable",
+                permission.Text = SettingsUi.Loc("Settings.Notifications.SettingsUnavailable",
                     "Windows notification settings could not be opened.");
             }
         };
-        return SettingsUi.Row(
-            SettingsUi.Loc("Settings.Notifications.Permission", "Notification permission"),
-            open,
-            SettingsUi.Loc("Settings.Notifications.PermissionNote",
-                "If Windows blocks banners, enable them here. A failed registration is reported, never hidden as success."));
+        return SettingsUi.Stack(
+            permission,
+            SettingsUi.Row(
+                SettingsUi.Loc("Settings.Notifications.Permission", "Notification permission"),
+                SettingsUi.Stack(request, open),
+                SettingsUi.Loc("Settings.Notifications.PermissionNote",
+                    "Windows owns the final permission. A failed registration is reported here for packaged and unpackaged builds.")));
     }
 
     private async Task SendTestAsync(Button test)

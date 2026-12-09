@@ -44,6 +44,7 @@ public readonly record struct RefreshOutcome(
 public static class RefreshCadence
 {
     public static readonly TimeSpan ActiveInterval = TimeSpan.FromSeconds(120);
+    public static readonly TimeSpan LiveInterval = TimeSpan.FromSeconds(30);
     public static readonly TimeSpan IdleInterval = TimeSpan.FromSeconds(600);
     public static readonly TimeSpan VehicleAsleepInterval = VehicleRefreshInterval.OfflineInterval;
     public static readonly TimeSpan AvailabilityStaleAfter = TimeSpan.FromSeconds(1_800);

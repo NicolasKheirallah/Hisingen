@@ -119,6 +119,42 @@ public sealed class AccountSessions(
     }
 
     /// <summary>
+    /// Checks the saved grant and asks the provider for the account's car list without changing
+    /// the selected car or remembering anything. A retired grant reports SignInRequired.
+    /// </summary>
+    public async Task<AccountConnection> TestAsync(
+        string provider, string accountId, CancellationToken cancellationToken = default)
+    {
+        var identity = new CredentialScope(provider, accountId, CredentialGrant.Read);
+        provider = identity.Provider;
+        accountId = identity.AccountId;
+        if (credentials.Read(identity) is null)
+        {
+            return AccountConnection.SignInRequired;
+        }
+
+        try
+        {
+            var cars = await providers.DiscoverAsync(provider, accountId, cancellationToken)
+                .ConfigureAwait(false);
+            LastFailure = null;
+            return cars.Count == 0 ? AccountConnection.NoVehicles : AccountConnection.Connected;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            LastFailure = exception;
+            // A provider that retired the grant has already removed it from the store.
+            return credentials.Read(identity) is null
+                ? AccountConnection.SignInRequired
+                : AccountConnection.Unavailable;
+        }
+    }
+
+    /// <summary>
     /// Purges the account's cars, cached readings and stored grants, and records the sign-out so a
     /// leftover grant is never restored.
     /// </summary>
@@ -244,6 +280,11 @@ public sealed class AccountSessions(
             }
         }
     }
+
+    /// <summary>Records an account the host authenticated outside the OAuth coordinator, such
+    /// as a Developer Portal M2M session. The account id is canonicalized like every other.</summary>
+    public void RememberAccount(string provider, string accountId) =>
+        Remember(new ConnectedAccount(provider, accountId));
 
     private void Forget(ConnectedAccount account)
     {

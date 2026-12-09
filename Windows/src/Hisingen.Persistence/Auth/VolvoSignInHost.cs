@@ -31,6 +31,12 @@ public sealed class VolvoSignInHost
     private readonly Func<DateTimeOffset> now;
     private Pending? pending;
 
+    /// <summary>
+    /// The reader's restricted-scope opt-in, supplied by Settings. It is read when a sign-in
+    /// starts so a toggle change applies to the next request without rebuilding the host.
+    /// </summary>
+    public static Func<bool>? RestrictedScopesWanted { get; set; }
+
     public VolvoSignInHost(
         VolvoProvider provider,
         string redirectUri = VolvoHttpTransport.DefaultRedirectUri,
@@ -106,7 +112,13 @@ public sealed class VolvoSignInHost
                 return current.Request.AuthorizationUrl;
             }
 
-            var request = provider.BeginSignIn(accountId, redirectUri, tier: VolvoScopeTier.Standard);
+            // A restricted request starts at Full so the provider can cascade back to Standard
+            // and Core if Volvo refuses; without the opt-in the read-only Standard tier is sent.
+            var restricted = RestrictedScopesWanted?.Invoke() == true;
+            var request = provider.BeginSignIn(
+                accountId, redirectUri,
+                tier: restricted ? VolvoScopeTier.Full : VolvoScopeTier.Standard,
+                restrictedWanted: restricted);
             pending = new Pending(accountId, request, now() + PendingLifetime);
             return request.AuthorizationUrl;
         }

@@ -1,6 +1,8 @@
+using System.Globalization;
 using Hisingen.App.Platform;
 using Hisingen.App.Views.Settings;
 using Hisingen.Domain;
+using Hisingen.Persistence.Providers;
 using Hisingen.Persistence.Refresh;
 using Hisingen.Persistence.Preferences;
 
@@ -52,14 +54,85 @@ public sealed partial class App
         var now = snapshot.Now;
         var isLiveCharging = !now.IsCached && !now.IsOffline
             && now.ChargingState is DomainChargingState.Charging or DomainChargingState.SmartCharging;
+        var charging = now.DetailCards?.GetValueOrDefault(NowCardKind.Charging)?.Charging;
+        var metrics = new List<string>();
+        foreach (var stat in new[]
+                 {
+                     ChargingStat.Target, ChargingStat.Power, ChargingStat.TimeToTarget,
+                     ChargingStat.Limit
+                 })
+        {
+            if (charging?.Metrics.FirstOrDefault(metric => metric.Stat == stat) is { } metric)
+            {
+                metrics.Add(metric.Value);
+            }
+        }
+
+        var lastKnown = now.IsCached || now.IsOffline;
         panelController.SetFloatingContent(
             Localized("ChargingMiniPanelTitle.Text", "Charging"),
-            now.BatteryText ?? now.ChargingStateText,
-            now.RangeText ?? now.ReadinessText);
+            metrics.Count > 0 ? string.Join(" \u00B7 ", metrics) : now.BatteryText ?? now.ChargingStateText,
+            lastKnown
+                ? Localized("CompactFlyoutLastKnown", "Last known readings")
+                : now.RangeText ?? now.ReadinessText);
+        floatingPanel?.SetExtras(FloatingCostText(snapshot), FloatingBottleneckText(snapshot));
         panelController.SetCharging(
             isLiveCharging,
-            now.BatteryText ?? now.ChargingStateText,
-            now.RangeText ?? now.ReadinessText);
+            metrics.Count > 0 ? string.Join(" \u00B7 ", metrics) : now.BatteryText ?? now.ChargingStateText,
+            lastKnown
+                ? Localized("CompactFlyoutLastKnown", "Last known readings")
+                : now.RangeText ?? now.ReadinessText);
+    }
+
+    /// <summary>P2-08: only a priced live session produces a cost; an unpriced one stays absent.</summary>
+    private string? FloatingCostText(ShellSnapshot snapshot)
+    {
+        var active = snapshot.History.Sessions.FirstOrDefault(session => session.IsActive);
+        if (active is null)
+        {
+            return null;
+        }
+
+        var currency = string.IsNullOrWhiteSpace(active.CurrencySymbol)
+            ? preferences?.Get(PreferenceKeys.ElectricityCurrencySymbol) ?? "kr"
+            : active.CurrencySymbol!;
+        var fallbackPrice = preferences?.Get(PreferenceKeys.ElectricityPricePerKwh) ?? 0;
+        if (HistoryInsights.SessionCost(active, CurrentRatePolicy(), fallbackPrice, currency) is not { } cost
+            || cost.Amount <= 0
+            || (cost.Source != Attribution.Measured && cost.Note is not null && fallbackPrice <= 0))
+        {
+            return null;
+        }
+
+        return Localized(
+            "ChargingMiniPanelCost",
+            "Cost {0}",
+            cost.Amount.ToString("0.00", CultureInfo.CurrentCulture) + " " + cost.Currency);
+    }
+
+    /// <summary>P2-08: a reported ceiling at the live draw is named; otherwise nothing is guessed.</summary>
+    private string? FloatingBottleneckText(ShellSnapshot snapshot)
+    {
+        var now = snapshot.Now;
+        if (!now.ChargingState.IsActivelyCharging() || now.IsCached || now.IsOffline)
+        {
+            return null;
+        }
+
+        var reading = snapshot.Result.Reading?.Snapshot;
+        var limit = Number(reading, VolvoProvider.ChargingCurrentLimitKey);
+        var draw = Number(reading, NowTelemetry.ChargingCurrent);
+        if (limit is > 0 and <= 64 && draw is > 0 && Math.Abs(draw.Value - limit.Value) <= 1)
+        {
+            return Localized(
+                "ChargingMiniPanelBottleneckCarLimit",
+                "Car current limit {0} A",
+                limit.Value.ToString("0.#", CultureInfo.CurrentCulture));
+        }
+
+        return now.HomeCharger?.PhaseLineText is { Length: > 0 } chargerLimit
+            ? chargerLimit
+            : null;
     }
 
     /// <summary>Applies one projection to both read surfaces. Neither surface re-derives a value.</summary>
@@ -72,6 +145,7 @@ public sealed partial class App
 
         Volatile.Write(ref publishedSnapshot, snapshot);
         window?.PresentSession(snapshot);
+        window?.ApplyDiscoveryToOnboarding(snapshot.Selected);
         panelController?.SetReadouts(
             snapshot.Compact,
             snapshot.Now.CommandIntents,
@@ -80,6 +154,9 @@ public sealed partial class App
                 TryGetPreference(
                     TrayControlsKey,
                     TrayControlsKey.Default)));
+        compactPanel?.SetUpdateAvailable(UpdateNoticeShown);
+        compactPanel?.SetContentDensity(CurrentShellPreset.ContentDensity);
+        compactPanel?.SetTabs(CurrentCompactTabs());
         PresentFloatingPanel(snapshot);
         UpdateTaskbarProgress(snapshot);
         UpdateJumpList();
@@ -190,6 +267,21 @@ public sealed partial class App
         {
             Now = previous.Now with { IsLoading = false, ErrorText = message }
         });
+    }
+
+    /// <summary>The compact tab strip reads the same saved composition as the expanded tab bar.</summary>
+    private IReadOnlyList<TabRuntimeTab> CurrentCompactTabs()
+    {
+        try
+        {
+            return TabRuntimePlan.Build(TabComposition.FromJson(
+                TryGetPreference(TabLayoutSection.CompositionKey, string.Empty)));
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("compact-tabs", exception);
+            return [];
+        }
     }
 
 }

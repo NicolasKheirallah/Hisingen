@@ -49,6 +49,11 @@ public sealed partial class App
         var scope = result.Scope;
         var signals = TraySignals.From(reading);
         var at = DateTimeOffset.UtcNow;
+        // A fetched-now copy of a three-hour-old vehicle report is still stale. This is the same
+        // ten-minute window the source capability gate uses; cache and offline remain separate.
+        var staleByAge = reading?.FetchedAt is { } fetchedReading
+            && at - fetchedReading > TimeSpan.FromMinutes(10);
+        var stale = result.IsCached || result.IsOffline || staleByAge;
         var readouts = VehicleReadouts.From(result);
         var battery = readouts.BatteryPercentage;
         var target = readouts.ChargeTargetPercentage is { } chargeTarget ? (int?)Math.Round(chargeTarget) : null;
@@ -56,14 +61,14 @@ public sealed partial class App
         var fuel = Number(reading, VolvoProvider.FuelLevelKey);
         var minutesToTarget = Number(reading, VolvoProvider.EstimatedChargingTimeKey);
         var weather = WeatherFor(scope, reading, at);
-        var temperature = weather?.Temperature
-            ?? Number(reading, "ambientTemperatureCelsius", "ambientTemperature", "ambientTempC");
+        var temperature = Number(reading, "ambientTemperatureCelsius", "ambientTemperature", "ambientTempC")
+            ?? weather?.Temperature;
         var weatherObservedAt = weather is null ? ReadingTime(reading, "weatherReportedAtUnixSeconds")
             : weather.ObservedAt;
         var charging = readouts.ChargingState;
         var source = SourceOf(scope?.Provider);
         var specifications = SpecificationsOf(result, source);
-        var figures = FiguresOf(reading, source, battery, target, at, scope, result.IsCached || result.IsOffline);
+        var figures = FiguresOf(reading, source, battery, target, at, scope, stale);
         var schedules = SchedulesOf(CarDataOf(scope), scope);
         var enabledIds = EnabledFeaturesOf();
         var capabilities = CapabilitiesOf(reading, scope);
@@ -74,11 +79,28 @@ public sealed partial class App
         var checks = ReadinessChecksOf(hasElectricRange, battery, fuel, result.IsCached, reading, at, nowFeatures);
         var readiness = DepartureOf(schedules, at, battery, target, power, minutesToTarget,
             result.IsCached, reading);
+        var departureAt = NextDepartureOf(schedules, at);
+        var hourly = weather?.Hourly ?? [];
+        var rangePoints = historyData.Samples
+            .Where(sample => sample.AmbientTemperatureCelsius is { } pointTemperature
+                && sample.AverageConsumption is { } consumption)
+            .Select(sample => (sample.AmbientTemperatureCelsius!.Value, sample.AverageConsumption!.Value))
+            .ToArray();
+        var rangeForecast = RangeForecast.Forecast(
+            rangePoints,
+            readouts.RangeKilometers is { } reportedRange ? (int)Math.Round(reportedRange) : null,
+            temperature, departureAt, hourly);
+        var departureAdvice = DepartureWeatherAdvice.Advice(
+            schedules ?? [], schedules?.Where(schedule => schedule.Kind == ScheduleKind.Climate).ToArray() ?? [],
+            null, hourly, at);
         var currentLimit = Number(reading, VolvoProvider.ChargingCurrentLimitKey);
         var details = ControlDetailsOf(target, currentLimit, minutesToTarget, charging, capabilities);
         var pending = NowReceiptsOf(scope);
         var selected = providers?.Fleet.Selected;
         var modelName = selected is { } car && car.Scope == scope ? VehicleDisplayName(car) : null;
+        var modelTitle = selected is { } titled && titled.Scope == scope ? VehicleModelTitle(titled) : null;
+        var presentation = selected is { } shown && shown.Scope == scope
+            ? NowPresentationOf(shown, PrivacyRedactionEnabled) : null;
         var cards = NowDetailCards(reading, nowFeatures, charging, target, battery, readouts.Battery.Value,
             power, minutesToTarget, historyData, at, result.Selected, result.Powertrain, exceptions);
         bool HasCardReading(NowCardKind kind) => cards.GetValueOrDefault(kind)?.HasReading == true;
@@ -89,9 +111,10 @@ public sealed partial class App
             && savedProfile.CanUseFor(scope, at)
             ? savedProfile.Profile : null;
         var intents = NowCommandIntents(reading, nowFeatures, details, commandsForCar,
-            target, currentLimit, charging, at, result.IsCached || result.IsOffline, commandProfile, scope);
+            target, currentLimit, charging, at, stale, commandProfile, scope);
         var planner = PlannerViewModelOf(figures, schedules, showOpenInPlan: false);
-        var receipt = ReceiptViewModelOf(pending, at);
+        var receiptViewModels = ReceiptViewModelsOf(pending, at, scope);
+        var receipt = receiptViewModels.Count > 0 ? receiptViewModels[0] : null;
         var homeCharger = HomeChargerViewModelOf(scope, modelName, at);
         var cars = providers?.Fleet.VisibleVehicles.Select(vehicle => new CompactCar(
             CarId(vehicle), VehicleDisplayName(vehicle))).ToArray();
@@ -103,6 +126,12 @@ public sealed partial class App
             summary: !fullNowPlanner, showOpenInPlan: true);
 
         var displayFormat = AppDisplayPreferences.CreateFormatPolicy(preferences);
+        var rangeForecastText = rangeForecast is { } forecast
+            ? Localized("NowRangeForecast", "{0} at departure: about {1}",
+                displayFormat.FormatTemperature(forecast.TemperatureCelsius),
+                displayFormat.FormatDistance(forecast.RangeKm, decimals: 0))
+            : null;
+        var departureAdviceText = DepartureAdviceTextOf(departureAdvice);
         var now = new NowVehicleSnapshot(
             new NowPlacementContext(
                 result.Selected
@@ -129,7 +158,7 @@ public sealed partial class App
                 HomeChargerSignedIn: homeCharger is not null),
             EnabledFeatures: nowFeatures,
             ChosenControls: NowQuickControls.ParseStored(
-                TryGetPreference(NowControlsKey, NowQuickControls.Serialize(NowQuickControls.All))),
+                TryGetPreference(NowControlsKey, NowQuickControls.Serialize(NowQuickControls.Defaults))),
             Capabilities: capabilities,
             SupportsTrunkControl: commandsForCar.Contains(CommandCase.OpenTailgate)
                 || commandsForCar.Contains(CommandCase.CloseTailgate) || commandsForCar.Contains(CommandCase.UnlockTrunk),
@@ -140,6 +169,8 @@ public sealed partial class App
             BatteryText: readouts.Battery.Value,
             RangeText: readouts.RangeKilometers is { } range ? displayFormat.FormatDistance(range, decimals: 0) : null,
             ReadinessText: DepartureReadinessTextOf(readiness, checks),
+            RangeForecastText: rangeForecastText,
+            DepartureAdviceText: departureAdviceText,
             DepartureText: DepartureTextOf(NextDepartureOf(schedules, at), at),
             LatestChargingSessionText: LatestSessionTextOf(historyData.Sessions),
             WeatherTemperatureText: temperature is { } degrees
@@ -150,17 +181,20 @@ public sealed partial class App
                 : null,
             AttentionText: attention,
             ModelName: modelName,
+            ModelTitle: modelTitle,
             VehicleIdentityText: selected?.Scope == scope ? selected?.Build?.RegistrationNumber ?? scope?.Vin : scope?.Vin,
             FreshnessText: FreshnessOf(reading, at),
             ErrorText: ErrorOf(result),
             IsCached: result.IsCached,
             IsOffline: result.IsOffline,
+            IsStale: staleByAge,
             ReducedMotion: shell?.ReducedMotion ?? false,
             ControlDetails: details,
             ControlStates: states,
             Planner: nowPlanner,
             HomeCharger: homeCharger,
             Receipt: receipt,
+            Receipts: receiptViewModels,
             DetailCards: cards,
             Cars: cars,
             SelectedCarId: selectedCarId,
@@ -169,6 +203,7 @@ public sealed partial class App
             Layout: nowItems,
             SummaryCards: nowItems.Where(item => composition.ViewType(item, TabRef.Vehicle) == CardViewType.Summary)
                 .ToHashSet(),
+            Presentation: presentation,
             PrivacyRedaction: PrivacyRedactionEnabled,
             IsSignedIn: IsSignedIn());
 
@@ -183,7 +218,9 @@ public sealed partial class App
                 ModelName: now.ModelName,
                 Cars: cars,
                 SelectedCarId: selectedCarId,
+                IsLocked: NowTelemetry.Flag(reading, NowTelemetry.Locked),
                 ClimateActive: CompactVehicleReading.Flag(reading?.Values, TraySignals.ClimateActiveKey, "isClimateActive"),
+                NextDeparture: departureAt,
                 MinutesToTarget: minutesToTarget,
                 Clock: clock)
             : null);
@@ -336,9 +373,15 @@ public sealed partial class App
                 ?? PreferenceKeys.EnabledDataFeatures.Default, StringComparer.Ordinal);
         if (preferences?.Get(PreferenceKeys.RemoteControlsConsent) is true)
         {
+            var enabledRemote = new HashSet<string>(
+                preferences.Get(PreferenceKeys.EnabledRemoteFeatures), StringComparer.Ordinal);
             foreach (var feature in AppFeatures.Remote)
             {
-                enabled.Add(AppFeatures.Id(feature));
+                var id = AppFeatures.Id(feature);
+                if (enabledRemote.Contains(id))
+                {
+                    enabled.Add(id);
+                }
             }
         }
 
@@ -386,7 +429,11 @@ public sealed partial class App
             ClimateTemperatureCelsius: Number(reading, NowTelemetry.ClimateRequestedTemperature) is { } degrees
                 ? new PlanReading(degrees, source) : null,
             DriverSeatHeatingLevel: HeatingLevelOf(reading, NowTelemetry.DriverSeatHeating),
-            SteeringWheelHeatingLevel: HeatingLevelOf(reading, NowTelemetry.SteeringWheelHeating));
+            SteeringWheelHeatingLevel: HeatingLevelOf(reading, NowTelemetry.SteeringWheelHeating),
+            ChargeLocations: CarDataOf(scope)?.ChargeLocations?
+                .Select(place => new SavedChargeLocation(
+                    place.Id, place.Name, place.AmpLimit, place.MinimumCharge, place.OptimisedCharging))
+                .ToArray());
         return ApplyPlannerPrices(figures, reading, battery, targetValue, now,
             providers?.Fleet.Selected is { } vehicle && vehicle.Scope == scope ? vehicle : null, stale);
     }

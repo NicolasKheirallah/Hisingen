@@ -1,24 +1,37 @@
 using System.Globalization;
 using Hisingen.App.Platform;
 using Hisingen.Domain;
+using Hisingen.Persistence.Commands;
 using Hisingen.Persistence.Trips;
 
 namespace Hisingen.App;
 
 public sealed partial class App
 {
-    internal IReadOnlyList<TrayAccessibilityActionDescriptor> TrayTimerActions(TripHistoryScope scope)
+    /// <summary>
+    /// The reported charging and climate timers the tray can toggle without asking for a value.
+    /// A timer without a backend row is left to the Plan editor: writing it would create a
+    /// second timer instead of flipping this one.
+    /// </summary>
+    internal IReadOnlyList<TrayCommandRequest> TrayTimerRows(TripHistoryScope scope)
     {
-        if (lastSnapshot is not { } snapshot || snapshot.Result.Scope != scope || snapshot.Schedules is not { } schedules)
+        if (lastSnapshot is not { } snapshot || snapshot.Result.Scope != scope
+            || snapshot.Schedules is not { } schedules)
         {
             return [];
         }
 
-        var actions = new List<TrayAccessibilityActionDescriptor>();
+        var rows = new List<TrayCommandRequest>();
         foreach (var timer in schedules)
         {
             if (timer.Kind is not (ScheduleKind.Climate or ScheduleKind.GlobalCharging)
                 || timer.StartHour is not (>= 0 and <= 23) || timer.StartMinute is not (>= 0 and <= 59))
+            {
+                continue;
+            }
+
+            if (timer.Kind == ScheduleKind.Climate
+                && (string.IsNullOrWhiteSpace(timer.BackendId) || timer.OneShotDate is not null))
             {
                 continue;
             }
@@ -47,12 +60,18 @@ public sealed partial class App
 
             var available = false;
             TryRun(nameof(MayChangeTrayTimer), () => available = MayChangeTrayTimer(scope, timer));
-            actions.Add(new(nameof(PlanSchedule) + actions.Count.ToString(CultureInfo.InvariantCulture), name,
-                available ? () => OpenTrayTimer(scope, timer) : null,
-                available ? null : Localized("PlanOnboardScheduleUnavailable", "This onboard schedule is no longer available.")));
+            var command = timer.Kind == ScheduleKind.Climate
+                ? CommandCase.SetClimateTimer
+                : CommandCase.SetGlobalChargeTimer;
+            rows.Add(new TrayCommandRequest(
+                command, CarId(scope), name,
+                disabledReason: available ? null : Localized(
+                    "PlanOnboardScheduleUnavailable",
+                    "This onboard schedule is no longer available."),
+                invoke: available ? () => OpenTrayTimer(scope, timer) : null));
         }
 
-        return actions;
+        return rows;
     }
 
     private bool MayChangeTrayTimer(TripHistoryScope scope, PlanSchedule timer) =>

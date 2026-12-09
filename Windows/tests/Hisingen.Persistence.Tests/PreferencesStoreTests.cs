@@ -406,6 +406,26 @@ public sealed class PreferencesStoreTests
     }
 
     [TestMethod]
+    public void ErasingEveryVehiclePreferenceKeepsGlobalAndAccountSettings()
+    {
+        var store = new PreferencesStore(filePath);
+        var first = PreferenceScope.Vehicle("vin-a");
+        var second = PreferenceScope.Vehicle("vin-b");
+        var account = PreferenceScope.Account("volvo", "account-1");
+        store.Set(PreferenceKeys.OnboardingComplete, true);
+        store.Set(PreferenceKeys.TimeFormat, "24h", account);
+        store.Set(PreferenceKeys.AppTheme, "charcoal-gold", first);
+        store.Set(PreferenceKeys.AppTheme, "nordic-night", second);
+        WriteRaw(first, "reader_chosen_name_v9", "\"Kalle\"");
+
+        Assert.AreEqual(3, store.EraseAllVehicles());
+        Assert.IsEmpty(store.Keys(first));
+        Assert.IsEmpty(store.Keys(second));
+        Assert.IsTrue(store.Get(PreferenceKeys.OnboardingComplete));
+        Assert.AreEqual("24h", store.Get(PreferenceKeys.TimeFormat, account));
+    }
+
+    [TestMethod]
     public void CredentialKeysAreRejectedByDescriptorsAndTheDetector()
     {
         Assert.ThrowsExactly<ArgumentException>(() =>
@@ -565,6 +585,28 @@ public sealed class PreferencesStoreTests
 
         Assert.AreEqual("12h", new PreferencesStore(filePath).Get(PreferenceKeys.TimeFormat));
         Assert.AreEqual("miles", new PreferencesStore(filePath).Get(PreferenceKeys.DistanceUnit));
+    }
+
+    [TestMethod]
+    public void RemoteCommandFamiliesDefaultToEveryCommandAndNeverTravel()
+    {
+        var store = new PreferencesStore(filePath);
+        var defaults = store.Get(PreferenceKeys.EnabledRemoteFeatures);
+        CollectionAssert.AreEquivalent(
+            Hisingen.Domain.AppFeatures.All
+                .Where(Hisingen.Domain.AppFeatures.IsRemoteControl)
+                .Select(Hisingen.Domain.AppFeatures.Id)
+                .ToArray(),
+            defaults);
+
+        store.Set(PreferenceKeys.EnabledRemoteFeatures,
+            new[] { "remote-locks", "remote-climate", "unknown-command" });
+        CollectionAssert.AreEquivalent(
+            new[] { "remote-locks", "remote-climate" },
+            store.Get(PreferenceKeys.EnabledRemoteFeatures));
+
+        var archive = store.ExportTransferable();
+        Assert.IsFalse(archive.Contains("enabled_remote_features_v1", StringComparison.Ordinal));
     }
 
     private long Scalar(string sql)

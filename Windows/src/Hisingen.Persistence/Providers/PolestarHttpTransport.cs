@@ -130,6 +130,12 @@ public sealed class PolestarHttpTransport : IPolestarTransport, IDisposable
     public PolestarHttpTransport()
         : this(TypedHttpClientFactory.Default.CreateClient(ClientNames.Polestar), ownsClient: false, null) { }
 
+    /// <summary>Uses settings supplied by the app instead of reading the environment again.</summary>
+    public PolestarHttpTransport(PolestarLiveOptions options)
+        : this(TypedHttpClientFactory.Default.CreateClient(ClientNames.Polestar), ownsClient: false,
+            options ?? throw new ArgumentNullException(nameof(options)))
+    { }
+
     /// <summary>Uses the Polestar client supplied by a factory. The factory keeps ownership.</summary>
     public PolestarHttpTransport(Func<string, HttpClient> clientFactory, PolestarLiveOptions? options = null)
         : this((clientFactory ?? throw new ArgumentNullException(nameof(clientFactory)))(ClientNames.Polestar),
@@ -464,6 +470,8 @@ public sealed class PolestarHttpTransport : IPolestarTransport, IDisposable
 
     /// <summary>Data Portal client-credentials grant. The secret is sent once in the POST body and
     /// never retained; the resulting bearer token is memory-only.</summary>
+    public bool SupportsPortalTokens => true;
+
     public async Task<TokenLifecycle.Grant> RequestPortalTokenAsync(CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(options.ClientId) || string.IsNullOrWhiteSpace(options.ClientSecret))

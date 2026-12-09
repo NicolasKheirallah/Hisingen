@@ -52,4 +52,39 @@ internal static class PackagedProtocolActivation
 
     internal static readonly string VolvoSignInCallbackPath =
         ProtocolIdentifier("/volvo/callback", "Volvo callback path");
+
+    /// <summary>Parses a navigation-only link such as <c>hisingen://plan</c> or
+    /// <c>hisingen://open/settings</c>. Commands stay out of this parser: they need the shared
+    /// authority, a selected car and owner confirmation, not a URL alone.</summary>
+    public static bool TryParseNavigation(Uri? candidate, out string action, out Uri? link)
+    {
+        action = string.Empty;
+        link = null;
+        if (candidate is null || !candidate.IsAbsoluteUri
+            || candidate.OriginalString.Length > MaximumUriLength
+            || candidate.Scheme != "hisingen"
+            || candidate.Port != -1
+            || candidate.UserInfo.Length > 0
+            || candidate.Fragment.Length > 0)
+        {
+            return false;
+        }
+
+        var host = candidate.Host.ToLowerInvariant();
+        var path = candidate.AbsolutePath.Trim('/').ToLowerInvariant();
+        var name = host == "open" ? path : host.Length > 0 ? host : path;
+        if (name is not ("refresh" or "now" or "plan" or "log" or "car" or "settings"))
+        {
+            return false;
+        }
+
+        if (name != "log" && candidate.Query.Length > 0)
+        {
+            return false;
+        }
+
+        action = name;
+        link = candidate;
+        return true;
+    }
 }

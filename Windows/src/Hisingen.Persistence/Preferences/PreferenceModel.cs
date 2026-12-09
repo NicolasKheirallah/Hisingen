@@ -207,6 +207,11 @@ public static class PreferenceKeys
     public static readonly PreferenceDescriptor<bool> PersistLocationHistory =
         new("persist_location_history", false, value => value);
 
+    // Charging history is an explicit opt-in in the source store; the recorder checks this before
+    // admitting any session or charging sample.
+    public static readonly PreferenceDescriptor<bool> StoreChargingHistory =
+        new("store_charging_history", false, value => value, true);
+
     public static readonly PreferenceDescriptor<bool> ShareVehicleLocationForWeather =
         new("share_vehicle_location_for_weather", false, value => value);
 
@@ -252,9 +257,28 @@ public static class PreferenceKeys
     public static readonly PreferenceDescriptor<bool> RemoteControlsConsent =
         new("consent_remote_controls", false, value => value, transferable: false);
 
+    /// <summary>
+    /// Which remote-command families the reader allowed after granting consent. The default is
+    /// every command so an installation that only stored consent keeps all of them. Not
+    /// transferable: a settings archive must never grant remote access.
+    /// </summary>
+    public static readonly PreferenceDescriptor<string[]> EnabledRemoteFeatures =
+        new("enabled_remote_features_v1",
+            AppFeatures.All.Where(AppFeatures.IsRemoteControl).Select(AppFeatures.Id).ToArray(),
+            value => AppFeatures.All.Where(AppFeatures.IsRemoteControl)
+                .Select(AppFeatures.Id)
+                .Where(value.Contains)
+                .ToArray(),
+            transferable: false);
+
     public static readonly PreferenceDescriptor<string> PolestarConnectionMode =
         new("polestar_connection_mode", "polestarID",
             value => value is "polestarID" or "dataPortal" or "augmented" ? value : "polestarID");
+
+    /// <summary>The portal's daily call counter. Non-transferable: an archive must not refill a
+    /// budget the account already spent. A state from an earlier UTC day refills on first use.</summary>
+    public static readonly PreferenceDescriptor<PolestarQuotaBudgetState> PolestarQuotaBudget =
+        new("polestar_quota_budget", default, value => value, transferable: false);
 
     // The source key names the identity-provider kind ("legacy" or "volvoID"), not a token.
     // It carries no secret and is required for Volvo scope fallback decisions.
@@ -287,10 +311,11 @@ public static class PreferenceKeys
         TemperatureUnit, TyrePressureUnit, ChargingStats, TrayStatusIcon, TrayVehicleTooltip, TaskbarChargingProgress,
         FuelVolumeUnit, FuelEconomyUnit, EnergyConsumptionUnit,
         CarRenderAngle, NowLimitStep, ElectricityPricePerKwh, ElectricityCurrencySymbol, ElectricityIncludesVat,
-        HistorySampleRetentionDays, RemoteClimateTemperature, PersistLocationHistory,
+        HistorySampleRetentionDays, RemoteClimateTemperature, PersistLocationHistory, StoreChargingHistory,
         ShareVehicleLocationForWeather, PrivacyRedactionEnabled,
         PrivateNotificationDetails, RequireBiometricsForRemoteControls, AutomaticallyCheckForUpdates,
         LaunchAtLogin, EnabledDataFeatures, OnboardingComplete, AutomationEnabled, OnboardingPreset, RemoteControlsConsent,
+        EnabledRemoteFeatures,
         PolestarConnectionMode, VolvoSessionIdentity, SettingsBindings.QuietHoursEnabled,
         SettingsBindings.QuietHoursStart, SettingsBindings.QuietHoursEnd
     ];

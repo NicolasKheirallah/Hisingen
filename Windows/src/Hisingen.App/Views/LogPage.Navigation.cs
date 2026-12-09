@@ -119,6 +119,7 @@ public sealed partial class LogPage
 
     private void RefreshHistoryClick(object sender, RoutedEventArgs e)
     {
+        IsLoading = true;
         HistoryRefreshRequested?.Invoke(this, EventArgs.Empty);
         Refresh();
     }
@@ -129,14 +130,14 @@ public sealed partial class LogPage
 
     private void TripMoreClick(object sender, RoutedEventArgs e)
     {
-        tripsShown += PageSize;
+        tripsShown += tripPageSize;
         BuildRows();
         Refresh();
     }
 
     private void SessionMoreClick(object sender, RoutedEventArgs e)
     {
-        sessionsShown += PageSize;
+        sessionsShown += sessionPageSize;
         BuildRows();
         Refresh();
     }
@@ -151,6 +152,78 @@ public sealed partial class LogPage
         NavigateRequested?.Invoke(this, surface);
     }
 
+    /// <summary>
+    /// Opens a section or one session from a Log link. A session outside the selected range widens
+    /// the period to all history instead of silently showing an empty detail pane.
+    /// </summary>
+    public bool OpenDeepLink(Uri uri) => LogDeepLinkParser.TryParse(uri) is { } link && OpenDeepLink(link);
+
+    /// <summary>Applies the parsed link; the shell calls this after it selects the Log surface.</summary>
+    public bool OpenDeepLink(LogDeepLink link)
+    {
+        ArgumentNullException.ThrowIfNull(link);
+        if (link.Period is { } selectedPeriod)
+        {
+            period = selectedPeriod;
+        }
+
+        if (link.Group is { } selectedGroup)
+        {
+            group = selectedGroup;
+        }
+
+        if (!string.IsNullOrWhiteSpace(link.SessionId) || !string.IsNullOrWhiteSpace(link.TripId))
+        {
+            if (!string.IsNullOrWhiteSpace(link.SessionId))
+            {
+                if (sessions.All(session => session.Id != link.SessionId))
+                {
+                    period = HistoryPeriod.All;
+                }
+
+                selectedSessionId = link.SessionId!;
+                selectedTripId = string.Empty;
+            }
+            else
+            {
+                if (trips.All(trip => trip.Id != link.TripId))
+                {
+                    period = HistoryPeriod.All;
+                }
+
+                selectedTripId = link.TripId!;
+                selectedSessionId = string.Empty;
+            }
+        }
+
+        Recompute();
+        Refresh();
+        if (!string.IsNullOrWhiteSpace(link.SessionId) || !string.IsNullOrWhiteSpace(link.TripId))
+        {
+            BuildRows();
+        }
+
+        var target = TargetOf(link.SectionId);
+        if (target is not null)
+        {
+            ScrollTo(target);
+        }
+
+        return true;
+    }
+
+    private FrameworkElement? TargetOf(string? sectionId) => sectionId switch
+    {
+        "overview" => SummaryPanel,
+        "charts" => ChartsSection,
+        "sessions" or "charging" => SessionsSection,
+        "trips" => TripsSection,
+        "observations" or "audit" or "coverage" or "confidence" => ObservedSections,
+        "export" => ExportSection,
+        "report" => ReportSection,
+        _ => null
+    };
+
     // ---------------------------------------------------------------- navigation and filters
 
     private void BuildNavigationMenus()
@@ -162,6 +235,7 @@ public sealed partial class LogPage
             new LogChoice(Text("LogJumpSessions", "Charging sessions"), "SessionsSection"),
             new LogChoice(Text("LogJumpTrips", "Trips"), "TripsSection"),
             new LogChoice(Text("LogJumpObservations", "Observations"), "ObservedSections"),
+            new LogChoice(Text("LogJumpReport", "Period report"), "ReportSection"),
             new LogChoice(Text("LogJumpExport", "Export"), "ExportSection")
         };
         SectionJumpBox.SelectedIndex = 0;
@@ -201,8 +275,29 @@ public sealed partial class LogPage
         };
         ExportScopeBox.SelectedIndex = 1;
 
-        ExportFormatBox.ItemsSource = new[] { "CSV", "JSON", "GPX", "Text" };
+        ExportFormatBox.ItemsSource = new[] { "CSV", "JSON", "GPX", "Text", "TSV", "XLSX", "PDF" };
         ExportFormatBox.SelectedIndex = 0;
+
+        ExportDatasetBox.ItemsSource = new[]
+        {
+            Text("LogExportDatasetTrips", "Trips"),
+            Text("LogExportDatasetSessions", "Charging sessions"),
+            Text("LogExportDatasetSamples", "Selected session samples"),
+            Text("LogExportDatasetHealth", "Battery health"),
+            Text("LogExportDatasetTelemetry", "Telemetry"),
+            Text("LogExportDatasetFuel", "Fuel fill-ups"),
+            Text("LogExportDatasetObservations", "Observations and maintenance"),
+            Text("LogExportDatasetReport", "Period report"),
+            Text("LogExportDatasetAudit", "Remote commands")
+        };
+        ExportDatasetBox.SelectedIndex = 0;
+
+        ReportCadenceBox.ItemsSource = new[]
+        {
+            Text("LogReportWeekly", "Weekly"),
+            Text("LogReportMonthly", "Monthly")
+        };
+        ReportCadenceBox.SelectedIndex = 1;
     }
 
     private void BuildObservedSections()
@@ -289,8 +384,15 @@ public sealed partial class LogPage
 
     private IReadOnlyList<HistoryChargingSession> FilterSessions(IReadOnlyList<HistoryChargingSession> source)
     {
-        var average = AverageSessionPrice();
-        return source.Where(session =>
+        var selection = peakFilter switch
+        {
+            "low" => HistoryInsights.SessionPriceSelection.AtOrBelowAverage,
+            "high" => HistoryInsights.SessionPriceSelection.AboveAverage,
+            _ => HistoryInsights.SessionPriceSelection.All
+        };
+        var priced = HistoryInsights.FilterSessionsByPrice(
+            source, ratePolicy, fallbackPricePerKwh, format.CurrencySymbol, selection);
+        return priced.Where(session =>
         {
             if (sessionSearch.Length > 0)
             {
@@ -319,44 +421,8 @@ public sealed partial class LogPage
                 return false;
             }
 
-            if (peakFilter is "low" or "high")
-            {
-                if (SessionPricePerKwh(session) is not { } price)
-                {
-                    return false;
-                }
-
-                if (peakFilter == "high" && !(price > average))
-                {
-                    return false;
-                }
-
-                if (peakFilter == "low" && price > average)
-                {
-                    return false;
-                }
-            }
-
             return true;
         }).ToArray();
-    }
-
-    private double AverageSessionPrice()
-    {
-        var prices = rangeSessions.Select(SessionPricePerKwh).Where(value => value is not null)
-            .Select(value => value!.Value).ToArray();
-        return prices.Length == 0 ? 0 : prices.Average();
-    }
-
-    private static double? SessionPricePerKwh(HistoryChargingSession session)
-    {
-        if (ResolvedCost(session, "kr") is not { } cost)
-        {
-            return null;
-        }
-
-        var energy = HistoryInsights.SessionEnergy(session).Kwh;
-        return energy > 0 ? cost.Amount / energy : null;
     }
 
     private static string PlaceName(HistoryChargingSession session) =>

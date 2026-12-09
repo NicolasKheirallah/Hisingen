@@ -28,6 +28,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Windows.ApplicationModel.Resources;
 using Windows.Graphics;
+using Windows.Storage;
 using Windows.System;
 using WinRT.Interop;
 
@@ -109,8 +110,11 @@ public sealed partial class MainWindow
             return ThemeSelectionMap.TokensFor(choice);
         }
 
+        // Per-car, then the car's brand, then the global theme. A car with no saved choice uses
+        // its brand default; a brand with no saved choice falls through to the app theme.
         var perVehicle = scope is null ? null : Tokens(VehiclePreferenceStore.Theme(store, scope.Vin));
-        return perVehicle ?? Tokens(store.Get(PreferenceKeys.AppTheme))
+        var perBrand = scope is null ? null : Tokens(VehiclePreferenceStore.BrandTheme(store, scope.Provider));
+        return perVehicle ?? perBrand ?? Tokens(store.Get(PreferenceKeys.AppTheme))
             ?? ThemeSelectionMap.TokensFor(ThemeSelection.ForShipped(ThemeId.Hisingen));
     }
 
@@ -350,7 +354,8 @@ public sealed partial class MainWindow
                     info.Work.Top,
                     info.Work.Right - info.Work.Left,
                     info.Work.Bottom - info.Work.Top),
-                TrayIcon.GetWindowDpi(hwnd));
+                TrayIcon.GetWindowDpi(hwnd),
+                SavedMainWindowFrame());
         }
         catch (Exception exception)
         {
@@ -358,15 +363,16 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Opens at the instrument size, centred and clamped to the monitor's work area.</summary>
-    internal void ApplyInitialSize(ShellRect workArea, int dpi)
+    /// <summary>Opens at the instrument size, centred and clamped to the monitor's work area.
+    /// A saved frame is honoured when it still fits and stays readable.</summary>
+    internal void ApplyInitialSize(ShellRect workArea, int dpi, ShellRect? saved = null)
     {
         if (workArea.Width <= 0 || workArea.Height <= 0)
         {
             return;
         }
 
-        var bounds = ShellViewModel.ResolveInitialBounds(workArea, dpi, null, ShellWindowPreset.Standard);
+        var bounds = ShellViewModel.ResolveInitialBounds(workArea, dpi, saved, ShellWindowPreset.Standard);
 
         try
         {
@@ -375,6 +381,61 @@ public sealed partial class MainWindow
         catch (Exception exception)
         {
             StartupLog.Write("window-size", exception);
+        }
+    }
+
+    private const string MainWindowFrameKey = "main_window_frame_v1";
+
+    private static ShellRect? SavedMainWindowFrame()
+    {
+        try
+        {
+            if (ApplicationData.Current.LocalSettings.Values[MainWindowFrameKey] is not string text)
+            {
+                return null;
+            }
+
+            var parts = text.Split(',');
+            if (parts.Length == 4
+                && int.TryParse(parts[0], out var x)
+                && int.TryParse(parts[1], out var y)
+                && int.TryParse(parts[2], out var width)
+                && int.TryParse(parts[3], out var height)
+                && width > 0 && height > 0)
+            {
+                return new ShellRect(x, y, width, height);
+            }
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("window-frame-read", exception);
+        }
+
+        return null;
+    }
+
+    private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
+    {
+        if (!args.DidPositionChange && !args.DidSizeChange)
+        {
+            return;
+        }
+
+        try
+        {
+            var position = sender.Position;
+            var size = sender.Size;
+            if (size.Width <= 0 || size.Height <= 0)
+            {
+                return;
+            }
+
+            ApplicationData.Current.LocalSettings.Values[MainWindowFrameKey] =
+                $"{position.X},{position.Y},{size.Width},{size.Height}";
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("window-frame-save", exception);
         }
     }
 }

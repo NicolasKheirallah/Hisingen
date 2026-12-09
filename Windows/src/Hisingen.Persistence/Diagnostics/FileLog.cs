@@ -88,6 +88,36 @@ public sealed class FileLog
     /// <summary>Path of the file currently being written.</summary>
     public string FilePath => Path.Combine(LogDirectory, BaseFileName);
 
+    /// <summary>
+    /// Deletes the current file and every rotated sibling. Returns how many files were removed.
+    /// Deleting is part of a reader-requested local-data erase, so an I/O failure is reported
+    /// rather than swallowed the way a failed append is.
+    /// </summary>
+    public int EraseAll()
+    {
+        lock (gate)
+        {
+            var removed = 0;
+            for (var index = rotatedFileCount; index >= 1; index--)
+            {
+                removed += DeleteIfPresent(RotatedPath(index));
+            }
+
+            return removed + DeleteIfPresent(FilePath);
+        }
+    }
+
+    private static int DeleteIfPresent(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return 0;
+        }
+
+        File.Delete(path);
+        return 1;
+    }
+
     public void Info(string category, string message) =>
         Write(FileLogLevel.Info, category, message, null);
 

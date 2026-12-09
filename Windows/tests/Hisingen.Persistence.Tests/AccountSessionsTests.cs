@@ -168,6 +168,37 @@ public sealed class AccountSessionsTests
         Assert.AreEqual(AccountSessions.DefaultAccountId, restored.Single().Account.AccountId);
     }
 
+    [TestMethod]
+    public async Task TestingAConnectionListsCarsWithoutSelectingOne()
+    {
+        adapter.Vins = ["VIN-A", "VIN-B"];
+        Grant("account-1");
+
+        var result = await Sessions().TestAsync("polestar", "account-1");
+
+        Assert.AreEqual(AccountConnection.Connected, result);
+        Assert.IsNull(providers.SelectedScope);
+        Assert.AreEqual(0, Sessions().Accounts.Count);
+    }
+
+    [TestMethod]
+    public async Task TestingWithoutAGrantAsksForSignIn()
+    {
+        Assert.AreEqual(AccountConnection.SignInRequired,
+            await Sessions().TestAsync("polestar", "account-1"));
+    }
+
+    [TestMethod]
+    public async Task TestingDuringAnOutageKeepsTheGrant()
+    {
+        Grant("account-1");
+        adapter.Failure = () => throw new HttpRequestException("offline");
+
+        Assert.AreEqual(AccountConnection.Unavailable,
+            await Sessions().TestAsync("polestar", "account-1"));
+        Assert.IsNotNull(credentials.Read(new CredentialScope("polestar", "account-1", CredentialGrant.Read)));
+    }
+
     private AccountSessions Sessions() => new(providers, credentials, new PreferencesStore(path));
 
     private void Grant(string account) =>

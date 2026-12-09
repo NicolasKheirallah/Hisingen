@@ -360,6 +360,175 @@ public sealed class PolestarProviderTests
     }
 
     [TestMethod]
+    public async Task AForbiddenPortalReadRenewsTheTokenAndReplaysTheRead()
+    {
+        var tokens = new TokenLifecycle(Policy);
+        tokens.Adopt(new TokenLifecycle.Grant("stale-forbidden", "refresh-forbidden", 3600), Now);
+        var firstBattery = true;
+        var transport = new FakeTransport((uri, body) =>
+        {
+            if (uri.AbsolutePath.EndsWith("/token.oauth2", StringComparison.Ordinal))
+            {
+                return TokenResponse(uri, body);
+            }
+
+            if (uri.AbsolutePath.EndsWith("/telemetry/battery", StringComparison.Ordinal) && firstBattery)
+            {
+                firstBattery = false;
+                return PolestarHttpResponse.Json(403, "{\"error\":\"forbidden\"}");
+            }
+
+            return PortalResponse(uri);
+        });
+        var provider = Create(transport, new InMemoryCredentialStore(), tokens, PolestarMode.DataPortal);
+
+        var snapshot = await provider.ReadTelemetryAsync(Vehicle);
+
+        Assert.AreEqual(78.5d, snapshot.Values["battery"]);
+        Assert.AreEqual("refreshed-refresh-forbidden", tokens.AccessToken);
+        Assert.AreEqual(1, transport.Calls.Count(uri => uri.AbsolutePath.EndsWith("/token.oauth2", StringComparison.Ordinal)));
+        Assert.AreEqual(2, transport.Calls.Count(uri => uri.AbsolutePath.EndsWith("/telemetry/battery", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public async Task ASecondForbiddenPortalReadFailsWith403()
+    {
+        var tokens = new TokenLifecycle(Policy);
+        tokens.Adopt(new TokenLifecycle.Grant("stale-forbidden", "refresh-forbidden", 3600), Now);
+        var transport = new FakeTransport((uri, body) => uri.AbsolutePath.EndsWith("/token.oauth2", StringComparison.Ordinal)
+            ? TokenResponse(uri, body)
+            : PolestarHttpResponse.Json(403, "{\"error\":\"forbidden\"}"));
+        var provider = Create(transport, new InMemoryCredentialStore(), tokens, PolestarMode.DataPortal);
+
+        var failure = await Assert.ThrowsExactlyAsync<PolestarProviderException>(
+            async () => await provider.ReadTelemetryAsync(Vehicle));
+
+        Assert.AreEqual(403, failure.StatusCode);
+        Assert.AreEqual("refreshed-refresh-forbidden", tokens.AccessToken);
+    }
+
+    [TestMethod]
+    public async Task AForbiddenGraphQLReadRenewsTheTokenAndReplaysTheRead()
+    {
+        var tokens = new TokenLifecycle(Policy);
+        tokens.Adopt(new TokenLifecycle.Grant("stale-graphql", "refresh-graphql", 3600), Now);
+        var challenged = false;
+        var transport = new FakeTransport((uri, body) =>
+        {
+            if (uri.AbsolutePath.EndsWith("/token.oauth2", StringComparison.Ordinal))
+            {
+                return TokenResponse(uri, body);
+            }
+
+            if (uri.AbsolutePath.Contains("mystar-v2", StringComparison.Ordinal))
+            {
+                if (!challenged)
+                {
+                    challenged = true;
+                    return PolestarHttpResponse.Json(403, "{\"error\":\"forbidden\"}");
+                }
+
+                return PolestarHttpResponse.Json(200, ConsumerTelemetryJson);
+            }
+
+            throw new InvalidOperationException("Unmapped URI; live calls are disabled.");
+        });
+        var provider = Create(transport, new InMemoryCredentialStore(), tokens);
+
+        var snapshot = await provider.ReadTelemetryAsync(Vehicle);
+
+        Assert.AreEqual(78.5d, snapshot.Values["battery"]);
+        Assert.AreEqual("refreshed-refresh-graphql", tokens.AccessToken);
+        Assert.AreEqual(2, transport.Calls.Count(uri =>
+            uri.AbsolutePath.EndsWith("/mystar-v2/", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public async Task AForbiddenConsumerDiscoveryRenewsTheTokenAndReplaysTheList()
+    {
+        var tokens = new TokenLifecycle(Policy);
+        tokens.Adopt(new TokenLifecycle.Grant("stale-discovery", "refresh-discovery", 3600), Now);
+        var challenged = false;
+        var transport = new FakeTransport((uri, body) =>
+        {
+            if (uri.AbsolutePath.EndsWith("/token.oauth2", StringComparison.Ordinal))
+            {
+                return TokenResponse(uri, body);
+            }
+
+            if (uri.AbsolutePath.Contains("mystar-v2", StringComparison.Ordinal))
+            {
+                if (!challenged)
+                {
+                    challenged = true;
+                    return PolestarHttpResponse.Json(403, "{\"error\":\"forbidden\"}");
+                }
+
+                return PolestarHttpResponse.Json(200, ConsumerCarsJson);
+            }
+
+            throw new InvalidOperationException("Unmapped URI; live calls are disabled.");
+        });
+        var provider = Create(transport, new InMemoryCredentialStore(), tokens);
+
+        var discovery = await provider.DiscoverAsync(Vehicle);
+
+        Assert.AreEqual(2, discovery.Cars.Count);
+        Assert.AreEqual("refreshed-refresh-discovery", tokens.AccessToken);
+        Assert.AreEqual(2, transport.Calls.Count(uri =>
+            uri.AbsolutePath.EndsWith("/mystar-v2/", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public async Task DataPortalFeaturePlanSkipsDomainsNoEnabledFeatureUses()
+    {
+        var transport = new FakeTransport((uri, _) =>
+        {
+            if (uri.AbsolutePath.EndsWith("/telemetry/location", StringComparison.Ordinal)
+                || uri.AbsolutePath.EndsWith("/telemetry/charge-locations", StringComparison.Ordinal))
+            {
+                return PolestarHttpResponse.Json(200, "{\"data\":{\"vin\":\"YSMVSEDE6PL147228\"}}");
+            }
+
+            throw new InvalidOperationException("The feature plan should skip this domain.");
+        });
+        var provider = Create(transport, new InMemoryCredentialStore(), AdoptedTokens(), PolestarMode.DataPortal);
+        var features = new HashSet<string> { AppFeatures.Id(AppFeature.VehicleLocation) };
+
+        await provider.ReadTelemetryAsync(Vehicle, default, features);
+
+        // A location read also serves the saved charge locations, matching the macOS bundle.
+        Assert.AreEqual(2, transport.Calls.Count);
+        Assert.IsTrue(transport.Calls.Any(uri => uri.AbsolutePath.EndsWith("/telemetry/location", StringComparison.Ordinal)));
+        Assert.IsTrue(transport.Calls.Any(uri => uri.AbsolutePath.EndsWith("/telemetry/charge-locations", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public async Task ThePortalQuotaSnapshotSurvivesANewProviderInstance()
+    {
+        PolestarQuotaBudgetState? saved = null;
+        var quota = new PolestarQuotaBudget();
+        var transport = new FakeTransport((uri, _) => PortalResponse(uri));
+        var provider = new PolestarProvider(
+            transport, new InMemoryCredentialStore(), AdoptedTokens(), () => Now,
+            PolestarMode.DataPortal, quota: quota, persistQuota: state => saved = state);
+
+        await provider.ReadTelemetryAsync(Vehicle);
+
+        Assert.AreEqual(2, quota.UsedCalls);
+        Assert.IsNotNull(saved);
+        Assert.AreEqual(2, saved!.Value.UsedCalls);
+
+        var restored = new PolestarQuotaBudget(saved.Value);
+        var restarted = new PolestarProvider(
+            transport, new InMemoryCredentialStore(), AdoptedTokens(), () => Now,
+            PolestarMode.DataPortal, quota: restored);
+        await restarted.ReadTelemetryAsync(Vehicle);
+
+        Assert.AreEqual(4, restored.UsedCalls, "The restarted provider continues the day's spend.");
+    }
+
+    [TestMethod]
     public async Task A429OnOneDomainAppliesOtherDomainsAndPreservesTheBlockedValue()
     {
         var clock = Now;

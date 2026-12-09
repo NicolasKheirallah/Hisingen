@@ -35,6 +35,167 @@ namespace Hisingen.App;
 
 public sealed partial class MainWindow
 {
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? commandNoticeTimer;
+    private DateTimeOffset controlReceiptShownAt = DateTimeOffset.MinValue;
+
+    /// <summary>
+    /// Routes a Plan command edit through the same authority as Now, the tray and the CLI. The
+    /// Plan surface names the command; its own permission, capability, values and confirmation
+    /// are checked by the authority before anything reaches the car.
+    /// </summary>
+    private async void OnPlanChargingCommandRequested(object? sender, PlanChargingRequest request)
+    {
+        var plan = sender as PlanPage ?? FindPage<PlanPage>();
+        if (plan is null)
+        {
+            return;
+        }
+
+        if (session?.SelectedScope() is not { } scope)
+        {
+            plan.ApplyCommandFeedback(Localized("QuickControlNoCar",
+                "Select a car first. Nothing was sent."), false);
+            return;
+        }
+
+        if (commandRouter is null || ownerVerifier is null || commandSink is null)
+        {
+            plan.ApplyCommandFeedback(Localized("QuickControlUnavailable",
+                "Remote commands aren't connected in this session. Nothing was sent."), false);
+            return;
+        }
+
+        if (!commandDispatchGate.Wait(0))
+        {
+            plan.ApplyCommandFeedback(Localized("QuickControlAlreadyPending",
+                "Another vehicle command is still pending. Check its status before trying again."), false);
+            return;
+        }
+
+        var sink = new DeliveryRecordingSink(commandSink);
+        var commandRequest = new CommandRequest(
+            request.Command,
+            scope,
+            new Dictionary<string, string>(request.Parameters, StringComparer.Ordinal),
+            PlanCommandFeature(request.Command),
+            request.Command.ToString(),
+            RequiresConfirmation: false);
+        plan.SetCommandSending(request.Command);
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            var result = await commandRouter.DispatchAsync(
+                commandRequest, ownerVerifier, sink, cancellationToken: timeout.Token);
+            CommandCompleted?.Invoke(scope, result, commandRequest);
+            StartupLog.Write("plan-command", new InvalidOperationException(
+                $"command {request.Command} -> {result.Status}"));
+            if (session?.SelectedScope() == scope)
+            {
+                var message = MessageFor(request.Command, result, sink.LastError, sink.LastStage);
+                plan.ApplyCommandFeedback(message.Text,
+                    result.Status is CommandStatus.Delivered or CommandStatus.Observed);
+                ShowCommandNotice(message);
+            }
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("plan-command", exception);
+            if (session?.SelectedScope() == scope)
+            {
+                plan.ApplyCommandFeedback(Localized("QuickControlFailed",
+                    "Hisingen could not send this. Nothing is confirmed."), false);
+            }
+        }
+        finally
+        {
+            commandDispatchGate.Release();
+        }
+    }
+
+    private static string PlanCommandFeature(CommandCase command) => AppFeatures.Id(command switch
+    {
+        CommandCase.StartEngine or CommandCase.StopEngine => AppFeature.RemoteClimate,
+        CommandCase.LockReducedGuard => AppFeature.RemoteLocks,
+        CommandCase.ScheduleOta or CommandCase.InstallOtaNow or CommandCase.CancelOta
+            => AppFeature.RemoteOta,
+        _ => AppFeature.RemoteCharging
+    });
+
+    /// <summary>Re-sends a receipt only when its command and values are known without guessing.</summary>
+    private void RetryReceipt(CommandReceiptViewModel receipt)
+    {
+        if (receipt.Command is not { } command || session?.SelectedScope() is not { } scope)
+        {
+            return;
+        }
+
+        var parameters = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (command == CommandCase.SetChargeTarget && receipt.RequestedValue is { } percent)
+        {
+            parameters["percent"] = percent.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        else if (command == CommandCase.SetAmpLimit && receipt.RequestedValue is { } amps)
+        {
+            parameters["amps"] = amps.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        else if (command is CommandCase.SetChargeTarget or CommandCase.SetAmpLimit)
+        {
+            ShowCommandNotice(new CommandMessage(Localized("QuickControlRetryNeedsValue",
+                "The original value is no longer available. Choose it again in the control.")));
+            return;
+        }
+
+        var control = command switch
+        {
+            CommandCase.SetChargeTarget => NowQuickControl.ChargeLimit,
+            CommandCase.SetAmpLimit => NowQuickControl.CurrentLimit,
+            CommandCase.StartChargingOverride or CommandCase.StopChargingOverride =>
+                NowQuickControl.Charging,
+            _ => NowQuickControl.Locks
+        };
+        OnCommandRequested(this, new NowCommandRequest(
+            control, command, parameters, RequiresValue: false, VehicleId: VehicleId(scope)));
+    }
+
+    private async Task UndoReceiptAsync(string receiptId)
+    {
+        if (commandRouter is null || ownerVerifier is null || commandSink is null
+            || session?.SelectedScope() is not { } scope)
+        {
+            return;
+        }
+
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            var transport = new ProviderCommandTransport(scope, commandSink, CredentialGrant.Write);
+            var result = await commandRouter.UndoAsync(
+                receiptId, ownerVerifier, transport, timeout.Token);
+            ShowCommandNotice(new CommandMessage(result.Status switch
+            {
+                CommandStatus.Delivered or CommandStatus.Observed => Localized(
+                    "QuickControlUndone", "The reversal was sent to the car."),
+                CommandStatus.UndoExpired => Localized(
+                    "QuickControlUndoExpired", "The undo window has closed. Check the car."),
+                CommandStatus.DeniedConfirmation => Localized(
+                    "QuickControlConfirmation", "Owner confirmation was not completed. Nothing was sent."),
+                _ => Localized(
+                    "QuickControlUndoFailed", "The reversal could not be confirmed.")
+            }));
+            if (result.Status is CommandStatus.Delivered or CommandStatus.Observed
+                or CommandStatus.UnknownOutcome)
+            {
+                RefreshRequested?.Invoke();
+            }
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("undo-receipt", exception);
+            ShowCommandNotice(new CommandMessage(Localized(
+                "QuickControlUndoFailed", "The reversal could not be confirmed.")));
+        }
+    }
+
     internal void RequestQuickControl(NowCommandRequest request)
     {
         if (lastNowSnapshot is { } snapshot && snapshot.SelectedCarId == request.VehicleId
@@ -112,7 +273,8 @@ public sealed partial class MainWindow
                 $"command {request.Command} -> {result.Status}"));
             if (session?.SelectedScope() == scope)
             {
-                ShowControlReceipt(request.Control, MessageFor(request.Command, result, sink.LastError));
+                ShowControlReceipt(request.Control, MessageFor(request.Command, result, sink.LastError,
+                    sink.LastStage));
             }
         }
         catch (Exception exception)
@@ -193,6 +355,7 @@ public sealed partial class MainWindow
     private void ShowControlReceipt(NowQuickControl control, CommandMessage message)
     {
         controlReceipts[control] = message;
+        controlReceiptShownAt = DateTimeOffset.UtcNow;
         ShowCommandNotice(message);
         if (FindPage<NowPage>() is { } now && lastNowSnapshot is { } current)
         {
@@ -207,6 +370,20 @@ public sealed partial class MainWindow
         {
             CommandNoticeText.Text = message?.Text ?? string.Empty;
             CommandNotice.Visibility = message is null ? Visibility.Collapsed : Visibility.Visible;
+            if (message is null)
+            {
+                commandNoticeTimer?.Stop();
+            }
+            else
+            {
+                commandNoticeTimer ??= DispatcherQueue.CreateTimer();
+                commandNoticeTimer.Stop();
+                commandNoticeTimer.Interval = TimeSpan.FromSeconds(45);
+                commandNoticeTimer.IsRepeating = false;
+                commandNoticeTimer.Tick -= OnCommandNoticeExpired;
+                commandNoticeTimer.Tick += OnCommandNoticeExpired;
+                commandNoticeTimer.Start();
+            }
         }
         catch (Exception exception)
         {
@@ -214,12 +391,48 @@ public sealed partial class MainWindow
         }
     }
 
-    private CommandMessage MessageFor(CommandCase command, CommandResult result, string? providerError)
+    private void OnCommandNoticeExpired(
+        Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
+    {
+        sender.Stop();
+        ShowCommandNotice(null);
+        ClearControlFeedback();
+    }
+
+    private void ClearControlFeedback()
+    {
+        if (controlReceipts.Count == 0)
+        {
+            return;
+        }
+
+        controlReceipts.Clear();
+        if (FindPage<NowPage>() is { } now && lastNowSnapshot is { } current)
+        {
+            ApplyNow(now, current);
+        }
+    }
+
+    private CommandMessage MessageFor(
+        CommandCase command, CommandResult result, string? providerError,
+        ProviderCommandStage stage = ProviderCommandStage.Delivered)
     {
         var observable = CommandObservation.CanObserve(command);
-        var text = result.Status == CommandStatus.Delivered && !observable
-            ? Localized("QuickControlAccepted",
-                "The car service accepted this. Hisingen cannot confirm it from the car.")
+        var text = result.Status == CommandStatus.Delivered
+            ? stage switch
+            {
+                ProviderCommandStage.Accepted => observable
+                    ? Localized("QuickControlServiceAccepted",
+                        "The vehicle service accepted the command.")
+                    : Localized("QuickControlAccepted",
+                        "The car service accepted this. Hisingen cannot confirm it from the car."),
+                ProviderCommandStage.Completed => observable
+                    ? Localized("QuickControlCompleted", "The vehicle completed the command.")
+                    : Localized("QuickControlCompleted", "The vehicle completed the command."),
+                _ => observable
+                    ? Localized("QuickControlDelivered", "The command was delivered to the vehicle.")
+                    : Localized("QuickControlSent", "Sent to the car. It has not confirmed yet.")
+            }
             : ReceiptWords(result.Status, providerError);
         return observable && result.Status is CommandStatus.Delivered or CommandStatus.UnknownOutcome
             ? new CommandMessage(text, result.ReceiptId, result.Status == CommandStatus.Delivered)
@@ -242,6 +455,12 @@ public sealed partial class MainWindow
 
     private void SettleCommandMessages()
     {
+        if (controlReceipts.Count > 0
+            && DateTimeOffset.UtcNow - controlReceiptShownAt > TimeSpan.FromSeconds(45))
+        {
+            controlReceipts.Clear();
+        }
+
         foreach (var (control, message) in controlReceipts.ToArray())
         {
             if (Settled(message) is not { } next)
@@ -303,6 +522,8 @@ public sealed partial class MainWindow
     {
         public string? LastError { get; private set; }
 
+        public ProviderCommandStage LastStage { get; private set; } = ProviderCommandStage.Delivered;
+
         public bool Supports(CommandCase command, TripHistoryScope scope) =>
             inner.Supports(command, scope);
 
@@ -314,6 +535,11 @@ public sealed partial class MainWindow
             var delivery = await inner.SendAsync(command, scope, parameters, grant, cancellationToken)
                 .ConfigureAwait(false);
             LastError = delivery.Error;
+            if (delivery.Accepted)
+            {
+                LastStage = delivery.Stage;
+            }
+
             return delivery;
         }
     }

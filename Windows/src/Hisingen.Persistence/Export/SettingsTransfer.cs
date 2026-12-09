@@ -1,8 +1,11 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Xml;
+using System.Xml.Linq;
 using Hisingen.Domain;
 using Hisingen.Persistence.Preferences;
+using Hisingen.Persistence.Security;
 
 namespace Hisingen.Persistence.Export;
 
@@ -56,7 +59,11 @@ public static class SettingsTransfer
             values[key] = key == FeaturesKey ? TransferableFeatures(value) : value;
         }
 
-        return JsonSerializer.Serialize(values);
+        var archive = JsonSerializer.Serialize(values);
+        // The last step before the file picker writes: a transferable key whose value smuggled a
+        // raw VIN, a coordinate or a token is refused whole.
+        ExportAudit.InspectOrThrow("settings.json", archive, context: "settings");
+        return archive;
     }
 
     /// <summary>
@@ -73,6 +80,14 @@ public static class SettingsTransfer
         if (Encoding.UTF8.GetByteCount(archive) > MaximumArchiveBytes)
         {
             throw new InvalidDataException("The settings archive is too large.");
+        }
+
+        // The source archives are XML property lists. Windows writes JSON, and reading both
+        // keeps an archive from either platform in the same transfer action.
+        if (LooksLikePropertyList(archive))
+        {
+            ImportPropertyList(archive, prefs);
+            return;
         }
 
         JsonDocument document;
@@ -95,9 +110,10 @@ public static class SettingsTransfer
             var incoming = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var property in document.RootElement.EnumerateObject())
             {
-                if (CredentialKeyDetector.IsCredentialKey(property.Name))
+                if (CredentialKeyDetector.IsCredentialKey(property.Name)
+                    || CredentialMigrationGuard.ContainsCredentialMaterial(property.Value))
                 {
-                    throw new InvalidDataException("The settings archive contains a credential key.");
+                    throw new InvalidDataException("The settings archive contains credential material.");
                 }
 
                 if (!PreferenceKeys.IsTransferable(property.Name))
@@ -114,17 +130,184 @@ public static class SettingsTransfer
                 incoming[property.Name] = property.Name == FeaturesKey ? TransferableFeatures(value) : value;
             }
 
-            foreach (var key in prefs.Keys.Where(PreferenceKeys.IsTransferable).ToArray())
+            ApplyIncoming(prefs, incoming);
+        }
+    }
+
+    private static void ApplyIncoming(
+        IDictionary<string, string> prefs, Dictionary<string, string> incoming)
+    {
+        foreach (var key in prefs.Keys.Where(PreferenceKeys.IsTransferable).ToArray())
+        {
+            prefs.Remove(key);
+        }
+
+        foreach (var (key, value) in incoming)
+        {
+            prefs[key] = MigrateThemeIdentifier(key, value);
+        }
+
+        MigrateVehicleThemes(prefs);
+    }
+
+    private static bool LooksLikePropertyList(string archive)
+    {
+        var trimmed = archive.TrimStart('\uFEFF', ' ', '\t', '\r', '\n');
+        return trimmed.StartsWith("<?xml", StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith("<plist", StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith("bplist00", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Reads the XML property list a Mac exports. Binary property lists are refused with a
+    /// clear reason rather than misread as JSON; every other archive rule matches the JSON path.
+    /// </summary>
+    private static void ImportPropertyList(string archive, IDictionary<string, string> prefs)
+    {
+        if (archive.TrimStart().StartsWith("bplist00", StringComparison.Ordinal))
+        {
+            throw new InvalidDataException(
+                "Binary property lists are not supported. Export the settings as XML.");
+        }
+
+        XDocument document;
+        try
+        {
+            using var reader = XmlReader.Create(new StringReader(archive), new XmlReaderSettings
             {
-                prefs.Remove(key);
+                DtdProcessing = DtdProcessing.Ignore,
+                XmlResolver = null
+            });
+            document = XDocument.Load(reader);
+        }
+        catch (XmlException exception)
+        {
+            throw new InvalidDataException("The settings archive is not valid XML.", exception);
+        }
+
+        if (document.Root is not { Name.LocalName: "plist" } root)
+        {
+            throw new InvalidDataException("The settings archive must be a property list.");
+        }
+
+        var dictionary = root.Elements().FirstOrDefault(element => element.Name.LocalName == "dict");
+        if (dictionary is null)
+        {
+            throw new InvalidDataException("The settings archive must be a property-list dictionary.");
+        }
+
+        var children = dictionary.Elements().ToArray();
+        if (children.Length % 2 != 0)
+        {
+            throw new InvalidDataException("The settings archive has an unmatched property-list key.");
+        }
+
+        var incoming = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (var index = 0; index < children.Length; index += 2)
+        {
+            var keyElement = children[index];
+            var valueElement = children[index + 1];
+            if (keyElement.Name.LocalName != "key")
+            {
+                throw new InvalidDataException("The settings archive has a value without a key.");
             }
 
-            foreach (var (key, value) in incoming)
+            var name = keyElement.Value;
+            using var guarded = JsonDocument.Parse(JsonSerializer.Serialize(ToPlainObject(valueElement)));
+            if (CredentialKeyDetector.IsCredentialKey(name)
+                || CredentialMigrationGuard.ContainsCredentialMaterial(guarded.RootElement))
             {
-                prefs[key] = MigrateThemeIdentifier(key, value);
+                throw new InvalidDataException("The settings archive contains credential material.");
             }
 
-            MigrateVehicleThemes(prefs);
+            if (!PreferenceKeys.IsTransferable(name))
+            {
+                continue;
+            }
+
+            if (!TryPropertyListValue(valueElement, out var value))
+            {
+                throw new InvalidDataException("The settings archive contains an unsupported value.");
+            }
+
+            incoming[name] = name == FeaturesKey ? TransferableFeatures(value) : value;
+        }
+
+        ApplyIncoming(prefs, incoming);
+    }
+
+    private static bool TryPropertyListValue(XElement element, out string value)
+    {
+        switch (element.Name.LocalName)
+        {
+            case "string":
+                value = element.Value;
+                return true;
+            case "integer":
+                if (long.TryParse(element.Value.Trim(), NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out var integer))
+                {
+                    value = integer.ToString(CultureInfo.InvariantCulture);
+                    return true;
+                }
+
+                break;
+            case "real":
+                if (double.TryParse(element.Value.Trim(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out var real) && double.IsFinite(real))
+                {
+                    value = real.ToString("R", CultureInfo.InvariantCulture);
+                    return true;
+                }
+
+                break;
+            case "true":
+                value = "true";
+                return true;
+            case "false":
+                value = "false";
+                return true;
+            case "array":
+            case "dict":
+                // The reader's control list, theme map and page sizes are structured values.
+                // They travel as JSON text, the same shape Windows stores for those keys.
+                value = JsonSerializer.Serialize(ToPlainObject(element));
+                return true;
+        }
+
+        value = string.Empty;
+        return false;
+    }
+
+    private static object? ToPlainObject(XElement element)
+    {
+        switch (element.Name.LocalName)
+        {
+            case "string":
+                return element.Value;
+            case "integer":
+                return long.TryParse(element.Value.Trim(), NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out var integer) ? integer : null;
+            case "real":
+                return double.TryParse(element.Value.Trim(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out var real) ? real : null;
+            case "true":
+                return true;
+            case "false":
+                return false;
+            case "array":
+                return element.Elements().Select(ToPlainObject).ToArray();
+            case "dict":
+                var children = element.Elements().ToArray();
+                var result = new Dictionary<string, object?>(StringComparer.Ordinal);
+                for (var index = 0; index + 1 < children.Length; index += 2)
+                {
+                    result[children[index].Value] = ToPlainObject(children[index + 1]);
+                }
+
+                return result;
+            default:
+                return null;
         }
     }
 

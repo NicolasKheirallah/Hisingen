@@ -1,7 +1,8 @@
 namespace Hisingen.Domain;
 
 /// <summary>What a grid company charges on top of the electricity price. Mirrors the macOS
-/// GridTariff.Kind so a stored tariff keeps its meaning across the two ports.</summary>
+/// GridTariff.Kind so a stored tariff keeps its meaning across the two ports. New kinds are
+/// appended so a tariff saved by an earlier Windows build keeps its numeric meaning.</summary>
 public enum GridTariffKind
 {
     None = 0,
@@ -9,7 +10,11 @@ public enum GridTariffKind
     VattenfallSingle = 2,
     VattenfallTime = 3,
     ElviaNorway = 4,
-    Custom = 5
+    Custom = 5,
+    EllevioSweden = 6,
+    RadiusDenmark = 7,
+    GermanStandard = 8,
+    LianderNetherlands = 9
 }
 
 /// <summary>The market whose calendar, currency and grid operator apply to a tariff.</summary>
@@ -81,7 +86,20 @@ public static class GridTariffRegions
     public static string CurrencySymbol(this GridTariffRegion region) =>
         region is GridTariffRegion.Germany or GridTariffRegion.Netherlands ? "€" : "kr";
 
-    public static bool HasPublishedRates(this GridTariffRegion region) => region == GridTariffRegion.Sweden;
+    /// <summary>The ISO code a supplier publishes its prices in for this market.</summary>
+    public static string CurrencyCode(this GridTariffRegion region) => region switch
+    {
+        GridTariffRegion.Sweden => "SEK",
+        GridTariffRegion.Norway => "NOK",
+        GridTariffRegion.Denmark => "DKK",
+        GridTariffRegion.Germany or GridTariffRegion.Netherlands => "EUR",
+        _ => "SEK"
+    };
+
+    /// <summary>Every market with a published operator preset in this build.</summary>
+    public static bool HasPublishedRates(this GridTariffRegion region) => region is
+        GridTariffRegion.Sweden or GridTariffRegion.Norway or GridTariffRegion.Denmark
+        or GridTariffRegion.Germany or GridTariffRegion.Netherlands;
 
     /// <summary>The market named by a home's time-zone identifier, when this build knows it.</summary>
     public static GridTariffRegion? Matching(string? timeZoneIdentifier)
@@ -245,6 +263,92 @@ public static class GridTariffZones
 }
 
 /// <summary>
+/// A monthly power-peak capacity tariff ("effektavgift" in Sweden, capacity tiers in Norway).
+/// The operator bills a monthly fee per kW of billed peak demand, averaged over the highest
+/// distinct-day hourly peaks, with an optional night-time weighting.
+/// </summary>
+public sealed record CapacityPeakTariff
+{
+    /// <summary>Monthly fee in the market's currency per kW of billed peak demand.</summary>
+    public double RatePerKw { get; init; }
+
+    /// <summary>How many highest distinct-day hourly peaks are averaged.</summary>
+    public int TopPeaksCount { get; init; } = 3;
+
+    /// <summary>Multiplier applied to hourly load during the discounted night window.</summary>
+    public double NightDiscountFactor { get; init; } = 0.5;
+
+    /// <summary>Inclusive start hour of the discounted night window (0...23).</summary>
+    public int NightStartHour { get; init; } = 22;
+
+    /// <summary>Exclusive end hour of the discounted night window (0...23).</summary>
+    public int NightEndHour { get; init; } = 6;
+
+    /// <summary>Ellevio AB (Sweden) 2026 private effektavgift: 81.25 kr/kW averaged over the
+    /// three highest distinct-day hourly peaks, with 22:00–06:00 weighted at 50%.</summary>
+    public static CapacityPeakTariff Ellevio2026 => new()
+    {
+        RatePerKw = 81.25,
+        TopPeaksCount = 3,
+        NightDiscountFactor = 0.5,
+        NightStartHour = 22,
+        NightEndHour = 6
+    };
+
+    public bool IsUsable => double.IsFinite(RatePerKw) && RatePerKw > 0
+        && TopPeaksCount > 0 && double.IsFinite(NightDiscountFactor)
+        && NightStartHour is >= 0 and <= 23 && NightEndHour is >= 0 and <= 23;
+
+    public bool IsNightHour(DateTimeOffset at, TimeZoneInfo? zone = null)
+    {
+        var hour = TimeZoneInfo.ConvertTime(at, zone ?? GridTariffZones.ZoneFor(GridTariffRegion.Sweden)).Hour;
+        return NightStartHour > NightEndHour
+            ? hour >= NightStartHour || hour < NightEndHour
+            : hour >= NightStartHour && hour < NightEndHour;
+    }
+
+    /// <summary>The demand that counts for billing at an instant: a night hour is weighted down.</summary>
+    public double EffectiveKw(double rawKw, DateTimeOffset at, TimeZoneInfo? zone = null)
+    {
+        var kw = double.IsFinite(rawKw) ? Math.Max(0, rawKw) : 0;
+        var factor = double.IsFinite(NightDiscountFactor) ? Math.Clamp(NightDiscountFactor, 0, 1) : 1;
+        return IsNightHour(at, zone) ? kw * factor : kw;
+    }
+
+    /// <summary>
+    /// The monthly capacity charge from observed hourly average powers. The highest effective kW
+    /// per distinct local day is kept, the top <see cref="TopPeaksCount"/> days are averaged, and
+    /// the average is billed at <see cref="RatePerKw"/>. Fewer observed days than peaks bills the
+    /// days that were observed; no observation bills nothing.
+    /// </summary>
+    public double MonthlyCost(IEnumerable<(DateTimeOffset At, double Kw)> hourlyPeaks, TimeZoneInfo? zone = null)
+    {
+        ArgumentNullException.ThrowIfNull(hourlyPeaks);
+        if (!IsUsable)
+        {
+            return 0;
+        }
+
+        var timeZone = zone ?? GridTariffZones.ZoneFor(GridTariffRegion.Sweden);
+        var dailyMax = new Dictionary<DateOnly, double>();
+        foreach (var (at, kw) in hourlyPeaks)
+        {
+            if (!double.IsFinite(kw) || kw < 0 || at == default)
+            {
+                continue;
+            }
+
+            var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, timeZone).DateTime);
+            var effective = EffectiveKw(kw, at, timeZone);
+            dailyMax[day] = Math.Max(dailyMax.GetValueOrDefault(day), effective);
+        }
+
+        var counted = dailyMax.Values.OrderByDescending(kw => kw).Take(TopPeaksCount).ToArray();
+        return counted.Length == 0 ? 0 : counted.Average() * RatePerKw;
+    }
+}
+
+/// <summary>
 /// A grid fee. Rates are hundredths of the market's currency per kWh as printed on the invoice,
 /// VAT included; the fixed yearly fee is display only and never enters a per-kWh figure. The
 /// window is read in the market's own zone, so a travelling reader still gets the operator's clock.
@@ -253,6 +357,10 @@ public sealed record GridTariff
 {
     public const int VattenfallPriceYear = 2026;
     public const int ElviaPriceYear = 2026;
+    public const int EllevioPriceYear = 2026;
+    public const int RadiusPriceYear = 2026;
+    public const int GermanStandardPriceYear = 2026;
+    public const int LianderPriceYear = 2026;
 
     private static readonly HashSet<int> WinterMonthsSet = [1, 2, 3, 11, 12];
     private static readonly HashSet<int> AllMonthsSet = Enumerable.Range(1, 12).ToHashSet();
@@ -278,6 +386,9 @@ public sealed record GridTariff
     public int? FuseAmps { get; init; }
     public double? FixedKrPerYear { get; init; }
     public int? PriceYear { get; init; }
+
+    /// <summary>Optional monthly power-peak billing ("effektavgift") beside the per-kWh rate.</summary>
+    public CapacityPeakTariff? CapacityPeak { get; init; }
 
     /// <summary>Swedish VAT on electricity, applied to the whole retail price. Grid rates are
     /// already VAT-inclusive, so this belongs to spot/markup pricing, not to a second fee.</summary>
@@ -359,10 +470,78 @@ public sealed record GridTariff
         PriceYear = ElviaPriceYear
     };
 
+    /// <summary>Ellevio AB (Sweden) 2026 private effektavgift tariff: 6.25 öre/kWh transfer plus a
+    /// monthly 81.25 kr/kW averaged over the three highest distinct-day hourly peaks, with night
+    /// hours (22:00–06:00) weighted at 50%.</summary>
+    public static GridTariff Ellevio(int fuseAmps = 25) => new()
+    {
+        Region = GridTariffRegion.Sweden,
+        Kind = GridTariffKind.EllevioSweden,
+        PeakOrePerKwh = 6.25,
+        OffPeakOrePerKwh = 6.25,
+        PeakMonths = new HashSet<int>(),
+        PeakStartHour = 6,
+        PeakEndHour = 22,
+        PeakWeekdaysOnly = false,
+        FuseAmps = fuseAmps,
+        FixedKrPerYear = 4_380,
+        PriceYear = EllevioPriceYear,
+        CapacityPeak = CapacityPeakTariff.Ellevio2026
+    };
+
+    /// <summary>Radius Elnet A/S (Denmark), C-customer winter peak (17:00–21:00) versus off-peak.</summary>
+    public static GridTariff RadiusDenmark() => new()
+    {
+        Region = GridTariffRegion.Denmark,
+        Kind = GridTariffKind.RadiusDenmark,
+        PeakOrePerKwh = 121.0,
+        OffPeakOrePerKwh = 24.0,
+        PeakMonths = new HashSet<int> { 1, 2, 3, 10, 11, 12 },
+        PeakStartHour = 17,
+        PeakEndHour = 21,
+        PeakWeekdaysOnly = false,
+        PriceYear = RadiusPriceYear
+    };
+
+    /// <summary>Reference German household Netzentgelte template (working price, VAT included).</summary>
+    public static GridTariff GermanStandard() => new()
+    {
+        Region = GridTariffRegion.Germany,
+        Kind = GridTariffKind.GermanStandard,
+        PeakOrePerKwh = 10.5,
+        OffPeakOrePerKwh = 10.5,
+        PeakMonths = new HashSet<int>(),
+        PeakStartHour = 6,
+        PeakEndHour = 22,
+        PeakWeekdaysOnly = false,
+        FixedKrPerYear = 120,
+        PriceYear = GermanStandardPriceYear
+    };
+
+    /// <summary>Liander N.V. (Netherlands) 3×25 A household capacity-based tariff: no per-kWh
+    /// variable transfer fee, only the fixed yearly charge.</summary>
+    public static GridTariff LianderNetherlands() => new()
+    {
+        Region = GridTariffRegion.Netherlands,
+        Kind = GridTariffKind.LianderNetherlands,
+        PeakOrePerKwh = 0,
+        OffPeakOrePerKwh = 0,
+        PeakMonths = new HashSet<int>(),
+        PeakStartHour = 6,
+        PeakEndHour = 22,
+        PeakWeekdaysOnly = false,
+        FixedKrPerYear = 465,
+        PriceYear = LianderPriceYear
+    };
+
     public bool IsPreset => Kind switch
     {
-        GridTariffKind.VattenfallSingle or GridTariffKind.VattenfallTime => Region == GridTariffRegion.Sweden,
+        GridTariffKind.VattenfallSingle or GridTariffKind.VattenfallTime or GridTariffKind.EllevioSweden =>
+            Region == GridTariffRegion.Sweden,
         GridTariffKind.ElviaNorway => Region == GridTariffRegion.Norway,
+        GridTariffKind.RadiusDenmark => Region == GridTariffRegion.Denmark,
+        GridTariffKind.GermanStandard => Region == GridTariffRegion.Germany,
+        GridTariffKind.LianderNetherlands => Region == GridTariffRegion.Netherlands,
         _ => false
     };
 
@@ -371,6 +550,10 @@ public sealed record GridTariff
         true when Kind is GridTariffKind.VattenfallSingle or GridTariffKind.VattenfallTime =>
             "Vattenfall Eldistribution AB",
         true when Kind == GridTariffKind.ElviaNorway => "Elvia AS",
+        true when Kind == GridTariffKind.EllevioSweden => "Ellevio AB",
+        true when Kind == GridTariffKind.RadiusDenmark => "Radius Elnet A/S",
+        true when Kind == GridTariffKind.GermanStandard => "German Netzentgelte",
+        true when Kind == GridTariffKind.LianderNetherlands => "Liander N.V.",
         _ => null
     };
 
@@ -381,8 +564,16 @@ public sealed record GridTariff
         && PeakMonths.Count > 0 && PeakStartHour < PeakEndHour;
 
     public string Currency => Region.CurrencySymbol();
+    public string CurrencyCode => Region.CurrencyCode();
     public string FeeUnit => Region.FeeUnitWord();
     public TimeZoneInfo Zone => GridTariffZones.ZoneFor(Region);
+
+    /// <summary>Whether the tariff also bills a monthly capacity peak.</summary>
+    public bool HasCapacityPeak => CapacityPeak is { } peak && peak.IsUsable;
+
+    /// <summary>The monthly power-peak charge for the hours the caller actually metered.</summary>
+    public double MonthlyCapacityCharge(IEnumerable<(DateTimeOffset At, double Kw)> hourlyPeaks) =>
+        CapacityPeak?.MonthlyCost(hourlyPeaks, Zone) ?? 0;
 
     /// <summary>A preset in a market without its published rates becomes the reader's own figures.</summary>
     public GridTariff NormalizedForMarket
@@ -390,7 +581,9 @@ public sealed record GridTariff
         get
         {
             if (IsPreset || Kind is not (GridTariffKind.VattenfallSingle or GridTariffKind.VattenfallTime
-                or GridTariffKind.ElviaNorway))
+                or GridTariffKind.ElviaNorway or GridTariffKind.EllevioSweden
+                or GridTariffKind.RadiusDenmark or GridTariffKind.GermanStandard
+                or GridTariffKind.LianderNetherlands))
             {
                 return this;
             }
@@ -401,7 +594,8 @@ public sealed record GridTariff
                 PriceYear = null,
                 PeakOrePerKwh = 0,
                 OffPeakOrePerKwh = 0,
-                FixedKrPerYear = null
+                FixedKrPerYear = null,
+                CapacityPeak = null
             };
         }
     }
@@ -434,9 +628,12 @@ public sealed record GridTariff
             OffPeakOrePerKwh = 0,
             FixedKrPerYear = null
         };
-        if (Kind is GridTariffKind.VattenfallSingle or GridTariffKind.VattenfallTime)
+        if (Kind is GridTariffKind.VattenfallSingle or GridTariffKind.VattenfallTime
+            or GridTariffKind.ElviaNorway or GridTariffKind.EllevioSweden
+            or GridTariffKind.RadiusDenmark or GridTariffKind.GermanStandard
+            or GridTariffKind.LianderNetherlands)
         {
-            moved = moved with { Kind = GridTariffKind.Custom, PriceYear = null };
+            moved = moved with { Kind = GridTariffKind.Custom, PriceYear = null, CapacityPeak = null };
         }
 
         return moved;
@@ -579,6 +776,8 @@ public static class SwedishHolidays
         {
             case (1, 1):
             case (1, 6):
+            case (5, 1):
+            case (6, 6):
             case (12, 24):
             case (12, 25):
             case (12, 26):
@@ -586,13 +785,24 @@ public static class SwedishHolidays
                 return true;
         }
 
+        if (month == 6 && day is >= 19 and <= 25)
+        {
+            // Midsummer Day is the Saturday between 20 and 26 June. A calendar date that really
+            // falls on that Saturday is the holiday; another day in the window is not.
+            var candidate = new DateOnly(year, month, day);
+            if (candidate.DayOfWeek == DayOfWeek.Saturday)
+            {
+                return true;
+            }
+        }
+
         if (EasterSunday(year) is not { } easter)
         {
             return false;
         }
 
-        // Good Friday is two days before Easter Sunday and Easter Monday the day after.
-        foreach (var offset in new[] { -2, 1 })
+        // Good Friday (-2), Easter Monday (+1) and Ascension Day (+39).
+        foreach (var offset in new[] { -2, 1, 39 })
         {
             var holiday = easter.AddDays(offset);
             if (holiday.Month == month && holiday.Day == day)

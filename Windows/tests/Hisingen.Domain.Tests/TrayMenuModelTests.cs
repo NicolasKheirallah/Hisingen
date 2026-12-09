@@ -54,6 +54,15 @@ public sealed class TrayMenuModelTests
     }
 
     [TestMethod]
+    public void CriticalConditionLeadsTheStatusRowEvenWhenOffline()
+    {
+        Assert.AreEqual("Alarm triggered · Locked · Checked 2 min ago",
+            Compose(Car() with { CriticalText = "Alarm triggered" }).StatusRow);
+        Assert.AreEqual("Charging fault · Last known readings",
+            Compose(Car() with { CriticalText = "Charging fault", IsOffline = true }).StatusRow);
+    }
+
+    [TestMethod]
     public void UnreportedLockAndAgeAreLeftOut()
     {
         Assert.AreEqual("Checked 2 min ago", Compose(Car() with { IsLocked = null }).StatusRow);

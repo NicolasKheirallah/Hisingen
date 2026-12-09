@@ -147,8 +147,7 @@ public sealed partial class App
     private async Task<int> RunCliInvocationAsync(
         string[] args, TextWriter output, TextWriter error, CancellationToken cancellationToken = default)
     {
-        if (commands is null || ownerVerifier is null || commandSink is null
-            || session?.SelectedScope() is not { } scope)
+        if (commands is null || commandSink is null || session?.SelectedScope() is not { } scope)
         {
             await error.WriteLineAsync("No vehicle is selected.");
             return (int)CliEntryPoint.ExitCode.NotSent;
@@ -156,9 +155,27 @@ public sealed partial class App
 
         try
         {
+            // A window-bound verifier still asks Windows Hello in the running app. Headless, no
+            // prompt can own itself: the dispatcher has already refused the write unless
+            // --confirm was supplied, so that explicit flag is the confirmation here.
+            var verifier = ownerVerifier is WindowsHelloOwnerVerifier { HasOwnerWindow: true } hello
+                ? (IOwnerVerifier)hello
+                : new CommandLineOwnerVerifier(
+                    ownerVerifier?.RequiredForEveryCommand ?? RequireOwnerForEveryCommand());
             var transport = new ProviderCommandTransport(scope, commandSink, CredentialGrant.Write);
+            // The fleet list lets --vin accept a suffix or the reader's name as well as a full VIN.
+            var fleet = providers?.Fleet.Vehicles ?? Array.Empty<Hisingen.Persistence.Refresh.FleetVehicle>();
+            var vehicles = fleet.Select(vehicle => new CliVehicleReport(
+                vehicle.Scope.Vin,
+                string.IsNullOrWhiteSpace(vehicle.Label) ? vehicle.Scope.Vin : vehicle.Label,
+                Brand: string.Equals(vehicle.Scope.Provider,
+                    Hisingen.Persistence.Refresh.ProviderRegistry.VolvoProviderName,
+                    StringComparison.OrdinalIgnoreCase) ? "Volvo" : "Polestar",
+                Selected: string.Equals(vehicle.Scope.Vin, scope.Vin, StringComparison.OrdinalIgnoreCase)))
+                .ToArray();
             var dispatcher = new CliDispatcher(
-                commands, ownerVerifier, transport, scope,
+                commands, verifier, transport, scope,
+                new CliHostState(vehicles, scope),
                 commandCompleted: (request, result) => FileNowCommand(request.Scope, result, request));
             return await CliEntryPoint.RunAsync(args, dispatcher, output, error, cancellationToken);
         }

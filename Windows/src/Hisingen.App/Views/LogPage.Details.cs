@@ -12,6 +12,22 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace Hisingen.App.Views;
 
+public sealed class ChargingSessionEditArgs : EventArgs
+{
+    public required string SessionId { get; init; }
+    public string? LocationName { get; init; }
+    public double? WallboxEnergyKwh { get; init; }
+    public double? WallboxCost { get; init; }
+    public double? StoredCost { get; init; }
+    public string? CurrencySymbol { get; init; }
+    public string? Note { get; init; }
+    public double? OverstayFee { get; init; }
+    public ChargingSessionPlace? Place { get; init; }
+    public DateTimeOffset? WallboxEndedAt { get; init; }
+    public string? ChargerId { get; init; }
+    public TaskCompletionSource<bool>? Completion { get; init; }
+}
+
 public sealed partial class LogPage
 {
     // --------------------------------------------------------------------- selected row details
@@ -119,6 +135,31 @@ public sealed partial class LogPage
         var cost = ResolvedCost(session, format.CurrencySymbol);
         RefreshSessionPrice(session.StartedAt, energy.Kwh, cost);
         RefreshSessionChart(session, detail, energy.Kwh, cost);
+        var overstayFee = detail?.OverstayFee ?? session.OverstayFee;
+        var overstayInfo = string.Empty;
+        if (detail is
+            {
+                OverstayBillableMinutes: { } billed,
+                OverstayGraceMinutes: { } grace,
+                OverstayCableOutAt: { } cableOut
+            }
+            && session.EndedAt is { } chargeFinished)
+        {
+            var overstay = cableOut - chargeFinished;
+            var overstayText = overstay.TotalHours >= 1
+                ? overstay.TotalHours.ToString("0.#", CultureInfo.CurrentCulture) + " h"
+                : Math.Max(0, (int)Math.Round(overstay.TotalMinutes)).ToString(CultureInfo.CurrentCulture) + " min";
+            overstayInfo = string.Format(CultureInfo.CurrentCulture,
+                Text("LogOverstayDetail",
+                    "Charger session ended {0}, {1} after the charge finished. {2} minutes billed after {3} minutes of grace."),
+                When(cableOut), overstayText, billed, grace);
+            if (detail.OverstayRateText is { Length: > 0 } rate)
+            {
+                overstayInfo += " " + string.Format(CultureInfo.CurrentCulture,
+                    Text("LogOverstayRule", "Rule: {0} after {1} minutes of grace."), rate, grace);
+            }
+        }
+
         var rows = new List<LogValueRow>
         {
             new(session.HasKnownEnergy && energy.Kwh > 0 ? format.FormatEnergy(energy.Kwh) : string.Empty, energy.Label),
@@ -130,13 +171,90 @@ public sealed partial class LogPage
                     ? added.ToString("0.0", CultureInfo.CurrentCulture) + " %"
                     : string.Empty,
                 Text("LogChargeAdded", "Charge added")),
-            new(detail?.Note ?? string.Empty, Text("LogNoteLabel", "Note")),
-            new(detail?.OverstayFee is { } fee
-                ? format.FormatCurrency(fee) + (string.IsNullOrWhiteSpace(detail.Currency) ? string.Empty : " " + detail.Currency)
-                : string.Empty, Text("LogOverstayFee", "Overstay fee")),
+            new(session.IsActive ? Text("LogSessionActive", "Active") : string.Empty,
+                Text("LogSessionStatus", "Status")),
+            new(!string.IsNullOrWhiteSpace(session.Note)
+                    ? session.Note!
+                    : detail?.Note ?? string.Empty,
+                Text("LogNoteLabel", "Note")),
             new(detail?.Anomalies is { Count: > 0 } anomalies ? string.Join(" · ", anomalies) : string.Empty,
                 Text("LogAnomalies", "Anomalies"))
         };
+        var samples = detail?.Samples ?? Array.Empty<LogChargeSample>();
+        var summary = HistorySessionDetails.Summarize(
+            session,
+            samples.Select(sample => new SessionSamplePoint(
+                sample.Timestamp, sample.StateOfChargePercent, sample.PowerKw)));
+        if (summary.StartSocPercent is { } startSoc)
+        {
+            rows.Add(new LogValueRow(
+                startSoc.ToString("0.#", CultureInfo.CurrentCulture) + " %",
+                Text("LogStartSoc", "Start charge")));
+        }
+
+        if (summary.EndSocPercent is { } endSoc)
+        {
+            rows.Add(new LogValueRow(
+                endSoc.ToString("0.#", CultureInfo.CurrentCulture) + " %",
+                Text("LogEndSoc", "End charge")));
+        }
+
+        if (session.WallboxEnergyKwh is { } wallboxEnergy && wallboxEnergy > 0)
+        {
+            rows.Add(new LogValueRow(
+                format.FormatEnergy(wallboxEnergy),
+                Text("LogWallboxEnergy", "Charger energy")));
+        }
+
+        if (session.WallboxCost is { } wallboxCost)
+        {
+            var wallboxFormat = string.IsNullOrWhiteSpace(session.CurrencySymbol)
+                ? format
+                : format with { CurrencySymbol = session.CurrencySymbol! };
+            rows.Add(new LogValueRow(
+                wallboxFormat.FormatCurrency(wallboxCost),
+                Text("LogWallboxCost", "Charger total")));
+        }
+
+        if (session.HasKnownEnergy)
+        {
+            var provenance = string.Join(" · ", new[]
+                {
+                    energy.Label,
+                    cost?.Label,
+                    session.HasWallbox ? Text("LogWallboxSource", "Charger meter") : null
+                }
+                .Where(part => !string.IsNullOrWhiteSpace(part)));
+            if (provenance.Length > 0)
+            {
+                rows.Add(new LogValueRow(provenance, Text("LogProvenance", "Source")));
+            }
+        }
+
+        if (summary.Confidence is { } confidence)
+        {
+            rows.Add(new LogValueRow(
+                confidence switch
+                {
+                    ChargingSessionConfidence.High => Text("LogConfidenceHigh", "High"),
+                    ChargingSessionConfidence.Medium => Text("LogConfidenceMedium", "Medium"),
+                    _ => Text("LogConfidenceLow", "Low")
+                },
+                Text("LogConfidence", "Data confidence")));
+        }
+        if (overstayFee is { } fee)
+        {
+            var feeFormat = string.IsNullOrWhiteSpace(detail?.OverstayCurrency)
+                ? format
+                : format with { CurrencySymbol = detail!.OverstayCurrency! };
+            rows.Add(new LogValueRow(feeFormat.FormatCurrency(fee), Text("LogOverstayFee", "Overstay fee")));
+        }
+
+        if (overstayInfo.Length > 0)
+        {
+            rows.Add(new LogValueRow(overstayInfo, Text("LogOverstayDetailLabel", "Overstay")));
+        }
+
         SessionDetailRows.ItemsSource = rows.Select(DetailBlock).ToArray();
         RefreshSessionCurve(session, detail);
         RefreshSessionElectricalCurves(session, detail);
@@ -452,7 +570,8 @@ public sealed partial class LogPage
             ("Commute", Text("LogPurposeCommute", "Commute")),
             ("Errand", Text("LogPurposeErrand", "Errand")),
             ("Leisure", Text("LogPurposeLeisure", "Leisure")),
-            ("Business", Text("LogPurposeBusiness", "Business"))
+            ("Business", Text("LogPurposeBusiness", "Business")),
+            ("clear", Text("LogPurposeClear", "Clear"))
         }.Select(item => new LogFilterChip(item.Item1, item.Item2)).ToArray();
         TripPurposeChoices.ItemsSource = purposes;
         foreach (var chip in purposes)
@@ -466,6 +585,249 @@ public sealed partial class LogPage
             ? Visibility.Visible
             : Visibility.Collapsed;
         TripPurposeNote.Visibility = tripPurposes.ContainsKey(trip.Id) ? Visibility.Visible : Visibility.Collapsed;
-        TripPurposeNote.Text = Text("LogPurposePending", "The host has been asked to save this purpose.");
+        TripPurposeNote.Text = Text("LogPurposePending", "Saved on this PC for this car.");
+    }
+
+    /// <summary>
+    /// Edit the reader-owned session facts: place, stored total, charger meter, note and overstay
+    /// fee. The host writes only the fields filled in; clearing a box leaves that stored field
+    /// unchanged, except the note, where an empty box clears it.
+    /// </summary>
+    private async void OnSessionEditClick(object sender, RoutedEventArgs e)
+    {
+        if (filteredSessions.FirstOrDefault(item => item.Id == selectedSessionId) is not { } session)
+        {
+            return;
+        }
+
+        var location = new TextBox
+        {
+            Header = Text("LogEditLocation", "Location"),
+            Text = session.LocationName ?? string.Empty,
+            MaxLength = 120
+        };
+        var place = PlaceBox(session.Place);
+        var chargerId = new TextBox
+        {
+            Header = Text("LogEditCharger", "Charger identifier"),
+            Text = session.ChargerId ?? string.Empty,
+            MaxLength = 120
+        };
+        var cableOutDate = new DatePicker
+        {
+            Header = Text("LogEditCableOutDate", "Cable unplugged date"),
+            SelectedDate = session.WallboxEndedAt?.ToLocalTime()
+        };
+        var cableOutTime = new TimePicker
+        {
+            Header = Text("LogEditCableOutTime", "Cable unplugged time"),
+            SelectedTime = session.WallboxEndedAt?.ToLocalTime().TimeOfDay,
+            ClockIdentifier = format.EffectiveClock == ClockCycle.TwelveHour ? "12HourClock" : "24HourClock"
+        };
+        var wallboxEnergy = NumberBox(
+            Text("LogEditWallboxEnergy", "Charger energy (kWh)"),
+            session.WallboxEnergyKwh, 0, 10_000);
+        var wallboxCost = NumberBox(
+            Text("LogEditWallboxCost", "Charger total cost"),
+            session.WallboxCost, 0, 1_000_000);
+        var storedCost = NumberBox(
+            Text("LogEditStoredCost", "Session price"),
+            session.StoredCost, 0, 1_000_000);
+        var overstay = NumberBox(
+            Text("LogEditOverstayFee", "Overstay fee"),
+            session.OverstayFee, 0, 1_000_000);
+        var note = new TextBox
+        {
+            Header = Text("LogEditNote", "Note"),
+            Text = session.Note ?? string.Empty,
+            MaxLength = 280,
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap
+        };
+        var currency = new TextBox
+        {
+            Header = Text("LogEditCurrency", "Currency"),
+            Text = session.CurrencySymbol ?? format.CurrencySymbol,
+            MaxLength = 8
+        };
+        var panel = new StackPanel { Spacing = 12 };
+        panel.Children.Add(place);
+        panel.Children.Add(location);
+        panel.Children.Add(chargerId);
+        panel.Children.Add(cableOutDate);
+        panel.Children.Add(cableOutTime);
+        panel.Children.Add(wallboxEnergy);
+        panel.Children.Add(wallboxCost);
+        panel.Children.Add(storedCost);
+        panel.Children.Add(overstay);
+        panel.Children.Add(note);
+        panel.Children.Add(currency);
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = Text("LogEditSessionTitle", "Edit session details"),
+            Content = new ScrollViewer { Content = panel, MaxHeight = 560 },
+            PrimaryButtonText = Text("LogEditSave", "Save"),
+            CloseButtonText = Text("LogEditCancel", "Cancel"),
+            DefaultButton = ContentDialogButton.Primary
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        var args = new ChargingSessionEditArgs
+        {
+            SessionId = session.Id,
+            LocationName = string.IsNullOrWhiteSpace(location.Text) ? null : location.Text.Trim(),
+            WallboxEnergyKwh = Clean(wallboxEnergy),
+            WallboxCost = Clean(wallboxCost),
+            StoredCost = Clean(storedCost),
+            CurrencySymbol = string.IsNullOrWhiteSpace(currency.Text) ? null : currency.Text.Trim(),
+            Note = note.Text.Trim(),
+            OverstayFee = Clean(overstay),
+            Place = SelectedPlace(place),
+            ChargerId = string.IsNullOrWhiteSpace(chargerId.Text) ? null : chargerId.Text.Trim(),
+            WallboxEndedAt = AtHomeOrNull(cableOutDate.SelectedDate, cableOutTime.SelectedTime, format.HomeZone)
+        };
+        var saved = (Application.Current as App)?.TryUpdateChargingSession(args) == true;
+        Notice(saved
+            ? Text("LogEditSaved", "Session details saved.")
+            : Text("LogEditFailed", "The session details could not be saved."));
+        if (saved)
+        {
+            HistoryRefreshRequested?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private static NumberBox NumberBox(string header, double? value, double minimum, double maximum) =>
+        new()
+        {
+            Header = header,
+            Value = value ?? double.NaN,
+            Minimum = minimum,
+            Maximum = maximum,
+            SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact
+        };
+
+    private static double? Clean(NumberBox box) =>
+        double.IsFinite(box.Value) && box.Value >= 0 ? box.Value : null;
+
+    /// <summary>
+    /// Files a session the reader attended but the car did not record. Times are entered in the
+    /// reader's zone; the stored row is UTC and the same Log then treats it like any other session.
+    /// </summary>
+    private async void OnAddSessionClick(object sender, RoutedEventArgs e)
+    {
+        var now = DateTimeOffset.Now;
+        var startDate = new DatePicker
+        {
+            Header = Text("LogAddStartDate", "Start date"),
+            SelectedDate = now
+        };
+        var startTime = new TimePicker
+        {
+            Header = Text("LogAddStartTime", "Start time"),
+            SelectedTime = now.TimeOfDay,
+            ClockIdentifier = format.EffectiveClock == ClockCycle.TwelveHour ? "12HourClock" : "24HourClock"
+        };
+        var endDate = new DatePicker
+        {
+            Header = Text("LogAddEndDate", "End date"),
+            SelectedDate = now
+        };
+        var endTime = new TimePicker
+        {
+            Header = Text("LogAddEndTime", "End time"),
+            SelectedTime = now.TimeOfDay,
+            ClockIdentifier = format.EffectiveClock == ClockCycle.TwelveHour ? "12HourClock" : "24HourClock"
+        };
+        var energy = NumberBox(Text("LogAddEnergy", "Energy added (kWh)"), null, 0, 10_000);
+        var place = PlaceBox(ChargingSessionPlace.Home);
+        var location = new TextBox
+        {
+            Header = Text("LogAddLocation", "Location"),
+            MaxLength = 120
+        };
+        var cost = NumberBox(Text("LogAddCost", "Total cost"), null, 0, 1_000_000);
+        var note = new TextBox
+        {
+            Header = Text("LogAddNote", "Note"),
+            MaxLength = 280,
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap
+        };
+        var panel = new StackPanel { Spacing = 12 };
+        panel.Children.Add(startDate);
+        panel.Children.Add(startTime);
+        panel.Children.Add(endDate);
+        panel.Children.Add(endTime);
+        panel.Children.Add(energy);
+        panel.Children.Add(place);
+        panel.Children.Add(location);
+        panel.Children.Add(cost);
+        panel.Children.Add(note);
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = Text("LogAddSessionTitle", "Add charging session"),
+            Content = new ScrollViewer { Content = panel, MaxHeight = 520 },
+            PrimaryButtonText = Text("LogAddSave", "Add"),
+            CloseButtonText = Text("LogEditCancel", "Cancel"),
+            DefaultButton = ContentDialogButton.Primary
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        var started = AtHome(startDate.SelectedDate, startTime.SelectedTime, format.HomeZone);
+        var ended = AtHome(endDate.SelectedDate, endTime.SelectedTime, format.HomeZone);
+        var candidate = new ManualChargingSessionInput(
+            started,
+            ended > started ? ended : null,
+            Clean(energy) ?? 0,
+            string.IsNullOrWhiteSpace(location.Text) ? null : location.Text.Trim(),
+            Clean(cost),
+            string.IsNullOrWhiteSpace(format.CurrencySymbol) ? null : format.CurrencySymbol,
+            string.IsNullOrWhiteSpace(note.Text) ? null : note.Text.Trim(),
+            SelectedPlace(place));
+        var saved = (Application.Current as App)?.TryAddChargingSession(candidate) == true;
+        Notice(saved
+            ? Text("LogAddSessionSaved", "Charging session added.")
+            : Text("LogAddSessionFailed", "The session could not be added. Check the energy and times."));
+        if (saved)
+        {
+            HistoryRefreshRequested?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>Home and public are the two labels the source app uses; recorded sessions default
+    /// to home until the reader corrects them.</summary>
+    private ComboBox PlaceBox(ChargingSessionPlace place)
+    {
+        var box = new ComboBox
+        {
+            Header = Text("LogEditPlace", "Charging place"),
+            SelectedIndex = place == ChargingSessionPlace.PublicCharging ? 1 : 0
+        };
+        box.Items.Add(Text("LogPlaceHome", "Home"));
+        box.Items.Add(Text("LogPlacePublic", "Public charging"));
+        return box;
+    }
+
+    private static ChargingSessionPlace SelectedPlace(ComboBox box) =>
+        box.SelectedIndex == 1 ? ChargingSessionPlace.PublicCharging : ChargingSessionPlace.Home;
+
+    private static DateTimeOffset? AtHomeOrNull(DateTimeOffset? date, TimeSpan? time, TimeZoneInfo zone) =>
+        date is null && time is null ? null : AtHome(date, time, zone);
+
+    private static DateTimeOffset AtHome(DateTimeOffset? date, TimeSpan? time, TimeZoneInfo zone)
+    {
+        var day = (date ?? DateTimeOffset.Now).Date;
+        var clock = time ?? DateTimeOffset.Now.TimeOfDay;
+        var local = DateTime.SpecifyKind(day + clock, DateTimeKind.Unspecified);
+        return new DateTimeOffset(local, zone.GetUtcOffset(local));
     }
 }

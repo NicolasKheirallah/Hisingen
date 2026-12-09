@@ -79,7 +79,7 @@ public static class CarInfoExporter
 
             builder.Append(Cell(title)).Append(',')
                 .Append(Cell(Redact(row.Label, redact))).Append(',')
-                .Append(Cell(Redact(row.ValueText, redact))).Append(',')
+                .Append(Cell(row.HasValue ? Redact(row.ValueText, redact) : string.Empty)).Append(',')
                 .Append(Cell(Redact(row.Source, redact))).Append(',')
                 .Append(Cell(Redact(row.DetailText(now, age), redact))).Append('\n');
         }

@@ -27,7 +27,8 @@ public sealed record TabCardRow(
     string ShowName,
     string MoveUpName,
     string MoveDownName,
-    string RemoveName);
+    string RemoveName,
+    string OptionsName);
 
 /// <summary>
 /// Settings → Tabs &amp; Cards. Lists the tabs and the cards on each, and edits them through
@@ -114,7 +115,10 @@ public sealed partial class TabLayoutSection : UserControl
             MoveTabRightButton.IsEnabled = index >= 0 && composition.CanMoveTab(selectedTab, 1);
             ResetTabButton.IsEnabled = selectedTab.BuiltIn is { } shipped && shipped != BuiltInTab.Settings;
             DeleteTabButton.IsEnabled = selectedTab.CustomId is not null;
+            RenameTabButton.IsEnabled = selectedTab.CustomId is not null;
+            DuplicateTabButton.IsEnabled = selectedTab.CustomId is not null;
             RestoreOrderButton.IsEnabled = composition.TabOrder.Count > 0;
+            RebuildIconChoices(composition);
 
             cardRows = composition.Items(selectedTab)
                 .Select(item => BuildRow(composition, item))
@@ -165,7 +169,40 @@ public sealed partial class TabLayoutSection : UserControl
             Localized("TabLayout.ShowCard.Name", "Show {0}", title),
             Localized("TabLayout.MoveCardUp.Name", "Move {0} up", title),
             Localized("TabLayout.MoveCardDown.Name", "Move {0} down", title),
-            Localized("TabLayout.RemoveCard.Name", "Remove {0} from this tab", title));
+            Localized("TabLayout.RemoveCard.Name", "Remove {0} from this tab", title),
+            Localized("TabLayout.CardOptions.Name", "Options for {0}", title));
+    }
+
+    private void RebuildIconChoices(TabComposition composition)
+    {
+        TabIconBox.SelectionChanged -= OnTabIconChanged;
+        TabIconBox.Items.Clear();
+        if (selectedTab.CustomId is { } id)
+        {
+            var current = composition.CustomTab(id)?.Symbol ?? CustomTab.SymbolChoices[0];
+            foreach (var symbol in CustomTab.SymbolChoices)
+            {
+                var item = new ComboBoxItem
+                {
+                    Content = symbol.Replace('.', ' '),
+                    Tag = symbol
+                };
+                TabIconBox.Items.Add(item);
+                if (string.Equals(symbol, current, StringComparison.Ordinal))
+                {
+                    TabIconBox.SelectedItem = item;
+                }
+            }
+
+            TabIconBox.IsEnabled = true;
+        }
+        else
+        {
+            TabIconBox.IsEnabled = false;
+            TabIconBox.SelectedIndex = -1;
+        }
+
+        TabIconBox.SelectionChanged += OnTabIconChanged;
     }
 
     /// <summary>Saves the composition. A failed write is reported and the view still rebuilds.</summary>
@@ -307,6 +344,80 @@ public sealed partial class TabLayoutSection : UserControl
         }
     }
 
+    private async void OnRenameTabClick(object sender, RoutedEventArgs e)
+    {
+        if (editor is not { } current || loadFailed || selectedTab.CustomId is not { } id
+            || current.Composition.CustomTab(id) is not { } tab)
+        {
+            return;
+        }
+
+        var name = new TextBox { Text = tab.Name, MinWidth = 240 };
+        AutomationProperties.SetName(name, Localized("TabLayout.NewTabName", "Tab name"));
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = Localized("TabLayout.RenameTab.Title", "Rename this tab"),
+            Content = name,
+            PrimaryButtonText = Localized("TabLayout.RenameTab.Confirm", "Rename"),
+            CloseButtonText = Localized("TabLayout.Cancel", "Cancel"),
+            DefaultButton = ContentDialogButton.Primary
+        };
+
+        ContentDialogResult result;
+        try
+        {
+            result = await dialog.ShowAsync();
+        }
+        catch (InvalidOperationException)
+        {
+            return;
+        }
+
+        if (result != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        var trimmed = name.Text.Trim();
+        if (trimmed.Length == 0)
+        {
+            ShowStatus(Localized("TabLayout.NameRequired", "Enter a name for the tab."));
+            return;
+        }
+
+        Commit(() => current.RenameCustomTab(id, trimmed));
+    }
+
+    private void OnDuplicateTabClick(object sender, RoutedEventArgs e)
+    {
+        if (editor is not { } current || loadFailed || selectedTab.CustomId is not { } id)
+        {
+            return;
+        }
+
+        TabRef? copy = null;
+        Commit(() => copy = current.Composition.DuplicateCustomTab(id));
+        if (copy is { } created)
+        {
+            selectedTab = created;
+            Rebuild();
+        }
+    }
+
+    private void OnTabIconChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (refreshing || loadFailed || editor is null || selectedTab.CustomId is not { } id)
+        {
+            return;
+        }
+
+        if (TabIconBox.SelectedItem is ComboBoxItem { Tag: string symbol })
+        {
+            Commit(() => editor.Composition.SetSymbol(id, symbol));
+        }
+    }
+
     // MARK: - Card handlers
 
     private void OnAddCardClick(object sender, RoutedEventArgs e)
@@ -328,6 +439,126 @@ public sealed partial class TabLayoutSection : UserControl
 
         var shown = box.IsChecked == true;
         Commit(() => editor!.SetShown(row.Item, selectedTab, shown), (row.Item, "ShowCard"));
+    }
+
+    private async void OnCardOptionsClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: TabCardRow row }
+            || editor is not { } current || loadFailed || store is not { } preferences)
+        {
+            return;
+        }
+
+        var viewChoices = CardViewSupport.Choices(row.Item, selectedTab);
+        var viewBox = new ComboBox { MinWidth = 220 };
+        AutomationProperties.SetName(viewBox,
+            Localized("TabLayout.CardOptions.ViewType", "Card view"));
+        var currentView = current.Composition.ViewType(row.Item, selectedTab);
+        foreach (var choice in viewChoices)
+        {
+            var label = choice == CardViewType.Summary
+                ? Localized("TabLayout.CardOptions.Summary", "Summary")
+                : Localized("TabLayout.CardOptions.Full", "Full");
+            var item = new ComboBoxItem { Content = label, Tag = choice };
+            viewBox.Items.Add(item);
+            if (choice == currentView)
+            {
+                viewBox.SelectedItem = item;
+            }
+        }
+
+        var pageSizeAvailable = TabCatalog.DefaultHistoryPageSize(row.Item) > 0;
+        var pageSizeBox = new ComboBox { MinWidth = 220 };
+        AutomationProperties.SetName(pageSizeBox,
+            Localized("TabLayout.CardOptions.PageSize", "Rows per page"));
+        if (pageSizeAvailable)
+        {
+            var savedSize = HistoryPageSizeMap.Size(
+                preferences.Get(SettingsPreferences.HistoryPageSizes), row.Item);
+            var defaultSize = TabCatalog.DefaultHistoryPageSize(row.Item);
+            foreach (var pageSize in new[] { 0 }.Concat(HistoryPageSizeMap.Choices))
+            {
+                var label = pageSize == 0
+                    ? string.Format(
+                        System.Globalization.CultureInfo.CurrentCulture,
+                        Localized("TabLayout.CardOptions.DefaultPageSize", "Default ({0})"),
+                        defaultSize)
+                    : string.Format(
+                        System.Globalization.CultureInfo.CurrentCulture,
+                        Localized("TabLayout.CardOptions.PageSizeValue", "{0} rows"), pageSize);
+                var item = new ComboBoxItem { Content = label, Tag = pageSize };
+                pageSizeBox.Items.Add(item);
+                if (pageSize == (savedSize == defaultSize ? 0 : savedSize))
+                {
+                    pageSizeBox.SelectedItem = item;
+                }
+            }
+        }
+
+        var panel = new StackPanel { Spacing = 12 };
+        panel.Children.Add(SettingsUi.Label(
+            Localized("TabLayout.CardOptions.Note",
+                "A card with one form keeps its shipped presentation. Page size applies to history lists that paginate."),
+            "HisLabelTextStyle", muted: true));
+        if (viewChoices.Count > 1)
+        {
+            panel.Children.Add(SettingsUi.Row(
+                Localized("TabLayout.CardOptions.ViewType", "Card view"), viewBox));
+        }
+
+        if (pageSizeAvailable)
+        {
+            panel.Children.Add(SettingsUi.Row(
+                Localized("TabLayout.CardOptions.PageSize", "Rows per page"), pageSizeBox));
+        }
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = string.Format(
+                System.Globalization.CultureInfo.CurrentCulture,
+                Localized("TabLayout.CardOptions.Title", "Options for {0}"), row.Title),
+            Content = panel,
+            PrimaryButtonText = Localized("TabLayout.CardOptions.Save", "Save"),
+            CloseButtonText = Localized("TabLayout.Cancel", "Cancel"),
+            DefaultButton = ContentDialogButton.Primary
+        };
+
+        ContentDialogResult result;
+        try
+        {
+            result = await dialog.ShowAsync();
+        }
+        catch (InvalidOperationException)
+        {
+            return;
+        }
+
+        if (result != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        var selectedView = viewBox.SelectedItem is ComboBoxItem { Tag: CardViewType type }
+            ? type : currentView;
+        var selectedSize = pageSizeBox.SelectedItem is ComboBoxItem { Tag: int size } ? size : 0;
+        Commit(() =>
+        {
+            if (selectedView != currentView)
+            {
+                current.SetViewType(selectedView, row.Item, selectedTab);
+            }
+
+            if (pageSizeAvailable)
+            {
+                preferences.Set(
+                    SettingsPreferences.HistoryPageSizes,
+                    HistoryPageSizeMap.Write(
+                        preferences.Get(SettingsPreferences.HistoryPageSizes),
+                        row.Item,
+                        selectedSize));
+            }
+        }, (row.Item, "CardOptions"));
     }
 
     private void OnMoveCardUpClick(object sender, RoutedEventArgs e) => MoveCard(sender, -1, "MoveUp");

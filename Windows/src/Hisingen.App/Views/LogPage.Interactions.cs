@@ -121,6 +121,12 @@ public sealed partial class LogPage
     private void OnExportFormatChanged(object sender, SelectionChangedEventArgs e) =>
         exportFormat = ExportFormatBox.SelectedIndex;
 
+    private void OnExportDatasetChanged(object sender, SelectionChangedEventArgs e)
+    {
+        exportDataset = ExportDatasetBox.SelectedIndex;
+        RefreshExportState();
+    }
+
     private void OnSessionRowClick(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { DataContext: LogSessionRow row } && row.Key.Length > 0)
@@ -153,8 +159,17 @@ public sealed partial class LogPage
             return;
         }
 
-        tripPurposes[selectedTripId] = chip.Key;
-        TripPurposeRequested?.Invoke(this, (selectedTripId, chip.Key));
+        if (chip.Key == "clear")
+        {
+            tripPurposes.Remove(selectedTripId);
+            PersistTripPurpose(selectedTripId, null);
+        }
+        else
+        {
+            tripPurposes[selectedTripId] = chip.Key;
+            PersistTripPurpose(selectedTripId, chip.Key);
+        }
+
         RefreshLists();
     }
 
@@ -194,7 +209,7 @@ public sealed partial class LogPage
         }
 
         hiddenTripIds.Add(selectedTripId);
-        TripVisibilityRequested?.Invoke(this, (selectedTripId, true));
+        PersistTripHidden(selectedTripId, true);
         selectedTripId = string.Empty;
         Recompute();
         Refresh();
@@ -204,7 +219,7 @@ public sealed partial class LogPage
     {
         foreach (var id in hiddenTripIds.ToArray())
         {
-            TripVisibilityRequested?.Invoke(this, (id, false));
+            PersistTripHidden(id, false);
         }
 
         hiddenTripIds.Clear();

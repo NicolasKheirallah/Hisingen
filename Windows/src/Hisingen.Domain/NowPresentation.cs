@@ -679,6 +679,32 @@ public readonly record struct PlannerPriceSlot(
     DateTimeOffset End,
     double SekPerKwh);
 
+/// <summary>
+/// Adds the reader's grid transfer fee to a finished planner series. The fee is billed per meter
+/// currency and is already VAT-inclusive, so it is added after the retail price has been built;
+/// the fixed other-charges amount is part of that retail price and is never repeated here.
+/// </summary>
+public static class PlanGridFee
+{
+    public static IReadOnlyList<PlannerPriceSlot> Apply(
+        IReadOnlyList<PlannerPriceSlot> slots, GridTariff tariff)
+    {
+        ArgumentNullException.ThrowIfNull(slots);
+        ArgumentNullException.ThrowIfNull(tariff);
+        if (slots.Count == 0 || !tariff.HasFee)
+        {
+            return slots;
+        }
+
+        return slots
+            .Select(slot => slot with
+            {
+                SekPerKwh = slot.SekPerKwh + tariff.AverageFeePerKwh(slot.Start, slot.End)
+            })
+            .ToArray();
+    }
+}
+
 /// <summary>The cheapest fully covered window that can deliver the requested energy.</summary>
 public readonly record struct PlannerChargeWindow(
     DateTimeOffset Start,

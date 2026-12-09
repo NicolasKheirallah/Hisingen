@@ -40,6 +40,7 @@ public sealed partial class App
 {
     private void InitializeSubsystems()
     {
+        ConfigureApiLogging();
         TryRun(Identifier("protocol-registration", "protocol registration"), () =>
         {
             protocolRegistration = new OAuthProtocolRegistration();
@@ -54,6 +55,15 @@ public sealed partial class App
         {
             Directory.CreateDirectory(DataDirectory);
             preferences = new PreferencesStore(Path.Combine(DataDirectory, "preferences.sqlite3"));
+            TryRun("legacy-preferences", () =>
+            {
+                var legacy = preferences.Get(LegacyNowControlsKey);
+                if (!string.IsNullOrWhiteSpace(legacy)
+                    && preferences.Get(NowControlsKey) == NowQuickControls.Serialize(NowQuickControls.Defaults))
+                {
+                    preferences.Set(NowControlsKey, legacy);
+                }
+            });
             // A store the guard refuses stays null, so the dependent wiring below fails closed.
             var historyPath = Path.Combine(DataDirectory, "history.sqlite3");
             if (CanOpenStore(historyPath, VehicleHistoryStoreSchemaVersion, "history-guard"))
@@ -129,12 +139,33 @@ public sealed partial class App
             // environment at construction; no credential value is logged or persisted here.
             try
             {
-                var transport = new PolestarHttpTransport();
+                var storedClient = ProviderClientCredentialsStore.Read(
+                    credentials, ProviderRegistry.PolestarProviderName);
+                var options = PolestarLiveOptions.FromEnvironment();
+                if (storedClient is not null)
+                {
+                    options = options with
+                    {
+                        ClientId = storedClient.ClientId,
+                        ClientSecret = storedClient.ClientSecret
+                    };
+                }
+
+                var transport = new PolestarHttpTransport(ApiHttpClients, options);
                 var readLifecycle = new TokenLifecycle(new TokenLifecycle.Policy(_ => 60, TimeSpan.FromMinutes(1)));
-                polestarCommandClient = new PolestarCommandClient(PolestarCommandClient.CreateHttpClient());
+                polestarCommandClient = new PolestarCommandClient(PolestarCommandClient.CreateHttpClient(
+                    apiHttpFactory ?? TypedHttpClientFactory.Default));
+                // The daily portal budget survives a restart; an archive never carries it.
+                var quota = new PolestarQuotaBudget(
+                    preferences?.Get(PreferenceKeys.PolestarQuotaBudget) ?? default);
+                var connectionMode = preferences?.Get(PreferenceKeys.PolestarConnectionMode) == "dataPortal"
+                    ? PolestarMode.DataPortal : PolestarMode.Consumer;
                 var provider = new PolestarProvider(
                     transport, credentials, readLifecycle, () => DateTimeOffset.UtcNow,
+                    mode: connectionMode,
                     callbacks: oauthAuthority, nowTransport: polestarCommandClient,
+                    quota: quota,
+                    persistQuota: state => preferences?.Set(PreferenceKeys.PolestarQuotaBudget, state),
                     carDataDiagnostics: message => StartupLog.Write("polestar-car-data",
                         new InvalidOperationException(message)));
                 interactiveSignIn = new InteractiveSignInHost(provider);
@@ -149,12 +180,23 @@ public sealed partial class App
 
         TryRun("volvo", () =>
         {
-            if (credentials is null || oauthAuthority is null || !VolvoHttpTransport.IsConfigured)
+            if (credentials is null || oauthAuthority is null)
             {
                 return;
             }
 
-            var transport = new VolvoHttpTransport();
+            var storedClient = ProviderClientCredentialsStore.Read(
+                credentials, ProviderRegistry.VolvoProviderName);
+            if (storedClient is null && !VolvoHttpTransport.IsConfigured)
+            {
+                return;
+            }
+
+            var transport = storedClient is null
+                ? new VolvoHttpTransport()
+                : new VolvoHttpTransport(
+                    ApiHttpClients,
+                    storedClient.ClientId, storedClient.ClientSecret, storedClient.ApiKey!);
             var tokens = new TokenLifecycle(new TokenLifecycle.Policy(
                 lifetime => lifetime > 0 ? Math.Min(300, lifetime / 2) : 300, TimeSpan.FromSeconds(10)));
             volvoProvider = new VolvoProvider(
@@ -165,7 +207,8 @@ public sealed partial class App
 
         TryRun("refresh", () =>
         {
-            refresh = new VehicleRefreshCoordinator();
+            refresh = new VehicleRefreshCoordinator(
+                snapshotCache: history is null ? null : new HistorySnapshotCache(history));
             // A provider that could not be built stays null: its adapter lists no cars and
             // reports every reading missing.
             var volvo = new VolvoProviderAdapter(volvoProvider, EnabledFeaturesOf);
@@ -184,8 +227,7 @@ public sealed partial class App
             }
 
             carImageCache = new VehicleImageCache(Path.Combine(DataDirectory, "Images"));
-            carImages = new PolestarImageClient(
-                TypedHttpClientFactory.Default.AsFactory(), BuiltinImageKey());
+            carImages = new PolestarImageClient(ApiHttpClients, BuiltinImageKey());
             recorder = new TelemetryRecorder(trips, history, preferences);
             session = new VehicleSessionHost(
                 providers, recorder, history, trips, preferences, retention, receipts,
@@ -228,6 +270,9 @@ public sealed partial class App
             // The session host owns real setup and discovery. It stays unconfigured until a reader
             // supplies an address and token; no socket opens and no charger is invented before then.
             homeAssistantSession = new HomeAssistantSessionHost(credentials);
+            // Direct vendor accounts live in protected storage. Each adapter is built only when its
+            // saved account and credential are both readable; a missing one stays absent.
+            RestoreDirectChargers();
         });
 
         TryRun("automation", () =>
@@ -253,6 +298,66 @@ public sealed partial class App
         });
     }
 
+    private async Task<(bool Ok, string Message)> ConnectPolestarDataPortalAsync(
+        string accountId, string vin)
+    {
+        if (credentials is null || preferences is null)
+        {
+            return (false, Localized("OnboardingDeveloperUnavailable",
+                "Developer account sign-in is not available in this build."));
+        }
+
+        try
+        {
+            var stored = ProviderClientCredentialsStore.Read(
+                credentials, ProviderRegistry.PolestarProviderName);
+            var options = PolestarLiveOptions.FromEnvironment();
+            if (stored is not null)
+            {
+                options = options with
+                {
+                    ClientId = stored.ClientId,
+                    ClientSecret = stored.ClientSecret
+                };
+            }
+
+            if (string.IsNullOrWhiteSpace(options.ClientId)
+                || string.IsNullOrWhiteSpace(options.ClientSecret))
+            {
+                return (false, Localized("OnboardingDeveloperKeys",
+                    "Add the Developer Portal client ID and secret in Settings, then try again."));
+            }
+
+            using var transport = new PolestarHttpTransport(ApiHttpClients, options);
+            var tokens = new TokenLifecycle(new TokenLifecycle.Policy(_ => 60, TimeSpan.Zero));
+            var provider = new PolestarProvider(
+                transport, credentials, tokens, () => DateTimeOffset.UtcNow, PolestarMode.DataPortal);
+            var discovery = await provider.DiscoverAsync(accountId, CancellationToken.None)
+                .ConfigureAwait(false);
+            if (!discovery.Cars.Any(car => string.Equals(car.Vin.Value, vin, StringComparison.OrdinalIgnoreCase)))
+            {
+                return (false, Localized("OnboardingDeveloperVehicleMissing",
+                    "These Developer Portal credentials do not list this VIN."));
+            }
+
+            preferences.Set(PreferenceKeys.PolestarConnectionMode, "dataPortal");
+            // The M2M session has no user grant. This marker lets the account restore on the next
+            // launch without pretending to be a token; Data Portal mode mints its own bearer.
+            credentials.Write(
+                new CredentialScope(PolestarProvider.ProviderName, accountId, CredentialGrant.Read),
+                "data-portal");
+            accounts?.RememberAccount(PolestarProvider.ProviderName, accountId);
+            return (true, Localized("OnboardingDeveloperRestart",
+                "Developer Portal connected. Restart Hisingen to load its data."));
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("polestar-data-portal", exception);
+            return (false, Localized("OnboardingDeveloperRefused",
+                "The Developer Portal refused these credentials. Check them in Settings."));
+        }
+    }
+
     private void CreateWindow()
     {
         try
@@ -262,15 +367,24 @@ public sealed partial class App
                 launchAtLogin: launchAtLogin, diagnostics: fileLog, volvoSignIn: volvoSignIn,
                 remoteSignIn: polestarProvider is { } provider ? new InteractiveSignInHost(provider) : null);
             window = created;
+            created.ConnectDataPortalAsync = ConnectPolestarDataPortalAsync;
             var updater = WindowsPackageUpdater.FromInstalledPackage();
+            packageUpdater = updater;
+            if (updater is not null)
+            {
+                _ = CheckForUpdateInBackgroundAsync(updater);
+            }
             created.AttachSettingsServices(new MainWindow.SettingsHostServices(
                 accounts?.Accounts ?? Array.Empty<ConnectedAccount>(), providers?.Fleet.Vehicles ?? Array.Empty<FleetVehicle>(), automationRules,
-                Array.Empty<string>(), Array.Empty<string>(),
+                // Database statistics remain host-supplied; the API inspector reads the live
+                // redacted ring this process records, never a hand-built empty list.
+                Array.Empty<string>(), apiLog.Lines,
                 OnAccountAction: HandleSettingsAccount,
                 OnHomeAssistant: HandleHomeAssistant, OnHomeAssistantPair: HandleHomeAssistantPair,
                 OnProvider: HandleEnergyProvider,
                 OnGridKey: HandleGridKey, OnAutomationRun: HandleAutomationRun,
                 OnDataWipe: HandleSettingsDataWipe, OnHistoryExport: HandleSettingsHistoryExport,
+                OnBackupAction: HandleBackupAction,
                 OnNotificationTest: HandleSettingsNotificationTest,
                 OnUpdateCheck: updater is null ? null : _ => created.CheckForPackageUpdateAsync(updater),
                 UpdateCheckAvailable: updater is not null,
@@ -337,7 +451,8 @@ public sealed partial class App
                     DisplayArea.GetFromWindowId(panelWindow.AppWindow.Id, DisplayAreaFallback.Nearest)),
                 panelWindow,
                 ShowExpandedSurface,
-                HideExpandedSurface);
+                HideExpandedSurface,
+                preferences);
             // The floating charge readout is always-on-top and remembers its own frame. The host
             // owns only its creation, auto-show preference and the live charging feed.
             var floating = new FloatingChargingPanel();
@@ -382,6 +497,11 @@ public sealed partial class App
                 panelController.SetFloatingAutoShow(false);
             });
             panelController.RefreshRequested += () => Enqueue(OnRefreshRequested);
+            panelController.SettingsRequested += () => Enqueue(() =>
+            {
+                ShowExpanded();
+                window?.OpenSettings();
+            });
             panelController.QuickControlRequested += request =>
                 Enqueue(() => window?.RequestQuickControl(request));
             panelController.CarSelected += id => Enqueue(() => SwitchCar(id));

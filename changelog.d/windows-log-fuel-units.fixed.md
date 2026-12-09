@@ -1,0 +1,1 @@
+- **The Log fuel rows now follow the reader's fuel volume and economy units.** Fill volume divides liters by the chosen volume unit, fuel economy converts from L/100 km through the shared policy, and the price row multiplies the per-liter price into the same volume unit.

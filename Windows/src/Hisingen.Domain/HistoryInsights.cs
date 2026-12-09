@@ -1,4 +1,5 @@
 using System.Globalization;
+using Hisingen.Domain.Trips;
 
 namespace Hisingen.Domain;
 
@@ -283,7 +284,16 @@ public sealed record HistoryChargingSession(
     double? TariffPricePerKwh = null,
     string? CurrencySymbol = null,
     DateTimeOffset? EndedAt = null,
-    bool EnergyKnown = true)
+    bool EnergyKnown = true,
+    string? Note = null,
+    double? OverstayFee = null,
+    bool IsActive = false,
+    DateTimeOffset? LastObservedAt = null,
+    ChargingSessionPlace Place = ChargingSessionPlace.Home,
+    bool CostManuallyEdited = false,
+    ChargingSessionLifecycleState LifecycleState = ChargingSessionLifecycleState.Completed,
+    string? ChargerId = null,
+    DateTimeOffset? WallboxEndedAt = null)
 {
     public bool HasKnownEnergy => EnergyKnown || WallboxEnergyKwh is > 0;
 }
@@ -705,6 +715,15 @@ public static class HistoryInsights
             ? defaultCurrency
             : session.CurrencySymbol!.Trim();
         var attributedEnergy = SessionEnergy(session).Kwh;
+        // A reader-entered cost and tariff outrank both the charger's total and every automatic
+        // spot figure; that is the point of correcting a session by hand.
+        if (session.CostManuallyEdited
+            && (session.StoredCost ?? session.TariffPricePerKwh * attributedEnergy) is { } manual
+            && double.IsFinite(manual))
+        {
+            return new AttributedCost(manual, currency, Attribution.Measured, "Entered by hand");
+        }
+
         if (session.WallboxCost is { } measured)
         {
             return new AttributedCost(measured, currency, Attribution.Measured);
@@ -718,12 +737,132 @@ public static class HistoryInsights
             attributedEnergy,
             session.StoredCost,
             session.TariffPricePerKwh,
-            fallbackPricePerKwh);
+            fallbackPricePerKwh,
+            session.Place,
+            session.CostManuallyEdited);
         var note = resolved.UsedFallback
             ? "Priced with your fixed rate; no charger or session price was available."
             : null;
         return new AttributedCost(resolved.Amount, currency, Attribution.Estimated, note);
     }
+
+    /// <summary>
+    /// State of health from a reported usable capacity and the reference pack size. The display
+    /// value is capped at 100 %; a pack that reports more than its reference has no degradation
+    /// to show, and the raw capacity stays visible beside it.
+    /// </summary>
+    public static double? StateOfHealthPercent(double? usableCapacityKwh, double? referenceCapacityKwh)
+    {
+        if (usableCapacityKwh is not { } usable || referenceCapacityKwh is not { } reference
+            || !(usable > 0) || !(reference > 0)
+            || !double.IsFinite(usable) || !double.IsFinite(reference))
+        {
+            return null;
+        }
+
+        return RoundToTenths(Math.Min(100, usable / reference * 100));
+    }
+
+    /// <summary>The degradation the capped state of health leaves: 100 % minus SoH.</summary>
+    public static double? DegradationPercent(double? stateOfHealthPercent) =>
+        stateOfHealthPercent is { } soh && double.IsFinite(soh)
+            ? RoundToTenths(Math.Max(0, 100 - Math.Min(100, soh)))
+            : null;
+
+    /// <summary>
+    /// A session's average cost per kWh for the price filter and the comparison figure. A
+    /// measured charger total wins, then the session's own price; a zero-cost fallback with no
+    /// configured rate is not a price.
+    /// </summary>
+    public static double? SessionPricePerKwh(
+        HistoryChargingSession session,
+        ElectricityRatePolicy policy,
+        double fallbackPricePerKwh,
+        string defaultCurrency)
+    {
+        var energy = SessionEnergy(session).Kwh;
+        if (!(energy > 0))
+        {
+            return null;
+        }
+
+        var cost = SessionCost(session, policy, fallbackPricePerKwh, defaultCurrency);
+        return cost is { } priced && (priced.Source == Attribution.Measured || priced.Amount > 0)
+            ? priced.Amount / energy
+            : null;
+    }
+
+    /// <summary>Which side of the period's average session price to keep.</summary>
+    public enum SessionPriceSelection
+    {
+        All,
+        AtOrBelowAverage,
+        AboveAverage
+    }
+
+    /// <summary>
+    /// The price filter compares a session's own average against the average of the priced
+    /// sessions in the same set. Unpriced sessions cannot match a price filter, and a set with
+    /// no priced session yields an empty result rather than every row at a made-up zero average.
+    /// </summary>
+    public static IReadOnlyList<HistoryChargingSession> FilterSessionsByPrice(
+        IEnumerable<HistoryChargingSession> sessions,
+        ElectricityRatePolicy policy,
+        double fallbackPricePerKwh,
+        string defaultCurrency,
+        SessionPriceSelection selection)
+    {
+        ArgumentNullException.ThrowIfNull(sessions);
+        var source = sessions.ToArray();
+        if (selection == SessionPriceSelection.All)
+        {
+            return source;
+        }
+
+        var priced = source
+            .Select(session => (Session: session,
+                Price: SessionPricePerKwh(session, policy, fallbackPricePerKwh, defaultCurrency)))
+            .Where(entry => entry.Price is not null)
+            .ToArray();
+        if (priced.Length == 0)
+        {
+            return [];
+        }
+
+        var average = priced.Average(entry => entry.Price!.Value);
+        return priced
+            .Where(entry => selection == SessionPriceSelection.AtOrBelowAverage
+                ? entry.Price <= average
+                : entry.Price > average)
+            .Select(entry => entry.Session)
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Driving consumption for a set of trips: the car's reported energy per 100 km, weighted by
+    /// distance. Charging energy is wall-side and is not a substitute for this figure.
+    /// </summary>
+    public static double? DrivingKwhPer100Km(IEnumerable<DetectedTrip> trips)
+    {
+        ArgumentNullException.ThrowIfNull(trips);
+        var distance = 0d;
+        var energy = 0d;
+        foreach (var trip in trips)
+        {
+            if (TripCost.EnergyKwh(trip.DistanceKm, trip.AverageConsumption) is not { } tripEnergy)
+            {
+                continue;
+            }
+
+            distance += trip.DistanceKm;
+            energy += tripEnergy;
+        }
+
+        return distance > 0 && energy > 0 ? energy / distance * 100 : null;
+    }
+
+    private static double RoundToTenths(double value) =>
+        Math.Round(value * 10, MidpointRounding.AwayFromZero) / 10;
 
     /// <summary>A trip's energy and cost are estimates by construction, never metered totals.</summary>
     public static AttributedCost? TripCostFigure(
@@ -779,7 +918,9 @@ public static class HistoryInsights
                 attributedEnergy,
                 session.StoredCost,
                 session.TariffPricePerKwh,
-                fallbackPricePerKwh).Amount;
+                fallbackPricePerKwh,
+                session.Place,
+                session.CostManuallyEdited).Amount;
             byKey[key] = entry;
         }
 
@@ -789,6 +930,34 @@ public static class HistoryInsights
             .ThenBy(row => row.Name, StringComparer.Ordinal)
             .ThenBy(row => row.Currency, StringComparer.Ordinal)
             .ToArray();
+    }
+
+    /// <summary>
+    /// The home-versus-public split the trends card shows. It is the one caller of
+    /// <see cref="ChargingCostSplit.Resolve"/> and reports null when the set mixes currencies.
+    /// </summary>
+    public static ChargingCostSplit? HomePublicCostSplit(
+        IEnumerable<HistoryChargingSession> sessions,
+        ElectricityRatePolicy policy,
+        double fallbackPricePerKwh,
+        string defaultCurrency)
+    {
+        ArgumentNullException.ThrowIfNull(sessions);
+        return ChargingCostSplit.Resolve(
+            sessions.Select(session => new PricedChargingSession(
+                session.Id,
+                session.Place,
+                SessionEnergy(session).Kwh,
+                session.WallboxCost,
+                session.HasWallbox,
+                session.SpotCost,
+                session.StoredCost,
+                session.TariffPricePerKwh,
+                session.CurrencySymbol,
+                session.CostManuallyEdited)),
+            policy,
+            fallbackPricePerKwh,
+            defaultCurrency);
     }
 }
 
@@ -1039,6 +1208,24 @@ public static class VehiclePeriodReport
                 entry.Kind.ToString().ToLowerInvariant(),
                 entry.Title,
                 entry.OdometerKm?.ToString(CultureInfo.InvariantCulture) ?? string.Empty
+            ]));
+        }
+
+        if (input.Depreciation is { } depreciation)
+        {
+            rows.Add(CsvRow([
+                "depreciation",
+                ReportFormatting.Iso(input.Period.End),
+                string.Empty,
+                string.Empty,
+                Number(depreciation.PeriodLoss),
+                input.CurrencySymbol,
+                "value-at-start "
+                    + Number(depreciation.ValueAtStart)
+                    + " / value-at-end "
+                    + Number(depreciation.ValueAtEnd),
+                input.DepreciationBasis ?? string.Empty,
+                string.Empty
             ]));
         }
 

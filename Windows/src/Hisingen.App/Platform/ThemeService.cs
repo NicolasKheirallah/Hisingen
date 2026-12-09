@@ -187,8 +187,14 @@ internal static class StartupLog
 
     public static void Write(string stage, Exception exception)
     {
+        var detail = exception;
+        while (detail.InnerException is { } inner)
+        {
+            detail = inner;
+        }
+
         var line = Sanitize(
-            string.Join(": ", nameof(StartupLog), stage, exception.GetType().Name, exception.Message));
+            string.Join(": ", nameof(StartupLog), stage, detail.GetType().Name, detail.Message));
         try
         {
             Sink?.Invoke(line);

@@ -108,6 +108,33 @@ public sealed class HistoryEraseCoordinatorTests
     }
 
     [TestMethod]
+    public void EraseAllLocalDataEmptiesBothLedgersAndLeavesThemUsable()
+    {
+        var history = new VehicleHistoryStore(historyPath);
+        var trips = new TripHistoryStore(tripsPath);
+        var coordinator = new HistoryEraseCoordinator(history, trips);
+        var first = new TripHistoryScope("volvo", "account", "VIN-1");
+        var second = new TripHistoryScope("polestar", "other", "VIN-2");
+        var now = DateTimeOffset.UtcNow;
+        history.Append(first, HistoryKind.Health, now, "{}");
+        history.Append(second, HistoryKind.Health, now, "{}");
+        Assert.IsTrue(trips.Record(trips.BeginRefresh(first)!, new TripSample(now, OdometerKm: 100)));
+
+        Assert.IsTrue(coordinator.EraseAllLocalData() >= 3);
+
+        Assert.AreEqual(0L, history.Count(first));
+        Assert.AreEqual(0L, history.Count(second));
+        Assert.IsEmpty(trips.StoredScopes());
+        Assert.AreEqual(0, coordinator.ResumePendingErases());
+
+        // The recording epoch moved with the erase, so admission and writes resume cleanly.
+        history.Append(first, HistoryKind.Health, now, "{}");
+        Assert.IsTrue(trips.Record(trips.BeginRefresh(first)!, new TripSample(now, OdometerKm: 200)));
+        Assert.AreEqual(1L, history.Count(first));
+        Assert.HasCount(1, trips.StoredScopes());
+    }
+
+    [TestMethod]
     public void NullScopeFailsClosed()
     {
         var coordinator = new HistoryEraseCoordinator(

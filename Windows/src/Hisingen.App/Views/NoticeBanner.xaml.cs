@@ -77,6 +77,18 @@ public sealed partial class NoticeBanner : UserControl
 
     public bool IsVisible => BannerRoot.Visibility == Visibility.Visible;
 
+    /// <summary>Hides the banner without raising <see cref="Dismissed"/>; the host uses this when
+    /// the notice's condition has cleared.</summary>
+    public void Hide()
+    {
+        active?.Stop();
+        active = null;
+        dismissing = false;
+        BannerRoot.Visibility = Visibility.Collapsed;
+        BannerRoot.Opacity = 1;
+        SlideTransform.Y = 0;
+    }
+
     public void SetReducedMotion(bool reduced)
     {
         reducedMotion = reduced;

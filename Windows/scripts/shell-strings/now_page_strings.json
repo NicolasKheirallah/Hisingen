@@ -7,5 +7,22 @@
   "NowFooterRemoteNote.Text": "Remote commands go through the car service and can take a minute to reach the car.",
   "NowCardTitleChargeLimit.Text": "Charge Limit",
   "NowCardTitleCurrentLimit.Text": "Current Limit",
-  "NowCardTitleAirCleaning.Text": "Air Cleaning"
+  "NowCardTitleAirCleaning.Text": "Air Cleaning",
+  "NowAttentionAlarm": "Alarm triggered",
+  "NowAttentionBattery": "Battery is low",
+  "NowAttentionTyres": "Tyre pressure needs attention",
+  "NowAttentionSoftware": "Software update needs attention",
+  "NowAttentionFreshness": "Readings may be out of date",
+  "NowStatusStale.Text": "Stale reading",
+  "NowWeatherFeelsLike": "Feels like {0}",
+  "NowWeatherHumidity": "Humidity {0}%",
+  "NowWeatherWind": "Wind {0} km/h",
+  "NowWeatherGusts": "Gusts {0} km/h",
+  "NowWeatherRainForecast": "Rain around {0}",
+  "NowWeatherSnowForecast": "Snow around {0}",
+  "NowWeatherDryForecast": "No precipitation in the next 12 hours",
+  "NowWeatherAirQuality": "Air quality {0}",
+  "NowTyresHeading": "Tyre status",
+  "NowLocationHeading": "Parking location",
+  "NowOpeningsHeading": "Doors & openings"
 }

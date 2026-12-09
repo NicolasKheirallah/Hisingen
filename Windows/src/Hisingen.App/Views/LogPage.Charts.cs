@@ -118,9 +118,33 @@ public sealed partial class LogPage
             sample.AverageConsumption is not null
             && !string.Equals(sample.AverageConsumptionUnit, "l", StringComparison.Ordinal)
             && sample.AmbientTemperatureCelsius is not null);
+        var tyreObservations = ObservationChartRows(LogObservationKind.Tyre);
+        var tyrePoints = HistoryObservationCharts.LeadingNumberSeries(tyreObservations);
+        var airQuality = HistoryObservationCharts.AirQualitySeries(
+            ObservationChartRows(LogObservationKind.AirQuality));
+        var cabinPoints = HistoryObservationCharts.LeadingNumberSeries(
+            ObservationChartRows(LogObservationKind.CabinTemperature));
+        var fuelFills = context.FuelFills
+            .Where(fill => currentRange.Contains(fill.Date))
+            .OrderBy(fill => fill.Date)
+            .ToArray();
+        var fuelEconomy = HistoryInsights.FuelEconomyBetweenFills(fuelFills);
         var peakVisible = hasData && chargingGroup && peakData;
         var chargingTimeVisible = hasData && chargingGroup && knownEnergy.Length > 0;
         var consumptionTemperatureVisible = hasData && energyGroup && temperatureConsumption;
+        var tyreGroup = group.Contains("tyre-pressure");
+        var cabinClimateGroup = group.Contains("cabin-climate");
+        var airQualityGroup = group.Contains("air-quality");
+        var fuelGroup = group.Contains("fuel-economy") || group.Contains("recent-fills");
+        var tyreVisible = hasData && tyreGroup && Composed(TabItemId.HistoryTyrePressure)
+            && (tyrePoints.Count > 0 || group == HistoryGroup.Status);
+        var airQualityVisible = hasData && airQualityGroup && Composed(TabItemId.HistoryAirQuality)
+            && (airQuality is not null || group == HistoryGroup.Cabin);
+        var cabinTemperatureVisible = hasData && cabinClimateGroup && Composed(TabItemId.HistoryCabinClimate)
+            && (cabinPoints.Count > 0 || group == HistoryGroup.Cabin);
+        var fuelVisible = hasData && fuelGroup
+            && (Composed(TabItemId.HistoryFuelEconomy) || Composed(TabItemId.HistoryRecentFills))
+            && (fuelFills.Length > 0 || group == HistoryGroup.EnergyAndFuel);
         var efficiencyVisible = FunctionalUxPresentation.IsHistoryChartVisible(
             group, FunctionalUxSectionIds.Efficiency, hasData && trend.Count > 0);
         var monthlyVisible = FunctionalUxPresentation.IsHistoryChartVisible(
@@ -140,11 +164,18 @@ public sealed partial class LogPage
             group, FunctionalUxSectionIds.DrivingPatterns, hasData && rangeTrips.Count >= 4);
         var batteryHealthVisible = hasData && statusGroup
             && context.BatteryHealthReadings.Any(reading => currentRange.Contains(reading.Timestamp));
-        ChartsSection.Visibility =
-            efficiencyVisible || monthlyVisible || peakVisible || chargingTimeVisible
+        var chartsComposed = Composed(TabItemId.HistoryChargingCurve)
+            || Composed(TabItemId.HistoryTyrePressure)
+            || Composed(TabItemId.HistoryAirQuality)
+            || Composed(TabItemId.HistoryCabinClimate)
+            || Composed(TabItemId.HistoryFuelEconomy)
+            || Composed(TabItemId.HistoryRecentFills);
+        ChartsSection.Visibility = chartsComposed
+            && (efficiencyVisible || monthlyVisible || peakVisible || chargingTimeVisible
                 || consumptionTemperatureVisible || distanceVisible || odometerVisible
                 || monthlyCostVisible || locationEnergyVisible || monthlyMileageVisible
-                || drivingVisible || batteryHealthVisible
+                || drivingVisible || batteryHealthVisible || tyreVisible
+                || airQualityVisible || cabinTemperatureVisible || fuelVisible)
                 ? Visibility.Visible
                 : Visibility.Collapsed;
         MonthlyEnergyChartCard.Visibility = monthlyVisible
@@ -162,6 +193,12 @@ public sealed partial class LogPage
         ConsumptionTemperatureChartCard.Visibility = consumptionTemperatureVisible
             ? Visibility.Visible
             : Visibility.Collapsed;
+        TyrePressureChartCard.Visibility = tyreVisible ? Visibility.Visible : Visibility.Collapsed;
+        AirQualityChartCard.Visibility = airQualityVisible ? Visibility.Visible : Visibility.Collapsed;
+        CabinTemperatureChartCard.Visibility = cabinTemperatureVisible
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        FuelHistoryChartCard.Visibility = fuelVisible ? Visibility.Visible : Visibility.Collapsed;
         DistanceChartControls.Visibility = distanceVisible
             ? Visibility.Visible
             : Visibility.Collapsed;
@@ -189,6 +226,10 @@ public sealed partial class LogPage
         PeakPowerChartCard.Content = peakPowerCard;
         ChargingTimeChartCard.Content = chargingTimeCard;
         ConsumptionTemperatureChartCard.Content = consumptionTemperatureCard;
+        TyrePressureChartCard.Content = tyrePressureCard;
+        AirQualityChartCard.Content = airQualityCard;
+        CabinTemperatureChartCard.Content = cabinTemperatureCard;
+        FuelHistoryChartCard.Content = fuelHistoryCard;
         OdometerChartCard.Content = odometerCard;
         MonthlyMileageChartCard.Content = monthlyMileageCard;
         DrivingPatternChartCard.Content = drivingPatternCard;
@@ -227,6 +268,26 @@ public sealed partial class LogPage
         if (consumptionTemperatureVisible)
         {
             RefreshConsumptionTemperatureChart();
+        }
+
+        if (tyreVisible)
+        {
+            RefreshTyrePressureChart();
+        }
+
+        if (airQualityVisible)
+        {
+            RefreshAirQualityChart();
+        }
+
+        if (cabinTemperatureVisible)
+        {
+            RefreshCabinTemperatureChart();
+        }
+
+        if (fuelVisible)
+        {
+            RefreshFuelHistoryChart();
         }
 
         if (distanceVisible)
@@ -827,29 +888,43 @@ public sealed partial class LogPage
             .Where(reading => currentRange.Contains(reading.Timestamp))
             .OrderBy(reading => reading.Timestamp)
             .ToArray();
-        var first = readings.Length > 0 ? readings[0].Timestamp : DateTimeOffset.MinValue;
-        var points = readings.Select(reading =>
+        // A history can hold both a stored SoH milestone and a raw capacity sample. One chart
+        // cannot plot kWh and % on the same axis, so the health series wins and the capacity
+        // stays available in the observations section.
+        var groups = readings
+            .GroupBy(reading => string.IsNullOrWhiteSpace(reading.Unit) ? "%" : reading.Unit.Trim(),
+                StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var chosen = groups.FirstOrDefault(group => string.Equals(group.Key, "%", StringComparison.OrdinalIgnoreCase))
+            ?? groups.OrderByDescending(group => group.Count()).FirstOrDefault();
+        var plotted = chosen?.ToArray() ?? Array.Empty<LogMeterReading>();
+        var first = plotted.Length > 0 ? plotted[0].Timestamp : DateTimeOffset.MinValue;
+        var points = plotted.Select(reading =>
             new HistoryChartPoint(
                 (reading.Timestamp - first).TotalDays,
                 reading.Value,
                 reading.Timestamp)).ToArray();
-        var unit = readings.Select(reading => reading.Unit)
-            .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ?? "%";
+        var unit = chosen?.Key ?? "%";
+        var soh = string.Equals(unit, "%", StringComparison.OrdinalIgnoreCase);
         HistoryChartSpec? spec = points.Length == 0
             ? null
             : new HistoryChartSpec(
                 Text("LogBatteryHealthChartName", "Battery health trend"),
-                Text("LogBatteryHealthChartCaption",
-                    "Reported health and state-of-health readings over the selected period."),
+                soh
+                    ? Text("LogBatteryHealthSoHCaption",
+                        "State of health calculated from the reported usable capacity against the reference pack size.")
+                    : Text("LogBatteryHealthCapacityCaption",
+                        "Reported usable battery capacity. No reference capacity is configured, so state of health is unavailable."),
                 HistoryChartKind.Line,
                 new HistoryChartSeries[]
                 {
-                    new(Text("LogBatteryHealthSeries", "Battery health"), points, MaxGapX: 90)
+                    new(Text(soh ? "LogBatteryHealthSeries" : "LogBatteryCapacitySeries",
+                        soh ? "State of health" : "Usable capacity"), points, MaxGapX: 90)
                 },
                 Array.Empty<HistoryChartBand>(),
                 days => first.AddDays(days).ToString("d MMM", CultureInfo.CurrentCulture),
                 value => value.ToString("0.#", CultureInfo.CurrentCulture) + " " + unit,
-                string.Join("\n", readings.Select(reading =>
+                string.Join("\n", plotted.Select(reading =>
                     When(reading.Timestamp) + " · "
                     + reading.Value.ToString("0.#", CultureInfo.CurrentCulture)
                     + " " + reading.Unit)),
@@ -862,4 +937,216 @@ public sealed partial class LogPage
             spec,
             spec?.DataTableText ?? string.Empty);
     }
+
+    private void RefreshTyrePressureChart()
+    {
+        var points = HistoryObservationCharts.LeadingNumberSeries(
+            ObservationChartRows(LogObservationKind.Tyre));
+        HistoryChartSpec? spec = null;
+        if (points.Count > 0)
+        {
+            var first = points.Min(point => point.Timestamp);
+            var series = points
+                .GroupBy(point => point.Series, StringComparer.Ordinal)
+                .OrderBy(seriesGroup => seriesGroup.Key, StringComparer.Ordinal)
+                .Select(seriesGroup => new HistoryChartSeries(
+                    seriesGroup.Key,
+                    seriesGroup
+                        .OrderBy(point => point.Timestamp)
+                        .Select(point => new HistoryChartPoint(
+                            (point.Timestamp - first).TotalDays,
+                            point.Value,
+                            point.Timestamp))
+                        .ToArray()))
+                .ToArray();
+            spec = new HistoryChartSpec(
+                Text("LogTyreChartName", "Tyre pressure trend"),
+                Text("LogTyreChartCaption",
+                    "One line per wheel from the reported tyre-pressure readings. Gaps stay open."),
+                HistoryChartKind.Line,
+                series,
+                Array.Empty<HistoryChartBand>(),
+                days => first.AddDays(days).ToString("d MMM", CultureInfo.CurrentCulture),
+                value => value.ToString("0", CultureInfo.CurrentCulture) + " kPa",
+                string.Join("\n", points.Select(point =>
+                    When(point.Timestamp) + " · " + point.Series + " · "
+                    + point.Value.ToString("0", CultureInfo.CurrentCulture) + " kPa")),
+                MaxGapX: 14,
+                XAxisLabel: Text("LogChartAxisDate", "Date"),
+                YAxisLabel: "kPa");
+        }
+
+        tyrePressureCard.SetContent(
+            Text("LogTyreHeading", "Tyre pressure"),
+            spec?.Description ?? NotReported + ".",
+            spec,
+            spec?.DataTableText ?? string.Empty);
+    }
+
+    private void RefreshAirQualityChart()
+    {
+        var data = HistoryObservationCharts.AirQualitySeries(
+            ObservationChartRows(LogObservationKind.AirQuality));
+        HistoryChartSpec? spec = null;
+        if (data is { Points.Count: > 0 })
+        {
+            var first = data.Points.Min(point => point.Timestamp);
+            var unit = string.Equals(data.Series, "Filter", StringComparison.Ordinal) ? " %" : string.Empty;
+            spec = new HistoryChartSpec(
+                Text("LogAirQualityChartName", "Air quality trend"),
+                string.Format(CultureInfo.CurrentCulture,
+                    Text("LogAirQualityChartCaption",
+                        "Reported {0} readings. The chart plots one metric so the axis stays comparable."),
+                    data.Series),
+                HistoryChartKind.Line,
+                new HistoryChartSeries[]
+                {
+                    new(data.Series, data.Points
+                        .OrderBy(point => point.Timestamp)
+                        .Select(point => new HistoryChartPoint(
+                            (point.Timestamp - first).TotalDays,
+                            point.Value,
+                            point.Timestamp))
+                        .ToArray(), MaxGapX: 14)
+                },
+                Array.Empty<HistoryChartBand>(),
+                days => first.AddDays(days).ToString("d MMM", CultureInfo.CurrentCulture),
+                value => value.ToString("0.#", CultureInfo.CurrentCulture) + unit,
+                string.Join("\n", data.Points.Select(point =>
+                    When(point.Timestamp) + " · " + data.Series + " · "
+                    + point.Value.ToString("0.#", CultureInfo.CurrentCulture) + unit)),
+                MaxGapX: 14,
+                XAxisLabel: Text("LogChartAxisDate", "Date"),
+                YAxisLabel: data.Series);
+        }
+
+        airQualityCard.SetContent(
+            Text("LogAirQualityHeading", "Air quality"),
+            spec?.Description ?? NotReported + ".",
+            spec,
+            spec?.DataTableText ?? string.Empty);
+    }
+
+    private void RefreshCabinTemperatureChart()
+    {
+        var points = HistoryObservationCharts.LeadingNumberSeries(
+            ObservationChartRows(LogObservationKind.CabinTemperature));
+        HistoryChartSpec? spec = null;
+        if (points.Count > 0)
+        {
+            var first = points.Min(point => point.Timestamp);
+            var series = points
+                .GroupBy(point => point.Series, StringComparer.Ordinal)
+                .OrderBy(seriesGroup => seriesGroup.Key, StringComparer.Ordinal)
+                .Select(seriesGroup => new HistoryChartSeries(
+                    seriesGroup.Key,
+                    seriesGroup
+                        .OrderBy(point => point.Timestamp)
+                        .Select(point => new HistoryChartPoint(
+                            (point.Timestamp - first).TotalDays,
+                            point.Value,
+                            point.Timestamp))
+                        .ToArray()))
+                .ToArray();
+            spec = new HistoryChartSpec(
+                Text("LogCabinTemperatureChartName", "Cabin temperature trend"),
+                Text("LogCabinTemperatureChartCaption",
+                    "Reported cabin temperature readings. The requested temperature stays in the observation rows."),
+                HistoryChartKind.Line,
+                series,
+                Array.Empty<HistoryChartBand>(),
+                days => first.AddDays(days).ToString("d MMM", CultureInfo.CurrentCulture),
+                value => format.FormatTemperature(value),
+                string.Join("\n", points.Select(point =>
+                    When(point.Timestamp) + " · " + point.Series + " · "
+                    + format.FormatTemperature(point.Value))),
+                MaxGapX: 14,
+                XAxisLabel: Text("LogChartAxisDate", "Date"),
+                YAxisLabel: Text("LogChartAxisTemperature", "Temperature"));
+        }
+
+        cabinTemperatureCard.SetContent(
+            Text("LogCabinTemperatureHeading", "Cabin temperature"),
+            spec?.Description ?? NotReported + ".",
+            spec,
+            spec?.DataTableText ?? string.Empty);
+    }
+
+    private void RefreshFuelHistoryChart()
+    {
+        var fills = context.FuelFills
+            .Where(fill => currentRange.Contains(fill.Date))
+            .OrderBy(fill => fill.Date)
+            .ToArray();
+        var economy = HistoryInsights.FuelEconomyBetweenFills(fills);
+        HistoryChartSpec? spec = null;
+        if (economy.Count > 0)
+        {
+            var first = economy[0].Date;
+            var points = economy
+                .Select(point => new HistoryChartPoint(
+                    (point.Date - first).TotalDays,
+                    point.LitersPer100Km,
+                    point.Date))
+                .ToArray();
+            spec = new HistoryChartSpec(
+                Text("LogFuelHistoryChartName", "Fuel economy trend"),
+                Text("LogFuelChartCaption",
+                    "Measured fuel economy between consecutive fill-ups. A fill without a usable predecessor is not plotted."),
+                HistoryChartKind.Line,
+                new HistoryChartSeries[]
+                {
+                    new(Text("LogFuelEconomySeries", "Fuel economy"), points, MaxGapX: 45)
+                },
+                Array.Empty<HistoryChartBand>(),
+                days => first.AddDays(days).ToString("d MMM", CultureInfo.CurrentCulture),
+                value => format.FormatFuelEconomy(value),
+                string.Join("\n", economy.Select(point =>
+                    When(point.Date) + " · " + format.FormatFuelEconomy(point.LitersPer100Km)
+                    + " · " + format.FormatFuelPrice(point.PricePerLiter) + "/L")),
+                MaxGapX: 45,
+                XAxisLabel: Text("LogChartAxisDate", "Date"),
+                YAxisLabel: Text("LogChartAxisFuelEconomy", "L / 100 km"));
+        }
+        else if (fills.Length > 0)
+        {
+            var first = fills[0].Date;
+            var points = fills
+                .Select(fill => new HistoryChartPoint(
+                    (fill.Date - first).TotalDays,
+                    fill.Liters,
+                    fill.Date))
+                .ToArray();
+            spec = new HistoryChartSpec(
+                Text("LogFuelHistoryChartName", "Fuel fill history"),
+                Text("LogFuelChartVolumeCaption",
+                    "Fuel volume for each logged fill-up. Fuel economy needs two fills to compare."),
+                HistoryChartKind.Bars,
+                new HistoryChartSeries[]
+                {
+                    new(Text("LogFuelVolumeSeries", "Fuel added"), points)
+                },
+                Array.Empty<HistoryChartBand>(),
+                days => first.AddDays(days).ToString("d MMM", CultureInfo.CurrentCulture),
+                value => format.FormatFuelVolume(value),
+                string.Join("\n", fills.Select(fill =>
+                    When(fill.Date) + " · " + format.FormatFuelVolume(fill.Liters)
+                    + " · " + format.FormatFuelPrice(fill.PricePerLiter) + "/L")),
+                XAxisLabel: Text("LogChartAxisDate", "Date"),
+                YAxisLabel: Text("LogChartAxisFuel", "Fuel"));
+        }
+
+        fuelHistoryCard.SetContent(
+            Text("LogFuelHeading", "Fuel fill-ups"),
+            spec?.Description ?? NotReported + ".",
+            spec,
+            spec?.DataTableText ?? string.Empty);
+    }
+
+    private IReadOnlyList<ObservationChartRow> ObservationChartRows(LogObservationKind kind) =>
+        context.Observations
+            .Where(item => item.Kind == kind && currentRange.Contains(item.Timestamp))
+            .OrderBy(item => item.Timestamp)
+            .Select(item => new ObservationChartRow(item.Timestamp, item.Title, item.Value))
+            .ToArray();
 }

@@ -70,7 +70,25 @@ public sealed class NotificationPolicy
     public bool PriceThreshold { get; set; }
     public bool QuietHours { get; set; }
     public bool ShowWarningBadge { get; set; }
+
+    /// <summary>The whole-body replacement used when the reader asked for private notification details.</summary>
+    public string PrivateDetailsBody { get; set; } = "Open Hisingen for details.";
+
+    /// <summary>Optional per-car mute question. The app binds it to the vehicle-scoped preference.</summary>
+    public Func<string, bool>? VehicleMuteProbe { get; set; }
+
     public TimeZoneInfo? HomeTimeZone { get; private set; }
+
+    public bool IsVehicleMuted(string? vehicleId) =>
+        !string.IsNullOrWhiteSpace(vehicleId) && VehicleMuteProbe?.Invoke(vehicleId) == true;
+
+    /// <summary>True while at least one banner family is on. A master switch clears every family.</summary>
+    public bool AnyEventEnabled =>
+        PlannerWindowStart || ChargingStarted || ChargingComplete || ChargingProblem
+        || LowBattery || PluginReminder || SoftwareUpdate || VehicleWarning
+        || OpeningsLeftOpen || ServiceDue || StaleTelemetry || SlowCharging
+        || RainWithWindowsOpen || EveningUnlocked || ChargerConnection || ClimateChanges
+        || DailySummary || UsageConvenience || PriceThreshold;
 
     public NotificationPolicy UseHomeTimeZone(ResolvedHomeTimeZone homeTimeZone)
     {
@@ -121,6 +139,9 @@ public sealed class NotificationPolicy
     public static bool IsUrgent(NotificationKind kind) => kind is
         NotificationKind.VehicleWarning or NotificationKind.OpeningsLeftOpen
         or NotificationKind.RainWithWindows or NotificationKind.EveningUnlocked;
+
+    /// <summary>The families that are vehicle warnings for the optional Windows badge.</summary>
+    public static bool IsWarningBadgeKind(NotificationKind kind) => kind is NotificationKind.VehicleWarning;
 
     /// <summary>
     /// Start equal to end disables the window. A window that wraps midnight matches either
@@ -216,21 +237,23 @@ public readonly record struct ActivationRequest(
     string VehicleId,
     string DeepLink,
     DateTimeOffset? CreatedAt = null,
-    bool Confirmed = false);
+    bool Confirmed = false,
+    string VehicleReference = "");
 
 /// <summary>
 /// Single policy gate for banner activation. Disabled kinds and stale deliveries are dropped,
 /// deep links need an explicit confirmation, routine alerts wait out quiet hours, and one
-/// notification is allowed per (kind, VIN, day).
+/// notification is allowed per (kind, opaque car reference, local day). Muted cars are handled
+/// by the publish policy before a claim is spent.
 /// </summary>
 public sealed class ActivationAuthority
 {
     private static readonly TimeSpan StaleAfter = TimeSpan.FromMinutes(15);
-    private static readonly TimeSpan ClaimRetention = TimeSpan.FromDays(7);
-    private const int MaximumClaims = 4096;
 
-    private readonly object gate = new();
-    private readonly Dictionary<string, DateTimeOffset> claimed = new(StringComparer.Ordinal);
+    private readonly INotificationClaimStore claims;
+
+    public ActivationAuthority(INotificationClaimStore? claims = null) =>
+        this.claims = claims ?? new InMemoryNotificationClaimStore();
 
     public ActivationStatus Handle(ActivationRequest request, NotificationPolicy policy, DateTimeOffset now)
     {
@@ -261,47 +284,13 @@ public sealed class ActivationAuthority
 
         var localNow = policy.HomeTimeZone is { } zone ? TimeZoneInfo.ConvertTime(now, zone) : now;
         var day = localNow.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        var vin = request.VehicleId.Trim().ToUpperInvariant();
-        var key = string.Concat(day, "|", request.Kind.ToString(), "|", vin);
-        lock (gate)
-        {
-            PruneClaims(localNow);
-            if (!claimed.TryAdd(key, localNow))
-            {
-                return ActivationStatus.Suppressed;
-            }
-
-            return ActivationStatus.Allowed;
-        }
+        var reference = NotificationVehicleReference.ForVin(request.VehicleId);
+        var key = string.Concat(day, "|", request.Kind.ToString(), "|", reference);
+        return claims.TryClaim(key, localNow) ? ActivationStatus.Allowed : ActivationStatus.Suppressed;
     }
 
     /// <summary>Drops the per-day claim latch, for example when settings are reset.</summary>
-    public void Clear()
-    {
-        lock (gate)
-        {
-            claimed.Clear();
-        }
-    }
-
-    private void PruneClaims(DateTimeOffset now)
-    {
-        var cutoff = now - ClaimRetention;
-        foreach (var expired in claimed.Where(pair => pair.Value < cutoff)
-                     .Select(pair => pair.Key).ToArray())
-        {
-            claimed.Remove(expired);
-        }
-
-        var excess = claimed.Count - MaximumClaims;
-        if (excess > 0)
-        {
-            foreach (var old in claimed.OrderBy(pair => pair.Value).Take(excess).Select(pair => pair.Key).ToArray())
-            {
-                claimed.Remove(old);
-            }
-        }
-    }
+    public void Clear() => claims.Clear();
 }
 
 public static class NotificationDeepLink

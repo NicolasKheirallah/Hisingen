@@ -78,6 +78,8 @@
             AutomationProperties.LiveSetting="Polite">
             <TextBlock x:Name="DetailText" Style="{StaticResource HisBodyTextStyle}" TextWrapping="Wrap" />
             <TextBlock x:Name="FootnoteText" Style="{StaticResource HisLabelTextStyle}" TextWrapping="Wrap" />
+            <TextBlock x:Name="CostText" Style="{StaticResource HisLabelTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
+            <TextBlock x:Name="BottleneckText" Style="{StaticResource HisLabelTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
         </StackPanel>
 
         <Rectangle

@@ -1,0 +1,1 @@
+- **Windows Home Assistant chargers now use the device serial as their id when the registry provides one.** The NexBlue entity prefix remains the fallback only when no serial exists, and power units such as "KW" match case-insensitively.

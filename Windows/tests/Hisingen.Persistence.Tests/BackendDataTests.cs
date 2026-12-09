@@ -164,6 +164,33 @@ public sealed class BackendDataTests
         }
     }
 
+    [TestMethod]
+    public void TheImageCacheCanEraseEveryCarWithoutTouchingUnrelatedFiles()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"hisingen-images-{Guid.NewGuid():N}");
+        try
+        {
+            var cache = new VehicleImageCache(directory);
+            cache.Save(Vin, new CarImage([1], ".png", 1));
+            cache.Save("SECOND-VIN", new CarImage([2], ".jpg", 1));
+            var unrelated = System.IO.Path.Combine(directory, "notes.txt");
+            File.WriteAllText(unrelated, "keep");
+
+            Assert.AreEqual(2, cache.RemoveAll());
+            Assert.IsNull(cache.Find(Vin));
+            Assert.IsNull(cache.Find("SECOND-VIN"));
+            Assert.IsTrue(File.Exists(unrelated));
+            Assert.AreEqual(0, cache.RemoveAll());
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
     private static FactoryBuild Build() =>
         new(Vin, ModelYear: "2023", FactorySpecificationCode: "pno-1", StructureWeek: "202318");
 

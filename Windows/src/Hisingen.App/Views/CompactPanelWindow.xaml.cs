@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Hisingen.App.Platform;
 using Hisingen.Domain;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -54,6 +55,11 @@ public sealed partial class CompactPanelWindow : Window
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? ageTimer;
     private bool reducedMotion;
     private bool shown;
+    private bool updateAvailable;
+    private string contentDensity = "standard";
+    private readonly List<TabRuntimeTab> compactTabs = [];
+    private string tabSignature = string.Empty;
+    private string activeTabKey = TabRef.Vehicle.StorageKey;
     private Func<IReadOnlyList<TrayAccessibilityActionDescriptor>>? trayActions;
 
     /// <summary>Raised when the reader dismisses the panel; the host closes the shell surface.</summary>
@@ -65,6 +71,9 @@ public sealed partial class CompactPanelWindow : Window
     /// <summary>Raised by the refresh button and the Try Again row.</summary>
     public event Action? RefreshRequested;
 
+    /// <summary>Raised by the header gear; the host opens the full Settings surface.</summary>
+    public event Action? SettingsRequested;
+
     /// <summary>Raised by the foot row, the sign-in row and any card that cannot send on its own.</summary>
     public event Action? OpenExpandedRequested;
 
@@ -74,16 +83,25 @@ public sealed partial class CompactPanelWindow : Window
     /// <summary>Raised when a car chip other than the chosen one is pressed, with the host's car id.</summary>
     public event Action<string>? CarSelected;
 
+    /// <summary>Raised by the footer update button; the host runs the packaged update check.</summary>
+    public event Action? UpdateRequested;
+
+    /// <summary>Raised by a compact tab that has no in-panel view, with its stored tab key.</summary>
+    public event Action<string>? TabActivated;
+
     public CompactPanelWindow()
     {
         InitializeComponent();
         LocalizeChrome();
+        ApplyContentDensity();
         Render();
         // Only subscribe here. ShowNear and an appearance flip set the requested theme on the
         // panel root; the shared Hisingen brushes then resolve for the new appearance.
         AppearanceService.GlobalAppearanceChanged += OnAppearanceChanged;
         Closed += OnClosed;
         Activated += OnActivated;
+        PanelRoot.DoubleTapped += OnPanelDoubleTapped;
+        PanelRoot.PointerPressed += OnPanelMiddlePressed;
         if (Content is UIElement root)
         {
             var escape = new KeyboardAccelerator { Key = VirtualKey.Escape };
@@ -115,6 +133,134 @@ public sealed partial class CompactPanelWindow : Window
         trayActions = source;
         TrayActionsButton.Visibility = Visibility.Visible;
         AutomationProperties.SetAutomationId(TrayActionsButton, nameof(TrayActionsButton));
+    }
+
+    /// <summary>P2-02: the persistent update notice drives the footer button.</summary>
+    public void SetUpdateAvailable(bool available)
+    {
+        if (updateAvailable == available)
+        {
+            return;
+        }
+
+        updateAvailable = available;
+        Render();
+    }
+
+    /// <summary>P1-64: the stored panel content density, applied to the panel's own spacing.</summary>
+    public void SetContentDensity(string? density)
+    {
+        var normalized = density is "compact" or "relaxed" ? density : "standard";
+        if (string.Equals(normalized, contentDensity, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        contentDensity = normalized;
+        ApplyContentDensity();
+        Render();
+    }
+
+    /// <summary>
+    /// P1-04: draws the reader's composed tab set. Now and Controls switch inside the panel;
+    /// History, Info, Settings and custom tabs hand their stored key to the host.
+    /// </summary>
+    public void SetTabs(IReadOnlyList<TabRuntimeTab>? tabs)
+    {
+        var supplied = tabs ?? [];
+        var signature = string.Join('|', supplied.Select(tab => tab.Ref.StorageKey + "\u001e" + tab.Title));
+        if (string.Equals(signature, tabSignature, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        tabSignature = signature;
+        compactTabs.Clear();
+        compactTabs.AddRange(supplied);
+        CompactTabs.Children.Clear();
+        var style = StyleFor("HisUnderlinedChoiceStyle");
+        foreach (var tab in compactTabs)
+        {
+            var button = new RadioButton
+            {
+                Content = tab.Title,
+                Tag = tab.Ref.StorageKey,
+                GroupName = "CompactTabs",
+                IsChecked = string.Equals(tab.Ref.StorageKey, activeTabKey, StringComparison.Ordinal)
+            };
+            if (style is not null)
+            {
+                button.Style = style;
+            }
+
+            AutomationProperties.SetName(button, tab.Title);
+            button.Click += CompactTabClick;
+            CompactTabs.Children.Add(button);
+        }
+
+        if (!compactTabs.Any(tab => string.Equals(tab.Ref.StorageKey, activeTabKey, StringComparison.Ordinal)))
+        {
+            var fallback = compactTabs.FirstOrDefault(tab => tab.Ref.BuiltIn == BuiltInTab.Vehicle)
+                ?? compactTabs.FirstOrDefault(tab => tab.Ref.BuiltIn == BuiltInTab.Controls)
+                ?? compactTabs.FirstOrDefault();
+            activeTabKey = fallback?.Ref.StorageKey ?? TabRef.Vehicle.StorageKey;
+        }
+
+        CompactTabs.Visibility = ToVisibility(compactTabs.Count > 1);
+        Render();
+    }
+
+    private void CompactTabClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not RadioButton { Tag: string key })
+        {
+            return;
+        }
+
+        var tab = compactTabs.FirstOrDefault(candidate =>
+            string.Equals(candidate.Ref.StorageKey, key, StringComparison.Ordinal));
+        if (tab is null)
+        {
+            return;
+        }
+
+        if (tab.Ref.BuiltIn is BuiltInTab.Vehicle or BuiltInTab.Controls)
+        {
+            activeTabKey = key;
+            Render();
+            return;
+        }
+
+        TabActivated?.Invoke(key);
+    }
+
+    private bool ControlsOnly => string.Equals(
+        activeTabKey, TabRef.Controls.StorageKey, StringComparison.Ordinal);
+
+    /// <summary>P1-64: compact/standard/relaxed change the spacing without touching the stored size.</summary>
+    private void ApplyContentDensity()
+    {
+        var (padding, gap, cardHeight) = contentDensity switch
+        {
+            "compact" => (12d, 4d, 96d),
+            "relaxed" => (20d, 12d, 124d),
+            _ => (16d, 8d, 112d)
+        };
+
+        CarPanel.Margin = new Thickness(padding, gap, padding, 0);
+        CarPanel.Spacing = gap;
+        FreshnessLine.Margin = new Thickness(padding, gap, padding, 0);
+        ControlsGrid.Margin = new Thickness(0, gap + 4, 0, 0);
+        ControlsGrid.RowSpacing = gap;
+        ControlsGrid.ColumnSpacing = gap;
+        FooterGrid.Margin = new Thickness(padding, 0, padding, gap);
+        CompactTabs.Margin = new Thickness(padding / 2, 0, padding / 2, gap / 2);
+        foreach (var card in controlCards.Values)
+        {
+            card.Button.Height = cardHeight;
+            card.Button.MinHeight = cardHeight;
+            card.Button.Padding = new Thickness(contentDensity == "compact" ? 10 : 12);
+        }
     }
 
     private void OnTrayActionsOpening(object sender, object args)
@@ -207,6 +353,7 @@ public sealed partial class CompactPanelWindow : Window
             RefreshButton.Visibility = ToVisibility(hasCar);
 
             RenderHeader(current);
+            RenderFooter(current);
             var freshness = hasCar ? FreshnessText(current) : string.Empty;
             FreshnessLine.Text = freshness;
             FreshnessLine.Visibility = ToVisibility(freshness.Length > 0);
@@ -214,6 +361,11 @@ public sealed partial class CompactPanelWindow : Window
             {
                 return;
             }
+
+            var controlsOnly = ControlsOnly;
+            FiguresGrid.Visibility = ToVisibility(!controlsOnly);
+            ChargeLineGrid.Visibility = ToVisibility(!controlsOnly);
+            SpecsBorder.Visibility = ToVisibility(!controlsOnly);
 
             BatteryFigure.Text = Show(current.Battery);
             RangeFigure.Text = Show(current.Range);
@@ -277,6 +429,15 @@ public sealed partial class CompactPanelWindow : Window
             chip.Click += CarChipClick;
             CarChips.Children.Add(chip);
         }
+    }
+
+    /// <summary>"Live" appears only for a current charging reading; the update row is host state.</summary>
+    private void RenderFooter(CompactReadouts current)
+    {
+        var live = current.HasCar && current.IsLiveCharging;
+        LiveBadge.Visibility = ToVisibility(live);
+        UpdateButton.Visibility = ToVisibility(current.HasCar && updateAvailable);
+        FooterStatusRow.Visibility = ToVisibility(live || (current.HasCar && updateAvailable));
     }
 
     /// <summary>
@@ -660,6 +821,12 @@ public sealed partial class CompactPanelWindow : Window
             TrayActionsButton.Content = AppStrings.Get("TrayMenuQuickControls", "Quick Controls");
             SignInText.Text = Text("CompactFlyoutSignIn", "Sign in");
             SignInDetail.Text = Text("CompactFlyoutSignInDetail", "Opens Hisingen");
+            LiveText.Text = Text("CompactFlyoutLive", "Live");
+            UpdateText.Text = Text("CompactFlyoutUpdate", "Update available");
+            AutomationProperties.SetName(LiveBadge, LiveText.Text);
+            AutomationProperties.SetName(UpdateButton, UpdateText.Text);
+            AutomationProperties.SetHelpText(UpdateButton,
+                Text("CompactFlyoutUpdateHelp", "Check for and install a Hisingen update"));
             AutomationProperties.SetName(OpenRow, OpenText.Text);
             AutomationProperties.SetName(SignInRow, SignInText.Text + ", " + SignInDetail.Text);
             AutomationProperties.SetName(TryAgainRow, TryAgainText.Text);
@@ -749,7 +916,51 @@ public sealed partial class CompactPanelWindow : Window
 
     private void RefreshClick(object sender, RoutedEventArgs e) => RefreshRequested?.Invoke();
 
+    private void SettingsClick(object sender, RoutedEventArgs e) => SettingsRequested?.Invoke();
+
+    private void UpdateClick(object sender, RoutedEventArgs e) => UpdateRequested?.Invoke();
+
     private void OpenClick(object sender, RoutedEventArgs e) => OpenExpandedRequested?.Invoke();
+
+    /// <summary>The documented double-click gesture expands; a double-click on a control keeps its action.</summary>
+    private void OnPanelDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+    {
+        if (IsInteractive(e.OriginalSource as DependencyObject))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        OpenExpandedRequested?.Invoke();
+    }
+
+    /// <summary>Middle-click is the panel's explicit close gesture, independent of focus-loss behavior.</summary>
+    private void OnPanelMiddlePressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (e.GetCurrentPoint(PanelRoot).Properties.PointerUpdateKind
+            != PointerUpdateKind.MiddleButtonPressed)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        CloseRequested?.Invoke();
+    }
+
+    private static bool IsInteractive(DependencyObject? node)
+    {
+        while (node is not null)
+        {
+            if (node is Button or RadioButton)
+            {
+                return true;
+            }
+
+            node = VisualTreeHelper.GetParent(node);
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// Only a projected command can run from a card. Otherwise the card opens the main window.

@@ -368,6 +368,34 @@ public sealed class VehicleImageCache
         }
     }
 
+    /// <summary>
+    /// Deletes every cached render and any half-written file. Only the cache's own extensions are
+    /// touched, so a misconfigured folder cannot take unrelated documents with it.
+    /// </summary>
+    public int RemoveAll()
+    {
+        if (!Directory.Exists(directory))
+        {
+            return 0;
+        }
+
+        var removed = 0;
+        foreach (var path in Directory.EnumerateFiles(directory))
+        {
+            var extension = Path.GetExtension(path);
+            if (!Extensions.Contains(extension, StringComparer.OrdinalIgnoreCase)
+                && !string.Equals(extension, ".tmp", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            File.Delete(path);
+            removed++;
+        }
+
+        return removed;
+    }
+
     private static string Name(string vin, int angle) => Name(vin) + "-" + angle;
 
     private static string Name(string vin)

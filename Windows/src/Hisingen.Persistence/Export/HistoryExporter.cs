@@ -163,6 +163,27 @@ public sealed record HistoryExportRow
     internal static double? Longitude(double? value) => Finite(value) is { } finite && finite is >= -180 and <= 180 ? finite : null;
 }
 
+/// <summary>One non-trip dataset: the columns and cell text a Log export can write.</summary>
+public sealed record HistoryDataset(
+    string Title,
+    IReadOnlyList<string> Columns,
+    IReadOnlyList<IReadOnlyList<string>> Rows)
+{
+    public string CsvHeader => string.Join(",", Columns.Select(column => Escape(column, ',')));
+
+    internal static string Escape(string value, char separator)
+    {
+        if (value.Length == 0)
+        {
+            return value;
+        }
+
+        var quoted = value.IndexOf('"') >= 0 || value.IndexOf(separator) >= 0
+            || value.IndexOf('\n') >= 0 || value.IndexOf('\r') >= 0;
+        return quoted ? "\"" + value.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"" : value;
+    }
+}
+
 /// <summary>
 /// Pure formatters for history rows. No file, clipboard or database access: the caller owns what
 /// happens to the returned string. Every format applies the same period, diagnostic and location
@@ -190,15 +211,136 @@ public sealed class HistoryExporter
 
     public HistoryExportRequest Request { get; }
 
-    public string Export(IEnumerable<HistoryExportRow> rows) => Request.Format switch
+    public string Export(IEnumerable<HistoryExportRow> rows)
     {
-        HistoryExportFormat.Csv => Csv(rows),
-        HistoryExportFormat.Gpx => Gpx(rows),
-        HistoryExportFormat.Json => Json(rows),
-        HistoryExportFormat.Text => Text(rows),
-        HistoryExportFormat.TabSeparated => TabSeparated(rows),
-        _ => throw new InvalidOperationException("Unknown export format.")
+        var content = Request.Format switch
+        {
+            HistoryExportFormat.Csv => Csv(rows),
+            HistoryExportFormat.Gpx => Gpx(rows),
+            HistoryExportFormat.Json => Json(rows),
+            HistoryExportFormat.Text => Text(rows),
+            HistoryExportFormat.TabSeparated => TabSeparated(rows),
+            _ => throw new InvalidOperationException("Unknown export format.")
+        };
+        return Audited(ExportExtension(), content);
+    }
+
+    /// <summary>
+    /// Writes a non-trip dataset. GPX cannot describe a table, so it falls back to the printable
+    /// text form rather than pretending to be a track file.
+    /// </summary>
+    public string Export(HistoryDataset dataset)
+    {
+        ArgumentNullException.ThrowIfNull(dataset);
+        var content = Request.Format switch
+        {
+            HistoryExportFormat.Csv => DatasetDelimited(dataset, ','),
+            HistoryExportFormat.TabSeparated => DatasetDelimited(dataset, '\t'),
+            HistoryExportFormat.Json => DatasetJson(dataset),
+            _ => DatasetText(dataset)
+        };
+        return Audited(ExportExtension(), content);
+    }
+
+    /// <summary>
+    /// Final privacy gate for every formatted document. A raw VIN, an unconsented coordinate or a
+    /// token-shaped string blocks the write instead of reaching a file or a share payload.
+    /// </summary>
+    private string Audited(string extension, string content)
+    {
+        ExportAudit.InspectOrThrow(
+            "history" + extension, content, Request.IncludePreciseLocation, "history");
+        return content;
+    }
+
+    private string ExportExtension() => Request.Format switch
+    {
+        HistoryExportFormat.Csv => ".csv",
+        HistoryExportFormat.Gpx => ".gpx",
+        HistoryExportFormat.Json => ".json",
+        HistoryExportFormat.Text => ".txt",
+        HistoryExportFormat.TabSeparated => ".tsv",
+        _ => ".txt"
     };
+
+    private string DatasetDelimited(HistoryDataset dataset, char separator)
+    {
+        var rows = new List<string>
+        {
+            string.Join(separator, dataset.Columns.Select(column => HistoryDataset.Escape(column, separator)))
+        };
+        foreach (var row in dataset.Rows)
+        {
+            rows.Add(string.Join(separator, row.Select(cell =>
+                HistoryDataset.Escape(Neutralize(cell ?? string.Empty), separator))));
+        }
+
+        return string.Join('\n', rows) + "\n";
+    }
+
+    private string DatasetJson(HistoryDataset dataset)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true, NewLine = "\n" }))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("schema", "hisingen-history-dataset-v1");
+            writer.WriteNumber("version", 1);
+            writer.WriteString("title", dataset.Title);
+            writer.WriteString("scope", ScopeValue(Request.Scope));
+            writer.WriteString("generatedAt", Timestamp(Request.GeneratedAt));
+            if (Request.Period is { } period)
+            {
+                writer.WriteStartObject("period");
+                writer.WriteString("start", Timestamp(period.Start));
+                writer.WriteString("end", Timestamp(period.End));
+                writer.WriteEndObject();
+            }
+
+            writer.WriteStartArray("columns");
+            foreach (var column in dataset.Columns)
+            {
+                writer.WriteStringValue(column);
+            }
+
+            writer.WriteEndArray();
+            writer.WriteStartArray("rows");
+            foreach (var row in dataset.Rows)
+            {
+                writer.WriteStartArray();
+                foreach (var cell in row)
+                {
+                    writer.WriteStringValue(cell ?? string.Empty);
+                }
+
+                writer.WriteEndArray();
+            }
+
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(stream.ToArray()) + "\n";
+    }
+
+    private string DatasetText(HistoryDataset dataset)
+    {
+        var lines = new List<string>
+        {
+            dataset.Title,
+            "Scope: " + ScopeLabel(Request.Scope),
+            "Vehicle: " + Request.VehicleName,
+            $"Rows: {dataset.Rows.Count}",
+            string.Join(" | ", dataset.Columns)
+        };
+        if (Request.Period is { } period)
+        {
+            lines.Insert(3, $"Period: {Timestamp(period.Start)} to {Timestamp(period.End)}");
+        }
+
+        lines.AddRange(dataset.Rows.Select(row => string.Join(" | ", row.Select(cell => cell ?? string.Empty))));
+        return string.Join('\n', lines) + "\n";
+    }
 
     public string Csv(IEnumerable<HistoryExportRow> rows) => Delimited(Select(rows), ',');
 

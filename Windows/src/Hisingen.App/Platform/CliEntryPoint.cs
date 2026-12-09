@@ -2,7 +2,6 @@ using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Microsoft.Win32.SafeHandles;
 using Hisingen.Domain;
 using Hisingen.Persistence.CLI;
@@ -40,11 +39,6 @@ public static class CliEntryPoint
         UnknownOutcome,
         Failure
     }
-
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-    };
 
     /// <summary>Pure mapping from a dispatcher verdict to the script-facing exit code.</summary>
     public static int MapExitCode(CliDispatchStatus status) => (int)ExitCodeFor(status);
@@ -135,8 +129,16 @@ public static class CliEntryPoint
             var message = string.IsNullOrWhiteSpace(result.Message)
                 ? MessageFor(result.Status)
                 : result.Message;
-            await WriteAsync(json, status, message, command, dispatcher, output, error, result.Vehicles)
-                .ConfigureAwait(false);
+            await WriteAsync(
+                json, status, message, command, dispatcher, output, error,
+                result.Vehicles, result.Outcome).ConfigureAwait(false);
+            if (status == ReportStatus.Usage)
+            {
+                // The parser refused the line before anything was dispatched; repeat the usage
+                // block so a terminal user can correct the invocation without a second command.
+                await error.WriteLineAsync(CliReport.Usage).ConfigureAwait(false);
+            }
+
             return MapExitCode(result.Status);
         }
         catch (OperationCanceledException)
@@ -187,21 +189,22 @@ public static class CliEntryPoint
         CliDispatcher dispatcher,
         TextWriter output,
         TextWriter error,
-        IReadOnlyList<CliVehicleReport>? vehicles = null)
+        IReadOnlyList<CliVehicleReport>? vehicles = null,
+        string? outcome = null)
     {
         if (json)
         {
             // A read-only answer carries vehicle data, never a top-level VIN in its diagnostics.
             var readOnly = command is "help" or "status" or "list" or "refresh";
-            var report = new Report(
-                Status: StatusText(status),
-                Command: command,
-                Vin: readOnly ? null : dispatcher.Scope?.Vin,
-                Vehicle: null,
-                Outcome: null,
-                Message: message,
-                Vehicles: vehicles);
-            await output.WriteLineAsync(JsonSerializer.Serialize(report, JsonOptions)).ConfigureAwait(false);
+            var vin = readOnly ? null : dispatcher.Scope?.Vin;
+            await output.WriteLineAsync(CliReport.Json(
+                StatusText(status),
+                command,
+                vin,
+                readOnly ? null : CliReport.VehicleName(vehicles ?? dispatcher.HostState.Vehicles, vin),
+                readOnly ? null : outcome,
+                message,
+                vehicles)).ConfigureAwait(false);
             return;
         }
 
@@ -253,14 +256,6 @@ public static class CliEntryPoint
         _ => "The command could not be completed."
     };
 
-    private sealed record Report(
-        [property: JsonPropertyName("status")] string Status,
-        [property: JsonPropertyName("command")] string Command,
-        [property: JsonPropertyName("vin")] string? Vin,
-        [property: JsonPropertyName("vehicle")] string? Vehicle,
-        [property: JsonPropertyName("outcome")] string? Outcome,
-        [property: JsonPropertyName("message")] string Message,
-        [property: JsonPropertyName("vehicles")] IReadOnlyList<CliVehicleReport>? Vehicles = null);
 }
 
 /// <summary>

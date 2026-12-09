@@ -55,6 +55,30 @@ public sealed class CliDispatcherTests
     }
 
     [TestMethod]
+    public async Task AConfirmedHeadlessWriteUsesTheFlagInsteadOfAnOwnerPrompt()
+    {
+        var authority = new CommandAuthority(() => Now);
+        authority.Select("volvo", "account-1", "VIN-1");
+        authority.SetOptIn("remoteCommands", true);
+        foreach (var command in Enum.GetValues<CommandCase>())
+        {
+            authority.SetCapability(Vehicle, command.ToString(), true);
+        }
+
+        var transport = new Transport(delivered: true);
+        var verifier = new CommandLineOwnerVerifier(requiredForEveryCommand: true);
+        var dispatcher = new CliDispatcher(authority, verifier, transport, Vehicle);
+
+        var result = await dispatcher.DispatchAsync("lock --confirm");
+
+        Assert.AreEqual(CliDispatchStatus.Delivered, result.Status);
+        Assert.AreEqual(1, transport.Calls);
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        Assert.IsFalse(await verifier.VerifyAsync(cancelled.Token));
+    }
+
+    [TestMethod]
     public async Task ACompletedWriteNotifiesTheHostWithItsReceiptRequest()
     {
         (CommandRequest Request, CommandResult Result)? completed = null;
@@ -276,7 +300,7 @@ public sealed class CliDispatcherTests
             "set-location-min-soc" => " loc-1 80",
             "set-location-optimised-charging" => " loc-1 --off",
             "delete-charge-location" => " loc-1",
-            "start-engine" => " 30",
+            "start-engine" => " 15",
             _ => string.Empty
         };
 

@@ -19,7 +19,6 @@ namespace Hisingen.App.Views;
 public sealed partial class LogPage : Page
 {
     private const int MaxRows = LogPeriodViewState.MaxRows;
-    private const int PageSize = 8;
     private static string NotReported => Text("LogNotReported", "Not reported by this vehicle");
 
     private static readonly ElectricityRatePolicy NeutralPolicy =
@@ -49,12 +48,10 @@ public sealed partial class LogPage : Page
     private HistoryPeriod period = HistoryPeriod.ThirtyDays;
     private HistoryGroup group = HistoryGroup.All;
     private LogPeriodStatus terminalState = LogPeriodStatus.NeverRecorded;
-    private bool isLoading;
+    private bool isLoading = true;
     private bool storeUnreadable;
     private int? historyRetentionDays;
     private readonly string defaultUnreadableReason;
-    private int tripsShown = PageSize;
-    private int sessionsShown = PageSize;
     private FormatPolicy format = CreateFormat();
 
     private readonly List<LogChoice> periodChoices = BuildPeriodChoices();
@@ -75,6 +72,9 @@ public sealed partial class LogPage : Page
     private int distanceGranularity;
     private int exportScope = 1;
     private int exportFormat;
+    private int exportDataset;
+    private ReportCadence reportCadence = ReportCadence.Monthly;
+    private int reportPeriodsBack;
     private Button? shareButton;
     private CheckBox? shareLocationCheck;
     private string selectedSessionId = string.Empty;
@@ -87,6 +87,10 @@ public sealed partial class LogPage : Page
     private readonly LogChartCard chargingTimeCard = new();
     private readonly LogChartCard locationEnergyCard = new();
     private readonly LogChartCard consumptionTemperatureCard = new();
+    private readonly LogChartCard tyrePressureCard = new();
+    private readonly LogChartCard airQualityCard = new();
+    private readonly LogChartCard cabinTemperatureCard = new();
+    private readonly LogChartCard fuelHistoryCard = new();
     private readonly LogChartCard distanceCard = new();
     private readonly LogChartCard odometerCard = new();
     private readonly LogChartCard monthlyMileageCard = new();
@@ -96,6 +100,9 @@ public sealed partial class LogPage : Page
     private readonly LogChartCard sessionCurrentCard = new();
     private readonly LogChartCard sessionVoltageCard = new();
     private readonly Dictionary<string, LogObservationSection> observedSections = new(StringComparer.Ordinal);
+    private TabComposition composition = TabComposition.Default;
+    private ElectricityRatePolicy ratePolicy = NeutralPolicy;
+    private double fallbackPricePerKwh;
 
     /// <summary>Totals for one set of records. Unknown values stay null; the average uses only priced energy.</summary>
     private sealed record PeriodTotals(
@@ -103,11 +110,10 @@ public sealed partial class LogPage : Page
         double PricedKwh,
         double? Cost,
         double DistanceKm,
-        bool HasKnownEnergy)
+        bool HasKnownEnergy,
+        double? DrivingKwhPer100Km)
     {
         public double? AverageRate => Cost is { } total && PricedKwh > 0 ? total / PricedKwh : null;
-
-        public double? PerHundredKm => DistanceKm > 0 && EnergyKwh > 0 ? EnergyKwh / DistanceKm * 100 : null;
     }
 
     public LogPage()
@@ -117,7 +123,7 @@ public sealed partial class LogPage : Page
         AutomationProperties.SetName(PeriodChoices, Text("LogPeriodFilterLabel.Text", "Period"));
         AutomationProperties.SetName(GroupChoices, Text("LogGroupFilterLabel.Text", "Group"));
         SessionSearchBox.PlaceholderText = Text("LogSessionSearchPlaceholder", "Place or date");
-        TripSearchBox.PlaceholderText = Text("LogTripSearchPlaceholder", "Date, distance or place");
+        TripSearchBox.PlaceholderText = Text("LogTripSearchPlaceholder", "Date or distance");
         SessionPlaceLabel.Text = Text("LogFilterPlace", "Place");
         SessionMonthLabel.Text = Text("LogFilterMonth", "Month");
         SessionTimeLabel.Text = Text("LogFilterTime", "Time of day");
@@ -127,9 +133,21 @@ public sealed partial class LogPage : Page
         BuildObservedSections();
         AutomationProperties.SetLiveSetting(ExportStatus, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(ExportAvailability, AutomationLiveSetting.Polite);
+        AutomationProperties.SetHelpText(ExportBackupButton, Text("LogExportBackupHelp",
+            "Writes a full copy of the local databases through the same backup action Settings uses."));
         BuildShareButton();
+        SubscribeToHostRefresh();
+        ApplyPageSizePreference(reset: true);
         Recompute();
         Refresh();
+        Loaded += (_, _) =>
+        {
+            if (ApplyPageSizePreference(reset: false))
+            {
+                Recompute();
+                Refresh();
+            }
+        };
     }
 
     public ViewNavigation Navigation { get; private set; } = ViewNavigation.Initial;
@@ -144,11 +162,15 @@ public sealed partial class LogPage : Page
     /// <summary>Raised by the unreadable state's Refresh action so the shell can re-read history.</summary>
     public event EventHandler? HistoryRefreshRequested;
 
+#pragma warning disable CS0067 // Kept for the shell's existing subscriptions; the page persists directly.
+    public event EventHandler<ChargingSessionEditArgs>? SessionEditRequested;
+
     /// <summary>A purpose the reader chose. The host owns persistence; the page only asks.</summary>
     public event EventHandler<(string TripId, string Purpose)>? TripPurposeRequested;
 
     /// <summary>A hide or restore the reader chose. The host owns persistence; the page only asks.</summary>
     public event EventHandler<(string TripId, bool Hidden)>? TripVisibilityRequested;
+#pragma warning restore CS0067
 
     /// <summary>
     /// The owning window's handle. The file picker needs it; without it exports report that a
@@ -204,24 +226,56 @@ public sealed partial class LogPage : Page
     }
 
     /// <summary>
+    /// Applies the reader's electricity-rate policy and fixed tariff. Session costs use the same
+    /// policy as the planner: a metered charger total wins, then the session's own spot/stored
+    /// price, then the fixed tariff.
+    /// </summary>
+    public void ApplyCostPolicy(ElectricityRatePolicy policy, double fixedPricePerKwh)
+    {
+        ratePolicy = policy;
+        fallbackPricePerKwh = double.IsFinite(fixedPricePerKwh) && fixedPricePerKwh >= 0
+            ? fixedPricePerKwh : 0;
+        Recompute();
+        Refresh();
+    }
+
+    /// <summary>
     /// Applies optional readings the shell read from the history store. Every member left unset
     /// renders as an explicit absence, never as a fabricated value.
     /// </summary>
     public void ApplyHistoryContext(LogHistoryContext? value)
     {
         context = value ?? new LogHistoryContext();
+        ApplySupplement(CurrentSupplement());
         Recompute();
         Refresh();
     }
 
     /// <summary>Trips belong to Driving; charging sessions belong to Charging; All shows both.</summary>
-    public Visibility TripsVisibility => group is HistoryGroup.All or HistoryGroup.Driving
-        ? Visibility.Visible
-        : Visibility.Collapsed;
+    public Visibility TripsVisibility => Composed(TabItemId.HistoryTrips)
+        && group is HistoryGroup.All or HistoryGroup.Driving
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 
-    public Visibility SessionsVisibility => group is HistoryGroup.All or HistoryGroup.Charging
-        ? Visibility.Visible
-        : Visibility.Collapsed;
+    public Visibility SessionsVisibility => Composed(TabItemId.HistoryChargingSessions)
+        && group is HistoryGroup.All or HistoryGroup.Charging
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+    /// <summary>
+    /// Applies the saved Log composition. Sections the reader switched off stay collapsed even
+    /// when their period has data; switching one back on is followed by a fresh presentation.
+    /// </summary>
+    public void ApplyTabComposition(TabComposition composition)
+    {
+        ArgumentNullException.ThrowIfNull(composition);
+        this.composition = composition;
+        ApplyPageSizePreference(reset: true);
+        Recompute();
+        Refresh();
+    }
+
+    private bool Composed(TabItemId item) => composition.Shows(item, TabRef.History);
 
     private static FormatPolicy CreateFormat() =>
         new(LocaleCatalog.Resolve(CultureInfo.CurrentUICulture.Name));
@@ -246,7 +300,7 @@ public sealed partial class LogPage : Page
         new(Text("LogGroupCharging.Text", "Charging"), HistoryGroup.Charging),
         new(Text("LogGroupDriving.Text", "Driving"), HistoryGroup.Driving),
         new(Text("LogGroupEnergyAndFuel.Text", "Energy & Fuel"), HistoryGroup.EnergyAndFuel),
-        new(Text("LogGroupClimate.Text", "Climate"), HistoryGroup.Cabin),
+        new(Text("LogGroupCabin.Text", "Cabin"), HistoryGroup.Cabin),
         new(Text("LogGroupActivity.Text", "Activity"), HistoryGroup.Activity),
         new(Text("LogGroupStatus.Text", "Status"), HistoryGroup.Status)
     ];

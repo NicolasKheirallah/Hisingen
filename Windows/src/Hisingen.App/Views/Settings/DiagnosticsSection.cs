@@ -3,6 +3,7 @@ using Hisingen.App.Platform;
 using Hisingen.Persistence.Diagnostics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Storage.Pickers;
 using WinRT.Interop;
@@ -36,22 +37,44 @@ public sealed record DiagnosticsSnapshot(
 }
 
 /// <summary>
-/// The Diagnostics destination: provider status, last refresh, rate limit and a redacted log
-/// export. Export runs off the UI thread and reports failure instead of claiming a bundle exists.
+/// The Diagnostics destination: provider status, last refresh, rate limit, a redacted live API
+/// log with a filter and clear action, and a redacted log export. Export runs off the UI thread
+/// and reports failure instead of claiming a bundle exists.
 /// </summary>
 public sealed class DiagnosticsSection
 {
     private readonly DiagnosticsSnapshot? snapshot;
     private readonly FileLog? log;
     private readonly Func<nint> windowHandle;
+    private readonly Func<IReadOnlyList<string>>? apiLog;
+    private readonly Action? clearApiLog;
+    private readonly StackPanel entries = new() { Spacing = 4 };
+    private readonly TextBlock count;
+    private readonly TextBlock status;
+    private readonly TextBox filter;
 
     public DiagnosticsSection(
-        DiagnosticsSnapshot? snapshot, FileLog? log, Func<nint> windowHandle)
+        DiagnosticsSnapshot? snapshot,
+        FileLog? log,
+        Func<nint> windowHandle,
+        Func<IReadOnlyList<string>>? apiLog = null,
+        Action? clearApiLog = null)
     {
         ArgumentNullException.ThrowIfNull(windowHandle);
         this.snapshot = snapshot;
         this.log = log;
         this.windowHandle = windowHandle;
+        this.apiLog = apiLog;
+        this.clearApiLog = clearApiLog;
+
+        count = SettingsUi.Label(string.Empty, "HisLabelTextStyle", muted: true);
+        status = SettingsUi.Error(string.Empty);
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        filter = SettingsUi.TextBox(
+            SettingsUi.Loc("Settings.Diagnostics.Filter", "Filter log"), string.Empty, 260);
+        filter.PlaceholderText = SettingsUi.Loc(
+            "Settings.Diagnostics.FilterPlaceholder", "Endpoint, status or provider");
+        filter.TextChanged += (_, _) => RebuildLog();
     }
 
     public UIElement Content => Build();
@@ -77,8 +100,113 @@ public sealed class DiagnosticsSection
             rows.Add(Value(Loc("Settings.Diagnostics.RateLimit", "Rate limit"), RateLimitText()));
         }
 
+        rows.Add(SettingsUi.Label(
+            Loc("Settings.Diagnostics.ApiLog", "API log"), "HisBodyTextStyle"));
+        rows.Add(SettingsUi.Label(
+            Loc("Settings.Diagnostics.ApiLogNote",
+                "Read-only and redacted. Tokens, addresses, coordinates and request bodies never appear here."),
+            "HisLabelTextStyle", muted: true));
+        rows.Add(SettingsUi.Row(
+            Loc("Settings.Diagnostics.Filter", "Filter log"), filter));
+        rows.Add(LogPanel());
+        rows.Add(ClearRow());
         rows.Add(ExportRow());
+        RebuildLog();
         return SettingsUi.Rows([.. rows]);
+    }
+
+    private UIElement LogPanel()
+    {
+        var scroll = new ScrollViewer
+        {
+            MaxHeight = 260,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = entries
+        };
+        AutomationProperties.SetName(scroll, Loc("Settings.Diagnostics.ApiLog", "API log"));
+        return SettingsUi.Stack(scroll, count);
+    }
+
+    private UIElement ClearRow()
+    {
+        var caption = Loc("Settings.Diagnostics.Clear", "Clear log");
+        var button = SettingsUi.Button(
+            caption,
+            Loc("Settings.Diagnostics.ClearHelp",
+                "Ask the host to remove the current API log entries. Nothing else is erased."));
+        if (clearApiLog is null)
+        {
+            button.IsEnabled = false;
+        }
+
+        button.Click += (_, _) =>
+        {
+            if (clearApiLog is null)
+            {
+                status.Text = Loc("Settings.Diagnostics.ClearUnavailable",
+                    "Clearing the host API log is not available in this build.");
+                status.Visibility = Visibility.Visible;
+                return;
+            }
+
+            try
+            {
+                clearApiLog();
+                status.Text = Loc("Settings.Diagnostics.Cleared", "The API log was cleared.");
+                RebuildLog();
+            }
+            catch (Exception exception)
+            {
+                StartupLog.Write("diagnostics-api-log-clear", exception);
+                status.Text = Loc("Settings.Diagnostics.ClearFailed",
+                    "The API log could not be cleared.");
+            }
+
+            status.Visibility = Visibility.Visible;
+        };
+
+        return SettingsUi.Row(caption, button,
+            Loc("Settings.Diagnostics.ClearNote",
+                "Removes redacted request lines only. Cached readings and history are untouched."));
+    }
+
+    private void RebuildLog()
+    {
+        entries.Children.Clear();
+        var lines = apiLog?.Invoke() ?? Array.Empty<string>();
+        if (lines.Count == 0 && ApiRequestLog.Current is { } live)
+        {
+            lines = live.Lines;
+        }
+
+        var query = filter.Text.Trim();
+        var filtered = lines
+            .Where(line => query.Length == 0
+                || line.Contains(query, StringComparison.CurrentCultureIgnoreCase))
+            .TakeLast(200)
+            .ToArray();
+        if (filtered.Length == 0)
+        {
+            entries.Children.Add(SettingsUi.Label(
+                lines.Count == 0
+                    ? Loc("Settings.Diagnostics.NoApiLog", "No API log entries are available.")
+                    : Loc("Settings.Diagnostics.NoMatchingLog", "No log entries match that filter."),
+                "HisLabelTextStyle", muted: true));
+        }
+        else
+        {
+            foreach (var line in filtered)
+            {
+                entries.Children.Add(SettingsUi.Label(line, "HisLabelTextStyle"));
+            }
+        }
+
+        count.Text = string.Format(
+            CultureInfo.CurrentCulture,
+            Loc("Settings.Diagnostics.LogCount", "{0} of {1} log entries"),
+            filtered.Length,
+            lines.Count);
     }
 
     private string UnavailableText() => snapshot?.Availability switch
@@ -127,15 +255,15 @@ public sealed class DiagnosticsSection
         var caption = Loc("Settings.Diagnostics.Export", "Export diagnostics…");
         var button = SettingsUi.Button(
             caption, Loc("Settings.Diagnostics.ExportHelp", "Save a redacted support bundle."));
-        var status = SettingsUi.Error(string.Empty);
-        AutomationProperties.SetName(status, Loc("Settings.Diagnostics.StatusName", "Diagnostics status"));
+        var rowStatus = SettingsUi.Error(string.Empty);
+        AutomationProperties.SetName(rowStatus, Loc("Settings.Diagnostics.StatusName", "Diagnostics status"));
 
         var currentLog = log;
         if (currentLog is null)
         {
             button.IsEnabled = false;
-            status.Text = Loc("Settings.Diagnostics.NoLog", "No diagnostic log is available in this build.");
-            status.Visibility = Visibility.Visible;
+            rowStatus.Text = Loc("Settings.Diagnostics.NoLog", "No diagnostic log is available in this build.");
+            rowStatus.Visibility = Visibility.Visible;
         }
 
         button.Click += async (_, _) =>
@@ -148,8 +276,8 @@ public sealed class DiagnosticsSection
             var handle = windowHandle();
             if (handle == 0)
             {
-                status.Text = Loc("Settings.Diagnostics.NoWindow", "A window is needed before a file can be chosen.");
-                status.Visibility = Visibility.Visible;
+                rowStatus.Text = Loc("Settings.Diagnostics.NoWindow", "A window is needed before a file can be chosen.");
+                rowStatus.Visibility = Visibility.Visible;
                 return;
             }
 
@@ -167,22 +295,22 @@ public sealed class DiagnosticsSection
             {
                 await Task.Run(() => DiagnosticExporter.Export(
                     file.Path, DiagnosticExportFormat.Zip, currentLog));
-                status.Text = Loc("Settings.Diagnostics.Exported", "Diagnostics exported.");
+                rowStatus.Text = Loc("Settings.Diagnostics.Exported", "Diagnostics exported.");
             }
             catch (Exception exception)
             {
                 StartupLog.Write("diagnostics-export", exception);
-                status.Text = Loc("Settings.Diagnostics.Failed", "Diagnostics could not be exported.");
+                rowStatus.Text = Loc("Settings.Diagnostics.Failed", "Diagnostics could not be exported.");
             }
 
-            status.Visibility = Visibility.Visible;
+            rowStatus.Visibility = Visibility.Visible;
         };
 
         return SettingsUi.Rows(
             SettingsUi.Row(
                 caption, button,
                 Loc("Settings.Diagnostics.ExportNote", "App log files, with identifiers and tokens removed.")),
-            status);
+            rowStatus);
     }
 
     private static TextBlock Value(string name, string text)

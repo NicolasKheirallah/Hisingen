@@ -23,10 +23,15 @@ public sealed class CommandOutcomeUnknownException(string message) : OperationCa
 public readonly record struct PolestarCommandTokens(string AccessToken, string? CommandToken);
 
 /// <summary>What the service answered. A refusal carries words that are safe to show.</summary>
-public readonly record struct PolestarCommandResult(bool Accepted, string? Receipt, string? Refusal);
+public readonly record struct PolestarCommandResult(
+    bool Accepted,
+    string? Receipt,
+    string? Refusal,
+    Commands.ProviderCommandStage Stage = Commands.ProviderCommandStage.Delivered);
 
 /// <summary>A vehicle read and the safe reason it failed when no payload arrived.</summary>
-public readonly record struct PolestarReadResult(byte[]? Message, string? Refusal);
+public readonly record struct PolestarReadResult(
+    byte[]? Message, string? Refusal, int UnauthorizedStatus = 0);
 
 public sealed record PolestarCommandProfile(
     IReadOnlySet<CommandCase> Supported, int? TargetMinimum = null,
@@ -63,6 +68,9 @@ public sealed class PolestarCommandClient
     private const string ChargeNow = "pccs.chronos.services.v1.ChargeNowService";
     private const string ChargeTimer = "pccs.chronos.services.v2.GlobalChargeTimerService";
     private const string ClimateTimer = "pccs.chronos.services.v1.ParkingClimateTimerService";
+    private const string ChargeLocation = "pccs.chronos.services.v1.ChargeLocationService";
+    private const string OtaDiscovery = "/ota_mobcache.OtaDiscoveryService";
+    private const string OtaScheduler = "/ota_mobcache.SchedulerService";
 
     private const int DeadlineExceeded = 4;
     private const int MaxMessageBytes = 2 * 1024 * 1024;
@@ -80,13 +88,21 @@ public sealed class PolestarCommandClient
     [
         CommandCase.SetChargeTarget, CommandCase.SetAmpLimit, CommandCase.StartChargingOverride,
         CommandCase.StopChargingOverride, CommandCase.SetGlobalChargeTimer,
-        CommandCase.SetClimateTimer, CommandCase.DeleteClimateTimer
+        CommandCase.SetClimateTimer, CommandCase.DeleteClimateTimer,
+        CommandCase.CreateChargeLocationAtCar, CommandCase.UpdateChargeLocationAlias,
+        CommandCase.UpdateChargeLocationAmpLimit, CommandCase.UpdateChargeLocationMinimumSoc,
+        CommandCase.SetChargeLocationOptimisedCharging, CommandCase.DeleteChargeLocation
     ];
 
-    /// <summary>The commands this client can send. Software installs and saved charge
-    /// locations are not ported yet, and Polestar has no remote engine start.</summary>
+    private static readonly CommandCase[] OtaCases =
+    [
+        CommandCase.ScheduleOta, CommandCase.InstallOtaNow, CommandCase.CancelOta
+    ];
+
+    /// <summary>The commands this client can send. Software installs use the OTA scheduler with
+    /// the car's primary token; Polestar has no remote engine start.</summary>
     public static IReadOnlySet<CommandCase> Supported { get; } =
-        InvocationCases.Concat(ChronosCases).ToHashSet();
+        InvocationCases.Concat(ChronosCases).Concat(OtaCases).ToHashSet();
 
     public static bool NeedsCommandToken(CommandCase command) => InvocationCases.Contains(command);
 
@@ -94,17 +110,20 @@ public sealed class PolestarCommandClient
     private readonly Func<DateTimeOffset> now;
     private readonly TimeZoneInfo zone;
     private readonly TimeSpan deadline;
+    private readonly Func<string> softwareLocale;
     private Uri? invocationHost;
     private DateTimeOffset invocationHostExpiry;
 
     public PolestarCommandClient(
-        HttpClient http, Func<DateTimeOffset>? now = null, TimeZoneInfo? zone = null, TimeSpan? deadline = null)
+        HttpClient http, Func<DateTimeOffset>? now = null, TimeZoneInfo? zone = null,
+        TimeSpan? deadline = null, Func<string>? softwareLocale = null)
     {
         this.http = http ?? throw new ArgumentNullException(nameof(http));
         this.now = now ?? (() => DateTimeOffset.UtcNow);
         this.zone = zone ?? TimeZoneInfo.Local;
         // Climate and charge-target commands answer and then hold the stream open.
         this.deadline = deadline ?? TimeSpan.FromSeconds(15);
+        this.softwareLocale = softwareLocale ?? (() => CultureInfo.CurrentUICulture.Name);
     }
 
     /// <summary>A client for gRPC from the shared policy: HTTP/2 exact, no redirect can carry the
@@ -165,13 +184,19 @@ public sealed class PolestarCommandClient
             : throw new PolestarCommandProfileUnavailableException("Polestar did not return a command profile.");
     }
 
-    private Task<(byte[]? Message, string? Refusal)> ReadCommandProfileReplyAsync(
+    private Task<(byte[]? Message, string? Refusal, int UnauthorizedStatus)> ReadCommandProfileReplyAsync(
         Uri host, ProtoWriter request, string vin, string accessToken, CancellationToken cancellationToken) =>
         CallAsync(new Uri(host, "/car_information.CarInformation/GetMyCars"),
             request, vin, accessToken, cancellationToken, RpcCompletion.UnaryRead);
 
     internal Task<Uri?> ResolveReadHostAsync(string accessToken, CancellationToken token) =>
         InvocationHostAsync(accessToken, token);
+
+    /// <summary>Read-host discovery that can fall back to the command grant when the read token
+    /// is not allowlisted for the C3 host, matching the command-profile ladder.</summary>
+    internal Task<Uri?> ResolveReadHostAsync(
+        string accessToken, string? alternateToken, CancellationToken token) =>
+        InvocationHostAsync(accessToken, alternateToken, token);
 
     internal async Task<PolestarReadResult> ReadVehicleReplyAsync(
         Uri host, string path, string vin, string accessToken, ProtoWriter request, CancellationToken token)
@@ -182,7 +207,7 @@ public sealed class PolestarCommandClient
             ? RpcCompletion.FirstSnapshot : RpcCompletion.UnaryRead;
         var result = await CallAsync(new Uri(host, path), request, vin, accessToken, token, completion)
             .ConfigureAwait(false);
-        return new PolestarReadResult(result.Message, result.Refusal);
+        return new PolestarReadResult(result.Message, result.Refusal, result.UnauthorizedStatus);
     }
 
     private static PolestarCommandProfile Capabilities(byte[] body, string vin)
@@ -236,6 +261,8 @@ public sealed class PolestarCommandClient
             Add((targetSettings?.Number(1) ?? charging?.Number(8)) == 1, CommandCase.SetChargeTarget);
             Add((currentSettings?.Number(1) ?? charging?.Number(9)) == 1, CommandCase.SetAmpLimit);
             Add(charging?.Number(15) == 1, CommandCase.StartChargingOverride, CommandCase.StopChargingOverride);
+            Add(car.Number(33) == 1, CommandCase.ScheduleOta, CommandCase.InstallOtaNow,
+                CommandCase.CancelOta);
             return new(result,
                 Limit(targetSettings, 2, 20, 100),
                 Limit(currentSettings, 3, 2, 64),
@@ -277,6 +304,12 @@ public sealed class PolestarCommandClient
         Record(VehicleCapability.TyrePressureValues, car.Number(50));
         Record(VehicleCapability.ServiceWarnings, car.Number(87));
         Record(VehicleCapability.EngineStart, car.Number(27));
+        Record(VehicleCapability.SoftwareStatus, car.Number(32));
+        Record(VehicleCapability.SoftwareInstallControl, car.Number(33));
+        if (locks?.Number(1) is { } lockType)
+        {
+            advertised[VehicleCapability.ReducedGuardLock] = lockType == 3;
+        }
         Record(VehicleCapability.ClimateTemperature, Nested(climate, 6)?.Number(1));
         var frontSeats = climate?.Number(8);
         var rearSeats = climate?.Number(9);
@@ -321,9 +354,15 @@ public sealed class PolestarCommandClient
                 return Refused("Polestar's command service could not be found. Nothing was sent.");
             }
 
-            var reply = await CallAsync(new Uri(host, $"/{Invocation}/{method}"), message, vin,
+            var (replyMessage, replyRefusal, _) = await CallAsync(new Uri(host, $"/{Invocation}/{method}"), message, vin,
                 tokens.CommandToken, cancellationToken).ConfigureAwait(false);
-            return reply.Refusal is { } refusal ? Refused(refusal) : InvocationResult(reply.Message!);
+            return replyRefusal is { } refusal ? Refused(refusal) : InvocationResult(replyMessage!);
+        }
+
+        if (OtaCases.Contains(command))
+        {
+            return await OtaAsync(command, vin, parameters, tokens.AccessToken, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         return await ChronosAsync(command, vin, parameters, tokens.AccessToken, cancellationToken)
@@ -406,7 +445,9 @@ public sealed class PolestarCommandClient
             : outer;
         return response.Number(3) switch
         {
-            1 or 4 or 6 => Delivered("invocation"),
+            1 => Accepted("invocation"),
+            4 => Delivered("invocation"),
+            6 => Completed("invocation"),
             9 => Refused("The car's privacy setting prevented this command."),
             10 => Refused("The car is in a mode that prevents this command."),
             12 => Refused("Another command for the car conflicts with this one."),
@@ -505,32 +546,110 @@ public sealed class PolestarCommandClient
                 request.String(2, id);
                 (path, statusField) = ($"/{ClimateTimer}/DeleteTimer", 1);
                 break;
+            case CommandCase.CreateChargeLocationAtCar:
+                if (!parameters.TryGetValue("alias", out var alias) || string.IsNullOrWhiteSpace(alias))
+                {
+                    return Refused("Enter a name for the saved place.");
+                }
+
+                // The backend pins the location to the car's current GPS position.
+                request.String(2, alias.Trim());
+                if (Whole(parameters, "amps", 0, 64, out var createAmps) && createAmps > 0)
+                {
+                    request.Int(3, createAmps);
+                }
+
+                if (Whole(parameters, "soc", 0, 100, out var createSoc) && createSoc > 0)
+                {
+                    request.Int(4, createSoc);
+                }
+
+                if (parameters.TryGetValue("optimisedCharging", out var optimisedText)
+                    && bool.TryParse(optimisedText, out var optimised) && optimised)
+                {
+                    request.Int(5, 1);
+                }
+
+                (path, statusField) = ($"/{ChargeLocation}/CreateAtTheCarLocation", 1);
+                break;
+            case CommandCase.UpdateChargeLocationAlias:
+                if (!ChargeLocationId(parameters, out var renameId)
+                    || !parameters.TryGetValue("alias", out var renamed) || string.IsNullOrWhiteSpace(renamed))
+                {
+                    return Refused("Choose the saved place and enter a new name.");
+                }
+
+                request.String(2, renameId).String(3, renamed.Trim());
+                (path, statusField) = ($"/{ChargeLocation}/UpdateAlias", 1);
+                break;
+            case CommandCase.UpdateChargeLocationAmpLimit:
+                if (!ChargeLocationId(parameters, out var ampId)
+                    || !Whole(parameters, "amps", 6, 32, out var locationAmps))
+                {
+                    return Refused("Choose a charging current between 6 and 32 amps.");
+                }
+
+                request.String(2, ampId).Int(3, locationAmps);
+                (path, statusField) = ($"/{ChargeLocation}/UpdateAmpLimit", 1);
+                break;
+            case CommandCase.UpdateChargeLocationMinimumSoc:
+                if (!ChargeLocationId(parameters, out var socId)
+                    || !Whole(parameters, "percent", 0, 100, out var locationSoc))
+                {
+                    return Refused("Choose a minimum charge between 0 and 100 percent.");
+                }
+
+                request.String(2, socId).Int(3, locationSoc);
+                (path, statusField) = ($"/{ChargeLocation}/UpdateMinimumSoc", 1);
+                break;
+            case CommandCase.SetChargeLocationOptimisedCharging:
+                if (!ChargeLocationId(parameters, out var optimisedId)
+                    || !parameters.TryGetValue("enabled", out var enabledText)
+                    || !bool.TryParse(enabledText, out var optimisedEnabled))
+                {
+                    return Refused("Choose whether optimised charging is on.");
+                }
+
+                request.String(2, optimisedId).Int(3, optimisedEnabled ? 1 : 0);
+                (path, statusField) = ($"/{ChargeLocation}/UpdateOptimizedSetting", 1);
+                break;
+            case CommandCase.DeleteChargeLocation:
+                if (!ChargeLocationId(parameters, out var deleteId))
+                {
+                    return Refused("Choose the saved place to delete.");
+                }
+
+                request.String(2, deleteId);
+                (path, statusField) = ($"/{ChargeLocation}/DeleteLocation", 1);
+                break;
             default:
                 return Refused("Hisingen for Windows cannot send this command yet.");
         }
 
-        var reply = await CallAsync(new Uri(new Uri(PccsEndpoint), path), request, vin, accessToken,
+        var (chronosMessage, chronosRefusal, _) = await CallAsync(new Uri(new Uri(PccsEndpoint), path), request, vin, accessToken,
             cancellationToken).ConfigureAwait(false);
-        if (reply.Refusal is { } refusal)
+        if (chronosRefusal is { } refusal)
         {
             return Refused(refusal);
         }
 
-        var message = ProtoMessage.TryParse(reply.Message!) ?? throw Unknown("The reply could not be read.");
+        var message = ProtoMessage.TryParse(chronosMessage!) ?? throw Unknown("The reply could not be read.");
         if (command == CommandCase.DeleteClimateTimer)
         {
-            return message.Number(1) is > 0 ? Delivered(requestId) : throw Unknown("The timer was not confirmed.");
+            return message.Number(1) is > 0 ? Completed(requestId) : throw Unknown("The timer was not confirmed.");
         }
 
         if (command is CommandCase.StartChargingOverride or CommandCase.StopChargingOverride
             && message.Number(1) is > 0)
         {
-            return Delivered(requestId);
+            return Accepted(requestId);
         }
 
         return message.Number(statusField) switch
         {
-            1 or 2 or 3 or 4 or 8 => Delivered(requestId),
+            1 => Accepted(requestId),
+            2 => Delivered(requestId),
+            3 or 4 or 8 => Completed(requestId),
             5 => Refused("The car is offline. Try again when it wakes up."),
             6 => Refused("The car reported an error with this command."),
             7 => Refused("The command failed. Try again."),
@@ -538,8 +657,178 @@ public sealed class PolestarCommandClient
         };
     }
 
-    private static ProtoWriter DailyTime((int Hour, int Minute) time, long offsetMinutes) =>
-        new ProtoWriter().Int(1, time.Hour).Int(2, time.Minute)
+    // MARK: - Software scheduler
+
+    /// <summary>
+    /// Schedules, installs or cancels a software update. All three writes address the update by
+    /// the id the car's software read returns; the scheduler accepts installs only once the
+    /// download has finished, so a state the scheduler would reject is refused before any send.
+    /// </summary>
+    private async Task<PolestarCommandResult> OtaAsync(
+        CommandCase command, string vin, IReadOnlyDictionary<string, string> parameters,
+        string accessToken, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(accessToken))
+        {
+            return Refused("Sign in again before sending this command.");
+        }
+
+        var host = await InvocationHostAsync(accessToken, cancellationToken).ConfigureAwait(false);
+        if (host is null)
+        {
+            return Refused("Polestar's command service could not be found. Nothing was sent.");
+        }
+
+        var software = await ReadSoftwareAsync(host, vin, accessToken, cancellationToken)
+            .ConfigureAwait(false);
+        if (software.Id is null)
+        {
+            return Refused(command == CommandCase.CancelOta
+                ? "No scheduled software installation was found."
+                : software.Refusal ?? "No software update is waiting to be installed on this vehicle.");
+        }
+
+        var installable = software.State is 3 or 10 or 12;
+        if (command != CommandCase.CancelOta && !installable)
+        {
+            return Refused(SoftwareNotInstallable(software.State));
+        }
+
+        var request = new ProtoWriter().String(1, vin);
+        string method;
+        switch (command)
+        {
+            case CommandCase.ScheduleOta:
+                if (!Whole(parameters, "minutes", 2, 10_080, out var minutes))
+                {
+                    return Refused("A software installation can only be scheduled between 2 minutes and 7 days from now.");
+                }
+
+                request.Int(2, minutes).String(3, software.Id);
+                method = "Schedule";
+                break;
+            case CommandCase.InstallOtaNow:
+                request.String(2, software.Id);
+                method = "InstallNow";
+                break;
+            default:
+                request.String(2, software.Id);
+                method = "CancelSchedule";
+                break;
+        }
+
+        var (reply, refusal, _) = await CallAsync(new Uri(host, $"{OtaScheduler}/{method}"),
+            request, vin, accessToken, cancellationToken, RpcCompletion.UnaryRead).ConfigureAwait(false);
+        if (refusal is not null)
+        {
+            return Refused(refusal);
+        }
+
+        var outer = reply is null ? null : ProtoMessage.TryParse(reply);
+        var scheduler = outer?.Data(1) is { } nested ? ProtoMessage.TryParse(nested) : null;
+        return scheduler?.Number(1) switch
+        {
+            1 or 2 => Completed("ota-" + Guid.NewGuid().ToString("N")),
+            3 => Delivered("ota-" + Guid.NewGuid().ToString("N")),
+            _ => throw Unknown("The software scheduler did not confirm the request.")
+        };
+    }
+
+    /// <summary>
+    /// Reads the update id from GetSoftwareInfo and, when that read has nothing to report, from
+    /// the scheduler's own schedule. A missing id is reported as an absent update, never guessed.
+    /// </summary>
+    private async Task<(string? Id, ulong? State, DateTimeOffset? ScheduledAt, string? Refusal)>
+        ReadSoftwareAsync(Uri host, string vin, string accessToken, CancellationToken cancellationToken)
+    {
+        string? id = null;
+        ulong? state = null;
+        DateTimeOffset? scheduledAt = null;
+
+        var (infoBody, infoRefusal, _) = await CallAsync(
+            new Uri(host, OtaDiscovery + "/GetSoftwareInfo"),
+            new ProtoWriter().String(1, vin).String(2, SoftwareLocale()),
+            vin, accessToken, cancellationToken, RpcCompletion.FirstSnapshot).ConfigureAwait(false);
+        if (infoBody is not null
+            && ProtoMessage.TryParse(infoBody)?.Data(1) is { } payloadData
+            && ProtoMessage.TryParse(payloadData) is { } payload)
+        {
+            if (payload.Data(1) is { } idBytes)
+            {
+                id = Encoding.UTF8.GetString(idBytes).Trim();
+            }
+
+            state = payload.Number(4);
+        }
+
+        var (scheduleBody, scheduleRefusal, _) = await CallAsync(
+            new Uri(host, OtaScheduler + "/GetSchedule"),
+            new ProtoWriter().String(1, vin),
+            vin, accessToken, cancellationToken, RpcCompletion.FirstSnapshot).ConfigureAwait(false);
+        if (scheduleBody is not null
+            && ProtoMessage.TryParse(scheduleBody)?.Data(1) is { } schedulerData
+            && ProtoMessage.TryParse(schedulerData) is { } scheduler)
+        {
+            if (id is null && scheduler.Data(4) is { } scheduledId)
+            {
+                id = Encoding.UTF8.GetString(scheduledId).Trim();
+            }
+
+            if (scheduler.Number(1) == 2 && state is null)
+            {
+                state = 12;
+            }
+
+            if (scheduler.Data(3) is { } timestampData)
+            {
+                scheduledAt = Timestamp(ProtoMessage.TryParse(timestampData));
+            }
+        }
+
+        return (string.IsNullOrWhiteSpace(id) ? null : id, state, scheduledAt,
+            id is null && infoRefusal is not null && scheduleRefusal is not null ? infoRefusal : null);
+    }
+
+    private string SoftwareLocale()
+    {
+        try
+        {
+            var locale = softwareLocale()?.Trim();
+            return string.IsNullOrEmpty(locale) ? "en" : locale;
+        }
+        catch (InvalidOperationException)
+        {
+            return "en";
+        }
+    }
+
+    private static DateTimeOffset? Timestamp(ProtoMessage? message)
+    {
+        if (message?.Number(1) is not { } seconds || seconds > 253402300799)
+        {
+            return null;
+        }
+
+        return DateTimeOffset.FromUnixTimeSeconds((long)seconds);
+    }
+
+    private static string SoftwareNotInstallable(ulong? state) => state switch
+    {
+        1 => "The update is offered but has not downloaded yet. The car downloads it on its own; installation can only start afterwards.",
+        2 => "The update is still downloading to the vehicle. Try again once it has finished.",
+        4 => "The download failed. The vehicle retries on its own; installation can only start once it completes.",
+        5 or 6 or 13 => "The vehicle is already installing this update.",
+        15 => "The update has been announced but not authorized for download yet. Installation can only start afterwards.",
+        _ => "The vehicle cannot install a software update right now."
+    };
+
+    private static bool ChargeLocationId(IReadOnlyDictionary<string, string> parameters, out string id)
+    {
+        id = parameters.TryGetValue("id", out var value) ? value.Trim() : string.Empty;
+        return id.Length > 0;
+    }
+
+    private static ProtoWriter DailyTime((int Hour, int Minute) time, long offsetMinutes) => new ProtoWriter().Int(1, time.Hour).Int(2, time.Minute)
             .Message(3, new ProtoWriter().Int(1, offsetMinutes));
 
     private static bool TimerParameters(IReadOnlyDictionary<string, string> parameters,
@@ -612,7 +901,7 @@ public sealed class PolestarCommandClient
 
     private enum RpcCompletion { Command, UnaryRead, FirstSnapshot }
 
-    private async Task<(byte[]? Message, string? Refusal)> CallAsync(
+    private async Task<(byte[]? Message, string? Refusal, int UnauthorizedStatus)> CallAsync(
         Uri uri, ProtoWriter message, string vin, string token, CancellationToken cancellationToken,
         RpcCompletion completion = RpcCompletion.Command)
     {
@@ -651,13 +940,16 @@ public sealed class PolestarCommandClient
                     throw Unknown("Polestar did not confirm the command.");
                 }
 
-                return (null, $"Polestar refused the request (HTTP {(int)response.StatusCode}).");
+                return (null, $"Polestar refused the request (HTTP {(int)response.StatusCode}).",
+                    response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+                        ? (int)response.StatusCode : 0);
             }
 
             // A refusal with no messages arrives as headers only.
             if (Status(response.Headers) is { } early and not 0)
             {
-                return (null, Refusal(early, Detail(response.Headers), completion != RpcCompletion.Command));
+                return (null, Refusal(early, Detail(response.Headers), completion != RpcCompletion.Command),
+                    early == 16 ? 401 : 0);
             }
 
             await using var stream = await response.Content.ReadAsStreamAsync(timer.Token).ConfigureAwait(false);
@@ -679,7 +971,7 @@ public sealed class PolestarCommandClient
                 last = next;
                 if (completion == RpcCompletion.FirstSnapshot)
                 {
-                    return (last, null);
+                    return (last, null, 0);
                 }
             }
 
@@ -688,11 +980,12 @@ public sealed class PolestarCommandClient
                 && !(completion == RpcCompletion.Command && final == DeadlineExceeded && last is not null))
             {
                 var detail = Detail(response.TrailingHeaders) ?? Detail(response.Headers);
-                return (null, Refusal(final, detail, completion != RpcCompletion.Command));
+                return (null, Refusal(final, detail, completion != RpcCompletion.Command),
+                    final == 16 ? 401 : 0);
             }
 
             return last is not null && status is not null
-                ? (last, null)
+                ? (last, null, 0)
                 : throw Unknown("The service closed without a result.");
         }
         catch (CommandOutcomeUnknownException)
@@ -703,13 +996,13 @@ public sealed class PolestarCommandClient
         {
             // Our own deadline. A reply that already arrived carries the command's status.
             return completion == RpcCompletion.Command && last is not null
-                ? (last, null) : throw Unknown("No answer arrived in time.");
+                ? (last, null, 0) : throw Unknown("No answer arrived in time.");
         }
         catch (HttpRequestException exception) when (exception.HttpRequestError
             is HttpRequestError.NameResolutionError
                 or HttpRequestError.SecureConnectionError or HttpRequestError.VersionNegotiationError)
         {
-            return (null, "Polestar could not be reached. Nothing was sent.");
+            return (null, "Polestar could not be reached. Nothing was sent.", 0);
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException)
         {
@@ -865,8 +1158,17 @@ public sealed class PolestarCommandClient
 
     private static CommandOutcomeUnknownException Unknown(string message) => new(message);
 
+    private static PolestarCommandResult Accepted(string reference) =>
+        Succeeded(reference, Commands.ProviderCommandStage.Accepted);
+
     private static PolestarCommandResult Delivered(string reference) =>
-        new(true, "polestar-" + (reference == "invocation" ? Guid.NewGuid().ToString("N") : reference), null);
+        Succeeded(reference, Commands.ProviderCommandStage.Delivered);
+
+    private static PolestarCommandResult Completed(string reference) =>
+        Succeeded(reference, Commands.ProviderCommandStage.Completed);
+
+    private static PolestarCommandResult Succeeded(string reference, Commands.ProviderCommandStage stage) =>
+        new(true, "polestar-" + (reference == "invocation" ? Guid.NewGuid().ToString("N") : reference), null, stage);
 
     private static PolestarCommandResult Refused(string reason) => new(false, null, reason);
 
@@ -944,7 +1246,7 @@ public sealed class PolestarLiveCommandSink : IProviderCommandSink
         var result = await client.SendAsync(command, scope.Vin, parameters, held, cancellationToken)
             .ConfigureAwait(false);
         return result.Accepted
-            ? new ProviderDelivery(true, result.Receipt, null)
+            ? new ProviderDelivery(true, result.Receipt, null, result.Stage)
             : new ProviderDelivery(false, null, "rejected:" + result.Refusal);
     }
 

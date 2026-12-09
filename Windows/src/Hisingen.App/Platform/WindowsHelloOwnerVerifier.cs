@@ -38,6 +38,9 @@ public sealed class WindowsHelloOwnerVerifier : IOwnerVerifier
 
     public bool RequiredForEveryCommand => policy.RequiredForEveryCommand;
 
+    /// <summary>True only when the prompt has a real owner window. A CLI-only process has none.</summary>
+    public bool HasOwnerWindow => hwnd != IntPtr.Zero;
+
     /// <summary>The last answer, including the honest unavailable cases. Safe to display as-is.</summary>
     public OwnerVerificationResult LastResult { get; private set; } =
         new(OwnerVerificationState.NotChecked, "not-checked");

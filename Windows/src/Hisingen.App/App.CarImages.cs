@@ -169,14 +169,19 @@ public sealed partial class App
     private static string Angles(IReadOnlyList<int> codes, bool opaque) => string.Join(
         ",", codes.Where(code => CarRenderCode.IsOpaque(code) == opaque).Select(CarRenderCode.Angle));
 
-    /// <summary>The environment's key wins; otherwise the one the build embedded, if any.</summary>
+    /// <summary>The environment's key wins, then the build's, then the public stock key the
+    /// macOS build ships so renders and the gallery work without local configuration.</summary>
     private static string? BuiltinImageKey() =>
         Environment.GetEnvironmentVariable(PolestarImageClient.ApiKeyVariable) is { Length: > 0 } configured
             ? configured
             : typeof(App).Assembly
                 .GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
                 .OfType<System.Reflection.AssemblyMetadataAttribute>()
-                .FirstOrDefault(attribute => attribute.Key == "PolestarImageApiKey")?.Value;
+                .FirstOrDefault(attribute => attribute.Key == "PolestarImageApiKey")?.Value
+                is { Length: > 0 } embedded ? embedded : StockImageKey;
+
+    /// <summary>The public vehicle-image key, separate from account and portal credentials.</summary>
+    internal const string StockImageKey = "dma2-js63uvc7c5hwpdudt657d5lyou";
 
     private int RenderAngle() =>
         preferences?.Get(PreferenceKeys.CarRenderAngle) ?? PolestarImageClient.DefaultAngle;

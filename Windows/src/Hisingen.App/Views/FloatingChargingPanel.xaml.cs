@@ -25,6 +25,11 @@ public sealed partial class FloatingChargingPanel : Window
     private const int GwlExStyle = -20;
     private const nint WsExNoActivate = 0x08000000;
     private const nint WsExToolWindow = 0x00000080;
+    private const uint WmHotkey = 0x0312;
+    private const uint ModNoRepeat = 0x4000;
+    private const uint EscapeVirtualKey = 0x1B;
+    private const uint EscapeHotkeyId = 0x4843;
+    private const nuint HotkeySubclassId = 3;
 
     // Coercion runs on read and write, so a hand-edited frame cannot park the window off-screen.
     private static readonly PreferenceDescriptor<string> FramePreference =
@@ -43,11 +48,18 @@ public sealed partial class FloatingChargingPanel : Window
     private bool displaySleeping;
     private bool dragging;
     private bool pointerCaptured;
+    private bool pointerInside;
+    private bool escapeHotkeyRegistered;
+    private bool hotkeySubclassAttached;
     private uint dragPointer;
     private double dragStartX;
     private double dragStartY;
+    private readonly SubclassProcedure hotkeyProcedure;
     private Storyboard? fade;
     private Storyboard? pulse;
+
+    private delegate nint SubclassProcedure(
+        nint window, uint message, nuint wParam, nint lParam, nuint id, nuint reference);
 
     /// <summary>Raised when the reader closes the panel; the host disables the auto-show preference.</summary>
     public event Action? CloseRequested;
@@ -59,6 +71,17 @@ public sealed partial class FloatingChargingPanel : Window
     {
         InitializeComponent();
         LocalizeChrome();
+        hotkeyProcedure = OnFloatingMessage;
+        PanelRoot.PointerEntered += (_, _) =>
+        {
+            pointerInside = true;
+            RegisterEscapeHotkey();
+        };
+        PanelRoot.PointerExited += (_, _) =>
+        {
+            pointerInside = false;
+            UnregisterEscapeHotkey();
+        };
         AppearanceService.GlobalAppearanceChanged += OnAppearanceChanged;
         Closed += OnClosed;
         if (Content is UIElement root)
@@ -125,6 +148,18 @@ public sealed partial class FloatingChargingPanel : Window
             ? CloseActionName()
             : closeActionName!;
         AutomationProperties.SetName(CloseButton, close);
+        UpdateAccessibilityName();
+    }
+
+    /// <summary>P2-08: cost and bottleneck are optional; an absent value collapses its row.</summary>
+    public void SetExtras(string? cost = null, string? bottleneck = null)
+    {
+        CostText.Text = cost ?? string.Empty;
+        BottleneckText.Text = bottleneck ?? string.Empty;
+        CostText.Visibility = string.IsNullOrEmpty(CostText.Text)
+            ? Visibility.Collapsed : Visibility.Visible;
+        BottleneckText.Visibility = string.IsNullOrEmpty(BottleneckText.Text)
+            ? Visibility.Collapsed : Visibility.Visible;
         UpdateAccessibilityName();
     }
 
@@ -231,9 +266,15 @@ public sealed partial class FloatingChargingPanel : Window
             AppWindow.SetPresenter(presenter);
             AppWindow.IsShownInSwitchers = false;
             ApplyNoActivateStyle();
+            InstallHotkeyHandler();
             ApplyFrame(frame);
             AppWindow.Show();
             shown = true;
+            if (pointerInside)
+            {
+                RegisterEscapeHotkey();
+            }
+
             Reveal();
             StartPulse();
         }
@@ -252,6 +293,7 @@ public sealed partial class FloatingChargingPanel : Window
         }
 
         shown = false;
+        UnregisterEscapeHotkey();
         // A hide mid-drag leaves no PointerReleased to release the capture, so do it here
         // before the flag is cleared; otherwise the next drag starts with a stale capture.
         ReleaseDragCapture();
@@ -422,6 +464,16 @@ public sealed partial class FloatingChargingPanel : Window
             pieces.Add(FootnoteText.Text.Trim());
         }
 
+        if (!string.IsNullOrWhiteSpace(CostText.Text))
+        {
+            pieces.Add(CostText.Text.Trim());
+        }
+
+        if (!string.IsNullOrWhiteSpace(BottleneckText.Text))
+        {
+            pieces.Add(BottleneckText.Text.Trim());
+        }
+
         var name = string.Join(", ", pieces);
         AutomationProperties.SetName(PanelRoot, name);
         AutomationProperties.SetName(TextStack, name);
@@ -576,11 +628,108 @@ public sealed partial class FloatingChargingPanel : Window
 
     private void OnClosed(object sender, WindowEventArgs args)
     {
+        UnregisterEscapeHotkey();
+        if (hotkeySubclassAttached)
+        {
+            try
+            {
+                RemoveWindowSubclass(WindowNative.GetWindowHandle(this), hotkeyProcedure, HotkeySubclassId);
+            }
+            catch (Exception exception)
+            {
+                StartupLog.Write("charging-panel-hotkey", exception);
+            }
+
+            hotkeySubclassAttached = false;
+        }
+
         ReleaseDragCapture();
         dragging = false;
         StopPulse();
         fade?.Stop();
         AppearanceService.GlobalAppearanceChanged -= OnAppearanceChanged;
+    }
+
+    /// <summary>
+    /// P3-02/P3-48: WS_EX_NOACTIVATE means Escape can never arrive as a key event. A registered
+    /// hotkey on this window is scoped to the panel: it is live only while the pointer is over the
+    /// panel and the panel is shown, and WM_HOTKEY still reaches a non-activating window.
+    /// </summary>
+    private void InstallHotkeyHandler()
+    {
+        if (hotkeySubclassAttached)
+        {
+            return;
+        }
+
+        try
+        {
+            hotkeySubclassAttached = SetWindowSubclass(
+                WindowNative.GetWindowHandle(this), hotkeyProcedure, HotkeySubclassId, 0);
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("charging-panel-hotkey", exception);
+        }
+    }
+
+    private void RegisterEscapeHotkey()
+    {
+        if (!shown || !pointerInside || escapeHotkeyRegistered)
+        {
+            return;
+        }
+
+        try
+        {
+            escapeHotkeyRegistered = RegisterHotKey(
+                WindowNative.GetWindowHandle(this), EscapeHotkeyId, ModNoRepeat, EscapeVirtualKey);
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("charging-panel-hotkey", exception);
+        }
+    }
+
+    private void UnregisterEscapeHotkey()
+    {
+        if (!escapeHotkeyRegistered)
+        {
+            return;
+        }
+
+        try
+        {
+            UnregisterHotKey(WindowNative.GetWindowHandle(this), EscapeHotkeyId);
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("charging-panel-hotkey", exception);
+        }
+        finally
+        {
+            escapeHotkeyRegistered = false;
+        }
+    }
+
+    private nint OnFloatingMessage(
+        nint window, uint message, nuint wParam, nint lParam, nuint id, nuint reference)
+    {
+        if (message == WmHotkey && (uint)wParam == EscapeHotkeyId)
+        {
+            RequestClose();
+            return 0;
+        }
+
+        try
+        {
+            return DefSubclassProc(window, message, wParam, lParam);
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("charging-panel-hotkey", exception);
+            return 0;
+        }
     }
 
     /// <summary>Releases whatever capture the drag took. Safe to call with no capture held.</summary>
@@ -676,6 +825,23 @@ public sealed partial class FloatingChargingPanel : Window
             SetWindowLongPtr(hwnd, GwlExStyle, desired);
         }
     }
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern bool RegisterHotKey(nint window, uint id, uint modifiers, uint virtualKey);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern bool UnregisterHotKey(nint window, uint id);
+
+    [DllImport("comctl32.dll", ExactSpelling = true)]
+    private static extern bool SetWindowSubclass(
+        nint window, SubclassProcedure callback, nuint id, nuint reference);
+
+    [DllImport("comctl32.dll", ExactSpelling = true)]
+    private static extern bool RemoveWindowSubclass(
+        nint window, SubclassProcedure callback, nuint id);
+
+    [DllImport("comctl32.dll", ExactSpelling = true)]
+    private static extern nint DefSubclassProc(nint window, uint message, nuint wParam, nint lParam);
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
     private static extern nint GetWindowLongPtr(nint window, int index);

@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using Hisingen.Domain;
 using Hisingen.Persistence.Notifications;
+using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppNotifications;
 using Microsoft.Windows.AppNotifications.Builder;
 
@@ -12,9 +13,10 @@ namespace Hisingen.App.Platform;
 /// <summary>
 /// Thin Windows App SDK adapter for native banners. NotificationPublishPolicy makes every
 /// decision; this class only renders an allowed decision into a payload and routes a confirmed
-/// activation back to the app. The payload holds no VIN, coordinates or tokens. A validated,
-/// allow-listed destination is serialized for cold-start taps; its opaque tag binds to the in-memory
-/// activation when this process is still alive.
+/// activation back to the app. The payload holds no VIN, coordinates or tokens. A button action
+/// carries the opaque car reference so a cold-start tap still selects the right car. Deferred
+/// quiet-hours banners are re-evaluated on a timer. The optional warning badge follows the same
+/// policy and is cleared only when the last warning car goes online again.
 /// </summary>
 internal sealed class NativeNotificationPublisher : IDisposable
 {
@@ -24,6 +26,10 @@ internal sealed class NativeNotificationPublisher : IDisposable
         NotificationIdentifier("hisingen.notice.kind", "notification kind argument");
     private static readonly string DestinationKey =
         NotificationIdentifier("hisingen.notice.destination", "notification destination argument");
+    private static readonly string ActionKey =
+        NotificationIdentifier("hisingen.notice.action", "notification quick action argument");
+    private static readonly string VehicleKey =
+        NotificationIdentifier("hisingen.notice.vehicle", "notification vehicle reference argument");
 
     private static readonly TimeSpan RetryInterval = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan DeferredLifetime = TimeSpan.FromHours(24);
@@ -32,6 +38,8 @@ internal sealed class NativeNotificationPublisher : IDisposable
     private readonly Func<NotificationPolicy> settings;
     private readonly NotificationPublishPolicy policy;
     private readonly Func<DateTimeOffset> clock;
+    private readonly Func<nint> windowHandle;
+    private readonly NotificationWarningBadgeService warningBadge = new();
     private readonly ConcurrentDictionary<string, ActivationRequest> confirmedActivations = new(StringComparer.Ordinal);
 
     // Everything below the sequence counter is guarded by `gate`: publishes come from refresh
@@ -39,9 +47,11 @@ internal sealed class NativeNotificationPublisher : IDisposable
     private readonly object gate = new();
     private readonly List<DeferredBanner> deferred = new();
     private readonly HashSet<string> offlineEpisodes = new(StringComparer.Ordinal);
+    private readonly HashSet<string> warningVehicleReferences = new(StringComparer.Ordinal);
     private readonly System.Threading.Timer retryTimer;
     private int sequence;
     private bool listening;
+    private bool warningBadgeVisible;
     private bool disposed;
 
     private static string NotificationIdentifier(string key, string fallback) => key;
@@ -51,11 +61,20 @@ internal sealed class NativeNotificationPublisher : IDisposable
     public NativeNotificationPublisher(
         Func<NotificationPolicy> settings,
         NotificationPublishPolicy? policy = null,
-        Func<DateTimeOffset>? clock = null)
+        Func<DateTimeOffset>? clock = null,
+        Func<string, bool>? vehicleMuted = null,
+        Func<nint>? windowHandle = null)
     {
-        this.settings = settings ?? throw new ArgumentNullException(nameof(settings));
-        this.policy = policy ?? new NotificationPublishPolicy();
+        ArgumentNullException.ThrowIfNull(settings);
+        this.settings = () =>
+        {
+            var current = settings();
+            current.VehicleMuteProbe ??= vehicleMuted ?? DefaultVehicleMute;
+            return current;
+        };
+        this.policy = policy ?? CreateDefaultPolicy();
         this.clock = clock ?? (static () => DateTimeOffset.Now);
+        this.windowHandle = windowHandle ?? DefaultWindowHandle;
         retryTimer = new System.Threading.Timer(
             static state => ((NativeNotificationPublisher)state!).RetryDeferred(),
             this,
@@ -63,7 +82,12 @@ internal sealed class NativeNotificationPublisher : IDisposable
             Timeout.Infinite);
     }
 
-    /// <summary>Raised only for banners that carried an explicitly confirmed deep link.</summary>
+    /// <summary>True when the SDK refused registration. The Settings page reports this even in an
+    /// unpackaged build; a launch notice is only one of the surfaces.</summary>
+    public static bool RegistrationUnavailable { get; private set; }
+
+    /// <summary>Raised only for banners that carried an explicitly confirmed deep link or a
+    /// quick action the reader pressed.</summary>
     public event Action<ActivationRequest>? ActivationRequested;
 
     /// <summary>Subscribes to invocations before the SDK registers the app for them.</summary>
@@ -83,18 +107,68 @@ internal sealed class NativeNotificationPublisher : IDisposable
         try
         {
             AppNotificationManager.Default.Register();
+            RegistrationUnavailable = false;
             return true;
         }
-        catch (Exception)
+        catch (Exception exception)
         {
+            StartupLog.Write("notification-register", exception);
             lock (gate)
             {
                 AppNotificationManager.Default.NotificationInvoked -= OnNotificationInvoked;
                 listening = false;
+                RegistrationUnavailable = true;
             }
 
+            (Application.Current as Hisingen.App.App)?.ReportNotificationRegistrationFailure();
             return false;
         }
+    }
+
+    /// <summary>Reads the Windows permission state without posting anything.</summary>
+    public NotificationPermissionState PermissionState()
+    {
+        if (RegistrationUnavailable)
+        {
+            return NotificationPermissionState.RegistrationFailed;
+        }
+
+        try
+        {
+            if (!AppNotificationManager.IsSupported())
+            {
+                return NotificationPermissionState.Unsupported;
+            }
+
+            return AppNotificationManager.Default.Setting switch
+            {
+                AppNotificationSetting.Enabled => NotificationPermissionState.Enabled,
+                AppNotificationSetting.DisabledForApplication => NotificationPermissionState.DisabledForApplication,
+                AppNotificationSetting.DisabledForUser => NotificationPermissionState.DisabledForUser,
+                AppNotificationSetting.DisabledByGroupPolicy => NotificationPermissionState.DisabledByGroupPolicy,
+                AppNotificationSetting.DisabledByManifest => NotificationPermissionState.DisabledByManifest,
+                _ => NotificationPermissionState.Unsupported
+            };
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("notification-permission", exception);
+            return NotificationPermissionState.QueryFailed;
+        }
+    }
+
+    /// <summary>
+    /// Windows has no runtime permission prompt. The request path registers again and reports the
+    /// resulting state; the caller opens the system notification page when banners remain blocked.
+    /// </summary>
+    public bool RequestPermission()
+    {
+        if (!Register())
+        {
+            return false;
+        }
+
+        return PermissionState() == NotificationPermissionState.Enabled;
     }
 
     /// <summary>
@@ -109,6 +183,7 @@ internal sealed class NativeNotificationPublisher : IDisposable
             var now = clock();
             var currentSettings = settings();
             var decision = Evaluate(draft, deepLink, confirmed, now, currentSettings);
+            UpdateWarningState(draft, currentSettings);
             if (decision.Status == ActivationStatus.Deferred)
             {
                 Defer(new DeferredBanner(draft, deepLink, confirmed, now));
@@ -133,7 +208,9 @@ internal sealed class NativeNotificationPublisher : IDisposable
 
     /// <summary>
     /// Starts a new offline episode for a vehicle. Call it after a refresh succeeds, so the next
-    /// outage posts its banner once instead of being silenced by the previous one.
+    /// outage posts its banner once instead of being silenced by the previous one. A successful
+    /// refresh also clears that car's contribution to the warning badge; a still-active warning
+    /// re-adds it when the same refresh publishes its warning draft.
     /// </summary>
     public void MarkOnline(string vehicleId)
     {
@@ -145,6 +222,62 @@ internal sealed class NativeNotificationPublisher : IDisposable
         lock (gate)
         {
             offlineEpisodes.Remove(vehicleId);
+            var reference = NotificationVehicleReference.ForVin(vehicleId);
+            if (!warningVehicleReferences.Remove(reference))
+            {
+                return;
+            }
+
+            try
+            {
+                UpdateWarningBadge(settings());
+            }
+            catch (Exception exception)
+            {
+                StartupLog.Write("notification-mark-online", exception);
+            }
+        }
+    }
+
+    /// <summary>Drops one car from the warning badge after the reader mutes it.</summary>
+    public void ForgetWarning(string vehicleId)
+    {
+        if (string.IsNullOrEmpty(vehicleId))
+        {
+            return;
+        }
+
+        lock (gate)
+        {
+            if (!warningVehicleReferences.Remove(NotificationVehicleReference.ForVin(vehicleId)))
+            {
+                return;
+            }
+
+            try
+            {
+                UpdateWarningBadge(settings());
+            }
+            catch (Exception exception)
+            {
+                StartupLog.Write("notification-forget-warning", exception);
+            }
+        }
+    }
+
+    /// <summary>Re-paints the warning badge after a preference change. The policy owns both the
+    /// switch and the master gate, so turning either off clears the badge immediately.</summary>
+    public void ApplyWarningBadge(NotificationPolicy currentSettings)
+    {
+        ArgumentNullException.ThrowIfNull(currentSettings);
+        lock (gate)
+        {
+            if (disposed)
+            {
+                return;
+            }
+
+            UpdateWarningBadge(currentSettings);
         }
     }
 
@@ -159,6 +292,43 @@ internal sealed class NativeNotificationPublisher : IDisposable
     private PublishDecision Evaluate(NotificationDraft draft, string deepLink, bool confirmed, DateTimeOffset now,
         NotificationPolicy currentSettings) =>
         policy.Evaluate(new PublishIntent(draft, deepLink, confirmed), currentSettings, now);
+
+    private void UpdateWarningState(NotificationDraft draft, NotificationPolicy currentSettings)
+    {
+        if (!NotificationPolicy.IsWarningBadgeKind(draft.Kind))
+        {
+            return;
+        }
+
+        var reference = NotificationVehicleReference.ForVin(draft.VehicleId);
+        if (reference.Length == 0)
+        {
+            return;
+        }
+
+        if (currentSettings.IsVehicleMuted(draft.VehicleId))
+        {
+            warningVehicleReferences.Remove(reference);
+        }
+        else
+        {
+            warningVehicleReferences.Add(reference);
+        }
+
+        UpdateWarningBadge(currentSettings);
+    }
+
+    private void UpdateWarningBadge(NotificationPolicy currentSettings)
+    {
+        var show = NotificationWarningBadgeGate.ShouldShow(warningVehicleReferences.Count, currentSettings);
+        if (show == warningBadgeVisible)
+        {
+            return;
+        }
+
+        warningBadgeVisible = show;
+        warningBadge.Apply(windowHandle(), show, warningVehicleReferences.Count);
+    }
 
     /// <summary>
     /// Posts an allowed decision. One offline banner per vehicle per episode: a second offline
@@ -192,6 +362,7 @@ internal sealed class NativeNotificationPublisher : IDisposable
 
         var destination = ValidDestination(activation?.DeepLink)
             ?? DestinationFor(decision.Kind);
+        var vehicleReference = NotificationVehicleReference.ForVin(draft.VehicleId);
         var builder = new AppNotificationBuilder()
             .AddText(decision.Title)
             .AddText(decision.Body)
@@ -200,10 +371,33 @@ internal sealed class NativeNotificationPublisher : IDisposable
             .AddArgument(DestinationKey, destination)
             .SetTag(tag)
             .SetGroup(Group);
+        if (vehicleReference.Length > 0)
+        {
+            builder.AddArgument(VehicleKey, vehicleReference);
+        }
+
         if (!currentSettings.Sounds || !NotificationPolicy.IsUrgent(decision.Kind))
         {
             builder.MuteAudio();
         }
+
+        // A quick action is the explicit primary action for the banner. Its arguments carry the
+        // opaque car reference, so a cold-start press still selects the same car; Dismiss never
+        // opens the app. Body taps remain hints because the action argument is button-only.
+        var open = new AppNotificationButton(PrimaryActionLabel(decision.Kind))
+            .AddArgument(ArgumentKey, tag)
+            .AddArgument(ActionKey, NotificationActivationRouter.OpenAction)
+            .AddArgument(DestinationKey, destination)
+            .AddArgument(KindKey, decision.Kind.ToString());
+        if (vehicleReference.Length > 0)
+        {
+            open.AddArgument(VehicleKey, vehicleReference);
+        }
+
+        builder.AddButton(open);
+        builder.AddButton(new AppNotificationButton("Dismiss")
+            .AddArgument(ArgumentKey, tag)
+            .AddArgument(ActionKey, NotificationActivationRouter.DismissAction));
 
         var notification = builder.BuildNotification();
         notification.ExpiresOnReboot = false;
@@ -314,24 +508,20 @@ internal sealed class NativeNotificationPublisher : IDisposable
                 : (ActivationRequest?)null;
         _ = arguments.TryGetValue(KindKey, out var kindValue);
         _ = arguments.TryGetValue(DestinationKey, out var destinationValue);
+        _ = arguments.TryGetValue(ActionKey, out var actionValue);
+        _ = arguments.TryGetValue(VehicleKey, out var vehicleValue);
         var kind = ParseKind(kindValue?.ToString()) ?? inMemory?.Kind;
-        var destination = ValidDestination(destinationValue?.ToString())
-            ?? (inMemory is { Confirmed: true }
-                ? ValidDestination(inMemory.Value.DeepLink)
-                : null);
-        if (destination is null)
+        var resolved = NotificationActivationRouter.Resolve(
+            NotificationActivationRouter.ParseAction(actionValue?.ToString()),
+            kind,
+            vehicleValue?.ToString(),
+            destinationValue?.ToString(),
+            inMemory,
+            DateTimeOffset.UtcNow);
+        if (resolved is { } request)
         {
-            ActivationRequested?.Invoke(new ActivationRequest(
-                kind ?? NotificationKind.StaleTelemetry, string.Empty, string.Empty,
-                DateTimeOffset.UtcNow, Confirmed: true));
-            return;
+            ActivationRequested?.Invoke(request);
         }
-
-        ActivationRequested?.Invoke(inMemory is { } known
-            ? known with { DeepLink = destination, Confirmed = true }
-            : new ActivationRequest(
-                kind ?? NotificationKind.StaleTelemetry, string.Empty, destination,
-                DateTimeOffset.UtcNow, Confirmed: true));
     }
 
     private static NotificationKind? ParseKind(string? value) =>
@@ -356,6 +546,36 @@ internal sealed class NativeNotificationPublisher : IDisposable
         _ => "hisingen://now"
     };
 
+    private static string PrimaryActionLabel(NotificationKind kind) => kind switch
+    {
+        NotificationKind.PlannerWindowStart or NotificationKind.ChargingStarted
+            or NotificationKind.ChargingComplete or NotificationKind.ChargingProblem
+            or NotificationKind.SlowCharging or NotificationKind.PriceAlert
+            or NotificationKind.ChargerConnection => "Open plan",
+        NotificationKind.SoftwareUpdate or NotificationKind.VehicleWarning
+            or NotificationKind.OpeningsLeftOpen or NotificationKind.RainWithWindows
+            or NotificationKind.EveningUnlocked or NotificationKind.ServiceDue => "Open car",
+        _ => "Open Now"
+    };
+
+    private static NotificationPublishPolicy CreateDefaultPolicy()
+    {
+        var claims = NotificationClaimStore.TryCreate();
+        if (claims is null)
+        {
+            StartupLog.Write("notification-claims",
+                new InvalidOperationException("The durable claim store is unavailable; using process memory."));
+        }
+
+        return new NotificationPublishPolicy(claims);
+    }
+
+    private static bool DefaultVehicleMute(string vin) =>
+        (Application.Current as Hisingen.App.App)?.IsNotificationMuted(vin) == true;
+
+    private static nint DefaultWindowHandle() =>
+        (Application.Current as Hisingen.App.App)?.NotificationWindowHandle ?? nint.Zero;
+
     public void Dispose()
     {
         lock (gate)
@@ -374,6 +594,9 @@ internal sealed class NativeNotificationPublisher : IDisposable
 
             deferred.Clear();
             offlineEpisodes.Clear();
+            warningVehicleReferences.Clear();
+            warningBadgeVisible = false;
+            warningBadge.Apply(windowHandle(), false, 0);
         }
 
         retryTimer.Dispose();

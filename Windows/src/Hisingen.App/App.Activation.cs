@@ -144,6 +144,14 @@ public sealed partial class App
             {
                 Enqueue(() => _ = HandleProtocolActivationAsync(callback));
             }
+            else if (TryCommandUri(activation, out var command))
+            {
+                Enqueue(() => _ = HandleCommandLinkAsync(command));
+            }
+            else if (TryNavigationUri(activation, out var action, out var link))
+            {
+                Enqueue(() => _ = HandleNavigationLinkAsync(action, link));
+            }
             else
             {
                 Enqueue(ShowProtocolActivationFailure);
@@ -216,9 +224,18 @@ public sealed partial class App
         }
 
         ShowExpanded();
-        if (request.Confirmed
-            && ViewNavigation.TryParseDeepLink(request.DeepLink, out var surface, out _))
+        if (!request.Confirmed)
         {
+            // A plain banner is a hint, not a confirmed navigation. Open Now and keep the
+            // vehicle when the packer knew it; never synthesize a destination.
+            SelectNotificationVehicle(request.VehicleId, request.VehicleReference);
+            window?.OpenSurface(ViewSurface.Now);
+            return;
+        }
+
+        if (ViewNavigation.TryParseDeepLink(request.DeepLink, out var surface, out _))
+        {
+            SelectNotificationVehicle(request.VehicleId, request.VehicleReference);
             window?.OpenSurface(surface);
             return;
         }
@@ -228,6 +245,29 @@ public sealed partial class App
             Identifier("notification-activation", "notification activation"), Localized(
             "NotificationActivationFallback",
             "This notification could not be opened at its destination. Hisingen opened Now instead."));
+    }
+
+    /// <summary>
+    /// Preserves the vehicle a confirmed or hint notification was filed against. A cold start
+    /// carries only the opaque reference, which is resolved against the current fleet; the VIN
+    /// never enters shell storage or the notification arguments.
+    /// </summary>
+    private void SelectNotificationVehicle(string? vin, string? vehicleReference)
+    {
+        if (providers?.Fleet is not { } fleet)
+        {
+            return;
+        }
+
+        var vehicle = fleet.VisibleVehicles.FirstOrDefault(candidate =>
+            (!string.IsNullOrWhiteSpace(vin)
+                && string.Equals(candidate.Scope?.Vin, vin, StringComparison.OrdinalIgnoreCase))
+            || (!string.IsNullOrWhiteSpace(vehicleReference)
+                && NotificationVehicleReference.Matches(vehicleReference, candidate.Scope?.Vin)));
+        if (vehicle.Scope is not null)
+        {
+            SwitchCar(CarId(vehicle));
+        }
     }
 
     private static bool TryProtocolUri(AppActivationArguments activation, out Uri callback)
@@ -240,6 +280,88 @@ public sealed partial class App
             && parsed is not null
             && (callback = parsed) is not null;
     }
+
+    private static bool TryNavigationUri(
+        AppActivationArguments activation, out string action, out Uri? link)
+    {
+        action = string.Empty;
+        link = null;
+        return activation.Data is Windows.ApplicationModel.Activation.IProtocolActivatedEventArgs protocol
+            && protocol.Uri is { } candidate
+            && PackagedProtocolActivation.TryParseNavigation(
+                new Uri(candidate.AbsoluteUri, UriKind.Absolute), out action, out link);
+    }
+
+    private static bool TryCommandUri(
+        AppActivationArguments activation, out CommandDeepLinkCommand command)
+    {
+        command = default;
+        return activation.Data is Windows.ApplicationModel.Activation.IProtocolActivatedEventArgs protocol
+            && protocol.Uri is { } candidate
+            && CommandDeepLinkParser.TryParse(
+                new Uri(candidate.AbsoluteUri, UriKind.Absolute), out command);
+    }
+
+    /// <summary>Navigation links are data, not commands: they may open a surface or refresh, and
+    /// nothing here reaches the command authority.</summary>
+    private async Task HandleNavigationLinkAsync(string action, Uri? link)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        try
+        {
+            if (!await startupReady.Task.WaitAsync(timeout.Token))
+            {
+                ShowNavigationLinkFailure();
+                return;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            ShowNavigationLinkFailure();
+            return;
+        }
+
+        if (!OAuthProtocolRegistration.HasPackagedIdentity()
+            || protocolRegistration?.IsRegistered != true)
+        {
+            ShowNavigationLinkFailure();
+            return;
+        }
+
+        ShowExpanded();
+        switch (action)
+        {
+            case "refresh":
+                OnRefreshRequested();
+                break;
+            case "plan":
+                window?.OpenSurface(ViewSurface.Plan);
+                break;
+            case "log":
+                window?.OpenSurface(ViewSurface.Log);
+                if (link is not null)
+                {
+                    window?.OpenLogDeepLink(link);
+                }
+
+                break;
+            case "car":
+                window?.OpenSurface(ViewSurface.Car);
+                break;
+            case "settings":
+                window?.OpenSettings();
+                break;
+            default:
+                window?.OpenSurface(ViewSurface.Now);
+                break;
+        }
+    }
+
+    private void ShowNavigationLinkFailure() =>
+        window?.ShowFailureNotice(
+            Identifier("protocol-activation", "protocol activation"), Localized(
+            "ProtocolNavigationUnavailable",
+            "That Hisingen link could not be opened. Open Hisingen and try again."));
 
     private async Task HandleProtocolActivationAsync(Uri callback)
     {
@@ -313,9 +435,25 @@ public sealed partial class App
                 case JumpListTokens.JumpAction.Refresh:
                     OnRefreshRequested();
                     break;
+                case JumpListTokens.JumpAction.Now:
+                    ShowExpanded();
+                    window?.OpenSurface(ViewSurface.Now);
+                    break;
                 case JumpListTokens.JumpAction.Plan:
                     ShowExpanded();
                     window?.OpenSurface(ViewSurface.Plan);
+                    break;
+                case JumpListTokens.JumpAction.Log:
+                    ShowExpanded();
+                    window?.OpenSurface(ViewSurface.Log);
+                    break;
+                case JumpListTokens.JumpAction.CarPage:
+                    ShowExpanded();
+                    window?.OpenSurface(ViewSurface.Car);
+                    break;
+                case JumpListTokens.JumpAction.Settings:
+                    ShowExpanded();
+                    window?.OpenSettings();
                     break;
                 case JumpListTokens.JumpAction.SwitchCar:
                     var vehicles = providers?.Fleet.VisibleVehicles;
@@ -335,12 +473,18 @@ public sealed partial class App
     private void RefreshJumpList()
     {
         var vehicles = providers?.Fleet.VisibleVehicles ?? [];
+        // P3-36: the main pages are the Windows stand-in for Spotlight/Shortcuts. Cars follow,
+        // indexed so the shell never stores provider, account or VIN text.
         var tasks = new List<JumpListService.JumpListTask>
         {
             new(Localized("Settings.Hotkeys.Action.Refresh", "Refresh"), JumpListTokens.RefreshToken),
-            new(Localized("Settings.Hotkeys.Action.Plan", "Plan"), JumpListTokens.PlanToken)
+            new(Localized("Settings.Hotkeys.Action.Now", "Now"), JumpListTokens.NowToken),
+            new(Localized("Settings.Hotkeys.Action.Plan", "Plan"), JumpListTokens.PlanToken),
+            new(Localized("Settings.Hotkeys.Action.Log", "Log"), JumpListTokens.LogToken),
+            new(Localized("Settings.Hotkeys.Action.Car", "Car"), JumpListTokens.CarPageToken),
+            new(Localized("Settings.Hotkeys.Action.Settings", "Settings"), JumpListTokens.SettingsToken)
         };
-        for (var index = 0; index < vehicles.Count && index < 10; index++)
+        for (var index = 0; index < vehicles.Count && tasks.Count < 12; index++)
         {
             var vehicle = vehicles[index];
             tasks.Add(new JumpListService.JumpListTask(

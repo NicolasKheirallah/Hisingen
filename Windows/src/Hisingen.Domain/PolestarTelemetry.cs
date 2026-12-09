@@ -614,10 +614,17 @@ public sealed class GrpcFrameReader
     }
 }
 
+/// <summary>The counter state a caller may persist between runs. An older day simply refills
+/// on the next reservation, so restoring yesterday's snapshot is safe.</summary>
+public readonly record struct PolestarQuotaBudgetState(
+    string Day, int UsedCalls, DateTimeOffset? RetryAfterUntil);
+
 /// <summary>
-/// The portal's 10,000-calls-per-UTC-day budget. The counter is process-local and bounded: a
-/// reserved call is never returned, a spent day hard-stops until the next UTC midnight, and a
-/// captured Retry-After holds the counter even if the day has not rolled over.
+/// The portal's 10,000-calls-per-UTC-day budget. The counter is bounded: a reserved call is
+/// never returned, a spent day hard-stops until the next UTC midnight, and a captured
+/// Retry-After holds the counter even if the day has not rolled over. The provider owns the
+/// counter but the caller may persist its <see cref="Snapshot"/> so a restart does not reset
+/// the day's spend.
 /// </summary>
 public sealed class PolestarQuotaBudget
 {
@@ -628,6 +635,28 @@ public sealed class PolestarQuotaBudget
     private string day = string.Empty;
     private int used;
     private DateTimeOffset? retryAfterUntil;
+
+    public PolestarQuotaBudget()
+    {
+    }
+
+    /// <summary>Continues from a state read back from the preference or state store.</summary>
+    public PolestarQuotaBudget(PolestarQuotaBudgetState state)
+    {
+        day = state.Day ?? string.Empty;
+        used = Math.Clamp(state.UsedCalls, 0, DailyCallLimit);
+        retryAfterUntil = state.RetryAfterUntil;
+    }
+
+    /// <summary>A consistent copy for persistence. The UTC day travels with the count so a
+    /// restored budget from an earlier day is refilled rather than treated as spent.</summary>
+    public PolestarQuotaBudgetState Snapshot()
+    {
+        lock (gate)
+        {
+            return new PolestarQuotaBudgetState(day, used, retryAfterUntil);
+        }
+    }
 
     public int UsedCalls
     {
@@ -693,7 +722,8 @@ public sealed class PolestarQuotaBudget
 /// <summary>
 /// Which portal domains a refresh asks for under a call budget. Battery and odometer are the
 /// decoder's core; the remaining domains rotate by hour so a thin budget does not starve one
-/// vehicle subsystem for the whole day.
+/// vehicle subsystem for the whole day. When the reader's enabled features are known, domains
+/// no enabled feature consumes are not requested at all.
 /// </summary>
 public static class PolestarPortalFetchPlan
 {
@@ -707,6 +737,81 @@ public static class PolestarPortalFetchPlan
         "amp-limit", "charge-now", "charge-locations", "global-charge-timer",
         "parking-climate-timer", "pre-cleaning"
     ];
+
+    /// <summary>The domains an enabled feature set can consume, in priority order.</summary>
+    public static IReadOnlyList<string> WantedDomains(IReadOnlySet<string> enabledFeatures)
+    {
+        ArgumentNullException.ThrowIfNull(enabledFeatures);
+        bool On(AppFeature feature) => enabledFeatures.Contains(AppFeatures.Id(feature));
+        var wanted = new List<string>(MaximumCost);
+        if (On(AppFeature.ChargingDetails) || On(AppFeature.BatteryDiagnostics))
+        {
+            wanted.Add("battery");
+        }
+
+        if (On(AppFeature.VehicleHealth) || On(AppFeature.TripMeters))
+        {
+            wanted.Add("odometer");
+        }
+
+        if (On(AppFeature.ExteriorStatus))
+        {
+            wanted.Add("exterior");
+        }
+
+        if (On(AppFeature.VehicleHealth) || On(AppFeature.TyreAndWarnings))
+        {
+            wanted.Add("health");
+        }
+
+        if (On(AppFeature.VehicleLocation) || On(AppFeature.VehicleWeather))
+        {
+            wanted.Add("location");
+        }
+
+        if (On(AppFeature.VehicleAvailability))
+        {
+            wanted.Add("availability");
+        }
+
+        if (On(AppFeature.ClimateStatus) || On(AppFeature.RemoteClimate))
+        {
+            wanted.Add("climate");
+        }
+
+        if (On(AppFeature.ChargingDetails) || On(AppFeature.RemoteCharging))
+        {
+            wanted.Add("target-soc");
+            wanted.Add("amp-limit");
+            wanted.Add("charge-now");
+        }
+
+        if (On(AppFeature.ChargeLocations) || On(AppFeature.ChargingDetails)
+            || On(AppFeature.ChargingSchedule) || On(AppFeature.RemoteSchedules)
+            || On(AppFeature.VehicleLocation))
+        {
+            wanted.Add("charge-locations");
+        }
+
+        if (On(AppFeature.ChargingDetails) || On(AppFeature.ChargingSchedule)
+            || On(AppFeature.RemoteSchedules))
+        {
+            wanted.Add("global-charge-timer");
+        }
+
+        if (On(AppFeature.ClimateStatus) || On(AppFeature.RemoteClimate)
+            || On(AppFeature.ChargingSchedule) || On(AppFeature.RemoteSchedules))
+        {
+            wanted.Add("parking-climate-timer");
+        }
+
+        if (On(AppFeature.AirQuality) || On(AppFeature.RemotePreCleaning))
+        {
+            wanted.Add("pre-cleaning");
+        }
+
+        return wanted;
+    }
 
     public static IReadOnlyList<string> ForBudget(int budget, int rotationHour)
     {
@@ -727,6 +832,66 @@ public static class PolestarPortalFetchPlan
         }
 
         return ordered.Take(allowed).ToArray();
+    }
+
+    /// <summary>
+    /// The domains enabled features consume under a budget. Battery and odometer stay ahead of
+    /// the rotating optional domains so a thin day still refreshes the core readings.
+    /// </summary>
+    public static IReadOnlyList<string> ForBudget(
+        IReadOnlySet<string>? enabledFeatures, int budget, int rotationHour)
+    {
+        if (enabledFeatures is null)
+        {
+            return ForBudget(budget, rotationHour);
+        }
+
+        var allowed = Math.Clamp(budget, 0, MaximumCost);
+        if (allowed == 0)
+        {
+            return [];
+        }
+
+        var wanted = WantedDomains(enabledFeatures);
+        if (wanted.Count == 0)
+        {
+            return [];
+        }
+
+        var core = CoreDomains.Where(wanted.Contains).ToArray();
+        var optional = wanted.Where(domain => !CoreDomains.Contains(domain)).ToArray();
+        if (optional.Length == 0)
+        {
+            return core.Take(allowed).ToArray();
+        }
+
+        var start = ((rotationHour % optional.Length) + optional.Length) % optional.Length;
+        var ordered = new List<string>(MaximumCost);
+        ordered.AddRange(core);
+        ordered.AddRange(optional.Skip(start));
+        ordered.AddRange(optional.Take(start));
+        return ordered.Take(allowed).ToArray();
+    }
+
+    /// <summary>
+    /// How many portal GETs one refresh may spend. The portal allows 10,000 calls per UTC day,
+    /// so a fast refresh cadence would otherwise exhaust the meter before evening. Spreading
+    /// the remaining calls across the refreshes left in the day keeps the core readings alive
+    /// and thins the optional domains instead.
+    /// </summary>
+    public static int RefreshCallBudget(int remainingCalls, TimeSpan untilUtcMidnight)
+    {
+        var remaining = Math.Max(0, remainingCalls);
+        if (remaining == 0)
+        {
+            return 0;
+        }
+
+        // 120 s is the fastest cadence any feature asks for; do not budget for more refreshes
+        // than can actually happen.
+        var seconds = Math.Max(60, untilUtcMidnight.TotalSeconds);
+        var refreshesLeft = Math.Max(1, (int)(seconds / 120));
+        return Math.Max(1, Math.Min(MaximumCost, remaining / refreshesLeft));
     }
 }
 

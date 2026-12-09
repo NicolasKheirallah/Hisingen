@@ -35,12 +35,18 @@ namespace Hisingen.App;
 
 public sealed partial class MainWindow
 {
+    private bool narrowTabStrip;
+    private bool tabStripSizeHooked;
+
     private void ComposePages()
     {
-        TryAddSurfaceTab(ViewSurface.Now, () => new NowPage());
-        TryAddSurfaceTab(ViewSurface.Plan, () => new PlanPage());
-        TryAddSurfaceTab(ViewSurface.Log, () => new LogPage());
-        TryAddSurfaceTab(ViewSurface.Car, () => new CarPage());
+        LoadTabComposition();
+        ComposeTabBar();
+        if (!tabStripSizeHooked)
+        {
+            tabStripSizeHooked = true;
+            MainTabs.SizeChanged += (_, _) => UpdateTabStripDensity();
+        }
 
         try
         {
@@ -65,11 +71,38 @@ public sealed partial class MainWindow
             StartupLog.Write("page-settings", exception);
         }
 
+        SelectInitialSurface();
+        UpdateTitleBarLayout();
+    }
+
+    /// <summary>
+    /// Reads the saved tab composition once for the shell. A corrupt value falls back to the
+    /// shipped layout so the window still opens; the settings editor keeps its own read-only
+    /// failure state so a bad value is not overwritten.
+    /// </summary>
+    private void LoadTabComposition()
+    {
+        try
+        {
+            tabCompositionJson = preferences?.Get(TabLayoutSection.CompositionKey) ?? string.Empty;
+            tabComposition = TabComposition.FromJson(tabCompositionJson);
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("tab-composition", exception);
+            tabCompositionJson = string.Empty;
+            tabComposition = TabComposition.Default;
+        }
+    }
+
+    /// <summary>Keeps the current surface when a settings edit rebuilds the bar, if it is still shown.</summary>
+    private void SelectInitialSurface()
+    {
         if (surfaceTabs.TryGetValue(ViewSurface.Now, out var nowTab))
         {
             MainTabs.SelectedItem = nowTab;
         }
-        else if (surfaceTabs.Count > 0)
+        else if (MainTabs.Items.Count > 0)
         {
             MainTabs.SelectedItem = MainTabs.Items[0];
         }
@@ -77,8 +110,118 @@ public sealed partial class MainWindow
         {
             SelectSettings();
         }
+    }
 
-        UpdateTitleBarLayout();
+    /// <summary>
+    /// Draws the tab bar from the saved composition. Hidden tabs are not created, the reader's
+    /// order is kept, and a reader-built tab gets a composed page. Built-in pages stay alive
+    /// across a rebuild so their own state is not thrown away by a settings edit.
+    /// </summary>
+    private void ComposeTabBar()
+    {
+        var previous = MainTabs.SelectedItem is SelectorBarItem selected
+            && tabPages.TryGetValue(selected, out var page) ? page : null;
+        suppressTabSelection = true;
+        try
+        {
+            MainTabs.Items.Clear();
+            tabPages.Clear();
+            surfaceTabs.Clear();
+        }
+        finally
+        {
+            suppressTabSelection = false;
+        }
+
+        foreach (var tab in TabRuntimePlan.Build(tabComposition))
+        {
+            if (tab.Surface is { } surface)
+            {
+                TryAddSurfaceTab(surface, tab);
+            }
+            else
+            {
+                TryAddCustomTab(tab);
+            }
+        }
+
+        suppressTabSelection = true;
+        try
+        {
+            if (previous is not null && tabPages.Values.Contains(previous))
+            {
+                MainTabs.SelectedItem = tabPages.First(pair => ReferenceEquals(pair.Value, previous)).Key;
+            }
+        }
+        finally
+        {
+            suppressTabSelection = false;
+        }
+    }
+
+    /// <summary>
+    /// P3-35: below the wordmark width the tab strip drops labels and keeps glyph plus the
+    /// accessible name, rather than overflowing or hiding surfaces. Settings is unaffected.
+    /// </summary>
+    private void UpdateTabStripDensity()
+    {
+        var narrow = MainTabs.ActualWidth is > 0 and < 620;
+        if (narrow == narrowTabStrip)
+        {
+            return;
+        }
+
+        narrowTabStrip = narrow;
+        foreach (var item in MainTabs.Items.OfType<SelectorBarItem>())
+        {
+            var name = AutomationProperties.GetName(item);
+            if (narrow)
+            {
+                item.Icon ??= new FontIcon
+                {
+                    Glyph = item.Tag switch
+                    {
+                        "now" => "\uE80F",
+                        "plan" => "\uE787",
+                        "log" => "\uE81C",
+                        "car" => "\uE7C0",
+                        _ => "\uE8B7"
+                    }
+                };
+                item.Text = string.Empty;
+            }
+            else
+            {
+                item.Text = string.IsNullOrWhiteSpace(name) ? item.Text : name;
+            }
+        }
+    }
+
+    /// <summary>Applies a settings edit to the running shell without a restart.</summary>
+    private void ReloadTabComposition()
+    {
+        var json = preferences?.Get(TabLayoutSection.CompositionKey) ?? string.Empty;
+        if (string.Equals(json, tabCompositionJson, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        try
+        {
+            tabComposition = TabComposition.FromJson(json);
+            tabCompositionJson = json;
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("tab-composition", exception);
+            return;
+        }
+
+        ComposeTabBar();
+        if (MainTabs.SelectedItem is null && PageHost.Content is not SettingsPage)
+        {
+            SelectInitialSurface();
+        }
     }
 
     /// <summary>Settings' account destination asks to add an account; onboarding is the way back in.</summary>
@@ -91,25 +234,36 @@ public sealed partial class MainWindow
         }
     }
 
-    private void TryAddSurfaceTab(ViewSurface surface, Func<UIElement> create)
+    private void TryAddSurfaceTab(ViewSurface surface, TabRuntimeTab tab)
     {
         try
         {
-            var page = create();
-            var item = new SelectorBarItem
+            if (!builtInPages.TryGetValue(surface, out var page))
             {
-                Text = Localized("Tab." + ViewSurfaces.Token(surface) + ".Header",
-                    BuiltInTabs.Title(ViewSurfaces.Tab(surface))),
-                Tag = ViewSurfaces.Token(surface)
-            };
-            if (Application.Current.Resources.TryGetValue("HisTabStripItemStyle", out var style)
-                && style is Style tabStyle)
-            {
-                item.Style = tabStyle;
+                page = CreateSurfacePage(surface);
+                if (page is null)
+                {
+                    return;
+                }
+
+                builtInPages[surface] = page;
+                WirePage(page);
             }
 
-            AutomationProperties.SetName(item, ViewSurfaces.AccessibleName(surface));
-            WirePage(page);
+            if (page is PlanPage plan)
+            {
+                plan.ApplyTabComposition(tabComposition);
+            }
+            else if (page is LogPage log)
+            {
+                log.ApplyTabComposition(tabComposition);
+            }
+            else if (page is CarPage car)
+            {
+                car.ApplyTabComposition(tabComposition);
+            }
+
+            var item = TabItem(surface, tab.Title);
             MainTabs.Items.Add(item);
             tabPages[item] = page;
             surfaceTabs[surface] = item;
@@ -117,6 +271,63 @@ public sealed partial class MainWindow
         catch (Exception exception)
         {
             StartupLog.Write("page-" + ViewSurfaces.Token(surface), exception);
+        }
+    }
+
+    private UIElement? CreateSurfacePage(ViewSurface surface) => surface switch
+    {
+        ViewSurface.Now => new NowPage(),
+        ViewSurface.Plan => new PlanPage(),
+        ViewSurface.Log => new LogPage(),
+        ViewSurface.Car => new CarPage(),
+        _ => null
+    };
+
+    private SelectorBarItem TabItem(ViewSurface surface, string title)
+    {
+        var item = new SelectorBarItem
+        {
+            Text = string.IsNullOrWhiteSpace(title)
+                ? Localized("Tab." + ViewSurfaces.Token(surface) + ".Header",
+                    BuiltInTabs.Title(ViewSurfaces.Tab(surface)))
+                : title,
+            Tag = ViewSurfaces.Token(surface)
+        };
+        if (Application.Current.Resources.TryGetValue("HisTabStripItemStyle", out var style)
+            && style is Style tabStyle)
+        {
+            item.Style = tabStyle;
+        }
+
+        AutomationProperties.SetName(item, ViewSurfaces.AccessibleName(surface));
+        return item;
+    }
+
+    private void TryAddCustomTab(TabRuntimeTab tab)
+    {
+        try
+        {
+            var page = new ComposedTabPage();
+            page.Apply(tab);
+            page.OpenSourceRequested += (_, surface) => SelectSurface(surface);
+            var item = new SelectorBarItem
+            {
+                Text = tab.Title,
+                Tag = tab.Ref.StorageKey
+            };
+            if (Application.Current.Resources.TryGetValue("HisTabStripItemStyle", out var style)
+                && style is Style tabStyle)
+            {
+                item.Style = tabStyle;
+            }
+
+            AutomationProperties.SetName(item, tab.Title);
+            MainTabs.Items.Add(item);
+            tabPages[item] = page;
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("page-custom-tab", exception);
         }
     }
 
@@ -135,6 +346,87 @@ public sealed partial class MainWindow
 
     private void OnSettingsButtonClick(object sender, RoutedEventArgs args) => SelectSettings();
 
+    private void OnAppMenuClick(object sender, RoutedEventArgs args)
+    {
+        if (sender is not Button button)
+        {
+            return;
+        }
+
+        var flyout = new MenuFlyout();
+        var refresh = new MenuFlyoutItem
+        {
+            Text = Localized("TrayMenuRefresh", "Refresh"),
+            Icon = new FontIcon { Glyph = "\uE72C" }
+        };
+        refresh.Click += (_, _) => RequestRefresh();
+        flyout.Items.Add(refresh);
+
+        var settings = new MenuFlyoutItem
+        {
+            Text = Localized("TrayMenuSettings", "Settings."),
+            Icon = new FontIcon { Glyph = "\uE713" }
+        };
+        settings.Click += (_, _) => SelectSettings();
+        flyout.Items.Add(settings);
+
+        var updates = new MenuFlyoutItem
+        {
+            Text = Localized("TrayMenuCheckForUpdates", "Check for Updates."),
+            Icon = new FontIcon { Glyph = "\uE895" }
+        };
+        updates.Click += (_, _) =>
+        {
+            SelectSettings();
+            settingsPage?.SelectDestination("updates");
+        };
+        flyout.Items.Add(updates);
+
+        flyout.Items.Add(new MenuFlyoutSeparator());
+
+        var about = new MenuFlyoutItem
+        {
+            Text = Localized("MenuAbout", "About Hisingen"),
+            Icon = new FontIcon { Glyph = "\uE946" }
+        };
+        about.Click += async (_, _) => await ShowAboutDialogAsync();
+        flyout.Items.Add(about);
+
+        var quit = new MenuFlyoutItem
+        {
+            Text = Localized("QuitHisingen", "Quit Hisingen"),
+            Icon = new FontIcon { Glyph = "\uE7E8" }
+        };
+        quit.Click += (_, _) => (Application.Current as App)?.RequestQuit();
+        flyout.Items.Add(quit);
+
+        flyout.ShowAt(button);
+    }
+
+    private async Task ShowAboutDialogAsync()
+    {
+        try
+        {
+            var version = GetType().Assembly.GetName().Version?.ToString() ?? "development";
+            var dialog = new ContentDialog
+            {
+                XamlRoot = RootPanel.XamlRoot,
+                Title = "Hisingen",
+                Content = "Hisingen for Windows\n"
+                    + Localized("AboutVersion", "Version") + " " + version + "\n\n"
+                    + Localized("AboutDescription",
+                        "A native Windows companion for Polestar and Volvo."),
+                CloseButtonText = Localized("NoticeClose", "Close"),
+                DefaultButton = ContentDialogButton.Close
+            };
+            await dialog.ShowAsync();
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("about-dialog", exception);
+        }
+    }
+
     private void OnRefreshButtonClick(object sender, RoutedEventArgs args) => RequestRefresh();
 
     /// <summary>Pages are kept alive and swapped in place, so each tab keeps its own state.</summary>
@@ -142,6 +434,7 @@ public sealed partial class MainWindow
     {
         PageHost.Content = page;
         SettingsUnderline.Opacity = settings ? 1 : 0;
+        DispatcherQueue.TryEnqueue(ScrollCurrentPageToTop);
     }
 
     private void SelectSettings()
@@ -164,7 +457,7 @@ public sealed partial class MainWindow
         ShowPage(settingsPage, settings: true);
     }
 
-    /// <summary>The nth tab in reading order, Settings last, as the Ctrl+number shortcuts count them.</summary>
+    /// <summary>The nth tab in the bar's current order, Settings last, as Ctrl+number counts them.</summary>
     private void SelectTabByIndex(int index)
     {
         if (onboardingActive)
@@ -172,17 +465,43 @@ public sealed partial class MainWindow
             return;
         }
 
-        var order = new[] { ViewSurface.Now, ViewSurface.Plan, ViewSurface.Log, ViewSurface.Car }
-            .Where(surfaceTabs.ContainsKey)
+        var order = MainTabs.Items.OfType<SelectorBarItem>()
+            .Where(item => tabPages.ContainsKey(item))
             .ToList();
         if (index < order.Count)
         {
-            SelectSurface(order[index]);
+            MainTabs.SelectedItem = order[index];
         }
         else if (index == order.Count)
         {
             SelectSettings();
         }
+    }
+
+    /// <summary>The keyboard equivalent of a tab swipe; it wraps and never enters onboarding.</summary>
+    private void CycleTab(int offset)
+    {
+        if (onboardingActive)
+        {
+            return;
+        }
+
+        var order = MainTabs.Items.OfType<SelectorBarItem>()
+            .Where(item => tabPages.ContainsKey(item))
+            .ToList();
+        if (order.Count < 2)
+        {
+            return;
+        }
+
+        var current = order.FindIndex(item => ReferenceEquals(item, MainTabs.SelectedItem));
+        if (current < 0)
+        {
+            current = 0;
+        }
+
+        var next = ((current + offset) % order.Count + order.Count) % order.Count;
+        MainTabs.SelectedItem = order[next];
     }
 
     private void InstallShortcuts()
@@ -198,6 +517,32 @@ public sealed partial class MainWindow
 
             AddShortcut(VirtualKey.R, VirtualKeyModifiers.Control, RequestRefresh);
             AddShortcut(VirtualKey.F5, VirtualKeyModifiers.None, RequestRefresh);
+            AddShortcut(VirtualKey.K, VirtualKeyModifiers.Control, ShowCommandPalette);
+            AddShortcut(
+                VirtualKey.D,
+                VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift,
+                OpenDashboardWindow);
+            AddShortcut(
+                VirtualKey.Left,
+                VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift,
+                () => CycleCar(-1));
+            AddShortcut(
+                VirtualKey.Right,
+                VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift,
+                () => CycleCar(1));
+            AddShortcut(VirtualKey.PageUp, VirtualKeyModifiers.Control, () => CycleTab(-1));
+            AddShortcut(VirtualKey.PageDown, VirtualKeyModifiers.Control, () => CycleTab(1));
+            AddShortcut(VirtualKey.Home, VirtualKeyModifiers.Control, ScrollCurrentPageToTop);
+            AddShortcut(VirtualKey.End, VirtualKeyModifiers.Control, ScrollCurrentPageToBottom);
+            for (var car = 1; car <= 9; car++)
+            {
+                var index = car - 1;
+                AddShortcut(
+                    VirtualKey.Number1 + index,
+                    VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift,
+                    () => SelectCarByIndex(index));
+            }
+
             AddShortcut((VirtualKey)0xBC, VirtualKeyModifiers.Control, () =>
             {
                 if (!onboardingActive)
@@ -238,6 +583,163 @@ public sealed partial class MainWindow
         }
     }
 
+    /// <summary>P1-11/P3-40: the main dashboard is a window, not a tab; this raises it directly.</summary>
+    private void OpenDashboardWindow()
+    {
+        ShowExpanded();
+        Activate();
+    }
+
+    private void CycleCar(int offset)
+    {
+        var cars = lastNowSnapshot?.Cars ?? [];
+        if (cars.Count < 2)
+        {
+            return;
+        }
+
+        var current = Array.FindIndex(
+            cars.ToArray(),
+            car => string.Equals(car.Id, lastNowSnapshot?.SelectedCarId, StringComparison.Ordinal));
+        if (current < 0)
+        {
+            current = 0;
+        }
+
+        var next = ((current + offset) % cars.Count + cars.Count) % cars.Count;
+        NowCarSelected?.Invoke(cars[next].Id);
+    }
+
+    private void SelectCarByIndex(int index)
+    {
+        var cars = lastNowSnapshot?.Cars ?? [];
+        if (index >= 0 && index < cars.Count && cars[index].Id != lastNowSnapshot?.SelectedCarId)
+        {
+            NowCarSelected?.Invoke(cars[index].Id);
+        }
+    }
+
+    /// <summary>Opens a built-in or custom tab by the stored key the compact panel supplies.</summary>
+    internal void OpenTab(string storageKey)
+    {
+        if (string.IsNullOrWhiteSpace(storageKey))
+        {
+            return;
+        }
+
+        if (TabRef.FromStorageKey(storageKey) is { } tab)
+        {
+            if (tab.BuiltIn == BuiltInTab.Settings)
+            {
+                SelectSettings();
+                return;
+            }
+
+            if (tab.BuiltIn is { } builtIn)
+            {
+                SelectSurface(ViewSurfaces.FromTab(builtIn));
+                return;
+            }
+        }
+
+        foreach (var pair in tabPages)
+        {
+            if (string.Equals(pair.Key.Tag as string, storageKey, StringComparison.Ordinal))
+            {
+                MainTabs.SelectedItem = pair.Key;
+                return;
+            }
+        }
+    }
+
+    private sealed record PaletteEntry(string Title, Action Run);
+
+    /// <summary>A keyboard-first way to reach every shell surface. It only navigates or refreshes;
+    /// vehicle commands stay on the shared command authority.</summary>
+    private async void ShowCommandPalette()
+    {
+        if (onboardingActive || RootPanel.XamlRoot is not { } root)
+        {
+            return;
+        }
+
+        var entries = new List<PaletteEntry>
+        {
+            new(Localized("PaletteDashboard", "Open Dashboard Window"), OpenDashboardWindow),
+            new(Localized("PaletteNow", "Now"), () => SelectSurface(ViewSurface.Now)),
+            new(Localized("PalettePlan", "Plan"), () => SelectSurface(ViewSurface.Plan)),
+            new(Localized("PaletteLog", "Log"), () => SelectSurface(ViewSurface.Log)),
+            new(Localized("PaletteCar", "Car"), () => SelectSurface(ViewSurface.Car)),
+            new(Localized("PaletteSettings", "Settings"), SelectSettings),
+            new(Localized("PaletteRefresh", "Refresh"), RequestRefresh),
+            new(Localized("PaletteAbout", "About Hisingen"), () => _ = ShowAboutDialogAsync())
+        };
+        var cars = lastNowSnapshot?.Cars ?? [];
+        if (cars.Count > 1)
+        {
+            entries.Add(new(Localized("PalettePreviousCar", "Previous car"), () => CycleCar(-1)));
+            entries.Add(new(Localized("PaletteNextCar", "Next car"), () => CycleCar(1)));
+            for (var index = 0; index < cars.Count && index < 9; index++)
+            {
+                var car = cars[index];
+                entries.Add(new(
+                    string.Format(Localized("PaletteSwitchCar", "Switch to {0}"), car.Name),
+                    () => NowCarSelected?.Invoke(car.Id)));
+            }
+        }
+
+        var box = new AutoSuggestBox
+        {
+            PlaceholderText = Localized("PalettePlaceholder", "Type a destination or action"),
+            TextMemberPath = nameof(PaletteEntry.Title),
+            ItemsSource = entries
+        };
+        var dialog = new ContentDialog
+        {
+            XamlRoot = root,
+            Title = Localized("PaletteTitle", "Command palette"),
+            Content = box,
+            CloseButtonText = Localized("NoticeClose", "Close"),
+            DefaultButton = ContentDialogButton.Close
+        };
+
+        void Choose(PaletteEntry? entry)
+        {
+            if (entry is null)
+            {
+                return;
+            }
+
+            dialog.Hide();
+            entry.Run();
+        }
+
+        box.TextChanged += (_, args) =>
+        {
+            var query = args.Reason == AutoSuggestionBoxTextChangeReason.UserInput
+                ? box.Text?.Trim() : null;
+            IEnumerable<PaletteEntry> filtered = string.IsNullOrEmpty(query)
+                ? entries
+                : entries.Where(entry => entry.Title.Contains(query, StringComparison.OrdinalIgnoreCase));
+            box.ItemsSource = filtered;
+            box.IsSuggestionListOpen = true;
+        };
+        box.SuggestionChosen += (_, args) => Choose(args.SelectedItem as PaletteEntry);
+        box.QuerySubmitted += (_, args) =>
+            Choose(args.ChosenSuggestion as PaletteEntry
+                ?? (box.ItemsSource as IEnumerable<PaletteEntry>)?.FirstOrDefault());
+
+        dialog.Opened += (_, _) => box.Focus(FocusState.Programmatic);
+        try
+        {
+            await dialog.ShowAsync();
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("command-palette", exception);
+        }
+    }
+
     private void WirePage(object page)
     {
         switch (page)
@@ -265,18 +767,7 @@ public sealed partial class MainWindow
                         await app.RequestNowChargerActionAsync(selected, action);
                     }
                 };
-                now.ReceiptActionRequested += (_, action) =>
-                {
-                    if (action == NowReceiptAction.Verify)
-                    {
-                        RefreshRequested?.Invoke();
-                    }
-                    else if (action == NowReceiptAction.Dismiss && lastNowSnapshot?.Receipt?.ReceiptId is { } receiptId
-                        && session?.SelectedScope() is { } scope && lastNowSnapshot.SelectedCarId == VehicleId(scope))
-                    {
-                        DismissCommandReceipt?.Invoke(receiptId);
-                    }
-                };
+                now.ReceiptActionRequested += (_, request) => HandleReceiptAction(request);
                 ApplyNow(now, new NowVehicleSnapshot(
                     new NowPlacementContext(null, default(NowCardTelemetry), false),
                     IsSignedIn: false,
@@ -285,6 +776,7 @@ public sealed partial class MainWindow
             case PlanPage plan:
                 plan.NavigateRequested += OnNavigateRequested;
                 plan.SettingsRequested += OnSettingsRequested;
+                plan.ChargingCommandRequested += OnPlanChargingCommandRequested;
                 plan.HomeChargerActionRequested += async (vehicle, action) =>
                 {
                     if (Application.Current is App app)
@@ -292,7 +784,9 @@ public sealed partial class MainWindow
                         await app.RequestNowChargerActionAsync(vehicle, action);
                     }
                 };
+                plan.ReceiptActionRequested += (_, request) => HandleReceiptAction(request);
                 plan.ApplyAvailability(false, false, false, false);
+                plan.ApplyChargingFeature(false);
                 plan.ApplySchedules(null, DateTimeOffset.UtcNow);
                 plan.ConfigureClimateTemperature(null, null);
                 plan.ConfigureClimateHeat(null, null, null, null);
@@ -307,6 +801,7 @@ public sealed partial class MainWindow
                 log.ApplyFormatPolicy(AppDisplayPreferences.CreateFormatPolicy(preferences));
                 log.TripPurposeRequested += OnTripPurposeRequested;
                 log.TripVisibilityRequested += OnTripVisibilityRequested;
+                log.SessionEditRequested += OnChargingSessionEditRequested;
                 log.ApplySamples(null);
                 log.ApplyTrips(null);
                 log.ApplyChargingSessions(null);
@@ -326,6 +821,43 @@ public sealed partial class MainWindow
     private void OnNavigateRequested(object? sender, ViewSurface surface) =>
         SelectSurface(surface);
 
+    /// <summary>One receipt action path for Now and Plan: the receipt id selects the filed row,
+    /// and the shell owns verify/retry/undo/authorize/dismiss.</summary>
+    private void HandleReceiptAction(NowReceiptActionRequest request)
+    {
+        var receipts = lastNowSnapshot?.Receipts
+            ?? (lastNowSnapshot?.Receipt is { } single
+                ? new[] { single }
+                : Array.Empty<CommandReceiptViewModel>());
+        var receipt = request.ReceiptId is { } id
+            ? receipts.FirstOrDefault(candidate => candidate.ReceiptId == id)
+            : receipts.FirstOrDefault();
+        switch (request.Action)
+        {
+            case NowReceiptAction.Verify:
+                RefreshRequested?.Invoke();
+                break;
+            case NowReceiptAction.Dismiss when receipt?.ReceiptId is { } receiptId
+                && session?.SelectedScope() is { } scope
+                && lastNowSnapshot?.SelectedCarId == VehicleId(scope):
+                DismissCommandReceipt?.Invoke(receiptId);
+                break;
+            case NowReceiptAction.Retry when receipt is not null:
+                RetryReceipt(receipt);
+                break;
+            case NowReceiptAction.Authorize:
+                OnRemoteAuthorizationRequested();
+                break;
+            case NowReceiptAction.Undo when receipt?.ReceiptId is { } undoId:
+                _ = UndoReceiptAsync(undoId);
+                break;
+            case NowReceiptAction.DismissFeedback:
+                ShowCommandNotice(null);
+                ClearControlFeedback();
+                break;
+        }
+    }
+
     private void OnSettingsRequested(object? sender, string stableId)
     {
         // Now's empty state asks for the account destination. With no car connected, the way to
@@ -343,6 +875,34 @@ public sealed partial class MainWindow
 
         SelectSettings();
         settingsPage.SelectDestination(stableId);
+    }
+
+    /// <summary>
+    /// Persists reader-owned session facts through the history store. Only the fields the editor
+    /// supplied are merged, so an empty box cannot erase a charger's measured total.
+    /// </summary>
+    private void OnChargingSessionEditRequested(object? sender, ChargingSessionEditArgs args)
+    {
+        var saved = false;
+        try
+        {
+            if (historyStore is { } store && session?.SelectedScope() is { } scope)
+            {
+                saved = store.UpdateChargingSessionMetadata(scope, args.SessionId,
+                    new ChargingSessionMetadata(
+                        LocationName: args.LocationName,
+                        WallboxEnergyKwh: args.WallboxEnergyKwh,
+                        WallboxCost: args.WallboxCost,
+                        StoredCost: args.StoredCost,
+                        CurrencySymbol: args.CurrencySymbol));
+            }
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("session-edit", exception);
+        }
+
+        args.Completion?.TrySetResult(saved);
     }
 
     private void OnTripPurposeRequested(object? sender, (string TripId, string Purpose) value)
@@ -372,8 +932,8 @@ public sealed partial class MainWindow
 
         try
         {
-            historyStore.Append(scope,
-                value.Hidden ? HistoryKind.HiddenTrip : HistoryKind.TripPurpose, DateTimeOffset.UtcNow,
+            // Hidden and restored are both a HiddenTrip record; the flag says which.
+            historyStore.Append(scope, HistoryKind.HiddenTrip, DateTimeOffset.UtcNow,
                 JsonSerializer.Serialize(new { id = value.TripId, hidden = value.Hidden }));
         }
         catch (Exception exception)
@@ -392,6 +952,10 @@ public sealed partial class MainWindow
 
     /// <summary>Opens a surface from a shell activation such as a jump-list task.</summary>
     public void OpenSurface(ViewSurface surface) => DispatcherQueue.TryEnqueue(() => SelectSurface(surface));
+
+    /// <summary>Opens a Log section or session from a protocol link.</summary>
+    public void OpenLogDeepLink(Uri uri) =>
+        DispatcherQueue.TryEnqueue(() => FindPage<LogPage>()?.OpenDeepLink(uri));
 
     private T? FindPage<T>() where T : UIElement
     {

@@ -1,10 +1,13 @@
 using System.Globalization;
 using System.Text;
+using Hisingen.App.Platform;
 using Hisingen.App.Views.Settings;
+using Hisingen.Domain;
 using Hisingen.Persistence.Energy;
 using Hisingen.Persistence.Http;
 using Hisingen.Persistence.Preferences;
 using Hisingen.Persistence.Security;
+using Hisingen.Persistence.Trips;
 
 namespace Hisingen.App;
 
@@ -14,11 +17,23 @@ public sealed partial class App
         new("tibber_selected_home", string.Empty, value => value);
     private static readonly PreferenceDescriptor<string> PerificMeterId =
         new("perific_selected_meter", string.Empty, value => value);
+    /// <summary>How many SEK one unit of a non-SEK Tibber home's currency buys. Zero means no
+    /// conversion was configured, so that series is refused rather than relabelled as SEK.</summary>
+    private static readonly PreferenceDescriptor<double> TibberSekPerCurrencyUnit =
+        new("tibber_sek_per_currency_unit", 0d,
+            value => double.IsFinite(value) && value > 0 ? value : 0d);
     private static readonly CredentialScope TibberGrant = new(TibberPriceClientOptions.DefaultProviderName,
         TibberPriceClientOptions.DefaultAccountId, CredentialGrant.ApiKey);
     private static readonly CredentialScope PerificGrant = new(PerificPriceClientOptions.DefaultProviderName,
         PerificPriceClientOptions.DefaultAccountId, CredentialGrant.ApiKey);
+    private static readonly CredentialScope EntsoeGrant = new("entsoe", "spot", CredentialGrant.ApiKey);
+    private static readonly CredentialScope GridCarbonGrant = new("grid", "carbon", CredentialGrant.ApiKey);
     private static readonly EnergyHttpTransport EnergyTransport = new();
+    private static readonly EntsoeDayAheadClient EntsoeClient = new(EnergyTransport);
+    private static readonly SolarForecastClient SolarClient = new(EnergyTransport);
+    private static readonly ElectricityMapsClient CarbonClient = new(EnergyTransport);
+    private static readonly Lazy<EnergyPriceCache> EnergyPriceStore = new(() =>
+        new EnergyPriceCache(Path.Combine(DataDirectory, "energy-prices.json")));
     private readonly SemaphoreSlim energySettingsGate = new(1);
     private TibberPriceClient? tibber;
     private PerificPriceClient? perific;
@@ -26,14 +41,37 @@ public sealed partial class App
     private IReadOnlyList<PerificMeter> perificMeters = [];
     private sealed record TibberPrices(string HomeId, string Currency, DateTimeOffset CheckedAt, IReadOnlyList<PriceSlot> Slots);
     private TibberPrices? tibberPrices;
+    private bool energyPricesBackfilled;
+    private GridCarbonReading? gridCarbonReading;
+    private DateTimeOffset gridCarbonCheckedAt;
+    private sealed record SolarForecastReading(TripHistoryScope? Scope, SolarForecast Forecast);
+    private SolarForecastReading? solarForecast;
 
     private async Task<SettingsActionResult> HandleEnergyProvider(ProviderSetupArgs request)
     {
         if (credentials is not { } store || preferences is not { } settings
-            || request.Provider is not ("tibber" or "perific"))
+            || request.Provider is not ("tibber" or "perific" or "entsoe"))
         {
             return SettingsActionResult.Fail(Localized("Settings.Electricity.ProviderUnavailable",
                 "This connection is not available."));
+        }
+
+        if (request.Provider == "entsoe")
+        {
+            var result = request.Action switch
+            {
+                SettingsProviderAction.Disconnect => await SaveEuropeanSpotAsync(null, null, erase: true),
+                SettingsProviderAction.Connect or SettingsProviderAction.Select =>
+                    await SaveEuropeanSpotAsync(request.Secret, request.Login, erase: false),
+                _ => SettingsActionResult.Fail(Localized("Settings.Electricity.ProviderUnavailable",
+                    "This connection is not available."))
+            };
+            if (result.Succeeded)
+            {
+                _ = RefreshEnergySettingsAsync();
+            }
+
+            return result;
         }
 
         await energySettingsGate.WaitAsync();
@@ -52,6 +90,7 @@ public sealed partial class App
                     tibber = null;
                     tibberHomes = [];
                     tibberPrices = null;
+                    ClearEnergyPrices(EnergyPriceKinds.Tibber);
                 }
                 else
                 {
@@ -80,6 +119,7 @@ public sealed partial class App
                     tibberHomes = (await candidate.SetUpAsync(request.Secret, cancellationToken: token)).Homes;
                     tibber = candidate;
                     tibberPrices = null;
+                    ClearEnergyPrices(EnergyPriceKinds.Tibber);
                 }
                 else
                 {
@@ -134,6 +174,12 @@ public sealed partial class App
                 current = id;
                 if (isTibber)
                 {
+                    if (tibberPrices is { } previous && previous.HomeId != id)
+                    {
+                        tibberPrices = null;
+                    }
+
+                    ClearEnergyPrices(EnergyPriceKinds.Tibber);
                     _ = RefreshEnergySettingsAsync();
                 }
             }
@@ -142,14 +188,27 @@ public sealed partial class App
             var message = selected is null
                 ? Localized("Settings.Electricity.ProviderChooseSource", "Select a verified source.")
                 : Localized("Settings.Electricity.ProviderSelected", "Using {0}.", selected.Name);
-            if (!isTibber && request.Action == SettingsProviderAction.Refresh && selected is not null
-                && perific is { } meters && await meters.FetchLatestAsync(selected.Id, token) is { } reading)
+            if (!isTibber && selected is not null && perific is { } meters)
             {
-                message = reading.DayImportedKwh is { } kwh
-                    ? Localized("Settings.Electricity.PerificEnergyToday", "{0} kWh imported today · {1}",
-                        kwh.ToString("0.##", CultureInfo.CurrentCulture), AgePhrase(reading.ObservedAt, DateTimeOffset.UtcNow))
-                    : Localized("Settings.Electricity.PerificReading", "Meter last reported {0}.",
+                var summary = await PerificDaySummaryAsync(meters, selected.Id, token);
+                if (summary is { HasEnergy: true } day)
+                {
+                    message = day.HasCost
+                        ? string.Format(CultureInfo.CurrentCulture,
+                            Localized("Settings.Electricity.PerificEnergyCostToday",
+                                "{0} kWh imported today · {1} {2}"),
+                            day.ImportedKwh.ToString("0.##", CultureInfo.CurrentCulture),
+                            day.CostSek!.Value.ToString("0.00", CultureInfo.CurrentCulture),
+                            day.Currency)
+                        : string.Format(CultureInfo.CurrentCulture,
+                            Localized("Settings.Electricity.PerificEnergyToday", "{0} kWh imported today"),
+                            day.ImportedKwh.ToString("0.##", CultureInfo.CurrentCulture));
+                }
+                else if (await meters.FetchLatestAsync(selected.Id, token) is { } reading)
+                {
+                    message = Localized("Settings.Electricity.PerificReading", "Meter last reported {0}.",
                         AgePhrase(reading.ObservedAt, DateTimeOffset.UtcNow));
+                }
             }
 
             return choices.Length > 0 ? new(true, message, choices, selected?.Id)
@@ -179,10 +238,93 @@ public sealed partial class App
         tibber = candidate;
     }
 
+    /// <summary>
+    /// Restores the last verified series once per process. A series is used only when its kind,
+    /// zone or home and token fingerprint still match, and its slots never become "current" by
+    /// themselves: a stale series has no slot covering now, so the planner reads no current price.
+    /// </summary>
+    private void BackfillEnergyPrices()
+    {
+        if (energyPricesBackfilled)
+        {
+            return;
+        }
+
+        energyPricesBackfilled = true;
+        try
+        {
+            if (spotPrices is null)
+            {
+                var zone = TryGetPreference(SettingsPreferences.PriceZone, "SE3");
+                if (EnergyPriceStore.Value.Read(EnergyPriceKinds.SwedishSpot, zone.Trim(), "SEK")
+                    is { Slots.Count: > 0 } savedSpot)
+                {
+                    spotPrices = new(zone, savedSpot.CheckedAt,
+                        savedSpot.Slots.Select(slot => slot.ToPlannerSlot()).ToArray());
+                }
+            }
+
+            if (europeanSpotPrices is null
+                && EuropeanSpotZoneFromPreference() is { } europeanZone
+                && credentials?.Read(EntsoeGrant) is { Length: > 0 } europeanToken
+                && EnergyPriceStore.Value.Read(EnergyPriceKinds.EuropeanSpot,
+                    EnergyPriceCache.Identity(europeanZone.RawValue(), europeanToken))
+                    is { Slots.Count: > 0 } savedEuropean)
+            {
+                europeanSpotPrices = new(europeanZone.RawValue(),
+                    savedEuropean.Currency ?? europeanZone.CurrencyCode(), savedEuropean.CheckedAt,
+                    savedEuropean.Slots.Select(slot => slot.ToPlannerSlot()).ToArray());
+            }
+
+            if (tibberPrices is null)
+            {
+                var homeId = TryGetPreference(TibberHomeId, string.Empty);
+                if (homeId.Length > 0
+                    && credentials?.Read(TibberGrant) is { Length: > 0 } tibberToken
+                    && EnergyPriceStore.Value.Read(EnergyPriceKinds.Tibber,
+                        EnergyPriceCache.Identity(homeId, tibberToken)) is { Slots.Count: > 0 } savedTibber)
+                {
+                    tibberPrices = new(homeId, savedTibber.Currency ?? string.Empty,
+                        savedTibber.CheckedAt, savedTibber.Slots);
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+            or System.Text.Json.JsonException)
+        {
+            StartupLog.Write("energy-backfill", exception);
+        }
+    }
+
+    private static void ClearEnergyPrices(string kind)
+    {
+        try
+        {
+            EnergyPriceStore.Value.ClearKind(kind);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            StartupLog.Write("energy-prices-clear", exception);
+        }
+    }
+
+    private void PersistEnergyPrices(string kind, string identity, string? currency,
+        DateTimeOffset checkedAt, IReadOnlyList<PriceSlot> slots)
+    {
+        try
+        {
+            EnergyPriceStore.Value.Write(new EnergyPriceSeries(kind, identity, currency, checkedAt, slots));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            StartupLog.Write("energy-prices-save", exception);
+        }
+    }
+
     private async Task RefreshTibberPricesAsync(CancellationToken token)
     {
         var id = TryGetPreference(TibberHomeId, string.Empty);
-        if (id.Length == 0 || credentials is not { } store)
+        if (id.Length == 0 || credentials is not { } store || preferences is not { } settings)
         {
             return;
         }
@@ -212,21 +354,332 @@ public sealed partial class App
             return;
         }
 
-        var prices = await supplier.FetchTodayTomorrowAsync(id, token).ConfigureAwait(false);
+        var fetched = await supplier.FetchTodayTomorrowAsync(id, token).ConfigureAwait(false);
+        var homeCurrency = EnergyCurrencyGuard.Normalize(currency) ?? currency;
+        if (!EnergyCurrencyGuard.TryConvertToSek(
+                fetched, homeCurrency, TryGetPreference(TibberSekPerCurrencyUnit, 0d), out var prices))
+        {
+            // The home bills in another currency and no explicit SEK rate was configured. No
+            // price may reach the SEK planner; keep the currency visible and the series empty.
+            if (ReferenceEquals(tibber, supplier) && TryGetPreference(TibberHomeId, string.Empty) == id)
+            {
+                tibberPrices = new TibberPrices(id, homeCurrency, now, []);
+            }
+
+            return;
+        }
+
+        prices = ApplyTibberFees(prices, homeCurrency, settings);
         if (ReferenceEquals(tibber, supplier) && TryGetPreference(TibberHomeId, string.Empty) == id)
         {
-            tibberPrices = new TibberPrices(id, currency, now, prices);
+            tibberPrices = new TibberPrices(id, "SEK", now, prices);
+            if (credentials.Read(TibberGrant) is { Length: > 0 } storedToken)
+            {
+                PersistEnergyPrices(EnergyPriceKinds.Tibber,
+                    EnergyPriceCache.Identity(id, storedToken), "SEK", now, prices);
+            }
         }
     }
 
+    /// <summary>
+    /// Keeps the cached Tibber series all-in but free of the grid company's transfer fee. The fee
+    /// is billed once by whoever builds the final series: the planner adds it for its chart and
+    /// cost, and <see cref="CurrentPriceSlots"/> adds it for the supplier card. The charger's flat
+    /// network fee is used only when no applicable grid tariff is configured, so the two never stack.
+    /// </summary>
+    private IReadOnlyList<PriceSlot> ApplyTibberFees(
+        IReadOnlyList<PriceSlot> prices, string? currency, PreferencesStore settings)
+    {
+        if (TryGetPreference(SettingsPreferences.RateMode, "fixed") != "automatic")
+        {
+            return prices;
+        }
+
+        var tariff = SettingsPreferences.ReadGridTariff(settings);
+        if (tariff.HasFee
+            && (string.IsNullOrEmpty(currency) || string.Equals(currency, tariff.CurrencyCode,
+                StringComparison.OrdinalIgnoreCase)))
+        {
+            return prices;
+        }
+
+        var fee = session?.SelectedScope() is { } scope && ReadNowChargerPair(scope) is { } pair
+            ? pair.NetworkFeeOrePerKwh : 0;
+        return fee > 0 && (string.IsNullOrEmpty(currency)
+            || string.Equals(currency, "SEK", StringComparison.OrdinalIgnoreCase))
+            ? PriceSlots.AddFlatFee(prices, fee)
+            : prices;
+    }
+
+    /// <summary>Prices the meter's own hours with a real series and sums them. The register call
+    /// is made even when no series is configured, so the card still shows energy; a missing price
+    /// leaves the cost unknown instead of guessing one.</summary>
+    private async Task<PerificPriceSummary?> PerificDaySummaryAsync(
+        PerificPriceClient client, string meterId, CancellationToken token)
+    {
+        try
+        {
+            var meter = perificMeters.FirstOrDefault(item => item.Id == meterId);
+            var hours = await client.FetchTodayTomorrowAsync(
+                meterId, CurrentPriceSlots(), meter?.TimeZoneIdentifier, token).ConfigureAwait(false);
+            var summary = PerificPriceSummaryExtensions.Summarize(hours);
+            return summary.MeteredHours > 0 ? summary : null;
+        }
+        catch (Exception exception) when (exception is PriceProviderException or OperationCanceledException
+            or IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The all-in series the supplier card can price against: Tibber's slots when they
+    /// were fetched, otherwise the market series with the reader's policy. The grid transfer fee is
+    /// added here once, because the cached series deliberately holds the raw supplier price.</summary>
+    private IReadOnlyList<PriceSlot> CurrentPriceSlots()
+    {
+        BackfillEnergyPrices();
+        var selectedHome = TryGetPreference(TibberHomeId, string.Empty);
+        var tariff = preferences is { } settings ? SettingsPreferences.ReadGridTariff(settings) : GridTariff.None;
+        var networkFee = session?.SelectedScope() is { } scope && ReadNowChargerPair(scope) is { } pair
+            ? pair.NetworkFeeOrePerKwh : 0;
+        if (tibberPrices is { } cached && cached.HomeId == selectedHome)
+        {
+            // A supplier series in another currency cannot price a SEK session, even when an
+            // explicit conversion was not configured. Only a converted series is labelled SEK.
+            if (!EnergyCurrencyGuard.IsSek(cached.Currency))
+            {
+                return Array.Empty<PriceSlot>();
+            }
+
+            if (tariff.HasFee && (string.IsNullOrEmpty(cached.Currency)
+                || string.Equals(cached.Currency, tariff.CurrencyCode, StringComparison.OrdinalIgnoreCase)))
+            {
+                return PriceSlots.AddFee(cached.Slots, tariff);
+            }
+
+            return networkFee > 0 && (string.IsNullOrEmpty(cached.Currency)
+                || string.Equals(cached.Currency, "SEK", StringComparison.OrdinalIgnoreCase))
+                ? PriceSlots.AddFlatFee(cached.Slots, networkFee)
+                : cached.Slots;
+        }
+
+        if (spotPrices is not { } market || market.Slots.Count == 0
+            || TryGetPreference(SettingsPreferences.MarketCountry, "sweden") != "sweden"
+            || market.Zone != TryGetPreference(SettingsPreferences.PriceZone, "SE3"))
+        {
+            return Array.Empty<PriceSlot>();
+        }
+
+        var policy = new ElectricityRatePolicy(ElectricityRateMode.Automatic,
+            TryGetPreference(SettingsPreferences.Markup, 0d), TryGetPreference(SettingsPreferences.OtherCharges, 0d),
+            TryGetPreference(PreferenceKeys.ElectricityIncludesVat, false));
+        var spotFee = tariff.HasFee && tariff.CurrencyCode == "SEK" ? tariff : GridTariff.None;
+        return market.Slots.Select(slot => new PriceSlot(
+            slot.Start, slot.End,
+            policy.RetailPrice(slot.SekPerKwh) + spotFee.AverageFeePerKwh(slot.Start, slot.End),
+            null, "Spot")).ToArray();
+    }
+
+    /// <summary>Live grid carbon for the active market. The reader's key lives in protected
+    /// storage; without one, or without a zone this build maps, nothing is requested.</summary>
+    internal GridCarbonReading? LiveGridCarbon => gridCarbonReading;
+
+    /// <summary>The last solar forecast fetched for the selected car, when the reader shares its
+    /// position with the vehicle weather feature.</summary>
+    internal SolarForecast? LiveSolarForecast => solarForecast?.Forecast;
+
+    /// <summary>Refreshes the per-refresh energy extras that no other workstream owns: live grid
+    /// carbon and the solar forecast. Both are best effort and bounded, so a missing third-party
+    /// answer never holds up a vehicle refresh.</summary>
+    private async Task RefreshEnergyAuxiliaryAsync(TripHistoryScope scope, CancellationToken token)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(8));
+        try
+        {
+            await Task.WhenAll(
+                RefreshGridCarbonAsync(timeout.Token),
+                RefreshSolarForecastAsync(scope, timeout.Token)).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("energy-auxiliary", exception);
+        }
+    }
+
+    private async Task RefreshGridCarbonAsync(CancellationToken token)
+    {
+        if (!TryGetPreference(SettingsPreferences.HasGridCarbonKey, false)
+            || credentials is not { } store || store.Read(GridCarbonGrant) is not { Length: > 0 } key)
+        {
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        if (gridCarbonReading is not null && now - gridCarbonCheckedAt < TimeSpan.FromMinutes(10))
+        {
+            return;
+        }
+
+        string? zoneId;
+        if (TryGetPreference(SettingsPreferences.MarketCountry, "sweden") == "sweden")
+        {
+            var zone = GridTariffZones.PriceZoneFor(TryGetPreference(SettingsPreferences.PriceZone, "SE3"))
+                ?? PlannerZone.Se3;
+            zoneId = ElectricityMapsClient.ZoneId(zone);
+        }
+        else
+        {
+            zoneId = EuropeanSpotZoneFromPreference() is { } european
+                ? ElectricityMapsClient.ZoneId(european) : null;
+        }
+
+        if (zoneId is null)
+        {
+            return;
+        }
+
+        var reading = await CarbonClient.FetchAsync(zoneId, key, token).ConfigureAwait(false);
+        if (reading is not null)
+        {
+            gridCarbonReading = reading;
+            gridCarbonCheckedAt = now;
+        }
+    }
+
+    private async Task RefreshSolarForecastAsync(TripHistoryScope scope, CancellationToken token)
+    {
+        if (!CanShareWeatherLocation()
+            || lastSnapshot?.Result?.Reading?.Snapshot is not { } reading
+            || WeatherLocation(reading) is not { } location)
+        {
+            return;
+        }
+
+        if (solarForecast is { } cached && cached.Scope == scope
+            && DateTimeOffset.UtcNow - (cached.Forecast.FetchedAt ?? DateTimeOffset.MinValue)
+                < TimeSpan.FromMinutes(20))
+        {
+            return;
+        }
+
+        SolarArray? array = TryGetPreference(SettingsPreferences.SolarKwp, 0d) > 0
+            ? new SolarArray(TryGetPreference(SettingsPreferences.SolarTilt, 35d),
+                TryGetPreference(SettingsPreferences.SolarAzimuth, 0d))
+            : null;
+        var forecast = await SolarClient.FetchAsync(
+            location.Latitude, location.Longitude, array, token).ConfigureAwait(false);
+        if (forecast is not null && session?.SelectedScope() == scope)
+        {
+            solarForecast = new SolarForecastReading(scope, forecast);
+        }
+    }
+
+    /// <summary>
+    /// European day-ahead slots for the automatic price path. The caller hands these to the
+    /// planner when the selected market is not Sweden; a token and a zone must both be configured,
+    /// and nothing is guessed from the car's position.
+    /// </summary>
+    internal async Task<(IReadOnlyList<PlannerPriceSlot> Slots, string? Currency)>
+        FetchEuropeanSpotSlotsAsync(CancellationToken token)
+    {
+        if (TryGetPreference(SettingsPreferences.MarketCountry, "sweden") == "sweden"
+            || TryGetPreference(SettingsPreferences.RateMode, "fixed") != "automatic"
+            || TryGetPreference(SettingsPreferences.ElectricityProvider, "other") == "tibber"
+            || EuropeanSpotZoneFromPreference() is not { } zone
+            || credentials is not { } store || store.Read(EntsoeGrant) is not { Length: > 0 } authToken)
+        {
+            return ([], null);
+        }
+
+        var prices = await EntsoeClient.FetchAsync(zone, authToken, token).ConfigureAwait(false);
+        if (prices is null || prices.Points.Count == 0)
+        {
+            return ([], null);
+        }
+
+        // The market series stays raw: the planner applies the reader's markup and VAT when it
+        // reads the cache, so editing the markup re-prices the same stored day-ahead answer. The
+        // grid transfer fee is added once after that retail figure. The server's own currency
+        // travels beside the slots; a zone's expected code is only the fallback.
+        return (prices.Points.Select(point => point.ToPlannerSlot()).ToArray(), prices.Currency);
+    }
+
+    /// <summary>Validates and stores the ENTSO-E token and zone the European spot path reads. The
+    /// Settings form sends both; nothing here is written without a verified token.</summary>
+    internal async Task<SettingsActionResult> SaveEuropeanSpotAsync(
+        string? token, string? zoneId, bool erase, CancellationToken cancellationToken = default)
+    {
+        if (credentials is not { } store)
+        {
+            return SettingsActionResult.Fail(
+                Localized("Settings.Electricity.ProviderUnavailable", "This connection is not available."));
+        }
+
+        if (erase)
+        {
+            store.Delete(EntsoeGrant);
+            preferences?.Set(SettingsPreferences.EuropeanSpotZone, string.Empty);
+            preferences?.Set(SettingsPreferences.HasEuropeanSpotKey, false);
+            europeanSpotPrices = null;
+            ClearEnergyPrices(EnergyPriceKinds.EuropeanSpot);
+            return SettingsActionResult.Ok(
+                Localized("Settings.Electricity.EntsoeRemoved", "The European spot connection was removed."));
+        }
+
+        if (EuropeanSpotZones.FromRaw(zoneId) is not { } zone || string.IsNullOrWhiteSpace(token))
+        {
+            return SettingsActionResult.Fail(
+                Localized("Settings.Electricity.EntsoeZoneRequired", "Choose a price zone and enter a token."));
+        }
+
+        var outcome = await EntsoeClient.VerifyAsync(zone, token!, cancellationToken).ConfigureAwait(false);
+        switch (outcome.Outcome)
+        {
+            case EntsoeDayAheadOutcome.Prices:
+                store.Write(EntsoeGrant, token!.Trim());
+                preferences?.Set(SettingsPreferences.EuropeanSpotZone, zone.RawValue());
+                preferences?.Set(SettingsPreferences.HasEuropeanSpotKey, true);
+                // A new token or zone must not read an earlier token's or zone's series.
+                europeanSpotPrices = null;
+                ClearEnergyPrices(EnergyPriceKinds.EuropeanSpot);
+                return SettingsActionResult.Ok(Localized("Settings.Electricity.EntsoeSaved",
+                    "Day-ahead prices verified for {0}.", zone.RawValue()));
+            case EntsoeDayAheadOutcome.Rejected:
+                return SettingsActionResult.Fail(
+                    Localized("Settings.Electricity.EntsoeTokenRefused", "The token was not accepted."));
+            default:
+                return SettingsActionResult.Fail(Localized("Settings.Electricity.EntsoeUnavailable",
+                    "ENTSO-E could not be reached. Nothing was saved."));
+        }
+    }
+
+    private EuropeanSpotZone? EuropeanSpotZoneFromPreference() =>
+        EuropeanSpotZones.FromRaw(TryGetPreference(SettingsPreferences.EuropeanSpotZone, string.Empty));
+
     private sealed class EnergyHttpTransport : IPriceTransport
     {
+        private static readonly HashSet<string> AllowedHosts = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "api.tibber.com",
+            "api.enegic.com",
+            "api.easee.com",
+            "api.zaptec.com",
+            "api.nexblue.com",
+            "web-api.tp.entsoe.eu",
+            "api.open-meteo.com",
+            "api.electricitymap.org"
+        };
+
         private readonly HttpClient http = TypedHttpClientFactory.Default.CreateClient(ClientNames.Price);
 
         public async Task<PriceResponse> SendAsync(PriceRequest request, CancellationToken cancellationToken)
         {
             if (request.Uri.Scheme != Uri.UriSchemeHttps || !request.Uri.IsDefaultPort || request.Uri.UserInfo.Length != 0
-                || request.Uri.IdnHost is not ("api.tibber.com" or "api.enegic.com"))
+                || !AllowedHosts.Contains(request.Uri.IdnHost))
             {
                 throw new InvalidOperationException("The energy provider endpoint is unavailable.");
             }

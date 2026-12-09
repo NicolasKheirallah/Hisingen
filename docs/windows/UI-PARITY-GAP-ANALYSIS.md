@@ -1,5 +1,11 @@
 # Windows ↔ macOS UI parity gap analysis
 
+> **Historical audit.** This 29 Nov 2026 report records the gaps that motivated the parity pass.
+> The P1/P2/P3 findings have since been implemented on `windows-parity-p0`; see
+> [IMPLEMENTATION-STATUS.md](IMPLEMENTATION-STATUS.md) for the verified result and
+> [SHELL-PLATFORM-EQUIVALENTS.md](SHELL-PLATFORM-EQUIVALENTS.md) for the recorded platform
+> equivalents.
+
 Read-only deep dive of every user-visible surface, performed 29 Nov 2026 on `feature/windows-foundation`.
 Six independent reviewers compared the SwiftUI sources in `Sources/Hisingen/UI/` with the WinUI sources in
 `Windows/src/Hisingen.App/Views/`. No builds, live calls, commits or secret access were involved.

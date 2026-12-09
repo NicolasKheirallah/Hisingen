@@ -70,6 +70,9 @@ internal sealed class TrayIcon : IDisposable
     private readonly nint icon;
     private readonly object gate = new();
     private readonly Dictionary<string, nint> glyphIcons = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, nint> tintedGlyphIcons = new(StringComparer.Ordinal);
+    private bool tintTrayIcon;
+    private uint tintColor = 0x00FFFFFF;
     private Native.NotifyIconData data;
     private string glyph = string.Empty;
     private bool lightTaskbar;
@@ -362,8 +365,80 @@ internal sealed class TrayIcon : IDisposable
         ApplyAnimation();
     }
 
+    /// <summary>
+    /// Recolours the status glyph with the reader's accent when tinting is on. Windows notification
+    /// icons are bitmaps with no template-image tint, so this paints the shipped white glyph. A
+    /// failure keeps the untinted asset and is recorded rather than breaking the status update.
+    /// </summary>
+    public void SetTint(bool enabled, uint? colorRef = null)
+    {
+        var nextColor = colorRef ?? AccentColorRef();
+        if (tintTrayIcon == enabled && tintColor == nextColor)
+        {
+            return;
+        }
+
+        tintTrayIcon = enabled;
+        tintColor = nextColor;
+        ClearTintedIcons();
+        if (registered)
+        {
+            lock (gate)
+            {
+                data.Icon = IconFor(glyph);
+                var modified = data;
+                modified.Flags = NifIcon | NifShowTip;
+                Native.NotifyIcon(ModifyIcon, ref modified);
+            }
+        }
+
+        ApplyAnimation();
+    }
+
+    private static uint AccentColorRef()
+    {
+        try
+        {
+            var accent = new Windows.UI.ViewManagement.UISettings().GetColorValue(
+                Windows.UI.ViewManagement.UIColorType.Accent);
+            return (uint)(accent.B | accent.G << 8 | accent.R << 16);
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("tray-accent", exception);
+            return 0x00FFFFFF;
+        }
+    }
+
+    private void ClearTintedIcons()
+    {
+        nint[] stale;
+        lock (gate)
+        {
+            stale = tintedGlyphIcons.Values.ToArray();
+            tintedGlyphIcons.Clear();
+        }
+
+        foreach (var handle in stale)
+        {
+            if (handle == 0)
+            {
+                continue;
+            }
+
+            try
+            {
+                Native.DestroyIcon(handle);
+            }
+            catch (Exception exception)
+            {
+                StartupLog.Write("tray-tint-dispose", exception);
+            }
+        }
+    }
+
     private bool AnimationAllowed() =>
-        chargingAnimation && !displaySleeping && !reduceMotion
+        chargingAnimation && !displaySleeping && !reduceMotion && !tintTrayIcon
         && string.Equals(glyph, global::Hisingen.Domain.TrayGlyphKey.Charging, StringComparison.Ordinal);
 
     /// <summary>
@@ -554,11 +629,12 @@ internal sealed class TrayIcon : IDisposable
 
             lightTaskbar = light;
             StopAnimation();
-            stale = glyphIcons.Values.Concat(animationFrames)
+            stale = glyphIcons.Values.Concat(tintedGlyphIcons.Values).Concat(animationFrames)
                 .Where(handle => handle != 0 && handle != icon)
                 .Distinct()
                 .ToArray();
             glyphIcons.Clear();
+            tintedGlyphIcons.Clear();
             animationFrames = [];
             data.Icon = IconFor(glyph);
             if (registered)
@@ -604,6 +680,29 @@ internal sealed class TrayIcon : IDisposable
 
     private nint IconFor(string key)
     {
+        var source = GlyphFor(key);
+        if (!tintTrayIcon || source == 0 || source == icon)
+        {
+            return source;
+        }
+
+        if (tintedGlyphIcons.TryGetValue(key, out var tinted))
+        {
+            return tinted;
+        }
+
+        var recolored = TintIcon(source, tintColor);
+        if (recolored != 0)
+        {
+            tintedGlyphIcons[key] = recolored;
+            return recolored;
+        }
+
+        return source;
+    }
+
+    private nint GlyphFor(string key)
+    {
         if (!IsAllowedGlyphKey(key))
         {
             return icon;
@@ -637,6 +736,144 @@ internal sealed class TrayIcon : IDisposable
 
         glyphIcons[key] = loaded;
         return loaded;
+    }
+
+    /// <summary>
+    /// Paints every opaque pixel of the white glyph with the accent, keeping its alpha. The
+    /// notification area has no template-image tint, so this is the Windows equivalent of the
+    /// macOS menu-bar tint. Any GDI failure returns zero and the caller keeps the plain asset.
+    /// </summary>
+    private static nint TintIcon(nint source, uint colorRef)
+    {
+        if (source == 0 || !Native.GetIconInfo(source, out var info))
+        {
+            return 0;
+        }
+
+        nint memory = 0;
+        nint mask = 0;
+        nint color = 0;
+        try
+        {
+            if (info.Color == 0)
+            {
+                return 0;
+            }
+
+            var bitmap = new Native.Bitmap();
+            if (Native.GetObject(info.Color, Marshal.SizeOf<Native.Bitmap>(), ref bitmap) == 0)
+            {
+                return 0;
+            }
+
+            var width = Math.Abs(bitmap.Width);
+            var height = Math.Abs(bitmap.Height);
+            if (width <= 0 || height <= 0)
+            {
+                return 0;
+            }
+
+            var header = new Native.BitmapInfoHeader
+            {
+                Size = (uint)Marshal.SizeOf<Native.BitmapInfoHeader>(),
+                Width = width,
+                Height = -height,
+                Planes = 1,
+                BitCount = 32,
+                Compression = 0,
+                SizeImage = (uint)(width * height * 4)
+            };
+            var format = new Native.BitmapInfo { Header = header };
+            var pixels = new byte[width * height * 4];
+            var screen = Native.CreateCompatibleDC(0);
+            if (screen == 0)
+            {
+                return 0;
+            }
+
+            try
+            {
+                if (Native.GetDIBits(screen, info.Color, 0, (uint)height, pixels, ref format, 0) == 0)
+                {
+                    return 0;
+                }
+            }
+            finally
+            {
+                Native.DeleteDC(screen);
+            }
+
+            var blue = (byte)(colorRef & 0xFF);
+            var green = (byte)((colorRef >> 8) & 0xFF);
+            var red = (byte)((colorRef >> 16) & 0xFF);
+            for (var index = 0; index < pixels.Length; index += 4)
+            {
+                if (pixels[index + 3] == 0)
+                {
+                    continue;
+                }
+
+                pixels[index] = blue;
+                pixels[index + 1] = green;
+                pixels[index + 2] = red;
+            }
+
+            memory = Native.CreateCompatibleDC(0);
+            if (memory == 0)
+            {
+                return 0;
+            }
+
+            var bits = nint.Zero;
+            color = Native.CreateDIBSection(memory, ref format, 0, out bits, 0, 0);
+            if (color == 0 || bits == nint.Zero)
+            {
+                return 0;
+            }
+
+            Marshal.Copy(pixels, 0, bits, pixels.Length);
+            var maskBytes = new byte[((width + 31) / 32) * 4 * height];
+            mask = Native.CreateBitmap(width, height, 1, 1, maskBytes);
+            if (mask == 0)
+            {
+                return 0;
+            }
+
+            var icon = new Native.IconInfo { IsIcon = 1, Color = color, Mask = mask };
+            return Native.CreateIconIndirect(ref icon);
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("tray-tint", exception);
+            return 0;
+        }
+        finally
+        {
+            if (color != 0)
+            {
+                Native.DeleteObject(color);
+            }
+
+            if (mask != 0)
+            {
+                Native.DeleteObject(mask);
+            }
+
+            if (memory != 0)
+            {
+                Native.DeleteDC(memory);
+            }
+
+            if (info.Color != 0)
+            {
+                Native.DeleteObject(info.Color);
+            }
+
+            if (info.Mask != 0)
+            {
+                Native.DeleteObject(info.Mask);
+            }
+        }
     }
 
     /// <summary>
@@ -1119,8 +1356,12 @@ internal sealed class TrayIcon : IDisposable
 
             removeSubclass = attached;
             attached = false;
-            glyphHandles = glyphIcons.Values.Where(handle => handle != 0 && handle != icon).ToArray();
+            glyphHandles = glyphIcons.Values
+                .Concat(tintedGlyphIcons.Values)
+                .Where(handle => handle != 0 && handle != icon)
+                .ToArray();
             glyphIcons.Clear();
+            tintedGlyphIcons.Clear();
         }
 
         // Never hold the gate while removing the subclass: a callback already inside
@@ -1206,6 +1447,82 @@ internal sealed class TrayIcon : IDisposable
             internal int Right;
             internal int Bottom;
         }
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct IconInfo
+        {
+            internal int IsIcon;
+            internal uint XHotspot;
+            internal uint YHotspot;
+            internal nint Mask;
+            internal nint Color;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct Bitmap
+        {
+            internal int Type;
+            internal int Width;
+            internal int Height;
+            internal int WidthBytes;
+            internal ushort Planes;
+            internal ushort BitsPixel;
+            internal nint Bits;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct BitmapInfoHeader
+        {
+            internal uint Size;
+            internal int Width;
+            internal int Height;
+            internal ushort Planes;
+            internal ushort BitCount;
+            internal uint Compression;
+            internal uint SizeImage;
+            internal int XPelsPerMeter;
+            internal int YPelsPerMeter;
+            internal uint ColorsUsed;
+            internal uint ColorsImportant;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct BitmapInfo
+        {
+            internal BitmapInfoHeader Header;
+            internal uint Colors;
+        }
+
+        [DllImport("user32.dll", ExactSpelling = true)]
+        internal static extern bool GetIconInfo(nint icon, out IconInfo info);
+
+        [DllImport("gdi32.dll", ExactSpelling = true)]
+        internal static extern int GetObject(nint handle, int size, ref Bitmap bitmap);
+
+        [DllImport("gdi32.dll", ExactSpelling = true)]
+        internal static extern nint CreateCompatibleDC(nint reference);
+
+        [DllImport("gdi32.dll", ExactSpelling = true)]
+        internal static extern bool DeleteDC(nint dc);
+
+        [DllImport("gdi32.dll", ExactSpelling = true)]
+        internal static extern int GetDIBits(
+            nint dc, nint bitmap, uint start, uint lines, byte[] pixels,
+            ref BitmapInfo info, uint usage);
+
+        [DllImport("gdi32.dll", ExactSpelling = true)]
+        internal static extern nint CreateDIBSection(
+            nint dc, ref BitmapInfo info, uint usage, out nint bits, nint section, uint offset);
+
+        [DllImport("gdi32.dll", ExactSpelling = true)]
+        internal static extern nint CreateBitmap(
+            int width, int height, uint planes, uint bitsPerPixel, byte[]? bits);
+
+        [DllImport("user32.dll", ExactSpelling = true)]
+        internal static extern nint CreateIconIndirect(ref IconInfo info);
+
+        [DllImport("gdi32.dll", ExactSpelling = true)]
+        internal static extern bool DeleteObject(nint handle);
 
         [DllImport("shell32.dll", EntryPoint = "Shell_NotifyIconW", ExactSpelling = true)]
         internal static extern bool NotifyIcon(uint message, ref NotifyIconData data);

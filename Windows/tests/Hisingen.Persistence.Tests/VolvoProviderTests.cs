@@ -491,6 +491,196 @@ public sealed class VolvoProviderTests
     }
 
     [TestMethod]
+    public async Task OptionalVolvoReadsDecodeStatisticsBrakesWarningsEngineAndEnergyCapabilities()
+    {
+        var provider = NewProvider(out var transport, out _, out _);
+        await SignInAsync(provider, transport);
+        transport.Calls.Clear();
+        transport.Set("/energy", Ok(EnergyJson));
+        transport.Set("/status", Ok(StatusJson));
+        transport.Set("/now-status/statistics", Ok("""
+            {"data":{
+              "tripMeterManual":{"value":123.4,"unit":"km","status":"OK"},
+              "distanceToEmptyBattery":{"value":210,"unit":"km","status":"OK"},
+              "averageEnergyConsumption":{"value":185,"unit":"Wh/km","status":"OK"},
+              "averageFuelConsumption":{"value":5.2,"unit":"l/100km","status":"OK"},
+              "averageSpeed":{"value":25,"unit":"mph","status":"OK"}}}
+            """));
+        transport.Set("/now-status/brakes", Ok("""
+            {"data":{
+              "frontBrakePadStatus":{"value":"LOW","status":"OK"},
+              "rearBrakePadStatus":{"value":"OK","status":"OK"},
+              "parkingBrakeStatus":{"value":"ENGAGED","status":"OK"},
+              "brakeFluidLevelWarning":{"value":"NO_WARNING","status":"OK"}}}
+            """));
+        transport.Set("/now-status/warnings", Ok("""
+            {"data":{
+              "lowBeamLeftWarning":{"value":"WARNING","status":"OK"},
+              "highBeamRightWarning":{"value":"NO_WARNING","status":"OK"}}}
+            """));
+        transport.Set("/now-status/engine-diagnostics", Ok("""
+            {"data":{
+              "oilLevelWarning":{"value":"TOO_LOW","status":"OK"},
+              "engineCoolantLevelWarning":{"value":"NO_WARNING","status":"OK"},
+              "timeToService":{"value":3,"unit":"months","status":"OK"},
+              "engineHoursToService":{"value":42,"status":"OK"}}}
+            """));
+        transport.Set("/now-status/energy-capabilities", Ok("""
+            {"data":{"getEnergyState":{
+              "batteryChargeLevel":{"isSupported":true},
+              "electricRange":{"isSupported":false}}}}
+            """));
+        var features = new HashSet<string>
+        {
+            AppFeatures.Id(AppFeature.TripMeters),
+            AppFeatures.Id(AppFeature.VehicleHealth),
+            AppFeatures.Id(AppFeature.BatteryDiagnostics),
+            AppFeatures.Id(AppFeature.ChargingDetails)
+        };
+
+        var read = await provider.ReadTelemetryDetailedAsync(
+            new VolvoRequestScope(Account, FixtureVin), default, features);
+        var values = read.Snapshot.Values;
+
+        Assert.AreEqual(123.4d, values["tripMeterManualKm"]);
+        Assert.AreEqual(210d, values[VolvoProvider.ElectricRangeKey]);
+        Assert.AreEqual(18.5d, values["averageEnergyConsumptionKwhPer100Km"].GetValueOrDefault(), 1e-9);
+        Assert.AreEqual(40.2336d, values["averageSpeedKmh"].GetValueOrDefault(), 1e-6);
+        Assert.AreEqual(1d, values["frontBrakePadStatus"]);
+        Assert.AreEqual(0d, values["rearBrakePadStatus"]);
+        Assert.AreEqual(1d, values["parkingBrakeEngaged"]);
+        Assert.AreEqual(0d, values["brakeFluidWarning"]);
+        Assert.AreEqual(1d, values["lowBeamLeftWarning"]);
+        Assert.AreEqual(0d, values["highBeamRightWarning"]);
+        Assert.AreEqual(1d, values["exteriorLightWarning"]);
+        Assert.AreEqual(1d, values["oilWarning"]);
+        Assert.AreEqual(0d, values["coolantWarning"]);
+        Assert.AreEqual(90d, values["daysToService"]);
+        Assert.AreEqual(42d, values["engineHoursToService"]);
+        Assert.AreEqual(1d, values["energyCapability.batteryChargeLevel"]);
+        Assert.AreEqual(0d, values["energyCapability.electricRange"]);
+        foreach (var endpoint in new[]
+        {
+            "/now-status/statistics", "/now-status/brakes", "/now-status/warnings",
+            "/now-status/engine-diagnostics", "/now-status/energy-capabilities"
+        })
+        {
+            Assert.IsTrue(transport.Calls.Any(call => call.Path == endpoint), endpoint);
+        }
+    }
+
+    [TestMethod]
+    public async Task OptionalVolvoReadsUsePerEndpointTtlAndStandDownAfterRefusal()
+    {
+        var transport = new FakeTransport();
+        var credentials = new InMemoryCredentialStore();
+        var lifecycle = new TokenLifecycle(new TokenLifecycle.Policy(_ => 300, TimeSpan.Zero));
+        var clock = Now;
+        var provider = new VolvoProvider(transport, credentials, lifecycle, () => clock, fixtureMode: true);
+        await SignInAsync(provider, transport);
+        transport.Calls.Clear();
+        transport.Set("/energy", Ok(EnergyJson));
+        transport.Set("/status", Ok(StatusJson));
+        transport.Set("/now-status/tyres", Ok("""{"data":{"frontLeft":{"value":"NO_WARNING"}}}"""));
+        transport.Set("/now-status/diagnostics", Ok("""{"data":{"serviceWarning":{"value":"NO_WARNING"}}}"""));
+        transport.Set("/now-status/warnings", Ok("""{"data":{"lowBeamLeftWarning":{"value":"NO_WARNING"}}}"""));
+        transport.Set("/now-status/brakes", Ok("""{"data":{"frontBrakePadStatus":{"value":"OK"}}}"""));
+        transport.Set("/now-status/engine-diagnostics", Ok("""{"data":{"oilLevelWarning":{"value":"NO_WARNING"}}}"""));
+        var features = new HashSet<string> { AppFeatures.Id(AppFeature.TyreAndWarnings) };
+        int Calls(string path) => transport.Calls.Count(call => call.Path == path);
+
+        await provider.ReadTelemetryDetailedAsync(new VolvoRequestScope(Account, FixtureVin), default, features);
+        Assert.AreEqual(1, Calls("/now-status/tyres"));
+
+        // The five-minute tyre TTL and the faster diagnostics TTL both suppress a second read.
+        await provider.ReadTelemetryDetailedAsync(new VolvoRequestScope(Account, FixtureVin), default, features);
+        Assert.AreEqual(1, Calls("/now-status/tyres"));
+        Assert.AreEqual(1, Calls("/now-status/diagnostics"));
+        Assert.AreEqual(1, Calls("/now-status/warnings"));
+        Assert.AreEqual(1, Calls("/now-status/brakes"));
+        Assert.AreEqual(1, Calls("/now-status/engine-diagnostics"));
+
+        // A 404 is a settled answer: it stands the endpoint down for an hour.
+        clock = clock.AddMinutes(6);
+        transport.Set("/now-status/tyres", new VolvoHttpResponse(404, null, null, "not_exposed"));
+        await provider.ReadTelemetryDetailedAsync(new VolvoRequestScope(Account, FixtureVin), default, features);
+        Assert.AreEqual(2, Calls("/now-status/tyres"));
+
+        clock = clock.AddMinutes(6);
+        await provider.ReadTelemetryDetailedAsync(new VolvoRequestScope(Account, FixtureVin), default, features);
+        Assert.AreEqual(2, Calls("/now-status/tyres"), "A stood-down endpoint is not re-probed.");
+
+        clock = clock.AddMinutes(61);
+        await provider.ReadTelemetryDetailedAsync(new VolvoRequestScope(Account, FixtureVin), default, features);
+        Assert.AreEqual(3, Calls("/now-status/tyres"));
+    }
+
+    [TestMethod]
+    public async Task LocationIsOnlyRequestedWhenTheGrantRecordCarriesLocationRead()
+    {
+        var without = NewProvider(out var transport, out _, out _);
+        await SignInAsync(without, transport);
+        transport.Set("/energy", Ok(EnergyJson));
+        transport.Set("/status", Ok(StatusJson));
+        var features = new HashSet<string> { AppFeatures.Id(AppFeature.VehicleLocation) };
+
+        await without.ReadTelemetryDetailedAsync(
+            new VolvoRequestScope(Account, FixtureVin), default, features);
+
+        Assert.IsFalse(transport.Calls.Any(call => call.Path == "/now-status/location"),
+            "The recorded grant has no location:read scope.");
+
+        var grantedTransport = new FakeTransport();
+        var withProvider = new VolvoProvider(
+            grantedTransport, new InMemoryCredentialStore(), new TokenLifecycle(
+                new TokenLifecycle.Policy(_ => 300, TimeSpan.Zero)), () => Now, fixtureMode: true);
+        var granted = withProvider.BeginSignIn(Account, Redirect,
+            ["openid", "energy:state:read", "location:read"]);
+        grantedTransport.Set("/oauth/token", Ok("""
+            {"access_token":"fixture-access-token-not-real","refresh_token":"fixture-refresh-token-not-real",
+             "expires_in":3600,"scope":"openid energy:state:read location:read"}
+            """));
+        await withProvider.CompleteSignIn(
+            new Uri($"{Redirect}?code=fixture-code&state={granted.State}"), granted.Verifier);
+        grantedTransport.Set("/energy", Ok(EnergyJson));
+        grantedTransport.Set("/status", Ok(StatusJson));
+        grantedTransport.Set("/now-status/location", Ok(
+            """
+            {"data":{"properties":{"heading":"123"},
+             "geometry":{"coordinates":[11.5,57.5,42.5]},
+             "speed":{"value":10,"unit":"mph"}}}
+            """));
+
+        var read = await withProvider.ReadTelemetryDetailedAsync(
+            new VolvoRequestScope(Account, FixtureVin), default, features);
+
+        Assert.AreEqual(1, grantedTransport.Calls.Count(call => call.Path == "/now-status/location"));
+        Assert.AreEqual(57.5d, read.Snapshot.Values["latitude"]);
+        Assert.AreEqual(11.5d, read.Snapshot.Values["longitude"]);
+        Assert.AreEqual(42.5d, read.Snapshot.Values[CarTelemetry.AltitudeKey]);
+        Assert.AreEqual(123d, read.Snapshot.Values[CarTelemetry.HeadingKey]);
+        Assert.AreEqual(16.09344d, read.Snapshot.Values[CarTelemetry.SpeedKey] ?? double.NaN, 0.00001d);
+
+        // A restored session has no recorded scope list: the read proceeds and the service decides.
+        var restartTransport = new FakeTransport();
+        var restartLifecycle = new TokenLifecycle(new TokenLifecycle.Policy(_ => 300, TimeSpan.Zero));
+        restartLifecycle.Adopt(new TokenLifecycle.Grant("restored-access", "restored-refresh", 3600), Now);
+        var restarted = new VolvoProvider(
+            restartTransport, new InMemoryCredentialStore(), restartLifecycle, () => Now, fixtureMode: true);
+        restartTransport.Set("/energy", Ok(EnergyJson));
+        restartTransport.Set("/status", Ok(StatusJson));
+        restartTransport.Set("/now-status/location", Ok(
+            """{"data":{"geometry":{"coordinates":[11.5,57.5,0]}}}"""));
+
+        var restartedRead = await restarted.ReadTelemetryDetailedAsync(
+            new VolvoRequestScope(Account, FixtureVin), default, features);
+
+        Assert.AreEqual(1, restartTransport.Calls.Count(call => call.Path == "/now-status/location"));
+        Assert.IsFalse(restartedRead.Snapshot.Values.ContainsKey(CarTelemetry.AltitudeKey),
+            "Zero is Volvo's way of saying the altitude is unknown.");
+    }
+
+    [TestMethod]
     public async Task TelemetryConvertsMilesMphAndKilowattsIntoCanonicalValues()
     {
         var provider = NewProvider(out var transport, out _, out _);

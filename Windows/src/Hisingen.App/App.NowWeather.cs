@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Hisingen.App.Platform;
 using Hisingen.Domain;
 using Hisingen.Persistence.Http;
 using Hisingen.Persistence.Preferences;
@@ -13,7 +14,9 @@ public sealed partial class App
     private static readonly HttpClient NowWeatherHttp =
         TypedHttpClientFactory.Default.CreateClient(ClientNames.Weather);
     private sealed record NowWeather(TripHistoryScope Scope, (double Latitude, double Longitude) Location,
-        double Temperature, int? Code, DateTimeOffset? ObservedAt, DateTimeOffset CheckedAt);
+        double Temperature, int? Code, DateTimeOffset? ObservedAt, DateTimeOffset CheckedAt,
+        IReadOnlyList<HourlyWeather> Hourly, double? FeelsLike, int? Humidity,
+        double? WindSpeed, double? WindGusts, int? AirQualityIndex, DateTimeOffset? AirQualityObservedAt);
     private NowWeather? nowWeather;
 
     private bool CanShareWeatherLocation()
@@ -49,7 +52,7 @@ public sealed partial class App
             return;
         }
 
-        var url = FormattableString.Invariant($"https://api.open-meteo.com/v1/forecast?latitude={location.Latitude:0.00}&longitude={location.Longitude:0.00}&current=temperature_2m,weather_code&timeformat=unixtime");
+        var url = FormattableString.Invariant($"https://api.open-meteo.com/v1/forecast?latitude={location.Latitude:0.00}&longitude={location.Longitude:0.00}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,wind_gusts_10m&hourly=temperature_2m,precipitation,wind_speed_10m,wind_gusts_10m,weather_code,snowfall&timeformat=unixtime&forecast_days=2");
         try
         {
             using var response = await NowWeatherHttp.GetAsync(url, token).ConfigureAwait(false);
@@ -66,9 +69,18 @@ public sealed partial class App
             {
                 var observed = Number(current, "time") is > 0 and <= 253402300799 and { } seconds
                     ? DateTimeOffset.FromUnixTimeSeconds((long)seconds) : (DateTimeOffset?)null;
+                var feelsLike = Number(current, "apparent_temperature") is { } feels
+                    && feels is >= -100 and <= 100 ? feels : (double?)null;
+                var humidity = Number(current, "relative_humidity_2m") is { } relative
+                    && relative is >= 0 and <= 100 ? (int?)Math.Round(relative) : null;
+                var wind = WindOf(current, "wind_speed_10m");
+                var gusts = WindOf(current, "wind_gusts_10m");
+                var air = await AirQualityOfAsync(location, token).ConfigureAwait(false);
                 if (!token.IsCancellationRequested && CanShareWeatherLocation() && session?.SelectedScope() == scope)
                 {
-                    nowWeather = new(scope, location, temperature, Int(current, "weather_code"), observed, DateTimeOffset.UtcNow);
+                    nowWeather = new(scope, location, temperature, Int(current, "weather_code"), observed,
+                        DateTimeOffset.UtcNow, HourlyOf(root), feelsLike, humidity, wind, gusts,
+                        air.Index, air.ObservedAt);
                 }
             }
         }
@@ -78,16 +90,201 @@ public sealed partial class App
         }
     }
 
-    private string? NowWeatherCondition(int? code) => code switch
+    private string? NowWeatherCondition(int? code)
     {
-        0 => Localized("NowWeatherClear", "Clear"),
-        1 or 2 => Localized("NowWeatherPartlyCloudy", "Partly cloudy"),
-        3 => Localized("NowWeatherOvercast", "Overcast"),
-        45 or 48 => Localized("NowWeatherFog", "Fog"),
-        >= 51 and <= 57 => Localized("NowWeatherDrizzle", "Drizzle"),
-        >= 61 and <= 67 or >= 80 and <= 82 => Localized("NowWeatherRain", "Rain"),
-        >= 71 and <= 77 or 85 or 86 => Localized("NowWeatherSnow", "Snow"),
-        >= 95 and <= 99 => Localized("NowWeatherThunderstorm", "Thunderstorm"),
-        _ => null
-    };
+        var condition = code switch
+        {
+            0 => Localized("NowWeatherClear", "Clear"),
+            1 or 2 => Localized("NowWeatherPartlyCloudy", "Partly cloudy"),
+            3 => Localized("NowWeatherOvercast", "Overcast"),
+            45 or 48 => Localized("NowWeatherFog", "Fog"),
+            >= 51 and <= 57 => Localized("NowWeatherDrizzle", "Drizzle"),
+            >= 61 and <= 67 or >= 80 and <= 82 => Localized("NowWeatherRain", "Rain"),
+            >= 71 and <= 77 or 85 or 86 => Localized("NowWeatherSnow", "Snow"),
+            >= 95 and <= 99 => Localized("NowWeatherThunderstorm", "Thunderstorm"),
+            _ => null
+        };
+
+        // The condition field carries the flyout's short weather report too, so the page shows
+        // feels-like, humidity, wind, the next wet hour and air quality without inventing a field
+        // the API did not return. A weather object from another code is left alone.
+        if (nowWeather is not { } current || current.Code != code
+            || session?.SelectedScope() != current.Scope
+            || DateTimeOffset.UtcNow - current.CheckedAt >= TimeSpan.FromHours(1))
+        {
+            return condition;
+        }
+
+        var details = WeatherDetailText(current);
+        return string.Join(" · ", new[] { condition, details }
+            .Where(part => !string.IsNullOrWhiteSpace(part)));
+    }
+
+    private string? WeatherDetailText(NowWeather weather)
+    {
+        var parts = new List<string>();
+        var format = AppDisplayPreferences.CreateFormatPolicy(preferences);
+        if (weather.FeelsLike is { } feelsLike)
+        {
+            parts.Add(Localized("NowWeatherFeelsLike", "Feels like {0}",
+                format.FormatTemperature(feelsLike)));
+        }
+
+        if (weather.Humidity is { } humidity)
+        {
+            parts.Add(Localized("NowWeatherHumidity", "Humidity {0}%", humidity));
+        }
+
+        if (weather.WindSpeed is { } wind)
+        {
+            var text = Localized("NowWeatherWind", "Wind {0} km/h",
+                wind.ToString("0", CultureInfo.CurrentCulture));
+            if (weather.WindGusts is { } gusts && gusts > wind)
+            {
+                text += " " + Localized("NowWeatherGusts", "Gusts {0} km/h",
+                    gusts.ToString("0", CultureInfo.CurrentCulture));
+            }
+
+            parts.Add(text);
+        }
+
+        if (ForecastText(weather) is { } forecast)
+        {
+            parts.Add(forecast);
+        }
+
+        if (weather.AirQualityIndex is { } airQuality)
+        {
+            parts.Add(Localized("NowWeatherAirQuality", "Air quality {0}", airQuality));
+        }
+
+        return parts.Count == 0 ? null : string.Join(" · ", parts);
+    }
+
+    /// <summary>The first wet hour inside the short window, or a proved dry window.</summary>
+    private string? ForecastText(NowWeather weather)
+    {
+        var start = weather.ObservedAt ?? weather.CheckedAt;
+        var end = start.AddHours(12);
+        var upcoming = weather.Hourly
+            .Where(hour => hour.Time >= start && hour.Time <= end)
+            .OrderBy(hour => hour.Time)
+            .ToArray();
+        if (upcoming.Length == 0)
+        {
+            return null;
+        }
+
+        HourlyWeather? wet = null;
+        foreach (var hour in upcoming)
+        {
+            if (IsWet(hour.WeatherCode) || hour.PrecipitationMm is { } rain && rain > 0.05)
+            {
+                wet = hour;
+                break;
+            }
+        }
+
+        if (wet is { } wetHour)
+        {
+            var time = wetHour.Time.ToLocalTime().ToString("t", CultureInfo.CurrentCulture);
+            return IsSnow(wetHour.WeatherCode)
+                ? Localized("NowWeatherSnowForecast", "Snow around {0}", time)
+                : Localized("NowWeatherRainForecast", "Rain around {0}", time);
+        }
+
+        return upcoming.All(hour => hour.PrecipitationMm is not null)
+            ? Localized("NowWeatherDryForecast", "No precipitation in the next 12 hours")
+            : null;
+    }
+
+    private static bool IsWet(int? code) => code is
+        >= 51 and <= 67 or >= 80 and <= 82 or >= 95 and <= 99;
+
+    private static bool IsSnow(int? code) => code is
+        >= 71 and <= 77 or 85 or 86;
+
+    private static double? WindOf(JsonElement element, string name) =>
+        Number(element, name) is { } value && value is >= 0 and <= 500 ? value : null;
+
+    private static async Task<(int? Index, DateTimeOffset? ObservedAt)> AirQualityOfAsync(
+        (double Latitude, double Longitude) location, CancellationToken token)
+    {
+        var url = FormattableString.Invariant($"https://air-quality-api.open-meteo.com/v1/air-quality?latitude={location.Latitude:0.00}&longitude={location.Longitude:0.00}&current=european_aqi,us_aqi&timeformat=unixtime");
+        try
+        {
+            using var response = await NowWeatherHttp.GetAsync(url, token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                return (null, null);
+            }
+
+            using var document = JsonDocument.Parse(
+                await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false));
+            if (document.RootElement.ValueKind != JsonValueKind.Object
+                || !document.RootElement.TryGetProperty("current", out var current)
+                || current.ValueKind != JsonValueKind.Object)
+            {
+                return (null, null);
+            }
+
+            var index = Int(current, "european_aqi") ?? Int(current, "us_aqi");
+            var observed = Number(current, "time") is > 0 and <= 253402300799 and { } seconds
+                ? DateTimeOffset.FromUnixTimeSeconds((long)seconds) : (DateTimeOffset?)null;
+            return (index, observed);
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested
+            && exception is HttpRequestException or OperationCanceledException or JsonException)
+        {
+            return (null, null);
+        }
+    }
+
+    private static IReadOnlyList<HourlyWeather> HourlyOf(JsonElement root)
+    {
+        if (!root.TryGetProperty("hourly", out var hourly) || hourly.ValueKind != JsonValueKind.Object)
+        {
+            return [];
+        }
+
+        var times = hourly.TryGetProperty("time", out var t) ? t : default;
+        var temperatures = hourly.TryGetProperty("temperature_2m", out var temp) ? temp : default;
+        if (times.ValueKind != JsonValueKind.Array || temperatures.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var count = Math.Min(times.GetArrayLength(), temperatures.GetArrayLength());
+        var result = new List<HourlyWeather>(count);
+        for (var index = 0; index < count; index++)
+        {
+            if (!times[index].TryGetDouble(out var seconds)
+                || seconds is <= 0 or > 253402300799
+                || !temperatures[index].TryGetDouble(out var temperature)
+                || !double.IsFinite(temperature))
+            {
+                continue;
+            }
+
+            result.Add(new HourlyWeather(
+                DateTimeOffset.FromUnixTimeSeconds((long)seconds),
+                temperature,
+                ArrayNumber(hourly, "wind_speed_10m", index),
+                ArrayNumber(hourly, "wind_gusts_10m", index),
+                ArrayNumber(hourly, "precipitation", index),
+                ArrayNumber(hourly, "snowfall", index),
+                ArrayInt(hourly, "weather_code", index)));
+        }
+
+        return result;
+    }
+
+    private static double? ArrayNumber(JsonElement hourly, string name, int index) =>
+        hourly.TryGetProperty(name, out var array) && array.ValueKind == JsonValueKind.Array
+        && index < array.GetArrayLength() && array[index].ValueKind == JsonValueKind.Number
+        && array[index].TryGetDouble(out var value) && double.IsFinite(value)
+            ? value : null;
+
+    private static int? ArrayInt(JsonElement hourly, string name, int index) =>
+        ArrayNumber(hourly, name, index) is { } value ? (int)Math.Round(value) : null;
 }

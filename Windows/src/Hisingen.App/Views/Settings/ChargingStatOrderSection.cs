@@ -22,7 +22,8 @@ internal sealed class ChargingStatOrderSection
         reset.Click += (_, _) => Save(ChargingStatOrder.Read(null));
         Content = SettingsUi.Rows(
             SettingsUi.Label(SettingsUi.Loc("Settings.ChargingOrder.Note",
-                "Changes the order of reported stats in the Charging card on Now."), "HisLabelTextStyle", muted: true),
+                "Changes the order of reported stats in the Charging card on Now. The twelve macOS rows are followed by the live charging-power row this Windows card adds."),
+                "HisLabelTextStyle", muted: true),
             rows, reset);
         Render();
     }
@@ -33,12 +34,18 @@ internal sealed class ChargingStatOrderSection
     internal static string Title(ChargingStat stat) => stat switch
     {
         ChargingStat.Connection => AppStrings.Get("Settings.ChargingOrder.Connection", "Charger connection"),
-        ChargingStat.Power => AppStrings.Get("Settings.ChargingOrder.Power", "Charging power"),
+        ChargingStat.Type => AppStrings.Get("Settings.ChargingOrder.Type", "Charging type"),
         ChargingStat.Draw => AppStrings.Get("Settings.ChargingOrder.Draw", "Current draw"),
         ChargingStat.Limit => AppStrings.Get("Settings.ChargingOrder.Limit", "Current limit"),
         ChargingStat.Voltage => AppStrings.Get("Settings.ChargingOrder.Voltage", "Voltage"),
-        ChargingStat.Target => AppStrings.Get("Settings.ChargingOrder.Target", "Charge target"),
-        _ => AppStrings.Get("Settings.ChargingOrder.TimeToTarget", "Time to target")
+        ChargingStat.Target => AppStrings.Get("Settings.ChargingOrder.Target", "Target limit"),
+        ChargingStat.PowerModule => AppStrings.Get("Settings.ChargingOrder.PowerModule", "Power module"),
+        ChargingStat.TimeToTarget => AppStrings.Get("Settings.ChargingOrder.TimeToTarget", "Time to target"),
+        ChargingStat.TimeToMinSoc => AppStrings.Get("Settings.ChargingOrder.TimeToMinSoc", "Time to minimum SOC"),
+        ChargingStat.AvgConsumption => AppStrings.Get("Settings.ChargingOrder.AvgConsumption", "Average consumption"),
+        ChargingStat.AvgSinceCharge => AppStrings.Get("Settings.ChargingOrder.AvgSinceCharge", "Average since last charge"),
+        ChargingStat.EnergySinceCharge => AppStrings.Get("Settings.ChargingOrder.EnergySinceCharge", "Energy since charge"),
+        _ => AppStrings.Get("Settings.ChargingOrder.Power", "Charging power")
     };
 
     private void Save(ChargingStat[] updated, ChargingStat? moved = null, int direction = 0)

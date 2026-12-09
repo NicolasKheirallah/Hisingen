@@ -130,6 +130,31 @@ public sealed class VolvoHttpTransportTests
     }
 
     [TestMethod]
+    public async Task OptionalLogicalPathsMapToTheirConnectedVehicleEnergyAndLocationResources()
+    {
+        var handler = new FakeHandler();
+        var transport = NewTransport(handler);
+        var headers = new Dictionary<string, string> { ["vin"] = Vin };
+        (string Logical, string External)[] paths =
+        [
+            ("/now-status/statistics", $"/connected-vehicle/v2/vehicles/{Vin}/statistics"),
+            ("/now-status/brakes", $"/connected-vehicle/v2/vehicles/{Vin}/brakes"),
+            ("/now-status/warnings", $"/connected-vehicle/v2/vehicles/{Vin}/warnings"),
+            ("/now-status/engine-diagnostics", $"/connected-vehicle/v2/vehicles/{Vin}/engine"),
+            ("/now-status/energy-capabilities", $"/energy/v2/vehicles/{Vin}/capabilities"),
+            ("/now-status/location", $"/location/v1/vehicles/{Vin}/location")
+        ];
+
+        foreach (var (logical, _) in paths)
+        {
+            await transport.SendAsync(logical, headers, null, CancellationToken.None);
+        }
+
+        CollectionAssert.AreEqual(paths.Select(path => path.External).ToArray(),
+            handler.Requests.Select(request => request.RequestUri!.AbsolutePath).ToArray());
+    }
+
+    [TestMethod]
     public async Task ARateLimitedGetMapsRetryAfterAndErrorCodeIntoTheResponse()
     {
         var handler = new FakeHandler();

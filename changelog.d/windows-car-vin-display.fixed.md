@@ -1,0 +1,1 @@
+- **The Car page now shows the full VIN unless privacy redaction is on.** The VIN line used to mask the middle unconditionally; copy, the report and the handover export still take the same value, and redaction keeps showing the withheld marker.

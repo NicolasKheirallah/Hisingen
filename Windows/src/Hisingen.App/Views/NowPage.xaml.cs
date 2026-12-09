@@ -21,12 +21,14 @@ namespace Hisingen.App.Views;
 /// <param name="IsActive">True while the card is running (climate, charging, air cleaning).</param>
 /// <param name="CanEditLimit">True when a limit card offers its pencil.</param>
 /// <param name="IsLocked">The reported lock state, independent of whether a command is available.</param>
+/// <param name="NumericValue">The reported limit value, for the accessibility range action.</param>
 public sealed record NowControlDetail(
     string? SubText = null,
     string? Verb = null,
     bool IsActive = false,
     bool CanEditLimit = false,
-    bool? IsLocked = null);
+    bool? IsLocked = null,
+    double? NumericValue = null);
 
 public sealed record NowChargingMetric(ChargingStat Stat, string Label, string Value);
 
@@ -56,11 +58,14 @@ public sealed record NowVehicleSnapshot(
     string? BatteryText = null,
     string? RangeText = null,
     string? ReadinessText = null,
+    string? RangeForecastText = null,
+    string? DepartureAdviceText = null,
     string? WeatherTemperatureText = null,
     string? WeatherConditionText = null,
     string? WeatherObservedText = null,
     string? AttentionText = null,
     string? ModelName = null,
+    string? ModelTitle = null,
     string? FreshnessText = null,
     string? ErrorText = null,
     IReadOnlyDictionary<NowQuickControl, string>? ControlStates = null,
@@ -68,12 +73,15 @@ public sealed record NowVehicleSnapshot(
     bool IsSignedIn = false,
     bool IsCached = false,
     bool IsOffline = false,
+    bool IsStale = false,
+    bool CommandsBusy = false,
     bool ReducedMotion = false,
     IReadOnlyDictionary<NowQuickControl, NowControlDetail>? ControlDetails = null,
     string? VehicleIdentityText = null,
     ChargingPlannerViewModel? Planner = null,
     HomeChargerViewModel? HomeCharger = null,
     CommandReceiptViewModel? Receipt = null,
+    IReadOnlyList<CommandReceiptViewModel>? Receipts = null,
     bool PrivacyRedaction = false,
     Uri? VehicleImage = null,
     IReadOnlyDictionary<NowCardKind, NowDetailCard>? DetailCards = null,
@@ -87,10 +95,24 @@ public sealed record NowVehicleSnapshot(
     IReadOnlySet<TabItemId>? SummaryCards = null,
     string? DepartureText = null,
     string? LatestChargingSessionText = null,
-    string? CommandDiscoveryError = null);
+    string? CommandDiscoveryError = null,
+    NowVehiclePresentation? Presentation = null);
 
 public sealed record NowDetailCard(string Heading, IReadOnlyList<string> Lines, ViewSurface? Destination = null,
     Uri? Link = null, bool HasReading = true, NowChargingDetail? Charging = null);
+
+/// <summary>
+/// The Appearance choices that move the title and badges. Text is already formatted by the
+/// domain presentation policy; the page only decides where each supplied value belongs.
+/// </summary>
+public sealed record NowVehiclePresentation(
+    string Title,
+    string? ModelBadge = null,
+    string? RegistrationBadge = null,
+    string ModelBadgePosition = "inline-header",
+    string RegistrationBadgePosition = "below-greeting",
+    string ReadingsPosition = "below",
+    string FirstReading = "battery");
 
 /// <summary>A tile's intent for the shell to dispatch. The view never sends a command itself.</summary>
 public sealed record NowCommandRequest(
@@ -112,6 +134,9 @@ public enum NowReceiptAction
 {
     Verify, Dismiss, Retry, Authorize, Undo, DismissFeedback
 }
+
+/// <summary>One receipt action together with the receipt it was raised for.</summary>
+public readonly record struct NowReceiptActionRequest(NowReceiptAction Action, string? ReceiptId);
 
 /// <summary>
 /// Now surface. The figures, the charge line and every control go through the shared placement
@@ -145,6 +170,8 @@ public sealed partial class NowPage : Page
     private readonly Dictionary<NowQuickControl, NowControlCard> controlCards = new();
 
     private NowVehicleSnapshot? snapshot;
+    private NowVehiclePresentation? presentation;
+    private string firstReading = "battery";
     private bool reducedMotion;
     private bool redactSensitive;
     private Storyboard? refreshCue;
@@ -184,8 +211,8 @@ public sealed partial class NowPage : Page
     /// <summary>An action on the mounted home-charger card, for the host to authorize.</summary>
     public event EventHandler<NowHomeChargerAction>? HomeChargerActionRequested;
 
-    /// <summary>An action on the mounted receipt card, for the host to authorize.</summary>
-    public event EventHandler<NowReceiptAction>? ReceiptActionRequested;
+    /// <summary>An action on a mounted receipt card, for the host to authorize.</summary>
+    public event EventHandler<NowReceiptActionRequest>? ReceiptActionRequested;
 
     public ViewNavigation Navigation { get; private set; } = ViewNavigation.Initial;
 
@@ -268,8 +295,6 @@ public sealed partial class NowPage : Page
         AutomationProperties.SetHelpText(SettingsRow, Text("NowOpenSettingsLabel.Text", "Open Settings"));
         AutomationProperties.SetName(EmptySettingsRow, Text("NowOpenSettingsLabel.Text", "Open Settings"));
         AutomationProperties.SetHelpText(EmptySettingsRow, Text("Account", "Add a car in Account settings"));
-        AutomationProperties.SetName(AttentionCarRow, Text("NowAttentionOpenCarLabel.Text", "Open in Car"));
-        AutomationProperties.SetHelpText(AttentionCarRow, Text("NowAttentionOpenCarLabel.Text", "Open in Car"));
     }
 
     private void Register(NowQuickControl control, NowControlCard card, string iconKey)
@@ -278,6 +303,7 @@ public sealed partial class NowPage : Page
         card.Tag = control;
         card.SetShown(false);
         card.Configure(iconKey);
+        card.AdjustRequested += (_, value) => AdjustControl(control, value);
     }
 
     /// <summary>
@@ -301,27 +327,33 @@ public sealed partial class NowPage : Page
         HomeChargerCardView.OpenPlanRequested += (_, _) =>
             HomeChargerActionRequested?.Invoke(this, NowHomeChargerAction.OpenPlan);
 
-        ReceiptCard.VerifyRequested += (_, _) =>
-            ReceiptActionRequested?.Invoke(this, NowReceiptAction.Verify);
-        ReceiptCard.DismissRequested += (_, _) =>
-            ReceiptActionRequested?.Invoke(this, NowReceiptAction.Dismiss);
-        ReceiptCard.RetryRequested += (_, _) =>
-            ReceiptActionRequested?.Invoke(this, NowReceiptAction.Retry);
-        ReceiptCard.AuthorizeRequested += (_, _) =>
-            ReceiptActionRequested?.Invoke(this, NowReceiptAction.Authorize);
-        ReceiptCard.UndoRequested += (_, _) =>
-            ReceiptActionRequested?.Invoke(this, NowReceiptAction.Undo);
-        ReceiptCard.DismissFeedbackRequested += (_, _) =>
-            ReceiptActionRequested?.Invoke(this, NowReceiptAction.DismissFeedback);
+        WireReceiptCard(ReceiptCard);
     }
+
+    private void WireReceiptCard(CommandReceiptCard card)
+    {
+        card.VerifyRequested += (_, _) => RaiseReceipt(card, NowReceiptAction.Verify);
+        card.DismissRequested += (_, _) => RaiseReceipt(card, NowReceiptAction.Dismiss);
+        card.RetryRequested += (_, _) => RaiseReceipt(card, NowReceiptAction.Retry);
+        card.AuthorizeRequested += (_, _) => RaiseReceipt(card, NowReceiptAction.Authorize);
+        card.UndoRequested += (_, _) => RaiseReceipt(card, NowReceiptAction.Undo);
+        card.DismissFeedbackRequested += (_, _) => RaiseReceipt(card, NowReceiptAction.DismissFeedback);
+    }
+
+    private void RaiseReceipt(CommandReceiptCard card, NowReceiptAction action) =>
+        ReceiptActionRequested?.Invoke(this, new NowReceiptActionRequest(
+            action, card.ViewModel?.ReceiptId));
 
     /// <summary>Feeds the mounted planner card from the host projection. Null hides the card.</summary>
     public void ApplyPlanner(ChargingPlannerViewModel? applied)
     {
         PlannerCard.ViewModel = applied ?? new ChargingPlannerViewModel();
         PlannerCard.ReducedMotion = reducedMotion;
-        PlannerCard.Visibility = Visible(applied is not null
-            && (snapshot?.EnabledFeatures?.Contains(NowFeatureFlag.ChargingDetails) ?? false));
+        var features = snapshot?.EnabledFeatures;
+        var hasElectricRange = snapshot?.Placement.Vehicle?.HasElectricRange == true;
+        var allowed = features?.Contains(NowFeatureFlag.SmartChargingPlanner) == true
+            || (hasElectricRange && features?.Contains(NowFeatureFlag.ChargingDetails) == true);
+        PlannerCard.Visibility = Visible(applied is not null && allowed);
     }
 
     /// <summary>Feeds the mounted home-charger card. Null hides the card; values come from the host.</summary>
@@ -333,12 +365,31 @@ public sealed partial class NowPage : Page
         HomeChargerCardView.Visibility = Visible(applied is not null);
     }
 
-    /// <summary>Feeds the mounted receipt card. No receipt hides the card; nothing is inferred.</summary>
-    public void ApplyReceipt(CommandReceiptViewModel? applied)
+    /// <summary>
+    /// Feeds the mounted receipt cards. The first receipt uses the fixed card; further receipts
+    /// get their own cards in order. No receipt hides the group; nothing is inferred.
+    /// </summary>
+    public void ApplyReceipts(IReadOnlyList<CommandReceiptViewModel>? applied)
     {
-        ReceiptCard.ViewModel = applied ?? new CommandReceiptViewModel();
+        var receipts = applied ?? Array.Empty<CommandReceiptViewModel>();
+        ReceiptCard.ViewModel = receipts.Count > 0 ? receipts[0] : new CommandReceiptViewModel();
         ReceiptCard.ReducedMotion = reducedMotion;
-        ReceiptCard.Visibility = Visible(applied is not null);
+        ReceiptCard.Visibility = Visible(receipts.Count > 0);
+        ExtraReceiptCards.Children.Clear();
+        foreach (var receipt in receipts.Skip(1))
+        {
+            var card = new CommandReceiptCard
+            {
+                ViewModel = receipt,
+                ReducedMotion = reducedMotion
+            };
+            WireReceiptCard(card);
+            ExtraReceiptCards.Children.Add(card);
+        }
+
+        var show = receipts.Count > 0;
+        ReceiptGroup.Visibility = Visible(show);
+        ExtraReceiptCards.Visibility = Visible(receipts.Count > 1);
     }
 
     /// <summary>
@@ -364,7 +415,7 @@ public sealed partial class NowPage : Page
         var features = current?.EnabledFeatures ?? AllFeatures;
         var hasVehicle = placement.Vehicle is { HasSelectedVehicle: true };
         var loading = current?.IsLoading == true;
-        var stale = current is { IsCached: true } or { IsOffline: true };
+        var stale = current is { IsCached: true } or { IsOffline: true } or { IsStale: true };
         var error = current?.ErrorText?.Trim() ?? string.Empty;
 
         LoadingRow.Visibility = Visible(loading);
@@ -382,7 +433,7 @@ public sealed partial class NowPage : Page
         {
             ApplyPlanner(null);
             ApplyHomeCharger(null);
-            ApplyReceipt(null);
+            ApplyReceipts(null);
             return;
         }
 
@@ -397,7 +448,13 @@ public sealed partial class NowPage : Page
             current.Placement.Vehicle, battery.HasValue, range.HasValue));
         HeroIdentity.Visibility = Visible(hero);
 
-        ModelTitle.Text = current.ModelName?.Trim() ?? string.Empty;
+        ApplyHeroPresentation(current.Presentation);
+        var titleText = current.Presentation?.Title?.Trim();
+        ModelTitle.Text = titleText is { Length: > 0 }
+            ? titleText
+            : current.ModelTitle?.Trim() is { Length: > 0 } fallbackTitle
+                ? fallbackTitle
+                : current.ModelName?.Trim() ?? string.Empty;
         ModelTitle.Visibility = Visible(ModelTitle.Text.Length > 0);
         RenderIdentity();
 
@@ -421,9 +478,11 @@ public sealed partial class NowPage : Page
         LatestSessionLine.Text = current.LatestChargingSessionText?.Trim() is { Length: > 0 } session
             ? session
             : Unavailable();
-        AttentionText.Text = FigureText(attention);
-        AttentionNotice.Visibility = Visible(attention.HasValue && Placed(current, TabItemId.VehicleAttention));
+        RenderAttention(current, attention);
 
+        var batteryAllowed = current.Placement.Vehicle?.HasElectricRange == true || battery.HasValue;
+        BatteryFigurePanel.Visibility = Visible(batteryAllowed);
+        ApplyFigureColumns();
         ApplyFigure(
             BatteryFigure, BatteryStateText, battery,
             Text("NowBatteryLabel.Text", "Battery"), current.IsLoading);
@@ -438,6 +497,13 @@ public sealed partial class NowPage : Page
             NowCardKind.Readiness, placement, features, current.ReadinessText);
         ReadinessLine.Text = readiness.HasValue ? readiness.Value! : Unavailable();
         ReadinessLine.Visibility = Visibility.Visible;
+        var outlook = string.Join(" · ", new[]
+        {
+            current.RangeForecastText?.Trim(),
+            current.DepartureAdviceText?.Trim()
+        }.Where(part => !string.IsNullOrWhiteSpace(part)));
+        OutlookLine.Text = outlook;
+        OutlookLine.Visibility = Visible(outlook.Length > 0);
 
         var weather = SurfaceReadouts.FromNowCard(
             NowCardKind.Weather, placement, features, current.WeatherTemperatureText);
@@ -445,6 +511,7 @@ public sealed partial class NowPage : Page
         WeatherButton.Visibility = Visible(current.SelectedCarId is not null
             && Placed(current, TabItemId.VehicleWeather)
             && weatherAvailability is NowCardAvailability.Drawable or NowCardAvailability.NotReported);
+        WeatherBlock.Visibility = WeatherButton.Visibility;
         WeatherTemperature.Text = FigureText(weather);
         WeatherDetail.Text = weather.HasValue ? ComposeWeather(current) : Text("NowReadingUnavailable", "Reading unavailable");
         WeatherDetail.Visibility = Visible(WeatherDetail.Text.Length > 0);
@@ -454,25 +521,91 @@ public sealed partial class NowPage : Page
         RenderControls(current, features);
         RenderDetailCards(current, features);
         RenderGarage(current);
-        TopRow.Visibility = Visible(GarageScroll.Visibility == Visibility.Visible
-            || WeatherButton.Visibility == Visibility.Visible);
+        TopRow.Visibility = Visible(GarageScroll.Visibility == Visibility.Visible);
 
         // The projection owns the reusable cards' values; the page only mounts them.
         ApplyPlanner(Placed(current, TabItemId.ControlsChargingPlanner) ? current.Planner : null);
         ApplyHomeCharger(Placed(current, TabItemId.VehicleHomeCharger) ? current.HomeCharger : null);
-        ApplyReceipt(Placed(current, TabItemId.VehicleReceipts) ? current.Receipt : null);
+        ApplyReceipts(Placed(current, TabItemId.VehicleReceipts)
+            ? current.Receipts ?? (current.Receipt is { } one ? new[] { one } : null)
+            : null);
     }
 
     private static Style? NowStyle(string key) =>
         Application.Current.Resources.TryGetValue(key, out var value) ? value as Style : null;
 
+    /// <summary>
+    /// One attention row per proved finding. Each row opens the Car section that explains it; an
+    /// unrecognised line still lands on the Car page instead of disappearing.
+    /// </summary>
+    private void RenderAttention(NowVehicleSnapshot current, SurfaceReadout attention)
+    {
+        AttentionRows.Children.Clear();
+        var show = attention.HasValue && Placed(current, TabItemId.VehicleAttention);
+        AttentionNotice.Visibility = Visible(show);
+        if (!show)
+        {
+            return;
+        }
+
+        var openLabel = Text("NowAttentionOpenCarLabel.Text", "Open in Car");
+        foreach (var row in NowAttentionPresentation.Decode(current.AttentionText))
+        {
+            var content = new Grid { ColumnSpacing = 8 };
+            content.ColumnDefinitions.Add(new ColumnDefinition());
+            content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            content.Children.Add(new TextBlock
+            {
+                Text = row.Text,
+                Style = NowStyle("HisBodyTextStyle"),
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            var arrow = new FontIcon
+            {
+                Glyph = "\uE76C",
+                FontSize = 14,
+                MirroredWhenRightToLeft = true,
+                Foreground = BrushFor("HisingenMutedBrush", Colors.Gray),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(arrow, 1);
+            content.Children.Add(arrow);
+
+            var button = new Button
+            {
+                Style = NowStyle("HisTextButtonStyle"),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Content = content
+            };
+            AutomationProperties.SetName(button, row.Text + ", " + openLabel);
+            AutomationProperties.SetHelpText(button, openLabel);
+            var anchor = row.AnchorId;
+            button.Click += (_, _) => RequestCarAnchor(anchor);
+            AttentionRows.Children.Add(button);
+        }
+    }
+
+    private void RequestCarAnchor(string? anchorId)
+    {
+        Navigation = Navigation.SelectTab(ViewSurface.Car, anchorId);
+        NavigateRequested?.Invoke(this, ViewSurface.Car);
+        if (anchorId is { Length: > 0 } anchor && Application.Current is App app)
+        {
+            app.OpenCarSection(anchor);
+        }
+    }
+
     private void RenderDetailCards(NowVehicleSnapshot current, IReadOnlySet<NowFeatureFlag> features)
     {
-        // The car chips and the weather share TopRow, which always leads the page. The readiness
-        // line lives in the departure row, so it is not mounted here.
+        // The car chips lead the page. Readiness and weather are composition cards too, so they
+        // mount below in the reader's saved order rather than in fixed rows.
         var mounted = new Dictionary<TabItemId, UIElement>
         {
             [TabItemId.VehicleHero] = HeroBlock,
+            [TabItemId.VehicleReadiness] = PlanRow,
+            [TabItemId.VehicleWeather] = WeatherBlock,
             [TabItemId.VehicleAttention] = AttentionNotice,
             [TabItemId.VehicleHomeCharger] = HomeChargerCardView,
             [TabItemId.VehicleReceipts] = ReceiptCard,
@@ -630,8 +763,8 @@ public sealed partial class NowPage : Page
             card.Heading,
             charging,
             summary,
-            current.ChargingState.IsActivelyCharging() && !current.IsCached && !current.IsOffline,
-            current.IsCached || current.IsOffline,
+            current.ChargingState.IsActivelyCharging() && !current.IsCached && !current.IsOffline && !current.IsStale,
+            current.IsCached || current.IsOffline || current.IsStale,
             reducedMotion,
             destination is not null ? DestinationLabel(destination.Value) : null,
             Text("NowBatteryLabel.Text", "Battery"),
@@ -675,16 +808,7 @@ public sealed partial class NowPage : Page
 
     private static bool Placed(NowVehicleSnapshot current, TabItemId item) => current.Layout?.Contains(item) ?? true;
 
-    private static TabItemId CardItem(NowCardKind kind) => kind switch
-    {
-        NowCardKind.Charging => TabItemId.VehicleCharging,
-        NowCardKind.FuelEngine => TabItemId.VehicleFuelEngine,
-        NowCardKind.Exceptions => TabItemId.VehicleExceptions,
-        NowCardKind.Openings => TabItemId.VehicleOpenings,
-        NowCardKind.Tyres => TabItemId.VehicleTyres,
-        NowCardKind.Location => TabItemId.VehicleLocation,
-        _ => TabItemId.VehicleHero
-    };
+    private static TabItemId CardItem(NowCardKind kind) => kind.VehicleItem();
 
     private void RenderGarage(NowVehicleSnapshot current)
     {
@@ -762,12 +886,7 @@ public sealed partial class NowPage : Page
 
         HeroFigureGrid.ColumnSpacing = stacked ? 0d : 24d;
         HeroFigureGrid.RowSpacing = stacked ? 16d : 0d;
-        Grid.SetRow(BatteryFigurePanel, 0);
-        Grid.SetColumn(BatteryFigurePanel, 0);
-        Grid.SetColumnSpan(BatteryFigurePanel, stacked ? 2 : 1);
-        Grid.SetRow(RangeFigurePanel, stacked ? 1 : 0);
-        Grid.SetColumn(RangeFigurePanel, stacked ? 0 : 1);
-        Grid.SetColumnSpan(RangeFigurePanel, stacked ? 2 : 1);
+        ApplyFigureColumns(stacked);
 
         BatteryFigure.FontSize = fontSize;
         BatteryFigure.LineHeight = fontSize * 1.08d;
@@ -865,27 +984,29 @@ public sealed partial class NowPage : Page
 
             var title = Title(control);
             var reason = BlockReason(control, current, features, applicable);
-            var hasIntent = current.CommandIntents?.ContainsKey(control) == true;
+            var hasIntent = current.CommandIntents?.ContainsKey(control) == true
+                && !current.CommandsBusy;
             if (draws && !hasIntent)
             {
-                reason = current.CommandDiscoveryError ?? (
+                reason = current.CommandsBusy
+                    ? Text("NowControlCommandPending",
+                        "Another vehicle command is still pending. Check its status before trying again.")
+                    : current.CommandDiscoveryError ?? (
                     control == NowQuickControl.Charging && current.ChargingState.IsActivelyCharging()
                         ? Text("NowControlChargingNeedsOverride",
                             "Charging follows the car's schedule. Resume is available after a remote charge override.")
-                        : current.IsCached || current.IsOffline
+                        : current.IsCached || current.IsOffline || current.IsStale
                             ? Text("NowControlNeedsFreshReading", "Refresh the car to use this control")
                             : Text("NowControlNeedsAuthorizationOrReading",
                                 "Check remote command authorization and the car's latest reading"));
             }
-            var active = draws && !current.IsCached && !current.IsOffline && ((detail?.IsActive ?? false)
+            var active = draws && !current.IsCached && !current.IsOffline && !current.IsStale && !current.CommandsBusy && ((detail?.IsActive ?? false)
                 || (control == NowQuickControl.Charging
                     && current.ChargingState.IsActivelyCharging()));
             var canEdit = draws && (detail?.CanEditLimit ?? false)
                 && current.CommandIntents?.ContainsKey(control) == true
                 && control is NowQuickControl.ChargeLimit or NowQuickControl.CurrentLimit;
-            var icon = control == NowQuickControl.Locks && detail?.IsLocked is { } locked
-                ? locked ? "NowIconLocks" : "NowIconLocksOpen"
-                : null;
+            var icon = control == NowQuickControl.Locks ? NowLockGlyph.For(detail?.IsLocked) : null;
             var symbolMotion = active
                 ? control switch
                 {
@@ -912,6 +1033,9 @@ public sealed partial class NowPage : Page
                 current.SendingControls?.Contains(control) == true,
                 current.AwaitingControls?.Contains(control) == true,
                 icon);
+            card.SetAdjustment(
+                canEdit ? detail?.NumericValue : null,
+                canEdit ? current.CommandIntents?.GetValueOrDefault(control)?.NumericRange : null);
             if (draws)
             {
                 card.SetShown(true, entranceIndex++);
@@ -968,6 +1092,8 @@ public sealed partial class NowPage : Page
             Text("NowStatusCached.Text", "Offline copy"),
         var value when value == Reason("offline", "offline status") =>
             Text("NowStatusOffline.Text", "Offline"),
+        var value when value == Reason("stale", "stale status") =>
+            Text("NowStatusStale.Text", "Stale reading"),
         var value when value == Reason("not-reported", "not reported status") =>
             Text("NowStatusNotReported.Text", "Not reported"),
         var value when value == Reason("switched-off", "switched off status") =>
@@ -983,14 +1109,133 @@ public sealed partial class NowPage : Page
     private void RenderIdentity()
     {
         var identity = snapshot?.VehicleIdentityText?.Trim() ?? string.Empty;
-        IdentityLine.Text = identity.Length == 0
+        var plateShown = presentation?.RegistrationBadge is not null
+            && presentation.RegistrationBadgePosition != "hidden";
+        IdentityLine.Text = identity.Length == 0 || plateShown
             ? string.Empty
             : redactSensitive ? "••••••••" : identity;
-        IdentityLine.Visibility = Visible(identity.Length > 0);
+        IdentityLine.Visibility = Visible(IdentityLine.Text.Length > 0);
         AutomationProperties.SetHelpText(IdentityLine,
             redactSensitive && identity.Length > 0
                 ? Text("NowIdentityRedacted.Text", "Vehicle identifier hidden")
                 : string.Empty);
+    }
+
+    /// <summary>
+    /// Places the label and plate badges where Appearance asks, and orders the readings around
+    /// the car. Every supplied value is drawn once; a missing badge leaves its slot collapsed.
+    /// </summary>
+    private void ApplyHeroPresentation(NowVehiclePresentation? value)
+    {
+        presentation = value;
+        var modelPosition = value?.ModelBadgePosition ?? "inline-header";
+        var platePosition = value?.RegistrationBadgePosition ?? "below-greeting";
+        var model = value?.ModelBadge;
+        var plate = value?.RegistrationBadge;
+
+        InlineModelBadgeText.Text = model ?? string.Empty;
+        InlineRegistrationBadgeText.Text = plate ?? string.Empty;
+        SubheadlineModelBadgeText.Text = model ?? string.Empty;
+        SubheadlineRegistrationBadgeText.Text = plate ?? string.Empty;
+
+        InlineModelBadge.Visibility = Visible(model is not null && modelPosition == "inline-header");
+        InlineRegistrationBadge.Visibility = Visible(plate is not null && platePosition == "inline-header");
+        InlineBadges.Visibility = Visible(InlineModelBadge.Visibility == Visibility.Visible
+            || InlineRegistrationBadge.Visibility == Visibility.Visible);
+        SubheadlineModelBadge.Visibility = Visible(model is not null && modelPosition == "subheadline");
+        SubheadlineRegistrationBadge.Visibility = Visible(plate is not null
+            && platePosition is "below-greeting" or "plate-pill");
+
+        StageTopLeftBadges.Children.Clear();
+        StageTopRightBadges.Children.Clear();
+        AddStageBadge(StageTopLeftBadges, model, modelPosition, "top-left-overlay");
+        AddStageBadge(StageTopLeftBadges, plate, platePosition, "top-left-overlay");
+        AddStageBadge(StageTopRightBadges, model, modelPosition, "top-right-overlay");
+        AddStageBadge(StageTopRightBadges, plate, platePosition, "top-right-overlay");
+        StageTopLeftBadges.Visibility = Visible(StageTopLeftBadges.Children.Count > 0);
+        StageTopRightBadges.Visibility = Visible(StageTopRightBadges.Children.Count > 0);
+
+        firstReading = value?.FirstReading == "range" ? "range" : "battery";
+        ApplyEnergyLayout();
+        ApplyFigureColumns();
+    }
+
+    private void AddStageBadge(StackPanel host, string? text, string position, string wanted)
+    {
+        if (text is null || position != wanted)
+        {
+            return;
+        }
+
+        host.Children.Add(new Border
+        {
+            Style = NowStyle("HisIdentityBadgeStyle"),
+            Child = new TextBlock
+            {
+                Text = text,
+                Style = NowStyle("HisLabelTextStyle")
+            }
+        });
+    }
+
+    /// <summary>
+    /// The saved readings position. Side-by-side falls back to the default stack when the
+    /// window is too narrow to keep both figures readable.
+    /// </summary>
+    private void ApplyEnergyLayout()
+    {
+        var position = presentation?.ReadingsPosition ?? "below";
+        var width = HeroEnergyLayout.ActualWidth;
+        if (position is "left" or "right" && width > 0 && width < 720)
+        {
+            position = "below";
+        }
+
+        var sideBySide = position is "left" or "right";
+        HeroEnergyLayout.RowSpacing = sideBySide ? 0 : 24;
+        HeroEnergyLayout.ColumnSpacing = sideBySide ? 32 : 0;
+
+        Grid.SetRow(VehicleStage, position == "above" ? 1 : 0);
+        Grid.SetColumn(VehicleStage, position == "right" ? 0 : position == "left" ? 1 : 0);
+        Grid.SetColumnSpan(VehicleStage, sideBySide ? 1 : 2);
+        Grid.SetRow(HeroFigures, position == "above" ? 0 : sideBySide ? 0 : 1);
+        Grid.SetColumn(HeroFigures, position == "left" ? 0 : sideBySide ? 1 : 0);
+        Grid.SetColumnSpan(HeroFigures, sideBySide ? 1 : 2);
+        VehicleStage.VerticalAlignment = sideBySide ? VerticalAlignment.Center : VerticalAlignment.Stretch;
+    }
+
+    private void OnHeroEnergyLayoutSizeChanged(object sender, SizeChangedEventArgs e) => ApplyEnergyLayout();
+
+    private void ApplyFigureColumns(bool? stackedOverride = null)
+    {
+        if (BatteryFigurePanel.Visibility != Visibility.Visible)
+        {
+            Grid.SetColumn(RangeFigurePanel, 0);
+            Grid.SetColumnSpan(RangeFigurePanel, 2);
+            return;
+        }
+
+        var textScale = Math.Max(1d, NowMotion.TextScaleFactor);
+        var stacked = stackedOverride
+            ?? (HeroFigureGrid.ActualWidth > 0 && HeroFigureGrid.ActualWidth < 480d * textScale);
+        if (stacked)
+        {
+            Grid.SetRow(BatteryFigurePanel, 0);
+            Grid.SetColumn(BatteryFigurePanel, 0);
+            Grid.SetColumnSpan(BatteryFigurePanel, 2);
+            Grid.SetRow(RangeFigurePanel, 1);
+            Grid.SetColumn(RangeFigurePanel, 0);
+            Grid.SetColumnSpan(RangeFigurePanel, 2);
+            return;
+        }
+
+        var batteryFirst = firstReading != "range";
+        Grid.SetRow(BatteryFigurePanel, 0);
+        Grid.SetRow(RangeFigurePanel, 0);
+        Grid.SetColumn(BatteryFigurePanel, batteryFirst ? 0 : 1);
+        Grid.SetColumn(RangeFigurePanel, batteryFirst ? 1 : 0);
+        Grid.SetColumnSpan(BatteryFigurePanel, 1);
+        Grid.SetColumnSpan(RangeFigurePanel, 1);
     }
 
     private static string ComposeFreshness(NowVehicleSnapshot current)
@@ -1001,7 +1246,7 @@ public sealed partial class NowPage : Page
             parts.Add(current.FreshnessText!.Trim());
         }
 
-        if (current.IsCached || current.IsOffline)
+        if (current.IsCached || current.IsOffline || current.IsStale)
         {
             parts.Add(NowResources.Get("HomeChargerLastKnown", "Text", "Last known readings"));
         }
@@ -1262,6 +1507,32 @@ public sealed partial class NowPage : Page
         {
             LimitEditRequested?.Invoke(this, control);
         }
+    }
+
+    /// <summary>
+    /// An assistive-technology range action uses the same command intent the pencil dialog builds:
+    /// the value is checked against what the car advertised and the host's authority still gates it.
+    /// </summary>
+    private void AdjustControl(NowQuickControl control, double value)
+    {
+        if (snapshot is not { } current
+            || control is not (NowQuickControl.ChargeLimit or NowQuickControl.CurrentLimit)
+            || current.CommandIntents?.GetValueOrDefault(control) is not { NumericRange: { } range } intent
+            || NowLimitAutomation.Requested(value, range) is not { } adjusted)
+        {
+            return;
+        }
+
+        var parameter = control == NowQuickControl.ChargeLimit ? "percent" : "amps";
+        var parameters = new Dictionary<string, string>(intent.Parameters, StringComparer.Ordinal)
+        {
+            [parameter] = adjusted.ToString(CultureInfo.InvariantCulture)
+        };
+        CommandRequested?.Invoke(this, intent with
+        {
+            VehicleId = current.SelectedCarId,
+            Parameters = parameters
+        });
     }
 
     private void OpenAccountSettingsClick(object sender, RoutedEventArgs e) => RaiseSettings("account");

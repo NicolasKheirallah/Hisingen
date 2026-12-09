@@ -49,7 +49,16 @@ public sealed class PlanScheduleCommandTests
         Assert.AreEqual("06:15", command.Value.Parameters["stop"]);
         Assert.IsNull(PlanScheduleCommand.Create(Car, valid with { EndHour = null }, false));
         Assert.IsNull(PlanScheduleCommand.Create(Car, valid with { Weekdays = [PlanWeekday.Monday] }, false));
+        Assert.IsNull(PlanScheduleCommand.Create(Car,
+            valid with { EndHour = valid.StartHour, EndMinute = valid.StartMinute }, false));
         Assert.IsNull(PlanScheduleCommand.Create(Car, valid, true));
+
+        var newClimate = PlanScheduleCommand.Create(Car, new PlanSchedule(
+            ScheduleKind.Climate, StartHour: 7, StartMinute: 30,
+            Weekdays: [PlanWeekday.Monday]), false);
+        Assert.IsNotNull(newClimate);
+        Assert.AreEqual(CommandCase.SetClimateTimer, newClimate.Value.Case);
+        Assert.IsFalse(newClimate.Value.Parameters.ContainsKey("id"));
         Assert.IsNull(PlanScheduleCommand.Create(Car, new PlanSchedule(ScheduleKind.Climate,
             BackendId: "timer", StartHour: 7, StartMinute: 0,
             Weekdays: [(PlanWeekday)0]), false));

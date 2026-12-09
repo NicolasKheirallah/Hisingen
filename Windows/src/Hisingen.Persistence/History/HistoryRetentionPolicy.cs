@@ -23,7 +23,8 @@ public static class HistoryEraseScopeRules
         // metadata are the low-volume summaries that outlive a sample prune.
         // The source sample erase touches only charging samples and telemetry/consumption
         // records; warnings and cache are handled by their own retention rules.
-        HistoryEraseScope.Samples => kind is HistoryKind.ChargingSample or HistoryKind.ConsumptionUnit,
+        HistoryEraseScope.Samples => kind is HistoryKind.ChargingSample or HistoryKind.ConsumptionUnit
+            or HistoryKind.BatteryLevel or HistoryKind.EnergyBreakdown,
         // Deliberately broader than the source's two column updates: every payload is scrubbed
         // before it can be exported, except the market/cache tier which holds no coordinates.
         HistoryEraseScope.Locations => kind != HistoryKind.Cache,
@@ -75,7 +76,7 @@ public sealed class HistoryRetentionPolicy
             {
                 HistoryKind.ChargingSession or HistoryKind.Health
                     or HistoryKind.Fuel or HistoryKind.Maintenance or HistoryKind.TripPurpose
-                    or HistoryKind.HiddenTrip => 730,
+                    or HistoryKind.HiddenTrip or HistoryKind.SoftwareVersion => 730,
                 // Without an explicit picker value the source's manual retention default is 90 days.
                 HistoryKind.ChargingSample => 90,
                 HistoryKind.ConsumptionUnit => 365,
@@ -83,6 +84,11 @@ public sealed class HistoryRetentionPolicy
                 HistoryKind.Warning => 365,
                 HistoryKind.Diagnostic => 1,
                 HistoryKind.Cache => 7,
+                HistoryKind.TyrePressure => 365,
+                HistoryKind.AirQuality => 365,
+                HistoryKind.CabinClimate => 180,
+                HistoryKind.Connectivity => 180,
+                HistoryKind.BatteryLevel or HistoryKind.EnergyBreakdown => 365,
                 _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown history kind.")
             };
 

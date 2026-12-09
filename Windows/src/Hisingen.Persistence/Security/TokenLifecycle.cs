@@ -1,4 +1,10 @@
+using System.Security.Cryptography;
+using System.Text;
+
 namespace Hisingen.Persistence.Security;
+
+/// <summary>A refresh token that was already rotated was presented again: fail closed.</summary>
+public sealed class TokenReplayException(string message) : InvalidOperationException(message);
 
 public static class TokenLifetimePolicy
 {
@@ -41,10 +47,17 @@ public sealed class TokenLifecycle
     public sealed record Policy(Func<double, double> RenewalMargin, TimeSpan MinimumRegrantInterval);
 
     private const int AppliedFlightMemory = 8;
+    private const int RetiredTokenMemory = 8;
+    private static readonly TimeSpan DefaultRefreshLockTimeout = TimeSpan.FromSeconds(30);
     private readonly object gate = new();
     private readonly Policy policy;
     private readonly Action<string>? persist;
     private readonly Func<Exception, bool>? isDeadGrant;
+    private readonly Func<string?>? readPersisted;
+    private readonly TimeSpan refreshLockTimeout;
+    private readonly List<string> retiredTokens = [];
+    private long generation;
+    private bool replayDetected;
     private string? accessToken;
     private string? refreshToken;
     private string? unstoredRefreshToken;
@@ -61,11 +74,19 @@ public sealed class TokenLifecycle
     public TokenLifecycle(
         Policy policy,
         Action<string>? persist = null,
-        Func<Exception, bool>? isDeadGrant = null)
+        Func<Exception, bool>? isDeadGrant = null,
+        Func<string?>? readPersisted = null,
+        TimeSpan? refreshLockTimeout = null)
     {
         this.policy = policy ?? throw new ArgumentNullException(nameof(policy));
         this.persist = persist;
         this.isDeadGrant = isDeadGrant;
+        this.readPersisted = readPersisted;
+        this.refreshLockTimeout = refreshLockTimeout ?? DefaultRefreshLockTimeout;
+        if (this.refreshLockTimeout <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(refreshLockTimeout));
+        }
     }
 
     /// <summary>
@@ -99,7 +120,8 @@ public sealed class TokenLifecycle
                 store.Delete(scope);
                 created!.Reset();
                 return true;
-            });
+            },
+            () => store.Read(scope));
         return created;
     }
 
@@ -147,6 +169,28 @@ public sealed class TokenLifecycle
         get { lock (gate) return unstoredRefreshToken is not null; }
     }
 
+    /// <summary>The rotation generation. Every refresh-token rotation and observed cross-process
+    /// rotation advances it, so a caller can tell that the credential it read is stale.</summary>
+    public long Generation
+    {
+        get { lock (gate) return generation; }
+    }
+
+    /// <summary>True after an already-retired refresh token was presented. That grant is refused.</summary>
+    public bool ReplayDetected
+    {
+        get { lock (gate) return replayDetected; }
+    }
+
+    public bool IsRetired(string? token)
+    {
+        lock (gate)
+        {
+            return !string.IsNullOrWhiteSpace(token)
+                && retiredTokens.Contains(Fingerprint(token), StringComparer.Ordinal);
+        }
+    }
+
     public async Task<Outcome> Refresh(
         Reason reason,
         DateTimeOffset now,
@@ -157,8 +201,10 @@ public sealed class TokenLifecycle
         ArgumentNullException.ThrowIfNull(epochIsCurrent);
         ArgumentNullException.ThrowIfNull(grant);
 
-        Task<Grant> flight;
-        Guid id;
+        Task<Grant>? flight = null;
+        Guid id = Guid.Empty;
+        CancellationTokenSource? replayCancellation = null;
+        var replay = false;
         lock (gate)
         {
             if (!NeedsGrant(reason, rejectedToken, now))
@@ -166,7 +212,15 @@ public sealed class TokenLifecycle
                 return Outcome.NotNeeded;
             }
 
-            if (inFlightTask is { } existing)
+            // A refresh token this lifecycle already rotated away is a replay, not a credential
+            // to spend again. Fail closed and drop the stale copy instead of asking the server.
+            if (refreshToken is not null && IsRetiredLocked(refreshToken))
+            {
+                replay = true;
+                replayDetected = true;
+                replayCancellation = ResetLocked(keepRefreshToken: false, keepAccessToken: false);
+            }
+            else if (inFlightTask is { } existing)
             {
                 flight = existing;
                 id = inFlightId!.Value;
@@ -175,16 +229,26 @@ public sealed class TokenLifecycle
             {
                 id = Guid.NewGuid();
                 var cancellation = new CancellationTokenSource();
-                flight = Task.Run(grant, cancellation.Token);
+                var protectedToken = refreshToken;
+                flight = Task.Run(
+                    () => RunGrantExclusive(grant, protectedToken, cancellation.Token),
+                    cancellation.Token);
                 inFlightId = id;
                 inFlightTask = flight;
                 inFlightCancellation = cancellation;
             }
         }
 
+        if (replay)
+        {
+            replayCancellation?.Cancel();
+            replayCancellation?.Dispose();
+            return Outcome.DeadGrant;
+        }
+
         try
         {
-            var result = await flight.ConfigureAwait(false);
+            var result = await flight!.ConfigureAwait(false);
             var current = epochIsCurrent();
             if (!AdoptIfCurrent(result, id, now, current))
             {
@@ -232,6 +296,69 @@ public sealed class TokenLifecycle
             }
         }
     }
+
+    /// <summary>
+    /// Runs one grant on a dedicated thread while holding the named cross-process lock for the
+    /// token being rotated. Reloading the persisted token under the lock lets a second process
+    /// adopt a rotation that landed while it waited instead of replaying the token it started with.
+    /// </summary>
+    private Grant RunGrantExclusive(
+        Func<Task<Grant>> grant, string? protectedToken, CancellationToken cancellationToken)
+    {
+        var token = protectedToken;
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            using var lease = TokenRefreshMutex.Acquire(token, refreshLockTimeout, cancellationToken);
+            var persisted = readPersisted?.Invoke();
+            if (!string.IsNullOrWhiteSpace(persisted)
+                && !string.Equals(persisted, token, StringComparison.Ordinal))
+            {
+                lock (gate)
+                {
+                    refreshToken = persisted;
+                    unstoredRefreshToken = null;
+                    persistenceState = persist is null
+                        ? PersistenceState.NotConfigured
+                        : PersistenceState.Durable;
+                    generation++;
+                }
+
+                token = persisted;
+                continue;
+            }
+
+            return grant().GetAwaiter().GetResult();
+        }
+
+        throw new InvalidOperationException(
+            "The refresh token kept changing before its cross-process lock was acquired.");
+    }
+
+    private bool IsRetiredLocked(string token) =>
+        retiredTokens.Contains(Fingerprint(token), StringComparer.Ordinal);
+
+    private void RetireLocked(string? token)
+    {
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            return;
+        }
+
+        var fingerprint = Fingerprint(token);
+        if (retiredTokens.Contains(fingerprint, StringComparer.Ordinal))
+        {
+            return;
+        }
+
+        retiredTokens.Add(fingerprint);
+        while (retiredTokens.Count > RetiredTokenMemory)
+        {
+            retiredTokens.RemoveAt(0);
+        }
+    }
+
+    private static string Fingerprint(string token) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 
     private bool NeedsGrant(Reason reason, string? rejectedToken, DateTimeOffset now)
     {
@@ -289,6 +416,17 @@ public sealed class TokenLifecycle
             }
 
             var previous = refreshToken;
+            if (result.RefreshToken is { } incoming
+                && !string.Equals(incoming, previous, StringComparison.Ordinal)
+                && IsRetiredLocked(incoming))
+            {
+                // A server (or a hostile response) handed back a credential this lifecycle already
+                // rotated away. Never persist or use it.
+                replayDetected = true;
+                throw new TokenReplayException(
+                    "The token exchange returned a refresh token that was already rotated.");
+            }
+
             var renewable = result.RefreshToken ?? previous;
             if (renewable is not null
                 && (renewable != previous || unstoredRefreshToken == renewable))
@@ -298,6 +436,13 @@ public sealed class TokenLifecycle
             else if (renewable is not null && persist is not null)
             {
                 persistenceState = PersistenceState.Durable;
+            }
+
+            if (previous is not null
+                && !string.Equals(renewable, previous, StringComparison.Ordinal))
+            {
+                RetireLocked(previous);
+                generation++;
             }
 
             accessToken = result.AccessToken;
@@ -317,6 +462,15 @@ public sealed class TokenLifecycle
         lock (gate)
         {
             var previous = refreshToken;
+            if (result.RefreshToken is { } incoming
+                && !string.Equals(incoming, previous, StringComparison.Ordinal)
+                && IsRetiredLocked(incoming))
+            {
+                replayDetected = true;
+                throw new TokenReplayException(
+                    "A refresh token that was already rotated was offered for adoption.");
+            }
+
             var renewable = result.RefreshToken ?? previous;
             if (renewable is not null
                 && (renewable != previous || unstoredRefreshToken == renewable))
@@ -326,6 +480,13 @@ public sealed class TokenLifecycle
             else if (renewable is not null && persist is not null)
             {
                 persistenceState = PersistenceState.Durable;
+            }
+
+            if (previous is not null
+                && !string.Equals(renewable, previous, StringComparison.Ordinal))
+            {
+                RetireLocked(previous);
+                generation++;
             }
 
             accessToken = result.AccessToken;
@@ -342,9 +503,20 @@ public sealed class TokenLifecycle
         CancellationTokenSource? cancelled;
         lock (gate)
         {
-            var sameCredential = refreshToken == incomingRefreshToken;
-            cancelled = ResetLocked(keepRefreshToken: sameCredential, keepAccessToken: sameCredential);
-            refreshToken = incomingRefreshToken;
+            if (IsRetiredLocked(incomingRefreshToken))
+            {
+                // A process that restored an old token after another process rotated it must not
+                // spend the retired credential. Drop memory and let the provider ask for sign-in.
+                replayDetected = true;
+                cancelled = ResetLocked(keepRefreshToken: false, keepAccessToken: false);
+                refreshToken = null;
+            }
+            else
+            {
+                var sameCredential = refreshToken == incomingRefreshToken;
+                cancelled = ResetLocked(keepRefreshToken: sameCredential, keepAccessToken: sameCredential);
+                refreshToken = incomingRefreshToken;
+            }
         }
 
         cancelled?.Cancel();
@@ -410,6 +582,9 @@ public sealed class TokenLifecycle
             refreshToken = null;
             unstoredRefreshToken = null;
             persistenceState = PersistenceState.NotConfigured;
+            // A deliberate reset starts a new rotation chain; a replay check still reports the
+            // generation that was observed before it.
+            retiredTokens.Clear();
         }
 
         return cancelled;
@@ -445,6 +620,97 @@ public sealed class TokenLifecycle
             || result.RefreshToken is not null && string.IsNullOrWhiteSpace(result.RefreshToken))
         {
             throw new InvalidOperationException("The token exchange returned an invalid grant.");
+        }
+    }
+
+    /// <summary>
+    /// A named, cross-process lock for one refresh token. The grant runs on the acquiring thread
+    /// (the lifecycle invokes it synchronously inside its flight), so the mutex is released by the
+    /// same thread that owns it. A timeout refuses the rotation rather than racing another process.
+    /// </summary>
+    private sealed class TokenRefreshMutex : IDisposable
+    {
+        private readonly Mutex? mutex;
+        private readonly bool owned;
+
+        private TokenRefreshMutex(Mutex? mutex, bool owned)
+        {
+            this.mutex = mutex;
+            this.owned = owned;
+        }
+
+        public static TokenRefreshMutex Acquire(
+            string? token, TimeSpan timeout, CancellationToken cancellationToken)
+        {
+            if (string.IsNullOrWhiteSpace(token))
+            {
+                return new TokenRefreshMutex(null, false);
+            }
+
+            var name = "Local\\Hisingen.TokenRefresh." + Fingerprint(token)[..32];
+            Mutex mutex;
+            try
+            {
+                mutex = new Mutex(initiallyOwned: false, name);
+            }
+            catch (Exception exception) when (exception is UnauthorizedAccessException
+                or IOException or WaitHandleCannotBeOpenedException)
+            {
+                // A platform that refuses named mutexes still gets the in-process single flight.
+                return new TokenRefreshMutex(null, false);
+            }
+
+            var deadline = DateTimeOffset.UtcNow + timeout;
+            while (true)
+            {
+                try
+                {
+                    if (mutex.WaitOne(TimeSpan.FromMilliseconds(100)))
+                    {
+                        return new TokenRefreshMutex(mutex, true);
+                    }
+                }
+                catch (AbandonedMutexException)
+                {
+                    // The previous owner died mid-rotation; the persisted token is the authority.
+                    return new TokenRefreshMutex(mutex, true);
+                }
+
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    mutex.Dispose();
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                if (DateTimeOffset.UtcNow >= deadline)
+                {
+                    mutex.Dispose();
+                    throw new TimeoutException(
+                        "Another process held the refresh-token lock for too long.");
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            if (mutex is null)
+            {
+                return;
+            }
+
+            if (owned)
+            {
+                try
+                {
+                    mutex.ReleaseMutex();
+                }
+                catch (ApplicationException)
+                {
+                    // The lease is already effectively released; disposal still frees the handle.
+                }
+            }
+
+            mutex.Dispose();
         }
     }
 }

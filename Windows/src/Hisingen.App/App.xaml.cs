@@ -41,7 +41,7 @@ public sealed partial class App : Application
     private const string InstanceKey = "Hisingen.Windows";
 
     // Must match the SchemaVersion constants in VehicleHistoryStore and TripHistoryStore.
-    private const int VehicleHistoryStoreSchemaVersion = 3;
+    private const int VehicleHistoryStoreSchemaVersion = 4;
     private const int TripHistoryStoreSchemaVersion = 2;
 
     // A forwarded command may wait on a confirmation prompt, so the second launch waits this long.
@@ -118,6 +118,7 @@ public sealed partial class App : Application
     // Roots the UISettings that owns the AnimationsEnabledChanged subscription; without a managed
     // reference the event source can be collected and reduced-motion changes stop propagating.
     private Windows.UI.ViewManagement.UISettings? animationSettings;
+    private WindowsPackageUpdater? packageUpdater;
     private ResourceLoader? shellResources;
     private readonly FileLog? fileLog;
     private LaunchAtLoginController? launchAtLogin;
@@ -146,8 +147,13 @@ public sealed partial class App : Application
     // The saved control list defaults to every case so a capability can light a tile without a
     // separate settings write. An intentional empty value still means no controls.
     internal static readonly PreferenceDescriptor<string> NowControlsKey =
-        new("now_controls", NowQuickControls.Serialize(NowQuickControls.All),
+        new("now_quick_controls", NowQuickControls.Serialize(NowQuickControls.Defaults),
             value => NowQuickControls.Serialize(NowQuickControls.ParseStored(value)), transferable: false);
+
+    /// <summary>The pre-parity key. Read once at startup so an upgrade keeps the reader's order.</summary>
+    internal static readonly PreferenceDescriptor<string> LegacyNowControlsKey =
+        new("now_controls", string.Empty,
+            value => value ?? string.Empty, transferable: false);
 
     internal static readonly PreferenceDescriptor<string> TrayControlsKey =
         new(Identifier("tray_controls", "tray controls preference"),
@@ -180,12 +186,14 @@ public sealed partial class App : Application
     /// <summary>Raised when the saved panel size or density changes. The host applies the preset.</summary>
     public event Action<ShellLayoutPreset>? ShellPresetChanged;
 
-    /// <summary>Raised when the privacy-redaction preference changes.</summary>
-    public event Action<bool>? PrivacyRedactionChanged;
-
     public App()
     {
         InitializeComponent();
+
+        // The Volvo sign-in asks the reader's Settings opt-in when a request starts. The closure
+        // reads the store lazily, so it is valid before InitializeSubsystems opens preferences.
+        VolvoSignInHost.RestrictedScopesWanted = () =>
+            preferences?.Get(SettingsParityPreferences.RestrictedVolvoScopes) == true;
         try
         {
             var log = UnhandledExceptionHooks.Install(this, Path.Combine(DataDirectory, "Logs"));
@@ -226,6 +234,7 @@ public sealed partial class App : Application
             }
 
             InitializeSubsystems();
+            TryRun("preference-aliases", MigrateSettingsAliases);
             if (cliRequested)
             {
                 // A CLI invocation is a one-shot command; no GUI window is needed.
@@ -349,9 +358,8 @@ public sealed partial class App : Application
     }
 
     /// <summary>
-    /// Applies the stored interface language to the WinUI resource qualifier and the managed
-    /// cultures before any string or date is formatted. An absent or "system" choice is a no-op,
-    /// and a failed platform call leaves the system language in charge.
+    /// Applies the stored language through the one Platform helper, never a parallel copy. An
+    /// absent or "system" choice leaves the system language in charge.
     /// </summary>
     private void ApplyInterfaceLanguage()
     {
@@ -366,19 +374,7 @@ public sealed partial class App : Application
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(choice) || choice == "system")
-        {
-            return;
-        }
-
-        TryRun("interface-language", () =>
-        {
-            var locale = LocaleCatalog.Resolve(choice);
-            Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = locale.WindowsQualifier;
-            var culture = new CultureInfo(locale.WindowsQualifier);
-            CultureInfo.DefaultThreadCurrentCulture = culture;
-            CultureInfo.DefaultThreadCurrentUICulture = culture;
-        });
+        AppLanguage.ApplyPreference(choice);
     }
 
     private string Localized(string key, string format, object argument)

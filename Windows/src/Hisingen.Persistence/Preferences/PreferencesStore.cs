@@ -239,6 +239,39 @@ public sealed class PreferencesStore
         return command.ExecuteNonQuery();
     }
 
+    /// <summary>
+    /// Removes every per-VIN preference, including keys this build does not know about, then
+    /// compacts the file so erased names, themes and cached snapshots do not remain in free pages
+    /// or the write-ahead journal. Global and account settings are left alone.
+    /// </summary>
+    public int EraseAllVehicles()
+    {
+        using var connection = OpenConnection(connectionString);
+        using (var secure = connection.CreateCommand())
+        {
+            secure.CommandText = "PRAGMA secure_delete = ON";
+            secure.ExecuteNonQuery();
+        }
+
+        int removed;
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "DELETE FROM preferences WHERE scope_kind = 2";
+            removed = command.ExecuteNonQuery();
+        }
+
+        using var cleanup = connection.CreateCommand();
+        cleanup.CommandText = "VACUUM";
+        cleanup.ExecuteNonQuery();
+        cleanup.CommandText = "PRAGMA wal_checkpoint(TRUNCATE)";
+        if ((long)cleanup.ExecuteScalar()! != 0)
+        {
+            throw new IOException("Vehicle preferences were erased, but the SQLite journal could not be truncated.");
+        }
+
+        return removed;
+    }
+
     public IReadOnlyList<string> Keys(PreferenceScope scope)
     {
         using var connection = OpenConnection(connectionString);

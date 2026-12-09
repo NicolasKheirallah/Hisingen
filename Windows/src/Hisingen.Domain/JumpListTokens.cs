@@ -11,14 +11,22 @@ namespace Hisingen.Domain;
 public static class JumpListTokens
 {
     public const string RefreshToken = "jump:refresh";
+    public const string NowToken = "jump:now";
     public const string PlanToken = "jump:plan";
+    public const string LogToken = "jump:log";
+    public const string CarPageToken = "jump:car-page";
+    public const string SettingsToken = "jump:settings";
     public const string CarTokenPrefix = "jump:car:";
 
     public enum JumpAction
     {
         Refresh = 1,
         Plan = 2,
-        SwitchCar = 3
+        SwitchCar = 3,
+        Now = 4,
+        Log = 5,
+        CarPage = 6,
+        Settings = 7
     }
 
     /// <summary>A parsed navigation request. CarIndex is -1 for the non-car actions.</summary>
@@ -41,9 +49,33 @@ public static class JumpListTokens
             return true;
         }
 
+        if (string.Equals(token, NowToken, StringComparison.Ordinal))
+        {
+            argument = new JumpArgument(JumpAction.Now, -1);
+            return true;
+        }
+
         if (string.Equals(token, PlanToken, StringComparison.Ordinal))
         {
             argument = new JumpArgument(JumpAction.Plan, -1);
+            return true;
+        }
+
+        if (string.Equals(token, LogToken, StringComparison.Ordinal))
+        {
+            argument = new JumpArgument(JumpAction.Log, -1);
+            return true;
+        }
+
+        if (string.Equals(token, CarPageToken, StringComparison.Ordinal))
+        {
+            argument = new JumpArgument(JumpAction.CarPage, -1);
+            return true;
+        }
+
+        if (string.Equals(token, SettingsToken, StringComparison.Ordinal))
+        {
+            argument = new JumpArgument(JumpAction.Settings, -1);
             return true;
         }
 

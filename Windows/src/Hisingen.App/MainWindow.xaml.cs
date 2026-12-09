@@ -53,6 +53,9 @@ public sealed partial class MainWindow : Window
 
     private readonly Dictionary<ViewSurface, SelectorBarItem> surfaceTabs = new();
     private readonly Dictionary<SelectorBarItem, UIElement> tabPages = new();
+    private readonly Dictionary<ViewSurface, UIElement> builtInPages = new();
+    private TabComposition tabComposition = TabComposition.Default;
+    private string tabCompositionJson = string.Empty;
     private readonly ResourceDictionary themeBrushes = new();
     private ResourceLoader? trayResources;
     private string staticTrayTooltip = string.Empty;
@@ -77,6 +80,12 @@ public sealed partial class MainWindow : Window
     private readonly Dictionary<NowQuickControl, CommandMessage> controlReceipts = new();
     private readonly HashSet<NowQuickControl> sendingControls = new();
     private CommandMessage? noticeMessage;
+
+    /// <summary>The shell notice currently drawn and the one the reader dismissed. A new
+    /// condition (retained, stale, expired) gets its own banner after a dismissal.</summary>
+    private string? shellNoticeKey;
+    private string? dismissedShellNoticeKey;
+    private NoticeContent? shellNoticeContent;
 
     /// <summary>Words about one send. A receipt id lets a later snapshot settle them.</summary>
     private sealed record CommandMessage(string Text, string? ReceiptId = null, bool AwaitsProof = false);
@@ -106,6 +115,10 @@ public sealed partial class MainWindow : Window
     internal event Action<TripHistoryScope, CommandResult, CommandRequest>? CommandCompleted;
     internal event Action<string>? DismissCommandReceipt;
 
+    /// <summary>Set by the host: verifies Developer Portal credentials and records the account.
+    /// Kept as a callback so the window never owns a provider or a client secret.</summary>
+    internal Func<string, string, Task<(bool Ok, string Message)>>? ConnectDataPortalAsync;
+
     private readonly VolvoSignInHost? volvoSignIn;
     private string pendingAccountId = AccountSessions.DefaultAccountId;
     private string? pendingPolestarVin;
@@ -117,8 +130,12 @@ public sealed partial class MainWindow : Window
     internal event Action? FloatingAutoShowChanged;
 
     /// <summary>Shows an actionable failure in the existing command notice area.</summary>
-    internal void ShowFailureNotice(string stage, string message) =>
+    internal void ShowFailureNotice(string stage, string message)
+    {
         ShowCommandNotice(new CommandMessage(message));
+        // P3-38: the failure notice lives above the page, so bring a scrolled page back to it.
+        ScrollCurrentPageToTop();
+    }
 
     private readonly LaunchAtLoginController? launchAtLogin;
     private readonly FileLog? diagnostics;
@@ -160,6 +177,8 @@ public sealed partial class MainWindow : Window
         InteractiveSignInHost? remoteSignIn = null)
     {
         InitializeComponent();
+        ShellNoticeBanner.Dismissed += OnShellNoticeDismissed;
+        ShellNoticeBanner.HelpRequested += OnShellNoticeHelpRequested;
         this.launchAtLogin = launchAtLogin;
         this.diagnostics = diagnostics;
         this.volvoSignIn = volvoSignIn;
@@ -218,6 +237,7 @@ public sealed partial class MainWindow : Window
         // so a resource lookup failure cannot stop the window from opening.
 
         AppWindow.Closing += OnClosing;
+        AppWindow.Changed += OnAppWindowChanged;
         Closed += (_, _) =>
         {
             if (appearance is { } service)
@@ -235,10 +255,9 @@ public sealed partial class MainWindow : Window
         {
             if (args.WindowActivationState == WindowActivationState.Deactivated)
             {
-                if (expandedPresenter.State == OverlappedPresenterState.Minimized)
-                {
-                    FindPage<NowPage>()?.SetAmbientMotionAllowed(false);
-                }
+                // Ambient motion belongs to the focused window; an inactive window is not a
+                // reason to keep animating. Minimized and merely unfocused both stop it.
+                FindPage<NowPage>()?.SetAmbientMotionAllowed(false);
                 WindowDeactivated?.Invoke();
             }
             else

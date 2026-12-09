@@ -227,6 +227,7 @@ public sealed class CommandAuthorityActivationTests
             (CommandCase.SetChargeLocationOptimisedCharging, "enabled", "maybe"),
             (CommandCase.DeleteChargeLocation, "id", "   "),
             (CommandCase.StartEngine, "minutes", "0"),
+            (CommandCase.StartEngine, "minutes", "16"),
             (CommandCase.ScheduleOta, "minutes", "0")
         };
 

@@ -2,11 +2,41 @@ using System.Text.Json;
 
 namespace Hisingen.Domain;
 
-public enum ChargingStat { Connection, Power, Draw, Limit, Voltage, Target, TimeToTarget }
+/// <summary>
+/// One row on the Charging card, in the reader's order. The first twelve values are the macOS
+/// identifiers; <see cref="Power"/> is the live charging-power reading the Windows card adds
+/// after them. A stored <c>power</c> value from an older Windows build keeps working.
+/// </summary>
+public enum ChargingStat
+{
+    Connection,
+    Type,
+    Draw,
+    Limit,
+    Voltage,
+    Target,
+    PowerModule,
+    TimeToTarget,
+    TimeToMinSoc,
+    AvgConsumption,
+    AvgSinceCharge,
+    EnergySinceCharge,
+    Power
+}
 
 public static class ChargingStatOrder
 {
-    private static readonly ChargingStat[] DefaultOrder = Enum.GetValues<ChargingStat>();
+    /// <summary>The twelve macOS rows, in their shipped order.</summary>
+    public static readonly IReadOnlyList<ChargingStat> MacOSStats =
+    [
+        ChargingStat.Connection, ChargingStat.Type, ChargingStat.Draw, ChargingStat.Limit,
+        ChargingStat.Voltage, ChargingStat.Target, ChargingStat.PowerModule,
+        ChargingStat.TimeToTarget, ChargingStat.TimeToMinSoc, ChargingStat.AvgConsumption,
+        ChargingStat.AvgSinceCharge, ChargingStat.EnergySinceCharge
+    ];
+
+    /// <summary>Everything the Windows card can draw, macOS order first and live power last.</summary>
+    public static readonly IReadOnlyList<ChargingStat> All = [.. MacOSStats, ChargingStat.Power];
 
     public static string Id(this ChargingStat stat) => JsonNamingPolicy.CamelCase.ConvertName(stat.ToString());
 
@@ -22,9 +52,9 @@ public static class ChargingStatOrder
             ids = null;
         }
 
-        var known = DefaultOrder.ToDictionary(Id, StringComparer.Ordinal);
+        var known = All.ToDictionary(Id, StringComparer.Ordinal);
         var ordered = (ids ?? []).OfType<string>().Where(known.ContainsKey).Select(id => known[id]);
-        return ordered.Concat(DefaultOrder).Distinct().ToArray();
+        return ordered.Concat(All).Distinct().ToArray();
     }
 
     public static string Write(IEnumerable<ChargingStat> order) => JsonSerializer.Serialize(order.Select(Id));

@@ -133,7 +133,11 @@ public static class CredentialMigrationGuard
     internal static string Fold(string key) =>
         new([.. key.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant)]);
 
-    private static bool ContainsCredentialMaterial(JsonElement value)
+    /// <summary>
+    /// Deep scan used by the production settings import as well as migration validation. A nested
+    /// token, Keychain pair or service/account object makes the whole archive untrusted.
+    /// </summary>
+    public static bool ContainsCredentialMaterial(JsonElement value)
     {
         switch (value.ValueKind)
         {

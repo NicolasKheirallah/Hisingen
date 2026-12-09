@@ -171,12 +171,14 @@ public sealed class BatteryHealthEstimatorTests
     }
 
     [TestMethod]
-    public void UnknownModelNeedsAnOverride()
+    public void UnknownModelUsesTheGenericReference()
     {
         var state = Vehicle(model: VehicleHealthModel.Unknown);
 
-        Assert.IsNull(BatteryHealthEstimator.Estimate(state));
-        Assert.IsNotNull(BatteryHealthEstimator.Estimate(state, Specification));
+        var estimate = BatteryHealthEstimator.Estimate(state);
+        Assert.IsNotNull(estimate);
+        Assert.AreEqual(75.0, estimate.ReferenceUsableCapacityKwh, 1e-9);
+        Assert.AreEqual(480.0, estimate.WltpReferenceRangeKm!.Value, 1e-9);
     }
 
     [TestMethod]

@@ -45,13 +45,21 @@ public sealed partial class SignInPage : Page
 
         public bool CanConnect => flow.Flow.CanConnect && (!RequiresPolestarVin || NormalizedPolestarVin is not null);
 
-        private bool RequiresPolestarVin => PolestarSelected && WebLoopbackSelected;
+        /// <summary>The Developer Portal has no interactive garage discovery, so its VIN is
+        /// required. A regular Polestar sign-in lists the account's cars first.</summary>
+        private bool RequiresPolestarVin => PolestarSelected && DataPortalSelected;
 
-        public Visibility PolestarVinVisibility => Visible(RequiresPolestarVin);
+        public Visibility PolestarVinVisibility => Visible(PolestarSelected);
 
-        /// <summary>Null until the entered VIN is well formed; never a token or a secret.</summary>
+        public Visibility PolestarVinHintVisibility => Visible(PolestarSelected && WebLoopbackSelected);
+
+        /// <summary>The optional fallback VIN, or null when the field is empty or malformed.
+        /// Never a token or a secret.</summary>
         public string? NormalizedPolestarVin =>
-            RequiresPolestarVin ? AccountSessions.NormalizePolestarVin(polestarVin) : null;
+            PolestarSelected ? AccountSessions.NormalizePolestarVin(polestarVin) : null;
+
+        public string PolestarVinHint => SettingsPage.Text("SignInPolestarVinHint",
+            "Optional. Leave it blank to choose from the cars on your Polestar account after sign-in.");
 
         public string PolestarVin
         {
@@ -183,7 +191,8 @@ public sealed partial class SignInPage : Page
                 }
 
                 return RequiresPolestarVin && NormalizedPolestarVin is null
-                    ? SettingsPage.Text("SignInNeedPolestarVin", "Enter your Polestar’s 17-character VIN.")
+                    ? SettingsPage.Text("SignInNeedPolestarVin",
+                        "Enter your Polestar’s 17-character VIN for the Developer Portal.")
                     : string.Empty;
             }
         }

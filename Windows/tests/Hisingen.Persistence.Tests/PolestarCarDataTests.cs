@@ -53,10 +53,18 @@ public sealed class PolestarCarDataTests
         Assert.IsNull(trips.ManualKm);
         Assert.IsNull(PolestarCarDataClient.Trips(Parse(new ProtoWriter())));
 
-        var software = PolestarCarDataClient.Software(Parse(new ProtoWriter().Int(4, 9).String(6, "P03.02")))!;
+        var software = PolestarCarDataClient.Software(Parse(new ProtoWriter().Int(4, 9).String(6, "P03.02")
+            .Message(2, new ProtoWriter().String(1, "Update").String(2, "Short summary")
+                .String(3, "Long release notes"))))!;
         Assert.AreEqual("Up to date", software.State);
         Assert.AreEqual("P03.02", software.Version);
+        Assert.AreEqual("Update", software.Title);
+        Assert.AreEqual("Long release notes", software.ReleaseNotes);
         Assert.IsNull(PolestarCarDataClient.Software(Parse(new ProtoWriter())));
+
+        var shortOnly = PolestarCarDataClient.Software(Parse(new ProtoWriter()
+            .Message(2, new ProtoWriter().String(1, "Update").String(2, "Short summary"))))!;
+        Assert.AreEqual("Short summary", shortOnly.ReleaseNotes);
 
         var health = PolestarCarDataClient.Health(Parse(new ProtoWriter().Int(14, 1).Int(23, 2).Int(38, 1)))!;
         CollectionAssert.AreEqual(new[] { "Left high beam" }, health.FailedLights!.ToArray());

@@ -34,6 +34,20 @@ public sealed record ExportAuditResult(IReadOnlyList<ExportAuditFinding> Finding
     public bool IsClean => Findings.Count == 0;
 }
 
+/// <summary>A production writer refused its document because the privacy audit found a leak.</summary>
+public sealed class ExportAuditException : Exception
+{
+    public ExportAuditException(string context, IReadOnlyList<ExportAuditFinding> findings)
+        : base("The " + context + " export was blocked by the privacy audit ("
+            + string.Join(", ", findings.Select(finding => finding.Rule).Distinct(StringComparer.Ordinal))
+            + ").")
+    {
+        Findings = findings;
+    }
+
+    public IReadOnlyList<ExportAuditFinding> Findings { get; }
+}
+
 /// <summary>
 /// Static, I/O-free check that an export bundle carries no raw VIN, no unconsented coordinates,
 /// no token or keyed secret and no JSON property outside the caller's allowlist.
@@ -90,6 +104,42 @@ public static class ExportAudit
         }
 
         return new ExportAuditResult(findings);
+    }
+
+    /// <summary>
+    /// The production gate: audits one document and refuses the write on any finding. The thrown
+    /// message names rules only, so a blocked export never repeats the value that caused the block.
+    /// </summary>
+    public static ExportAuditResult InspectOrThrow(
+        string documentName,
+        string content,
+        bool allowPreciseLocation = false,
+        string context = "data")
+    {
+        var result = Inspect(
+            [new ExportDocument(documentName, content)],
+            new ExportAuditOptions(allowPreciseLocation));
+        if (!result.IsClean)
+        {
+            throw new ExportAuditException(context, result.Findings);
+        }
+
+        return result;
+    }
+
+    /// <summary>Audits a multi-document bundle before any file or archive is committed.</summary>
+    public static ExportAuditResult InspectOrThrow(
+        IEnumerable<ExportDocument> documents,
+        ExportAuditOptions? options = null,
+        string context = "data")
+    {
+        var result = Inspect(documents, options);
+        if (!result.IsClean)
+        {
+            throw new ExportAuditException(context, result.Findings);
+        }
+
+        return result;
     }
 
     private static void AuditVins(string name, string content, List<ExportAuditFinding> findings)

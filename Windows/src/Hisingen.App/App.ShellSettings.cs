@@ -111,7 +111,6 @@ public sealed partial class App
 
         ApplyInterfaceLanguage();
         ShellPresetChanged?.Invoke(CurrentShellPreset);
-        PrivacyRedactionChanged?.Invoke(PrivacyRedactionEnabled);
         if (lastSnapshot is { } previous)
         {
             var snapshot = Project(previous.Result, previous.History);
@@ -126,6 +125,19 @@ public sealed partial class App
         panelController?.SetFloatingAutoShow(
             TryGetPreference(PreferenceKeys.FloatingChargingPanel, true));
         window?.UpdateSettingsDiagnostics(BuildDiagnosticsSnapshot());
+    }
+
+    /// <summary>
+    /// Copies values between preference spellings that changed after a Windows build shipped.
+    /// The old erase key stays in step until every reader uses the renamed one; the garage order
+    /// and the settings transfer already use the macOS names directly.
+    /// </summary>
+    private void MigrateSettingsAliases()
+    {
+        if (preferences is { } store)
+        {
+            SettingsParityPreferences.MigrateEraseHistoryKey(store);
+        }
     }
 
     /// <summary>The stored panel size and content density the host applies to its shell.</summary>

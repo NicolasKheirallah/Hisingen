@@ -4,74 +4,51 @@ namespace Hisingen.App.Views;
 
 internal static class NowStatusPresentation
 {
-    private static string Reason(string key, string fallback) => key;
-
     /// <summary>One status line names why the page looks the way it does, never just a value.</summary>
     internal static string ComputeReason(
         NowVehicleSnapshot current,
         NowPlacementContext placement,
         IReadOnlySet<NowFeatureFlag> features)
     {
-        if (current.IsLoading)
+        var readouts = new List<NowStatusReadout>();
+        var vehicle = placement.Vehicle;
+        if (vehicle is { HasElectricRange: true } && NowStatusDecision.IsPlaced(current.Layout, NowCardKind.Hero))
         {
-            return Reason("loading", "loading status");
+            readouts.Add(new(null, !string.IsNullOrWhiteSpace(current.BatteryText)));
+            readouts.Add(new(null, !string.IsNullOrWhiteSpace(current.RangeText)));
+            readouts.Add(new(null, !string.IsNullOrWhiteSpace(current.ChargingStateText)));
         }
 
-        if (!current.IsSignedIn)
+        if (vehicle is { SupportsWeather: true }
+            && features.Contains(NowFeatureFlag.VehicleWeather)
+            && NowStatusDecision.IsPlaced(current.Layout, NowCardKind.Weather))
         {
-            return Reason("not-signed-in", "not signed in status");
+            readouts.Add(new(null, !string.IsNullOrWhiteSpace(current.WeatherTemperatureText)));
         }
 
-        if (current.IsOffline)
-        {
-            return Reason("offline", "offline status");
-        }
-
-        if (current.IsCached)
-        {
-            return Reason("cached", "cached status");
-        }
-
-        if (features.Count == 0)
-        {
-            return Reason("switched-off", "switched off status");
-        }
-
-        var expected = new List<bool>();
-        if (placement.Vehicle is { HasElectricRange: true })
-        {
-            expected.Add(!string.IsNullOrWhiteSpace(current.BatteryText));
-            expected.Add(!string.IsNullOrWhiteSpace(current.RangeText));
-            expected.Add(!string.IsNullOrWhiteSpace(current.ChargingStateText));
-        }
-
-        if (placement.Vehicle is { SupportsWeather: true }
-            && features.Contains(NowFeatureFlag.VehicleWeather))
-        {
-            expected.Add(!string.IsNullOrWhiteSpace(current.WeatherTemperatureText));
-        }
-
-        if (placement.Vehicle is { HasElectricRange: true }
+        if (vehicle is { HasElectricRange: true }
             && (features.Contains(NowFeatureFlag.VehicleHealth)
-                || features.Contains(NowFeatureFlag.ExteriorStatus)))
+                || features.Contains(NowFeatureFlag.ExteriorStatus))
+            && NowStatusDecision.IsPlaced(current.Layout, NowCardKind.Readiness))
         {
-            expected.Add(!string.IsNullOrWhiteSpace(current.ReadinessText));
+            readouts.Add(new(null, !string.IsNullOrWhiteSpace(current.ReadinessText)));
         }
 
+        // The decision skips a detail card that the saved composition has hidden, so a card the
+        // reader removed can no longer make the page report missing readings.
         foreach (var (kind, card) in current.DetailCards ?? new Dictionary<NowCardKind, NowDetailCard>())
         {
-            if (kind.PlacementAvailability(features, placement)
-                is NowCardAvailability.Drawable or NowCardAvailability.NotReported)
-            {
-                expected.Add(card.HasReading);
-            }
+            readouts.Add(new(kind, card.HasReading));
         }
 
-        return FunctionalUxPresentation.ClassifyReadouts(expected) switch
-        {
-            FunctionalUxReadoutCompleteness.Complete => Reason("reported", "reported status"),
-            FunctionalUxReadoutCompleteness.Partial => Reason("partial", "partial status"),
-            _ => Reason("not-reported", "not reported status")
-        };
+        return NowStatusDecision.Reason(
+            current.IsLoading,
+            current.IsOffline,
+            current.IsCached,
+            current.IsStale,
+            current.IsSignedIn,
+            features.Count,
+            current.Layout,
+            readouts).Key();
     }
 }

@@ -48,6 +48,12 @@ public sealed partial class App
             return null;
         }
 
+        // The Developer Portal is telemetry-only. No command surface is exposed for it.
+        if (provider.Mode == PolestarMode.DataPortal)
+        {
+            return null;
+        }
+
         if (polestarCommandClient is not { } client)
         {
             return null;
@@ -166,9 +172,13 @@ public sealed partial class App
         }
 
         commands.SetOptIn(CommandAuthority.RemoteCommandsFeature, granted);
+        var enabledRemote = new HashSet<string>(
+            preferences?.Get(PreferenceKeys.EnabledRemoteFeatures) ?? PreferenceKeys.EnabledRemoteFeatures.Default,
+            StringComparer.Ordinal);
         foreach (var feature in AppFeatures.Remote)
         {
-            commands.SetOptIn(AppFeatures.Id(feature), granted);
+            var id = AppFeatures.Id(feature);
+            commands.SetOptIn(id, granted && enabledRemote.Contains(id));
         }
 
         SyncRemoteCommandCapabilities(granted);

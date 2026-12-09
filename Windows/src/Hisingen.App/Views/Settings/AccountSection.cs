@@ -1,5 +1,7 @@
+using Hisingen.Domain;
 using Hisingen.Persistence.Auth;
 using Hisingen.Persistence.Preferences;
+using Hisingen.Persistence.Refresh;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -13,8 +15,10 @@ internal sealed class AccountSection : IDisposable
     private readonly PreferencesStore preferences;
     private readonly TextBlock status;
     private readonly StackPanel accounts;
+    private readonly TextBlock quota;
     private readonly List<Button> accountActions = [];
     private Button? addAccount;
+    private Button? vinSignIn;
     private bool pending;
 
     public AccountSection(SettingsServiceContext context, PreferencesStore preferences)
@@ -25,7 +29,7 @@ internal sealed class AccountSection : IDisposable
 
         status = SettingsUi.Label(string.Empty, "HisBodyTextStyle", muted: true);
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-        accounts = new StackPanel { Spacing = 8 };
+        accounts = new StackPanel { Spacing = 12 };
         RefreshAccounts();
 
         addAccount = SettingsUi.Button(
@@ -44,13 +48,36 @@ internal sealed class AccountSection : IDisposable
             AddRequested.Invoke(this, EventArgs.Empty);
         };
 
-        Content = SettingsUi.Stack(accounts, addAccount, status);
+        quota = SettingsUi.Label(string.Empty, "HisLabelTextStyle", muted: true);
+        AutomationProperties.SetLiveSetting(quota, AutomationLiveSetting.Polite);
+
+        var demo = SettingsUi.Toggle(
+            SettingsUi.Loc("Settings.Account.DemoMode", "Demo mode"),
+            false,
+            SettingsUi.Loc("Settings.Account.DemoModeHelp",
+                "Sample car data is not wired in this Windows build, so demo mode stays off. It could never enable a live command."));
+        demo.IsEnabled = false;
+        var demoRow = SettingsUi.Row(
+            SettingsUi.Loc("Settings.Account.DemoMode", "Demo mode"),
+            demo,
+            SettingsUi.Loc("Settings.Account.DemoModeNote",
+                "Development-only sample data. Not available here; no live command is enabled by this switch."));
+        var quotaRow = SettingsUi.Row(
+            SettingsUi.Loc("Settings.Account.Quota", "Data Portal budget"),
+            quota,
+            SettingsUi.Loc("Settings.Account.QuotaNote",
+                "Read-only: the host owns the daily counter and resets it at the next UTC day."));
+
+        Content = SettingsUi.Stack(accounts, addAccount, status, demoRow, quotaRow, VinSignInRow());
         Content.Loaded += (_, _) => RefreshActionAvailability();
     }
 
     public event EventHandler<AccountActionArgs>? ActionRequested;
 
     public event EventHandler? AddRequested;
+
+    /// <summary>The Polestar sign-in accepts a VIN; this raises the exact normalized value the host uses.</summary>
+    public event EventHandler<string>? VinSignInRequested;
 
     public FrameworkElement Content { get; }
 
@@ -60,6 +87,7 @@ internal sealed class AccountSection : IDisposable
     {
         accounts.Children.Clear();
         accountActions.Clear();
+        quota.Text = QuotaText();
         if (context.Accounts.Count == 0)
         {
             accounts.Children.Add(SettingsUi.Label(
@@ -68,55 +96,367 @@ internal sealed class AccountSection : IDisposable
             return;
         }
 
+        var selected = context.SelectedScope?.Invoke();
         foreach (var account in context.Accounts)
         {
-            var row = new Grid { ColumnSpacing = 12 };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
             var displayName = SettingsUi.AccountDisplayName(
                 preferences, account.Provider, account.AccountId);
-            var label = SettingsUi.Label(displayName);
-            AutomationProperties.SetName(label, displayName);
-            Grid.SetColumn(label, 0);
-            row.Children.Add(label);
+            var isActive = selected is not null
+                && string.Equals(selected.Provider, account.Provider, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(selected.AccountId, account.AccountId, StringComparison.OrdinalIgnoreCase);
 
-            var active = SettingsUi.Button(
-                SettingsUi.Loc("Settings.Account.SetActive", "Set active"),
-                SettingsUi.Loc("Settings.Account.SetActiveHelp", "Use this account for the selected car."));
-            AutomationProperties.SetName(
-                active,
-                SettingsUi.Loc("Settings.Account.SetActive", "Set active") + ": " + displayName);
-            active.Click += (_, _) => _ = SendAsync(
-                SettingsAccountAction.SetActive, account.Provider, account.AccountId);
-            accountActions.Add(active);
-            Grid.SetColumn(active, 1);
-            row.Children.Add(active);
-
-            var signOut = SettingsUi.Button(
-                SettingsUi.Loc("Settings.Account.SignOut", "Sign out…"),
-                SettingsUi.Loc("Settings.Account.SignOutHelp", "Choose a vehicle or the whole account."));
-            AutomationProperties.SetName(
-                signOut,
-                SettingsUi.Loc("Settings.Account.SignOut", "Sign out…") + ": " + displayName);
-            signOut.Click += async (_, _) =>
+            var card = new StackPanel { Spacing = 8 };
+            var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+            header.Children.Add(SettingsUi.Label(displayName));
+            if (isActive)
             {
-                var eraseHistory = preferences.Get(SettingsPreferences.EraseOnSignOut);
-                var scope = await ConfirmSignOutAsync(eraseHistory, displayName);
-                if (scope is { } selected)
-                {
-                    await SendAsync(SettingsAccountAction.SignOut, account.Provider,
-                        account.AccountId, scope: selected, eraseHistory: eraseHistory);
-                }
-            };
-            accountActions.Add(signOut);
-            Grid.SetColumn(signOut, 2);
-            row.Children.Add(signOut);
-            accounts.Children.Add(row);
+                header.Children.Add(SettingsUi.Label(
+                    SettingsUi.Loc("Settings.Account.Active", "Active"),
+                    "HisLabelTextStyle", muted: true));
+            }
+
+            card.Children.Add(header);
+            card.Children.Add(HealthBanner(account));
+            card.Children.Add(ActionRow(account, displayName, isActive));
+            accounts.Children.Add(card);
         }
 
         RefreshActionAvailability();
+    }
+
+    /// <summary>
+    /// The Polestar sign-in page accepts a VIN, so it is the one account flow with a typed VIN
+    /// here. The value is normalized by the same helper the host uses before it reaches sign-in.
+    /// </summary>
+    private UIElement VinSignInRow()
+    {
+        var field = SettingsUi.TextBox(
+            SettingsUi.Loc("Settings.Account.Vin", "Polestar VIN"), string.Empty, 240);
+        field.MaxLength = 17;
+        field.PlaceholderText = SettingsUi.Loc(
+            "Settings.Account.VinPlaceholder", "17-character VIN");
+        var error = SettingsUi.Error(SettingsUi.Loc(
+            "Settings.Account.VinInvalid",
+            "Enter the 17-character Polestar VIN."));
+        var button = SettingsUi.Button(
+            SettingsUi.Loc("Settings.Account.VinSignIn", "Sign in with this VIN…"),
+            SettingsUi.Loc("Settings.Account.VinSignInHelp",
+                "Open the Polestar sign-in for this VIN. The account still comes from the provider sign-in."));
+        button.Click += (_, _) =>
+        {
+            if (AccountSessions.NormalizePolestarVin(field.Text) is not { } vin)
+            {
+                error.Visibility = Visibility.Visible;
+                return;
+            }
+
+            error.Visibility = Visibility.Collapsed;
+            if (VinSignInRequested is null)
+            {
+                status.Text = SettingsUi.Loc(
+                    "Settings.Account.SignInUnavailable",
+                    "Account sign-in is not available in this build.");
+                return;
+            }
+
+            VinSignInRequested.Invoke(this, vin);
+            status.Text = SettingsUi.Loc(
+                "Settings.Account.VinSignInStarted",
+                "Polestar sign-in opened for this VIN. Finish it in the sign-in window.");
+        };
+        field.TextChanged += (_, _) => error.Visibility = Visibility.Collapsed;
+        vinSignIn = button;
+
+        return SettingsUi.Stack(
+            SettingsUi.Label(
+                SettingsUi.Loc("Settings.Account.VinHeading", "Polestar VIN sign-in"),
+                "HisBodyTextStyle"),
+            SettingsUi.Row(
+                SettingsUi.Loc("Settings.Account.Vin", "Polestar VIN"), field,
+                SettingsUi.Loc("Settings.Account.VinNote",
+                    "Only the Polestar sign-in flow accepts a VIN. Volvo discovery still lists the cars on the account.")),
+            error,
+            button);
+    }
+
+    /// <summary>
+    /// The persisted Data Portal counter, read without moving or resetting it. Settings is a
+    /// read-only view here; only the provider spends or blocks calls.
+    /// </summary>
+    private string QuotaText()
+    {
+        var state = preferences.Get(PreferenceKeys.PolestarQuotaBudget);
+        if (string.IsNullOrWhiteSpace(state.Day))
+        {
+            return SettingsUi.Loc(
+                "Settings.Account.QuotaNone", "No Data Portal calls are recorded on this PC.");
+        }
+
+        var used = state.UsedCalls;
+        var remaining = Math.Max(0, PolestarQuotaBudget.DailyCallLimit - used);
+        var line = string.Format(
+            System.Globalization.CultureInfo.CurrentCulture,
+            SettingsUi.Loc(
+                "Settings.Account.QuotaLine",
+                "{0} of {1} calls used on {2}; {3} left."),
+            used,
+            PolestarQuotaBudget.DailyCallLimit,
+            state.Day,
+            remaining);
+        if (state.RetryAfterUntil is { } retry && retry > DateTimeOffset.UtcNow)
+        {
+            line += " · " + string.Format(
+                System.Globalization.CultureInfo.CurrentCulture,
+                SettingsUi.Loc(
+                    "Settings.Account.QuotaRetry",
+                    "The provider asked to wait until {0}."),
+                retry.ToLocalTime().ToString("g", System.Globalization.CultureInfo.CurrentCulture));
+        }
+
+        return line;
+    }
+
+    private UIElement HealthBanner(ConnectedAccount account)
+    {
+        var health = context.ReadAccountHealth?.Invoke(account.Provider, account.AccountId)
+            ?? new AccountHealthSummary(
+                SettingsAccountHealthState.Unavailable,
+                SettingsUi.Loc("Settings.Account.HealthUnavailableTitle", "Account status unavailable"),
+                SettingsUi.Loc("Settings.Account.HealthUnavailableDetail",
+                    "The host did not report a state for this account."));
+
+        return new InfoBar
+        {
+            IsOpen = true,
+            IsClosable = false,
+            Severity = health.State switch
+            {
+                SettingsAccountHealthState.Connected => InfoBarSeverity.Success,
+                SettingsAccountHealthState.ReadOnly => InfoBarSeverity.Warning,
+                SettingsAccountHealthState.SignInRequired => InfoBarSeverity.Warning,
+                _ => InfoBarSeverity.Error
+            },
+            Title = health.Title,
+            Message = health.Detail
+        };
+    }
+
+    private UIElement ActionRow(ConnectedAccount account, string displayName, bool isActive)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+
+        var reSignIn = SettingsUi.Button(
+            SettingsUi.Loc("Settings.Account.ReSignIn", "Re-sign in"),
+            SettingsUi.Loc("Settings.Account.ReSignInHelp",
+                "Open the sign-in window for this account without changing its saved cars."));
+        AutomationProperties.SetName(reSignIn,
+            SettingsUi.Loc("Settings.Account.ReSignIn", "Re-sign in") + ": " + displayName);
+        reSignIn.Click += (_, _) => _ = SendAsync(
+            SettingsAccountAction.ReSignIn, account.Provider, account.AccountId);
+        accountActions.Add(reSignIn);
+        row.Children.Add(reSignIn);
+
+        var credentials = SettingsUi.Button(
+            SettingsUi.Loc("Settings.Account.EditCredentials", "Edit credentials…"),
+            SettingsUi.Loc("Settings.Account.EditCredentialsHelp",
+                "Store this provider's client id and secret for the next launch."));
+        AutomationProperties.SetName(credentials,
+            SettingsUi.Loc("Settings.Account.EditCredentials", "Edit credentials…") + ": " + displayName);
+        credentials.Click += async (_, _) => await EditCredentialsAsync(account, displayName);
+        accountActions.Add(credentials);
+        row.Children.Add(credentials);
+
+        var test = SettingsUi.Button(
+            SettingsUi.Loc("Settings.Account.TestConnection", "Test connection"),
+            SettingsUi.Loc("Settings.Account.TestConnectionHelp",
+                "Ask the provider for this account's car list. The selected car does not change."));
+        AutomationProperties.SetName(test,
+            SettingsUi.Loc("Settings.Account.TestConnection", "Test connection") + ": " + displayName);
+        test.Click += (_, _) => _ = SendAsync(
+            SettingsAccountAction.TestConnection, account.Provider, account.AccountId);
+        accountActions.Add(test);
+        row.Children.Add(test);
+
+        if (!isActive && context.Vehicles.Count > 0)
+        {
+            var setActive = SettingsUi.Button(
+                SettingsUi.Loc("Settings.Account.SetActive", "Set active"),
+                SettingsUi.Loc("Settings.Account.SetActiveHelp", "Use this account for the selected car."));
+            AutomationProperties.SetName(setActive,
+                SettingsUi.Loc("Settings.Account.SetActive", "Set active") + ": " + displayName);
+            setActive.Click += (_, _) => _ = SendAsync(
+                SettingsAccountAction.SetActive, account.Provider, account.AccountId);
+            accountActions.Add(setActive);
+            row.Children.Add(setActive);
+        }
+
+        var signOut = SettingsUi.Button(
+            SettingsUi.Loc("Settings.Account.SignOut", "Sign out…"),
+            SettingsUi.Loc("Settings.Account.SignOutHelp",
+                "Choose this vehicle or the whole account, and whether to erase saved history."));
+        AutomationProperties.SetName(signOut,
+            SettingsUi.Loc("Settings.Account.SignOut", "Sign out…") + ": " + displayName);
+        signOut.Click += async (_, _) => await SignOutAsync(account, displayName);
+        accountActions.Add(signOut);
+        row.Children.Add(signOut);
+
+        return row;
+    }
+
+    private async Task EditCredentialsAsync(ConnectedAccount account, string displayName)
+    {
+        var isVolvo = string.Equals(
+            account.Provider, ProviderRegistry.VolvoProviderName, StringComparison.OrdinalIgnoreCase);
+
+        var clientId = new TextBox
+        {
+            Header = SettingsUi.Loc("Settings.Account.ClientId", "Client ID"),
+            PlaceholderText = SettingsUi.Loc("Settings.Account.ClientIdPlaceholder", "Provider client id")
+        };
+        var clientSecret = new PasswordBox
+        {
+            Header = SettingsUi.Loc("Settings.Account.ClientSecret", "Client secret"),
+            PasswordRevealMode = PasswordRevealMode.Hidden
+        };
+        var apiKey = new PasswordBox
+        {
+            Header = SettingsUi.Loc("Settings.Account.ApiKey", "API key"),
+            PasswordRevealMode = PasswordRevealMode.Hidden
+        };
+
+        var note = SettingsUi.Label(
+            isVolvo
+                ? SettingsUi.Loc("Settings.Account.CredentialsNoteVolvo",
+                    "Volvo Connected Vehicle needs a client id, client secret and API key. Values are stored with Windows DPAPI for this user and apply at the next launch.")
+                : SettingsUi.Loc("Settings.Account.CredentialsNotePolestar",
+                    "Polestar ID sign-in uses the interactive window. These developer keys are optional and only enable the Developer Portal data feed. They are stored with Windows DPAPI for this user and apply at the next launch."),
+            "HisLabelTextStyle", muted: true);
+        note.TextWrapping = TextWrapping.Wrap;
+
+        var panel = SettingsUi.Stack(note, clientId, clientSecret);
+        if (isVolvo)
+        {
+            panel.Children.Add(apiKey);
+        }
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = status.XamlRoot,
+            Title = SettingsUi.Loc("Settings.Account.EditCredentials", "Edit credentials…")
+                + " · " + displayName,
+            Content = panel,
+            PrimaryButtonText = SettingsUi.Loc("Settings.Account.SaveCredentials", "Save credentials"),
+            CloseButtonText = SettingsUi.Loc("Settings.Common.Cancel", "Cancel"),
+            DefaultButton = ContentDialogButton.Primary,
+            IsPrimaryButtonEnabled = false
+        };
+
+        void Validate()
+        {
+            dialog.IsPrimaryButtonEnabled =
+                !string.IsNullOrWhiteSpace(clientId.Text)
+                && !string.IsNullOrWhiteSpace(clientSecret.Password)
+                && (!isVolvo || !string.IsNullOrWhiteSpace(apiKey.Password));
+        }
+
+        clientId.TextChanged += (_, _) => Validate();
+        clientSecret.PasswordChanged += (_, _) => Validate();
+        apiKey.PasswordChanged += (_, _) => Validate();
+
+        ContentDialogResult answer;
+        try
+        {
+            answer = await dialog.ShowAsync();
+        }
+        catch (Exception)
+        {
+            // No dialog means no credential change.
+            return;
+        }
+
+        if (answer != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        var id = clientId.Text;
+        var secret = clientSecret.Password;
+        var key = apiKey.Password;
+        clientSecret.Password = string.Empty;
+        apiKey.Password = string.Empty;
+        clientId.Text = string.Empty;
+        await SendAsync(
+            SettingsAccountAction.EditCredentials, account.Provider, account.AccountId,
+            clientId: id, clientSecret: secret, apiKey: key);
+    }
+
+    private async Task SignOutAsync(ConnectedAccount account, string displayName)
+    {
+        var eraseHistory = SettingsParityPreferences.ReadEraseHistoryOnSignOut(preferences);
+        var vehicles = context.Vehicles
+            .Where(vehicle => string.Equals(vehicle.Provider, account.Provider, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(vehicle.AccountId, account.AccountId, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+
+        if (vehicles.Length > 1)
+        {
+            var selected = context.SelectedScope?.Invoke();
+            var target = vehicles.FirstOrDefault(vehicle => vehicle.Scope == selected);
+            if (target.Scope is null)
+            {
+                target = vehicles[0];
+            }
+            var dialog = new ContentDialog
+            {
+                XamlRoot = status.XamlRoot,
+                Title = SettingsUi.Loc("Settings.Account.SignOutTitle", "Sign out?")
+                    + " · " + displayName,
+                Content = SettingsUi.Label(
+                    (eraseHistory
+                        ? SettingsUi.Loc("Settings.Account.VehicleSignOutAndErase",
+                            "This removes this vehicle from Hisingen and erases its saved history. Your account stays signed in for your other vehicles. Erasure cannot be undone.")
+                        : SettingsUi.Loc("Settings.Account.VehicleSignOut",
+                            "This removes this vehicle from Hisingen. Your account stays signed in for your other vehicles, and local history is kept."))
+                    + Environment.NewLine
+                    + SettingsUi.Loc("Settings.Account.SignOutVehicleName", "Vehicle")
+                    + ": " + (target.Label ?? target.Vin)),
+                PrimaryButtonText = SettingsUi.Loc("Settings.Account.SignOutThisVehicle",
+                    "Sign out this vehicle"),
+                SecondaryButtonText = SettingsUi.Loc("Settings.Account.SignOutEntireAccount",
+                    "Entire account…"),
+                CloseButtonText = SettingsUi.Loc("Settings.Common.Cancel", "Cancel"),
+                DefaultButton = ContentDialogButton.Close
+            };
+
+            ContentDialogResult answer;
+            try
+            {
+                answer = await dialog.ShowAsync();
+            }
+            catch (Exception)
+            {
+                return;
+            }
+
+            if (answer == ContentDialogResult.Primary)
+            {
+                await SendAsync(
+                    SettingsAccountAction.SignOut, account.Provider, account.AccountId,
+                    scope: SettingsSignOutScope.Vehicle, eraseHistory: eraseHistory, vin: target.Vin);
+                return;
+            }
+
+            if (answer != ContentDialogResult.Secondary)
+            {
+                return;
+            }
+        }
+
+        if (await ConfirmSignOutAsync(eraseHistory, displayName) is { } scope)
+        {
+            await SendAsync(SettingsAccountAction.SignOut, account.Provider,
+                account.AccountId, scope: scope, eraseHistory: eraseHistory);
+        }
     }
 
     private async Task SendAsync(
@@ -124,7 +464,11 @@ internal sealed class AccountSection : IDisposable
         string provider,
         string account,
         SettingsSignOutScope scope = SettingsSignOutScope.Account,
-        bool eraseHistory = false)
+        bool eraseHistory = false,
+        string clientId = "",
+        string clientSecret = "",
+        string apiKey = "",
+        string vin = "")
     {
         if (pending)
         {
@@ -152,6 +496,10 @@ internal sealed class AccountSection : IDisposable
                 Action = action,
                 Provider = provider,
                 AccountId = account,
+                Vin = vin,
+                ClientId = clientId,
+                ClientSecret = clientSecret,
+                ApiKey = apiKey,
                 Scope = scope,
                 EraseLocalHistory = eraseHistory,
                 Completion = completion
@@ -196,6 +544,11 @@ internal sealed class AccountSection : IDisposable
         if (addAccount is not null)
         {
             addAccount.IsEnabled = AddRequested is not null && !pending;
+        }
+
+        if (vinSignIn is not null)
+        {
+            vinSignIn.IsEnabled = VinSignInRequested is not null && !pending;
         }
 
         if (pending)

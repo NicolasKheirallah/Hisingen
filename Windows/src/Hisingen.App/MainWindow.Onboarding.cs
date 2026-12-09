@@ -92,10 +92,25 @@ public sealed partial class MainWindow
                 {
                     host.CompleteSetupPass(preset, consent);
                 }
+
+                // The pass arrives after the welcome/sign-in flow has already closed. Restore
+                // the shell the reader was left in once the pass exits.
+                FinishOnboarding();
+                if (surfaceTabs.Count == 0)
+                {
+                    ComposePages();
+                }
             };
             setupPassPage = page;
             HideOnboardingNotice();
+            onboardingActive = true;
+            MainTabs.Visibility = Visibility.Collapsed;
+            SettingsButton.Visibility = Visibility.Collapsed;
+            RefreshButton.Visibility = Visibility.Collapsed;
+            PageHost.Visibility = Visibility.Collapsed;
             OnboardingHost.Content = page;
+            OnboardingHost.Visibility = Visibility.Visible;
+            UpdateTitleBarLayout();
         }
         catch (Exception exception)
         {
@@ -117,7 +132,8 @@ public sealed partial class MainWindow
                 PresetOf(preferences?.Get(PreferenceKeys.OnboardingPreset)),
                 preferences?.Get(PreferenceKeys.RemoteControlsConsent) ?? false);
             page.SignInRequested += OnSignInRequested;
-            page.AuthorizeRemoteRequested += OnOnboardingUnavailable;
+            // P2-13: the welcome pass uses the same remote-authorization path as the setup pass.
+            page.AuthorizeRemoteRequested += (_, _) => OnRemoteAuthorizationRequested();
             page.RetryRequested += OnOnboardingRetry;
             page.CompleteRequested += OnOnboardingComplete;
             welcomePage = page;
@@ -147,11 +163,6 @@ public sealed partial class MainWindow
             }
         }
     }
-
-    private void OnOnboardingUnavailable(object? sender, EventArgs args) =>
-        ShowOnboardingNotice(Localized(
-            "OnboardingRemoteNotice",
-            "Remote commands can't be allowed from here yet. You can allow them later in Settings."));
 
     private void OnOnboardingRetry(object? sender, EventArgs args) => HideOnboardingNotice();
 
@@ -188,6 +199,9 @@ public sealed partial class MainWindow
         OnboardingNotice.Visibility = Visibility.Collapsed;
     }
 
+    /// <summary>P2-11: completion is written only after discovery reports a usable car.</summary>
+    private bool onboardingAwaitingDiscovery;
+
     private void OnOnboardingComplete(object? sender, EventArgs args)
     {
         if (!onboardingActive)
@@ -215,6 +229,26 @@ public sealed partial class MainWindow
             return;
         }
 
+        // Discovery continues in the background after the sign-in callback. Persisting
+        // OnboardingComplete here would claim a usable car before the account list has answered,
+        // so the write waits for the first connected projection. The reader is not held in the
+        // onboarding surface while that happens.
+        onboardingAwaitingDiscovery = true;
+        SaveOnboardingChoices(page);
+    }
+
+    /// <summary>
+    /// Called with each projection: a connected car settles the deferred completion. A failed
+    /// discovery leaves completion unset, so the next launch offers the same retry path.
+    /// </summary>
+    internal void ApplyDiscoveryToOnboarding(bool connected)
+    {
+        if (!connected || !onboardingAwaitingDiscovery)
+        {
+            return;
+        }
+
+        onboardingAwaitingDiscovery = false;
         try
         {
             preferences?.Set(PreferenceKeys.OnboardingComplete, true);
@@ -223,8 +257,6 @@ public sealed partial class MainWindow
         {
             StartupLog.Write("onboarding-complete", exception);
         }
-
-        SaveOnboardingChoices(page);
     }
 
     /// <summary>

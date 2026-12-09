@@ -15,6 +15,7 @@ public static class ClientNames
     public const string Price = "price";
     public const string Spot = "spot";
     public const string Weather = "weather";
+    public const string Geocode = "geocode";
     public const string HomeAssistant = "homeassistant";
 }
 
@@ -134,6 +135,7 @@ public sealed class TypedHttpClientFactory
         Add(ClientNames.Price, TimeSpan.FromSeconds(12), 1_000_000);
         Add(ClientNames.Spot, TimeSpan.FromSeconds(5), 256_000);
         Add(ClientNames.Weather, TimeSpan.FromSeconds(4), 64_000);
+        Add(ClientNames.Geocode, TimeSpan.FromSeconds(6), 256_000);
         Add(ClientNames.HomeAssistant, TimeSpan.FromSeconds(10), 1_048_576);
         configurations[ClientNames.Grpc] = configurations[ClientNames.Grpc] with
         {

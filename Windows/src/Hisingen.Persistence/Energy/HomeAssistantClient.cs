@@ -402,7 +402,7 @@ public sealed class HomeAssistantClient
 
         var components = ParseComponents(configJson);
         var registry = await DeviceRegistryAsync(token, cancellationToken);
-        var byPrefix = ChargersByPrefix(states);
+        var byPrefix = ChargersByPrefix(states, registry);
         var byDevice = registry is null
             ? new List<HomeAssistantDiscoveredCharger>()
             : ChargersByDevice(states, registry);
@@ -591,6 +591,43 @@ public sealed class HomeAssistantClient
     public SessionConfirmation Confirm(
         ActionReceipt receipt, HomeAssistantChargerSnapshot observation, DateTimeOffset? now = null) =>
         ConfirmCore(receipt, observation, now ?? timing.Now);
+
+    /// <summary>
+    /// Posts one Home Assistant service call and returns the answer verbatim. The body is built by
+    /// the caller and may ask for <c>return_response</c>; no success is inferred from the HTTP
+    /// status alone, and a thrown failure never carries the token or the request body.
+    /// </summary>
+    public async Task<string> CallServiceAsync(
+        string domain, string service, string? jsonBody, CancellationToken cancellationToken)
+    {
+        if (!IsServicePart(domain) || !IsServicePart(service))
+        {
+            throw new ArgumentException("A Home Assistant service name is not valid.");
+        }
+
+        EnsureConfigured();
+        return await RequestAsync(
+            baseUri!, "POST", $"/api/services/{domain}/{service}", jsonBody, CurrentToken(), cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static bool IsServicePart(string value)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length > 64)
+        {
+            return false;
+        }
+
+        foreach (var character in value)
+        {
+            if (character is not (>= 'a' and <= 'z') and not (>= '0' and <= '9') and not '_')
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     internal SessionConfirmation ConfirmPaired(ActionReceipt receipt, HomeAssistantChargerSnapshot observation)
     {
@@ -1015,7 +1052,9 @@ public sealed class HomeAssistantClient
 
     // MARK: - Discovery
 
-    private static List<HomeAssistantDiscoveredCharger> ChargersByPrefix(IReadOnlyList<HomeAssistantEntityState> states)
+    private static List<HomeAssistantDiscoveredCharger> ChargersByPrefix(
+        IReadOnlyList<HomeAssistantEntityState> states,
+        IReadOnlyDictionary<string, HomeAssistantDeviceEntity>? registry)
     {
         var anchors = states.Where(state =>
             state.Domain == "sensor" && state.Options.Count(option => NexBlueStateOptions.Contains(option)) >= 5);
@@ -1043,9 +1082,21 @@ public sealed class HomeAssistantClient
                 Classify(member, map);
             }
 
-            var name = prefix.Trim('_').ToUpperInvariant();
+            // The device registry's serial is the same identity the device-grouped pass uses.
+            // Only when the registry has none does the NexBlue entity prefix identify the charger.
+            var known = registry is not null && registry.TryGetValue(anchor.EntityId, out var device)
+                ? device : null;
+            var serial = FirstNonEmpty(known?.Serial)?.Trim();
+            if (serial is { Length: 0 })
+            {
+                serial = null;
+            }
+
+            var display = FirstNonEmpty(known?.DeviceName) ?? serial
+                ?? prefix.Trim('_').ToUpperInvariant();
+            var name = known?.Manufacturer is { Length: > 0 } brand ? $"{brand} {display}" : $"NexBlue {display}";
             found.Add(new HomeAssistantDiscoveredCharger(
-                prefix.Trim('_'), $"NexBlue {name}", ChargerKind.NexBlue, map));
+                serial ?? prefix.Trim('_'), name, ChargerKind.NexBlue, map));
         }
 
         return found;
@@ -1089,10 +1140,16 @@ public sealed class HomeAssistantClient
             }
 
             var identity = entries[0];
-            var display = FirstNonEmpty(identity.DeviceName, identity.Serial, identity.DeviceId, anchor.EntityId);
+            var serial = FirstNonEmpty(identity.Serial)?.Trim();
+            if (serial is { Length: 0 })
+            {
+                serial = null;
+            }
+
+            var display = FirstNonEmpty(identity.DeviceName, serial, identity.DeviceId, anchor.EntityId);
             var brand = FirstNonEmpty(identity.Manufacturer);
             found.Add(new HomeAssistantDiscoveredCharger(
-                FirstNonEmpty(identity.Serial, identity.DeviceId, anchor.EntityId)!,
+                FirstNonEmpty(serial, identity.DeviceId, anchor.EntityId)!,
                 brand is null ? display! : $"{brand} {display}",
                 KindFor(entries.Select(entry => entry.EntityId), brand), map));
         }
@@ -1146,7 +1203,7 @@ public sealed class HomeAssistantClient
             case "sensor":
                 switch (state.DeviceClass)
                 {
-                    case "power" when state.Unit is "W" or "w" or "kW" or "kw":
+                    case "power" when state.Unit?.Trim().ToLowerInvariant() is "w" or "kw":
                         map.Power ??= state.EntityId;
                         break;
                     case "energy":

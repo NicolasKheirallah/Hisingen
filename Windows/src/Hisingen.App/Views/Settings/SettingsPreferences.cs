@@ -21,7 +21,7 @@ public static class SettingsPreferences
     public const string SpecificationKey = "vehicle_specification_overrides_v1";
     public const string OverstayKey = "electricity_overstay_rules_v1";
     public const string HomeAssistantAddressKey = "home_assistant_address";
-    public const string EraseOnSignOutKey = "erase_data_on_sign_out";
+    public const string EraseOnSignOutKey = RenamedSettings.EraseHistoryOnSignOutKey;
     public const string StoreChargingHistoryKey = "store_charging_history";
     public const string ShowWarningBadgeKey = "show_warning_badge";
 
@@ -62,7 +62,113 @@ public static class SettingsPreferences
         Bool(EraseOnSignOutKey, false, transferable: false);
 
     public static readonly PreferenceDescriptor<bool> StoreChargingHistory =
-        Bool(StoreChargingHistoryKey, false, transferable: true);
+        PreferenceKeys.StoreChargingHistory;
+
+    public static readonly PreferenceDescriptor<bool> PersistLocationHistory =
+        PreferenceKeys.PersistLocationHistory;
+
+    // Panel presentation. The imported source keys now have descriptors, so an archive value
+    // is coerced on read instead of staying an inert string.
+    public static readonly PreferenceDescriptor<bool> CustomPanelSizeEnabled =
+        Bool("custom_panel_size_enabled", false, transferable: true);
+
+    public static readonly PreferenceDescriptor<double> CustomPanelWidth =
+        Number("custom_panel_width", 440, 320, 1_400, transferable: true);
+
+    public static readonly PreferenceDescriptor<double> CustomPanelHeight =
+        Number("custom_panel_height", 620, 280, 1_400, transferable: true);
+
+    public static readonly PreferenceDescriptor<string> PanelCloseBehavior = new(
+        "panel_close_behavior", "close-on-focus-loss",
+        value => value is "keep-open" ? "keep-open" : "close-on-focus-loss", transferable: true);
+
+    public static readonly PreferenceDescriptor<string> WideCardLayout = new(
+        "wide_card_layout", "full-width",
+        value => value is "two-columns" ? "two-columns" : "full-width", transferable: true);
+
+    public static readonly PreferenceDescriptor<string> StatusbarDisplayOption = new(
+        "statusbar_display_option", "battery",
+        value => value is "battery-and-range" or "charging-aware" or "compact-charging"
+            or "battery-and-power" or "range" or "icon-only" or "lock-and-battery"
+            ? value : "battery", transferable: true);
+
+    public static readonly PreferenceDescriptor<bool> TintMenuBarIcon =
+        Bool("tint_menu_bar_icon", true, transferable: true);
+
+    public static readonly PreferenceDescriptor<string> VehicleModelBadgePosition = new(
+        "vehicle_model_badge_position", "inline-header",
+        value => value is "top-right-overlay" or "top-left-overlay" or "subheadline" or "hidden"
+            ? value : "inline-header", transferable: true);
+
+    public static readonly PreferenceDescriptor<string> RegistrationBadgePosition = new(
+        "registration_badge_position", "below-greeting",
+        value => value is "plate-pill" or "inline-header" or "top-right-overlay"
+            or "top-left-overlay" or "hidden"
+            ? value : "below-greeting", transferable: true);
+
+    public static readonly PreferenceDescriptor<string> NowReadingsPosition = new(
+        "now_readings_position", "below",
+        value => value is "left" or "right" or "above" ? value : "below", transferable: true);
+
+    public static readonly PreferenceDescriptor<string> NowFirstReading = new(
+        "now_first_reading", "battery",
+        value => value is "range" ? "range" : "battery", transferable: true);
+
+    public static readonly PreferenceDescriptor<string> VehicleLabelFormat = new(
+        "vehicle_label_format", "model-and-year",
+        value => value is "registration" or "nickname" or "model-only"
+            or "nickname-and-registration" or "registration-and-model"
+            ? value : "model-and-year", transferable: true);
+
+    public static readonly PreferenceDescriptor<string> HistoryPageSizes =
+        Text("history_page_sizes", "{}");
+
+    /// <summary>
+    /// The imported presentation keys in one typed object. Presentation code takes this instead
+    /// of re-reading raw strings, so a value from a macOS archive reaches the same fields a local
+    /// change does.
+    /// </summary>
+    public sealed record PresentationPreferences(
+        string PanelSize,
+        string ContentDensity,
+        bool CustomPanelSize,
+        double CustomPanelWidth,
+        double CustomPanelHeight,
+        string PanelCloseBehavior,
+        string WideCardLayout,
+        string StatusbarDisplay,
+        bool TintMenuBarIcon,
+        string ModelBadgePosition,
+        string RegistrationBadgePosition,
+        string ReadingsPosition,
+        string FirstReading,
+        string VehicleLabelFormat,
+        string HistoryPageSizes);
+
+    public static PresentationPreferences Presentation(PreferencesStore preferences)
+    {
+        ArgumentNullException.ThrowIfNull(preferences);
+        return new(
+            preferences.Get(PreferenceKeys.PanelSize),
+            preferences.Get(PreferenceKeys.ContentDensity),
+            preferences.Get(CustomPanelSizeEnabled),
+            preferences.Get(CustomPanelWidth),
+            preferences.Get(CustomPanelHeight),
+            preferences.Get(PanelCloseBehavior),
+            preferences.Get(WideCardLayout),
+            preferences.Get(StatusbarDisplayOption),
+            preferences.Get(TintMenuBarIcon),
+            preferences.Get(VehicleModelBadgePosition),
+            preferences.Get(RegistrationBadgePosition),
+            preferences.Get(NowReadingsPosition),
+            preferences.Get(NowFirstReading),
+            preferences.Get(VehicleLabelFormat),
+            preferences.Get(HistoryPageSizes));
+    }
+
+    /// <summary>One remote-command family the reader left enabled after granting consent.</summary>
+    public static readonly PreferenceDescriptor<string[]> EnabledRemoteFeatures =
+        PreferenceKeys.EnabledRemoteFeatures;
 
     public static readonly PreferenceDescriptor<bool> ShowWarningBadge =
         Bool(ShowWarningBadgeKey, false, transferable: true);
@@ -74,6 +180,16 @@ public static class SettingsPreferences
     public static readonly PreferenceDescriptor<string> PriceZone =
         new("electricity_price_zone", "SE3",
             value => value is "SE1" or "SE2" or "SE3" or "SE4" ? value : "SE3", transferable: true);
+
+    /// <summary>The ENTSO-E bidding zone used when the market is outside Sweden. The token itself
+    /// lives in protected storage; this key only names the zone.</summary>
+    public static readonly PreferenceDescriptor<string> EuropeanSpotZone =
+        new("european_spot_zone", string.Empty,
+            value => EuropeanSpotZones.FromRaw(value)?.RawValue() ?? string.Empty, transferable: true);
+
+    /// <summary>A non-secret marker so Settings can say whether a European token is stored.</summary>
+    public static readonly PreferenceDescriptor<bool> HasEuropeanSpotKey =
+        Bool("has_european_spot_key", false);
 
     public static readonly PreferenceDescriptor<string> RateMode =
         new("electricity_rate_mode", "fixed", value => value is "automatic" ? value : "fixed", true);
@@ -106,8 +222,127 @@ public static class SettingsPreferences
     public static readonly PreferenceDescriptor<double> GridCarbon =
         Number("grid_carbon_intensity_g_per_kwh", 120, 1, 1_200, transferable: true);
 
+    public static readonly PreferenceDescriptor<string> GridRegion = new(
+        "grid_tariff_region", "sweden",
+        value => value is "sweden" or "norway" or "denmark" or "germany" or "netherlands"
+            ? value : "sweden", transferable: true);
+
+    public static readonly PreferenceDescriptor<string> GridKind = new(
+        "grid_tariff_kind", "none",
+        value => value is "flat" or "vattenfallSingle" or "vattenfallTime" or "elvia"
+            or "ellevio" or "radius" or "germanStandard" or "liander" or "custom"
+            ? value : "none", transferable: true);
+
+    public static readonly PreferenceDescriptor<double> GridPeakRate =
+        Number("grid_tariff_peak_ore_per_kwh", 0, 0, 1_000, transferable: true);
+
+    public static readonly PreferenceDescriptor<double> GridOffPeakRate =
+        Number("grid_tariff_offpeak_ore_per_kwh", 0, 0, 1_000, transferable: true);
+
+    public static readonly PreferenceDescriptor<int> GridHighLoadStart =
+        Whole("grid_tariff_high_load_start", 6, 0, 23, transferable: true);
+
+    public static readonly PreferenceDescriptor<int> GridHighLoadEnd =
+        Whole("grid_tariff_high_load_end", 22, 0, 23, transferable: true);
+
+    public static readonly PreferenceDescriptor<int> GridFuse =
+        Whole("grid_tariff_fuse", 25, 1, 1_000, transferable: true);
+
+    public static readonly PreferenceDescriptor<double> GridFixedFee =
+        Number("grid_tariff_fixed_fee", 0, 0, 100_000, transferable: true);
+
+    /// <summary>A monthly capacity fee ("effektavgift") beside the per-kWh transfer fee. A zero
+    /// rate means the reader did not add one; the other fields are then kept for later.</summary>
+    public static readonly PreferenceDescriptor<double> GridCapacityRate =
+        Number("grid_tariff_capacity_rate_per_kw", 0, 0, 10_000, transferable: true);
+
+    public static readonly PreferenceDescriptor<int> GridCapacityPeaks =
+        Whole("grid_tariff_capacity_peaks", 3, 1, 31, transferable: true);
+
+    public static readonly PreferenceDescriptor<double> GridCapacityNightFactor =
+        Number("grid_tariff_capacity_night_factor", 0.5, 0, 1, transferable: true);
+
+    public static readonly PreferenceDescriptor<int> GridCapacityNightStart =
+        Whole("grid_tariff_capacity_night_start", 22, 0, 23, transferable: true);
+
+    public static readonly PreferenceDescriptor<int> GridCapacityNightEnd =
+        Whole("grid_tariff_capacity_night_end", 6, 0, 23, transferable: true);
+
+    /// <summary>The saved capacity fee, or null when the rate is zero or outside the usable band.</summary>
+    public static CapacityPeakTariff? ReadCapacityPeak(PreferencesStore preferences)
+    {
+        ArgumentNullException.ThrowIfNull(preferences);
+        var peak = new CapacityPeakTariff
+        {
+            RatePerKw = preferences.Get(GridCapacityRate),
+            TopPeaksCount = preferences.Get(GridCapacityPeaks),
+            NightDiscountFactor = preferences.Get(GridCapacityNightFactor),
+            NightStartHour = preferences.Get(GridCapacityNightStart),
+            NightEndHour = preferences.Get(GridCapacityNightEnd)
+        };
+        return peak.IsUsable ? peak : null;
+    }
+
+    /// <summary>
+    /// Builds the typed tariff the planner and Log cost figures should use. A preset the reader
+    /// picked keeps the published rates; any other kind uses the saved custom figures. Ellevio
+    /// keeps its published capacity peak until the reader saves one, and a custom tariff carries
+    /// the saved capacity fields with its per-kWh rates.
+    /// </summary>
+    public static GridTariff ReadGridTariff(PreferencesStore preferences)
+    {
+        ArgumentNullException.ThrowIfNull(preferences);
+        var region = preferences.Get(GridRegion) switch
+        {
+            "norway" => GridTariffRegion.Norway,
+            "denmark" => GridTariffRegion.Denmark,
+            "germany" => GridTariffRegion.Germany,
+            "netherlands" => GridTariffRegion.Netherlands,
+            _ => GridTariffRegion.Sweden
+        };
+        var tariff = preferences.Get(GridKind) switch
+        {
+            "flat" => GridTariff.Flat(preferences.Get(GridPeakRate)) with { Region = region },
+            "vattenfallSingle" => GridTariff.Vattenfall(GridTariffKind.VattenfallSingle,
+                preferences.Get(GridFuse)),
+            "vattenfallTime" => GridTariff.Vattenfall(GridTariffKind.VattenfallTime,
+                preferences.Get(GridFuse)),
+            "elvia" => GridTariff.Elvia(),
+            "ellevio" => GridTariff.Ellevio(preferences.Get(GridFuse)),
+            "radius" => GridTariff.RadiusDenmark(),
+            "germanStandard" => GridTariff.GermanStandard(),
+            "liander" => GridTariff.LianderNetherlands(),
+            "custom" => new GridTariff
+            {
+                Region = region,
+                Kind = GridTariffKind.Custom,
+                PeakOrePerKwh = preferences.Get(GridPeakRate),
+                OffPeakOrePerKwh = preferences.Get(GridOffPeakRate),
+                PeakMonths = GridTariff.AllMonths,
+                PeakStartHour = preferences.Get(GridHighLoadStart),
+                PeakEndHour = preferences.Get(GridHighLoadEnd),
+                PeakWeekdaysOnly = true,
+                FuseAmps = preferences.Get(GridFuse),
+                FixedKrPerYear = preferences.Get(GridFixedFee)
+            },
+            _ => GridTariff.None
+        };
+        if (tariff.Kind is not (GridTariffKind.Custom or GridTariffKind.EllevioSweden))
+        {
+            return tariff;
+        }
+
+        return ReadCapacityPeak(preferences) is { } capacity
+            ? tariff with { CapacityPeak = capacity }
+            : tariff;
+    }
+
     public static readonly PreferenceDescriptor<double> ChargerPower =
         Number("electricity_charger_power_kw", 7.4, 1, 250, transferable: true);
+
+    /// <summary>The grid company's transfer fee added to a home charger's plan and prices.</summary>
+    public static readonly PreferenceDescriptor<double> HomeChargingNetworkFee =
+        Number("home_charging_network_fee_ore_per_kwh", 0, 0, 1_000, transferable: true);
 
     public static readonly PreferenceDescriptor<double> SolarKwp =
         Number("solar_array_kwp", 0, 0, 100, transferable: true);
@@ -126,6 +361,11 @@ public static class SettingsPreferences
 
     public static readonly PreferenceDescriptor<bool> CalendarPreconditioning =
         Bool("calendar_preconditioning_enabled", false);
+
+    /// <summary>Which price a threshold rule compares: the billed retail figure or the raw all-in slot.</summary>
+    public static readonly PreferenceDescriptor<string> AutomationPriceBasis = new(
+        "automation_price_basis", "retail",
+        value => value is "allIn" ? "allIn" : "retail", transferable: false);
 
     // Notification policy keys. Every switch below is read by NotificationPreferences.Snapshot,
     // which is the object the native publisher must use; none of these values are hard-coded there.

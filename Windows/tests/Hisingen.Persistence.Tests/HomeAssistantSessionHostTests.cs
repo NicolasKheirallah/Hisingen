@@ -292,6 +292,19 @@ public sealed class HomeAssistantSessionHostTests
         Assert.IsEmpty(events);
     }
 
+    [TestMethod]
+    public async Task PlanServiceIsBoundToTheConnectedEndpoint()
+    {
+        var (host, _, _, _) = NewHost();
+        Assert.IsNull(host.PlansFor(BaseUri), "No plan service before a connection is validated.");
+
+        await host.ConnectAsync(BaseUri, Token);
+
+        Assert.IsNotNull(host.PlansFor(BaseUri));
+        Assert.IsNull(host.PlansFor(new Uri("http://other.home:8123")),
+            "A plan can never be sent to an endpoint the session was not validated against.");
+    }
+
     // MARK: - Fixtures
 
     private static (HomeAssistantSessionHost Host, FakeTransport Transport,

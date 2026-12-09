@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Hisingen.Domain;
 using Hisingen.Persistence.Commands;
 using Hisingen.Persistence.Trips;
@@ -30,15 +31,15 @@ public enum CliDispatchStatus
 
 /// <summary>One vehicle as the CLI's host knows it. This is read-only listing data, not a command target.</summary>
 public sealed record CliVehicleReport(
-    string Vin,
-    string Name,
-    string Brand = "",
-    bool Selected = false,
-    string State = "cached",
-    DateTimeOffset? FetchedAt = null,
-    IReadOnlyDictionary<string, string>? Commands = null,
-    IReadOnlyDictionary<string, string>? Reasons = null,
-    string? Note = null);
+    [property: JsonPropertyName("vin")] string Vin,
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("brand")] string Brand = "",
+    [property: JsonPropertyName("selected")] bool Selected = false,
+    [property: JsonPropertyName("state")] string State = "cached",
+    [property: JsonPropertyName("fetchedAt")] DateTimeOffset? FetchedAt = null,
+    [property: JsonPropertyName("commands")] IReadOnlyDictionary<string, string>? Commands = null,
+    [property: JsonPropertyName("reasons")] IReadOnlyDictionary<string, string>? Reasons = null,
+    [property: JsonPropertyName("note")] string? Note = null);
 
 /// <summary>The host's answer to a read-only <c>--refresh</c>.</summary>
 public sealed record CliHostRefresh(
@@ -65,7 +66,8 @@ public readonly record struct CliDispatchResult(
     CliDispatchStatus Status,
     string ReceiptId,
     string Message,
-    IReadOnlyList<CliVehicleReport>? Vehicles = null);
+    IReadOnlyList<CliVehicleReport>? Vehicles = null,
+    string? Outcome = null);
 
 /// <summary>
 /// Connects the parse-only CLI table to the single command authority and to host-supplied read
@@ -171,9 +173,9 @@ public sealed class CliDispatcher
             return Outcome(CliDispatchStatus.DeniedConfirmation, "Confirm the command with --confirm.");
         }
 
-        if (!VehicleMatches(request.Vehicle))
+        if (!TryMatchVehicle(request.Vehicle, out var vehicleProblem))
         {
-            return Outcome(CliDispatchStatus.DeniedScope, "The command targets a different vehicle.");
+            return Outcome(CliDispatchStatus.DeniedScope, vehicleProblem);
         }
 
         if (!WriteCases.TryGetValue(request.Command.Name, out var command))
@@ -203,7 +205,9 @@ public sealed class CliDispatcher
                 authorityRequest, verifier, transport, cancellationToken).ConfigureAwait(false);
             commandCompleted?.Invoke(authorityRequest, verdict);
             var status = Translate(verdict.Status);
-            return new CliDispatchResult(status, verdict.ReceiptId, FailureReason(status));
+            return new CliDispatchResult(
+                status, verdict.ReceiptId, FailureReason(status),
+                Outcome: OutcomeFor(verdict));
         }
         finally
         {
@@ -316,13 +320,79 @@ public sealed class CliDispatcher
             return "No vehicle is set up in Hisingen. Sign in first.";
         }
 
-        return string.Join("\n", vehicles.Select(vehicle =>
+        return string.Join("\n", vehicles.Select(TextForVehicle));
+    }
+
+    /// <summary>
+    /// The human rendering of one vehicle: who it is, how old the answer is, what can be sent
+    /// now, and the gate's own sentence for everything that cannot.
+    /// </summary>
+    private static string TextForVehicle(CliVehicleReport vehicle)
+    {
+        var lines = new List<string>();
+        var heading = string.IsNullOrWhiteSpace(vehicle.Brand)
+            ? $"{vehicle.Name} ({vehicle.Vin})"
+            : $"{vehicle.Brand} — {vehicle.Name} ({vehicle.Vin})";
+        if (vehicle.Selected)
         {
-            var heading = string.IsNullOrWhiteSpace(vehicle.Brand)
-                ? vehicle.Name
-                : $"{vehicle.Brand} — {vehicle.Name} ({vehicle.Vin})";
-            return vehicle.Selected ? heading + ", selected" : heading;
-        }));
+            heading += ", selected";
+        }
+
+        lines.Add(heading);
+        lines.Add(vehicle.FetchedAt is { } fetchedAt
+            ? "  " + vehicle.State + " (" + fetchedAt.ToLocalTime().ToString(
+                "g", System.Globalization.CultureInfo.CurrentCulture) + ")"
+            : "  " + vehicle.State);
+        if (!string.IsNullOrWhiteSpace(vehicle.Note))
+        {
+            lines.Add("  " + vehicle.Note);
+        }
+
+        if (vehicle.Commands is { Count: > 0 } commands)
+        {
+            var ready = commands
+                .Where(pair => string.Equals(pair.Value, "available", StringComparison.Ordinal))
+                .Select(pair => pair.Key)
+                .OrderBy(name => name, StringComparer.Ordinal)
+                .ToArray();
+            if (ready.Length > 0)
+            {
+                lines.Add("  Ready: " + string.Join(", ", ready));
+            }
+
+            var byReason = new SortedDictionary<string, List<string>>(StringComparer.Ordinal);
+            foreach (var (identifier, state) in commands)
+            {
+                if (string.Equals(state, "available", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var reason = vehicle.Reasons?.GetValueOrDefault(identifier) is { Length: > 0 } text
+                    ? text
+                    : state;
+                if (!byReason.TryGetValue(reason, out var names))
+                {
+                    names = [];
+                    byReason[reason] = names;
+                }
+
+                names.Add(identifier);
+            }
+
+            if (byReason.Count > 0)
+            {
+                lines.Add("  Blocked:");
+                foreach (var (reason, names) in byReason)
+                {
+                    lines.Add("    " + reason);
+                    lines.Add("      " + string.Join(
+                        ", ", names.OrderBy(name => name, StringComparer.Ordinal)));
+                }
+            }
+        }
+
+        return string.Join("\n", lines);
     }
 
     /// <summary>
@@ -356,8 +426,73 @@ public sealed class CliDispatcher
         return value.Length <= 240 ? value : value[..240] + "…";
     }
 
-    private bool VehicleMatches(string? vin) =>
-        vin is null || string.Equals(vin.Trim().ToUpperInvariant(), scope!.Vin, StringComparison.Ordinal);
+    /// <summary>
+    /// Accepts a full VIN, a VIN suffix or a vehicle name. A selection that resolves to a car
+    /// other than the selected scope is refused before the verifier. An ambiguous name is a
+    /// parameter problem, not a silent choice between cars.
+    /// </summary>
+    private bool TryMatchVehicle(string? requested, out string problem)
+    {
+        problem = "The command targets a different vehicle.";
+        if (string.IsNullOrWhiteSpace(requested))
+        {
+            return true;
+        }
+
+        var wanted = requested.Trim();
+        var vehicles = VehicleList();
+        if (vehicles.Count == 0)
+        {
+            return MatchesText(scope!.Vin, wanted);
+        }
+
+        var matches = vehicles
+            .Where(vehicle => MatchesText(vehicle.Vin, wanted)
+                || MatchesText(vehicle.Name, wanted)
+                || MatchesText(vehicle.Brand, wanted))
+            .ToArray();
+        if (matches.Length > 1)
+        {
+            problem = "The vehicle name matches more than one car. Use a VIN suffix.";
+            return false;
+        }
+
+        if (matches.Length == 0)
+        {
+            problem = "No vehicle matches \"" + wanted + "\".";
+            return false;
+        }
+
+        return string.Equals(matches[0].Vin, scope!.Vin, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool MatchesText(string candidate, string wanted, bool allowContains = true)
+    {
+        if (string.IsNullOrWhiteSpace(candidate))
+        {
+            return false;
+        }
+
+        if (string.Equals(candidate, wanted, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        // A short suffix such as "001" is not a vehicle selector; require a meaningful fragment.
+        return allowContains
+            && wanted.Length >= 3
+            && candidate.Contains(wanted, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string? OutcomeFor(CommandResult verdict) =>
+        verdict.Status is CommandStatus.Delivered or CommandStatus.Observed
+            ? verdict.Stage switch
+            {
+                ProviderCommandStage.Accepted => "accepted",
+                ProviderCommandStage.Completed => "completed",
+                _ => "delivered"
+            }
+            : null;
 
     private static CliDispatchResult Outcome(CliDispatchStatus status, string message) =>
         new(status, string.Empty, message);

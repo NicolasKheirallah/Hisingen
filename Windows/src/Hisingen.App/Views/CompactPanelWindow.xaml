@@ -36,6 +36,7 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBlock
                 x:Name="ModelText"
@@ -65,8 +66,30 @@
                     FontSize="14"
                     Glyph="&#xE72C;" />
             </Button>
+            <Button
+                x:Name="SettingsButton"
+                Grid.Column="2"
+                Width="32"
+                Height="32"
+                Padding="0"
+                VerticalAlignment="Center"
+                Style="{StaticResource HisTextButtonStyle}"
+                Click="SettingsClick">
+                <FontIcon
+                    FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                    FontSize="14"
+                    Glyph="&#xE713;" />
+            </Button>
         </Grid>
-        <Rectangle Grid.Row="1" Style="{StaticResource HisHairline}" />
+
+        <!-- Compact tabs use the reader's composed tab order; the host supplies the visible set. -->
+        <StackPanel
+            x:Name="CompactTabs"
+            Grid.Row="1"
+            Margin="8,0,8,4"
+            Orientation="Horizontal"
+            Spacing="8"
+            Visibility="Collapsed" />
 
         <ScrollViewer
             Grid.Row="2"
@@ -90,7 +113,7 @@
                 </StackPanel>
 
                 <StackPanel x:Name="CarPanel" Margin="16,8,16,0">
-                    <Grid ColumnSpacing="16">
+                    <Grid x:Name="FiguresGrid" ColumnSpacing="16">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="*" />
@@ -116,7 +139,7 @@
                     </Grid>
 
                     <!-- Charge line: 2px, the width of the panel; a 1px tick marks the target while charging. -->
-                    <Grid Height="8" Margin="0,8,0,0" AutomationProperties.AccessibilityView="Raw">
+                    <Grid x:Name="ChargeLineGrid" Height="8" Margin="0,8,0,0" AutomationProperties.AccessibilityView="Raw">
                         <Grid Height="2" VerticalAlignment="Center">
                             <Rectangle Fill="{ThemeResource HisingenHairlineBrush}" />
                             <Grid>
@@ -138,6 +161,7 @@
                     </Grid>
 
                     <Border
+                        x:Name="SpecsBorder"
                         Margin="0,10,0,0"
                         Padding="0,10"
                         BorderBrush="{ThemeResource HisingenHairlineBrush}"
@@ -204,9 +228,15 @@
             </StackPanel>
         </ScrollViewer>
 
-        <!-- Foot: the primary path into the full window, with tray commands as a secondary action. -->
-        <Grid Grid.Row="3" Margin="16,0,16,8" ColumnSpacing="8" RowSpacing="6">
+        <!-- Foot: live state and the update path, then the full window and tray commands. -->
+        <Grid
+            x:Name="FooterGrid"
+            Grid.Row="3"
+            Margin="16,0,16,8"
+            ColumnSpacing="8"
+            RowSpacing="6">
             <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
@@ -216,8 +246,51 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <Rectangle Grid.ColumnSpan="2" Style="{StaticResource HisHairline}" />
-            <Button
+            <Grid
+                x:Name="FooterStatusRow"
                 Grid.Row="1"
+                Grid.ColumnSpan="2"
+                ColumnSpacing="8"
+                Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel
+                    x:Name="LiveBadge"
+                    Orientation="Horizontal"
+                    Spacing="6"
+                    VerticalAlignment="Center"
+                    Visibility="Collapsed">
+                    <Ellipse
+                        Width="8"
+                        Height="8"
+                        Fill="{ThemeResource HisingenLiveBrush}"
+                        AutomationProperties.AccessibilityView="Raw" />
+                    <TextBlock
+                        x:Name="LiveText"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        FontWeight="Medium" />
+                </StackPanel>
+                <Button
+                    x:Name="UpdateButton"
+                    Grid.Column="1"
+                    Padding="8,4"
+                    Style="{StaticResource HisTextButtonStyle}"
+                    Visibility="Collapsed"
+                    Click="UpdateClick">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon
+                            FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                            FontSize="12"
+                            Glyph="&#xE895;"
+                            AutomationProperties.AccessibilityView="Raw" />
+                        <TextBlock x:Name="UpdateText" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+            <Button
+                Grid.Row="2"
                 x:Name="OpenRow"
                 Style="{StaticResource HisPrimaryButtonStyle}"
                 Click="OpenClick"
@@ -225,7 +298,7 @@
                 <TextBlock x:Name="OpenText" />
             </Button>
             <Button
-                Grid.Row="1"
+                Grid.Row="2"
                 Grid.Column="1"
                 x:Name="TrayActionsButton"
                 Style="{StaticResource HisOutlinedButtonStyle}"
@@ -235,7 +308,7 @@
                 </Button.Flyout>
             </Button>
             <Button
-                Grid.Row="2"
+                Grid.Row="3"
                 Grid.ColumnSpan="2"
                 x:Name="SignInRow"
                 Style="{StaticResource HisOutlinedButtonStyle}"

@@ -1,10 +1,12 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Windows.System;
+using Hisingen.Domain;
 
 namespace Hisingen.App.Views;
 
@@ -38,10 +40,16 @@ public sealed partial class NowControlCard : UserControl
     private int? entranceIndex;
     private string iconKey = string.Empty;
     private NowControlMotion motion;
+    private bool isAdjustable;
+    private double? adjustmentValue;
+    private double adjustmentMinimum;
+    private double adjustmentMaximum;
+    private double adjustmentStep = 1d;
 
     public NowControlCard()
     {
         InitializeComponent();
+        CardButton.Card = this;
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
     }
@@ -52,8 +60,59 @@ public sealed partial class NowControlCard : UserControl
     /// <summary>Raised when the pencil beside a limit card is pressed.</summary>
     public event RoutedEventHandler? EditClick;
 
+    /// <summary>Raised when an assistive-technology range action asks for a new limit value.</summary>
+    public event EventHandler<double>? AdjustRequested;
+
     /// <summary>Shows the card's outline glyph named by key, such as "NowIconLocks".</summary>
     public void Configure(string key) => SetIcon(key);
+
+    /// <summary>
+    /// Makes the card adjustable when the page has both a reported value and the vehicle's
+    /// admitted range. The value never changes here; the page owns the command path.
+    /// </summary>
+    public void SetAdjustment(double? value, IntegerRange? range)
+    {
+        var previous = adjustmentValue;
+        var wasAdjustable = isAdjustable;
+        isAdjustable = value is { } current && range is { } limits
+            && current >= limits.Lower && current <= limits.Upper;
+        if (isAdjustable)
+        {
+            adjustmentValue = value;
+            adjustmentMinimum = range!.Value.Lower;
+            adjustmentMaximum = range.Value.Upper;
+            adjustmentStep = LimitStepping.Size(range.Value.Upper, LimitStep.Five);
+        }
+        else
+        {
+            adjustmentValue = null;
+            adjustmentMinimum = 0d;
+            adjustmentMaximum = 0d;
+            adjustmentStep = 1d;
+        }
+
+        if (!wasAdjustable && !isAdjustable)
+        {
+            return;
+        }
+
+        if (FrameworkElementAutomationPeer.FromElement(CardButton) is NowControlButtonAutomationPeer peer)
+        {
+            peer.RaiseValueChanged(previous, adjustmentValue);
+        }
+    }
+
+    internal bool IsAdjustable => isAdjustable;
+
+    internal double AdjustmentValue => adjustmentValue ?? 0d;
+
+    internal double AdjustmentMinimum => adjustmentMinimum;
+
+    internal double AdjustmentMaximum => adjustmentMaximum;
+
+    internal double AdjustmentStep => adjustmentStep;
+
+    internal void RequestAdjustment(double value) => AdjustRequested?.Invoke(this, value);
 
     /// <summary>Shows or hides the card and plays one capped, reading-order entrance.</summary>
     public void SetShown(bool shown, int order = 0)
@@ -246,6 +305,7 @@ public sealed partial class NowControlCard : UserControl
         foreach (var (name, glyph) in new (string Key, Microsoft.UI.Xaml.Shapes.Path Glyph)[]
         {
             ("NowIconLocks", IconLocks), ("NowIconLocksOpen", IconLocksOpen),
+            ("NowIconLocksUnknown", IconLocksUnknown),
             ("NowIconClimate", IconClimate), ("NowIconCharging", IconCharging),
             ("NowIconChargeLimit", IconChargeLimit), ("NowIconCurrentLimit", IconCurrentLimit),
             ("NowIconHonkFlash", IconHonkFlash), ("NowIconAirCleaning", IconAirCleaning),

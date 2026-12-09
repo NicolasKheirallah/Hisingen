@@ -412,6 +412,79 @@ public sealed class PolestarTelemetryTests
     }
 
     [TestMethod]
+    public void AQuotaBudgetRoundTripsItsSnapshotAndKeepsTheCapturedRetryAfter()
+    {
+        var day = new DateTimeOffset(2026, 6, 1, 8, 0, 0, TimeSpan.Zero);
+        var budget = new PolestarQuotaBudget();
+        Assert.IsTrue(budget.TryReserve(day, out _));
+        Assert.IsTrue(budget.TryReserve(day, out _));
+        budget.Block(TimeSpan.FromSeconds(30), day);
+
+        var snapshot = budget.Snapshot();
+        var restored = new PolestarQuotaBudget(snapshot);
+
+        Assert.AreEqual(2, restored.UsedCalls);
+        Assert.AreEqual(30d, (snapshot.RetryAfterUntil!.Value - day).TotalSeconds, 1e-9);
+        Assert.IsFalse(restored.TryReserve(day.AddSeconds(10), out var retryAfter));
+        Assert.AreEqual(TimeSpan.FromSeconds(20), retryAfter);
+
+        // A restored state from an earlier UTC day is refilled, not treated as spent.
+        var yesterday = new PolestarQuotaBudget(new PolestarQuotaBudgetState("2026-05-31", 9_999, null));
+        Assert.IsTrue(yesterday.TryReserve(day, out _));
+        Assert.AreEqual(1, yesterday.UsedCalls);
+    }
+
+    [TestMethod]
+    public void RefreshCallBudgetSpreadsRemainingCallsAcrossTheDay()
+    {
+        Assert.AreEqual(0, PolestarPortalFetchPlan.RefreshCallBudget(0, TimeSpan.FromHours(12)));
+        Assert.AreEqual(14,
+            PolestarPortalFetchPlan.RefreshCallBudget(10_000, TimeSpan.FromHours(12)));
+        Assert.AreEqual(1,
+            PolestarPortalFetchPlan.RefreshCallBudget(240, TimeSpan.FromHours(12)));
+        Assert.AreEqual(2,
+            PolestarPortalFetchPlan.RefreshCallBudget(720, TimeSpan.FromHours(12)));
+        Assert.AreEqual(14, PolestarPortalFetchPlan.RefreshCallBudget(100, TimeSpan.Zero),
+            "One remaining refresh can spend the whole remaining core allocation.");
+    }
+
+    [TestMethod]
+    public void PortalFetchPlanHonoursTheEnabledFeatures()
+    {
+        var tyreFeatures = new HashSet<string>
+        {
+            AppFeatures.Id(AppFeature.TyreAndWarnings)
+        };
+        var tyres = PolestarPortalFetchPlan.ForBudget(tyreFeatures, PolestarPortalFetchPlan.MaximumCost, 0);
+        CollectionAssert.AreEqual(new[] { "health" }, tyres.ToArray());
+
+        var locationFeatures = new HashSet<string>
+        {
+            AppFeatures.Id(AppFeature.VehicleLocation)
+        };
+        CollectionAssert.AreEqual(new[] { "location", "charge-locations" },
+            PolestarPortalFetchPlan.ForBudget(locationFeatures, PolestarPortalFetchPlan.MaximumCost, 0).ToArray());
+
+        var chargingFeatures = new HashSet<string>
+        {
+            AppFeatures.Id(AppFeature.ChargingDetails)
+        };
+        var charging = PolestarPortalFetchPlan.ForBudget(
+            chargingFeatures, PolestarPortalFetchPlan.MaximumCost, 0);
+        CollectionAssert.AreEqual(new[]
+        {
+            "battery", "target-soc", "amp-limit", "charge-now", "charge-locations",
+            "global-charge-timer"
+        }, charging.ToArray());
+        Assert.IsFalse(charging.Contains("exterior", StringComparer.Ordinal));
+
+        CollectionAssert.AreEqual(Array.Empty<string>(),
+            PolestarPortalFetchPlan.ForBudget(new HashSet<string>(), 14, 0).ToArray());
+        CollectionAssert.AreEqual(PolestarPortalFetchPlan.ForBudget(4, 0).ToArray(),
+            PolestarPortalFetchPlan.ForBudget(null, 4, 0).ToArray());
+    }
+
+    [TestMethod]
     public void PortalFetchPlanRotatesOptionalDomainsWithoutDroppingCore()
     {
         var first = PolestarPortalFetchPlan.ForBudget(4, 0);

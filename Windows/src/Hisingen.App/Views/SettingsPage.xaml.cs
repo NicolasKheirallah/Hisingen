@@ -9,6 +9,7 @@ using Hisingen.Domain;
 using Hisingen.Persistence.Export;
 using Hisingen.Persistence.Lifecycle;
 using Hisingen.Persistence.Preferences;
+using Hisingen.Persistence.Release;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -100,11 +101,6 @@ public sealed partial class SettingsPage : UserControl
         serviceContext = new SettingsServiceContext();
         panelBuilder = new SettingsPanelBuilder(
             preferences, () => WindowHandle, launchAtLogin, serviceContext);
-        panelBuilder.Changed += () =>
-        {
-            RebuildDestinationPanel();
-            PreferencesChanged?.Invoke();
-        };
         panelBuilder.Saved += () => PreferencesChanged?.Invoke();
         ForwardSectionEvents();
         viewModel = new SettingsViewModel(EnabledFeatures);
@@ -194,6 +190,7 @@ public sealed partial class SettingsPage : UserControl
     public event EventHandler<Hisingen.Persistence.Refresh.FleetVehicle>? VehicleReconnectRequested;
 
     public event EventHandler<DataWipeArgs>? DataWipeRequested;
+    public event EventHandler<BackupActionArgs>? BackupActionRequested;
 
     public event EventHandler<HistoryExportArgs>? HistoryExportRequested;
 
@@ -214,6 +211,7 @@ public sealed partial class SettingsPage : UserControl
         panelBuilder.VehicleSwitchRequested += (_, vehicle) => VehicleSwitchRequested?.Invoke(this, vehicle);
         panelBuilder.VehicleReconnectRequested += (_, vehicle) => VehicleReconnectRequested?.Invoke(this, vehicle);
         panelBuilder.DataWipeRequested += (_, args) => DataWipeRequested?.Invoke(this, args);
+        panelBuilder.BackupActionRequested += (_, args) => BackupActionRequested?.Invoke(this, args);
         panelBuilder.HistoryExportRequested += (_, args) => HistoryExportRequested?.Invoke(this, args);
         panelBuilder.FloatingAutoShowChanged += () => FloatingAutoShowChanged?.Invoke();
     }
@@ -262,9 +260,15 @@ public sealed partial class SettingsPage : UserControl
             DestinationPanel.Children.Add(Panel(selector));
         }
 
-        foreach (var destination in current.Destinations.Where(destination => destination.AliasTarget is null))
+        // All lists every destination in catalog order; a section lists its own entries once so
+        // an alias does not repeat its target.
+        var ids = current.Id == SettingsPageId.All
+            ? SettingsCatalog.All.Select(destination => destination.StableId)
+            : current.Destinations.Where(destination => destination.AliasTarget is null)
+                .Select(destination => destination.Id);
+        foreach (var id in ids)
         {
-            AddDestination(destination.Id);
+            AddDestination(id);
         }
 
         ApplyAccessibility(DestinationPanel, DetailFirstTabIndex);
@@ -273,7 +277,7 @@ public sealed partial class SettingsPage : UserControl
     private void AddDestination(string id)
     {
         var destination = SettingsCatalog.Find(id);
-        if (destination is null || !SettingsNavigation.CanShow(destination, EnabledFeatures))
+        if (destination is null || !SettingsNavigation.CanShow(destination, SignedIn, EnabledFeatures))
         {
             return;
         }
@@ -308,7 +312,7 @@ public sealed partial class SettingsPage : UserControl
 
         anchors.Add(id, heading);
         if (id == "plannerSettings" && SettingsCatalog.Find("plannerAlerts") is { } alerts
-            && SettingsNavigation.CanShow(alerts, EnabledFeatures))
+            && SettingsNavigation.CanShow(alerts, SignedIn, EnabledFeatures))
         {
             var link = ActionButton(
                 SettingsNavigation.Label(alerts),
@@ -323,7 +327,10 @@ public sealed partial class SettingsPage : UserControl
 
     private UIElement? BuildSelectedVehicle()
     {
-        var attached = serviceContext.Vehicles.Where(vehicle => !VehiclePreferenceStore.IsDetached(preferences, vehicle.Vin)).ToArray();
+        var attached = SettingsParityPreferences
+            .OrderedFleet(preferences, serviceContext.Vehicles)
+            .Where(vehicle => !VehiclePreferenceStore.IsDetached(preferences, vehicle.Vin))
+            .ToArray();
         if (!SignedIn || attached.Length == 0)
         {
             return null;
@@ -373,12 +380,16 @@ public sealed partial class SettingsPage : UserControl
         localSections.Add(section);
         section.ActionRequested += (_, args) => AccountActionRequested?.Invoke(this, args);
         section.AddRequested += (_, _) => SignInRequested?.Invoke(this, AccountStableId);
+        section.VinSignInRequested += (_, vin) => VehicleReconnectRequested?.Invoke(
+            this,
+            new Hisingen.Persistence.Refresh.FleetVehicle(
+                Hisingen.Persistence.Refresh.ProviderRegistry.PolestarProviderName, string.Empty, vin));
         return section.Content;
     }
 
     private UIElement RemoteControlsPanel()
     {
-        var section = new RemoteAuthorizationSection(serviceContext);
+        var section = new RemoteAuthorizationSection(serviceContext, preferences);
         localSections.Add(section);
         return Panel(RemoteFeaturesPanel(), section.Content);
     }
@@ -401,14 +412,106 @@ public sealed partial class SettingsPage : UserControl
         var forceLogin = ActionButton(
             Text("Settings.RemoteAuthorization.ForceLogin", "Force fresh login…"),
             Text("Settings.RemoteAuthorization.ForceLoginHelp", "Ignore any remembered session when re-authorizing."));
+        var permissions = ActionButton(
+            Text("Settings.RemoteFeatures.Permissions", "Remote Command Permissions"),
+            Text("Settings.RemoteFeatures.PermissionsHelp", "Review the scopes the account granted."));
+        permissions.Click += (_, _) => SelectDestination("remoteAuthorization");
 
         void SetAuthorizationAvailable(bool available)
         {
             authorize.IsEnabled = available;
             forceLogin.IsEnabled = available;
+            permissions.IsEnabled = available;
         }
 
         SetAuthorizationAvailable(consent.IsOn && serviceContext.SelectedScope?.Invoke() is not null);
+
+        var chosen = new HashSet<string>(
+            preferences.Get(SettingsPreferences.EnabledRemoteFeatures), StringComparer.Ordinal);
+        var remoteRows = new List<(AppFeature Feature, ToggleSwitch Toggle, TextBlock Badge)>();
+        var featureElements = new List<UIElement>
+        {
+            Label(Text("Settings.RemoteFeatures.Note",
+                "Each command keeps its own switch. Commands the selected car cannot run stay unavailable."),
+                "HisLabelTextStyle", muted: true)
+        };
+
+        void UpdateRemoteRows(bool allowed)
+        {
+            var scope = serviceContext.SelectedScope?.Invoke();
+            var isVolvo = string.Equals(scope?.Provider, Hisingen.Persistence.Refresh.ProviderRegistry.VolvoProviderName,
+                StringComparison.OrdinalIgnoreCase);
+            var isPolestar = string.Equals(scope?.Provider, Hisingen.Persistence.Providers.PolestarProvider.ProviderName,
+                StringComparison.OrdinalIgnoreCase);
+            var capabilities = serviceContext.ReadVehicleCapabilities?.Invoke();
+            var remote = serviceContext.ReadRemoteStatus?.Invoke();
+            var grants = remote?.Grants ?? [];
+            foreach (var (feature, toggle, badge) in remoteRows)
+            {
+                var choice = RemoteCommandChoice(feature);
+                var support = choice is null || capabilities is null
+                    ? RemoteCommandSupport.Unknown
+                    : RemoteCommandSupportFor(capabilities, choice.Value.Capabilities);
+                var missingScope = isVolvo && choice is { VolvoScopes.Length: > 0 }
+                    && !choice.Value.VolvoScopes.All(required => grants.Any(grant =>
+                        grant.Granted && string.Equals(grant.Scope, required, StringComparison.Ordinal)));
+                var needsCommandSignIn = isPolestar && !grants.Any(grant =>
+                    grant.Granted && string.Equals(grant.Scope,
+                        Text("Settings.RemoteStatus.CommandGrant", "Command sign-in"), StringComparison.Ordinal));
+                var supported = support is not (RemoteCommandSupport.Unsupported or RemoteCommandSupport.NotAvailable);
+                toggle.IsEnabled = allowed && supported;
+                badge.Text = !allowed
+                    ? Text("Settings.RemoteFeatures.AllowFirst", "Turn on remote commands first")
+                    : !supported
+                        ? Text("Settings.RemoteFeatures.NotSupported", "Not supported by vehicle")
+                        : missingScope
+                            ? Text("Settings.RemoteFeatures.RequiresApproval", "Requires approval")
+                            : needsCommandSignIn
+                                ? Text("Settings.RemoteFeatures.NeedsAuthorization", "Needs authorization")
+                                : string.Empty;
+                badge.Visibility = badge.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            }
+        }
+
+        foreach (var feature in AppFeatures.All.Where(AppFeatures.IsRemoteControl))
+        {
+            var choice = RemoteCommandChoice(feature);
+            if (choice is null)
+            {
+                continue;
+            }
+
+            var id = AppFeatures.Id(feature);
+            var title = Text("Settings.RemoteFeatures." + choice.Value.Key, choice.Value.Title);
+            var toggle = new ToggleSwitch { IsOn = chosen.Contains(id) };
+            AutomationProperties.SetName(toggle, title);
+            var badge = Label(string.Empty, "HisLabelTextStyle", muted: true);
+            var row = Row(title, toggle,
+                Text("Settings.RemoteFeatures." + choice.Value.Key + "Note", choice.Value.Detail));
+            featureElements.Add(row);
+            featureElements.Add(badge);
+            toggle.Toggled += (_, _) =>
+            {
+                if (toggle.IsOn)
+                {
+                    chosen.Add(id);
+                }
+                else
+                {
+                    chosen.Remove(id);
+                }
+
+                preferences.Set(SettingsPreferences.EnabledRemoteFeatures,
+                    AppFeatures.All.Where(AppFeatures.IsRemoteControl)
+                        .Select(AppFeatures.Id)
+                        .Where(chosen.Contains)
+                        .ToArray());
+                PreferencesChanged?.Invoke();
+            };
+            remoteRows.Add((feature, toggle, badge));
+        }
+
+        UpdateRemoteRows(consent.IsOn);
 
         async Task AuthorizeAsync(SettingsAccountAction action)
         {
@@ -474,6 +577,7 @@ public sealed partial class SettingsPage : UserControl
 
             consent.IsEnabled = true;
             SetAuthorizationAvailable(granted && serviceContext.SelectedScope?.Invoke() is not null);
+            UpdateRemoteRows(granted);
             status.Text = string.Empty;
             PreferencesChanged?.Invoke();
             RefreshRemoteStatus();
@@ -483,8 +587,9 @@ public sealed partial class SettingsPage : UserControl
             Row(consentName, consent,
                 Text("Settings.RemoteFeatures.AllowNote",
                     "Allow commands on this PC, then authorize the selected account. Available controls depend on what the car supports.")),
-            SettingsUi.Stack(authorize, forceLogin),
-            status);
+            SettingsUi.Stack(authorize, forceLogin, permissions),
+            status,
+            Panel([.. featureElements]));
     }
 
     /// <summary>One switch for each kind of data the app may request from the car service.</summary>
@@ -509,25 +614,53 @@ public sealed partial class SettingsPage : UserControl
                 "Hisingen requests only what is switched on. Changes apply at the next refresh."),
                 "HisLabelTextStyle", muted: true)
         };
-        var all = ActionButton(
-            Text("Settings.VehicleData.All", "Turn on all"),
-            Text("Settings.VehicleData.AllHelp", "Request every kind of vehicle data."));
-        all.Click += (_, _) =>
+
+        // Both bulk actions are additive, as on macOS: a convenience action may add permissions
+        // but never silently removes one the reader already granted.
+        void AddFeatures(IEnumerable<AppFeature> features)
         {
             var added = false;
             applyingAll = true;
-            foreach (var item in switches)
+            try
             {
-                added |= chosen.Add(item.Id);
-                item.Switch.IsOn = true;
+                foreach (var feature in features)
+                {
+                    var id = AppFeatures.Id(feature);
+                    added |= chosen.Add(id);
+                    foreach (var item in switches.Where(item => item.Id == id))
+                    {
+                        item.Switch.IsOn = true;
+                    }
+                }
             }
-            applyingAll = false;
+            finally
+            {
+                applyingAll = false;
+            }
+
             if (added)
             {
                 SaveChoices(added: true);
             }
-        };
-        rows.Add(all);
+        }
+
+        var recommended = ActionButton(
+            Text("Settings.VehicleData.Recommended", "Add recommended"),
+            Text("Settings.VehicleData.RecommendedHelp",
+                "Add the settings a new installation starts with. Nothing is switched off."));
+        recommended.Click += (_, _) => AddFeatures(AppFeatures.DefaultEnabled);
+        var allSafe = ActionButton(
+            Text("Settings.VehicleData.All", "Add all safe features"),
+            Text("Settings.VehicleData.AllHelp",
+                "Add every data permission that is not a remote command. Nothing is switched off."));
+        allSafe.Click += (_, _) => AddFeatures(
+            AppFeatures.All.Where(feature => !AppFeatures.IsRemoteControl(feature)));
+        rows.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Children = { recommended, allSafe }
+        });
         foreach (var (feature, key, name, note) in VehicleDataChoices)
         {
             var id = AppFeatures.Id(feature);
@@ -564,9 +697,15 @@ public sealed partial class SettingsPage : UserControl
         (AppFeature.VehicleIdentity, "Identity",
             Text("Settings.VehicleData.Identity", "Car details"),
             Text("Settings.VehicleData.IdentityNote", "Equipment, market and factory record.")),
+        (AppFeature.OwnerGreeting, "OwnerGreeting",
+            Text("Settings.VehicleData.OwnerGreeting", "Owner greeting"),
+            Text("Settings.VehicleData.OwnerGreetingNote", "Show the account holder's first name.")),
         (AppFeature.VehicleImage, "Image",
             Text("Settings.VehicleData.Image", "Car picture"),
             Text("Settings.VehicleData.ImageNote", "Studio images of this car.")),
+        (AppFeature.VehicleAvailability, "Availability",
+            Text("Settings.VehicleData.Availability", "Availability"),
+            Text("Settings.VehicleData.AvailabilityNote", "Online state and command availability.")),
         (AppFeature.ChargingDetails, "Charging",
             Text("Settings.VehicleData.Charging", "Charging"),
             Text("Settings.VehicleData.ChargingNote", "Battery, range, charger and limits.")),
@@ -594,6 +733,9 @@ public sealed partial class SettingsPage : UserControl
         (AppFeature.ConnectivityDiagnostics, "Connectivity",
             Text("Settings.VehicleData.Connectivity", "Connectivity"),
             Text("Settings.VehicleData.ConnectivityNote", "Network and signal.")),
+        (AppFeature.RealTimeUpdates, "RealTimeUpdates",
+            Text("Settings.VehicleData.RealTimeUpdates", "Real-time updates"),
+            Text("Settings.VehicleData.RealTimeUpdatesNote", "Use live streaming when the car supports it, with polling as fallback.")),
         (AppFeature.AirQuality, "Air",
             Text("Settings.VehicleData.Air", "Air quality"),
             Text("Settings.VehicleData.AirNote", "Cabin and outside particles.")),
@@ -606,10 +748,67 @@ public sealed partial class SettingsPage : UserControl
         (AppFeature.VehicleLocation, "Parking",
             Text("Settings.VehicleData.Parking", "Parking location"),
             Text("Settings.VehicleData.ParkingNote", "Where the car last reported being.")),
+        (AppFeature.MultipleVehicles, "MultipleVehicles",
+            Text("Settings.VehicleData.MultipleVehicles", "Vehicle switcher"),
+            Text("Settings.VehicleData.MultipleVehiclesNote", "Move between cars on the same account.")),
         (AppFeature.VehicleWeather, "Weather",
             Text("Settings.VehicleData.Weather", "Weather"),
             Text("Settings.VehicleData.WeatherNote", "Weather reported for the car."))
     ];
+
+    private readonly record struct RemoteCommandInfo(
+        string Key, string Title, string Detail, VehicleCapability[] Capabilities, string[] VolvoScopes);
+
+    /// <summary>One row per remote-command family, with the capability and Volvo scope it needs.</summary>
+    private static RemoteCommandInfo? RemoteCommandChoice(AppFeature feature) => feature switch
+    {
+        AppFeature.RemoteClimate => new("Climate", "Remote climate",
+            "Start and stop cabin preconditioning.", [VehicleCapability.ClimateStartStop], []),
+        AppFeature.RemoteLocks => new("Locks", "Remote locks",
+            "Central lock and unlock.", [VehicleCapability.Locks], ["conve:lock", "conve:unlock"]),
+        AppFeature.RemoteCharging => new("Charging", "Remote charging",
+            "Set the charge target, current limit and charge now.", [VehicleCapability.ChargeTarget], []),
+        AppFeature.RemoteSchedules => new("Schedules", "Charging and climate timers",
+            "Create and edit charge windows and departure timers.",
+            [VehicleCapability.ChargingSchedule, VehicleCapability.ClimateTimers], []),
+        AppFeature.RemoteWindows => new("Windows", "Window controls",
+            "Vent or close the windows.", [VehicleCapability.Windows], []),
+        AppFeature.RemoteHonkFlash => new("HonkFlash", "Locate vehicle",
+            "Flash the headlights and sound the horn.", [VehicleCapability.HonkAndFlash], ["conve:honk_flash"]),
+        AppFeature.RemotePreCleaning => new("PreCleaning", "Cabin air cleaning",
+            "Run PM2.5 pre-cleaning filtration.", [VehicleCapability.PreCleaning], []),
+        AppFeature.RemoteOta => new("Software", "Vehicle software controls",
+            "Install or cancel a pending software update.", [VehicleCapability.SoftwareInstallControl], []),
+        _ => null
+    };
+
+    private enum RemoteCommandSupport { Unknown, Supported, Unsupported, NotAvailable }
+
+    private static RemoteCommandSupport RemoteCommandSupportFor(
+        VehicleCapabilityMatrix matrix, IReadOnlyList<VehicleCapability> required)
+    {
+        var ids = required.Select(capability => capability.StableId()).ToHashSet(StringComparer.Ordinal);
+        var rows = matrix.Rows.Where(row => ids.Contains(row.Id)).ToArray();
+        if (rows.Length == 0)
+        {
+            return RemoteCommandSupport.Unknown;
+        }
+
+        if (rows.Any(row => row.Support is CapabilitySupport.Reported or CapabilitySupport.Advertised
+            or CapabilitySupport.Discovered))
+        {
+            return RemoteCommandSupport.Supported;
+        }
+
+        if (rows.Any(row => row.Support == CapabilitySupport.Unknown))
+        {
+            return RemoteCommandSupport.Unknown;
+        }
+
+        return rows.Any(row => row.Support == CapabilitySupport.NotAvailable)
+            ? RemoteCommandSupport.NotAvailable
+            : RemoteCommandSupport.Unsupported;
+    }
 
     private async Task<bool> ConfirmRemoteCommandsAsync()
     {
@@ -646,10 +845,76 @@ public sealed partial class SettingsPage : UserControl
 
     private UIElement UpdatesPanel()
     {
+        // Both branches carry the same footer: version, author, platform and the channel this
+        // package was bound to. A missing channel is stated, never hidden behind the feed state.
+        var footer = Label(VersionLine(), "HisLabelTextStyle", muted: true);
+        var channel = Label(
+            Text("Settings.Updates.Channel", "Update channel") + ": "
+                + WindowsUpdateChannel.InstalledChannelLabel,
+            "HisBodyTextStyle");
+
+        var autoCheck = SettingsUi.Toggle(
+            Text("Settings.Updates.AutomaticChecks", "Check for updates automatically"),
+            preferences.Get(PreferenceKeys.AutomaticallyCheckForUpdates),
+            Text("Settings.Updates.AutomaticChecksNote",
+                "Checks the signed channel in the background and reports an available update."));
+        var autoDownload = SettingsUi.Toggle(
+            Text("Settings.Updates.AutomaticDownloads", "Download and install automatically"),
+            preferences.Get(SettingsPreferences.AutomaticallyDownloadUpdates),
+            Text("Settings.Updates.AutomaticDownloadsNote",
+                "Off by default. Turning this on lets Windows install a signed update without asking again."));
+        autoDownload.IsEnabled = autoCheck.IsOn;
+        var interval = SettingsUi.Choice(
+            Text("Settings.Updates.Interval", "Check frequency"),
+            new (string Label, string Value)[]
+            {
+                (Text("Settings.Updates.IntervalDaily", "Daily"), "daily"),
+                (Text("Settings.Updates.IntervalWeekly", "Weekly"), "weekly"),
+                (Text("Settings.Updates.IntervalManual", "Manual"), "manual")
+            },
+            preferences.Get(SettingsPreferences.UpdateCheckInterval));
+        interval.IsEnabled = autoCheck.IsOn;
+        autoCheck.Toggled += (_, _) =>
+        {
+            preferences.Set(PreferenceKeys.AutomaticallyCheckForUpdates, autoCheck.IsOn);
+            if (!autoCheck.IsOn)
+            {
+                preferences.Set(SettingsPreferences.AutomaticallyDownloadUpdates, false);
+                autoDownload.IsOn = false;
+            }
+
+            autoDownload.IsEnabled = autoCheck.IsOn;
+            interval.IsEnabled = autoCheck.IsOn;
+        };
+        autoDownload.Toggled += (_, _) =>
+            preferences.Set(SettingsPreferences.AutomaticallyDownloadUpdates, autoDownload.IsOn);
+        interval.SelectionChanged += (_, _) =>
+        {
+            if (SettingsUi.Selected<string>(interval) is { Length: > 0 } selected)
+            {
+                preferences.Set(SettingsPreferences.UpdateCheckInterval, selected);
+            }
+        };
+        var settings = Panel(
+            Row(Text("Settings.Updates.AutomaticChecks", "Check for updates automatically"),
+                autoCheck, Text("Settings.Updates.AutomaticChecksNote",
+                    "Checks the signed channel in the background and reports an available update.")),
+            Row(Text("Settings.Updates.AutomaticDownloads", "Download and install automatically"),
+                autoDownload, Text("Settings.Updates.AutomaticDownloadsNote",
+                    "Off by default. Turning this on lets Windows install a signed update without asking again.")),
+            Row(Text("Settings.Updates.Interval", "Check frequency"),
+                interval, Text("Settings.Updates.IntervalNote",
+                    "Manual leaves every check to the button below.")));
+
         if (!serviceContext.UpdateCheckAvailable)
         {
-            return Panel(Label(Text("Settings.Updates.NoChannel",
-                "Install Hisingen through its App Installer update channel to check for updates here."), "HisBodyTextStyle"));
+            return Panel(
+                footer,
+                channel,
+                Label(Text("Settings.Updates.NoChannel",
+                    "Install Hisingen through its App Installer update channel to check for updates here."),
+                    "HisBodyTextStyle"),
+                settings);
         }
 
         var status = Label(string.Empty, "HisLabelTextStyle", muted: true);
@@ -683,7 +948,20 @@ public sealed partial class SettingsPage : UserControl
             }
         };
 
-        return Panel(check, status);
+        return Panel(footer, channel, check, status, settings);
+    }
+
+    /// <summary>
+    /// The shared update footer: version, author, platform and the selected update channel.
+    /// </summary>
+    private static string VersionLine()
+    {
+        var version = typeof(SettingsPage).Assembly.GetName().Version;
+        var display = version is null
+            ? "development"
+            : $"{version.Major}.{version.Minor}.{Math.Max(0, version.Build)}";
+        return $"Hisingen {display} \u00B7 Nicolas Kheirallah \u00B7 Windows \u00B7 "
+            + WindowsUpdateChannel.InstalledChannelLabel;
     }
 
     /// <summary>
@@ -774,6 +1052,8 @@ public sealed partial class SettingsPage : UserControl
         {
             var picker = new FileOpenPicker();
             picker.FileTypeFilter.Add(".json");
+            picker.FileTypeFilter.Add(".plist");
+            picker.FileTypeFilter.Add(".xml");
             InitializeWithWindow.Initialize(picker, WindowHandle);
             var file = await picker.PickSingleFileAsync();
             if (file is null)
@@ -797,10 +1077,12 @@ public sealed partial class SettingsPage : UserControl
             var archive = await FileIO.ReadTextAsync(file);
             await Task.Run(() =>
             {
-                var migrated = SettingsTransfer.Import(TransferableArchive(archive));
+                var migrated = SettingsTransfer.Import(archive);
                 preferences.ImportTransferable(JsonSerializer.Serialize(migrated));
+                SettingsParityPreferences.MigrateEraseHistoryKey(preferences);
             });
             RebuildDestinationPanel();
+            PreferencesChanged?.Invoke();
             SetTransferStatus(Text("Settings.Backup.Imported", "Settings imported."));
         }
         catch (InvalidDataException)
@@ -847,54 +1129,6 @@ public sealed partial class SettingsPage : UserControl
         finally
         {
             resetDialogOpen = false;
-        }
-    }
-
-    /// <summary>
-    /// Skips keys this build does not know or must not adopt (consent, identity, automation), and
-    /// refuses a credential-shaped key. The kept keys are exactly the ones reset, export and the
-    /// confirmation count use.
-    /// </summary>
-    private static string TransferableArchive(string archive)
-    {
-        JsonDocument document;
-        try
-        {
-            document = JsonDocument.Parse(archive);
-        }
-        catch (JsonException exception)
-        {
-            throw new InvalidDataException("The settings archive is not valid JSON.", exception);
-        }
-
-        using (document)
-        {
-            if (document.RootElement.ValueKind != JsonValueKind.Object)
-            {
-                throw new InvalidDataException("The settings archive must be a JSON object.");
-            }
-
-            var kept = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-            foreach (var property in document.RootElement.EnumerateObject())
-            {
-                if (CredentialKeyDetector.IsCredentialKey(property.Name))
-                {
-                    throw new InvalidDataException(
-                        "The settings archive contains a credential key.");
-                }
-
-                if (SettingsResetPolicy.IsProtected(property.Name))
-                {
-                    continue;
-                }
-
-                if (SettingsResetScope.IsResettable(property.Name))
-                {
-                    kept[property.Name] = property.Value.Clone();
-                }
-            }
-
-            return JsonSerializer.Serialize(kept);
         }
     }
 
@@ -1145,6 +1379,7 @@ public sealed partial class SettingsPage : UserControl
         }
 
         viewModel.SetFeatures(EnabledFeatures);
+        viewModel.SetSignedIn(SignedIn);
         RebuildDestinationPanel();
     }
 
@@ -1303,6 +1538,7 @@ public sealed partial class SettingsPage : UserControl
 
             viewModel.CompleteReset(await Task.Run(() => preferences.ResetTransferable()));
             RebuildDestinationPanel();
+            PreferencesChanged?.Invoke();
         }
         catch (Exception)
         {

@@ -36,8 +36,19 @@ public readonly record struct ElectricityRatePolicy(
     /// <summary>SEK/kWh paid for energy drawn at a given spot price.</summary>
     public double RetailPrice(double spotSekPerKwh) => (spotSekPerKwh + AddersSek) * Vat;
 
+    /// <summary>SEK/kWh paid for energy drawn at a given spot price, with the grid company's
+    /// transfer fee added once for the slot's own span. The grid fee is already VAT-inclusive, so
+    /// it is added after the retail calculation rather than inside it.</summary>
+    public double RetailPrice(double spotSekPerKwh, GridTariff tariff, DateTimeOffset from, DateTimeOffset to) =>
+        RetailPrice(spotSekPerKwh) + tariff.AverageFeePerKwh(from, to);
+
     /// <summary>SEK for a session whose energy cost at raw spot prices is <paramref name="spotCost"/>.</summary>
     public double RetailCost(double spotCost, double energyKwh) => (spotCost + energyKwh * AddersSek) * Vat;
+
+    /// <summary>SEK for a session with the grid transfer fee included over its real span.</summary>
+    public double RetailCost(
+        double spotCost, double energyKwh, GridTariff tariff, DateTimeOffset from, DateTimeOffset to) =>
+        RetailCost(spotCost, energyKwh) + energyKwh * tariff.AverageFeePerKwh(from, to);
 }
 
 /// <summary>A session's resolved cost and whether it had to fall back to the fixed tariff.</summary>
@@ -61,8 +72,25 @@ public static class EnergyPricing
         double energyKwh,
         double? storedCost,
         double? tariffPricePerKwh,
-        double fallbackPricePerKwh)
+        double fallbackPricePerKwh,
+        ChargingSessionPlace place = ChargingSessionPlace.Home,
+        bool costManuallyEdited = false)
     {
+        // A reader-entered cost or tariff is a deliberate correction, so it outranks the charger's
+        // measured total as well as every automatic figure.
+        if (costManuallyEdited)
+        {
+            if (storedCost is { } manual)
+            {
+                return new ResolvedCost(manual, false);
+            }
+
+            if (tariffPricePerKwh is { } manualTariff)
+            {
+                return new ResolvedCost(manualTariff * energyKwh, false);
+            }
+        }
+
         if (wallboxCost is { } measured)
         {
             return new ResolvedCost(measured, false);
@@ -74,7 +102,7 @@ public static class EnergyPricing
             return new ResolvedCost(0, true);
         }
 
-        if (OwnSessionCost(policy, spotCost, energyKwh, storedCost, tariffPricePerKwh) is { } own)
+        if (OwnSessionCost(policy, place, spotCost, energyKwh, storedCost, tariffPricePerKwh) is { } own)
         {
             return new ResolvedCost(own, false);
         }
@@ -84,12 +112,15 @@ public static class EnergyPricing
 
     private static double? OwnSessionCost(
         ElectricityRatePolicy policy,
+        ChargingSessionPlace place,
         double? spotCost,
         double energyKwh,
         double? storedCost,
         double? tariffPricePerKwh)
     {
-        if (policy.IsAutomatic && spotCost is { } spot)
+        // Automatic spot pricing is a home-charging contract; a public session is someone else's
+        // meter and keeps its own stored or tariff figure.
+        if (place == ChargingSessionPlace.Home && policy.IsAutomatic && spotCost is { } spot)
         {
             return policy.RetailCost(spot, energyKwh);
         }

@@ -279,6 +279,16 @@ public sealed partial class SignInBrowserWindow : Window
     private void OnClosed(object sender, WindowEventArgs args)
     {
         Detach();
+        // A closed sign-in window must not leave provider cookies for a later sign-in to reuse.
+        try
+        {
+            WebView2Profile.Clear();
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("signin-profile-close", exception);
+        }
+
         if (completed)
         {
             return;

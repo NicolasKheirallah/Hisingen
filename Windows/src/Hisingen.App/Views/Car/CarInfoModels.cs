@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using Hisingen.Domain;
+using Hisingen.Domain.Trips;
 
 namespace Hisingen.App.Views.Car;
 
@@ -28,6 +29,10 @@ public static class CarInfoText
     public static string NoImage =>
         CarPage.Text("Car.Info.NoImage",
             "Studio imagery unavailable — no vehicle images were supplied");
+
+    public static string NoInteriorImage =>
+        CarPage.Text("Car.Info.NoInteriorImage",
+            "The car service did not supply an interior picture for this car");
 
     public static string Redacted =>
         CarPage.Text("Car.Info.Redacted", "VIN withheld — privacy redaction is on");
@@ -67,7 +72,8 @@ public sealed record CarInfoReading
         DateTimeOffset? reportedAt = null,
         string? reason = null,
         bool isPrivate = false,
-        bool valueMissingMeansNotReported = true)
+        bool valueMissingMeansNotReported = true,
+        string? key = null)
     {
         Label = string.IsNullOrWhiteSpace(label)
             ? CarPage.Text("Car.Info.Reading", "Reading")
@@ -78,6 +84,7 @@ public sealed record CarInfoReading
         Reason = string.IsNullOrWhiteSpace(reason) ? null : reason!.Trim();
         IsPrivate = isPrivate;
         ValueMissingMeansNotReported = valueMissingMeansNotReported;
+        Key = string.IsNullOrWhiteSpace(key) ? null : key!.Trim();
     }
 
     public string Label { get; }
@@ -87,6 +94,9 @@ public sealed record CarInfoReading
     public string? Reason { get; }
     public bool IsPrivate { get; }
     public bool ValueMissingMeansNotReported { get; }
+
+    /// <summary>A stable wire key for rows that drive a drawing, such as an opening panel.</summary>
+    public string? Key { get; }
 
     public bool HasValue => Value is not null;
 
@@ -235,13 +245,34 @@ public sealed record CarInfoDetails
     /// <summary>Extra cards keyed by a stable id such as connectivity, fluids, awards or scope.</summary>
     public IReadOnlyList<CarInfoCard>? Cards { get; init; }
 
+    /// <summary>
+    /// What the provider says the vehicle can do. This is the provider's own advertised answer,
+    /// not a list of categories that happened to arrive in the last reading.
+    /// </summary>
+    public IReadOnlyDictionary<VehicleCapability, bool>? AdvertisedCapabilities { get; init; }
+
     public CarInfoProvenance Provenance { get; init; } = CarInfoProvenance.None;
+
+    /// <summary>
+    /// Plain release notes for the installed software. The Polestar software read carries them in
+    /// CarSoftwareInfo field 2 sub-field 3, but the Windows provider does not decode that field yet,
+    /// so the page shows the row as unavailable rather than reusing the update title.
+    /// </summary>
     public string? ReleaseNotes { get; init; }
     public bool? LocationConsent { get; init; }
     public CarInfoState ActivityState { get; init; } = CarInfoState.NotSupplied;
 
     /// <summary>Absolute URIs of supplied studio images, by view name. No assets are bundled here.</summary>
     public IReadOnlyDictionary<string, Uri>? StudioImages { get; init; }
+
+    /// <summary>Recorded charging sessions the handover folder may write; location names are ignored.</summary>
+    public IReadOnlyList<CarHandoverSession>? HandoverSessions { get; init; }
+
+    /// <summary>Recorded trips the handover folder may write; coordinates are ignored.</summary>
+    public IReadOnlyList<DetectedTrip>? HandoverTrips { get; init; }
+
+    public double? OdometerKm { get; init; }
+    public DateTimeOffset? LastReadingAt { get; init; }
 
     public CarInfoCard? Card(string id) =>
         Cards?.FirstOrDefault(card => string.Equals(card.Id, id, StringComparison.OrdinalIgnoreCase));
@@ -300,7 +331,7 @@ public sealed class CarInfoSection
     public string LinkAutomationName =>
         CarPage.Text("Car.Info.OpenMapsFor", "Open maps for {0}", Title);
 
-    public string AutomationName => $"{Title}, {Group}";
+    public string AutomationName => $"{HeadingText}, {Group}";
 
     public string AutomationHelpText =>
         CarPage.Text(
@@ -335,6 +366,46 @@ public sealed class CarInfoSection
 
     public Microsoft.UI.Xaml.Visibility InfoVisibility =>
         InfoText.Length > 0 ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    /// <summary>A single sentence above the rows: an all-clear, an open-item count or a pressure state.</summary>
+    public string SummaryText { get; set; } = string.Empty;
+
+    public Microsoft.UI.Xaml.Visibility SummaryVisibility =>
+        SummaryText.Length > 0 ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    /// <summary>A reported opening for the side-profile drawing, if this section carries one.</summary>
+    public CarInfoReading? Opening(string key) =>
+        string.Equals(AnchorId, "openings", StringComparison.Ordinal)
+            ? Rows.FirstOrDefault(row => string.Equals(row.Key, key, StringComparison.Ordinal))
+            : null;
+
+    private bool IsOpen(string key) =>
+        Opening(key)?.Value is { } value
+        && (value.StartsWith("Open", StringComparison.OrdinalIgnoreCase)
+            || value.StartsWith("Ajar", StringComparison.OrdinalIgnoreCase));
+
+    public Microsoft.UI.Xaml.Visibility DoorsSchematicVisibility =>
+        string.Equals(AnchorId, "openings", StringComparison.Ordinal)
+        && Rows.Any(row => row.Key is not null)
+            ? Microsoft.UI.Xaml.Visibility.Visible
+            : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    public Microsoft.UI.Xaml.Visibility FrontLeftDoorOpenVisibility => VisibleWhen(IsOpen("frontLeftDoor"));
+
+    public Microsoft.UI.Xaml.Visibility FrontRightDoorOpenVisibility => VisibleWhen(IsOpen("frontRightDoor"));
+
+    public Microsoft.UI.Xaml.Visibility RearLeftDoorOpenVisibility => VisibleWhen(IsOpen("rearLeftDoor"));
+
+    public Microsoft.UI.Xaml.Visibility RearRightDoorOpenVisibility => VisibleWhen(IsOpen("rearRightDoor"));
+
+    public Microsoft.UI.Xaml.Visibility HoodOpenVisibility => VisibleWhen(IsOpen("hood"));
+
+    public Microsoft.UI.Xaml.Visibility TailgateOpenVisibility => VisibleWhen(IsOpen("tailgate"));
+
+    public Microsoft.UI.Xaml.Visibility SunroofOpenVisibility => VisibleWhen(IsOpen("sunroof"));
+
+    private static Microsoft.UI.Xaml.Visibility VisibleWhen(bool visible) =>
+        visible ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
 
     /// <summary>Tyres with left and right corners are drawn as a schematic around a top-view outline.</summary>
     public IReadOnlyList<CarInfoReading> LeftTyres =>

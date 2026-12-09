@@ -551,6 +551,15 @@
         <Setter Property="BorderBrush" Value="{ThemeResource HisingenCriticalBrush}" />
     </Style>
 
+    <!-- A compact identity badge: model or registration beside or below the hero title. -->
+    <Style x:Key="HisIdentityBadgeStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource HisingenStudioBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource HisingenHairlineBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="8,2" />
+    </Style>
+
     <!-- Underlined choice: text only, 2px ink underline the width of the label when chosen. -->
     <Style x:Key="HisUnderlinedChoiceStyle" TargetType="RadioButton">
         <Setter Property="Background" Value="Transparent" />

@@ -46,7 +46,13 @@ public sealed class LogChoice : INotifyPropertyChanged
 /// A read-only spec row. The figure sits over its label; an optional second figure and label sit
 /// at the trailing edge. An empty figure means the reading is unknown and draws as a muted dash.
 /// </summary>
-public sealed record LogValueRow(string Figure, string Label, string Trailing = "", string TrailingLabel = "", string Key = "")
+public sealed record LogValueRow(
+    string Figure,
+    string Label,
+    string Trailing = "",
+    string TrailingLabel = "",
+    string Key = "",
+    string AccessibleName = "")
 {
     public Visibility FigureVisibility => Figure.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
@@ -64,11 +70,15 @@ public sealed record LogSessionRow(
     string Price,
     bool PriceKnown,
     string Key,
-    bool Selected)
+    bool Selected,
+    bool IsActive = false,
+    string AccessibleName = "")
 {
     public Visibility SelectedVisibility => Selected ? Visibility.Visible : Visibility.Collapsed;
 
     public Visibility PricedVisibility => PriceKnown ? Visibility.Visible : Visibility.Collapsed;
 
     public Visibility UnpricedVisibility => PriceKnown ? Visibility.Collapsed : Visibility.Visible;
+
+    public Visibility ActiveVisibility => IsActive ? Visibility.Visible : Visibility.Collapsed;
 }

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using Hisingen.Domain;
@@ -187,6 +188,14 @@ public readonly record struct VolvoDiscoveredVehicle(
         Capabilities.TryGetValue(key, out var flag) ? flag.Status : VolvoCapabilityStatus.Unknown;
 }
 
+/// <summary>The car details that are strings rather than numeric readings. Absent fields stay null.</summary>
+public sealed record VolvoVehicleDetails(
+    string? PreferredWorkshopName = null, string? PreferredWorkshopId = null)
+{
+    public bool HasWorkshop =>
+        !string.IsNullOrWhiteSpace(PreferredWorkshopName) || !string.IsNullOrWhiteSpace(PreferredWorkshopId);
+}
+
 /// <summary>A telemetry read with the provider's own completeness answer alongside the coordinator snapshot.</summary>
 public readonly record struct VolvoTelemetryRead(
     VolvoTelemetryCompleteness Completeness,
@@ -194,7 +203,11 @@ public readonly record struct VolvoTelemetryRead(
     VolvoChargingState ChargingState,
     bool? Availability,
     TimeSpan? RetryAfter,
-    string? ErrorCode);
+    string? ErrorCode)
+{
+    /// <summary>Preferred workshop and other string details last reported for this car.</summary>
+    public VolvoVehicleDetails? Details { get; init; }
+}
 
 /// <summary>
 /// Volvo discovery, sign-in and telemetry through one injected transport. Domain decoding stays in
@@ -208,7 +221,9 @@ public sealed class VolvoProvider
     internal const string NowStatusPrefix = "/now-status/";
     internal static bool IsNowStatusPath(string path) => path is
         "/now-status/doors" or "/now-status/windows" or "/now-status/tyres"
-        or "/now-status/diagnostics" or "/now-status/engine-status" or "/now-status/location";
+        or "/now-status/diagnostics" or "/now-status/engine-status" or "/now-status/location"
+        or "/now-status/statistics" or "/now-status/brakes" or "/now-status/warnings"
+        or "/now-status/engine-diagnostics" or "/now-status/energy-capabilities";
 
     public const string BatteryChargeLevelKey = "batteryChargeLevelPercent";
     public const string ElectricRangeKey = "electricRangeKm";
@@ -253,6 +268,18 @@ public sealed class VolvoProvider
     // A rotated refresh token the store refused. It is newer than the stored copy.
     private readonly Dictionary<string, string> unstored = new(StringComparer.Ordinal);
     private readonly HashSet<string> unstoredCommandGrants = new(StringComparer.Ordinal);
+    // Scopes the read sign-in was actually granted. Absent means no record (for example after a
+    // restart), and an unknown answer still reads rather than hiding every location.
+    private readonly Dictionary<string, IReadOnlySet<string>> readScopes = new(StringComparer.Ordinal);
+    // Optional endpoints answer on their own cadence. Each entry is one already-parsed payload
+    // and the time it stops being reusable; a stand-down is the time a failed endpoint may be
+    // probed again.
+    private readonly ConcurrentDictionary<(string Vin, string Endpoint), OptionalEndpointEntry> optionalCache = new();
+    private readonly ConcurrentDictionary<(string Vin, string Endpoint), DateTimeOffset> optionalStandDown = new();
+    // String details from the diagnostics read. They live beside the numeric snapshot, which can
+    // carry a value but never a workshop name or id.
+    private readonly ConcurrentDictionary<string, VolvoVehicleDetails> vehicleDetails =
+        new(StringComparer.OrdinalIgnoreCase);
 
     public VolvoProvider(
         IVolvoTransport transport,
@@ -528,6 +555,13 @@ public sealed class VolvoProvider
         }
 
         var scopes = grant.Scopes.Count > 0 ? grant.Scopes : flow.Scopes;
+        lock (gate)
+        {
+            // The service may answer without a scope list; the requested list is then the best
+            // evidence of what this session was allowed to read.
+            readScopes[flow.AccountId] = new HashSet<string>(scopes, StringComparer.Ordinal);
+        }
+
         return new VolvoAccount(flow.AccountId, options.ProviderName, scopes, clock().AddSeconds(grant.ExpiresIn));
     }
 
@@ -582,6 +616,11 @@ public sealed class VolvoProvider
         VolvoRequestScope scope, CancellationToken cancellationToken = default) =>
         (await ReadTelemetryDetailedAsync(scope, cancellationToken).ConfigureAwait(false)).Snapshot;
 
+    /// <summary>The last diagnostics answer's string details for one car, or null before the
+    /// diagnostics endpoint (or a cached copy of it) has reported any.</summary>
+    public VolvoVehicleDetails? Details(string vin) =>
+        string.IsNullOrWhiteSpace(vin) ? null : vehicleDetails.GetValueOrDefault(vin);
+
     /// <summary>The same read with Volvo's completeness answer, charging state and quota metadata.</summary>
     public async Task<VolvoTelemetryRead> ReadTelemetryDetailedAsync(
         VolvoRequestScope scope, CancellationToken cancellationToken = default,
@@ -609,6 +648,7 @@ public sealed class VolvoProvider
         var values = new Dictionary<string, double?>(StringComparer.Ordinal);
         var missing = new List<string>();
         var answered = new List<bool>();
+        VolvoVehicleDetails? details = null;
         AddNumber(values, missing, answered, BatteryChargeLevelKey,
             WrappedNumber(energyPayload, "batteryChargeLevel"), VolvoTelemetry.ReadingUnitKind.None);
         AddNumber(values, missing, answered, ElectricRangeKey,
@@ -646,10 +686,24 @@ public sealed class VolvoProvider
             }
 
             AddNowReadings(values, energyPayload, statusPayload);
+            var locationAllowed = LocationGranted(scope.AccountId);
             IEnumerable<string> endpoints = rateLimited
-                ? [] : NowStatusEndpoints(features, values[FuelLevelKey] is not null);
+                ? [] : NowStatusEndpoints(features, values[FuelLevelKey] is not null, locationAllowed);
             foreach (var endpoint in endpoints)
             {
+                var key = (scope.Vin ?? string.Empty, endpoint);
+                if (optionalStandDown.TryGetValue(key, out var until) && clock() < until)
+                {
+                    continue;
+                }
+
+                if (optionalCache.TryGetValue(key, out var cached) && clock() < cached.ExpiresAt)
+                {
+                    ApplyOptional(endpoint, cached.Payload, values);
+                    details = CaptureDetails(endpoint, cached.Payload, details);
+                    continue;
+                }
+
                 var response = await SendAsync(NowStatusPrefix + endpoint, scope, cancellationToken)
                     .ConfigureAwait(false);
                 if (response.StatusCode == 429)
@@ -660,21 +714,51 @@ public sealed class VolvoProvider
                     break;
                 }
 
-                using var detail = IsSuccess(response) ? TryParse(response.JsonBody) : null;
-                if (detail is not null)
+                if (!IsSuccess(response))
                 {
-                    var payload = Payload(detail.RootElement);
-                    if (endpoint == "location")
+                    // Authentication and throttling are session-level and handled above; every
+                    // other refusal is scoped to this optional endpoint.
+                    if (response.StatusCode != 401)
                     {
-                        AddNowLocation(values, payload);
+                        optionalStandDown[key] = clock() + OptionalStandDownDuration(response.StatusCode);
                     }
-                    else
-                    {
-                        AddNowReadings(values, default, payload);
-                    }
+
+                    continue;
                 }
+
+                using var detail = TryParse(response.JsonBody);
+                if (detail is null)
+                {
+                    optionalStandDown[key] = clock() + TimeSpan.FromMinutes(5);
+                    continue;
+                }
+
+                var payload = Payload(detail.RootElement).Clone();
+                optionalStandDown.TryRemove(key, out _);
+                if (OptionalEndpointTtl(endpoint) is { } ttl)
+                {
+                    optionalCache[key] = new OptionalEndpointEntry(clock() + ttl, payload);
+                }
+
+                ApplyOptional(endpoint, payload, values);
+                details = CaptureDetails(endpoint, payload, details);
             }
         }
+
+        if (scope.Vin is { Length: > 0 } vin)
+        {
+            // A diagnostics answer that no longer names a workshop clears the earlier value
+            // instead of leaving it to look current.
+            if (details is { HasWorkshop: true })
+            {
+                vehicleDetails[vin] = details;
+            }
+            else if (details is not null)
+            {
+                vehicleDetails.TryRemove(vin, out _);
+            }
+        }
+
         var availability = DecodeAvailability(statusPayload);
         var completeness = requestFailed || (availability is null && values.Values.All(value => value is null))
             ? VolvoTelemetryCompleteness.Unavailable
@@ -691,10 +775,35 @@ public sealed class VolvoProvider
         };
         return new VolvoTelemetryRead(
             completeness, snapshot, chargingState, availability,
-            retryAfter, errorCode);
+            retryAfter, errorCode)
+        {
+            Details = details
+        };
     }
 
-    private static IEnumerable<string> NowStatusEndpoints(IReadOnlySet<string> features, bool hasFuel)
+    /// <summary>Diagnostics' two workshop strings, decoded from the same payload that feeds the
+    /// numeric service readings. Volvo serialises some absent values as "null"; those stay absent.</summary>
+    private static VolvoVehicleDetails? CaptureDetails(
+        string endpoint, JsonElement payload, VolvoVehicleDetails? current)
+    {
+        if (endpoint != "diagnostics")
+        {
+            return current;
+        }
+
+        var name = Meaningful(WrappedString(payload, "workshopName"));
+        var id = Meaningful(WrappedString(payload, "workshopId"));
+        return new VolvoVehicleDetails(name, id);
+    }
+
+    private static string? Meaningful(string? value) =>
+        value?.Trim() is { Length: > 0 } trimmed
+        && !string.Equals(trimmed, "null", StringComparison.OrdinalIgnoreCase)
+        && !string.Equals(trimmed, "undefined", StringComparison.OrdinalIgnoreCase)
+            ? trimmed : null;
+
+    private static IEnumerable<string> NowStatusEndpoints(
+        IReadOnlySet<string> features, bool hasFuel, bool locationAllowed)
     {
         bool Enabled(AppFeature feature) => features.Contains(AppFeatures.Id(feature));
         if (Enabled(AppFeature.ExteriorStatus) || Enabled(AppFeature.RemoteLocks))
@@ -715,6 +824,21 @@ public sealed class VolvoProvider
         if (Enabled(AppFeature.VehicleHealth) || Enabled(AppFeature.TyreAndWarnings))
         {
             yield return "diagnostics";
+            yield return "warnings";
+            yield return "brakes";
+            yield return "engine-diagnostics";
+        }
+
+        if (Enabled(AppFeature.TripMeters) || Enabled(AppFeature.VehicleHealth)
+            || Enabled(AppFeature.BatteryDiagnostics))
+        {
+            yield return "statistics";
+        }
+
+        if (Enabled(AppFeature.ChargingDetails) || Enabled(AppFeature.RemoteCharging)
+            || Enabled(AppFeature.BatteryDiagnostics))
+        {
+            yield return "energy-capabilities";
         }
 
         if (hasFuel)
@@ -722,11 +846,241 @@ public sealed class VolvoProvider
             yield return "engine-status";
         }
 
-        if (Enabled(AppFeature.VehicleLocation))
+        // A session without `location:read` gets a hard 403; asking only when the grant is
+        // known to carry it keeps that refusal off the wire. No recorded scopes still reads.
+        if (locationAllowed && Enabled(AppFeature.VehicleLocation))
         {
             yield return "location";
         }
     }
+
+    private bool LocationGranted(string accountId)
+    {
+        lock (gate)
+        {
+            return !readScopes.TryGetValue(accountId, out var scopes)
+                || scopes.Contains("location:read");
+        }
+    }
+
+    /// <summary>The macOS optional-telemetry cadence: operational state fast, multi-day
+    /// diagnostics and static capability lists slow.</summary>
+    private static TimeSpan? OptionalEndpointTtl(string endpoint) => endpoint switch
+    {
+        "statistics" or "brakes" or "location" => TimeSpan.FromMinutes(15),
+        "tyres" or "diagnostics" or "warnings" or "engine-diagnostics" => TimeSpan.FromMinutes(5),
+        "energy-capabilities" => TimeSpan.FromHours(1),
+        _ => null
+    };
+
+    /// <summary>A restricted, removed or unexposed resource stays settled for an hour; a
+    /// transient failure is retried after five minutes.</summary>
+    private static TimeSpan OptionalStandDownDuration(int statusCode) =>
+        statusCode is 403 or 404 or 410 ? TimeSpan.FromHours(1) : TimeSpan.FromMinutes(5);
+
+    private static void ApplyOptional(
+        string endpoint, JsonElement payload, Dictionary<string, double?> values)
+    {
+        switch (endpoint)
+        {
+            case "location":
+                AddNowLocation(values, payload);
+                break;
+            case "statistics":
+                AddNowStatistics(values, payload);
+                break;
+            case "brakes":
+                AddNowBrakes(values, payload);
+                break;
+            case "warnings":
+                AddNowWarnings(values, payload);
+                break;
+            case "energy-capabilities":
+                AddEnergyCapabilities(values, payload);
+                break;
+            default:
+                AddNowReadings(values, default, payload);
+                break;
+        }
+    }
+
+    private static void AddNowStatistics(Dictionary<string, double?> values, JsonElement stats)
+    {
+        void Add(string key, string field, VolvoTelemetry.ReadingUnitKind kind)
+        {
+            var reading = WrappedNumber(stats, field);
+            var number = VolvoTelemetry.ReadNumber(reading.Value, reading.Status, reading.Unit, kind);
+            if (number is { } value)
+            {
+                values[key] = value;
+            }
+        }
+
+        void AddConsumption(string key, string field)
+        {
+            var reading = WrappedNumber(stats, field);
+            if (VolvoTelemetry.ConsumptionKwhPer100Km(reading.Value, reading.Unit) is { } value)
+            {
+                values[key] = value;
+            }
+        }
+
+        Add("tripMeterManualKm", "tripMeterManual", VolvoTelemetry.ReadingUnitKind.Length);
+        Add("tripMeterAutomaticKm", "tripMeterAutomatic", VolvoTelemetry.ReadingUnitKind.Length);
+        if (values.GetValueOrDefault(ElectricRangeKey) is null)
+        {
+            Add(ElectricRangeKey, "distanceToEmptyBattery", VolvoTelemetry.ReadingUnitKind.Length);
+        }
+
+        if (values.GetValueOrDefault(NowTelemetry.FuelRange) is null)
+        {
+            Add(NowTelemetry.FuelRange, "distanceToEmptyTank", VolvoTelemetry.ReadingUnitKind.Length);
+        }
+
+        AddConsumption("averageEnergyConsumptionKwhPer100Km", "averageEnergyConsumption");
+        AddConsumption("averageEnergyConsumptionAutomaticKwhPer100Km", "averageEnergyConsumptionAutomatic");
+        AddConsumption("averageEnergyConsumptionSinceChargeKwhPer100Km", "averageEnergyConsumptionSinceCharge");
+        Add("averageFuelConsumptionLPer100Km", "averageFuelConsumption", VolvoTelemetry.ReadingUnitKind.None);
+        Add("averageFuelConsumptionAutomaticLPer100Km", "averageFuelConsumptionAutomatic",
+            VolvoTelemetry.ReadingUnitKind.None);
+        Add("averageSpeedKmh", "averageSpeed", VolvoTelemetry.ReadingUnitKind.Speed);
+        Add("averageSpeedAutomaticKmh", "averageSpeedAutomatic", VolvoTelemetry.ReadingUnitKind.Speed);
+        Add("electricDistanceKm", "electricDistance", VolvoTelemetry.ReadingUnitKind.Length);
+        Add("fuelDistanceKm", "fuelDistance", VolvoTelemetry.ReadingUnitKind.Length);
+        var regenerated = WrappedNumber(stats, "regeneratedEnergy");
+        if (VolvoTelemetry.ReadNumber(regenerated.Value, regenerated.Status, regenerated.Unit,
+                VolvoTelemetry.ReadingUnitKind.None) is { } energy)
+        {
+            values["regeneratedEnergyKwh"] =
+                VolvoTelemetry.Meaningful(regenerated.Unit)?.ToLowerInvariant() is "wh" or "watt-hour" or "watt-hours"
+                    ? energy / 1000 : energy;
+        }
+    }
+
+    private static void AddNowBrakes(Dictionary<string, double?> values, JsonElement brakes)
+    {
+        AddWarningKey(values, "brakeFluidWarning", WrappedString(brakes, "brakeFluidLevelWarning"));
+        AddBrakePad(values, "frontBrakePadStatus", WrappedString(brakes, "frontBrakePadStatus"));
+        AddBrakePad(values, "rearBrakePadStatus", WrappedString(brakes, "rearBrakePadStatus"));
+        var parking = WrappedString(brakes, "parkingBrakeStatus")?.Trim().ToUpperInvariant();
+        var engaged = parking switch
+        {
+            "ENGAGED" or "APPLIED" or "ON" => 1d,
+            "DISENGAGED" or "RELEASED" or "OFF" => 0d,
+            _ => (double?)null
+        };
+        if (engaged is { } value)
+        {
+            values["parkingBrakeEngaged"] = value;
+        }
+    }
+
+    private static void AddBrakePad(Dictionary<string, double?> values, string key, string? token)
+    {
+        var code = token?.Trim().ToUpperInvariant() switch
+        {
+            "OK" or "NORMAL" or "NO_WARNING" => 0d,
+            "LOW" => 1d,
+            _ => (double?)null
+        };
+        if (code is { } value)
+        {
+            values[key] = value;
+        }
+    }
+
+    private static void AddNowWarnings(Dictionary<string, double?> values, JsonElement warnings)
+    {
+        (string Key, string Field)[] fields =
+        [
+            ("brakeLightCenterWarning", "brakeLightCenterWarning"),
+            ("brakeLightLeftWarning", "brakeLightLeftWarning"),
+            ("brakeLightRightWarning", "brakeLightRightWarning"),
+            ("fogLightFrontWarning", "fogLightFrontWarning"),
+            ("fogLightRearWarning", "fogLightRearWarning"),
+            ("positionLightFrontLeftWarning", "positionLightFrontLeftWarning"),
+            ("positionLightFrontRightWarning", "positionLightFrontRightWarning"),
+            ("positionLightRearLeftWarning", "positionLightRearLeftWarning"),
+            ("positionLightRearRightWarning", "positionLightRearRightWarning"),
+            ("highBeamLeftWarning", "highBeamLeftWarning"),
+            ("highBeamRightWarning", "highBeamRightWarning"),
+            ("lowBeamLeftWarning", "lowBeamLeftWarning"),
+            ("lowBeamRightWarning", "lowBeamRightWarning"),
+            ("daytimeRunningLightLeftWarning", "daytimeRunningLightLeftWarning"),
+            ("daytimeRunningLightRightWarning", "daytimeRunningLightRightWarning"),
+            ("turnIndicationFrontLeftWarning", "turnIndicationFrontLeftWarning"),
+            ("turnIndicationFrontRightWarning", "turnIndicationFrontRightWarning"),
+            ("turnIndicationRearLeftWarning", "turnIndicationRearLeftWarning"),
+            ("turnIndicationRearRightWarning", "turnIndicationRearRightWarning"),
+            ("registrationPlateLightWarning", "registrationPlateLightWarning"),
+            ("sideMarkLightsWarning", "sideMarkLightsWarning"),
+            ("hazardLightsWarning", "hazardLightsWarning"),
+            ("reverseLightsWarning", "reverseLightsWarning")
+        ];
+        var reported = false;
+        var active = false;
+        foreach (var (key, field) in fields)
+        {
+            var token = WrappedString(warnings, field);
+            if (WarningFlag(token) is not { } flag)
+            {
+                continue;
+            }
+
+            reported = true;
+            values[key] = flag;
+            active |= flag > 0;
+        }
+
+        if (reported)
+        {
+            values["exteriorLightWarning"] = active ? 1d : 0d;
+        }
+    }
+
+    private static void AddEnergyCapabilities(Dictionary<string, double?> values, JsonElement payload)
+    {
+        var source = Property(payload, "getEnergyState") is { ValueKind: JsonValueKind.Object } nested
+            ? nested : payload;
+        string[] keys =
+        [
+            "batteryChargeLevel", "electricRange", "chargerConnectionStatus", "chargingSystemStatus",
+            "chargingStatus", "chargingType", "chargerPowerStatus", "chargingPower",
+            "estimatedChargingTimeToTargetBatteryChargeLevel", "chargingCurrentLimit",
+            "targetBatteryChargeLevel", "targetBatteryLevel"
+        ];
+        foreach (var key in keys)
+        {
+            var element = Property(source, key);
+            if (element is null)
+            {
+                continue;
+            }
+
+            var supported = element is { ValueKind: JsonValueKind.Object } wrapped
+                ? Bool(wrapped, "isSupported") : Bool(element.Value);
+            if (supported is { } value)
+            {
+                values["energyCapability." + key] = value ? 1d : 0d;
+            }
+        }
+    }
+
+    private static void AddWarningKey(Dictionary<string, double?> values, string key, string? token)
+    {
+        if (WarningFlag(token) is { } flag)
+        {
+            values[key] = flag;
+        }
+    }
+
+    private static double? WarningFlag(string? token) => token?.Trim().ToUpperInvariant() switch
+    {
+        null or "" => null,
+        "NO_WARNING" or "NONE" or "NORMAL" or "OK" => 0d,
+        "UNSPECIFIED" => null,
+        _ => 1d
+    };
 
     private static void AddNowLocation(Dictionary<string, double?> values, JsonElement payload)
     {
@@ -738,7 +1092,45 @@ public sealed class VolvoProvider
         {
             values["latitude"] = latitude;
             values["longitude"] = longitude;
+
+            // Volvo writes 0 in the third coordinate when it has no altitude to report.
+            var altitude = coordinates.GetArrayLength() >= 3 ? FiniteNumber(coordinates[2]) : null;
+            if (altitude is { } meters && meters != 0)
+            {
+                values[CarTelemetry.AltitudeKey] = meters;
+            }
         }
+
+        if (Property(payload, "properties") is { } properties
+            && HeadingOf(properties) is { } heading)
+        {
+            values[CarTelemetry.HeadingKey] = heading;
+        }
+
+        // The location read carries its own speed beside geometry; it is fresher than the
+        // status reading and uses the same unit convention.
+        var speed = WrappedNumber(payload, "speed");
+        if (VolvoTelemetry.ReadNumber(speed.Value, speed.Status, speed.Unit,
+                VolvoTelemetry.ReadingUnitKind.Speed) is { } speedKmh)
+        {
+            values[CarTelemetry.SpeedKey] = speedKmh;
+        }
+    }
+
+    /// <summary>The location heading is a string in the captured payload and a number in some
+    /// fixtures; both are degrees from true north.</summary>
+    private static double? HeadingOf(JsonElement properties)
+    {
+        var wrapped = WrappedNumber(properties, "heading");
+        if (wrapped.Value is { } numeric)
+        {
+            return numeric;
+        }
+
+        var text = WrappedString(properties, "heading");
+        return double.TryParse(text, System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out var parsed)
+            && double.IsFinite(parsed) ? parsed : null;
     }
 
     private static void AddNowReadings(Dictionary<string, double?> values, JsonElement energy, JsonElement status)
@@ -847,6 +1239,17 @@ public sealed class VolvoProvider
         var serviceDistance = WrappedNumber(status, "distanceToService");
         Add("distanceToServiceKm", VolvoTelemetry.ReadNumber(
             serviceDistance.Value, serviceDistance.Status, serviceDistance.Unit, VolvoTelemetry.ReadingUnitKind.Length));
+        var timeToService = WrappedNumber(status, "timeToService");
+        if (VolvoTelemetry.ReadNumber(timeToService.Value, timeToService.Status, timeToService.Unit,
+                VolvoTelemetry.ReadingUnitKind.None) is { } serviceTime)
+        {
+            // Volvo may report a service interval in days or months.
+            Add("daysToService", VolvoTelemetry.Meaningful(timeToService.Unit)?.ToLowerInvariant() is
+                "month" or "months" ? serviceTime * 30 : serviceTime);
+        }
+
+        var engineHours = WrappedNumber(status, "engineHoursToService");
+        Add("engineHoursToService", VolvoTelemetry.ReadNumber(engineHours.Value, engineHours.Status));
     }
 
     private static double? WrappedTime(JsonElement parent, string key)
@@ -870,6 +1273,10 @@ public sealed class VolvoProvider
             tokenOwner = null;
             unstored.Remove(accountId);
             unstoredCommandGrants.Remove(accountId);
+            readScopes.Remove(accountId);
+            optionalCache.Clear();
+            optionalStandDown.Clear();
+            vehicleDetails.Clear();
             authority.Invalidate(options.ProviderName, accountId);
             foreach (var state in pendingFlows.Where(pair => pair.Value.AccountId == accountId)
                          .Select(pair => pair.Key).ToArray())
@@ -1452,7 +1859,7 @@ public sealed class VolvoProvider
                 if (!parameters.TryGetValue("minutes", out var input)
                     || !int.TryParse(input, System.Globalization.NumberStyles.None,
                         System.Globalization.CultureInfo.InvariantCulture, out var minutes)
-                    || minutes is < 1 or > 60)
+                    || minutes is < 1 or > 15)
                     return new ProviderDelivery(false, null, "invalid_runtime");
                 body = JsonSerializer.Serialize(new { runtimeMinutes = minutes });
             }
@@ -1490,6 +1897,20 @@ public sealed class VolvoProvider
                 using var document = TryParse(response.JsonBody);
                 if (document is null || Property(document.RootElement, "data") is not { ValueKind: JsonValueKind.Object } data)
                     throw new CommandOutcomeUnknownException("Volvo returned an unreadable command result.");
+                if (MeaningfulString(data, "failureReason", "failure_reason") is { } failureReason)
+                {
+                    // The receipt store keeps a "rejected:" prefix as words that are safe to show.
+                    return new ProviderDelivery(false, null, "rejected: " + failureReason);
+                }
+
+                if (Bool(data, "readyToUnlock") == true)
+                {
+                    // A Volvo unlock can be delivered as a timed ready-to-unlock state without a
+                    // normal invokeStatus. It is an accepted delivery, not an uncertain outcome.
+                    return new ProviderDelivery(
+                        true, "volvo-ready-to-unlock-" + Guid.NewGuid().ToString("N"), null);
+                }
+
                 var status = MeaningfulString(data, "invokeStatus")?.ToUpperInvariant();
                 if (status is "REJECTED" or "NOT_ALLOWED" or "FAILED" or "NOT_SUPPORTED"
                     or "EXPIRED" or "CAR_IN_SLEEP_MODE" or "VEHICLE_IN_SLEEP" or "CAR_ERROR"
@@ -1735,6 +2156,8 @@ public sealed class VolvoProvider
         VolvoScopeTier? Tier,
         bool DropsLocation,
         bool RestrictedWanted);
+
+    private readonly record struct OptionalEndpointEntry(DateTimeOffset ExpiresAt, JsonElement Payload);
 
     private readonly record struct TokenGrant(
         string AccessToken, string? RefreshToken, double ExpiresIn, IReadOnlyList<string> Scopes);

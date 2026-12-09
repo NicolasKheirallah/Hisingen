@@ -104,11 +104,25 @@
                                     x:Name="CopyReportButton"
                                     Click="CopyReportClick" />
                                 <MenuFlyoutItem
+                                    x:Name="ShareReportButton"
+                                    Click="ShareReportClick" />
+                                <MenuFlyoutItem
+                                    x:Name="SaveReportButton"
+                                    Click="SaveReportClick" />
+                                <MenuFlyoutSeparator />
+                                <MenuFlyoutItem
                                     x:Name="CopyHandoverButton"
                                     Click="CopyHandoverClick" />
                                 <MenuFlyoutItem
+                                    x:Name="ExportHandoverButton"
+                                    Click="ExportHandoverClick" />
+                                <MenuFlyoutSeparator />
+                                <MenuFlyoutItem
                                     x:Name="ExportPassportButton"
                                     Click="ExportPassportClick" />
+                                <MenuFlyoutItem
+                                    x:Name="SavePassportButton"
+                                    Click="SavePassportClick" />
                                 <MenuFlyoutItem
                                     x:Name="ExportAwardButton"
                                     Click="ExportAwardClick" />
@@ -217,7 +231,73 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <Grid>
-                    <artwork:CarArtwork x:Name="CarPicture" Height="260" />
+                    <Grid
+                        x:Name="HeroPictureHost"
+                        Visibility="{x:Bind HeroPictureHostVisibility, Mode=OneTime}">
+                        <artwork:CarArtwork x:Name="CarPicture" Height="260" />
+                    </Grid>
+                    <!-- The interior view is page-owned when the service has no interior image. It
+                         is a drawing, not a control: it takes no focus, pointer or keyboard action. -->
+                    <Border
+                        x:Name="HeroInteriorPlaceholder"
+                        Height="260"
+                        Background="{ThemeResource HisingenStudioBrush}"
+                        BorderBrush="{ThemeResource HisingenHairlineBrush}"
+                        BorderThickness="1"
+                        IsHitTestVisible="False"
+                        Visibility="{x:Bind HeroInteriorPlaceholderVisibility, Mode=OneTime}"
+                        AutomationProperties.Name="{x:Bind InteriorPlaceholderAutomationName, Mode=OneTime}">
+                        <StackPanel
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Spacing="10">
+                            <Canvas
+                                Width="64"
+                                Height="64"
+                                HorizontalAlignment="Center"
+                                AutomationProperties.AccessibilityView="Raw">
+                                <Ellipse
+                                    Canvas.Left="4"
+                                    Canvas.Top="4"
+                                    Width="56"
+                                    Height="56"
+                                    Stroke="{ThemeResource HisingenInkBrush}"
+                                    StrokeThickness="2" />
+                                <Ellipse
+                                    Canvas.Left="25"
+                                    Canvas.Top="25"
+                                    Width="14"
+                                    Height="14"
+                                    Stroke="{ThemeResource HisingenInkBrush}"
+                                    StrokeThickness="2" />
+                                <Line
+                                    X1="32"
+                                    Y1="4"
+                                    X2="32"
+                                    Y2="25"
+                                    Stroke="{ThemeResource HisingenMutedBrush}"
+                                    StrokeThickness="2" />
+                                <Line
+                                    X1="32"
+                                    Y1="39"
+                                    X2="32"
+                                    Y2="60"
+                                    Stroke="{ThemeResource HisingenMutedBrush}"
+                                    StrokeThickness="2" />
+                            </Canvas>
+                            <TextBlock
+                                x:Name="InteriorPlaceholderTitle"
+                                Style="{StaticResource HisBodyStrongTextStyle}"
+                                HorizontalAlignment="Center" />
+                            <TextBlock
+                                x:Name="InteriorPlaceholderDetail"
+                                Style="{StaticResource CarMutedBodyStyle}"
+                                MaxWidth="320"
+                                HorizontalAlignment="Center"
+                                TextAlignment="Center"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
                 </Grid>
                 <StackPanel
                     Grid.Row="1"
@@ -231,7 +311,8 @@
                         IsChecked="{x:Bind HeroExteriorChecked, Mode=OneTime}"
                         IsEnabled="{x:Bind HeroSelectorEnabled, Mode=OneTime}"
                         Style="{StaticResource HisUnderlinedChoiceStyle}"
-                        Tag="exterior" />
+                        Tag="exterior"
+                        Visibility="{x:Bind HeroExteriorVisibility, Mode=OneTime}" />
                     <RadioButton
                         x:Name="HeroInteriorButton"
                         Click="HeroViewClick"
@@ -239,7 +320,8 @@
                         IsChecked="{x:Bind HeroInteriorChecked, Mode=OneTime}"
                         IsEnabled="{x:Bind HeroSelectorEnabled, Mode=OneTime}"
                         Style="{StaticResource HisUnderlinedChoiceStyle}"
-                        Tag="interior" />
+                        Tag="interior"
+                        Visibility="{x:Bind HeroInteriorVisibility, Mode=OneTime}" />
                 </StackPanel>
             </Grid>
 
@@ -349,7 +431,43 @@
                                 </Button>
                             </Grid>
 
-                            <!-- Tyres: each corner's pressure and label around a top-view outline. A low tyre takes the warning colour and the word "low". -->
+                            <TextBlock
+                                Style="{StaticResource CarMutedBodyStyle}"
+                                Text="{x:Bind SummaryText}"
+                                TextWrapping="Wrap"
+                                Visibility="{x:Bind SummaryVisibility}" />
+
+                            <!-- The side profile highlights only the panels the car reports open. -->
+                            <Grid
+                                Visibility="{x:Bind DoorsSchematicVisibility}"
+                                AutomationProperties.AccessibilityView="Raw">
+                                <Canvas
+                                    Width="260"
+                                    Height="92"
+                                    HorizontalAlignment="Left">
+                                    <Path
+                                        Data="M 18,64 L 18,40 Q 18,28 32,26 L 92,18 Q 118,10 150,10 L 196,10 Q 232,10 242,28 L 250,64 Z"
+                                        Stroke="{ThemeResource HisingenInkBrush}"
+                                        StrokeThickness="1.5"
+                                        Fill="{ThemeResource HisingenCanvasBrush}" />
+                                    <Line X1="104" Y1="12" X2="104" Y2="64" Stroke="{ThemeResource HisingenMutedBrush}" StrokeThickness="1" />
+                                    <Line X1="168" Y1="12" X2="168" Y2="64" Stroke="{ThemeResource HisingenMutedBrush}" StrokeThickness="1" />
+                                    <Rectangle Canvas.Left="30" Canvas.Top="34" Width="42" Height="28" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" />
+                                    <Rectangle Canvas.Left="30" Canvas.Top="34" Width="42" Height="28" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind FrontLeftDoorOpenVisibility}" />
+                                    <Rectangle Canvas.Left="76" Canvas.Top="34" Width="42" Height="28" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" />
+                                    <Rectangle Canvas.Left="76" Canvas.Top="34" Width="42" Height="28" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind RearLeftDoorOpenVisibility}" />
+                                    <Rectangle Canvas.Left="140" Canvas.Top="34" Width="42" Height="28" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" />
+                                    <Rectangle Canvas.Left="140" Canvas.Top="34" Width="42" Height="28" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind RearRightDoorOpenVisibility}" />
+                                    <Rectangle Canvas.Left="186" Canvas.Top="34" Width="42" Height="28" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" />
+                                    <Rectangle Canvas.Left="186" Canvas.Top="34" Width="42" Height="28" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind FrontRightDoorOpenVisibility}" />
+                                    <Rectangle Canvas.Left="22" Canvas.Top="20" Width="78" Height="8" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" />
+                                    <Rectangle Canvas.Left="22" Canvas.Top="20" Width="78" Height="8" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind HoodOpenVisibility}" />
+                                    <Rectangle Canvas.Left="204" Canvas.Top="20" Width="40" Height="8" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" />
+                                    <Rectangle Canvas.Left="204" Canvas.Top="20" Width="40" Height="8" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind TailgateOpenVisibility}" />
+                                    <Ellipse Canvas.Left="46" Canvas.Top="72" Width="22" Height="22" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1.5" />
+                                    <Ellipse Canvas.Left="188" Canvas.Top="72" Width="22" Height="22" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1.5" />
+                                </Canvas>
+                            </Grid>
                             <Grid
                                 Visibility="{x:Bind TyreSchematicVisibility}"
                                 SizeChanged="OnTyreLayoutSizeChanged">

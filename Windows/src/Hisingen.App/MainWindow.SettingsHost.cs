@@ -47,6 +47,7 @@ public sealed partial class MainWindow
     {
         ApplyAppearancePreference();
         ApplyTheme();
+        ReloadTabComposition();
         SettingsChanged?.Invoke();
     }
 
@@ -67,6 +68,7 @@ public sealed partial class MainWindow
         Func<AutomationRunArgs, Task<SettingsActionResult>>? OnAutomationRun = null,
         Func<NotificationTestArgs, Task<SettingsActionResult>>? OnNotificationTest = null,
         Func<DataWipeArgs, Task<SettingsActionResult>>? OnDataWipe = null,
+        Func<BackupActionArgs, Task<SettingsActionResult>>? OnBackupAction = null,
         Func<HistoryExportArgs, Task<string?>>? OnHistoryExport = null,
         Func<UpdateCheckArgs, Task<SettingsActionResult>>? OnUpdateCheck = null,
         HomeAssistantSessionHost? HomeAssistant = null,
@@ -127,6 +129,7 @@ public sealed partial class MainWindow
             };
             context.ReadRemoteStatus = app.ReadSettingsRemoteStatus;
             context.ReadVehicleCapabilities = app.ReadVehicleCapabilities;
+            context.ReadAccountHealth = app.ReadSettingsAccountHealth;
         }
         context.AutomationRules = services.AutomationRules;
         context.DatabaseStatistics = services.DatabaseStatistics;
@@ -159,7 +162,24 @@ public sealed partial class MainWindow
             }
 
             SettingsActionResult result;
-            if (args.Action is SettingsAccountAction.Reauthorize or SettingsAccountAction.ForceLogin)
+            if (args.Action == SettingsAccountAction.ReSignIn)
+            {
+                var vehicle = settingsServices?.Vehicles.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Provider, args.Provider, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(candidate.AccountId, args.AccountId, StringComparison.OrdinalIgnoreCase));
+                if (vehicle is { Vin.Length: > 0 } reconnect)
+                {
+                    StartOnboarding(reconnect);
+                }
+                else
+                {
+                    StartOnboarding();
+                }
+
+                result = SettingsActionResult.Ok(Localized("Settings.Account.ReSignInStarted",
+                    "Sign-in window opened. Finish sign-in there; this account keeps its saved cars until it succeeds."));
+            }
+            else if (args.Action is SettingsAccountAction.Reauthorize or SettingsAccountAction.ForceLogin)
             {
                 result = session?.SelectedScope() is { } scope && scope.Provider == args.Provider
                     && scope.AccountId == args.AccountId
@@ -219,6 +239,12 @@ public sealed partial class MainWindow
         {
             var result = await InvokeOrDefault(
                 () => settingsServices?.OnDataWipe?.Invoke(args), Unavailable("Local data erase"));
+            args.Completion?.TrySetResult(result);
+        };
+        settingsPage.BackupActionRequested += async (_, args) =>
+        {
+            var result = await InvokeOrDefault(
+                () => settingsServices?.OnBackupAction?.Invoke(args), Unavailable("Local data backup"));
             args.Completion?.TrySetResult(result);
         };
         settingsPage.HistoryExportRequested += async (_, args) =>

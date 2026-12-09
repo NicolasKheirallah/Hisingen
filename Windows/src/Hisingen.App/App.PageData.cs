@@ -18,6 +18,53 @@ public sealed partial class App
             .Where(start => start.HasValue)
             .Min();
 
+    private string? DepartureAdviceTextOf(DepartureWeatherAdvice? advice)
+    {
+        if (advice is null)
+        {
+            return null;
+        }
+
+        var parts = new List<string>();
+        if (advice.NeedsClimateTimer)
+        {
+            parts.Add(Localized("NowAdviceFrost", "Start climate before leaving"));
+        }
+
+        if (advice.ColdBattery)
+        {
+            parts.Add(Localized("NowAdviceColdBattery", "Cold battery: charging may be slow"));
+        }
+
+        if (advice.Wet)
+        {
+            parts.Add(Localized("NowAdviceWet", "Rain at departure"));
+        }
+
+        if (advice.Windy)
+        {
+            parts.Add(Localized("NowAdviceWindy", "Strong wind at departure"));
+        }
+
+        if (advice.IcyRoad)
+        {
+            parts.Add(Localized("NowAdviceIcy", "Icy roads likely"));
+        }
+
+        if (advice.SnowfallCm is { } snow)
+        {
+            parts.Add(Localized("NowAdviceSnow", "Snow {0} cm",
+                snow.ToString("0.#", CultureInfo.CurrentCulture)));
+        }
+
+        if (advice.Hot)
+        {
+            parts.Add(Localized("NowAdviceHot", "Hot cabin: cool before leaving"));
+        }
+
+        return parts.Count == 0 ? null : string.Join(" · ", parts);
+    }
+
     private string? DepartureTextOf(DateTimeOffset? departure, DateTimeOffset now)
     {
         if (departure is not { } when)

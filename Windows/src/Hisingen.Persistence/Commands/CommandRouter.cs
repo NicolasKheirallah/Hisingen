@@ -4,7 +4,23 @@ using Hisingen.Persistence.Trips;
 
 namespace Hisingen.Persistence.Commands;
 
-public readonly record struct ProviderDelivery(bool Accepted, string? RemoteReceipt, string? Error);
+/// <summary>
+/// How far a provider got with an accepted write. The service may only have queued it, it may
+/// have handed it to the car, or the car may have finished it. The distinction is shown, never
+/// flattened into a single "delivered" claim.
+/// </summary>
+public enum ProviderCommandStage
+{
+    Accepted,
+    Delivered,
+    Completed
+}
+
+public readonly record struct ProviderDelivery(
+    bool Accepted,
+    string? RemoteReceipt,
+    string? Error,
+    ProviderCommandStage Stage = ProviderCommandStage.Delivered);
 
 public interface IProviderCommandSink
 {
@@ -186,6 +202,11 @@ public sealed class CommandRouter
     public CommandStatus ConfirmObserved(string receiptId, DateTimeOffset observedAt, bool fresh = true) =>
         authority.ConfirmObserved(receiptId, observedAt, fresh);
 
+    public Task<CommandResult> UndoAsync(
+        string receiptId, IOwnerVerifier verifier, ICommandTransport transport,
+        CancellationToken cancellationToken = default) =>
+        authority.UndoAsync(receiptId, verifier, transport, cancellationToken);
+
     public bool CanUndo(string receiptId) => authority.CanUndo(receiptId);
 
     public TimeSpan UndoRemaining(string receiptId) => authority.UndoRemaining(receiptId);
@@ -229,11 +250,18 @@ public sealed class CommandRouter
     private sealed class SinkAdapter(
         IProviderCommandSink sink, CredentialGrant grant) : ICommandTransport
     {
+        public ProviderCommandStage Stage { get; private set; } = ProviderCommandStage.Delivered;
+
         public async Task<bool> SendAsync(
             CommandRequest command, string receiptId, CancellationToken cancellationToken)
         {
             var delivery = await sink.SendAsync(command.Case, command.Scope, command.Parameters, grant,
                 cancellationToken).ConfigureAwait(false);
+            if (delivery.Accepted)
+            {
+                Stage = delivery.Stage;
+            }
+
             return delivery.Accepted;
         }
     }

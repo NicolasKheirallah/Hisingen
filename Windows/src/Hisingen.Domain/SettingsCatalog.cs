@@ -30,7 +30,7 @@ public static class SettingsCatalog
     public static readonly IReadOnlyList<SettingsDestination> All =
     [
         Destination("account", "Account", "accounts",
-            "login sign in sign out polestar volvo credentials VIN test connection", requiresSignIn: true),
+            "login sign in sign out polestar volvo credentials VIN demo mode quota data portal test connection", requiresSignIn: true),
         Destination("remoteAuthorization", "Remote Command Permissions", "accounts",
             "remote command authorize authorization commands polestar volvo restricted scopes approved permissions reauthenticate", requiresSignIn: true),
         Destination("garage", "Garage & Fleet", "accounts",
@@ -52,7 +52,7 @@ public static class SettingsCatalog
         Destination("plannerSettings", "Charging Planner", "electricity",
             "smart charging planner charging power cheapest hours estimate", requiresFeature: "smartChargingPlanner"),
         Destination("homeCharging", "Home Charging", "electricity",
-            "connected services home assistant nexblue easee zaptec wallbox charger pair import earlier sessions", requiresSignIn: true),
+            "connected services home assistant nexblue easee zaptec wallbox charger account pair", requiresSignIn: true),
         Destination("electricitySupplier", "Electricity Supplier", "electricity",
             "connected services tibber supplier token home quarter hour", requiresSignIn: true),
         Destination("gridTariff", "Grid Tariff", "electricity",
@@ -80,11 +80,11 @@ public static class SettingsCatalog
         Destination("privacy", "Privacy", "privacyData",
             "privacy dashboard screenshot redaction blur VIN plate coordinates device owner command authentication touch id"),
         Destination("localData", "SQLite Storage & Data", "privacyData",
-            "history location retention database prune samples erase sign out exports diagnostics backup"),
+            "history location retention database prune samples erase sign out exports backup"),
         Destination("backup", "Settings Backup", "privacyData",
             "settings actions transfer export import backup reset preferences"),
-        Destination("diagnostics", "Diagnostics", "privacyData",
-            "diagnostics provider status refresh rate limit log export support"),
+        Destination("diagnostics", "Diagnostics", "updates",
+            "diagnostics provider status refresh rate limit log filter clear export support"),
         Destination("updates", "Hisingen Updates", "updates",
             "app automatic update check download version frequency interval channel release about", requiresFeature: "updateChecks")
     ];
@@ -118,8 +118,8 @@ public static class SettingsCatalog
 
 /// <summary>
 /// Folds text the way SettingsNavigation.swift does: case- and diacritic-insensitive, split on
-/// anything that is not a letter or a digit. After folding, the only term characters are ASCII
-/// letters and digits, which covers every source alias including the Swedish house-meter terms.
+/// anything that is not a letter or a digit. Latin diacritics fold to their base letter while
+/// every other script keeps its own letters, so a Korean or Chinese label stays searchable.
 /// </summary>
 internal static class SettingsTerms
 {
@@ -145,8 +145,9 @@ internal static class SettingsTerms
         var start = -1;
         for (var index = 0; index <= folded.Length; index++)
         {
-            var isTermCharacter = index < folded.Length
-                && folded[index] is (>= 'a' and <= 'z') or (>= '0' and <= '9');
+            // Keep every letter once diacritics are folded away: the catalog ships Korean,
+            // Japanese and Chinese labels, and dropping them would make search ASCII-only.
+            var isTermCharacter = index < folded.Length && char.IsLetterOrDigit(folded[index]);
             if (isTermCharacter && start < 0)
             {
                 start = index;
@@ -170,7 +171,7 @@ internal static class SettingsTerms
 public static class SettingsSearch
 {
     public static IReadOnlyList<SettingsDestination> Search(
-        string? query, IReadOnlyList<SettingsDestination> catalog)
+        string? query, IReadOnlyList<SettingsDestination> catalog, string? sectionTitle = null)
     {
         ArgumentNullException.ThrowIfNull(catalog);
 
@@ -180,8 +181,16 @@ public static class SettingsSearch
             return [.. catalog];
         }
 
-        return [.. catalog.Where(destination => Matches(destination, terms))];
+        // A query that names the section keeps every destination in it, matching the source
+        // sidebar where typing "privacy" still lists all of Privacy & Data.
+        var sectionMatches = MatchesSection(SettingsTerms.Split(sectionTitle), terms);
+        return [.. catalog.Where(destination =>
+            sectionMatches || Matches(destination, terms))];
     }
+
+    private static bool MatchesSection(IReadOnlyList<string> sectionWords, IReadOnlyList<string> terms) =>
+        sectionWords.Count > 0 && terms.All(term =>
+            sectionWords.Any(word => word.StartsWith(term, StringComparison.Ordinal)));
 
     private static bool Matches(SettingsDestination destination, IReadOnlyList<string> terms)
     {
@@ -383,7 +392,7 @@ public static class SettingsResetPolicy
     ];
 
     private static readonly string[] TransferablePrefixes =
-        ["notify_", "remote_", "night_", "electricity_", "theme_for_", "hotkey_"];
+        ["notify_", "remote_", "night_", "electricity_", "grid_tariff_", "theme_for_", "hotkey_"];
 
     // A key that names a secret is rejected before the prefix and exact checks run.
     private static readonly string[] ForbiddenFragments =

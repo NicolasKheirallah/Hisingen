@@ -17,8 +17,8 @@ public enum PlanRulerMarkKind
 }
 
 /// <summary>
-/// One mark on the 24-hour ruler. Minutes run from 0 to 1440 on the ruler's clock. A window whose
-/// end is not after its start continues past midnight and wraps to the left edge.
+/// One mark on the rolling 24-hour ruler. Minutes are offsets from the reference instant at the
+/// left edge, so a mark at 90 is 90 minutes from now, not 01:30 on a clock day.
 /// </summary>
 public readonly record struct PlanRulerMark(
     PlanRulerMarkKind Kind,
@@ -28,8 +28,8 @@ public readonly record struct PlanRulerMark(
     bool IsLive = false);
 
 /// <summary>
-/// A hairline day ruler drawn on a canvas. Marks sit at minutes / 1440 of the width with no hour
-/// snapping, and a muted tick for the current time moves once a minute while the control is loaded.
+/// A hairline ruler for now through the next 24 hours. Marks sit at minutes / 1440 of the width
+/// with no hour snapping; the left edge is now and the right edge is +24 h.
 /// </summary>
 public sealed partial class PlanDayRuler : UserControl
 {
@@ -40,7 +40,6 @@ public sealed partial class PlanDayRuler : UserControl
     private IReadOnlyList<PlanRulerMark> marks = [];
     private Microsoft.UI.Xaml.DispatcherTimer? clock;
     private Rectangle? nowTick;
-    private ClockCycle clockCycle = ClockCycle.TwentyFourHour;
 
     public PlanDayRuler()
     {
@@ -57,10 +56,13 @@ public sealed partial class PlanDayRuler : UserControl
         Redraw();
     }
 
-    /// <summary>Uses the same 12/24-hour preference as the times written beside the ruler.</summary>
+    /// <summary>
+    /// Kept for callers that apply the shared clock preference. The rolling ruler labels offsets
+    /// from now, not wall-clock times, so the clock cycle does not change them.
+    /// </summary>
     public void SetClockCycle(ClockCycle value)
     {
-        clockCycle = value;
+        _ = value;
         SetClockLabels();
         PositionLabels(Width0);
     }
@@ -72,11 +74,7 @@ public sealed partial class PlanDayRuler : UserControl
         AutomationProperties.SetHelpText(this, ScheduleSummary.Text);
     }
 
-    private static double DefaultNowMinute()
-    {
-        var now = DateTime.UtcNow;
-        return now.Hour * 60 + now.Minute;
-    }
+    private static double DefaultNowMinute() => 0;
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
@@ -154,34 +152,32 @@ public sealed partial class PlanDayRuler : UserControl
             return;
         }
 
-        var hourLabels = clockCycle == ClockCycle.TwelveHour
-            ? new[] { 0, 6, 12, 18, 0 }.Select(hour =>
-                new DateTime(2000, 1, 1, hour, 0, 0, DateTimeKind.Unspecified)
-                    .ToString("hh:mm tt", CultureInfo.InvariantCulture)).ToArray()
-            : ["00:00", "06:00", "12:00", "18:00", "24:00"];
-        var labels = new[] { Label0, Label1, Label2, Label3, Label4 };
-        for (var index = 0; index < labels.Length; index++)
+        var labels = new[]
         {
-            labels[index].Text = hourLabels[index];
+            Hisingen.App.Views.NowResources.Get("PlanRulerLegendNow", "Text", "Now"),
+            "+6 h",
+            "+12 h",
+            "+18 h",
+            "+24 h"
+        };
+        var blocks = new[] { Label0, Label1, Label2, Label3, Label4 };
+        for (var index = 0; index < blocks.Length; index++)
+        {
+            blocks[index].Text = labels[index];
         }
     }
 
     private void DrawWindow(PlanRulerMark mark)
     {
         var style = mark.IsLive ? "PlanRulerLiveWindowStyle" : "PlanRulerWindowStyle";
-        var end = mark.EndMinute ?? mark.StartMinute + 60;
-        if (end > mark.StartMinute)
+        var start = Math.Clamp(mark.StartMinute, 0, MinutesPerDay);
+        var end = Math.Clamp(mark.EndMinute ?? mark.StartMinute + 60, 0, MinutesPerDay);
+        if (end <= start)
         {
-            Describe(AddWindow(style, mark.StartMinute, Math.Min(end, MinutesPerDay)), mark.Label);
             return;
         }
 
-        // The window runs past midnight: draw the evening part and the morning part.
-        Describe(AddWindow(style, mark.StartMinute, MinutesPerDay), mark.Label);
-        if (end > 0)
-        {
-            Describe(AddWindow(style, 0, end), mark.Label);
-        }
+        Describe(AddWindow(style, start, end), mark.Label);
     }
 
     private Rectangle AddWindow(string style, double startMinute, double endMinute)

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Hisingen.Domain;
 
@@ -5,27 +6,31 @@ namespace Hisingen.Persistence.Providers;
 
 /// <summary>
 /// The read-only car services the macOS app queries beside the main telemetry: equipment,
-/// software, trip meters, connectivity, air quality, health detail, saved charge locations and
-/// timers. Each read is behind its feature switch and fails on its own.
+/// software, trip meters, connectivity, air quality, saved charge locations and timers. Health is
+/// read once by <see cref="PolestarNowClient"/> and merged in by the provider, so this client never
+/// duplicates that call. Each remaining read is behind its feature switch and fails on its own.
 /// </summary>
 internal sealed class PolestarCarDataClient(
-    PolestarCommandClient transport, Action<string>? diagnostics = null)
+    PolestarCommandClient transport, Action<string>? diagnostics = null, Func<string>? locale = null)
 {
     private const string Chronos = "/pccs.chronos.services.";
     private static readonly Uri Pccs = new(PolestarCommandClient.PccsEndpoint);
+    private readonly Func<string> softwareLocale = locale ?? (() => CultureInfo.CurrentUICulture.Name);
 
     internal async Task<PolestarCarData> ReadAsync(
-        string vin, string accessToken, IReadOnlySet<string> features, CancellationToken cancellationToken)
+        string vin, string accessToken, string? alternateAccessToken,
+        IReadOnlySet<string> features, CancellationToken cancellationToken)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(8));
         var token = deadline.Token;
+        var unauthorizedStatus = 0;
         bool On(params AppFeature[] any) => any.Any(feature => features.Contains(AppFeatures.Id(feature)));
 
         Uri? c3 = null;
         try
         {
-            c3 = await transport.ResolveReadHostAsync(accessToken, token).ConfigureAwait(false);
+            c3 = await transport.ResolveReadHostAsync(accessToken, alternateAccessToken, token).ConfigureAwait(false);
         }
         catch (Exception exception) when (Optional(exception, cancellationToken))
         {
@@ -46,6 +51,11 @@ internal sealed class PolestarCarDataClient(
             {
                 var reply = await transport
                     .ReadVehicleReplyAsync(host, path, vin, accessToken, request, token).ConfigureAwait(false);
+                if (reply.UnauthorizedStatus is 401 or 403 && unauthorizedStatus == 0)
+                {
+                    unauthorizedStatus = reply.UnauthorizedStatus;
+                }
+
                 var data = reply.Message;
                 var decoded = data is not null && ProtoMessage.TryParse(data) is { } message ? decode(message) : null;
                 if (decoded is null)
@@ -82,10 +92,17 @@ internal sealed class PolestarCarDataClient(
         var equipment = Read(
             On(AppFeature.VehicleIdentity, AppFeature.SoftwareUpdates, AppFeature.BatteryDiagnostics),
             c3, "/car_information.CarInformation/GetMyCars", Vehicle(), reply => Equipment(reply, vin));
-        var software = Read(On(AppFeature.SoftwareUpdates, AppFeature.RemoteOta), c3,
+        var softwareWanted = On(AppFeature.SoftwareUpdates, AppFeature.RemoteOta);
+        var software = Read(softwareWanted, c3,
             "/ota_mobcache.OtaDiscoveryService/GetSoftwareInfo",
-            new ProtoWriter().String(1, vin).String(2, "en"),
+            new ProtoWriter().String(1, vin).String(2, SoftwareLocale()),
             reply => Nested(reply, 1) is { } payload ? Software(payload) : null);
+        // The Scheduler is a second source of the schedule and software id. macOS asks it beside
+        // GetSoftwareInfo, whose stream can be empty while a scheduled install still exists.
+        var softwareSchedule = Read(softwareWanted, c3,
+            "/ota_mobcache.SchedulerService/GetSchedule",
+            new ProtoWriter().String(1, vin),
+            reply => Nested(reply, 1) is { } scheduler ? SoftwareSchedule(scheduler) : null);
         var trips = Read(On(AppFeature.TripMeters), c3,
             "/services.vehiclestates.odometer.OdometerService/GetOdometer", Short(), Enveloped(Trips));
         var connectivity = Read(On(AppFeature.ConnectivityDiagnostics), c3,
@@ -93,8 +110,6 @@ internal sealed class PolestarCarDataClient(
             Enveloped(Connectivity));
         var air = Read(On(AppFeature.AirQuality, AppFeature.RemotePreCleaning), c3,
             "/services.vehiclestates.precleaning.PreCleaningService/GetPreCleaning", Short(), Enveloped(AirQuality));
-        var health = Read(On(AppFeature.TyreAndWarnings, AppFeature.VehicleHealth), c3,
-            "/services.vehiclestates.health.HealthService/GetHealth", Short(), Enveloped(Health));
         var showLocations = On(AppFeature.ChargeLocations);
         var showSchedules = On(AppFeature.ChargingSchedule, AppFeature.RemoteSchedules);
         var chargeLocations = Read(showLocations || showSchedules, Pccs,
@@ -105,8 +120,8 @@ internal sealed class PolestarCarDataClient(
         var climateTimers = Read(On(AppFeature.ClimateStatus, AppFeature.RemoteSchedules), Pccs,
             Chronos + "v1.ParkingClimateTimerService/GetTimers", Timers(), ClimateTimerState);
 
-        await Task.WhenAll(equipment, software, trips, connectivity, air, health, chargeLocations,
-            globalTimer, climateTimers).ConfigureAwait(false);
+        await Task.WhenAll(equipment, software, softwareSchedule, trips, connectivity, air,
+            chargeLocations, globalTimer, climateTimers).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
 
         var locations = showLocations && chargeLocations.Result is { } locationReply
@@ -114,10 +129,45 @@ internal sealed class PolestarCarDataClient(
         var locationSchedules = showSchedules && chargeLocations.Result is { } scheduleReply
             ? LocationSchedules(scheduleReply) : null;
         return new PolestarCarData(
-            equipment.Result, software.Result, trips.Result, connectivity.Result, air.Result, health.Result,
+            equipment.Result, MergeSoftware(software.Result, softwareSchedule.Result),
+            trips.Result, connectivity.Result, air.Result, null,
             locations, globalTimer.Result, climateTimers.Result?.Schedules,
             climateTimers.Result is { } state ? new ClimateScheduleObservation(DateTimeOffset.UtcNow, state.Complete) : null,
-            locationSchedules);
+            locationSchedules, unauthorizedStatus);
+    }
+
+    private string SoftwareLocale()
+    {
+        try
+        {
+            var locale = softwareLocale()?.Trim();
+            return string.IsNullOrEmpty(locale) ? "en" : locale;
+        }
+        catch (InvalidOperationException)
+        {
+            return "en";
+        }
+    }
+
+    /// <summary>GetSoftwareInfo's state and descriptions with the Scheduler's independent
+    /// schedule, relative time, setter and software id. An empty info read with a live schedule
+    /// still yields a Scheduled reading rather than dropping the install.</summary>
+    internal static CarSoftware? MergeSoftware(CarSoftware? info, CarSoftwareSchedule? schedule)
+    {
+        if (info is null && schedule is null)
+        {
+            return null;
+        }
+
+        var merged = info ?? new CarSoftware(null, null,
+            schedule?.ScheduledAt is null ? "Unknown" : "Scheduled", null, schedule?.ScheduledAt);
+        return schedule is null ? merged : merged with
+        {
+            ScheduledAt = merged.ScheduledAt ?? schedule.ScheduledAt,
+            ScheduleRelativeMinutes = schedule.RelativeMinutes,
+            ScheduleSetBy = schedule.SetBy,
+            SoftwareId = schedule.SoftwareId
+        };
     }
 
     private static bool Optional(Exception exception, CancellationToken caller) =>
@@ -188,13 +238,42 @@ internal sealed class PolestarCarDataClient(
             _ => "Unknown"
         };
         var version = Text(message, 6);
-        var title = Text(Nested(message, 2), 1);
+        var description = Nested(message, 2);
+        var title = Text(description, 1);
+        // The long description is the release notes; the short one is the fallback when the
+        // backend only carries the summary.
+        var releaseNotes = Text(description, 3) ?? Text(description, 2);
         var updated = Time(Nested(message, 10));
         var scheduled = Time(Nested(Nested(message, 8), 2));
-        return version is null && title is null && raw == 0 && updated is null
+        return version is null && title is null && releaseNotes is null && raw == 0 && updated is null
             ? null
-            : new CarSoftware(version, title, state, updated, scheduled);
+            : new CarSoftware(version, title, state, updated, scheduled, releaseNotes);
     }
+
+    /// <summary>
+    /// Scheduler fields confirmed by the macOS source: 1 status, 2 relative_time, 3 scheduled_time,
+    /// 4 software_id and 5 set_by. The backend answers -2 for "nothing scheduled"; only a positive
+    /// countdown is kept, and the setter is kept only inside the enum the source knows.
+    /// </summary>
+    internal static CarSoftwareSchedule? SoftwareSchedule(ProtoMessage message)
+    {
+        var scheduledAt = Time(Nested(message, 3));
+        var relative = message.Number(2) is { } rawRelative
+            ? unchecked((int)rawRelative) : (int?)null;
+        if (relative is <= 0 or > 10_080)
+        {
+            relative = null;
+        }
+
+        var setBy = message.Number(5) is >= 0 and <= 3 and { } rawSetBy ? (int)rawSetBy : (int?)null;
+        var softwareId = Meaningful(Text(message, 4));
+        return scheduledAt is null && relative is null && setBy is null && softwareId is null
+            ? null
+            : new CarSoftwareSchedule(scheduledAt, relative, setBy, softwareId);
+    }
+
+    private static string? Meaningful(string? text) =>
+        text?.Trim() is { Length: > 0 } value && value is not ("null" or "undefined") ? value : null;
 
     internal static CarTrips? Trips(ProtoMessage message)
     {
@@ -262,12 +341,83 @@ internal sealed class PolestarCarDataClient(
             }
         }
 
+        // Field 46 is a newer lamp block with its own wire numbering; a failing lamp keeps a
+        // stable name (or its wire id) instead of being dropped.
+        if (message.Data(46) is { } nested && ProtoMessage.TryParse(nested) is { } lightBlock)
+        {
+            for (var field = 1; field <= 48; field++)
+            {
+                if (lightBlock.Number(field) is not { } state)
+                {
+                    continue;
+                }
+
+                reported = true;
+                if (state == 2)
+                {
+                    var name = HealthLightName(field) ?? $"Light {field}";
+                    if (!failed.Contains(name, StringComparer.Ordinal))
+                    {
+                        failed.Add(name);
+                    }
+                }
+            }
+        }
+
         var lowVoltage = message.Number(38) is { } battery ? battery == 2 : (bool?)null;
         var hours = Whole(message, 2);
         return !reported && lowVoltage is null && hours is null
             ? null
             : new CarHealth(hours, reported ? failed : null, lowVoltage, Time(Nested(message, 1)));
     }
+
+    /// <summary>Health.LightWarnings field ids, distinct from the MyCars light enum.</summary>
+    private static string? HealthLightName(int field) => field switch
+    {
+        1 => "Front-left turn indicator",
+        2 => "Front-right turn indicator",
+        3 => "Rear-left turn indicator",
+        4 => "Rear-right turn indicator",
+        5 => "Left turn indicator",
+        6 => "Right turn indicator",
+        7 => "Left side turn indicator",
+        8 => "Right side turn indicator",
+        9 => "Left low beam",
+        10 => "Right low beam",
+        11 => "Low beam any",
+        12 => "Left high beam",
+        13 => "Right high beam",
+        14 => "High beam any",
+        15 => "Rear-left fog light",
+        16 => "Rear-right fog light",
+        17 => "Front fog light",
+        18 => "Rear fog light",
+        19 => "Left brake light",
+        20 => "Right brake light",
+        21 => "Centre brake light",
+        22 => "Brake light any",
+        23 => "Front-left position light",
+        24 => "Front-right position light",
+        25 => "Rear-left position light",
+        26 => "Rear-right position light",
+        27 => "Front position light",
+        28 => "Rear position light",
+        29 => "Left daytime running light",
+        30 => "Right daytime running light",
+        31 => "Daytime running light any",
+        32 => "Registration plate light",
+        33 => "Left side marker light",
+        34 => "Right side marker light",
+        35 => "Side marker light any",
+        36 => "Left reverse light",
+        37 => "Right reverse light",
+        38 => "Reverse light any",
+        39 => "Left concealable headlamp",
+        40 => "Right concealable headlamp",
+        41 => "Left cornering light",
+        42 => "Right cornering light",
+        _ => null
+    };
 
     internal static IReadOnlyList<CarChargeLocation> Locations(ProtoMessage reply) =>
         reply.RepeatedData(3).Select(Parse)

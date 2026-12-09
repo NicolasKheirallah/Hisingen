@@ -84,6 +84,19 @@ public sealed class HistoryEraseCoordinator
         }
     }
 
+    /// <summary>
+    /// Empties both ledgers, including pending and coordinated erase journals, in one serialized
+    /// operation. Each store compacts its own file and truncates its WAL; a failure propagates so
+    /// a caller cannot report a clean erase while one ledger still holds rows.
+    /// </summary>
+    public int EraseAllLocalData()
+    {
+        lock (EraseGate)
+        {
+            return history.EraseAllLocalData() + trips.EraseAllLocalData();
+        }
+    }
+
     public int EraseAccount(string provider, string accountId, IEnumerable<TripHistoryScope> activeScopes,
         Action<TripHistoryScope> invalidate)
     {
@@ -131,7 +144,9 @@ public sealed class HistoryEraseCoordinator
         {
             return history.StoredScopes().Sum(scope =>
                 history.Prune(scope, HistoryKind.ChargingSample, cutoff)
-                + history.Prune(scope, HistoryKind.ConsumptionUnit, cutoff));
+                + history.Prune(scope, HistoryKind.ConsumptionUnit, cutoff)
+                + history.Prune(scope, HistoryKind.BatteryLevel, cutoff)
+                + history.Prune(scope, HistoryKind.EnergyBreakdown, cutoff));
         }
     }
 

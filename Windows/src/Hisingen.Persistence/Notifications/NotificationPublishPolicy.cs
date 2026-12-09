@@ -55,23 +55,33 @@ public sealed class NotificationPublishPolicy
     private static readonly Regex ExtraSpaces = new(
         @"[ \t]{2,}", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    private readonly ActivationAuthority activation = new();
+    private readonly ActivationAuthority activation;
+
+    public NotificationPublishPolicy(INotificationClaimStore? claims = null) =>
+        activation = new ActivationAuthority(claims);
 
     /// <summary>
     /// Decides whether the banner may be posted and computes the exact body the native host is
-    /// allowed to use. Quiet hours return Deferred so a host can schedule the alert for later;
-    /// they do not create an activation and do not claim the day.
+    /// allowed to use. A muted car is suppressed before quiet hours or a daily claim. Quiet hours
+    /// return Deferred so a host can schedule the alert for later; they do not create an activation
+    /// and do not claim the day.
     /// </summary>
     public PublishDecision Evaluate(PublishIntent intent, NotificationPolicy policy, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(policy);
 
         var draft = intent.Draft;
-        // The redactor flag follows the source preference: true means the detailed banner is
-        // hidden, so details are scrubbed. Location and token-like strings are scrubbed even
-        // when the reader opted into the detailed banner.
-        var body = ScrubPayload(Redactor.Redact(draft, policy.PrivateDetails).Body);
+        // Private details replace the whole body instead of merely masking identifiers. Location
+        // and token-like strings are scrubbed even when the reader opted into the detailed banner.
+        var body = policy.PrivateDetails
+            ? PrivateBody(policy)
+            : ScrubPayload(Redactor.Redact(draft, privateDetailsEnabled: false).Body);
         var title = ScrubPayload(draft.Title);
+
+        if (policy.IsVehicleMuted(draft.VehicleId))
+        {
+            return Denied(ActivationStatus.Suppressed, draft.Kind, title, body);
+        }
 
         if (!policy.IsEnabled(draft.Kind))
         {
@@ -114,6 +124,12 @@ public sealed class NotificationPublishPolicy
     private static PublishDecision Denied(
         ActivationStatus status, NotificationKind kind, string title, string body) =>
         new(status, kind, title, body, null);
+
+    private static string PrivateBody(NotificationPolicy policy)
+    {
+        var body = policy.PrivateDetailsBody?.Trim();
+        return string.IsNullOrEmpty(body) ? "Open Hisingen for details." : body;
+    }
 
     private static string ScrubPayload(string body)
     {

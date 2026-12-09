@@ -1,6 +1,7 @@
 using Hisingen.App.Platform;
 using System.ComponentModel;
 using System.Globalization;
+using System.Text.Json;
 using Hisingen.App.Views.History;
 using Hisingen.Domain;
 using Hisingen.Domain.Trips;
@@ -18,15 +19,27 @@ public sealed partial class LogPage
 
     private void RefreshExportState()
     {
-        ExportSection.Visibility = !isLoading && terminalState == LogPeriodStatus.HasData
+        ExportSection.Visibility = Composed(TabItemId.HistoryReports)
             ? Visibility.Visible
             : Visibility.Collapsed;
-        var rows = BuildExportRows(exportScope == 1);
-        var unavailable = rows.Count == 0
-            ? Text("LogExportNoRows", "No trips with a known vehicle identity are available to export.")
-            : WindowHandle == 0
-                ? Text("LogExportNoWindow", "A window is needed before a file can be chosen.")
-                : string.Empty;
+        var rows = exportDataset == 0 ? BuildExportRows(exportScope == 1) : null;
+        var dataset = exportDataset == 0 ? null : BuildDataset();
+        var unavailable = isLoading
+            ? Text("LogExportLoading", "History is still loading. Try again in a moment.")
+            : storeUnreadable
+                ? Text("LogExportUnreadable",
+                    "History could not be read. Refresh history before exporting.")
+                : exportDataset == 0
+                    ? rows!.Count == 0
+                        ? Text("LogExportNoRows", "No trips with a known vehicle identity are available to export.")
+                        : WindowHandle == 0
+                            ? Text("LogExportNoWindow", "A window is needed before a file can be chosen.")
+                            : string.Empty
+                    : dataset is null
+                        ? Text("LogExportNoDatasetRows", "No stored rows are available for this data set.")
+                        : WindowHandle == 0
+                            ? Text("LogExportNoWindow", "A window is needed before a file can be chosen.")
+                            : string.Empty;
         ExportSaveButton.IsEnabled = unavailable.Length == 0;
         AutomationProperties.SetHelpText(ExportSaveButton, unavailable);
         ExportAvailability.Text = unavailable;
@@ -41,6 +54,9 @@ public sealed partial class LogPage
         1 => Text("LogExportJsonLabel", "JSON document"),
         2 => Text("LogExportGpxLabel", "GPX track"),
         3 => Text("LogExportTextLabel", "Text document"),
+        4 => Text("LogExportTsvLabel", "Tab-separated document"),
+        5 => Text("LogExportXlsxLabel", "Excel workbook"),
+        6 => Text("LogExportPdfLabel", "PDF document"),
         _ => Text("LogExportCsvLabel", "CSV document")
     };
 
@@ -49,6 +65,9 @@ public sealed partial class LogPage
         1 => ".json",
         2 => ".gpx",
         3 => ".txt",
+        4 => ".tsv",
+        5 => ".xlsx",
+        6 => ".pdf",
         _ => ".csv"
     };
 
@@ -57,6 +76,7 @@ public sealed partial class LogPage
         1 => HistoryExportFormat.Json,
         2 => HistoryExportFormat.Gpx,
         3 => HistoryExportFormat.Text,
+        4 => HistoryExportFormat.TabSeparated,
         _ => HistoryExportFormat.Csv
     };
 
@@ -93,39 +113,237 @@ public sealed partial class LogPage
         return rows;
     }
 
-    private PeriodReportInput BuildPeriodReportInput()
+    /// <summary>
+    /// The non-trip data sets the Log page can write. Every cell comes from a stored or decoded
+    /// value; a missing reading is an empty cell, never a zero.
+    /// </summary>
+    private HistoryDataset? BuildDataset()
     {
-        var reportTrips = filteredTrips.Select(trip => new PeriodReportTrip(
-            trip.EndedAt,
-            trip.DistanceKm,
-            TripCost.EnergyKwh(trip.DistanceKm, trip.AverageConsumption))).ToArray();
-        var charges = filteredSessions
-            .Where(session => session.HasKnownEnergy)
-            .Select(session => new PeriodReportCharge(
-                session.StartedAt,
-                HistoryInsights.SessionEnergy(session).Kwh,
-                ResolvedCost(session, format.CurrencySymbol)?.Amount))
-            .ToArray();
-        var reportPeriod = new ReportPeriod(
-            ReportCadence.Weekly,
-            currentRange.Start,
-            currentRange.End);
-        return new PeriodReportInput(
-            VehicleName: string.IsNullOrWhiteSpace(context.VehicleName) ? "Hisingen" : context.VehicleName!.Trim(),
-            Vin: context.Vin ?? string.Empty,
-            Period: reportPeriod,
-            Trips: reportTrips,
-            Charges: charges,
-            Maintenance: Array.Empty<MaintenanceEntry>(),
-            OdometerStartKm: null,
-            OdometerEndKm: null,
-            Depreciation: null,
-            DepreciationBasis: null,
-            CurrencySymbol: format.CurrencySymbol,
-            DistanceUnit: format.DistanceUnit,
-            GeneratedAt: DateTimeOffset.Now,
-            Redacted: true);
+        var inRange = sessions.Count > 0 || trips.Count > 0 || samples.Count > 0
+            || context.Observations.Count > 0 || context.Maintenance.Count > 0
+            || context.BatteryHealthReadings.Count > 0 || context.FuelFills.Count > 0
+            || context.CommandAudit.Count > 0;
+        if (!inRange && exportDataset is not (2 or 7))
+        {
+            return null;
+        }
+
+        static string Number(double? value, string format = "0.##") =>
+            value is { } number && double.IsFinite(number)
+                ? number.ToString(format, CultureInfo.InvariantCulture)
+                : string.Empty;
+
+        static string Instant(DateTimeOffset? value) =>
+            value is { } stamp ? stamp.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture) : string.Empty;
+
+        var datasetSessions = exportScope == 1 ? sessions : rangeSessions;
+        var datasetSamples = exportScope == 1 ? samples : filteredSamples;
+        var datasetHealth = context.BatteryHealthReadings
+            .Where(reading => exportScope == 1 || currentRange.Contains(reading.Timestamp));
+        var datasetFuel = context.FuelFills
+            .Where(fill => exportScope == 1 || currentRange.Contains(fill.Date));
+        var datasetObservations = context.Observations
+            .Where(item => exportScope == 1 || currentRange.Contains(item.Timestamp));
+        var datasetMaintenance = context.Maintenance
+            .Where(entry => exportScope == 1 || currentRange.Contains(entry.Date));
+        var odometerByTime = context.OdometerSamples
+            .GroupBy(sample => sample.Timestamp)
+            .ToDictionary(group => group.Key, group => group.Last().OdometerKm);
+
+        return exportDataset switch
+        {
+            1 => Rows("Charging sessions",
+                ["Session", "Started", "Ended", "Location", "Energy (kWh)", "Energy source", "Cost", "Currency", "Note", "Overstay fee", "State"],
+                datasetSessions.Select(session => new[]
+                {
+                    session.Id,
+                    Instant(session.StartedAt),
+                    Instant(session.EndedAt),
+                    session.LocationName ?? string.Empty,
+                    Number(HistoryInsights.SessionEnergy(session).Kwh),
+                    HistoryInsights.SessionEnergy(session).Label,
+                    Number(ResolvedCost(session, format.CurrencySymbol)?.Amount),
+                    session.CurrencySymbol ?? format.CurrencySymbol,
+                    session.Note ?? string.Empty,
+                    Number(session.OverstayFee),
+                    session.IsActive ? "Active" : "Completed"
+                })),
+            2 => BuildSessionSamples(),
+            3 => Rows("Battery health",
+                ["Timestamp", "Value", "Unit", "Source"],
+                datasetHealth
+                    .OrderBy(reading => reading.Timestamp)
+                    .Select(reading => new[]
+                    {
+                        Instant(reading.Timestamp),
+                        Number(reading.Value),
+                        reading.Unit,
+                        reading.Note ?? string.Empty
+                    })),
+            4 => Rows("Telemetry",
+                ["Timestamp", "Odometer (km)", "Average consumption", "Unit", "Ambient temperature (C)"],
+                datasetSamples.Select(sample => new[]
+                {
+                    Instant(sample.Timestamp),
+                    Number(odometerByTime.GetValueOrDefault(sample.Timestamp)),
+                    Number(sample.AverageConsumption),
+                    sample.AverageConsumptionUnit ?? string.Empty,
+                    Number(sample.AmbientTemperatureCelsius)
+                })),
+            5 => Rows("Fuel fill-ups",
+                ["Date", "Liters", "Price per liter", "Odometer (km)"],
+                datasetFuel
+                    .OrderByDescending(fill => fill.Date)
+                    .Select(fill => new[]
+                    {
+                        Instant(fill.Date),
+                        Number(fill.Liters, "0.0"),
+                        Number(fill.PricePerLiter, "0.00"),
+                        Number(fill.OdometerKm)
+                    })),
+            6 => BuildObservationRows(datasetObservations, datasetMaintenance),
+            7 => BuildPeriodReportDataset(),
+            8 => Rows("Remote commands",
+                ["Timestamp", "Command", "Outcome", "Latency (ms)", "Failure"],
+                context.CommandAudit
+                    .Where(item => exportScope == 1 || currentRange.Contains(item.Timestamp))
+                    .OrderByDescending(item => item.Timestamp)
+                    .Select(item => new[]
+                    {
+                        Instant(item.Timestamp),
+                        item.Command,
+                        item.Outcome,
+                        Number(item.LatencyMs),
+                        item.Failure ?? string.Empty
+                    })),
+            _ => null
+        };
     }
+
+    private HistoryDataset? BuildSessionSamples()
+    {
+        var session = filteredSessions.FirstOrDefault(item => item.Id == selectedSessionId);
+        var detail = session is null
+            ? null
+            : context.SessionDetails.FirstOrDefault(item => item.SessionId == session.Id);
+        if (session is null || detail?.Samples is not { Count: > 0 } samples)
+        {
+            return null;
+        }
+
+        return Rows($"Session samples · {session.StartedAt:yyyy-MM-dd HH:mm}",
+            ["Timestamp", "State of charge (%)", "Power (kW)", "Current (A)", "Voltage (V)", "Price per kWh", "Paused"],
+            samples.OrderBy(sample => sample.Timestamp).Select(sample => new[]
+            {
+                sample.Timestamp.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+                sample.StateOfChargePercent?.ToString("0.#", CultureInfo.InvariantCulture) ?? string.Empty,
+                sample.PowerKw?.ToString("0.###", CultureInfo.InvariantCulture) ?? string.Empty,
+                sample.CurrentAmps?.ToString("0.#", CultureInfo.InvariantCulture) ?? string.Empty,
+                sample.VoltageVolts?.ToString("0.#", CultureInfo.InvariantCulture) ?? string.Empty,
+                sample.PricePerKwh?.ToString("0.####", CultureInfo.InvariantCulture) ?? string.Empty,
+                sample.IsPaused ? "Yes" : "No"
+            }));
+    }
+
+    private HistoryDataset? BuildObservationRows(
+        IEnumerable<LogObservation> observations,
+        IEnumerable<MaintenanceEntry> maintenance)
+    {
+        var rows = new List<string[]>();
+        foreach (var item in observations.OrderByDescending(item => item.Timestamp))
+        {
+            rows.Add([
+                item.Timestamp.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+                item.Kind.ToString(),
+                item.Title,
+                item.Value ?? string.Empty,
+                item.Note ?? string.Empty
+            ]);
+        }
+
+        foreach (var entry in maintenance.OrderByDescending(entry => entry.Date))
+        {
+            rows.Add([
+                entry.Date.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+                "Maintenance",
+                entry.Title,
+                entry.Kind.Title(),
+                entry.Cost?.ToString("0.00", CultureInfo.InvariantCulture) ?? string.Empty
+            ]);
+        }
+
+        return Rows("Observations and maintenance",
+            ["Timestamp", "Family", "Title", "Value", "Note"], rows);
+    }
+
+    private HistoryDataset? BuildPeriodReportDataset()
+    {
+        var input = BuildPeriodReportInput();
+        var rows = input.Trips.Select(trip => new[]
+            {
+                "trip",
+                trip.EndedAt.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+                trip.DistanceKm.ToString("0.00", CultureInfo.InvariantCulture),
+                trip.EnergyKwh?.ToString("0.00", CultureInfo.InvariantCulture) ?? string.Empty,
+                trip.Cost?.ToString("0.00", CultureInfo.InvariantCulture) ?? string.Empty,
+                input.CurrencySymbol,
+                string.Empty,
+                string.Empty
+            })
+            .Concat(input.Charges.Select(charge => new[]
+            {
+                "charging",
+                charge.StartedAt.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+                string.Empty,
+                charge.EnergyKwh.ToString("0.00", CultureInfo.InvariantCulture),
+                charge.Cost?.ToString("0.00", CultureInfo.InvariantCulture) ?? string.Empty,
+                input.CurrencySymbol,
+                string.Empty,
+                string.Empty
+            }))
+            .Concat(input.Maintenance.Select(entry => new[]
+            {
+                "maintenance",
+                entry.Date.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+                string.Empty,
+                string.Empty,
+                entry.Cost?.ToString("0.00", CultureInfo.InvariantCulture) ?? string.Empty,
+                input.CurrencySymbol,
+                entry.Kind.ToString().ToLowerInvariant(),
+                entry.Title
+            }))
+            .ToList();
+        if (input.Depreciation is { } depreciation)
+        {
+            rows.Add([
+                "depreciation",
+                input.Period.End.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+                string.Empty,
+                string.Empty,
+                depreciation.PeriodLoss.ToString("0.00", CultureInfo.InvariantCulture),
+                input.CurrencySymbol,
+                "value-at-start: " + depreciation.ValueAtStart.ToString("0.00", CultureInfo.InvariantCulture)
+                    + "; value-at-end: " + depreciation.ValueAtEnd.ToString("0.00", CultureInfo.InvariantCulture),
+                input.DepreciationBasis ?? string.Empty
+            ]);
+        }
+
+        return rows.Count == 0
+            ? null
+            : new HistoryDataset(
+                "Period report",
+                (string[])["Type", "Date", "Distance (km)", "Energy (kWh)", "Cost", "Currency", "Kind", "Title"],
+                rows);
+    }
+
+    private static HistoryDataset? Rows(
+        string title, string[] columns, IEnumerable<IReadOnlyList<string>> rows)
+    {
+        var materialized = rows.ToArray();
+        return materialized.Length == 0 ? null : new HistoryDataset(title, columns, materialized);
+    }
+
+    private PeriodReportInput BuildPeriodReportInput() => BuildReportInput(CurrentReportPeriod);
 
     private void Notice(string message)
     {
@@ -137,30 +355,78 @@ public sealed partial class LogPage
     {
         try
         {
-            var fullHistory = exportScope == 1;
-            var rows = BuildExportRows(fullHistory);
-            if (rows.Count == 0)
+            if (exportFormat is 5 or 6)
             {
-                Notice(Text("LogExportNoRows", "No trips with a known vehicle identity are available to export."));
+                await SaveDocumentExportAsync();
                 return;
             }
 
+            if (exportDataset == 0)
+            {
+                await SaveTripExport();
+                return;
+            }
+
+            var dataset = BuildDataset();
+            if (dataset is null)
+            {
+                Notice(Text("LogExportNoDatasetRows", "No stored rows are available for this data set."));
+                return;
+            }
+
+            var reportTsv = exportDataset == 7 && exportFormat == 4;
+            var format = exportDataset == 7
+                ? reportTsv ? HistoryExportFormat.TabSeparated : HistoryExportFormat.Csv
+                : ExportFormatFromIndex(exportFormat == 2 ? 3 : exportFormat);
             var request = new HistoryExportRequest(
-                fullHistory ? HistoryExportScope.FullHistory : HistoryExportScope.SelectedPeriod,
-                fullHistory ? null : new HistoryExportPeriod(currentRange.Start, currentRange.End.AddTicks(-1)),
+                exportScope == 1 ? HistoryExportScope.FullHistory : HistoryExportScope.SelectedPeriod,
+                exportScope == 1 ? null : new HistoryExportPeriod(currentRange.Start, currentRange.End.AddTicks(-1)),
                 context.LocationConsent,
-                ExportFormatFromIndex(exportFormat),
+                format,
                 redactVin: true,
                 generatedAt: DateTimeOffset.Now,
                 string.IsNullOrWhiteSpace(context.VehicleName) ? "Hisingen" : context.VehicleName!.Trim());
-            var content = new HistoryExporter(request).Export(rows);
-            var name = "hisingen-history-" + DateTimeOffset.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-            var (done, error) = await HistoryExportService.SaveAsync(
-                WindowHandle, name, ExportLabel(exportFormat), ExportExtension(exportFormat), content);
+            var content = exportDataset == 7
+                ? reportTsv
+                    ? new HistoryExporter(request).Export(BuildPeriodReportDataset()!)
+                    : VehiclePeriodReport.Csv(BuildPeriodReportInput())
+                : new HistoryExporter(request).Export(dataset);
+            var extension = exportDataset == 7 && !reportTsv
+                ? ".csv"
+                : ExportExtension(exportFormat == 2 ? 3 : exportFormat);
+            var label = exportDataset == 7 && !reportTsv
+                ? "CSV document"
+                : ExportLabel(exportFormat == 2 ? 3 : exportFormat);
+            var name = "hisingen-" + DatasetSlug(exportDataset) + "-"
+                + DateTimeOffset.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+            var (done, error) = await LogExportFileService.SaveTextAsync(
+                WindowHandle, name, label, extension, content);
             Notice(error ?? (done
                 ? string.Format(CultureInfo.CurrentCulture,
-                    Text("LogExportSaved", "Saved {0} trips."), rows.Count)
+                    Text("LogExportDatasetSaved", "Saved {0} rows of {1}."),
+                    dataset.Rows.Count,
+                    dataset.Title)
                 : Text("LogExportCancelled", "No file was chosen.")));
+        }
+        catch (UnauthorizedAccessException)
+        {
+            Notice(Text("LogExportAccessDenied",
+                "Hisingen is not allowed to write there. Choose a folder you can save to, or check the file's permissions."));
+        }
+        catch (System.Security.SecurityException)
+        {
+            Notice(Text("LogExportAccessDenied",
+                "Hisingen is not allowed to write there. Choose a folder you can save to, or check the file's permissions."));
+        }
+        catch (IOException)
+        {
+            Notice(Text("LogExportWriteFailed",
+                "Windows could not write the file. Check free disk space and whether the file is open in another app."));
+        }
+        catch (Exception exception) when (exception is InvalidDataException or JsonException or FormatException)
+        {
+            Notice(Text("LogExportReadFailed",
+                "The stored history could not be read for this export. Refresh history and try again."));
         }
         catch (Exception)
         {
@@ -168,12 +434,52 @@ public sealed partial class LogPage
         }
     }
 
+    private async Task SaveTripExport()
+    {
+        var fullHistory = exportScope == 1;
+        var rows = BuildExportRows(fullHistory);
+        if (rows.Count == 0)
+        {
+            Notice(Text("LogExportNoRows", "No trips with a known vehicle identity are available to export."));
+            return;
+        }
+
+        var request = new HistoryExportRequest(
+            fullHistory ? HistoryExportScope.FullHistory : HistoryExportScope.SelectedPeriod,
+            fullHistory ? null : new HistoryExportPeriod(currentRange.Start, currentRange.End.AddTicks(-1)),
+            context.LocationConsent,
+            ExportFormatFromIndex(exportFormat),
+            redactVin: true,
+            generatedAt: DateTimeOffset.Now,
+            string.IsNullOrWhiteSpace(context.VehicleName) ? "Hisingen" : context.VehicleName!.Trim());
+        var content = new HistoryExporter(request).Export(rows);
+        var name = "hisingen-history-" + DateTimeOffset.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        var (done, error) = await LogExportFileService.SaveTextAsync(
+            WindowHandle, name, ExportLabel(exportFormat), ExportExtension(exportFormat), content);
+        Notice(error ?? (done
+            ? string.Format(CultureInfo.CurrentCulture,
+                Text("LogExportSaved", "Saved {0} trips."), rows.Count)
+            : Text("LogExportCancelled", "No file was chosen.")));
+    }
+
+    private static string DatasetSlug(int index) => index switch
+    {
+        1 => "sessions",
+        2 => "session-samples",
+        3 => "battery-health",
+        4 => "telemetry",
+        5 => "fuel",
+        6 => "observations",
+        7 => "period-report",
+        8 => "commands",
+        _ => "history"
+    };
+
     private async void OnExportCopyClick(object sender, RoutedEventArgs e)
     {
         try
         {
-            var (done, error) = await HistoryExportService.CopyAsync(
-                VehiclePeriodReport.SummaryText(BuildPeriodReportInput()));
+            var (done, error) = await HistoryExportService.CopyAsync(BuildHistorySummaryText());
             Notice(error ?? (done
                 ? Text("LogSummaryCopied", "Period summary copied.")
                 : Text("LogSummaryCopyFailed", "The summary could not be copied.")));

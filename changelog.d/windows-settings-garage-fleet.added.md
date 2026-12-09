@@ -1,0 +1,1 @@
+- **Windows Garage settings now keep a fleet order and show the fleet at a glance.** Cars can be moved up or down and reset to discovery order, the panel shows shown, hidden, account and active counts, cached car thumbnails appear when the image cache has one, and a per-brand theme default sits between the per-car and global choices.

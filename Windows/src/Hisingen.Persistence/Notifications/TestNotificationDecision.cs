@@ -13,15 +13,19 @@ public static class TestNotificationDecision
         }
 
         var chargingEnabled = settings.ChargingStarted;
+        var privateDetails = settings.PrivateDetails;
         try
         {
+            // A settings test shows the requested words; it carries no vehicle detail.
             settings.ChargingStarted = true;
+            settings.PrivateDetails = false;
             var decision = new NotificationPublishPolicy().Evaluate(new PublishIntent(draft, "", false), settings, now);
             return decision with { Activation = null };
         }
         finally
         {
             settings.ChargingStarted = chargingEnabled;
+            settings.PrivateDetails = privateDetails;
         }
     }
 }

@@ -4,6 +4,11 @@ using Hisingen.Persistence.Refresh;
 
 namespace Hisingen.Persistence.Providers;
 
+/// <summary>The numeric Now readings together with the one health payload they came from. The
+/// provider hands the health half to <see cref="PolestarCarData"/> instead of asking C3 twice.</summary>
+internal sealed record PolestarNowRead(
+    IReadOnlyDictionary<string, double?> Values, CarHealth? Health);
+
 internal sealed class PolestarNowClient(
     PolestarCommandClient transport, Func<DateTimeOffset>? now = null)
 {
@@ -11,12 +16,17 @@ internal sealed class PolestarNowClient(
     private static readonly Uri Pccs = new(PolestarCommandClient.PccsEndpoint);
 
     internal async Task<IReadOnlyDictionary<string, double?>> ReadAsync(
+        string vin, string accessToken, IReadOnlySet<string> features, CancellationToken cancellationToken) =>
+        (await ReadDetailedAsync(vin, accessToken, features, cancellationToken).ConfigureAwait(false)).Values;
+
+    internal async Task<PolestarNowRead> ReadDetailedAsync(
         string vin, string accessToken, IReadOnlySet<string> features, CancellationToken cancellationToken)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(8));
         var token = deadline.Token;
         var reads = new List<Task<IReadOnlyDictionary<string, double?>>>();
+        CarHealth? carHealth = null;
         bool Enabled(AppFeature feature) => features.Contains(AppFeatures.Id(feature));
         void Add(Uri host, string path, ProtoWriter request, Action<ProtoMessage, Dictionary<string, double?>> decode,
             bool envelope = true) => reads.Add(ReadOneAsync(host, path, vin, accessToken, request, decode, envelope, token));
@@ -57,7 +67,12 @@ internal sealed class PolestarNowClient(
 
                 if (Enabled(AppFeature.TyreAndWarnings) || Enabled(AppFeature.VehicleHealth))
                 {
-                    Add(c3, "/services.vehiclestates.health.HealthService/GetHealth", vinField2, Health);
+                    Add(c3, "/services.vehiclestates.health.HealthService/GetHealth", vinField2,
+                        (message, values) =>
+                        {
+                            Health(message, values);
+                            carHealth = PolestarCarDataClient.Health(message);
+                        });
                 }
 
                 if (Enabled(AppFeature.ClimateStatus) || Enabled(AppFeature.RemoteClimate))
@@ -96,7 +111,7 @@ internal sealed class PolestarNowClient(
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        return result;
+        return new PolestarNowRead(result, carHealth);
     }
 
     private async Task<IReadOnlyDictionary<string, double?>> ReadOneAsync(
@@ -220,7 +235,11 @@ internal sealed class PolestarNowClient(
         }
 
         Put(values, "battery", message.DecimalNumber(2) is >= 0 and <= 100 and { } percent ? percent : null);
-        Put(values, "range", Whole(message, 4, 0, 2000));
+        // Field 8 repeats the range in miles and is the only range on cars that omit field 4.
+        var range = Whole(message, 4, 0, 2000)
+            ?? (Whole(message, 8, 0, 2000) is { } miles
+                ? miles * VolvoTelemetry.KilometersPerMile : (double?)null);
+        Put(values, "range", range);
         Put(values, "minutesToFull", Whole(message, 5, 0, 1440));
         if (Whole(message, 10, 0, 1_000_000) is { } power)
         {
@@ -230,7 +249,80 @@ internal sealed class PolestarNowClient(
         Put(values, NowTelemetry.ChargingCurrent, Whole(message, 11, 0, 1000));
         Put(values, NowTelemetry.ChargingVoltage, Whole(message, 18, 0, 2000));
         Put(values, "reportedAtUnixSeconds", Timestamp(message, 1));
+
+        // Consumption, energy use and the derived battery limits the C3 frame carries beside
+        // the headline charge readings.
+        Put(values, "minutesToTarget", Whole(message, 9, 0, 1440));
+        Put(values, "minutesToMinimumSoc", Whole(message, 19, 0, 1440));
+        Put(values, "averageConsumption", NonNegative(message.DecimalNumber(3)));
+        Put(values, "averageConsumptionAutomatic", NonNegative(message.DecimalNumber(12)));
+        Put(values, "averageConsumptionSinceCharge", NonNegative(message.DecimalNumber(13)));
+        Put(values, "energyUsedManualTripWh", NonNegative(message.DecimalNumber(14)));
+        Put(values, "energyUsedAutomaticTripWh", NonNegative(message.DecimalNumber(15)));
+        Put(values, "energyUsedSinceChargeWh", NonNegative(message.DecimalNumber(16)));
+        Put(values, "chargingType", message.Number(17) is >= 1 and <= 4 and { } type ? (double)type : null);
+        Put(values, "chargerPowerState", message.Number(26) is >= 1 and <= 5 and { } powerState
+            ? (double)powerState : null);
+        if (Nested(message, 27) is { } discharge)
+        {
+            Put(values, "energyAvailableKwh", NonNegative(discharge.DecimalNumber(1)));
+            Put(values, "energyAvailableIncreaseKwh", NonNegative(discharge.DecimalNumber(2)));
+            Put(values, "powerLimitKw", NonNegative(discharge.DecimalNumber(3)));
+        }
+
+        EnergyBreakdown(message, 20, "energyManualTrip", values);
+        EnergyBreakdown(message, 21, "energyAutomaticTrip", values);
+        EnergyBreakdown(message, 22, "energySinceCharge", values);
+        EnergyPercentBreakdown(message, 23, "energyManualTripPercent", values);
+        EnergyPercentBreakdown(message, 24, "energyAutomaticTripPercent", values);
+        EnergyPercentBreakdown(message, 25, "energySinceChargePercent", values);
+
+        if (Nested(message, 29) is { } preconditioning)
+        {
+            Put(values, "batteryPreconditioningStatus",
+                preconditioning.Number(1) is >= 1 and <= 5 and { } status ? (double)status : null);
+            Put(values, "batteryPreconditioningEndsAtUnixSeconds", Timestamp(preconditioning, 3));
+        }
+
+        Put(values, "coldBatteryStatus",
+            message.Number(30) is >= 1 and <= 5 and { } cold ? (double)cold : null);
     }
+
+    private static void EnergyBreakdown(
+        ProtoMessage message, int field, string prefix, Dictionary<string, double?> values)
+    {
+        if (Nested(message, field) is not { } categories)
+        {
+            return;
+        }
+
+        string[] names = ["Other", "Driving", "Climate", "Battery"];
+        for (var index = 0; index < names.Length; index++)
+        {
+            var value = categories.DecimalNumber(index + 1)
+                ?? (categories.Number(index + 1) is { } varint ? varint : (double?)null);
+            Put(values, prefix + names[index] + "Wh", NonNegative(value));
+        }
+    }
+
+    private static void EnergyPercentBreakdown(
+        ProtoMessage message, int field, string prefix, Dictionary<string, double?> values)
+    {
+        if (Nested(message, field) is not { } categories)
+        {
+            return;
+        }
+
+        string[] names = ["Other", "Driving", "Climate", "Battery"];
+        for (var index = 0; index < names.Length; index++)
+        {
+            var value = categories.DecimalNumber(index + 1)
+                ?? (categories.Number(index + 1) is { } varint ? varint : (double?)null);
+            Put(values, prefix + names[index], NonNegative(value));
+        }
+    }
+
+    private static double? NonNegative(double? value) => value is >= 0 ? value : null;
 
     private static void Exterior(ProtoMessage message, Dictionary<string, double?> values)
     {
@@ -240,6 +332,8 @@ internal sealed class PolestarNowClient(
         {
             Put(values, NowTelemetry.Locked, TwoIsTrue(message.Number(2)));
             Put(values, TraySignals.AlarmTriggeredKey, TwoIsTrue(message.Number(15)));
+            // Field 16 is the tailgate's own lock state, not derivable from field 12 (open/closed).
+            Put(values, "tailgateLocked", TwoIsTrue(message.Number(16)));
             for (var index = 0; index < panels.Length; index++)
             {
                 if (Whole(message, index + 3, 1, 3) is { } opening)
@@ -303,6 +397,31 @@ internal sealed class PolestarNowClient(
             Put(values, key, message.Number(field) is > 0 and { } warning ? (warning > 1 ? 1d : 0d) : null);
         }
 
+        // Field 38 is the 12 V battery warning; 1 means the car reports no warning and 2 a
+        // warning, so the clear state is a real reading rather than a missing one.
+        Put(values, "lowVoltageBatteryWarning", message.Number(38) switch
+        {
+            1 => 0d,
+            2 => 1d,
+            _ => null
+        });
+
+        // Fields 14…35 are one lamp each; 2 means the car reports a failure.
+        var lightsReported = false;
+        var lightFailed = false;
+        for (var field = 14; field <= 35; field++)
+        {
+            if (message.Number(field) is 1 or 2)
+            {
+                lightsReported = true;
+                lightFailed |= message.Number(field) == 2;
+            }
+        }
+
+        Put(values, "exteriorLightWarning", lightsReported ? (lightFailed ? 1d : 0d) : null);
+        Put(values, "engineHoursToService", Whole(message, 2, 0, int.MaxValue));
+        Put(values, "daysToService", Whole(message, 3, 0, int.MaxValue));
+        Put(values, "distanceToServiceKm", Whole(message, 4, 0, int.MaxValue));
         Put(values, "healthReportedAtUnixSeconds", Timestamp(message, 1));
     }
 
@@ -321,11 +440,22 @@ internal sealed class PolestarNowClient(
             return;
         }
 
+        var interior = message.DecimalNumber(7);
+        Put(values, "interiorTemperatureCelsius", interior is >= -100 and <= 100 ? interior : null);
         var requested = message.DecimalNumber(8) ?? message.Number(8);
         Put(values, NowTelemetry.ClimateRequestedTemperature, requested is >= 5 and <= 35 ? requested : null);
         // Wire levels 1…4 mean off, low, medium and high; 0 means the car did not say.
         Put(values, NowTelemetry.DriverSeatHeating, Whole(message, 9, 1, 4) - 1);
+        Put(values, "passengerSeatHeatingLevel", Whole(message, 10, 1, 4) - 1);
+        Put(values, "rearLeftSeatHeatingLevel", Whole(message, 11, 1, 4) - 1);
+        Put(values, "rearRightSeatHeatingLevel", Whole(message, 12, 1, 4) - 1);
         Put(values, NowTelemetry.SteeringWheelHeating, Whole(message, 13, 1, 4) - 1);
+        // 1 cooling, 2 heating, 3 neutral.
+        Put(values, "climateVentilation", Whole(message, 6, 1, 3));
+        Put(values, "climateSessionStartedAtUnixSeconds", Timestamp(message, 14));
+        Put(values, "climateSessionEndsAtUnixSeconds", Timestamp(message, 16));
+        // 1 manually from the car, 2 remote, 3 timer, 4 keep climate.
+        Put(values, "climateStartReason", Whole(message, 15, 1, 4));
     }
 
     private static void Cleaning(ProtoMessage message, Dictionary<string, double?> values) =>

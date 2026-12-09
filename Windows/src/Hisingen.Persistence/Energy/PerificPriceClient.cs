@@ -42,6 +42,80 @@ public sealed record PerificPricedHour(
         PricePerKwh is { } price ? new PlannerPriceSlot(Start, End, price) : null;
 }
 
+/// <summary>A day of meter hours rolled up for the supplier card. The cost is only reported when
+/// every hour that imported energy carries a price; an hour without a price leaves the total
+/// unknown instead of turning it into a cheaper figure.</summary>
+public readonly record struct PerificPriceSummary(
+    int MeteredHours,
+    int MissingPriceHours,
+    double ImportedKwh,
+    double ExportedKwh,
+    double? CostSek,
+    string Currency)
+{
+    public bool HasCost => CostSek is not null;
+
+    /// <summary>Whether the meter imported energy in the window. Export alone is not consumption.</summary>
+    public bool HasEnergy => MeteredHours > 0 && ImportedKwh > 0;
+}
+
+public static class PerificPriceSummaryExtensions
+{
+    public const string DefaultCurrency = "SEK";
+
+    /// <summary>Sums the priced hours a caller actually fetched. Hours with no register reading
+    /// contribute nothing; an imported hour without a price clears the cost.</summary>
+    public static PerificPriceSummary Summarize(
+        IEnumerable<PerificPricedHour> hours, string? currency = null)
+    {
+        ArgumentNullException.ThrowIfNull(hours);
+        var metered = 0;
+        var missingPrice = 0;
+        var imported = 0.0;
+        var exported = 0.0;
+        var cost = 0.0;
+        var priced = true;
+        foreach (var hour in hours)
+        {
+            double? importedKwh = hour.ImportedKwh;
+            double? exportedKwh = hour.ExportedKwh;
+            if (importedKwh is null && exportedKwh is null)
+            {
+                continue;
+            }
+
+            if (hour.End <= hour.Start)
+            {
+                continue;
+            }
+
+            metered++;
+            if (importedKwh is { } used && used > 0)
+            {
+                imported += used;
+                if (hour.CostSek is { } hourCost)
+                {
+                    cost += hourCost;
+                }
+                else
+                {
+                    priced = false;
+                    missingPrice++;
+                }
+            }
+
+            if (exportedKwh is { } sold && sold > 0)
+            {
+                exported += sold;
+            }
+        }
+
+        return new PerificPriceSummary(
+            metered, missingPrice, imported, exported, priced && metered > 0 ? cost : null,
+            string.IsNullOrWhiteSpace(currency) ? DefaultCurrency : currency.Trim());
+    }
+}
+
 public sealed record PerificSetup(string AccountId, IReadOnlyList<PerificMeter> Meters);
 
 /// <summary>Bounds and identities for one client instance. The vendor token is kept only in the

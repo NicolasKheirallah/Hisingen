@@ -55,6 +55,16 @@
                     Content="Reset Tab"
                     Click="OnResetTabClick" />
                 <Button
+                    x:Name="RenameTabButton"
+                    x:Uid="TabLayoutRenameTab"
+                    Content="Rename Tab…"
+                    Click="OnRenameTabClick" />
+                <Button
+                    x:Name="DuplicateTabButton"
+                    x:Uid="TabLayoutDuplicateTab"
+                    Content="Duplicate Tab"
+                    Click="OnDuplicateTabClick" />
+                <Button
                     x:Name="DeleteTabButton"
                     x:Uid="TabLayoutDeleteTab"
                     Content="Delete Tab"
@@ -65,6 +75,14 @@
                     Content="Restore Tab Order"
                     Click="OnRestoreOrderClick" />
             </views:NowWrapPanel>
+
+            <ComboBox
+                x:Name="TabIconBox"
+                x:Uid="TabLayoutTabIcon"
+                Header="Tab icon"
+                HorizontalAlignment="Stretch"
+                SelectionChanged="OnTabIconChanged"
+                AutomationProperties.Name="Tab icon" />
 
             <Grid ColumnSpacing="8">
                 <Grid.ColumnDefinitions>
@@ -170,6 +188,14 @@
                                 AutomationProperties.Name="{x:Bind MoveDownName}"
                                 AutomationProperties.AutomationId="MoveDown">
                                 <FontIcon Glyph="&#xE74B;" FontSize="12" />
+                            </Button>
+                            <Button
+                                Tag="{Binding}"
+                                Click="OnCardOptionsClick"
+                                ToolTipService.ToolTip="{x:Bind OptionsName}"
+                                AutomationProperties.Name="{x:Bind OptionsName}"
+                                AutomationProperties.AutomationId="CardOptions">
+                                <FontIcon Glyph="&#xE713;" FontSize="12" />
                             </Button>
                             <Button
                                 Tag="{Binding}"

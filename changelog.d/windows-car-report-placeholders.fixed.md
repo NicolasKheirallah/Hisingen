@@ -1,0 +1,1 @@
+- **The Car report and handover cards no longer repeat the action menu with placeholder text.** Those sections pointed readers at buttons that already live in the Report menu, so they were removed; the vehicle report, share, PDF, handover pack, folder export and passport actions keep their menu rows.

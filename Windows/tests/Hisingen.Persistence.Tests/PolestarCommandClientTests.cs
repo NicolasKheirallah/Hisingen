@@ -137,6 +137,174 @@ public sealed class PolestarCommandClientTests
     }
 
     [TestMethod]
+    public async Task OtaWritesUseTheSoftwareIdAndTheSchedulerService()
+    {
+        var paths = new List<string>();
+        var handler = new Handler(request =>
+        {
+            if (request.Method == HttpMethod.Get)
+            {
+                return Discovery();
+            }
+
+            var path = request.RequestUri!.AbsolutePath;
+            paths.Add(path);
+            if (path.EndsWith("/GetSoftwareInfo", StringComparison.Ordinal))
+            {
+                return Reply(new ProtoWriter().Message(1,
+                    new ProtoWriter().String(1, "sw-42").Int(4, 3)).ToArray());
+            }
+
+            if (path.EndsWith("/GetSchedule", StringComparison.Ordinal))
+            {
+                return Reply(new ProtoWriter().Message(1,
+                    new ProtoWriter().Int(1, 2).Int(2, 120).String(4, "sw-42")).ToArray());
+            }
+
+            return Reply(new ProtoWriter().Message(1, new ProtoWriter().Int(1, 3)).ToArray());
+        });
+        var client = Client(handler);
+
+        var scheduled = await client.SendAsync(CommandCase.ScheduleOta, Vin,
+            new Dictionary<string, string> { ["minutes"] = "120" }, Tokens);
+        var installed = await client.SendAsync(CommandCase.InstallOtaNow, Vin, None, Tokens);
+        var cancelled = await client.SendAsync(CommandCase.CancelOta, Vin, None, Tokens);
+
+        Assert.IsTrue(scheduled.Accepted);
+        Assert.IsTrue(installed.Accepted);
+        Assert.IsTrue(cancelled.Accepted);
+        StringAssert.EndsWith(paths[0], "/ota_mobcache.OtaDiscoveryService/GetSoftwareInfo");
+        StringAssert.EndsWith(paths[1], "/ota_mobcache.SchedulerService/GetSchedule");
+        StringAssert.EndsWith(paths[2], "/ota_mobcache.SchedulerService/Schedule");
+        StringAssert.EndsWith(paths[5], "/ota_mobcache.SchedulerService/InstallNow");
+        StringAssert.EndsWith(paths[8], "/ota_mobcache.SchedulerService/CancelSchedule");
+        Assert.IsTrue(handler.Requests.Where(request => request.Url.Contains("ota_mobcache")).All(
+            request => request.Token == "read-token"));
+
+        var scheduleRequest = handler.Requests.FirstOrDefault(request =>
+            request.Url.Contains("ota_mobcache.SchedulerService/Schedule", StringComparison.Ordinal));
+        Assert.IsNotNull(scheduleRequest.Url, string.Join("\n", handler.Requests.Select(request => request.Url)));
+        var schedule = ProtoMessage.TryParse(scheduleRequest.Body[5..])!;
+        Assert.AreEqual(Vin, System.Text.Encoding.UTF8.GetString(schedule.Data(1)!));
+        Assert.AreEqual(120UL, schedule.Number(2));
+        Assert.AreEqual("sw-42", System.Text.Encoding.UTF8.GetString(schedule.Data(3)!));
+        var installRequest = handler.Requests.FirstOrDefault(request =>
+            request.Url.Contains("ota_mobcache.SchedulerService/InstallNow", StringComparison.Ordinal));
+        Assert.IsNotNull(installRequest.Url);
+        var install = ProtoMessage.TryParse(installRequest.Body[5..])!;
+        Assert.AreEqual("sw-42", System.Text.Encoding.UTF8.GetString(install.Data(2)!));
+    }
+
+    [TestMethod]
+    public async Task AnUpdateThatIsNotDownloadedIsNeverScheduled()
+    {
+        var writes = 0;
+        var handler = new Handler(request =>
+        {
+            if (request.Method == HttpMethod.Get)
+            {
+                return Discovery();
+            }
+
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/GetSoftwareInfo", StringComparison.Ordinal))
+            {
+                return Reply(new ProtoWriter().Message(1,
+                    new ProtoWriter().String(1, "sw-42").Int(4, 2)).ToArray());
+            }
+
+            if (path.EndsWith("/GetSchedule", StringComparison.Ordinal))
+            {
+                return Reply(new ProtoWriter().Message(1, new ProtoWriter().Int(1, 1)).ToArray());
+            }
+
+            writes++;
+            return Reply(new ProtoWriter().Message(1, new ProtoWriter().Int(1, 3)).ToArray());
+        });
+
+        var result = await Client(handler).SendAsync(CommandCase.InstallOtaNow, Vin, None, Tokens);
+
+        Assert.IsFalse(result.Accepted);
+        StringAssert.Contains(result.Refusal, "downloading");
+        Assert.AreEqual(0, writes);
+    }
+
+    [TestMethod]
+    public async Task OtaCommandsAreAdvertisedOnlyForACarThatReportsTheScheduler()
+    {
+        static ProtoWriter Car(int? otaField) => otaField is { } field
+            ? new ProtoWriter().String(1, Vin).Int(field, 1)
+            : new ProtoWriter().String(1, Vin);
+        static PolestarCommandClient ClientFor(ProtoWriter car) =>
+            Client(new Handler(request => request.Method == HttpMethod.Get
+                ? Discovery()
+                : Reply(new ProtoWriter().Message(1, new ProtoWriter().Message(1, car)).ToArray())));
+
+        var supported = await ClientFor(Car(33)).ReadCommandProfileAsync(Vin, Tokens.AccessToken);
+        var absent = await ClientFor(Car(null)).ReadCommandProfileAsync(Vin, Tokens.AccessToken);
+
+        Assert.IsTrue(supported.Supported.Contains(CommandCase.ScheduleOta));
+        Assert.IsTrue(supported.Supported.Contains(CommandCase.InstallOtaNow));
+        Assert.IsTrue(supported.Supported.Contains(CommandCase.CancelOta));
+        Assert.IsFalse(absent.Supported.Contains(CommandCase.ScheduleOta));
+    }
+
+    [TestMethod]
+    public async Task ChargeLocationWritesUseTheirOwnMethodsAndFields()
+    {
+        var handler = new Handler(request => Reply(
+            new ProtoWriter().Int(1, 1).ToArray()));
+        var client = Client(handler);
+
+        var create = await client.SendAsync(CommandCase.CreateChargeLocationAtCar, Vin,
+            new Dictionary<string, string>
+            {
+                ["alias"] = "Home",
+                ["amps"] = "16",
+                ["soc"] = "40",
+                ["optimisedCharging"] = "true"
+            }, Tokens);
+        var rename = await client.SendAsync(CommandCase.UpdateChargeLocationAlias, Vin,
+            new Dictionary<string, string> { ["id"] = "loc-1", ["alias"] = "Work" }, Tokens);
+        var amps = await client.SendAsync(CommandCase.UpdateChargeLocationAmpLimit, Vin,
+            new Dictionary<string, string> { ["id"] = "loc-1", ["amps"] = "12" }, Tokens);
+        var minimum = await client.SendAsync(CommandCase.UpdateChargeLocationMinimumSoc, Vin,
+            new Dictionary<string, string> { ["id"] = "loc-1", ["percent"] = "35" }, Tokens);
+        var optimised = await client.SendAsync(CommandCase.SetChargeLocationOptimisedCharging, Vin,
+            new Dictionary<string, string> { ["id"] = "loc-1", ["enabled"] = "false" }, Tokens);
+        var delete = await client.SendAsync(CommandCase.DeleteChargeLocation, Vin,
+            new Dictionary<string, string> { ["id"] = "loc-1" }, Tokens);
+
+        Assert.IsTrue(create.Accepted);
+        Assert.IsTrue(rename.Accepted);
+        Assert.IsTrue(amps.Accepted);
+        Assert.IsTrue(minimum.Accepted);
+        Assert.IsTrue(optimised.Accepted);
+        Assert.IsTrue(delete.Accepted);
+        StringAssert.EndsWith(handler.Requests[0].Url,
+            "/pccs.chronos.services.v1.ChargeLocationService/CreateAtTheCarLocation");
+        StringAssert.EndsWith(handler.Requests[1].Url,
+            "/pccs.chronos.services.v1.ChargeLocationService/UpdateAlias");
+        StringAssert.EndsWith(handler.Requests[3].Url,
+            "/pccs.chronos.services.v1.ChargeLocationService/UpdateMinimumSoc");
+        StringAssert.EndsWith(handler.Requests[5].Url,
+            "/pccs.chronos.services.v1.ChargeLocationService/DeleteLocation");
+
+        var created = ProtoMessage.TryParse(handler.Requests[0].Body[5..])!;
+        Assert.AreEqual("Home", System.Text.Encoding.UTF8.GetString(created.Data(2)!));
+        Assert.AreEqual(16UL, created.Number(3));
+        Assert.AreEqual(40UL, created.Number(4));
+        Assert.AreEqual(1UL, created.Number(5));
+        var renamed = ProtoMessage.TryParse(handler.Requests[1].Body[5..])!;
+        Assert.AreEqual("loc-1", System.Text.Encoding.UTF8.GetString(renamed.Data(2)!));
+        Assert.AreEqual("Work", System.Text.Encoding.UTF8.GetString(renamed.Data(3)!));
+        var optimisedBody = ProtoMessage.TryParse(handler.Requests[4].Body[5..])!;
+        Assert.AreEqual(0UL, optimisedBody.Number(3));
+        var deleted = ProtoMessage.TryParse(handler.Requests[5].Body[5..])!;
+        Assert.AreEqual("loc-1", System.Text.Encoding.UTF8.GetString(deleted.Data(2)!));
+    }
+
+    [TestMethod]
     public async Task InvalidScheduleValuesNeverReachTheTransport()
     {
         var handler = new Handler(_ => throw new InvalidOperationException("Unexpected request."));
@@ -173,6 +341,27 @@ public sealed class PolestarCommandClientTests
         // gRPC frame, then {1: {1: vin}, 2: 0} exactly as the macOS encoder writes it.
         byte[] expected = [0x0A, 0x13, 0x0A, 0x11, .. System.Text.Encoding.UTF8.GetBytes(Vin), 0x10, 0x00];
         CollectionAssert.AreEqual(Frame(expected), sent.Body);
+    }
+
+    [TestMethod]
+    public async Task InvocationStatusesKeepAcceptedDeliveredAndCompletedDistinct()
+    {
+        foreach (var (status, stage) in new[]
+                 {
+                     ((byte)1, ProviderCommandStage.Accepted),
+                     ((byte)4, ProviderCommandStage.Delivered),
+                     ((byte)6, ProviderCommandStage.Completed)
+                 })
+        {
+            var handler = new Handler(request => request.Method == HttpMethod.Get
+                ? Discovery()
+                : Reply(Invocation(status)));
+            var result = await Client(handler).SendAsync(CommandCase.Lock, Vin, None, Tokens);
+
+            Assert.IsTrue(result.Accepted, status.ToString());
+            Assert.AreEqual(stage, result.Stage, status.ToString());
+            Assert.IsNotNull(result.Receipt, status.ToString());
+        }
     }
 
     [TestMethod]

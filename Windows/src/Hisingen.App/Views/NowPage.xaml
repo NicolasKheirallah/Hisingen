@@ -61,7 +61,7 @@
                     RowSpacing="{StaticResource HisSectionSpacing}"
                     Visibility="Collapsed">
 
-                    <!-- Car chips share the row with the weather at the trailing edge, over one hairline. -->
+                    <!-- The car chips lead the page over one hairline; weather is a composition card. -->
                     <Grid x:Name="TopRow" local:AdaptiveColumns.FullSpan="True" Visibility="Collapsed">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
@@ -80,10 +80,22 @@
                             Visibility="Collapsed">
                             <StackPanel x:Name="GarageCars" Orientation="Horizontal" Spacing="24" />
                         </ScrollViewer>
+                        <Rectangle
+                            Grid.Row="1"
+                            Grid.ColumnSpan="2"
+                            Style="{StaticResource HisHairline}" />
+                    </Grid>
+
+                    <!-- Weather sits in the composition order; the garage chips stay at the top. -->
+                    <StackPanel
+                        x:Name="WeatherBlock"
+                        local:AdaptiveColumns.FullSpan="True"
+                        Spacing="0"
+                        Visibility="Collapsed">
                         <Button
                             x:Name="WeatherButton"
-                            Grid.Column="1"
                             Padding="0,8"
+                            HorizontalAlignment="Left"
                             VerticalAlignment="Center"
                             Background="Transparent"
                             BorderThickness="0"
@@ -110,11 +122,33 @@
                                 </Flyout>
                             </Button.Flyout>
                         </Button>
-                        <Rectangle
-                            Grid.Row="1"
-                            Grid.ColumnSpan="2"
-                            Style="{StaticResource HisHairline}" />
-                    </Grid>
+                    </StackPanel>
+
+                    <!-- Readiness is a composition card too, so the saved order moves it like any other. -->
+                    <Button
+                        Click="OpenPlanClick"
+                        x:Name="PlanRow"
+                        local:AdaptiveColumns.FullSpan="True"
+                        Style="{StaticResource HisNavigationRowStyle}">
+                        <StackPanel Spacing="2">
+                            <TextBlock
+                                x:Name="DepartureTitle"
+                                x:Uid="NowDepartureLabel"
+                                Text="Departure"
+                                FontSize="14"
+                                FontWeight="SemiBold"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                x:Name="ReadinessLine"
+                                Style="{StaticResource HisLabelTextStyle}"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                x:Name="OutlookLine"
+                                Style="{StaticResource HisLabelTextStyle}"
+                                TextWrapping="Wrap"
+                                Visibility="Collapsed" />
+                        </StackPanel>
+                    </Button>
 
                     <Border
                         x:Name="ErrorNotice"
@@ -150,40 +184,53 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <FontIcon
                                 FontFamily="{ThemeResource SymbolThemeFontFamily}"
                                 FontSize="16"
                                 Glyph="&#xE7BA;"
                                 Foreground="{ThemeResource HisingenWarningBrush}"
-                                VerticalAlignment="Center"
+                                VerticalAlignment="Top"
+                                Margin="0,4,0,0"
                                 AutomationProperties.AccessibilityView="Raw" />
-                            <TextBlock x:Name="AttentionText" Grid.Column="1" Style="{StaticResource HisBodyTextStyle}" VerticalAlignment="Center" />
-                            <Button
-                                x:Name="AttentionCarRow"
-                                Click="OpenCarClick"
-                                Grid.Column="2"
-                                Style="{StaticResource HisTextButtonStyle}"
-                                VerticalAlignment="Center">
-                                <TextBlock
-                                    x:Uid="NowAttentionOpenCarLabel"
-                                    Text="Open in Car"
-                                    FontSize="13"
-                                    FontWeight="SemiBold"
-                                    Foreground="{ThemeResource HisingenInkBrush}" />
-                            </Button>
+                            <!-- One row per finding; each row opens the Car section that explains it. -->
+                            <StackPanel x:Name="AttentionRows" Grid.Column="1" Spacing="2" />
                         </Grid>
                     </Border>
 
                     <StackPanel x:Name="HeroBlock" Spacing="{StaticResource HisSectionSpacing}">
                         <StackPanel x:Name="HeroIdentity" Spacing="4" Margin="0,8,0,0">
-                            <TextBlock
-                                x:Name="ModelTitle"
-                                FontSize="26"
-                                Style="{StaticResource HisTitleTextStyle}"
-                                TextWrapping="Wrap"
-                                AutomationProperties.HeadingLevel="Level1" />
+                            <Grid x:Name="TitleRow" ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock
+                                    x:Name="ModelTitle"
+                                    FontSize="26"
+                                    Style="{StaticResource HisTitleTextStyle}"
+                                    TextWrapping="Wrap"
+                                    AutomationProperties.HeadingLevel="Level1" />
+                                <StackPanel
+                                    x:Name="InlineBadges"
+                                    Grid.Column="1"
+                                    Orientation="Horizontal"
+                                    Spacing="8"
+                                    VerticalAlignment="Center">
+                                    <Border x:Name="InlineModelBadge" Visibility="Collapsed" Style="{StaticResource HisIdentityBadgeStyle}">
+                                        <TextBlock x:Name="InlineModelBadgeText" Style="{StaticResource HisLabelTextStyle}" />
+                                    </Border>
+                                    <Border x:Name="InlineRegistrationBadge" Visibility="Collapsed" Style="{StaticResource HisIdentityBadgeStyle}">
+                                        <TextBlock x:Name="InlineRegistrationBadgeText" Style="{StaticResource HisLabelTextStyle}" />
+                                    </Border>
+                                </StackPanel>
+                            </Grid>
+                            <Border x:Name="SubheadlineModelBadge" HorizontalAlignment="Left" Visibility="Collapsed" Style="{StaticResource HisIdentityBadgeStyle}">
+                                <TextBlock x:Name="SubheadlineModelBadgeText" Style="{StaticResource HisLabelTextStyle}" />
+                            </Border>
+                            <Border x:Name="SubheadlineRegistrationBadge" HorizontalAlignment="Left" Visibility="Collapsed" Style="{StaticResource HisIdentityBadgeStyle}">
+                                <TextBlock x:Name="SubheadlineRegistrationBadgeText" Style="{StaticResource HisLabelTextStyle}" />
+                            </Border>
                             <TextBlock
                                 x:Name="IdentityLine"
                                 Tag="Pii"
@@ -194,132 +241,162 @@
                             <TextBlock x:Name="StatusLine" Style="{StaticResource HisLabelTextStyle}" />
                         </StackPanel>
 
-                        <!-- The car sits straight on the canvas, grounded by a flat render shadow. -->
-                        <Grid x:Name="VehicleStage" Height="244" Visibility="Collapsed" SizeChanged="OnVehicleStageSizeChanged">
-                            <Ellipse
-                                x:Name="VehicleShadow"
-                                Width="540"
-                                Height="20"
-                                VerticalAlignment="Bottom"
-                                HorizontalAlignment="Center"
-                                Fill="{ThemeResource HisingenInkBrush}"
-                                Opacity="0.07"
-                                IsHitTestVisible="False"
-                                AutomationProperties.AccessibilityView="Raw" />
-                            <artwork:CarArtwork x:Name="VehicleRender" />
-                        </Grid>
-
-                        <StackPanel x:Name="HeroFigures" Spacing="12">
+                        <!-- The car sits straight on the canvas; the readings move around it per Settings. -->
+                        <Grid x:Name="HeroEnergyLayout" RowSpacing="24" ColumnSpacing="32" SizeChanged="OnHeroEnergyLayoutSizeChanged">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
                             <Grid
-                                x:Name="HeroFigureGrid"
-                                ColumnSpacing="24"
-                                RowSpacing="0"
-                                SizeChanged="OnHeroFigureGridSizeChanged">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
+                                x:Name="VehicleStage"
+                                Grid.Row="0"
+                                Grid.ColumnSpan="2"
+                                Height="244"
+                                Visibility="Collapsed"
+                                SizeChanged="OnVehicleStageSizeChanged">
+                                <Ellipse
+                                    x:Name="VehicleShadow"
+                                    Width="540"
+                                    Height="20"
+                                    VerticalAlignment="Bottom"
+                                    HorizontalAlignment="Center"
+                                    Fill="{ThemeResource HisingenInkBrush}"
+                                    Opacity="0.07"
+                                    IsHitTestVisible="False"
+                                    AutomationProperties.AccessibilityView="Raw" />
+                                <artwork:CarArtwork x:Name="VehicleRender" />
                                 <StackPanel
-                                    x:Name="BatteryFigurePanel"
-                                    Grid.Column="0"
-                                    Spacing="4">
-                                    <TextBlock
-                                        x:Name="BatteryFigure"
-                                        FontSize="56"
-                                        LineHeight="60"
-                                        Text="Unavailable"
-                                        Style="{StaticResource HisDisplayFigureTextStyle}"
-                                        TextWrapping="Wrap" />
-                                    <TextBlock
-                                        x:Uid="NowBatteryLabel"
-                                        Text="Battery"
-                                        Style="{StaticResource HisLabelTextStyle}"
-                                        TextWrapping="Wrap" />
-                                    <TextBlock
-                                        x:Name="BatteryStateText"
-                                        x:Uid="NowUnavailable"
-                                        Text="Not available"
-                                        Style="{StaticResource HisLabelTextStyle}"
-                                        TextWrapping="Wrap"
-                                        Visibility="Collapsed" />
-                                </StackPanel>
+                                    x:Name="StageTopLeftBadges"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Top"
+                                    Spacing="4" />
                                 <StackPanel
-                                    x:Name="RangeFigurePanel"
-                                    Grid.Column="1"
-                                    Spacing="4">
-                                    <TextBlock
-                                        x:Name="RangeFigure"
-                                        FontSize="56"
-                                        LineHeight="60"
-                                        Text="Unavailable"
-                                        Style="{StaticResource HisDisplayFigureTextStyle}"
-                                        TextWrapping="Wrap" />
-                                    <TextBlock
-                                        x:Uid="NowRangeLabel"
-                                        Text="Estimated Range"
-                                        Style="{StaticResource HisLabelTextStyle}"
-                                        TextWrapping="Wrap" />
-                                    <TextBlock
-                                        x:Name="RangeStateText"
-                                        x:Uid="NowUnavailable"
-                                        Text="Not available"
-                                        Style="{StaticResource HisLabelTextStyle}"
-                                        TextWrapping="Wrap"
-                                        Visibility="Collapsed" />
-                                </StackPanel>
+                                    x:Name="StageTopRightBadges"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Top"
+                                    Spacing="4" />
                             </Grid>
 
-                            <!-- The 2 DIP charge line: ink at rest, live while charging; the target tick sits on it. -->
-                            <Grid x:Name="ChargeRule" Visibility="Collapsed">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="8" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <Grid Height="2" VerticalAlignment="Center">
-                                    <Rectangle
-                                        Height="2"
-                                        Fill="{ThemeResource HisingenHairlineBrush}"
-                                        IsHitTestVisible="False"
-                                        AutomationProperties.AccessibilityView="Raw" />
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition x:Name="ChargeFillColumn" Width="0*" />
-                                            <ColumnDefinition x:Name="ChargeRestColumn" Width="100*" />
-                                        </Grid.ColumnDefinitions>
-                                        <Rectangle
-                                            x:Name="ChargeFill"
-                                            Grid.Column="0"
-                                            Fill="{ThemeResource HisingenInkBrush}"
-                                            IsHitTestVisible="False"
-                                            AutomationProperties.AccessibilityView="Raw" />
-                                    </Grid>
-                                    <Grid x:Name="TargetTrack" Visibility="Collapsed">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition x:Name="TargetBeforeColumn" Width="0*" />
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition x:Name="TargetAfterColumn" Width="100*" />
-                                        </Grid.ColumnDefinitions>
-                                        <Rectangle
-                                            Grid.Column="1"
-                                            Width="2"
-                                            Height="8"
-                                            VerticalAlignment="Center"
-                                            Fill="{ThemeResource HisingenInkBrush}"
-                                            IsHitTestVisible="False"
-                                            AutomationProperties.AccessibilityView="Raw" />
-                                    </Grid>
+                            <StackPanel
+                                x:Name="HeroFigures"
+                                Grid.Row="1"
+                                Grid.ColumnSpan="2"
+                                Spacing="12">
+                                <Grid
+                                    x:Name="HeroFigureGrid"
+                                    ColumnSpacing="24"
+                                    RowSpacing="0"
+                                    SizeChanged="OnHeroFigureGridSizeChanged">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel
+                                        x:Name="BatteryFigurePanel"
+                                        Grid.Column="0"
+                                        Spacing="4">
+                                        <TextBlock
+                                            x:Name="BatteryFigure"
+                                            FontSize="56"
+                                            LineHeight="60"
+                                            Text="Unavailable"
+                                            Style="{StaticResource HisDisplayFigureTextStyle}"
+                                            TextWrapping="Wrap" />
+                                        <TextBlock
+                                            x:Uid="NowBatteryLabel"
+                                            Text="Battery"
+                                            Style="{StaticResource HisLabelTextStyle}"
+                                            TextWrapping="Wrap" />
+                                        <TextBlock
+                                            x:Name="BatteryStateText"
+                                            x:Uid="NowUnavailable"
+                                            Text="Not available"
+                                            Style="{StaticResource HisLabelTextStyle}"
+                                            TextWrapping="Wrap"
+                                            Visibility="Collapsed" />
+                                    </StackPanel>
+                                    <StackPanel
+                                        x:Name="RangeFigurePanel"
+                                        Grid.Column="1"
+                                        Spacing="4">
+                                        <TextBlock
+                                            x:Name="RangeFigure"
+                                            FontSize="56"
+                                            LineHeight="60"
+                                            Text="Unavailable"
+                                            Style="{StaticResource HisDisplayFigureTextStyle}"
+                                            TextWrapping="Wrap" />
+                                        <TextBlock
+                                            x:Uid="NowRangeLabel"
+                                            Text="Estimated Range"
+                                            Style="{StaticResource HisLabelTextStyle}"
+                                            TextWrapping="Wrap" />
+                                        <TextBlock
+                                            x:Name="RangeStateText"
+                                            x:Uid="NowUnavailable"
+                                            Text="Not available"
+                                            Style="{StaticResource HisLabelTextStyle}"
+                                            TextWrapping="Wrap"
+                                            Visibility="Collapsed" />
+                                    </StackPanel>
                                 </Grid>
-                                <TextBlock
-                                    x:Name="TargetLabel"
-                                    Grid.Row="1"
-                                    HorizontalAlignment="Right"
-                                    Style="{StaticResource HisLabelTextStyle}" />
-                            </Grid>
-                        </StackPanel>
+
+                                <!-- The 2 DIP charge line: ink at rest, live while charging; the target tick sits on it. -->
+                                <Grid x:Name="ChargeRule" Visibility="Collapsed">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="8" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <Grid Height="2" VerticalAlignment="Center">
+                                        <Rectangle
+                                            Height="2"
+                                            Fill="{ThemeResource HisingenHairlineBrush}"
+                                            IsHitTestVisible="False"
+                                            AutomationProperties.AccessibilityView="Raw" />
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition x:Name="ChargeFillColumn" Width="0*" />
+                                                <ColumnDefinition x:Name="ChargeRestColumn" Width="100*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Rectangle
+                                                x:Name="ChargeFill"
+                                                Grid.Column="0"
+                                                Fill="{ThemeResource HisingenInkBrush}"
+                                                IsHitTestVisible="False"
+                                                AutomationProperties.AccessibilityView="Raw" />
+                                        </Grid>
+                                        <Grid x:Name="TargetTrack" Visibility="Collapsed">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition x:Name="TargetBeforeColumn" Width="0*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition x:Name="TargetAfterColumn" Width="100*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Rectangle
+                                                Grid.Column="1"
+                                                Width="2"
+                                                Height="8"
+                                                VerticalAlignment="Center"
+                                                Fill="{ThemeResource HisingenInkBrush}"
+                                                IsHitTestVisible="False"
+                                                AutomationProperties.AccessibilityView="Raw" />
+                                        </Grid>
+                                    </Grid>
+                                    <TextBlock
+                                        x:Name="TargetLabel"
+                                        Grid.Row="1"
+                                        HorizontalAlignment="Right"
+                                        Style="{StaticResource HisLabelTextStyle}" />
+                                </Grid>
+                            </StackPanel>
+                        </Grid>
                     </StackPanel>
 
                     <local:NowCardGrid x:Name="ControlsGrid" Spacing="8">
@@ -340,33 +417,18 @@
                     <local:HomeChargerCard
                         x:Name="HomeChargerCardView"
                         Visibility="Collapsed" />
-                    <local:CommandReceiptCard
-                        x:Name="ReceiptCard"
-                        Visibility="Collapsed" />
+                    <StackPanel x:Name="ReceiptGroup" Spacing="8" Visibility="Collapsed">
+                        <local:CommandReceiptCard
+                            x:Name="ReceiptCard"
+                            Visibility="Collapsed" />
+                        <StackPanel x:Name="ExtraReceiptCards" Spacing="8" />
+                    </StackPanel>
 
                     <!-- Navigation rows: a place to go, each with a muted second line. -->
                     <StackPanel
                         x:Name="FooterNavigation"
                         local:AdaptiveColumns.FullSpan="True">
                         <Rectangle Style="{StaticResource HisHairline}" />
-                        <Button
-                            Click="OpenPlanClick"
-                            x:Name="PlanRow"
-                            Style="{StaticResource HisNavigationRowStyle}">
-                            <StackPanel Spacing="2">
-                                <TextBlock
-                                    x:Name="DepartureTitle"
-                                    x:Uid="NowDepartureLabel"
-                                    Text="Departure"
-                                    FontSize="14"
-                                    FontWeight="SemiBold"
-                                    TextWrapping="Wrap" />
-                                <TextBlock
-                                    x:Name="ReadinessLine"
-                                    Style="{StaticResource HisLabelTextStyle}"
-                                    TextWrapping="Wrap" />
-                            </StackPanel>
-                        </Button>
                         <Button
                             Click="OpenLogClick"
                             x:Name="LogRow"

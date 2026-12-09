@@ -177,6 +177,14 @@ public sealed class InteractiveSignInHost
         }
     }
 
+    /// <summary>
+    /// Lists the signed-in account's cars so the reader can choose one. Discovery needs no VIN;
+    /// it is how the garage is learned. The caller must already have completed the sign-in.
+    /// </summary>
+    public Task<PolestarDiscovery> DiscoverCarsAsync(
+        string accountId, CancellationToken cancellationToken = default) =>
+        provider.DiscoverAsync(accountId, cancellationToken);
+
     /// <summary>Drops the host's flow without touching credentials. The provider's unused one-time
     /// callback is left to expire on its own.</summary>
     public void Cancel()

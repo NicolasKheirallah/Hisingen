@@ -266,6 +266,17 @@ public sealed class VolvoTelemetryTests
     }
 
     [TestMethod]
+    public void EnergyConsumptionNormalisesToKilowattHoursPerHundredKilometres()
+    {
+        Assert.AreEqual(18.5, VolvoTelemetry.ConsumptionKwhPer100Km(185.0, "Wh/km").GetValueOrDefault(), 1e-9);
+        Assert.AreEqual(18.5, VolvoTelemetry.ConsumptionKwhPer100Km(0.185, "kWh/km").GetValueOrDefault(), 1e-9);
+        Assert.AreEqual(18.5, VolvoTelemetry.ConsumptionKwhPer100Km(29.772864, "kWh/100mi").GetValueOrDefault(), 1e-6);
+        Assert.AreEqual(18.5, VolvoTelemetry.ConsumptionKwhPer100Km(18.5, "kWh/100 km").GetValueOrDefault(), 1e-9);
+        Assert.IsNull(VolvoTelemetry.ConsumptionKwhPer100Km(null, "kWh/100km"));
+        Assert.IsNull(VolvoTelemetry.ConsumptionKwhPer100Km(double.NaN, "kWh/100km"));
+    }
+
+    [TestMethod]
     public void AnErroredReadingStaysUnavailableRegardlessOfUnit()
     {
         Assert.IsNull(VolvoTelemetry.ReadNumber(130.0, "ERROR", "mi", VolvoTelemetry.ReadingUnitKind.Length));

@@ -51,6 +51,7 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
 
     private SettingsGroup[] groups = [];
     private IReadOnlySet<string> enabledFeatures = NoFeatures;
+    private bool signedIn;
     private string? query;
     private SettingsPageId sectionId = SettingsPageId.Accounts;
     private Visibility resetNoticeVisibility = Visibility.Collapsed;
@@ -87,14 +88,26 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
         Search(query);
     }
 
+    /// <summary>Sign-in state gates the account-scoped destinations in search and the sidebar.</summary>
+    public void SetSignedIn(bool value)
+    {
+        if (signedIn == value)
+        {
+            return;
+        }
+
+        signedIn = value;
+        Search(query);
+    }
+
     public void Search(string? value)
     {
         query = value;
         groups = IsSearching
             ? SettingsNavigation.Sections.Select(section => new SettingsGroup(section.Title,
-                SettingsNavigation.Search(section, query, enabledFeatures)))
+                SettingsNavigation.Search(section, query, signedIn, enabledFeatures)))
                 .Where(group => group.Count > 0).ToArray()
-            : [new(string.Empty, SettingsNavigation.Sections.Select(section => new SettingsRow(section.Title, section.Id)))];
+            : [new(string.Empty, SettingsNavigation.NavigationRows())];
         Notify(nameof(Groups));
         Notify(nameof(EmptyVisibility));
     }

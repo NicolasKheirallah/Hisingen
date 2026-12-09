@@ -51,13 +51,60 @@ public sealed partial class App
             return null;
         }
 
+        // The Polestar adapter publishes its minutesToFull under the shared charging-time key.
+        // Volvo publishes a genuine time-to-target estimate under the same key. Only the source
+        // provider can say which one the number is.
+        var polestar = string.Equals(
+            session?.SelectedScope()?.Provider, PolestarProvider.ProviderName, StringComparison.OrdinalIgnoreCase);
+        var estimate = minutes is { } remaining and > 0 ? (int)Math.Round(remaining) : (int?)null;
         return VehicleReadiness.AssessDeparture(new DepartureAssessmentInputs(
-            now, when, battery, target, isCached, reading?.FetchedAt, reading?.FetchedAt,
+            now, when, battery, target, isCached,
+            ReadingTime(reading, "reportedAtUnixSeconds") ?? reading?.FetchedAt,
+            ReadingTime(reading, NowTelemetry.ChargingReportedAt) ?? reading?.FetchedAt,
             VehicleReadouts.ChargingStateOf(reading),
             ConnectionOf(reading),
             power is { } watts ? (int)Math.Round(watts) : null,
-            minutes is { } remaining ? (int)Math.Round(remaining) : null,
-            null, null));
+            polestar ? null : estimate,
+            null,
+            polestar ? estimate : null));
+    }
+
+    /// <summary>
+    /// Recomputes the departure verdict for a time the reader chose in Plan. The inputs come from
+    /// the last published snapshot; without one no verdict is invented.
+    /// </summary>
+    internal DepartureAssessment? AssessDepartureAt(DateTimeOffset when)
+    {
+        if (lastSnapshot is not { } snapshot)
+        {
+            return null;
+        }
+
+        var reading = snapshot.Result.Reading?.Snapshot;
+        var readouts = VehicleReadouts.From(snapshot.Result);
+        var minutes = Number(reading, VolvoProvider.EstimatedChargingTimeKey);
+        // The verdict is judged at the instant the reader asks for it; a snapshot may be minutes
+        // old, and using its fetch time here would make a stale estimate look current.
+        var assessedAt = DateTimeOffset.UtcNow;
+        var polestar = string.Equals(
+            snapshot.Result.Scope?.Provider, PolestarProvider.ProviderName, StringComparison.OrdinalIgnoreCase);
+        var estimate = minutes is { } remaining and > 0 ? (int)Math.Round(remaining) : (int?)null;
+        return VehicleReadiness.AssessDeparture(new DepartureAssessmentInputs(
+            assessedAt,
+            when,
+            snapshot.Now.BatteryPercentage,
+            snapshot.Now.ChargeTargetPercentage,
+            snapshot.Now.IsCached,
+            ReadingTime(reading, "reportedAtUnixSeconds") ?? reading?.FetchedAt,
+            ReadingTime(reading, NowTelemetry.ChargingReportedAt) ?? reading?.FetchedAt,
+            readouts.ChargingState,
+            ConnectionOf(reading),
+            readouts.ChargingPowerWatts is { } watts ? (int)Math.Round(watts) : null,
+            // minutesToFull is a full-charge estimate. The destination follows what the provider
+            // actually said, so it must not be passed in the target-estimate slot.
+            polestar ? null : estimate,
+            null,
+            polestar ? estimate : null));
     }
 
     /// <summary>
@@ -200,29 +247,51 @@ public sealed partial class App
     }
 
     /// <summary>
-    /// One pending receipt at most; a record only says it was issued. Delivery, confirmation and
-    /// undo are left to the host's command authority, never inferred here.
+    /// Every open receipt, newest first. A record only says it was issued; delivery, confirmation
+    /// and undo are left to the host's command authority, never inferred here.
     /// </summary>
-    private CommandReceiptViewModel? ReceiptViewModelOf(
-        IReadOnlyList<CommandReceiptRecord> pending, DateTimeOffset at)
+    private IReadOnlyList<CommandReceiptViewModel> ReceiptViewModelsOf(
+        IReadOnlyList<CommandReceiptRecord> pending, DateTimeOffset at, TripHistoryScope? scope)
     {
         if (pending.Count == 0)
         {
-            return null;
+            return Array.Empty<CommandReceiptViewModel>();
         }
 
-        var receipt = pending[0];
-        return new CommandReceiptViewModel
+        return pending.Select(receipt => new CommandReceiptViewModel
         {
             ReceiptId = receipt.ReceiptId,
+            Command = receipt.Command,
+            RequestedValue = receipt.RequestedValue,
             Status = receipt.State == CommandReceiptStatus.Confirmed
                 ? CommandReceiptState.Confirmed
-                : receipt.OutcomeUncertain ? CommandReceiptState.Uncertain : CommandReceiptState.Delivered,
-            CommandTitleText = receipt.Command.ToString(),
+                : receipt.OutcomeUncertain ? CommandReceiptState.Uncertain
+                : receipt.ProviderStage switch
+                {
+                    ProviderCommandStage.Accepted => CommandReceiptState.Sent,
+                    ProviderCommandStage.Completed => CommandReceiptState.Completed,
+                    _ => CommandReceiptState.Delivered
+                },
+            CommandTitleText = Localized("RemoteCommand." + receipt.Command, receipt.Command.ToString()),
             DetailText = Localized("NowReceiptIssued", "Issued {0}", AgePhrase(receipt.IssuedAt, at)),
             CanVerify = receipt.State == CommandReceiptStatus.Pending,
-            CanRetry = false,
-            ShowUndo = false
-        };
+            CanRetry = CanRetryReceipt(receipt.Command)
+                && (receipt.Command is not (CommandCase.SetChargeTarget or CommandCase.SetAmpLimit)
+                    || receipt.RequestedValue is not null),
+            ShowUndo = receipt.IsPending
+                && commandRouter?.CanUndo(receipt.ReceiptId) == true,
+            ShowAuthorize = scope is { } s
+                && s.Provider.Equals(PolestarProvider.ProviderName, StringComparison.OrdinalIgnoreCase)
+                && polestarProvider?.HasCommandGrant(s.AccountId) != true
+        }).ToArray();
     }
+
+    /// <summary>Only commands whose values are known from the receipt can be re-sent directly.</summary>
+    private static bool CanRetryReceipt(CommandCase command) => command is
+        CommandCase.Lock or CommandCase.Unlock or CommandCase.StartClimate or CommandCase.StopClimate
+        or CommandCase.StartPreCleaning or CommandCase.StopPreCleaning
+        or CommandCase.OpenWindows or CommandCase.CloseWindows or CommandCase.OpenTailgate
+        or CommandCase.CloseTailgate or CommandCase.FlashLights or CommandCase.HonkAndFlash
+        or CommandCase.HonkHorn or CommandCase.SetChargeTarget or CommandCase.SetAmpLimit
+        or CommandCase.StartChargingOverride or CommandCase.StopChargingOverride;
 }

@@ -84,18 +84,60 @@ public sealed partial class MainWindow
             AbandonSignIn();
             if (request.Variant == WelcomePage.SignInVariantChoice.DataPortal)
             {
-                RefuseSignIn("OnboardingDeveloperUnavailable",
-                    "Developer account sign-in is not available on Windows yet. Choose Regular account.");
+                if (request.Brand != WelcomePage.VehicleBrandChoice.Polestar)
+                {
+                    RefuseSignIn("OnboardingDeveloperUnsupported",
+                        "The Developer Portal feed is available for Polestar only.");
+                    return;
+                }
+
+                if (AccountSessions.NormalizePolestarVin(request.PolestarVin) is not { } portalVin)
+                {
+                    RefuseSignIn("SignInNeedPolestarVin", "Enter your Polestar's 17-character VIN.");
+                    return;
+                }
+
+                if (ConnectDataPortalAsync is not { } connect)
+                {
+                    RefuseSignIn("OnboardingDeveloperUnavailable",
+                        "Developer account sign-in is not available in this build.");
+                    return;
+                }
+
+                var portal = await connect(account, portalVin);
+                if (!portal.Ok)
+                {
+                    RefuseSignIn("OnboardingDeveloperRefused", portal.Message);
+                    return;
+                }
+
+                pendingPolestarVin = portalVin;
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    try
+                    {
+                        HideOnboardingNotice();
+                        signInPage?.ShowCallbackState(string.Empty, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+                        onboardingFlow?.Complete();
+                        pendingPolestarVin = null;
+                        AccountSignedIn?.Invoke(ProviderRegistry.PolestarProviderName, account, portalVin);
+                        OnOnboardingComplete(this, EventArgs.Empty);
+                        ShowOnboardingNotice(portal.Message);
+                    }
+                    catch (Exception exception)
+                    {
+                        StartupLog.Write("signin-finish-portal", exception);
+                    }
+                });
                 return;
             }
 
             if (request.Brand == WelcomePage.VehicleBrandChoice.Polestar)
             {
-                if (AccountSessions.NormalizePolestarVin(request.PolestarVin) is not { } vin)
-                {
-                    RefuseSignIn("SignInNeedPolestarVin", "Enter your Polestar’s 17-character VIN.");
-                    return;
-                }
+                // A typed VIN is the fallback. The regular flow signs in first and lists the
+                // account's cars afterwards, so the reader is not asked for an identifier the
+                // provider can discover itself.
+                var vin = AccountSessions.NormalizePolestarVin(request.PolestarVin);
 
                 if (interactiveSignIn is not { } polestar)
                 {
@@ -279,7 +321,7 @@ public sealed partial class MainWindow
             }
             else if (interactiveSignIn is { } polestar)
             {
-                vin = pendingPolestarVin;
+                var typedVin = pendingPolestarVin;
                 var result = await polestar.CompleteAsync(callback);
                 if (!result.Accepted)
                 {
@@ -288,6 +330,18 @@ public sealed partial class MainWindow
                 }
 
                 provider = ProviderRegistry.PolestarProviderName;
+                vin = typedVin;
+                if (vin is null)
+                {
+                    var garage = await ChoosePolestarCarAsync(polestar, account);
+                    if (garage.Cancelled)
+                    {
+                        FailSignIn("garage-cancelled");
+                        return true;
+                    }
+
+                    vin = garage.Vin;
+                }
             }
             else
             {
@@ -320,6 +374,82 @@ public sealed partial class MainWindow
             FailSignIn("error");
             return true;
         }
+    }
+
+    /// <summary>
+    /// Lists the freshly signed-in account's cars and asks the reader which one to use when the
+    /// account has more than one. Discovery is best effort: when it cannot answer, the account
+    /// selection path picks the first visible car, and a typed VIN is still honoured above.
+    /// </summary>
+    private async Task<(string? Vin, bool Cancelled)> ChoosePolestarCarAsync(
+        InteractiveSignInHost host, string account)
+    {
+        PolestarDiscovery discovery;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try
+        {
+            discovery = await host.DiscoverCarsAsync(account, timeout.Token);
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("signin-garage", exception);
+            return (null, false);
+        }
+
+        var cars = discovery.Cars
+            .Where(car => car.Vin.IsAvailable && !string.IsNullOrWhiteSpace(car.Vin.Value))
+            .ToArray();
+        if (cars.Length <= 1)
+        {
+            return (cars.FirstOrDefault().Vin.Value, false);
+        }
+
+        if (Content?.XamlRoot is not { } root)
+        {
+            return (null, false);
+        }
+
+        var choices = cars.Select(CarChoiceLabel).ToArray();
+        var picker = new ComboBox
+        {
+            ItemsSource = choices,
+            SelectedIndex = 0,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            MinWidth = 320
+        };
+        AutomationProperties.SetName(picker, Localized("SignInChooseCarLabel", "Car"));
+        var dialog = new ContentDialog
+        {
+            XamlRoot = root,
+            Title = Localized("SignInChooseCarTitle", "Choose your car"),
+            Content = picker,
+            PrimaryButtonText = Localized("SignInChooseCarConfirm", "Use this car"),
+            CloseButtonText = Localized("SignInChooseCarCancel", "Cancel"),
+            DefaultButton = ContentDialogButton.Primary
+        };
+        try
+        {
+            return await dialog.ShowAsync() == ContentDialogResult.Primary
+                ? (cars[picker.SelectedIndex].Vin.Value, false)
+                : (null, true);
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("signin-garage-dialog", exception);
+            return (null, false);
+        }
+    }
+
+    private static string CarChoiceLabel(ConsumerCarTelemetry car)
+    {
+        var parts = new[]
+        {
+            car.ModelName.Value,
+            car.ModelYear.Value,
+            car.RegistrationNo.Value,
+            car.Vin.Value
+        }.Where(part => !string.IsNullOrWhiteSpace(part)).ToArray();
+        return parts.Length == 0 ? "Polestar" : string.Join(" · ", parts);
     }
 
     /// <summary>Provider reasons name a refusal kind, never a code, state or token.</summary>

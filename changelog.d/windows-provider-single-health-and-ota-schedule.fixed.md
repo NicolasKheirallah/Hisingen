@@ -1,0 +1,1 @@
+- **Windows Polestar refreshes now read health once and request software in the reader's locale.** Tyre, service and lamp detail all come from the single GetHealth reply, and GetSoftwareInfo carries the current locale with the Scheduler's schedule, relative time, setter and software id merged into the result.

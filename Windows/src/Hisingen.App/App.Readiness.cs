@@ -45,9 +45,10 @@ public sealed partial class App
     {
         var reportedAt = ReadingTime(reading, "reportedAtUnixSeconds");
         var exterior = features.Contains(NowFeatureFlag.ExteriorStatus);
+        var tyresEnabled = features.Contains(NowFeatureFlag.TyreAndWarnings);
         var reportedWarnings = NowTelemetry.Warnings.Where(key => NowTelemetry.Flag(reading, key) is not null).ToArray();
         var warnings = NowWarningsOf(reading, features, health: null);
-        return VehicleReadiness.Checks(new VehicleReadinessInputs(
+        var checks = VehicleReadiness.Checks(new VehicleReadinessInputs(
             HasElectricRange: hasElectricRange,
             HasFuelRange: fuel is not null,
             BatteryPercentage: battery,
@@ -63,15 +64,71 @@ public sealed partial class App
             LocksReportedAt: ReadingTime(reading, "locksReportedAtUnixSeconds"),
             OpeningsReportedAt: ReadingTime(reading, "openingsReportedAtUnixSeconds"),
             HealthReportedAt: ReadingTime(reading, "healthReportedAtUnixSeconds"),
-            Now: at));
+            Now: at)).ToList();
+
+        // These three are attention facts rather than departure checks: they only enter the list
+        // when they need the reader, and the readiness line leaves them to the attention notice.
+        if (tyresEnabled && NowTelemetry.Wheels.Any(wheel => TyreNeedsAttention(reading, wheel)))
+        {
+            checks.Add(new ReadinessCheck("tyres", ReadinessStatus.Attention));
+        }
+
+        if ((features.Contains(NowFeatureFlag.VehicleHealth) || tyresEnabled)
+            && NowTelemetry.Flag(reading, "softwareWarning") == true)
+        {
+            checks.Add(new ReadinessCheck("software", ReadinessStatus.Attention));
+        }
+
+        if (FreshnessIsStale(reading, isCached, at))
+        {
+            checks.Add(new ReadinessCheck("freshness", ReadinessStatus.Attention));
+        }
+
+        return checks;
+    }
+
+    private static bool TyreNeedsAttention(ReadingSnapshot? reading, string wheel) =>
+        NowTelemetry.Number(reading, NowTelemetry.TyreWarning(wheel)) is
+            (int)NowTyreWarning.Low or (int)NowTyreWarning.VeryLow
+            or (int)NowTyreWarning.High or (int)NowTyreWarning.SensorFault;
+
+    /// <summary>
+    /// A cached copy or a reading older than the shared freshness window is an attention fact.
+    /// An absent snapshot says nothing here; the page already has its own empty state.
+    /// </summary>
+    private static bool FreshnessIsStale(ReadingSnapshot? reading, bool isCached, DateTimeOffset at)
+    {
+        if (isCached)
+        {
+            return true;
+        }
+
+        if (reading is not { } current)
+        {
+            return false;
+        }
+
+        return OldAt(current.FetchedAt)
+            || OldAt(ReadingTime(current, "reportedAtUnixSeconds"))
+            || OldAt(ReadingTime(current, "chargingReportedAtUnixSeconds"))
+            || OldAt(ReadingTime(current, "fuelReportedAtUnixSeconds"))
+            || OldAt(ReadingTime(current, "locksReportedAtUnixSeconds"))
+            || OldAt(ReadingTime(current, "openingsReportedAtUnixSeconds"))
+            || OldAt(ReadingTime(current, "healthReportedAtUnixSeconds"));
+
+        bool OldAt(DateTimeOffset? stamp) => stamp is { } instant
+            && at - instant > VehicleFreshness.MaximumAge;
     }
 
     /// <summary>The readiness line names each reported verdict; an unreported row says so.</summary>
     private string? ReadinessTextOf(IReadOnlyList<ReadinessCheck> checks)
     {
         // The figures and cards already show what was reported; this line is only for what needs
-        // the reader, so it is absent when nothing does.
-        var available = checks.Where(check => check.Status != ReadinessStatus.Unknown).ToArray();
+        // the reader, so it is absent when nothing does. The tyre, software and freshness checks
+        // belong to the attention notice, not to the departure line.
+        var available = checks
+            .Where(check => check.Status != ReadinessStatus.Unknown && !AttentionOnly(check.Id))
+            .ToArray();
         return available.Length == 0
             ? null
             : string.Join(" · ", available.Select(check =>
@@ -80,6 +137,8 @@ public sealed partial class App
                     ? Localized("NowReadinessStatus.Attention", "needs attention")
                     : Localized("NowReadinessStatus.Reported", "ready"))));
     }
+
+    private static bool AttentionOnly(string id) => id is "tyres" or "software" or "freshness";
 
     private static string ReadinessLabel(string id) => id switch
     {
@@ -91,21 +150,24 @@ public sealed partial class App
         _ => id
     };
 
-    /// <summary>Only a proved alarm or a low battery is an attention fact; the rest stay unknown.</summary>
+    /// <summary>
+    /// Every proved attention fact earns a row: a triggered alarm, a low battery, a tyre warning,
+    /// a software warning or an old reading. A row opens the Car card that explains it.
+    /// </summary>
     private string? AttentionTextOf(TraySignals signals, IReadOnlyList<ReadinessCheck> checks)
     {
-        var parts = new List<string>();
-        if (signals.AlarmTriggered)
-        {
-            parts.Add(Localized("NowAttentionAlarm", "Alarm triggered"));
-        }
+        bool Attention(string id) =>
+            checks.Any(check => check.Id == id && check.Status == ReadinessStatus.Attention);
 
-        if (checks.Any(check => check.Id == "battery" && check.Status == ReadinessStatus.Attention))
-        {
-            parts.Add(Localized("NowAttentionBattery", "Battery is low"));
-        }
-
-        return parts.Count == 0 ? null : string.Join(" · ", parts);
+        var findings = NowAttentionDecision.Findings(
+            signals.AlarmTriggered,
+            lowBattery: Attention("battery"),
+            tyresNeedAttention: Attention("tyres"),
+            softwareNeedsAttention: Attention("software"),
+            readingIsStale: Attention("freshness"));
+        return findings.Count == 0
+            ? null
+            : NowAttentionPresentation.Compose(findings.Select(finding => finding.Kind));
     }
 
     /// <summary>Age in words from a fetched or issued instant; an absent instant is not reported.</summary>
@@ -171,13 +233,15 @@ public sealed partial class App
         if (target is { } percent && capabilities.Contains(NowCapability.ChargeTarget))
         {
             details[NowQuickControl.ChargeLimit] = new NowControlDetail(
-                Localized("NowChargeLimitDetail", "{0}% target", percent), CanEditLimit: true);
+                Localized("NowChargeLimitDetail", "{0}% target", percent), CanEditLimit: true,
+                NumericValue: percent);
         }
 
         if (currentLimit is { } amps && capabilities.Contains(NowCapability.ChargingCurrentLimit))
         {
             details[NowQuickControl.CurrentLimit] = new NowControlDetail(
-                FormattableString.Invariant($"{amps:0.#} A"), CanEditLimit: true);
+                FormattableString.Invariant($"{amps:0.#} A"), CanEditLimit: true,
+                NumericValue: amps);
         }
 
         return details;

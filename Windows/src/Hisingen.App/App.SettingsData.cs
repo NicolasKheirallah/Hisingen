@@ -1,4 +1,5 @@
 using Hisingen.App.Platform;
+using System.Text.Json;
 using Hisingen.App.Views.Settings;
 using Hisingen.Persistence.Automation;
 using Hisingen.Persistence.Export;
@@ -26,6 +27,7 @@ public sealed partial class App
         {
             await Task.Run(() => new HistoryEraseCoordinator(historyStore, tripStore).EraseAccount(
                 args.Provider, args.AccountId, scopes, scope => refresh?.InvalidatePrivacy(scope)));
+            receipts?.EraseAccount(args.Provider, args.AccountId);
             return SettingsActionResult.Ok(Localized("Settings.Account.SignOutErased", "Signed out and erased the account’s saved history."));
         }
         catch (Exception exception)
@@ -102,12 +104,53 @@ public sealed partial class App
                 var scope = session?.SelectedScope();
                 switch (args.Scope)
                 {
-                    case SettingsDataWipeScope.Vehicle when scope is not null && scope.Provider == args.Provider
-                        && scope.AccountId == args.AccountId && string.Equals(scope.Vin, args.Vin, StringComparison.OrdinalIgnoreCase):
-                        return SelectedHistoryErase.TryErase(session?.SelectedScope(), scope, historyStore, tripStore, Invalidate);
+                    case SettingsDataWipeScope.Vehicle:
+                        var candidateScopes = active.AsEnumerable();
+                        if (scope is not null)
+                        {
+                            candidateScopes = candidateScopes.Append(scope);
+                        }
+
+                        var target = candidateScopes.FirstOrDefault(candidate =>
+                            candidate.Provider == args.Provider
+                            && candidate.AccountId == args.AccountId
+                            && string.Equals(candidate.Vin, args.Vin, StringComparison.OrdinalIgnoreCase));
+                        if (target is null)
+                        {
+                            return false;
+                        }
+
+                        if (target == scope)
+                        {
+                            if (!SelectedHistoryErase.TryErase(scope, target, historyStore, tripStore, Invalidate))
+                            {
+                                return false;
+                            }
+                        }
+                        else
+                        {
+                            coordinator.Erase(target);
+                            Invalidate(target);
+                        }
+
+                        receipts?.Erase(target);
+                        store.EraseVehicle(target.Vin);
+                        carImageCache?.Remove(target.Vin);
+                        return true;
                     case SettingsDataWipeScope.Account when scope is not null && scope.Provider == args.Provider
                         && scope.AccountId == args.AccountId:
-                        coordinator.EraseAccount(args.Provider, args.AccountId, active.Append(scope), Invalidate);
+                        var accountScopes = active.Append(scope)
+                            .Where(candidate => candidate.Provider == args.Provider
+                                && candidate.AccountId == args.AccountId)
+                            .Distinct()
+                            .ToArray();
+                        coordinator.EraseAccount(args.Provider, args.AccountId, accountScopes, Invalidate);
+                        receipts?.EraseAccount(args.Provider, args.AccountId);
+                        foreach (var candidate in accountScopes)
+                        {
+                            carImageCache?.Remove(candidate.Vin);
+                        }
+
                         return true;
                     case SettingsDataWipeScope.LocationEverywhere:
                         store.Set(PreferenceKeys.PersistLocationHistory, false);
@@ -115,6 +158,20 @@ public sealed partial class App
                         return true;
                     case SettingsDataWipeScope.DerivedOnly:
                         coordinator.PruneDerived(DateTimeOffset.UtcNow.AddDays(-store.Get(PreferenceKeys.HistorySampleRetentionDays)));
+                        return true;
+                    case SettingsDataWipeScope.Everything:
+                        // The reader-chosen full erase: both history ledgers, every receipt, the
+                        // image cache, the redacted log, all per-vehicle preferences and the
+                        // sign-in browser profile. Account credentials stay, as on macOS, so the
+                        // next launch can still restore a connected account.
+                        coordinator.EraseAllLocalData();
+                        receipts?.EraseAllLocalData();
+                        store.EraseAllVehicles();
+                        carImageCache?.RemoveAll();
+                        fileLog?.EraseAll();
+                        WebView2Profile.Clear();
+                        refresh?.InvalidateAll();
+                        lastReadingByVin.Clear();
                         return true;
                     default:
                         return false;
@@ -125,12 +182,93 @@ public sealed partial class App
                 return SettingsActionResult.Fail(Localized("Settings.LocalData.VehicleChanged", "The selected vehicle changed; nothing was erased."));
             }
             await Task.Run(RefreshHistoryAndPresent);
+            if (args.Scope == SettingsDataWipeScope.Everything)
+            {
+                OnRefreshRequested();
+            }
+
             return SettingsActionResult.Ok(Localized("Settings.LocalData.MaintenanceComplete", "The requested history cleanup is complete."));
         }
         catch (Exception exception)
         {
             StartupLog.Write("settings-history-erase", exception);
             return SettingsActionResult.Fail(Localized("Settings.LocalData.MaintenanceFailed", "History cleanup could not be completed. Retry the same action."));
+        }
+    }
+
+    /// <summary>
+    /// Whole-store backup, restore and the macOS JSON history import. Restore validates every
+    /// snapshot before replacing a live file and leaves a pre-restore copy; the import reads only
+    /// history rows from the macOS archive.
+    /// </summary>
+    private async Task<SettingsActionResult> HandleBackupAction(BackupActionArgs args)
+    {
+        var stores = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["history.sqlite3"] = Path.Combine(DataDirectory, "history.sqlite3"),
+            ["trips.sqlite3"] = Path.Combine(DataDirectory, "trips.sqlite3"),
+            ["preferences.sqlite3"] = Path.Combine(DataDirectory, "preferences.sqlite3"),
+            ["receipts.sqlite3"] = Path.Combine(DataDirectory, "receipts.sqlite3"),
+            ["automation.sqlite3"] = Path.Combine(DataDirectory, "automation.sqlite3"),
+            ["automation-occurrences.sqlite3"] = Path.Combine(DataDirectory, "automation-occurrences.sqlite3")
+        };
+
+        try
+        {
+            switch (args.Action)
+            {
+                case SettingsBackupAction.ExportLocalBackup:
+                    var existing = stores.Where(pair => File.Exists(pair.Value))
+                        .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+                    if (existing.Count == 0)
+                    {
+                        return SettingsActionResult.Fail("There is no local database to back up yet.");
+                    }
+
+                    var manifest = await Task.Run(() => LocalDataBackup.Export(args.Path, existing));
+                    return SettingsActionResult.Ok(
+                        $"Backed up {manifest.Files.Count} local databases.");
+
+                case SettingsBackupAction.RestoreLocalBackup:
+                    var restored = await Task.Run(() => LocalDataBackup.Restore(args.Path, stores));
+                    lastReadingByVin.Clear();
+                    refresh?.InvalidateAll();
+                    await Task.Run(RefreshHistoryAndPresent);
+                    OnRefreshRequested();
+                    return SettingsActionResult.Ok($"Restored {restored} local databases.");
+
+                case SettingsBackupAction.ImportMacHistory:
+                    if (history is not { } historyStore || trips is not { } tripStore
+                        || session?.SelectedScope() is not { } scope)
+                    {
+                        return SettingsActionResult.Fail("Select a vehicle before importing history.");
+                    }
+
+                    var json = await File.ReadAllTextAsync(args.Path);
+                    var imported = await Task.Run(() => LocalDataBackup.ImportMacHistory(
+                        json, scope.Provider, scope.AccountId, historyStore, tripStore, scope.Vin));
+                    if (!imported.Imported)
+                    {
+                        return SettingsActionResult.Fail(
+                            imported.Error ?? "The macOS backup contained no history rows for this vehicle.");
+                    }
+
+                    await Task.Run(RefreshHistoryAndPresent);
+                    return SettingsActionResult.Ok(
+                        $"Imported {imported.Sessions} sessions, {imported.Telemetry} telemetry readings and {imported.ChargingSamples} charging samples.");
+
+                default:
+                    return SettingsActionResult.Fail("That backup action is not supported.");
+            }
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException
+            or UnauthorizedAccessException or JsonException)
+        {
+            StartupLog.Write("settings-backup", exception);
+            return SettingsActionResult.Fail(
+                args.Action == SettingsBackupAction.ExportLocalBackup
+                    ? "The backup could not be written."
+                    : "The selected file is not a valid Hisingen backup. Nothing was changed.");
         }
     }
 

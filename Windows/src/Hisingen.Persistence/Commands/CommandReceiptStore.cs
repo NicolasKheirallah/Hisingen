@@ -24,7 +24,8 @@ public sealed record CommandReceiptRecord(
     DateTimeOffset? ObservedAt = null,
     DateTimeOffset? ExpiredAt = null,
     bool OutcomeUncertain = false,
-    int? RequestedValue = null)
+    int? RequestedValue = null,
+    ProviderCommandStage ProviderStage = ProviderCommandStage.Delivered)
 {
     /// <summary>Source <c>CommandReceipt.maximumConfirmationDuration</c>: five minutes.</summary>
     public DateTimeOffset ConfirmationDeadline => IssuedAt + CommandReceiptStore.ReceiptWindow;
@@ -47,11 +48,11 @@ public sealed record CommandReceiptRecord(
 public sealed class CommandReceiptStore
 {
     private const int ApplicationId = 0x52434354;
-    private const int SchemaVersion = 3;
+    private const int SchemaVersion = 4;
     private const string ScopeFilter = "provider = $provider AND account_id = $account AND vin = $vin";
     private const string Columns =
         "receipt_id, command_case, issued_ticks, state, observed_ticks, expired_ticks, outcome_uncertain, "
-        + "requested_value";
+        + "requested_value, provider_stage";
 
     /// <summary>Source <c>CommandReceipt.maximumConfirmationDuration</c> (5 * 60 seconds).</summary>
     public static readonly TimeSpan ReceiptWindow = TimeSpan.FromMinutes(5);
@@ -83,6 +84,23 @@ public sealed class CommandReceiptStore
             var applicationId = (long)command.ExecuteScalar()!;
             command.CommandText = "PRAGMA user_version";
             var version = (long)command.ExecuteScalar()!;
+
+            void AddColumnIfMissing(string name, string definition)
+            {
+                command.CommandText =
+                    "SELECT COUNT(*) FROM pragma_table_info('command_receipts') WHERE name = $name";
+                command.Parameters.Clear();
+                command.Parameters.AddWithValue("$name", name);
+                if ((long)command.ExecuteScalar()! != 0)
+                {
+                    return;
+                }
+
+                command.CommandText = $"ALTER TABLE command_receipts ADD COLUMN {definition}";
+                command.Parameters.Clear();
+                command.ExecuteNonQuery();
+            }
+
             if (applicationId == 0 && version == 0)
             {
                 command.CommandText = "SELECT COUNT(*) FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'";
@@ -105,7 +123,8 @@ public sealed class CommandReceiptStore
                         expired_ticks INTEGER,
                         outcome_uncertain INTEGER NOT NULL DEFAULT 0 CHECK (outcome_uncertain IN (0, 1)),
                         dismissed INTEGER NOT NULL DEFAULT 0 CHECK (dismissed IN (0, 1)),
-                        requested_value INTEGER
+                        requested_value INTEGER,
+                        provider_stage TEXT NOT NULL DEFAULT 'delivered'
                     ) STRICT;
                     CREATE INDEX command_receipts_by_scope
                         ON command_receipts (provider, account_id, vin, state, issued_ticks DESC);
@@ -121,17 +140,23 @@ public sealed class CommandReceiptStore
                         CHECK (outcome_uncertain IN (0, 1));
                     ALTER TABLE command_receipts ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0
                         CHECK (dismissed IN (0, 1));
-                    ALTER TABLE command_receipts ADD COLUMN requested_value INTEGER;
                     PRAGMA user_version = {SchemaVersion};
                     """);
                 command.ExecuteNonQuery();
+                AddColumnIfMissing("requested_value", "requested_value INTEGER");
+                AddColumnIfMissing("provider_stage", "provider_stage TEXT NOT NULL DEFAULT 'delivered'");
             }
             else if (applicationId == ApplicationId && version == 2)
             {
-                command.CommandText = FormattableString.Invariant($"""
-                    ALTER TABLE command_receipts ADD COLUMN requested_value INTEGER;
-                    PRAGMA user_version = {SchemaVersion};
-                    """);
+                AddColumnIfMissing("requested_value", "requested_value INTEGER");
+                AddColumnIfMissing("provider_stage", "provider_stage TEXT NOT NULL DEFAULT 'delivered'");
+                command.CommandText = FormattableString.Invariant($"PRAGMA user_version = {SchemaVersion};");
+                command.ExecuteNonQuery();
+            }
+            else if (applicationId == ApplicationId && version == 3)
+            {
+                AddColumnIfMissing("provider_stage", "provider_stage TEXT NOT NULL DEFAULT 'delivered'");
+                command.CommandText = FormattableString.Invariant($"PRAGMA user_version = {SchemaVersion};");
                 command.ExecuteNonQuery();
             }
             else if (applicationId != ApplicationId || version != SchemaVersion)
@@ -184,9 +209,9 @@ public sealed class CommandReceiptStore
         command.CommandText = """
             INSERT INTO command_receipts
                 (provider, account_id, vin, receipt_id, command_case, issued_ticks,
-                 state, observed_ticks, expired_ticks, outcome_uncertain, requested_value)
+                 state, observed_ticks, expired_ticks, outcome_uncertain, requested_value, provider_stage)
             VALUES ($provider, $account, $vin, $id, $command, $issued, $state, $observed, $expired, $uncertain,
-                $requested)
+                $requested, $stage)
             ON CONFLICT(receipt_id) DO NOTHING
             """;
         BindScope(command, scope);
@@ -199,6 +224,12 @@ public sealed class CommandReceiptStore
         command.Parameters.AddWithValue("$uncertain", receipt.OutcomeUncertain ? 1 : 0);
         command.Parameters.Add("$requested", SqliteType.Integer).Value =
             (object?)receipt.RequestedValue ?? DBNull.Value;
+        command.Parameters.AddWithValue("$stage", receipt.ProviderStage switch
+        {
+            ProviderCommandStage.Accepted => "accepted",
+            ProviderCommandStage.Completed => "completed",
+            _ => "delivered"
+        });
 
         var written = command.ExecuteNonQuery() == 1;
         transaction.Commit();
@@ -251,6 +282,49 @@ public sealed class CommandReceiptStore
         return records;
     }
 
+    /// <summary>
+    /// The complete receipt ledger for one car, newest first. This is the read-only audit path:
+    /// it includes confirmed, expired and uncertain receipts and never changes their state.
+    /// </summary>
+    public IReadOnlyList<CommandReceiptRecord> ReadAll(
+        TripHistoryScope scope,
+        DateTimeOffset? since = null,
+        DateTimeOffset? until = null,
+        int limit = 10_000)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        using var connection = OpenConnection(connectionString);
+        using var command = connection.CreateCommand();
+        var timeFilter = (since is null ? "" : " AND issued_ticks >= $since")
+            + (until is null ? "" : " AND issued_ticks < $until");
+        command.CommandText = $"""
+            SELECT {Columns} FROM command_receipts
+            WHERE {ScopeFilter}{timeFilter}
+            ORDER BY issued_ticks DESC, id DESC
+            LIMIT $limit
+            """;
+        BindScope(command, scope);
+        if (since is { } lower)
+        {
+            command.Parameters.AddWithValue("$since", lower.UtcTicks);
+        }
+
+        if (until is { } upper)
+        {
+            command.Parameters.AddWithValue("$until", upper.UtcTicks);
+        }
+
+        command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 10_000));
+        var records = new List<CommandReceiptRecord>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            records.Add(ReadRecord(reader));
+        }
+
+        return records;
+    }
+
     public bool Dismiss(TripHistoryScope scope, string receiptId)
     {
         ArgumentNullException.ThrowIfNull(scope);
@@ -274,6 +348,72 @@ public sealed class CommandReceiptStore
     /// <summary>Scope-checked form of <see cref="ConfirmObserved(string, DateTimeOffset)"/>.</summary>
     public bool ConfirmObserved(TripHistoryScope scope, string receiptId, DateTimeOffset observedAt) =>
         ConfirmObserved(scope ?? throw new ArgumentNullException(nameof(scope)), receiptId, observedAt, scoped: true);
+
+    /// <summary>
+    /// Removes every receipt and compacts the file, so a full local-data erase leaves no
+    /// receipt rows in the table, the free list or the write-ahead journal.
+    /// </summary>
+    public int EraseAllLocalData() => EraseWhere(null, null, null);
+
+    /// <summary>Removes one vehicle's receipts and compacts the file.</summary>
+    public int Erase(TripHistoryScope scope) =>
+        EraseWhere(null, null, scope ?? throw new ArgumentNullException(nameof(scope)));
+
+    /// <summary>Removes one account's receipts across every vehicle and compacts the file.</summary>
+    public int EraseAccount(string provider, string accountId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(provider);
+        ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+        return EraseWhere(provider, accountId, null);
+    }
+
+    private int EraseWhere(string? provider, string? accountId, TripHistoryScope? scope)
+    {
+        using var connection = OpenConnection(connectionString);
+        using (var secure = connection.CreateCommand())
+        {
+            secure.CommandText = "PRAGMA secure_delete = ON";
+            secure.ExecuteNonQuery();
+        }
+
+        int changed;
+        using (var transaction = connection.BeginTransaction(deferred: false))
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            if (scope is { } target)
+            {
+                command.CommandText = $"DELETE FROM command_receipts WHERE {ScopeFilter}";
+                BindScope(command, target);
+            }
+            else if (provider is not null && accountId is not null)
+            {
+                command.CommandText = """
+                    DELETE FROM command_receipts WHERE provider = $provider AND account_id = $account
+                    """;
+                command.Parameters.AddWithValue("$provider", provider);
+                command.Parameters.AddWithValue("$account", accountId);
+            }
+            else
+            {
+                command.CommandText = "DELETE FROM command_receipts";
+            }
+
+            changed = command.ExecuteNonQuery();
+            transaction.Commit();
+        }
+
+        using var cleanup = connection.CreateCommand();
+        cleanup.CommandText = "VACUUM";
+        cleanup.ExecuteNonQuery();
+        cleanup.CommandText = "PRAGMA wal_checkpoint(TRUNCATE)";
+        if ((long)cleanup.ExecuteScalar()! != 0)
+        {
+            throw new IOException("Receipts were erased, but the SQLite journal could not be truncated.");
+        }
+
+        return changed;
+    }
 
     /// <summary>Moves every pending receipt whose window closed at <paramref name="now"/> to expired.</summary>
     public int ExpireStale(DateTimeOffset now)
@@ -448,7 +588,13 @@ public sealed class CommandReceiptStore
             observed,
             expired,
             reader.GetInt64(6) != 0,
-            reader.IsDBNull(7) ? null : (int)reader.GetInt64(7));
+            reader.IsDBNull(7) ? null : (int)reader.GetInt64(7),
+            reader.IsDBNull(8) ? ProviderCommandStage.Delivered : reader.GetString(8) switch
+            {
+                "accepted" => ProviderCommandStage.Accepted,
+                "completed" => ProviderCommandStage.Completed,
+                _ => ProviderCommandStage.Delivered
+            });
     }
 }
 
@@ -833,7 +979,8 @@ public sealed class CommandReceiptLifecycle(
         var receipt = CommandReceiptRecord.Create(result.ReceiptId, command, result.At) with
         {
             OutcomeUncertain = result.Status == CommandStatus.UnknownOutcome,
-            RequestedValue = requestedValue
+            RequestedValue = requestedValue,
+            ProviderStage = result.Stage
         };
         return store.Save(scope, receipt)
             ? new ReceiptDecision(ReceiptOutcome.Filed, receipt)

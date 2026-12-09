@@ -339,14 +339,28 @@
                 ColumnSpacing="40"
                 RowSpacing="24"
                 Visibility="Collapsed">
-                <StackPanel local:AdaptiveColumns.FullSpan="True" Spacing="8">
-                    <TextBlock
-                        x:Uid="LogChargingSessionsHeading"
-                        Style="{StaticResource HisSectionHeadingTextStyle}"
-                        Text="Charging sessions"
-                        AutomationProperties.HeadingLevel="Level2" />
-                    <Rectangle Style="{StaticResource HisHairline}" />
-                </StackPanel>
+                <Grid local:AdaptiveColumns.FullSpan="True" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="8">
+                        <TextBlock
+                            x:Uid="LogChargingSessionsHeading"
+                            Style="{StaticResource HisSectionHeadingTextStyle}"
+                            Text="Charging sessions"
+                            AutomationProperties.HeadingLevel="Level2" />
+                        <Rectangle Style="{StaticResource HisHairline}" />
+                    </StackPanel>
+                    <Button
+                        x:Name="AddSessionButton"
+                        x:Uid="LogAddSession"
+                        Grid.Column="1"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        VerticalAlignment="Center"
+                        Content="Add session"
+                        Click="OnAddSessionClick" />
+                </Grid>
 
                 <StackPanel Spacing="0">
                     <TextBlock
@@ -362,6 +376,7 @@
                                 <StackPanel>
                                     <Button
                                         Style="{StaticResource LogSessionRowStyle}"
+                                        AutomationProperties.Name="{x:Bind AccessibleName}"
                                         Click="OnSessionRowClick">
                                         <Grid>
                                             <Rectangle
@@ -379,11 +394,25 @@
                                                     Style="{StaticResource HisBodyTextStyle}"
                                                     Text="{x:Bind Date}"
                                                     TextTrimming="CharacterEllipsis" />
-                                                <TextBlock
+                                                <StackPanel
                                                     Grid.Column="1"
-                                                    Style="{StaticResource HisBodyTextStyle}"
-                                                    Text="{x:Bind Place}"
-                                                    TextTrimming="CharacterEllipsis" />
+                                                    Orientation="Horizontal"
+                                                    Spacing="8"
+                                                    VerticalAlignment="Center">
+                                                    <TextBlock
+                                                        Style="{StaticResource HisBodyTextStyle}"
+                                                        Text="{x:Bind Place}"
+                                                        TextTrimming="CharacterEllipsis" />
+                                                    <Border
+                                                        Padding="6,1"
+                                                        Background="{ThemeResource HisingenStudioBrush}"
+                                                        Visibility="{x:Bind ActiveVisibility}">
+                                                        <TextBlock
+                                                            x:Uid="LogSessionActive"
+                                                            Style="{StaticResource HisLabelTextStyle}"
+                                                            Text="Active" />
+                                                    </Border>
+                                                </StackPanel>
                                                 <TextBlock
                                                     Grid.Column="2"
                                                     Style="{StaticResource HisBodyTextStyle}"
@@ -494,6 +523,12 @@
                         </local:NowWrapPanel>
                         <Rectangle Style="{StaticResource HisHairline}" />
                         <ItemsControl x:Name="SessionDetailRows" IsTabStop="False" />
+                        <Button
+                            x:Name="SessionEditButton"
+                            x:Uid="LogSessionEdit"
+                            Style="{StaticResource HisTextButtonStyle}"
+                            HorizontalAlignment="Left"
+                            Click="OnSessionEditClick" />
                         <ContentControl x:Name="SessionCurveCard" HorizontalContentAlignment="Stretch" />
                         <ContentControl x:Name="SessionCurrentCard" HorizontalContentAlignment="Stretch" />
                         <ContentControl x:Name="SessionVoltageCard" HorizontalContentAlignment="Stretch" />
@@ -521,6 +556,10 @@
                 <ContentControl x:Name="LocationEnergyChartCard" HorizontalContentAlignment="Stretch" />
                 <ContentControl x:Name="EfficiencyChartCard" HorizontalContentAlignment="Stretch" />
                 <ContentControl x:Name="ConsumptionTemperatureChartCard" HorizontalContentAlignment="Stretch" />
+                <ContentControl x:Name="TyrePressureChartCard" HorizontalContentAlignment="Stretch" />
+                <ContentControl x:Name="AirQualityChartCard" HorizontalContentAlignment="Stretch" />
+                <ContentControl x:Name="CabinTemperatureChartCard" HorizontalContentAlignment="Stretch" />
+                <ContentControl x:Name="FuelHistoryChartCard" HorizontalContentAlignment="Stretch" />
                 <Grid x:Name="DistanceChartControls" ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -741,6 +780,7 @@
                                 <Button
                                     Style="{StaticResource HisNavigationRowStyle}"
                                     HorizontalContentAlignment="Stretch"
+                                    AutomationProperties.Name="{x:Bind AccessibleName}"
                                     Click="OnTripRowClick">
                                 <Grid Padding="0,10" ColumnSpacing="16">
                                     <Grid.ColumnDefinitions>
@@ -878,6 +918,113 @@
                 <ContentControl x:Name="ConfidenceSection" HorizontalContentAlignment="Stretch" />
             </local:AdaptiveColumns>
 
+            <!-- One period's report, independent of the chart period above. -->
+            <StackPanel x:Name="ReportSection" Spacing="8" Visibility="Collapsed">
+                <TextBlock
+                    x:Uid="LogReportHeading"
+                    Style="{StaticResource HisSectionHeadingTextStyle}"
+                    AutomationProperties.HeadingLevel="Level2"
+                    Text="Period report" />
+                <Rectangle Style="{StaticResource HisHairline}" />
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ComboBox
+                        x:Name="ReportCadenceBox"
+                        x:Uid="LogReportCadence"
+                        Header="Report period"
+                        MinWidth="140"
+                        SelectionChanged="OnReportCadenceChanged" />
+                    <Button
+                        x:Name="ReportEarlierButton"
+                        x:Uid="LogReportEarlier"
+                        Grid.Column="1"
+                        Style="{StaticResource HisTextButtonStyle}"
+                        VerticalAlignment="Bottom"
+                        Content="Earlier"
+                        Click="OnReportEarlierClick" />
+                    <TextBlock
+                        x:Name="ReportPeriodTitle"
+                        Grid.Column="2"
+                        Style="{StaticResource HisBodyStrongTextStyle}"
+                        VerticalAlignment="Bottom"
+                        TextTrimming="CharacterEllipsis" />
+                    <Button
+                        x:Name="ReportLaterButton"
+                        x:Uid="LogReportLater"
+                        Grid.Column="3"
+                        Style="{StaticResource HisTextButtonStyle}"
+                        VerticalAlignment="Bottom"
+                        Content="Later"
+                        Click="OnReportLaterClick" />
+                    <Button
+                        x:Name="ReportCopyButton"
+                        x:Uid="LogReportCopy"
+                        Grid.Column="4"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        VerticalAlignment="Bottom"
+                        Content="Copy report"
+                        Click="OnReportCopyClick" />
+                </Grid>
+                <local:NowWrapPanel HorizontalSpacing="12" VerticalSpacing="8">
+                    <NumberBox
+                        x:Name="ReportPurchasePriceBox"
+                        x:Uid="LogReportPurchasePrice"
+                        Header="Purchase price"
+                        Minimum="0"
+                        Maximum="10000000"
+                        SpinButtonPlacementMode="Compact"
+                        ValueChanged="OnReportOwnershipInputChanged" />
+                    <DatePicker
+                        x:Name="ReportPurchaseDatePicker"
+                        x:Uid="LogReportPurchaseDate"
+                        Header="Purchase date"
+                        SelectedDateChanged="OnReportOwnershipDateChanged" />
+                    <NumberBox
+                        x:Name="ReportAnnualDeclineBox"
+                        x:Uid="LogReportAnnualDecline"
+                        Header="Annual value decline (%)"
+                        Minimum="0"
+                        Maximum="50"
+                        SpinButtonPlacementMode="Compact"
+                        ValueChanged="OnReportOwnershipInputChanged" />
+                    <Button
+                        x:Name="ReportOwnershipSaveButton"
+                        x:Uid="LogReportOwnershipSave"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        VerticalAlignment="Bottom"
+                        Content="Save ownership"
+                        Click="OnReportOwnershipSaveClick" />
+                </local:NowWrapPanel>
+                <TextBlock
+                    x:Uid="LogReportOwnershipNote"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
+                    Text="Depreciation is arithmetic on the figures you enter. Leave a field empty to keep it unknown; it is never treated as zero." />
+                <TextBlock
+                    x:Name="ReportOwnershipStatus"
+                    Style="{StaticResource LogMutedBodyStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
+                <TextBlock
+                    x:Uid="LogReportLocationNote"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
+                    Text="Costs use your electricity rate. Maintenance comes from stored history; ownership figures are not configured on this PC." />
+                <ScrollViewer MaxHeight="280" VerticalScrollBarVisibility="Auto">
+                    <TextBlock
+                        x:Name="ReportPreview"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        IsTextSelectionEnabled="True"
+                        TextWrapping="Wrap" />
+                </ScrollViewer>
+            </StackPanel>
+
             <!-- Exports use the tested exporter; the picker needs the host window handle. -->
             <StackPanel x:Name="ExportSection" Spacing="8" Visibility="Collapsed">
                 <TextBlock
@@ -905,6 +1052,12 @@
                         HorizontalAlignment="Stretch"
                         SelectionChanged="OnExportFormatChanged" />
                 </Grid>
+                <ComboBox
+                    x:Name="ExportDatasetBox"
+                    x:Uid="LogExportDataset"
+                    Header="Data"
+                    HorizontalAlignment="Stretch"
+                    SelectionChanged="OnExportDatasetChanged" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <Button
                         x:Name="ExportSaveButton"
@@ -918,6 +1071,12 @@
                         Style="{StaticResource HisOutlinedButtonStyle}"
                         Content="Copy summary"
                         Click="OnExportCopyClick" />
+                    <Button
+                        x:Name="ExportBackupButton"
+                        x:Uid="LogExportBackup"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Full backup"
+                        Click="OnExportBackupClick" />
                 </StackPanel>
                 <TextBlock
                     x:Name="ExportAvailability"

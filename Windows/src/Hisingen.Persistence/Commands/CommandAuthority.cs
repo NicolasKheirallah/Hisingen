@@ -43,7 +43,8 @@ public readonly record struct CommandResult(
     CommandStatus Status,
     string ReceiptId,
     DateTimeOffset At,
-    TimeSpan? RetryAfter = null);
+    TimeSpan? RetryAfter = null,
+    ProviderCommandStage Stage = ProviderCommandStage.Delivered);
 
 public interface IOwnerVerifier
 {
@@ -62,7 +63,28 @@ public interface IOwnerVerifier
 
 public interface ICommandTransport
 {
+    /// <summary>The last accepted send's stage. Transports that cannot tell keep the delivered
+    /// default, so no surface invents a stronger claim than the provider made.</summary>
+    ProviderCommandStage Stage => ProviderCommandStage.Delivered;
+
     Task<bool> SendAsync(CommandRequest request, string receiptId, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// The terminal's answer where the app would ask the owner to confirm. The CLI dispatcher
+/// refuses every write without <c>--confirm</c> before this verifier is reached, so reaching it
+/// proves the reader confirmed explicitly. A headless process has no window for a Windows Hello
+/// prompt; the explicit flag is the confirmation in that case.
+/// </summary>
+public sealed class CommandLineOwnerVerifier(bool requiredForEveryCommand) : IOwnerVerifier
+{
+    public bool RequiredForEveryCommand => requiredForEveryCommand;
+
+    public Task<bool> VerifyAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(!cancellationToken.IsCancellationRequested);
+
+    public Task<bool> VerifyAsync(CommandRequest request, CancellationToken cancellationToken) =>
+        VerifyAsync(cancellationToken);
 }
 
 /// <summary>The source risk tiers. Only the non-routine tiers prompt and offer an undo.</summary>
@@ -405,7 +427,7 @@ public static class CommandParameters
             [CommandCase.SetClimateTimer] =
                 [.. Timer(), Text("id", required: false), Integer("index", 0, 31, "0", required: false)],
             [CommandCase.DeleteClimateTimer] = [Text("id")],
-            [CommandCase.ScheduleOta] = [Integer("minutes", 1, 720, "120")],
+            [CommandCase.ScheduleOta] = [Integer("minutes", 2, 10_080, "120")],
             [CommandCase.InstallOtaNow] = [],
             [CommandCase.CancelOta] = [],
             [CommandCase.CreateChargeLocationAtCar] =
@@ -420,7 +442,7 @@ public static class CommandParameters
             [CommandCase.UpdateChargeLocationMinimumSoc] = [Text("id"), Integer("percent", 0, 100, "40")],
             [CommandCase.SetChargeLocationOptimisedCharging] = [Text("id"), Switch("enabled")],
             [CommandCase.DeleteChargeLocation] = [Text("id")],
-            [CommandCase.StartEngine] = [Integer("minutes", 1, 60, "30")],
+            [CommandCase.StartEngine] = [Integer("minutes", 1, 15, "15")],
             [CommandCase.StopEngine] = []
         };
     }
@@ -1035,7 +1057,8 @@ public sealed class CommandAuthority
                 }
             }
 
-            return new CommandResult(CommandStatus.Delivered, receipt, dispatchedAt);
+            return new CommandResult(CommandStatus.Delivered, receipt, dispatchedAt,
+                Stage: transport.Stage);
         }
         catch (OperationCanceledException)
         {

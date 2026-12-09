@@ -14,6 +14,7 @@ public enum LogObservationKind
     AirQuality,
     CabinTemperature,
     Health,
+    Battery,
     Other
 }
 
@@ -50,7 +51,12 @@ public sealed record LogSessionDetail(
     string? Currency = null,
     IReadOnlyList<string>? Anomalies = null,
     IReadOnlyList<LogChargeSample>? Samples = null,
-    IReadOnlyList<HistoryChartBand>? CheapestSlots = null);
+    IReadOnlyList<HistoryChartBand>? CheapestSlots = null,
+    int? OverstayBillableMinutes = null,
+    int? OverstayGraceMinutes = null,
+    string? OverstayRateText = null,
+    string? OverstayCurrency = null,
+    DateTimeOffset? OverstayCableOutAt = null);
 
 /// <summary>A single odometer or battery-health reading with its source label.</summary>
 public sealed record LogMeterReading(DateTimeOffset Timestamp, double Value, string Unit, string? Note = null);
@@ -100,6 +106,8 @@ public sealed class LogHistoryContext
     public IReadOnlyList<LogMeterReading> BatteryHealthReadings { get; set; } = Array.Empty<LogMeterReading>();
 
     public IReadOnlyList<LogAuditRow> CommandAudit { get; set; } = Array.Empty<LogAuditRow>();
+
+    public IReadOnlyList<MaintenanceEntry> Maintenance { get; set; } = Array.Empty<MaintenanceEntry>();
 
     public LogRecordingCoverage? Coverage { get; set; }
 

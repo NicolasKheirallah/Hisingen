@@ -1,3 +1,4 @@
+using Hisingen.Domain;
 using Hisingen.Persistence.Notifications;
 using Hisingen.Persistence.Refresh;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -156,6 +157,21 @@ public sealed class VehicleNotificationRulesTests
         Assert.IsFalse(drafts[0].Body.Contains(Vin, StringComparison.Ordinal));
     }
 
+    [TestMethod]
+    public void AChargingFaultIsEdgeTriggered()
+    {
+        var drafts = Evaluate(
+            Snapshot(battery: 40, power: 7_000, state: DomainChargingState.Charging),
+            Snapshot(battery: 40, power: 0, state: DomainChargingState.Fault),
+            threshold: 20);
+
+        Assert.AreEqual(1, drafts.Count);
+        Assert.AreEqual(NotificationKind.ChargingProblem, drafts[0].Kind);
+        Assert.AreEqual("Charging problem", drafts[0].Title);
+        // A charging fault is an attention alert, not a security alert: it respects quiet hours.
+        Assert.IsFalse(drafts[0].IsUrgent);
+    }
+
     private static IReadOnlyList<NotificationDraft> Evaluate(
         ReadingSnapshot? previous,
         ReadingSnapshot current,
@@ -163,13 +179,16 @@ public sealed class VehicleNotificationRulesTests
         bool privateDetails = false) =>
         VehicleNotificationRules.Evaluate(previous, current, Vin, threshold, privateDetails);
 
-    private static ReadingSnapshot Snapshot(double? battery, double? power, double? target = null)
+    private static ReadingSnapshot Snapshot(
+        double? battery, double? power, double? target = null,
+        DomainChargingState? state = null)
     {
         var values = new Dictionary<string, double?>(StringComparer.Ordinal);
         var missing = new List<string>();
         Add(values, missing, VehicleNotificationRules.BatteryKey, battery);
         Add(values, missing, VehicleNotificationRules.ChargingPowerKey, power);
         Add(values, missing, VehicleNotificationRules.TargetSocKey, target);
+        Add(values, missing, VehicleReadouts.ChargingStateKey, state is { } value ? (int)value : null);
         return new ReadingSnapshot(At, values, missing);
     }
 

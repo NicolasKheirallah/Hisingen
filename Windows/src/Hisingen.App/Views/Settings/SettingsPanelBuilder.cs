@@ -32,7 +32,6 @@ public sealed class SettingsPanelBuilder
     private readonly Func<nint> windowHandle;
     private readonly SettingsServiceContext context;
     private readonly List<IDisposable> activeSections = [];
-    private TextBlock? backupStatus;
     private ElectricityRateSection? electricity;
     private NotificationSection? notifications;
 
@@ -63,9 +62,7 @@ public sealed class SettingsPanelBuilder
     public event EventHandler<FleetVehicle>? VehicleReconnectRequested;
     public event EventHandler<DataWipeArgs>? DataWipeRequested;
     public event EventHandler<HistoryExportArgs>? HistoryExportRequested;
-
-    /// <summary>Raised after a settings import changes stored values, so the page rebuilds its controls.</summary>
-    public event Action? Changed;
+    public event EventHandler<BackupActionArgs>? BackupActionRequested;
 
     /// <summary>Raised after an appearance choice is stored.</summary>
     public event Action? Saved;
@@ -100,7 +97,6 @@ public sealed class SettingsPanelBuilder
 
     public UIElement? Build(string? stableId)
     {
-        backupStatus = null;
         return stableId switch
         {
             "appearance" => Appearance(),
@@ -110,14 +106,29 @@ public sealed class SettingsPanelBuilder
                 or "houseMeter" => (electricity ??= BuildElectricity()).Sections[stableId],
             "notifications" => (notifications ??= BuildNotifications()).Content,
             "plannerAlerts" => (notifications ??= BuildNotifications()).PlannerContent,
-            SettingsCatalog.PanelId => Rows(FloatingPanelRow()),
+            SettingsCatalog.PanelId => PanelSection(),
             "privacy" => Privacy(),
             "localData" => LocalDataPanel(),
             "garage" => GaragePanel(),
             "vehicleReferences" => ReferencesPanel(),
             "homeCharging" => HomeChargingPanel(),
-            "backup" => Backup(),
-            "diagnostics" => new DiagnosticsSection(DiagnosticsSnapshot, Diagnostics, windowHandle).Content,
+            "diagnostics" => new DiagnosticsSection(
+                DiagnosticsSnapshot, Diagnostics, windowHandle,
+                () => context.ApiLogEntries,
+                () =>
+                {
+                    if (context.ClearApiLog is { } clear)
+                    {
+                        clear();
+                    }
+                    else
+                    {
+                        // No host clear handler yet: clear the in-process redacted ring and the
+                        // panel's copy so the action still removes what the reader sees.
+                        ApiRequestLog.Current?.Clear();
+                        context.ApiLogEntries = [];
+                    }
+                }).Content,
             "automation" => AutomationPanel(),
             "tabLayout" => TabLayout(),
             SettingsCatalog.NowControlsId => NowControls(),
@@ -146,17 +157,8 @@ public sealed class SettingsPanelBuilder
                         preferences.Set(PreferenceKeys.AppearanceMode, value);
                         Saved?.Invoke();
                     })),
-            Row(Loc("Settings.Appearance.Theme", "Theme"),
-                Choice<ThemeId>(
-                    Loc("Settings.Appearance.Theme", "Theme"),
-                    ShippedPalettes.All.Select(palette => (ThemeName(palette.Theme), palette.Theme)).ToList(),
-                    ThemeSelectionMap.Selection(preferences.Get(PreferenceKeys.AppTheme)).Shipped
-                        ?? ThemeId.Hisingen,
-                    theme =>
-                    {
-                        preferences.Set(PreferenceKeys.AppTheme, ThemeCatalog.SourceId(theme));
-                        Saved?.Invoke();
-                    })),
+            // The custom-theme editor owns the one palette picker; shipped and saved palettes
+            // share that list. A second shipped-only picker here made two controls for one value.
             CustomThemes());
     }
 
@@ -186,6 +188,103 @@ public sealed class SettingsPanelBuilder
                     }),
                 Loc("Settings.VehicleImage.Note",
                     "Polestar studio images. The outline shows until an image is downloaded.")),
+            Row(Loc("Settings.VehicleImage.LabelFormat", "Vehicle name"),
+                Choice(
+                    Loc("Settings.VehicleImage.LabelFormat", "Vehicle name"),
+                    new[]
+                    {
+                        (Loc("Settings.VehicleImage.LabelModelYear", "Model and year"), "model-and-year"),
+                        (Loc("Settings.VehicleImage.LabelModelOnly", "Model only"), "model-only"),
+                        (Loc("Settings.VehicleImage.LabelRegistration", "Registration"), "registration"),
+                        (Loc("Settings.VehicleImage.LabelNickname", "Nickname"), "nickname"),
+                        (Loc("Settings.VehicleImage.LabelNicknameRegistration", "Nickname and registration"), "nickname-and-registration"),
+                        (Loc("Settings.VehicleImage.LabelRegistrationModel", "Registration and model"), "registration-and-model")
+                    },
+                    preferences.Get(SettingsPreferences.VehicleLabelFormat),
+                    value =>
+                    {
+                        preferences.Set(SettingsPreferences.VehicleLabelFormat, value);
+                        Saved?.Invoke();
+                    })),
+            Row(Loc("Settings.VehicleImage.ModelBadge", "Model badge"),
+                Choice(
+                    Loc("Settings.VehicleImage.ModelBadge", "Model badge"),
+                    new[]
+                    {
+                        (Loc("Settings.VehicleImage.BadgeInline", "Inline with greeting"), "inline-header"),
+                        (Loc("Settings.VehicleImage.BadgeTopRight", "Over the image, top right"), "top-right-overlay"),
+                        (Loc("Settings.VehicleImage.BadgeTopLeft", "Over the image, top left"), "top-left-overlay"),
+                        (Loc("Settings.VehicleImage.BadgeSubheadline", "Below the greeting"), "subheadline"),
+                        (Loc("Settings.VehicleImage.BadgeHidden", "Hidden"), "hidden")
+                    },
+                    preferences.Get(SettingsPreferences.VehicleModelBadgePosition),
+                    value =>
+                    {
+                        preferences.Set(SettingsPreferences.VehicleModelBadgePosition, value);
+                        Saved?.Invoke();
+                    })),
+            Row(Loc("Settings.VehicleImage.PlateBadge", "Registration badge"),
+                Choice(
+                    Loc("Settings.VehicleImage.PlateBadge", "Registration badge"),
+                    new[]
+                    {
+                        (Loc("Settings.VehicleImage.PlateBelow", "Below the greeting"), "below-greeting"),
+                        (Loc("Settings.VehicleImage.PlatePill", "License plate style"), "plate-pill"),
+                        (Loc("Settings.VehicleImage.BadgeInline", "Inline with greeting"), "inline-header"),
+                        (Loc("Settings.VehicleImage.BadgeTopRight", "Over the image, top right"), "top-right-overlay"),
+                        (Loc("Settings.VehicleImage.BadgeTopLeft", "Over the image, top left"), "top-left-overlay"),
+                        (Loc("Settings.VehicleImage.BadgeHidden", "Hidden"), "hidden")
+                    },
+                    preferences.Get(SettingsPreferences.RegistrationBadgePosition),
+                    value =>
+                    {
+                        preferences.Set(SettingsPreferences.RegistrationBadgePosition, value);
+                        Saved?.Invoke();
+                    })),
+            Row(Loc("Settings.VehicleImage.ReadingsPosition", "Readings position"),
+                Choice(
+                    Loc("Settings.VehicleImage.ReadingsPosition", "Readings position"),
+                    new[]
+                    {
+                        (Loc("Settings.VehicleImage.PositionBelow", "Below"), "below"),
+                        (Loc("Settings.VehicleImage.PositionLeft", "Left"), "left"),
+                        (Loc("Settings.VehicleImage.PositionRight", "Right"), "right"),
+                        (Loc("Settings.VehicleImage.PositionAbove", "Above"), "above")
+                    },
+                    preferences.Get(SettingsPreferences.NowReadingsPosition),
+                    value =>
+                    {
+                        preferences.Set(SettingsPreferences.NowReadingsPosition, value);
+                        Saved?.Invoke();
+                    })),
+            Row(Loc("Settings.VehicleImage.FirstReading", "First reading"),
+                Choice(
+                    Loc("Settings.VehicleImage.FirstReading", "First reading"),
+                    new[]
+                    {
+                        (Loc("Settings.VehicleImage.FirstBattery", "Battery"), "battery"),
+                        (Loc("Settings.VehicleImage.FirstRange", "Estimated range"), "range")
+                    },
+                    preferences.Get(SettingsPreferences.NowFirstReading),
+                    value =>
+                    {
+                        preferences.Set(SettingsPreferences.NowFirstReading, value);
+                        Saved?.Invoke();
+                    })),
+            Row(Loc("Settings.Panel.WideLayout", "Wide card layout"),
+                Choice(
+                    Loc("Settings.Panel.WideLayout", "Wide card layout"),
+                    new[]
+                    {
+                        (Loc("Settings.Panel.WideFullWidth", "Full width"), "full-width"),
+                        (Loc("Settings.Panel.WideTwoColumns", "Two columns"), "two-columns")
+                    },
+                    preferences.Get(SettingsPreferences.WideCardLayout),
+                    value =>
+                    {
+                        preferences.Set(SettingsPreferences.WideCardLayout, value);
+                        Saved?.Invoke();
+                    })),
             new Controls.CarGallery());
     }
 
@@ -299,6 +398,121 @@ public sealed class SettingsPanelBuilder
         Toggle("floating-charging-panel", PreferenceKeys.FloatingChargingPanel,
             () => FloatingAutoShowChanged?.Invoke()),
         Loc("Settings.Automation.FloatingPanelNote", "Shows charge state in a small always-on-top window."));
+
+    /// <summary>
+    /// Panel size, density and custom dimensions. The values use the source keys so an imported
+    /// archive is applied by the same descriptors; the host applies the resolved preset live.
+    /// </summary>
+    private UIElement PanelSection()
+    {
+        var width = SettingsUi.TextBox(
+            Loc("Settings.Panel.CustomWidth", "Width"),
+            SettingsUi.Format(preferences.Get(SettingsPreferences.CustomPanelWidth)));
+        var height = SettingsUi.TextBox(
+            Loc("Settings.Panel.CustomHeight", "Height"),
+            SettingsUi.Format(preferences.Get(SettingsPreferences.CustomPanelHeight)));
+        var custom = new ToggleSwitch
+        {
+            IsOn = preferences.Get(SettingsPreferences.CustomPanelSizeEnabled)
+        };
+        AutomationProperties.SetName(custom, Loc("Settings.Panel.CustomSize", "Custom size"));
+        width.IsEnabled = height.IsEnabled = custom.IsOn;
+
+        void SaveDimension(Microsoft.UI.Xaml.Controls.TextBox field,
+            PreferenceDescriptor<double> descriptor, double min, double max)
+        {
+            if (SettingsUi.TryDecimal(field.Text, out var value) && value >= min && value <= max)
+            {
+                preferences.Set(descriptor, value);
+                Saved?.Invoke();
+            }
+            else
+            {
+                field.Text = SettingsUi.Format(preferences.Get(descriptor));
+            }
+        }
+
+        width.LostFocus += (_, _) => SaveDimension(width, SettingsPreferences.CustomPanelWidth, 320, 1_400);
+        height.LostFocus += (_, _) => SaveDimension(height, SettingsPreferences.CustomPanelHeight, 280, 1_400);
+        width.KeyDown += (_, args) =>
+        {
+            if (args.Key == VirtualKey.Enter)
+            {
+                SaveDimension(width, SettingsPreferences.CustomPanelWidth, 320, 1_400);
+                args.Handled = true;
+            }
+        };
+        height.KeyDown += (_, args) =>
+        {
+            if (args.Key == VirtualKey.Enter)
+            {
+                SaveDimension(height, SettingsPreferences.CustomPanelHeight, 280, 1_400);
+                args.Handled = true;
+            }
+        };
+        custom.Toggled += (_, _) =>
+        {
+            preferences.Set(SettingsPreferences.CustomPanelSizeEnabled, custom.IsOn);
+            width.IsEnabled = height.IsEnabled = custom.IsOn;
+            Saved?.Invoke();
+        };
+
+        var size = Choice(
+            Loc("Settings.Panel.Size", "Panel size"),
+            new[]
+            {
+                (Loc("Settings.Panel.SizeCompact", "Compact"), "compact"),
+                (Loc("Settings.Panel.SizeStandard", "Standard"), "standard"),
+                (Loc("Settings.Panel.SizeLarge", "Large (tall)"), "large"),
+                (Loc("Settings.Panel.SizeWide", "Wide"), "wide"),
+                (Loc("Settings.Panel.SizeGrand", "Grand (wide and tall)"), "grand")
+            },
+            preferences.Get(PreferenceKeys.PanelSize),
+            value =>
+            {
+                preferences.Set(PreferenceKeys.PanelSize, value);
+                Saved?.Invoke();
+            });
+        var density = Choice(
+            Loc("Settings.Panel.Density", "Content density"),
+            new[]
+            {
+                (Loc("Settings.Panel.DensityCompact", "Compact"), "compact"),
+                (Loc("Settings.Panel.DensityStandard", "Standard"), "standard"),
+                (Loc("Settings.Panel.DensityRelaxed", "Relaxed"), "relaxed")
+            },
+            preferences.Get(PreferenceKeys.ContentDensity),
+            value =>
+            {
+                preferences.Set(PreferenceKeys.ContentDensity, value);
+                Saved?.Invoke();
+            });
+        var close = Choice(
+            Loc("Settings.Panel.Close", "When another app takes focus"),
+            new[]
+            {
+                (Loc("Settings.Panel.CloseOnFocusLoss", "Close the panel"), "close-on-focus-loss"),
+                (Loc("Settings.Panel.KeepOpen", "Keep the panel open"), "keep-open")
+            },
+            preferences.Get(SettingsPreferences.PanelCloseBehavior),
+            value =>
+            {
+                preferences.Set(SettingsPreferences.PanelCloseBehavior, value);
+                Saved?.Invoke();
+            });
+
+        return Rows(
+            FloatingPanelRow(),
+            Row(Loc("Settings.Panel.Size", "Panel size"), size,
+                Loc("Settings.Panel.SizeNote", "The tray panel's size preset.")),
+            Row(Loc("Settings.Panel.Density", "Content density"), density,
+                Loc("Settings.Panel.DensityNote", "Type and spacing inside the tray panel.")),
+            Row(Loc("Settings.Panel.CustomSize", "Custom size"), custom,
+                Loc("Settings.Panel.CustomSizeNote", "Overrides the preset with an exact width and height.")),
+            Row(Loc("Settings.Panel.CustomWidth", "Width"), width),
+            Row(Loc("Settings.Panel.CustomHeight", "Height"), height),
+            Row(Loc("Settings.Panel.Close", "When another app takes focus"), close));
+    }
 
     /// <summary>
     /// Editable global shortcuts. Each row coerces the typed value through the Domain codec, saves
@@ -417,10 +631,12 @@ public sealed class SettingsPanelBuilder
     {
         var descriptor = new PreferenceDescriptor<string>(key, fallback,
             value => options.Any(option => option.Value == value) ? value : fallback, true);
-        var choice = UnderlinedChoice(label, options, preferences.Get(descriptor),
-            value => preferences.Set(descriptor, value));
-        return Row(label, choice, SavedOnly(
-            Loc("Settings.Note.UnitSavedOnly", "Windows does not convert this unit yet.")));
+        var choice = UnderlinedChoice(label, options, preferences.Get(descriptor), value =>
+        {
+            preferences.Set(descriptor, value);
+            Saved?.Invoke();
+        });
+        return Row(label, choice);
     }
 
     /// <summary>
@@ -578,6 +794,7 @@ public sealed class SettingsPanelBuilder
         var section = new HomeChargingSection(preferences, context);
         section.Requested += (_, args) => HomeAssistantRequested?.Invoke(this, args);
         section.PairRequested += (_, args) => HomeAssistantPairRequested?.Invoke(this, args);
+        section.Saved += () => Saved?.Invoke();
         return section.Content;
     }
 
@@ -585,8 +802,10 @@ public sealed class SettingsPanelBuilder
     {
         var section = new LocalDataSection(preferences, context, windowHandle);
         activeSections.Add(section);
+        section.Saved += () => Saved?.Invoke();
         section.WipeRequested += (_, args) => DataWipeRequested?.Invoke(this, args);
         section.ExportRequested += (_, args) => HistoryExportRequested?.Invoke(this, args);
+        section.BackupActionRequested += (_, args) => BackupActionRequested?.Invoke(this, args);
         return section.Content;
     }
 
@@ -596,10 +815,6 @@ public sealed class SettingsPanelBuilder
         section.RunRequested += (_, args) => AutomationRunRequested?.Invoke(this, args);
         return section.Content;
     }
-
-    private static string ThemeName(ThemeId theme) =>
-        string.Concat(theme.ToString().Select((letter, index) =>
-            index > 0 && char.IsUpper(letter) ? " " + letter : letter.ToString()));
 
     private UIElement ExportDiagnosticsRow(FileLog log)
     {
@@ -676,39 +891,6 @@ public sealed class SettingsPanelBuilder
     }
 
 
-    private UIElement Backup()
-    {
-        var export = new Button
-        {
-            Content = Loc("Settings.Backup.Export", "Export settings…"),
-            Style = Res("HisOutlinedButtonStyle")
-        };
-        AutomationProperties.SetName(export, Loc("Settings.Backup.Export", "Export settings…"));
-        export.Click += async (_, _) => await ExportAsync();
-
-        var import = new Button
-        {
-            Content = Loc("Settings.Backup.Import", "Import settings…"),
-            Style = Res("HisOutlinedButtonStyle")
-        };
-        AutomationProperties.SetName(import, Loc("Settings.Backup.Import", "Import settings…"));
-        import.Click += async (_, _) => await ImportAsync();
-
-        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
-        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-        Apply(status, Res("HisBodyTextStyle"));
-        backupStatus = status;
-
-        return Rows(
-            Row(Loc("Settings.Backup.Export", "Export settings…"), export,
-                Loc("Settings.Backup.Note",
-                    "Includes display, unit, notification and update settings. Accounts, consent and credentials are never included.")),
-            Row(Loc("Settings.Backup.Import", "Import settings…"), import,
-                Loc("Settings.Backup.ImportNote", "Replaces the transferable settings in the file.")),
-            status);
-    }
-
-
     private UIElement TabLayout()
     {
         var section = new TabLayoutSection();
@@ -720,10 +902,33 @@ public sealed class SettingsPanelBuilder
     private UIElement Tray()
     {
         UIElement Setting(string label, PreferenceDescriptor<bool> key) => Row(label, Toggle(label, key));
+        var statusbar = Choice(
+            Loc("Settings.Tray.Display", "Tray label"),
+            new[]
+            {
+                (Loc("Settings.Tray.DisplayBattery", "Battery percentage"), "battery"),
+                (Loc("Settings.Tray.DisplayBatteryRange", "Battery and range"), "battery-and-range"),
+                (Loc("Settings.Tray.DisplayCharging", "Charging aware"), "charging-aware"),
+                (Loc("Settings.Tray.DisplayCompactCharging", "Compact charging"), "compact-charging"),
+                (Loc("Settings.Tray.DisplayBatteryPower", "Battery and power"), "battery-and-power"),
+                (Loc("Settings.Tray.DisplayRange", "Range"), "range"),
+                (Loc("Settings.Tray.DisplayIconOnly", "Icon only"), "icon-only"),
+                (Loc("Settings.Tray.DisplayLockBattery", "Lock status and battery"), "lock-and-battery")
+            },
+            preferences.Get(SettingsPreferences.StatusbarDisplayOption),
+            value =>
+            {
+                preferences.Set(SettingsPreferences.StatusbarDisplayOption, value);
+                Saved?.Invoke();
+            });
         return Stack(
             Rows(
                 Setting(Loc("Settings.Tray.StatusIcon", "Show vehicle status in the tray icon"),
                     PreferenceKeys.TrayStatusIcon),
+                Row(Loc("Settings.Tray.Display", "Tray label"), statusbar,
+                    Loc("Settings.Tray.DisplayNote", "Text shown beside or instead of the tray icon.")),
+                Setting(Loc("Settings.Tray.Tint", "Tint the tray icon with the theme"),
+                    SettingsPreferences.TintMenuBarIcon),
                 Setting(Loc("Settings.Tray.VehicleTooltip", "Show vehicle details in the tray tooltip"),
                     PreferenceKeys.TrayVehicleTooltip),
                 Setting(Loc("Settings.Tray.TaskbarProgress", "Show charging progress on the taskbar"),
@@ -909,100 +1114,242 @@ public sealed class SettingsPanelBuilder
 
     private UIElement NowControls()
     {
-        var selected = NowQuickControls.ParseStored(preferences.Get(App.NowControlsKey)).ToHashSet();
-        var rows = new List<UIElement>();
-        foreach (var control in NowQuickControls.All)
+        var selected = NowQuickControls.ParseStored(preferences.Get(App.NowControlsKey))
+            .Distinct()
+            .ToList();
+        var list = new StackPanel { Spacing = 0 };
+        var count = SettingsUi.Label(string.Empty, "HisLabelTextStyle", muted: true);
+        var status = ErrorText(string.Empty);
+        var features = NowFeatureFlags(preferences);
+        var vehicle = context.Vehicles.FirstOrDefault(candidate =>
+            context.SelectedScope?.Invoke() == candidate.Scope);
+        var matrix = context.ReadVehicleCapabilities?.Invoke();
+        var capabilities = NowCapabilities(matrix);
+        var capabilitiesKnown = matrix is not null;
+        var hasElectricRange = vehicle.Scope.Vin is { Length: > 0 }
+            && vehicle.Powertrain is VehiclePowertrain.BatteryElectric
+                or VehiclePowertrain.PlugInHybrid or VehiclePowertrain.MildHybrid;
+        var supportsTrunk = matrix?.Rows.Any(row =>
+            row.Id == VehicleCapability.Trunk.StableId()
+            && row.Support is CapabilitySupport.Reported or CapabilitySupport.Advertised
+                or CapabilitySupport.Discovered) == true;
+
+        void Save()
         {
-            var label = NowPage.Title(control);
-            var toggle = SettingsUi.Toggle(label, selected.Contains(control));
-            toggle.Toggled += (_, _) =>
+            var ordered = NowQuickControls.All.Where(selected.Contains).ToList();
+            preferences.Set(App.NowControlsKey, NowQuickControls.Serialize(ordered));
+            Saved?.Invoke();
+        }
+
+        string? Blocker(NowQuickControl control)
+        {
+            if (!features.Contains(control.Feature())
+                && control is not (NowQuickControl.Locks or NowQuickControl.Climate)
+                && !(control == NowQuickControl.Charging && hasElectricRange))
             {
-                if (toggle.IsOn)
-                {
-                    selected.Add(control);
-                }
-                else
-                {
-                    selected.Remove(control);
-                }
+                return Loc("Settings.NowControls.FeatureOff", "Remote feature off");
+            }
 
-                preferences.Set(App.NowControlsKey, NowQuickControls.Serialize(NowQuickControls.All.Where(selected.Contains)));
-                Saved?.Invoke();
-            };
-            rows.Add(Row(label, toggle));
-        }
-
-        rows.Add(Row(Loc("Settings.NowControls.LimitStep", "Charge limit step"),
-            UnderlinedChoice(Loc("Settings.NowControls.LimitStep", "Charge limit step"),
-                new[] { ("5%", 5), ("10%", 10) }, preferences.Get(PreferenceKeys.NowLimitStep), value =>
-                {
-                    preferences.Set(PreferenceKeys.NowLimitStep, value);
-                    Saved?.Invoke();
-                })));
-        return Rows([.. rows]);
-    }
-
-    private async Task ExportAsync()
-    {
-        var picker = new FileSavePicker { SuggestedFileName = "hisingen-settings" };
-        picker.FileTypeChoices.Add(Loc("Settings.Backup.FileType", "Hisingen settings"), new List<string> { ".json" });
-        InitializeWithWindow.Initialize(picker, windowHandle());
-
-        var file = await picker.PickSaveFileAsync();
-        if (file is null)
-        {
-            return;
-        }
-
-        var archive = await Task.Run(() =>
-        {
-            var stored = JsonSerializer.Deserialize<Dictionary<string, string>>(preferences.ExportTransferable())
-                ?? new Dictionary<string, string>(StringComparer.Ordinal);
-            return SettingsTransfer.Export(stored);
-        });
-        await FileIO.WriteTextAsync(file, archive);
-        SetStatus(Loc("Settings.Backup.Exported", "Settings exported."));
-    }
-
-    private async Task ImportAsync()
-    {
-        var picker = new FileOpenPicker();
-        picker.FileTypeFilter.Add(".json");
-        InitializeWithWindow.Initialize(picker, windowHandle());
-
-        var file = await picker.PickSingleFileAsync();
-        if (file is null)
-        {
-            return;
-        }
-
-        try
-        {
-            var archive = await FileIO.ReadTextAsync(file);
-            // SettingsTransfer validates the whole archive and migrates renamed themes before the store writes it.
-            await Task.Run(() =>
+            if (vehicle.Scope.Vin is not { Length: > 0 } || !capabilitiesKnown)
             {
-                var migrated = SettingsTransfer.Import(archive);
-                preferences.ImportTransferable(JsonSerializer.Serialize(migrated));
-            });
-            SetStatus(Loc("Settings.Backup.Imported", "Settings imported."));
-            Changed?.Invoke();
+                return null;
+            }
+
+            return NowQuickControls.Applicable(
+                    new[] { control }, features, hasElectricRange, capabilities, supportsTrunk)
+                .Count == 0
+                    ? Loc("Settings.NowControls.Unavailable", "Unavailable on this car")
+                    : null;
         }
-        catch (InvalidDataException)
+
+        void Rebuild()
         {
-            SetStatus(Loc("Settings.Backup.ImportFailed", "That file is not a valid Hisingen settings file. Nothing changed."));
+            list.Children.Clear();
+            status.Visibility = Visibility.Collapsed;
+            var ordered = selected
+                .Concat(NowQuickControls.All.Where(control => !selected.Contains(control)))
+                .ToArray();
+            foreach (var control in ordered)
+            {
+                var title = NowPage.Title(control);
+                var shown = selected.Contains(control);
+                var position = selected.IndexOf(control);
+                var blocker = shown ? Blocker(control) : null;
+                var note = shown
+                    ? string.Format(
+                        System.Globalization.CultureInfo.CurrentCulture,
+                        Loc("Settings.NowControls.Position", "Position {0} of {1}"),
+                        position + 1,
+                        selected.Count)
+                    : Loc("Settings.NowControls.NotShown", "Not shown on Now");
+                if (blocker is not null)
+                {
+                    note += " · " + blocker;
+                }
+
+                var toggle = SettingsUi.Toggle(
+                    title, shown,
+                    string.Format(
+                        System.Globalization.CultureInfo.CurrentCulture,
+                        Loc("Settings.NowControls.ToggleHelp", "Show {0} under the car on Now."),
+                        title));
+                var tools = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 4,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                toggle.Toggled += (_, _) =>
+                {
+                    if (toggle.IsOn && !selected.Contains(control))
+                    {
+                        selected.Add(control);
+                    }
+                    else if (!toggle.IsOn)
+                    {
+                        selected.Remove(control);
+                    }
+
+                    Save();
+                    Rebuild();
+                };
+
+                Button MoveButton(string name, string glyph, bool enabled, Action move)
+                {
+                    var button = new Button
+                    {
+                        Width = 36,
+                        Height = 36,
+                        Padding = new Thickness(0),
+                        Style = Res("HisOutlinedButtonStyle"),
+                        IsEnabled = enabled,
+                        Content = new FontIcon { Glyph = glyph, FontSize = 12 }
+                    };
+                    AutomationProperties.SetName(button, name);
+                    button.Click += (_, _) =>
+                    {
+                        move();
+                        Save();
+                        Rebuild();
+                    };
+                    return button;
+                }
+
+                tools.Children.Add(toggle);
+                tools.Children.Add(MoveButton(
+                    Loc("Settings.NowControls.MoveUp", "Move {0} earlier", title),
+                    "\uE74A",
+                    shown && position > 0,
+                    () => (selected[position], selected[position - 1]) =
+                        (selected[position - 1], selected[position])));
+                tools.Children.Add(MoveButton(
+                    Loc("Settings.NowControls.MoveDown", "Move {0} later", title),
+                    "\uE74B",
+                    shown && position >= 0 && position < selected.Count - 1,
+                    () => (selected[position], selected[position + 1]) =
+                        (selected[position + 1], selected[position])));
+
+                list.Children.Add(new Border
+                {
+                    Padding = new Thickness(0, 12, 0, 12),
+                    Child = Row(title, tools, note)
+                });
+                list.Children.Add(new Rectangle { Style = Res("HisHairline") });
+            }
+
+            count.Text = string.Format(
+                System.Globalization.CultureInfo.CurrentCulture,
+                Loc("Settings.NowControls.Count", "{0} of {1} controls shown"),
+                selected.Count,
+                NowQuickControls.All.Count);
         }
+
+        var reset = SettingsUi.Button(
+            Loc("Settings.NowControls.Reset", "Reset to default controls"),
+            Loc("Settings.NowControls.ResetHelp", "Restore Locks, Climate and Charging in that order."));
+        reset.Click += (_, _) =>
+        {
+            selected.Clear();
+            selected.AddRange(NowQuickControls.Defaults);
+            Save();
+            Rebuild();
+        };
+
+        Rebuild();
+        return Stack(
+            SettingsUi.Label(
+                Loc("Settings.NowControls.Note",
+                    "Choose the control cards shown under the car, in order. Each still needs its remote feature turned on; a blocked card says why."),
+                "HisLabelTextStyle", muted: true),
+            count,
+            list,
+            status,
+            Row(Loc("Settings.NowControls.LimitStep", "Charge limit step"),
+                UnderlinedChoice(Loc("Settings.NowControls.LimitStep", "Charge limit step"),
+                    new[] { ("5%", 5), ("10%", 10) }, preferences.Get(PreferenceKeys.NowLimitStep), value =>
+                    {
+                        preferences.Set(PreferenceKeys.NowLimitStep, value);
+                        Saved?.Invoke();
+                    })),
+            reset);
     }
 
-    private void SetStatus(string text)
+    /// <summary>The feature switches Now uses, read from the same preference the Features page writes.</summary>
+    private static IReadOnlySet<NowFeatureFlag> NowFeatureFlags(PreferencesStore preferences)
     {
-        if (backupStatus is null)
+        var chosen = new HashSet<NowFeatureFlag>();
+        foreach (var id in preferences.Get(PreferenceKeys.EnabledDataFeatures))
         {
-            return;
+            if (AppFeatures.Resolve(id) is { } feature
+                && Enum.TryParse<NowFeatureFlag>(feature.ToString(), out var flag))
+            {
+                chosen.Add(flag);
+            }
         }
 
-        backupStatus.Text = text;
-        backupStatus.Visibility = Visibility.Visible;
+        return chosen;
+    }
+
+    /// <summary>Which Now capabilities the selected car reports through the capability matrix.</summary>
+    private static HashSet<NowCapability> NowCapabilities(VehicleCapabilityMatrix? matrix)
+    {
+        var result = new HashSet<NowCapability>();
+        if (matrix is null)
+        {
+            return result;
+        }
+
+        bool Reported(VehicleCapability capability) => matrix.Rows.Any(row =>
+            row.Id == capability.StableId()
+            && row.Support is CapabilitySupport.Reported or CapabilitySupport.Advertised
+                or CapabilitySupport.Discovered);
+
+        if (Reported(VehicleCapability.ChargeTarget))
+        {
+            result.Add(NowCapability.ChargeTarget);
+        }
+
+        if (Reported(VehicleCapability.ChargingCurrentLimit))
+        {
+            result.Add(NowCapability.ChargingCurrentLimit);
+        }
+
+        if (Reported(VehicleCapability.PreCleaning))
+        {
+            result.Add(NowCapability.PreCleaning);
+        }
+
+        if (Reported(VehicleCapability.Windows))
+        {
+            result.Add(NowCapability.Windows);
+        }
+
+        if (Reported(VehicleCapability.HonkAndFlash))
+        {
+            result.Add(NowCapability.HonkAndFlash);
+        }
+
+        return result;
     }
 
     private ToggleSwitch Toggle(string name, PreferenceDescriptor<bool> descriptor, Action? onChanged = null)
@@ -1131,10 +1478,6 @@ public sealed class SettingsPanelBuilder
         grid.Children.Add(control);
         return grid;
     }
-
-    /// <summary>A value that Windows does not read yet. The note says it is saved and no more.</summary>
-    private static string SavedOnly(string text) =>
-        $"{Loc("Settings.Note.SavedOnly", "Saved.")} {text}";
 
     private static StackPanel Stack(params UIElement[] children)
     {

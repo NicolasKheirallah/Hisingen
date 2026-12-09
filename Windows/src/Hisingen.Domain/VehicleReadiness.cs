@@ -323,7 +323,26 @@ public static class VehicleReadiness
             return new DepartureAssessment(DepartureAssessmentCode.TargetReached);
         }
 
-        if (!VehicleFreshness.IsFresh(inputs.ChargingReportedAt, inputs.IsCached, inputs.Now))
+        // One completion contract serves the charging card and this verdict: it owns the freshness
+        // window, the first-positive estimate order and the completion instant measured from the
+        // charging report rather than from the fetch.
+        var completion = new ChargingCompletion(
+            new ChargingCompletionInputs(
+                inputs.ChargingState,
+                inputs.EstimatedTimeToTargetMinutes,
+                inputs.DiagnosticsTimeToTargetMinutes,
+                inputs.EstimatedTimeToFullMinutes,
+                inputs.BatteryPercentage,
+                inputs.ChargeTargetPercentage,
+                inputs.ChargingReportedAt,
+                inputs.BatteryReportedAt,
+                inputs.Now,
+                inputs.IsCached),
+            inputs.Now);
+
+        // A poll that has not landed for two minutes, over an old vehicle report, is a broken
+        // connection rather than a live estimate.
+        if (!completion.HasFreshReading || completion.IsStale)
         {
             return new DepartureAssessment(DepartureAssessmentCode.ChargingEstimateUnavailable);
         }
@@ -334,43 +353,25 @@ public static class VehicleReadiness
             return new DepartureAssessment(ChargingExplanation(inputs));
         }
 
-        if (FirstPositive(inputs.EstimatedTimeToTargetMinutes,
-                inputs.DiagnosticsTimeToTargetMinutes, inputs.EstimatedTimeToFullMinutes) is not { } minutes
-            || inputs.ChargingReportedAt is not { } reportedAt)
+        if (completion.RemainingMinutes is null || inputs.ChargingReportedAt is null)
         {
             return new DepartureAssessment(DepartureAssessmentCode.ChargingEstimateUnavailable);
         }
 
-        var completion = reportedAt.AddMinutes(minutes);
-        if (completion <= inputs.Now)
+        if (completion.EstimatedCompletion is not { } completionAt)
         {
             return new DepartureAssessment(DepartureAssessmentCode.EstimateNeedsNewReading);
         }
 
-        // The destination follows the first *present* target estimate, even when it is zero;
-        // the duration above follows the first positive one. This mirrors the source app.
-        var destination = (inputs.EstimatedTimeToTargetMinutes ?? inputs.DiagnosticsTimeToTargetMinutes ?? 0) > 0
+        // The destination follows the first *present* target estimate, even when it is zero; the
+        // duration follows the first positive one. This mirrors the source app.
+        var destination = completion.EstimateIsTargetBased
             ? ChargingEstimateDestinationCode.TargetPercentage
             : ChargingEstimateDestinationCode.FullCharge;
-        var verdict = completion <= inputs.Departure
+        var verdict = completionAt <= inputs.Departure
             ? DepartureAssessmentCode.FinishesBeforeDeparture
             : DepartureAssessmentCode.FinishesAfterDeparture;
         return new DepartureAssessment(verdict, destination);
-    }
-
-    private static int? FirstPositive(int? first, int? second, int? third)
-    {
-        if (first is > 0)
-        {
-            return first;
-        }
-
-        if (second is > 0)
-        {
-            return second;
-        }
-
-        return third is > 0 ? third : null;
     }
 
     private static DepartureAssessmentCode ChargingExplanation(DepartureAssessmentInputs inputs)

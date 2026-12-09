@@ -128,6 +128,11 @@ public sealed class TelemetryRecorder
         }
 
         privacyGate(preferences, trips, scope);
+        if (!preferences.Get(PreferenceKeys.StoreChargingHistory))
+        {
+            history.ClearChargingRecording(scope);
+        }
+
         var historyRevision = history.BeginWriter(scope);
         if (historyRevision is null)
         {
@@ -203,6 +208,12 @@ public sealed class TelemetryRecorder
 
     private bool RecordCharging(TelemetryRefresh refresh, ReadingSnapshot snapshot)
     {
+        if (!preferences.Get(PreferenceKeys.StoreChargingHistory))
+        {
+            history.ClearChargingRecording(refresh.Scope);
+            return false;
+        }
+
         var state = VehicleReadouts.ChargingStateOf(snapshot);
         if (state == DomainChargingState.Unknown || ReportedTime(snapshot, NowTelemetry.ChargingReportedAt) is not { } at
             || at > snapshot.FetchedAt.AddMinutes(2) || at < snapshot.FetchedAt.AddMinutes(-30))

@@ -10,8 +10,14 @@ public sealed class ChargingStatOrderTests
     public void SavedOrderKeepsKnownUniqueStatsAndAppendsTheDefaults()
     {
         var stored = ChargingStatOrder.Read("[\"target\",\"futureStat\",\"voltage\",\"target\"]");
-        ChargingStat[] expected = [ChargingStat.Target, ChargingStat.Voltage, ChargingStat.Connection,
-            ChargingStat.Power, ChargingStat.Draw, ChargingStat.Limit, ChargingStat.TimeToTarget];
+        ChargingStat[] expected =
+        [
+            ChargingStat.Target, ChargingStat.Voltage, ChargingStat.Connection,
+            ChargingStat.Type, ChargingStat.Draw, ChargingStat.Limit,
+            ChargingStat.PowerModule, ChargingStat.TimeToTarget, ChargingStat.TimeToMinSoc,
+            ChargingStat.AvgConsumption, ChargingStat.AvgSinceCharge, ChargingStat.EnergySinceCharge,
+            ChargingStat.Power
+        ];
         CollectionAssert.AreEqual(expected, stored);
         CollectionAssert.AreEqual(expected, ChargingStatOrder.Read(ChargingStatOrder.Write(stored)));
     }

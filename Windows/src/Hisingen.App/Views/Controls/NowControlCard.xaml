@@ -2,6 +2,7 @@
     x:Class="Hisingen.App.Views.NowControlCard"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Hisingen.App.Views"
     IsTabStop="False">
     <UserControl.Resources>
         <Style x:Key="NowCardStyle" TargetType="Button" BasedOn="{StaticResource HisControlCardStyle}" />
@@ -14,7 +15,7 @@
             <ColumnDefinition x:Name="EditColumn" Width="Auto" />
         </Grid.ColumnDefinitions>
         <!-- The card is the control: title and outline glyph, the state at 20 DIP, then the verb and arrow or a muted reason. -->
-        <Button
+        <local:NowControlButton
             x:Name="CardButton"
             Style="{StaticResource NowCardStyle}"
             MinHeight="136"
@@ -64,6 +65,7 @@
                             <Canvas Width="16" Height="16">
                                 <Path x:Name="IconLocks" Data="M3 7.5H13V14.5H3ZM5 7.5V5A3 3 0 0 1 11 5V7.5" Visibility="Collapsed" Fill="Transparent" Stroke="{Binding Foreground, ElementName=CardButton}" StrokeThickness="1.5" StrokeStartLineCap="Square" StrokeEndLineCap="Square" StrokeLineJoin="Miter" />
                                 <Path x:Name="IconLocksOpen" Data="M3 7.5H13V14.5H3ZM6 7.5V4.5A3 3 0 0 1 11.7 3" Visibility="Collapsed" Fill="Transparent" Stroke="{Binding Foreground, ElementName=CardButton}" StrokeThickness="1.5" StrokeStartLineCap="Square" StrokeEndLineCap="Square" StrokeLineJoin="Miter" />
+                                <Path x:Name="IconLocksUnknown" Data="M3 7.5H13V14.5H3ZM5 7.5V5A3 3 0 0 1 11 5V7.5M7 10.1A1.2 1.2 0 0 1 9.4 10.2C9.4 11.1 8.2 11.3 8.2 12.1M8.2 12.8V12.9" Visibility="Collapsed" Fill="Transparent" Stroke="{Binding Foreground, ElementName=CardButton}" StrokeThickness="1.25" StrokeStartLineCap="Square" StrokeEndLineCap="Square" StrokeLineJoin="Miter" />
                                 <Path x:Name="IconClimate" Data="M 6.9 6.9 A 1.3 1.3 0 1 0 9.1 9.1 A 1.3 1.3 0 1 0 6.9 6.9 Z M 6.9 6.9 C 4.5 5.8 4 3.2 5.5 2 C 7.1 0.8 9.7 2 9.4 3.9 C 9.2 5.2 8.1 6.2 6.9 6.9 Z M 9.1 6.9 C 10.2 4.5 12.8 4 14 5.5 C 15.2 7.1 14 9.7 12.1 9.4 C 10.8 9.2 9.8 8.1 9.1 6.9 Z M 9.1 9.1 C 11.5 10.2 12 12.8 10.5 14 C 8.9 15.2 6.3 14 6.6 12.1 C 6.8 10.8 7.9 9.8 9.1 9.1 Z M 6.9 9.1 C 5.8 11.5 3.2 12 2 10.5 C 0.8 8.9 2 6.3 3.9 6.6 C 5.2 6.8 6.2 7.9 6.9 9.1 Z" Visibility="Collapsed" Fill="Transparent" Stroke="{Binding Foreground, ElementName=CardButton}" StrokeThickness="1.25" StrokeStartLineCap="Square" StrokeEndLineCap="Square" StrokeLineJoin="Miter" />
                                 <Path x:Name="IconCharging" Data="M6 1.5V4.5M10 1.5V4.5M4 4.5H12V7.5A4 4 0 0 1 4 7.5ZM8 11.5V14.5" Visibility="Collapsed" Fill="Transparent" Stroke="{Binding Foreground, ElementName=CardButton}" StrokeThickness="1.5" StrokeStartLineCap="Square" StrokeEndLineCap="Square" StrokeLineJoin="Miter" />
                                 <Path x:Name="IconChargeLimit" Data="M1.5 4.5H12.5V11.5H1.5ZM14.5 6.5V9.5M4 8H9" Visibility="Collapsed" Fill="Transparent" Stroke="{Binding Foreground, ElementName=CardButton}" StrokeThickness="1.5" StrokeStartLineCap="Square" StrokeEndLineCap="Square" StrokeLineJoin="Miter" />
@@ -144,7 +146,7 @@
                         Visibility="Collapsed" />
                 </Grid>
             </Grid>
-        </Button>
+        </local:NowControlButton>
         <!-- A separate pencil beside the card, never nested in it. -->
         <Button
             x:Name="EditButton"

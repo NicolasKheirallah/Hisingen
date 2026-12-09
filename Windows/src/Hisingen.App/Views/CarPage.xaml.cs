@@ -34,6 +34,7 @@ public sealed partial class CarPage : Page
 
     private readonly ObservableCollection<CarSpecificationRow> rows = [];
     private readonly ObservableCollection<CarInfoSection> sectionItems = [];
+    private TabComposition composition = TabComposition.Default;
     private readonly ObservableCollection<CarSpecFigure> specFigures = [];
     private IReadOnlyList<CarInfoSection> allSections = [];
     private CarInfoDetails? details;
@@ -66,18 +67,26 @@ public sealed partial class CarPage : Page
         ReportMenu.Content = Text("Car.Info.Report", "Report");
 
         AutomationProperties.SetName(HeroPanel, Text("Car.Info.Hero.Name", "Vehicle presentation"));
-        AutomationProperties.SetName(CopyVinButton, Text("Car.Info.CopyVin", "Copy VIN"));
-        CopyVinButton.Content = Text("Car.Info.CopyVin", "Copy VIN");
+        AutomationProperties.SetName(CopyVinButton, Text("Car.Info.CopyVinButton", "Copy VIN"));
+        CopyVinButton.Content = Text("Car.Info.CopyVinButton", "Copy VIN");
         AutomationProperties.SetHelpText(CopyVinButton,
-            Text("Car.Info.CopyVin.Help", "Copies the VIN unless privacy redaction withholds it"));
-        VinLabel.Text = Text("Car.Info.VinLabel", "VIN · shown in full when copied");
+            Text("Car.Info.CopyVinHelp", "Copies the VIN unless privacy redaction withholds it"));
+        VinLabel.Text = Text("Car.Info.VinLabel", "VIN");
         AutomationProperties.SetName(CopyReportButton, Text("Car.Info.CopyReport", "Copy vehicle report"));
+        AutomationProperties.SetName(ShareReportButton, Text("Car.Info.ShareReport", "Share vehicle report"));
+        AutomationProperties.SetName(SaveReportButton, Text("Car.Info.SaveReport", "Save vehicle report as PDF"));
         AutomationProperties.SetName(CopyHandoverButton, Text("Car.Info.HandoverPack", "Copy handover pack"));
+        AutomationProperties.SetName(ExportHandoverButton, Text("Car.Info.ExportHandover", "Export handover folder"));
         AutomationProperties.SetName(ExportPassportButton, Text("Car.Info.ExportPassport", "Copy factory passport CSV"));
+        AutomationProperties.SetName(SavePassportButton, Text("Car.Info.SavePassport", "Save factory passport CSV"));
         AutomationProperties.SetName(ExportAwardButton, Text("Car.Info.ExportAward", "Copy award passport CSV"));
         CopyReportButton.Text = Text("Car.Info.CopyReport", "Copy report");
+        ShareReportButton.Text = Text("Car.Info.ShareReport", "Share report");
+        SaveReportButton.Text = Text("Car.Info.SaveReport", "Save report (PDF)");
         CopyHandoverButton.Text = Text("Car.Info.HandoverPack", "Copy handover pack");
+        ExportHandoverButton.Text = Text("Car.Info.ExportHandover", "Export handover folder");
         ExportPassportButton.Text = Text("Car.Info.ExportPassport", "Passport CSV");
+        SavePassportButton.Text = Text("Car.Info.SavePassport", "Save passport CSV");
         ExportAwardButton.Text = Text("Car.Info.ExportAward", "Award CSV");
         AllSegmentButton.Content = Text("Car.Filter.All", "All");
         AccessSegmentButton.Content = Text("Car.Filter.Access", "Access");
@@ -93,11 +102,60 @@ public sealed partial class CarPage : Page
         AutomationProperties.SetName(HeroInteriorButton, Text("Car.Info.View.Interior", "Interior view"));
         HeroExteriorButton.Content = Text("Car.Info.View.Exterior", "Exterior");
         HeroInteriorButton.Content = Text("Car.Info.View.Interior", "Interior");
+        InteriorPlaceholderTitle.Text = Text("Car.Info.View.Interior", "Interior view");
+        InteriorPlaceholderDetail.Text = CarInfoText.NoInteriorImage;
+        AutomationProperties.SetName(HeroInteriorPlaceholder,
+            Text("Car.Info.InteriorPlaceholder.Name", "Interior view placeholder"));
+        AutomationProperties.SetHelpText(HeroInteriorPlaceholder, CarInfoText.NoInteriorImage);
 
         UpdateSegmentVisuals();
         SizeChanged += OnPageSizeChanged;
         Rebuild();
     }
+
+    /// <summary>
+    /// Applies the saved Car composition. A section the reader switched off leaves the page and
+    /// the jump menu; one switched back on returns on the next presentation.
+    /// </summary>
+    public void ApplyTabComposition(TabComposition value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        composition = value;
+        RebuildSections();
+        RebuildMenu();
+        Refresh();
+    }
+
+    private bool Composed(string anchorId) =>
+        CompositionItem(anchorId) is not { } item || composition.Shows(item, TabRef.Info);
+
+    private static TabItemId? CompositionItem(string anchorId) => anchorId switch
+    {
+        "parking" => TabItemId.InfoLocation,
+        "openings" => TabItemId.InfoDoors,
+        "tyres" => TabItemId.InfoTyres,
+        "fluids" => TabItemId.InfoFluids,
+        "lighting" => TabItemId.InfoFluids,
+        "brakes" => TabItemId.InfoFluids,
+        "interior" => TabItemId.InfoInterior,
+        "climate" => TabItemId.InfoInterior,
+        "exterior" => TabItemId.InfoExterior,
+        "powertrain" => TabItemId.InfoPowertrain,
+        "trip-computer" => TabItemId.InfoTrip,
+        "connectivity" => TabItemId.InfoConnectivity,
+        "weather" => TabItemId.InfoWeather,
+        "air-quality" => TabItemId.InfoAirQuality,
+        "service" => TabItemId.InfoService,
+        "warranty" => TabItemId.InfoWarranty,
+        "ota" => TabItemId.InfoSoftware,
+        "battery-health" => TabItemId.InfoBatteryHealth,
+        "battery-diagnostics" => TabItemId.InfoBatteryDiagnostics,
+        "activity" => TabItemId.InfoActivity,
+        "timestamp-details" => TabItemId.InfoFreshness,
+        "capabilities" => TabItemId.InfoCapabilities,
+        "factory-passport" => TabItemId.InfoFactoryBuild,
+        _ => TabCatalog.Resolve("info-" + anchorId)
+    };
 
     private static FormatPolicy CreateFormat() =>
         new(LocaleCatalog.Resolve(CultureInfo.CurrentUICulture.Name));
@@ -258,6 +316,11 @@ public sealed partial class CarPage : Page
             LocationConsentEnabled = consent;
         }
 
+        if (supplied?.StudioImages is not { } images || !images.ContainsKey("interior"))
+        {
+            heroView = "exterior";
+        }
+
         QueueRebuild();
     }
 
@@ -336,7 +399,8 @@ public sealed partial class CarPage : Page
 
     public Visibility GateNoticeVisibility => VisibleWhen(StatusSummaryText.Length > 0 && !isLoading);
 
-    public Visibility HeroVisibility => VisibleWhen(CanExposeIdentity);
+    public Visibility HeroVisibility => VisibleWhen(CanExposeIdentity
+        && composition.Shows(TabItemId.InfoOverview, TabRef.Info));
 
     public Visibility SegmentVisibility => VisibleWhen(HasContent);
 
@@ -408,8 +472,8 @@ public sealed partial class CarPage : Page
     }
 
     /// <summary>
-    /// The VIN as the page draws it: the first five and last four characters, the middle masked.
-    /// Copy and the exports still take the full VIN from <see cref="VinTextValue"/>.
+    /// The VIN as the page draws it: full unless privacy redaction is on, when a fixed marker
+    /// replaces it. Copy and the exports take the same value from <see cref="VinTextValue"/>.
     /// </summary>
     public string VinDisplayText
     {
@@ -422,7 +486,7 @@ public sealed partial class CarPage : Page
 
             return PrivacyRedactionEnabled
                 ? CarInfoText.Redacted
-                : IdentityProjection.DisplayVin;
+                : IdentityProjection.Vin;
         }
     }
 
@@ -461,16 +525,16 @@ public sealed partial class CarPage : Page
         }
     }
 
-    public string HeroUnavailableText => HasStudioImages
+    public string HeroUnavailableText => HasStudioImages || HasInteriorPlaceholder
         ? string.Empty
         : CarInfoText.NoImage;
 
     public Visibility HeroUnavailableVisibility =>
         VisibleWhen(HeroUnavailableText.Length > 0 && CanExposeIdentity);
 
-    public bool HeroSelectorEnabled => CanExposeIdentity && HasStudioImages;
+    public bool HeroSelectorEnabled => CanExposeIdentity;
 
-    public string HeroViewText => HasStudioImages
+    public string HeroViewText => HasStudioImages || HasInteriorPlaceholder
         ? heroView
         : string.Empty;
 
@@ -478,6 +542,32 @@ public sealed partial class CarPage : Page
         CanExposeIdentity
         && !PrivacyRedactionEnabled
         && details?.StudioImages is { Count: > 0 };
+
+    private bool HasInteriorImage =>
+        HasStudioImages && details!.StudioImages!.ContainsKey("interior");
+
+    private bool HasExteriorImage =>
+        HasStudioImages && details!.StudioImages!.ContainsKey("exterior");
+
+    /// <summary>
+    /// Every identifiable car gets an interior view: the provider image when one was downloaded,
+    /// otherwise the page's own interior drawing. It is never passed off as a vehicle photograph.
+    /// </summary>
+    private bool HasInteriorPlaceholder =>
+        CanExposeIdentity && !PrivacyRedactionEnabled;
+
+    private bool HasInteriorView => HasInteriorImage || HasInteriorPlaceholder;
+
+    public Visibility HeroInteriorPlaceholderVisibility =>
+        VisibleWhen(CanExposeIdentity && HasInteriorPlaceholder
+            && heroView == "interior" && !HasInteriorImage);
+
+    public Visibility HeroPictureHostVisibility =>
+        VisibleWhen(CanExposeIdentity
+            && !(HasInteriorPlaceholder && heroView == "interior" && !HasInteriorImage));
+
+    public string InteriorPlaceholderAutomationName =>
+        Text("Car.Info.InteriorPlaceholder.Name", "Interior view placeholder");
 
     public string RedactionNoteText => PrivacyRedactionEnabled
         ? Text("Car.Info.RedactionNote", "Privacy redaction is on. VIN, registration and precise location are withheld.")
@@ -607,7 +697,7 @@ public sealed partial class CarPage : Page
             Specifications, Build, details,
             SignedIn, FeaturesEnabled, CapabilitySupported, SupportedCategories,
             VehicleSleeping, LocationConsentEnabled, PrivacyRedactionEnabled,
-            Now, AgeWithTime, (key, fallback) => Text(key, fallback))
+            Now, format, AgeWithTime, (key, fallback) => Text(key, fallback))
             .OrderBy(PresentationRank)
             .ToArray();
 
@@ -634,6 +724,12 @@ public sealed partial class CarPage : Page
                 section.NavigationLabel = Text(
                     "Car.Info.OpenCapabilityMatrix", "Open capability matrix");
             }
+            else if (section.AnchorId is "warranty" or "battery-health")
+            {
+                section.SettingsDestination = "vehicleReferences";
+                section.NavigationLabel = Text(
+                    "Car.Info.EditVehicleReferences", "Edit vehicle references");
+            }
 
             foreach (var row in section.Rows)
             {
@@ -659,11 +755,15 @@ public sealed partial class CarPage : Page
     private static int PresentationRank(CarInfoSection section) => section.AnchorId switch
     {
         "parking" => 0,
+        "openings" => 1,
         "tyres" => 2,
         "service" => 3,
         "ota" => 4,
         "battery-health" => 5,
         "battery-diagnostics" => 6,
+        "climate" => 7,
+        "weather" => 8,
+        "brakes" => 9,
         "timestamp-details" => 100,
         _ => 10 + CarInfoText.GroupIndex(section.Group)
     };
@@ -671,9 +771,23 @@ public sealed partial class CarPage : Page
     /// <summary>The spec headings for the sections the car page names. Other sections keep their catalogue title.</summary>
     private string? PresentationTitle(string anchorId) => anchorId switch
     {
+        "identity" => Text("CarSectionIdentity.Text", "Factory build & identity"),
         "parking" => Text("CarSectionParking.Text", "Parking and access"),
+        "openings" => Text("CarSectionOpenings.Text", "Doors & openings"),
+        "tyres" => Text("CarSectionTyres.Text", "Tyres"),
+        "fluids" => Text("CarSectionFluids.Text", "Fluids"),
+        "lighting" => Text("CarSectionLighting.Text", "Lighting"),
+        "powertrain" => Text("CarSectionPowertrain.Text", "Powertrain and specs"),
+        "exterior" => Text("CarSectionExterior.Text", "Exterior and styling"),
+        "interior" => Text("CarSectionInterior.Text", "Interior and cabin"),
+        "connectivity" => Text("CarSectionConnectivity.Text", "Connectivity and wake"),
         "service" => Text("CarSectionService.Text", "Service"),
+        "warranty" => Text("CarSectionWarranty.Text", "Warranty and protection"),
         "ota" => Text("CarSectionSoftware.Text", "Software"),
+        "capabilities" => Text("CarSectionCapabilities.Text", "Vehicle capabilities"),
+        "climate" => Text("CarSectionClimate.Text", "Cabin climate"),
+        "weather" => Text("CarSectionWeather.Text", "Ambient conditions"),
+        "brakes" => Text("CarSectionBrakes.Text", "Brake pads"),
         "timestamp-details" => Text("CarSectionReadingTimes.Text", "Reading times"),
         _ => null
     };
@@ -701,7 +815,7 @@ public sealed partial class CarPage : Page
             : unavailable;
 
         var odometer = details?.Warranty?.OdometerKm is { } km
-            ? string.Format(CultureInfo.CurrentCulture, "{0:N0} km", km)
+            ? format.FormatDistance(km, decimals: 0)
             : details?.Card("trip-computer")?.Rows
                 .FirstOrDefault(row => row.Label.Contains("odometer", StringComparison.OrdinalIgnoreCase))?.Value
               ?? unavailable;
@@ -813,7 +927,8 @@ public sealed partial class CarPage : Page
         sectionItems.Clear();
         string? previousGroup = null;
         foreach (var section in allSections.Where(MatchesSegment).Where(section =>
-            CanExposeIdentity || !FunctionalUxPresentation.IsCarIdentitySection(section.AnchorId)))
+            Composed(section.AnchorId)
+            && (CanExposeIdentity || !FunctionalUxPresentation.IsCarIdentitySection(section.AnchorId))))
         {
             section.ShowsGroupHeading = !string.Equals(section.Group, previousGroup, StringComparison.Ordinal);
             previousGroup = section.Group;
@@ -1022,19 +1137,24 @@ public sealed partial class CarPage : Page
 
     private void HeroViewClick(object sender, RoutedEventArgs e)
     {
-        if (!HasStudioImages)
+        var requested = (sender as FrameworkElement)?.Tag as string ?? "exterior";
+        if (requested == "interior" && !HasInteriorView)
         {
             reportNoticeText = CarInfoText.NoImage;
             Refresh();
             return;
         }
 
-        heroView = (sender as FrameworkElement)?.Tag as string ?? "exterior";
+        heroView = requested;
         ShowHeroImage();
         Refresh();
     }
 
-    /// <summary>The supplied studio image for the chosen view, or the model's outline without one.</summary>
+    /// <summary>
+    /// The supplied image for the chosen view, or the model's outline for the exterior. An interior
+    /// view without a downloaded picture draws the page-owned placeholder instead of an exterior
+    /// outline dressed up as an interior.
+    /// </summary>
     private void ShowHeroImage()
     {
         if (!CanExposeIdentity)
@@ -1044,16 +1164,23 @@ public sealed partial class CarPage : Page
             return;
         }
 
-        CarPicture.ModelName = ModelNameText;
+        var interiorWithoutImage = HasInteriorPlaceholder && heroView == "interior" && !HasInteriorImage;
+        CarPicture.ModelName = interiorWithoutImage ? null : ModelNameText;
         CarPicture.Image = HasStudioImages && details?.StudioImages is { } images
             && images.TryGetValue(heroView, out var uri)
                 ? uri
                 : null;
     }
 
-    /// <summary>The view choice only appears when studio images exist for the car.</summary>
+    /// <summary>The view choice appears whenever the car has an exterior or an interior view.</summary>
     public Visibility HeroSelectorVisibility =>
-        VisibleWhen(CanExposeIdentity && HasStudioImages);
+        VisibleWhen(HasInteriorView || HasExteriorImage);
+
+    public Visibility HeroExteriorVisibility =>
+        VisibleWhen(CanExposeIdentity && (HasExteriorImage || HasInteriorView));
+
+    public Visibility HeroInteriorVisibility =>
+        VisibleWhen(HasInteriorView);
 
     private void CopyVinClick(object sender, RoutedEventArgs e)
     {
@@ -1078,11 +1205,49 @@ public sealed partial class CarPage : Page
             return;
         }
 
-        var text = CarInfoExporter.VehicleReport(
-            TitleTextValue, VinTextValue,
-            allSections, Now, AgeWithTime, PrivacyRedactionEnabled);
-        CopyToClipboard(text, Text("Car.Info.Report.Copied", "Vehicle report copied to clipboard"));
+        CopyToClipboard(ReportText(), Text("Car.Info.ReportCopied", "Vehicle report copied to clipboard"));
     }
+
+    private void ShareReportClick(object sender, RoutedEventArgs e)
+    {
+        if (!CanExposeIdentity)
+        {
+            return;
+        }
+
+        var (_, error) = CarExportService.Share(
+            Text("Car.Info.ReportTitle", "Hisingen vehicle report"), ReportText(), WindowHandle);
+        reportNoticeText = error
+            ?? Text("Car.Info.ReportShared", "Vehicle report sent to the share sheet");
+        Refresh();
+    }
+
+    private async void SaveReportClick(object sender, RoutedEventArgs e)
+    {
+        if (!CanExposeIdentity)
+        {
+            return;
+        }
+
+        var title = TitleTextValue;
+        var pdf = CarReportPdf.FromText(title, ReportText(), Now);
+        var (done, error) = await CarExportService.SaveBytesAsync(
+            WindowHandle,
+            CarReportPdf.SuggestedFileName(title, Now),
+            Text("Car.Info.PdfLabel", "PDF document"),
+            ".pdf",
+            pdf);
+        reportNoticeText = error ?? (done
+            ? Text("Car.Info.ReportSaved", "Vehicle report saved as PDF")
+            : string.Empty);
+        Refresh();
+    }
+
+    private string ReportText() => CarInfoExporter.VehicleReport(
+        TitleTextValue, VinTextValue,
+        allSections, Now, AgeWithTime, PrivacyRedactionEnabled);
+
+    private nint WindowHandle => (Application.Current as App)?.CarWindowHandle ?? 0;
 
     private void CopyHandoverClick(object sender, RoutedEventArgs e)
     {
@@ -1095,6 +1260,43 @@ public sealed partial class CarPage : Page
             TitleTextValue, VinTextValue,
             allSections, Now, AgeWithTime, PrivacyRedactionEnabled);
         CopyToClipboard(text, Text("Car.Info.Handover.Copied", "Handover pack copied to clipboard"));
+    }
+
+    private async void ExportHandoverClick(object sender, RoutedEventArgs e)
+    {
+        if (!CanExposeIdentity || details is not { } supplied)
+        {
+            return;
+        }
+
+        var pack = CarHandoverPackBuilder.Build(new CarHandoverInput(
+            ModelNameText.Length == 0 ? null : ModelNameText,
+            ModelYearValue.Length == 0 ? null : ModelYearValue,
+            VinTextValue,
+            IncludesIdentifiers: !PrivacyRedactionEnabled,
+            format,
+            Now,
+            RegistrationNumber: Build?.RegistrationNumber,
+            InternalVehicleIdentifier: Build?.InternalVehicleIdentifier,
+            FactorySpecificationCode: Build?.FactorySpecificationCode,
+            BuildWeek: Build?.BuildWeekLabel,
+            Market: Build?.Market,
+            ExteriorColour: Build?.ExteriorColour,
+            Upholstery: Build?.Upholstery,
+            OdometerKm: supplied.OdometerKm ?? supplied.Warranty?.OdometerKm,
+            BatteryHealth: supplied.BatteryHealth,
+            Service: supplied.Service,
+            Warranty: supplied.Warranty,
+            Sessions: supplied.HandoverSessions,
+            Trips: supplied.HandoverTrips,
+            ReportText: ReportText(),
+            LastReadingAt: supplied.LastReadingAt));
+
+        var (done, error) = await CarExportService.ExportFolderAsync(WindowHandle, pack);
+        reportNoticeText = error ?? (done
+            ? Text("Car.Info.Handover.Exported", "Handover folder written")
+            : string.Empty);
+        Refresh();
     }
 
     private void ExportPassportClick(object sender, RoutedEventArgs e)
@@ -1115,6 +1317,31 @@ public sealed partial class CarPage : Page
 
         var csv = CarInfoExporter.PassportCsv(section.Title, section.Rows, Now, AgeWithTime, PrivacyRedactionEnabled);
         CopyToClipboard(csv, Text("Car.Info.Passport.Copied", "Factory passport CSV copied to clipboard"));
+    }
+
+    private async void SavePassportClick(object sender, RoutedEventArgs e)
+    {
+        if (!CanExposeIdentity)
+        {
+            return;
+        }
+
+        var section = allSections.FirstOrDefault(candidate =>
+            string.Equals(candidate.AnchorId, "factory-passport", StringComparison.Ordinal));
+        if (section is null || section.Rows.All(row => !row.HasValue))
+        {
+            reportNoticeText = Text("Car.Info.Passport.None", "No factory passport was reported");
+            Refresh();
+            return;
+        }
+
+        var csv = CarInfoExporter.PassportCsv(section.Title, section.Rows, Now, AgeWithTime, PrivacyRedactionEnabled);
+        var (done, error) = await CarExportService.SaveTextAsync(
+            WindowHandle, "hisingen-factory-passport", Text("Car.Info.CsvLabel", "CSV document"), ".csv", csv);
+        reportNoticeText = error ?? (done
+            ? Text("Car.Info.Passport.Saved", "Factory passport CSV saved")
+            : string.Empty);
+        Refresh();
     }
 
     private void ExportAwardClick(object sender, RoutedEventArgs e)

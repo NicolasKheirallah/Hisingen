@@ -4,6 +4,7 @@ using Hisingen.App.Platform;
 using Hisingen.App.Views;
 using Hisingen.App.Views.Settings;
 using Hisingen.Domain;
+using Hisingen.Persistence.Energy;
 using Hisingen.Persistence.Http;
 using Hisingen.Persistence.Preferences;
 using Hisingen.Persistence.Refresh;
@@ -17,6 +18,9 @@ public sealed partial class App
         TypedHttpClientFactory.Default.CreateClient(ClientNames.Spot);
     private sealed record SpotPrices(string Zone, DateTimeOffset CheckedAt, IReadOnlyList<PlannerPriceSlot> Slots);
     private SpotPrices? spotPrices;
+    private sealed record EuropeanSpotCache(
+        string Zone, string Currency, DateTimeOffset CheckedAt, IReadOnlyList<PlannerPriceSlot> Slots);
+    private EuropeanSpotCache? europeanSpotPrices;
     private readonly SemaphoreSlim settingsPriceGate = new(1, 1);
 
     internal async Task RefreshEnergySettingsAsync()
@@ -58,6 +62,7 @@ public sealed partial class App
 
         if (TryGetPreference(SettingsPreferences.MarketCountry, "sweden") != "sweden")
         {
+            await RefreshEuropeanSpotPricesAsync(token).ConfigureAwait(false);
             return;
         }
 
@@ -83,10 +88,57 @@ public sealed partial class App
         if (combined.Length > 0 || recheck?.Zone != zone)
         {
             spotPrices = new(zone, now, combined);
+            if (combined.Length > 0)
+            {
+                PersistEnergyPrices(EnergyPriceKinds.SwedishSpot, zone.Trim(), "SEK", now,
+                    combined.Select(slot => new PriceSlot(slot.Start, slot.End, slot.SekPerKwh, null, "Spot"))
+                        .ToArray());
+            }
         }
         else
         {
             spotPrices = recheck with { CheckedAt = now };
+        }
+    }
+
+    /// <summary>
+    /// The European automatic series. The ENTSO-E client already bounds its own cache; this one
+    /// keeps the retail-priced slots between refreshes and never borrows a Swedish series. A
+    /// missing token or zone leaves the cache untouched, so Plan can refuse explicitly.
+    /// </summary>
+    private async Task RefreshEuropeanSpotPricesAsync(CancellationToken token)
+    {
+        if (EuropeanSpotZoneFromPreference() is not { } zone)
+        {
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var recheck = europeanSpotPrices;
+        if (recheck is { } saved && saved.Zone == zone.RawValue()
+            && now - saved.CheckedAt < TimeSpan.FromMinutes(60))
+        {
+            return;
+        }
+
+        var (slots, fetchedCurrency) = await FetchEuropeanSpotSlotsAsync(token).ConfigureAwait(false);
+        if (slots.Count > 0)
+        {
+            var currency = string.IsNullOrWhiteSpace(fetchedCurrency)
+                ? zone.CurrencyCode() : fetchedCurrency;
+            europeanSpotPrices = new(zone.RawValue(), currency, now, slots);
+            if (credentials?.Read(EntsoeGrant) is { Length: > 0 } storedToken)
+            {
+                PersistEnergyPrices(EnergyPriceKinds.EuropeanSpot,
+                    EnergyPriceCache.Identity(zone.RawValue(), storedToken),
+                    currency, now,
+                    slots.Select(slot => new PriceSlot(slot.Start, slot.End, slot.SekPerKwh, null,
+                        "ENTSO-E " + zone.RawValue())).ToArray());
+            }
+        }
+        else if (recheck is { } cached && cached.Zone == zone.RawValue())
+        {
+            europeanSpotPrices = cached with { CheckedAt = now };
         }
     }
 
@@ -132,13 +184,45 @@ public sealed partial class App
         }
     }
 
+    /// <summary>
+    /// Carries the selected car's command capabilities, enabled permissions, engine state and
+    /// software reading into Plan. Null means "not known" and leaves the host-supplied gate in
+    /// charge; an empty set is a real answer and hides the controls the car cannot run.
+    /// </summary>
+    private PlanFigures ApplyPlanContext(PlanFigures figures, ReadingSnapshot? reading)
+    {
+        var scope = session?.SelectedScope();
+        var software = scope is null ? null : CarDataOf(scope)?.Software;
+        var supported = scope is null
+            ? null
+            : CommandCapabilitiesFor(scope)
+                .Where(command => commandSink?.Supports(command, scope) == true)
+                .ToHashSet();
+        return figures with
+        {
+            SupportedCommands = supported,
+            EnabledFeatures = EnabledFeaturesOf(),
+            EngineRunning = Number(reading, NowTelemetry.EngineRunning) is { } engine && engine != 0,
+            Software = software is null ? null : new PlanSoftwareStatus(
+                software.Version,
+                software.State,
+                software.ScheduledAt,
+                software.State is "Downloaded" or "Deferred" or "Scheduled",
+                software.State is "Downloaded" or "Deferred" or "Scheduled",
+                software.State == "Scheduled")
+        };
+    }
+
     private PlanFigures ApplyPlannerPrices(PlanFigures figures, ReadingSnapshot? reading,
         double? battery, int? target, DateTimeOffset now, FleetVehicle? vehicle, bool stale)
     {
+        figures = ApplyPlanContext(figures, reading);
         if (!EnabledFeaturesOf().Contains(AppFeatures.Id(AppFeature.ChargingDetails)))
         {
             return figures;
         }
+
+        BackfillEnergyPrices();
 
         var automatic = TryGetPreference(SettingsPreferences.RateMode, "fixed") == "automatic";
         var useTibber = automatic && TryGetPreference(SettingsPreferences.ElectricityProvider, "other") == "tibber";
@@ -150,28 +234,84 @@ public sealed partial class App
             ? savedTibber : null;
         var selectedZone = TryGetPreference(SettingsPreferences.PriceZone, "SE3");
         var sweden = TryGetPreference(SettingsPreferences.MarketCountry, "sweden") == "sweden";
+        var europeanZone = automatic && !useTibber && !sweden
+            ? EuropeanSpotZoneFromPreference() : null;
+        var europeanConfigured = europeanZone is not null
+            && credentials?.Read(EntsoeGrant) is { Length: > 0 };
+        var europeanCache = europeanConfigured && europeanZone is { } cachedZone
+            && europeanSpotPrices is { } savedEuropean && savedEuropean.Zone == cachedZone.RawValue()
+            ? savedEuropean : null;
         var planningZone = selectedTibberHome is { TimeZone: { Length: > 0 } homeZone }
             && GridTariffZones.TryZoneFor(homeZone, out var supplierZone)
             ? supplierZone
-            : sweden || useTibber
-                ? Stockholm
-                : AppDisplayPreferences.CreateFormatPolicy(preferences).HomeZone;
+            : europeanConfigured && europeanZone is { } priceZone
+                ? priceZone.Zone()
+                : sweden || useTibber
+                    ? Stockholm
+                    : AppDisplayPreferences.CreateFormatPolicy(preferences).HomeZone;
         var policy = new ElectricityRatePolicy(ElectricityRateMode.Automatic,
             TryGetPreference(SettingsPreferences.Markup, 0d), TryGetPreference(SettingsPreferences.OtherCharges, 0d),
             TryGetPreference(PreferenceKeys.ElectricityIncludesVat, false));
-        var source = useTibber ? "Tibber" : automatic ? selectedZone : Localized("NowFixedTariff", "Fixed tariff");
-        IReadOnlyList<PlannerPriceSlot> slots = automatic
-            ? useTibber ? selectedSupplier?.Slots.Select(slot => slot.ToPlannerSlot()).ToArray() ?? []
-            : (sweden && spotPrices is { } cached && cached.Zone == selectedZone
-                ? cached.Slots.Select(slot => slot with { SekPerKwh = policy.RetailPrice(slot.SekPerKwh) }).ToArray() : [])
-            : ChargingPlannerSupport.FixedSeries(TryGetPreference(PreferenceKeys.ElectricityPricePerKwh, 0d), now,
+        var source = useTibber
+            ? selectedSupplier is { } supplier && !EnergyCurrencyGuard.IsSek(supplier.Currency)
+                ? "Tibber (" + supplier.Currency + ")"
+                : "Tibber"
+            : !automatic ? Localized("NowFixedTariff", "Fixed tariff")
+            : sweden ? selectedZone
+            : europeanConfigured && europeanZone is { } namedZone ? "ENTSO-E " + namedZone.RawValue()
+            : Localized("NowEuropeanSpotNotConfigured", "European spot not configured");
+        IReadOnlyList<PlannerPriceSlot> slots;
+        if (!automatic)
+        {
+            slots = ChargingPlannerSupport.FixedSeries(TryGetPreference(PreferenceKeys.ElectricityPricePerKwh, 0d), now,
                 TryGetPreference(SettingsPreferences.NightTariff, false)
                     ? TryGetPreference(SettingsPreferences.NightPrice, 0d) : null,
                 TryGetPreference(SettingsPreferences.NightStart, 22),
                 TryGetPreference(SettingsPreferences.NightEnd, 6), zone: planningZone);
+        }
+        else if (useTibber)
+        {
+            // Only a SEK series (native or converted with an explicit rate) may enter the SEK
+            // planner. A non-SEK home keeps its own currency visible and contributes no price.
+            slots = selectedSupplier is { } tibberSupplier && EnergyCurrencyGuard.IsSek(tibberSupplier.Currency)
+                ? tibberSupplier.Slots.Select(slot => slot.ToPlannerSlot()).ToArray()
+                : [];
+        }
+        else if (sweden)
+        {
+            slots = spotPrices is { } cached && cached.Zone == selectedZone
+                ? cached.Slots.Select(slot => slot with { SekPerKwh = policy.RetailPrice(slot.SekPerKwh) }).ToArray()
+                : [];
+        }
+        else
+        {
+            slots = europeanCache is { } marketCache
+                ? marketCache.Slots
+                    .Select(slot => slot with { SekPerKwh = policy.RetailPrice(slot.SekPerKwh) })
+                    .ToArray()
+                : [];
+        }
         if (automatic && TryGetPreference(SettingsPreferences.PriceContract, "quarterHour") == "hourly")
         {
             slots = ChargingPlannerSupport.HourlySeries(slots);
+        }
+
+        // The grid company's transfer fee is billed in the meter's own currency and is already
+        // VAT-inclusive. It lands after the retail series and its fixed other-charges amount, so
+        // that amount is not charged a second time. A supplier priced in another currency keeps
+        // its published numbers rather than mixing two markets' money.
+        var gridTariff = preferences is { } tariffStore
+            ? SettingsPreferences.ReadGridTariff(tariffStore)
+            : GridTariff.None;
+        var priceCurrency = selectedSupplier?.Currency
+            ?? (automatic
+                ? sweden ? "SEK" : europeanCache?.Currency ?? europeanZone?.CurrencyCode()
+                : null);
+        if (gridTariff.HasFee
+            && (priceCurrency is null
+                || string.Equals(priceCurrency, gridTariff.CurrencyCode, StringComparison.OrdinalIgnoreCase)))
+        {
+            slots = PlanGridFee.Apply(slots, gridTariff);
         }
 
         slots = slots
@@ -201,7 +341,10 @@ public sealed partial class App
 
         var needed = capacity is > 0 and { } kwh
             ? ChargingPlannerSupport.NeededEnergyKwh(battery, target, kwh) : 0d;
-        var window = ChargingPlanner.CheapestWindow(slots, now, needed, power, TimeSpan.FromMinutes(15));
+        var contract = TryGetPreference(SettingsPreferences.PriceContract, "quarterHour");
+        var granularity = automatic && contract == "quarterHour"
+            ? TimeSpan.FromMinutes(15) : TimeSpan.FromHours(1);
+        var window = ChargingPlanner.CheapestWindow(slots, now, needed, power, granularity);
         var day = TimeZoneInfo.ConvertTime(now, planningZone).Date;
         DateTimeOffset Midnight(DateTime date) => GridTariffZones.ResolveWallTime(
             new DateTime(date.Year, date.Month, date.Day, 0, 0, 0, DateTimeKind.Unspecified),
@@ -222,7 +365,9 @@ public sealed partial class App
             .ToArray();
         var hasPriceBars = bars.Length > 0;
         var notice = price is null
-            ? PlanPlannerNotice.PricesUnavailable
+            ? automatic && !useTibber && !sweden && !europeanConfigured
+                ? PlanPlannerNotice.SpotNotConfigured
+                : PlanPlannerNotice.PricesUnavailable
             : window is null && needed > 0
                 ? PlanPlannerNotice.ChargeLongerThanOutlook
                 : PlanPlannerNotice.None;
@@ -242,7 +387,11 @@ public sealed partial class App
                 ? Localized("NowPlannerMeasuredWallPower", "Measured wall power")
                 : Localized("NowPlannerConfiguredPower", "Configured charging power")),
             PriceUnit = selectedSupplier?.Currency
-                ?? (automatic ? "SEK" : TryGetPreference(PreferenceKeys.ElectricityCurrencySymbol, "kr")),
+                ?? (automatic
+                    ? sweden ? "SEK" : europeanCache?.Currency
+                        ?? europeanZone?.CurrencyCode()
+                        ?? TryGetPreference(PreferenceKeys.ElectricityCurrencySymbol, "kr")
+                    : TryGetPreference(PreferenceKeys.ElectricityCurrencySymbol, "kr")),
             Notice = notice
         };
     }

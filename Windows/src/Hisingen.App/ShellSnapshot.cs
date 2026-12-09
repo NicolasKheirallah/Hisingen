@@ -44,7 +44,8 @@ internal sealed record ShellHistoryData(
     string? ReadError,
     IReadOnlyList<LogSessionDetail>? SessionDetails = null,
     IReadOnlyList<OdometerSample>? OdometerSamples = null,
-    IReadOnlyList<LogMeterReading>? BatteryHealthReadings = null);
+    IReadOnlyList<LogMeterReading>? BatteryHealthReadings = null,
+    IReadOnlyList<LogAuditRow>? CommandAudit = null);
 
 /// <summary>The stored shell sizing preferences the host applies to its window and panel.</summary>
 public sealed record ShellLayoutPreset(string PanelSize, string ContentDensity);

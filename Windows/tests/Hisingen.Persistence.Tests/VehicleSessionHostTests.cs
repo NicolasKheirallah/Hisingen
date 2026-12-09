@@ -50,6 +50,8 @@ public sealed class VehicleSessionHostTests
         trips = new TripHistoryStore(tripPath);
         history = new VehicleHistoryStore(historyPath);
         preferences = new PreferencesStore(preferencesPath);
+        // Charging-history tests exercise the recorder, not the opt-in gate.
+        preferences.Set(PreferenceKeys.StoreChargingHistory, true);
         receipts = new CommandReceiptStore(receiptPath, () => clock);
         credentials = new InMemoryCredentialStore();
         volvo = new FakeAdapter(ProviderRegistry.VolvoProviderName, ["VIN-1", "VIN-2"],

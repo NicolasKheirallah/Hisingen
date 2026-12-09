@@ -1,4 +1,5 @@
 using Hisingen.App.Views;
+using Hisingen.App.Views.Settings;
 using Hisingen.Domain;
 using Hisingen.Persistence.Preferences;
 using Hisingen.Persistence.Refresh;
@@ -21,9 +22,12 @@ internal sealed class CompactPanelController
     private readonly CompactPanelWindow panel;
     private readonly Action showExpanded;
     private readonly Action hideExpanded;
+    private readonly PreferencesStore? preferences;
     private ShellPoint lastAnchor;
     private ShellRect lastIconBounds;
     private bool hasAnchor;
+    private bool expandedBeforeCompact;
+    private ShellSurface lastSurface = ShellSurface.Hidden;
     private FloatingChargingPanel? floating;
 
     public CompactPanelController(
@@ -32,7 +36,8 @@ internal sealed class CompactPanelController
         Func<ShellRect> workArea,
         CompactPanelWindow panel,
         Action showExpanded,
-        Action hideExpanded)
+        Action hideExpanded,
+        PreferencesStore? preferences = null)
     {
         ArgumentNullException.ThrowIfNull(shell);
         ArgumentNullException.ThrowIfNull(dpi);
@@ -47,17 +52,22 @@ internal sealed class CompactPanelController
         this.panel = panel;
         this.showExpanded = showExpanded;
         this.hideExpanded = hideExpanded;
+        this.preferences = preferences;
 
         panel.CloseRequested += OnPanelCloseRequested;
         panel.FocusLost += OnPanelFocusLost;
         panel.OpenExpandedRequested += () => OpenExpanded();
         panel.RefreshRequested += () => RefreshRequested?.Invoke();
+        panel.SettingsRequested += () => SettingsRequested?.Invoke();
         panel.QuickControlRequested += request => QuickControlRequested?.Invoke(request);
         panel.CarSelected += id => CarSelected?.Invoke(id);
     }
 
     /// <summary>The panel's refresh button or Try Again row; the App runs its normal refresh.</summary>
     public event Action? RefreshRequested;
+
+    /// <summary>The header gear; the App opens the full Settings surface.</summary>
+    public event Action? SettingsRequested;
 
     /// <summary>A card whose control sends directly was pressed; the App uses the gated command path.</summary>
     public event Action<NowCommandRequest>? QuickControlRequested;
@@ -201,7 +211,15 @@ internal sealed class CompactPanelController
 
     private void OnPanelCloseRequested() => OnEscape();
 
-    private void OnPanelFocusLost() => OnFocusLost();
+    private void OnPanelFocusLost()
+    {
+        if (preferences?.Get(SettingsPreferences.PanelCloseBehavior) == "keep-open")
+        {
+            return;
+        }
+
+        OnFocusLost();
+    }
 
     private bool Apply(bool changed)
     {
@@ -210,9 +228,12 @@ internal sealed class CompactPanelController
             return false;
         }
 
+        var previous = lastSurface;
         if (shell.CompactVisible)
         {
+            expandedBeforeCompact = expandedBeforeCompact || previous == ShellSurface.Expanded;
             hideExpanded();
+            var (widthDip, heightDip) = CompactSize();
             ShellRect bounds;
             if (hasAnchor)
             {
@@ -222,26 +243,70 @@ internal sealed class CompactPanelController
                 var outer = display.OuterBounds;
                 var area = new ShellRect(outer.X + work.X, outer.Y + work.Y, work.Width, work.Height);
                 var anchorDpi = TrayIcon.GetAnchorDpi(point, WinRT.Interop.WindowNative.GetWindowHandle(panel));
-                bounds = ShellViewModel.CompactBounds(lastAnchor, lastIconBounds, area, anchorDpi);
+                bounds = ShellViewModel.CompactBounds(lastAnchor, lastIconBounds, area, anchorDpi, widthDip, heightDip);
             }
             else
             {
-                bounds = ShellViewModel.DefaultCompactBounds(workArea(), dpi());
+                bounds = ShellViewModel.DefaultCompactBounds(workArea(), dpi(), widthDip, heightDip);
             }
             panel.ShowNear(new RectInt32(bounds.X, bounds.Y, bounds.Width, bounds.Height));
         }
         else if (shell.ExpandedVisible)
         {
+            expandedBeforeCompact = false;
             panel.HidePanel();
             showExpanded();
         }
         else
         {
             panel.HidePanel();
-            hideExpanded();
+            if (expandedBeforeCompact)
+            {
+                // The compact panel was opened over the main window. Closing it returns the
+                // reader to where they were instead of leaving both surfaces hidden.
+                expandedBeforeCompact = false;
+                shell.OpenExpanded();
+                showExpanded();
+            }
+            else
+            {
+                hideExpanded();
+            }
         }
 
+        lastSurface = shell.Surface;
         return true;
+    }
+
+    private (int Width, int Height) CompactSize()
+    {
+        if (preferences is null)
+        {
+            return (ShellViewModel.CompactWidthDip, ShellViewModel.CompactHeightDip);
+        }
+
+        try
+        {
+            var presentation = SettingsPreferences.Presentation(preferences);
+            if (presentation.CustomPanelSize)
+            {
+                return ((int)Math.Round(presentation.CustomPanelWidth),
+                    (int)Math.Round(presentation.CustomPanelHeight));
+            }
+
+            return presentation.PanelSize switch
+            {
+                "compact" => (460, 540),
+                "large" => (620, 760),
+                "wide" => (700, 660),
+                "grand" => (760, 760),
+                _ => (620, 660)
+            };
+        }
+        catch (Exception)
+        {
+            return (ShellViewModel.CompactWidthDip, ShellViewModel.CompactHeightDip);
+        }
     }
 
     private void Remember(ShellPoint anchor, ShellRect iconBounds)

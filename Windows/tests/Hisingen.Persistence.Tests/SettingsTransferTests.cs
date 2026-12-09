@@ -206,6 +206,79 @@ public sealed class SettingsTransferTests
     }
 
     [TestMethod]
+    public void ImportReadsMacXmlPropertyListArchives()
+    {
+        const string plist = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+            <plist version="1.0">
+            <dict>
+              <key>distance_unit</key><string>miles</string>
+              <key>panel_size</key><string>large</string>
+              <key>custom_panel_size_enabled</key><true/>
+              <key>enabled_features_v2</key>
+              <array><string>notifications</string><string>remote-locks</string></array>
+              <key>history_page_sizes</key><dict><key>history</key><integer>10</integer></dict>
+              <key>persist_location_history</key><true/>
+            </dict>
+            </plist>
+            """;
+        var target = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["panel_size"] = "wide",
+            ["persist_location_history"] = "false"
+        };
+
+        SettingsTransfer.Import(plist, target);
+
+        Assert.AreEqual("miles", target["distance_unit"]);
+        Assert.AreEqual("large", target["panel_size"]);
+        Assert.AreEqual("true", target["custom_panel_size_enabled"]);
+        Assert.AreEqual("{\"history\":10}", target["history_page_sizes"]);
+        Assert.AreEqual("false", target["persist_location_history"], "Consent never travels in an archive.");
+        using var features = JsonDocument.Parse(target["enabled_features_v2"]);
+        CollectionAssert.AreEqual(
+            new[] { "notifications" },
+            features.RootElement.EnumerateArray().Select(item => item.GetString()).ToArray());
+    }
+
+    [TestMethod]
+    public void ImportRefusesBinaryPropertyListsWithAClearError()
+    {
+        var target = new Dictionary<string, string>(StringComparer.Ordinal) { ["distance_unit"] = "miles" };
+
+        var error = Assert.ThrowsExactly<InvalidDataException>(() =>
+            SettingsTransfer.Import("bplist00binary", target));
+
+        StringAssert.Contains(error.Message, "Binary property lists");
+        Assert.AreEqual("miles", target["distance_unit"]);
+    }
+
+    [TestMethod]
+    public void ImportRefusesCredentialKeysAndUnsupportedValuesInPropertyLists()
+    {
+        var target = new Dictionary<string, string>(StringComparer.Ordinal) { ["distance_unit"] = "miles" };
+        const string credential = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <plist version="1.0"><dict>
+              <key>distance_unit</key><string>kilometers</string>
+              <key>owner_email</key><string>someone@example.com</string>
+            </dict></plist>
+            """;
+        Assert.ThrowsExactly<InvalidDataException>(() => SettingsTransfer.Import(credential, target));
+        Assert.AreEqual("miles", target["distance_unit"]);
+
+        const string unsupported = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <plist version="1.0"><dict>
+              <key>distance_unit</key><date>2026-01-01T00:00:00Z</date>
+            </dict></plist>
+            """;
+        Assert.ThrowsExactly<InvalidDataException>(() => SettingsTransfer.Import(unsupported, target));
+        Assert.AreEqual("miles", target["distance_unit"]);
+    }
+
+    [TestMethod]
     public void ImportRejectsMalformedArchivesAndUnsupportedValuesAtomically()
     {
         var target = new Dictionary<string, string>(StringComparer.Ordinal) { ["app_theme"] = "hisingen" };

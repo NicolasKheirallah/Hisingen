@@ -153,6 +153,41 @@ public static class PriceSlots
             .Select(slot => (double?)slot.SekPerKwh)
             .FirstOrDefault();
     }
+
+    /// <summary>Adds a grid tariff's transfer fee to each slot's own span.</summary>
+    public static IReadOnlyList<PriceSlot> AddFee(IEnumerable<PriceSlot> slots, GridTariff tariff)
+    {
+        ArgumentNullException.ThrowIfNull(slots);
+        ArgumentNullException.ThrowIfNull(tariff);
+        if (!tariff.HasFee)
+        {
+            return slots.ToArray();
+        }
+
+        return slots
+            .Where(slot => slot.End > slot.Start && double.IsFinite(slot.SekPerKwh))
+            .Select(slot => slot with
+            {
+                SekPerKwh = slot.SekPerKwh + tariff.AverageFeePerKwh(slot.Start, slot.End)
+            })
+            .ToArray();
+    }
+
+    /// <summary>Adds a flat network fee, in öre per kWh, to each slot.</summary>
+    public static IReadOnlyList<PriceSlot> AddFlatFee(IEnumerable<PriceSlot> slots, double orePerKwh)
+    {
+        ArgumentNullException.ThrowIfNull(slots);
+        var fee = double.IsFinite(orePerKwh) ? Math.Max(0, orePerKwh) / 100 : 0;
+        if (fee == 0)
+        {
+            return slots.ToArray();
+        }
+
+        return slots
+            .Where(slot => slot.End > slot.Start && double.IsFinite(slot.SekPerKwh))
+            .Select(slot => slot with { SekPerKwh = slot.SekPerKwh + fee })
+            .ToArray();
+    }
 }
 
 public enum PriceFailure

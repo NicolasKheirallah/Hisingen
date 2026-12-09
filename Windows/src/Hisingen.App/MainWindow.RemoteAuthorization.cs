@@ -227,6 +227,9 @@ public sealed partial class MainWindow
     {
         try
         {
+            // The event can arrive while the app is resident in the tray. Show the window
+            // before the sign-in page so the reader actually sees the prompt.
+            ShowExpanded();
             StartOnboarding();
         }
         catch (Exception exception)

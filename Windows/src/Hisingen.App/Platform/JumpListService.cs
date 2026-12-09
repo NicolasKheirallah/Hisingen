@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
 using Hisingen.Domain;
+using Windows.ApplicationModel;
 
 namespace Hisingen.App.Platform;
 
@@ -14,7 +15,7 @@ namespace Hisingen.App.Platform;
 public static class JumpListService
 {
     /// <summary>Stable unpackaged AppUserModelID. Set before any window is shown.</summary>
-    public const string AppId = "Hisingen.Windows";
+    public const string AppId = JumpListIdentity.UnpackagedAppId;
 
     private const int MaxTasks = 12;
     private const int MaxLabelLength = 64;
@@ -31,6 +32,13 @@ public static class JumpListService
     {
         try
         {
+            // A packaged launch already has the package's AUMID; overriding it would split the
+            // window and its jump list across two identities.
+            if (OAuthProtocolRegistration.HasPackagedIdentity())
+            {
+                return;
+            }
+
             var hr = Native.SetCurrentProcessExplicitAppUserModelID(AppId);
             if (hr < 0)
             {
@@ -78,10 +86,17 @@ public static class JumpListService
                 return Failed("jump-list-create", hr);
             }
 
-            hr = list.SetAppID(AppId);
-            if (hr < 0)
+            // A packaged launch already owns the package AUMID. Setting the unpackaged id would
+            // split the window, its taskbar button and this list across two shell identities.
+            var appId = JumpListIdentity.AppUserModelId(
+                OAuthProtocolRegistration.HasPackagedIdentity(), PackagedAppUserModelId());
+            if (appId is not null)
             {
-                return Failed("jump-list-set-app-id", hr);
+                hr = list.SetAppID(appId);
+                if (hr < 0)
+                {
+                    return Failed("jump-list-set-app-id", hr);
+                }
             }
 
             hr = list.BeginList(out _, in Native.IidObjectArray, out Native.IObjectArray? removed);
@@ -152,6 +167,22 @@ public static class JumpListService
             {
                 Native.CoUninitialize();
             }
+        }
+    }
+
+    /// <summary>The package AUMID as the shell registered it, or null when it cannot be read.</summary>
+    private static string? PackagedAppUserModelId()
+    {
+        try
+        {
+            return AppInfo.Current.AppUserModelId;
+        }
+        catch (Exception exception)
+        {
+            // A packaged process without a readable AppInfo keeps the shell's own identity rather
+            // than receiving the unpackaged id.
+            StartupLog.Write("jump-list-packaged-id", exception);
+            return null;
         }
     }
 

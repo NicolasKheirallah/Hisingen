@@ -351,6 +351,28 @@ public static class VolvoTelemetry
     }
 
     /// <summary>
+    /// Reads an energy-consumption field and normalises it to kWh/100 km. Volvo reports Wh/km,
+    /// kWh/km or kWh/100 mi depending on the vehicle and market; an absent or unrecognised unit
+    /// is taken as already canonical, and a missing or errored reading stays null.
+    /// </summary>
+    public static double? ConsumptionKwhPer100Km(double? value, string? unit)
+    {
+        if (ReadNumber(value, null) is not { } amount)
+        {
+            return null;
+        }
+
+        var reported = Meaningful(unit)?.ToLowerInvariant().Replace(" ", string.Empty, StringComparison.Ordinal);
+        return reported switch
+        {
+            "wh/km" => amount / 10,
+            "kwh/km" => amount * 100,
+            "kwh/100mi" or "kwh/100miles" => amount / KilometersPerMile,
+            _ => amount
+        };
+    }
+
+    /// <summary>
     /// A rate-limited or failed request is unavailable even if some fields survived. With no such
     /// failure, every requested field must answer before a sweep can be called complete.
     /// </summary>

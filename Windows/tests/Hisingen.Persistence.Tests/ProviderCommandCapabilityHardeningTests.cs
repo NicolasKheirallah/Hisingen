@@ -38,7 +38,7 @@ public sealed class ProviderCommandCapabilityHardeningTests
                 command.ToString());
         }
 
-        Assert.AreEqual(21, PolestarCommandClient.Supported.Count);
+        Assert.AreEqual(30, PolestarCommandClient.Supported.Count);
         Assert.AreEqual(10, VolvoCommandSink.KnownEndpoints.Count);
     }
 
@@ -51,15 +51,15 @@ public sealed class ProviderCommandCapabilityHardeningTests
         var authority = new CommandAuthority();
         authority.Select(Polestar.Provider, Polestar.AccountId, Polestar.Vin);
         authority.SetOptIn(CommandAuthority.RemoteCommandsFeature, true);
-        authority.SetCapability(Polestar, nameof(CommandCase.ScheduleOta), true);
+        authority.SetCapability(Polestar, nameof(CommandCase.StartEngine), true);
         var router = new CommandRouter(authority, credentials);
         var sink = new RecordingSink();
         var request = new CommandRequest(
-            CommandCase.ScheduleOta,
+            CommandCase.StartEngine,
             Polestar,
-            CommandParameters.DefaultsFor(CommandCase.ScheduleOta),
+            CommandParameters.DefaultsFor(CommandCase.StartEngine),
             CommandAuthority.RemoteCommandsFeature,
-            nameof(CommandCase.ScheduleOta),
+            nameof(CommandCase.StartEngine),
             false);
 
         var availability = router.Describe(request);
@@ -182,6 +182,26 @@ public sealed class ProviderCommandCapabilityHardeningTests
                     },
                 CommandCase.DeleteClimateTimer =>
                     new Dictionary<string, string> { ["id"] = "timer-1" },
+                CommandCase.CreateChargeLocationAtCar =>
+                    new Dictionary<string, string>
+                    {
+                        ["alias"] = "Home",
+                        ["amps"] = "16",
+                        ["soc"] = "40",
+                        ["optimisedCharging"] = "true"
+                    },
+                CommandCase.UpdateChargeLocationAlias =>
+                    new Dictionary<string, string> { ["id"] = "location-1", ["alias"] = "Work" },
+                CommandCase.UpdateChargeLocationAmpLimit =>
+                    new Dictionary<string, string> { ["id"] = "location-1", ["amps"] = "12" },
+                CommandCase.UpdateChargeLocationMinimumSoc =>
+                    new Dictionary<string, string> { ["id"] = "location-1", ["percent"] = "35" },
+                CommandCase.SetChargeLocationOptimisedCharging =>
+                    new Dictionary<string, string> { ["id"] = "location-1", ["enabled"] = "false" },
+                CommandCase.DeleteChargeLocation =>
+                    new Dictionary<string, string> { ["id"] = "location-1" },
+                CommandCase.ScheduleOta =>
+                    new Dictionary<string, string> { ["minutes"] = "120" },
                 _ => new Dictionary<string, string>()
             };
 
@@ -280,10 +300,20 @@ public sealed class ProviderCommandCapabilityHardeningTests
                 });
             }
 
-            var message = request.RequestUri!.AbsolutePath.Contains(
-                "/invocation.InvocationService/", StringComparison.Ordinal)
-                    ? new ProtoWriter().Int(3, 1).ToArray()
-                    : new ProtoWriter().Int(1, 1).Int(2, 1).Int(3, 1).ToArray();
+            var message = request.RequestUri!.AbsolutePath switch
+            {
+                var path when path.EndsWith("/GetSoftwareInfo", StringComparison.Ordinal) =>
+                    new ProtoWriter().Message(1,
+                        new ProtoWriter().String(1, "sw-1").Int(4, 3)).ToArray(),
+                var path when path.EndsWith("/GetSchedule", StringComparison.Ordinal) =>
+                    new ProtoWriter().Message(1,
+                        new ProtoWriter().Int(1, 2).String(4, "sw-1")).ToArray(),
+                var path when path.Contains("ota_mobcache.SchedulerService/", StringComparison.Ordinal) =>
+                    new ProtoWriter().Message(1, new ProtoWriter().Int(1, 3)).ToArray(),
+                var path when path.Contains("/invocation.InvocationService/", StringComparison.Ordinal) =>
+                    new ProtoWriter().Int(3, 1).ToArray(),
+                _ => new ProtoWriter().Int(1, 1).Int(2, 1).Int(3, 1).ToArray()
+            };
             var frame = new byte[5 + message.Length];
             BinaryPrimitives.WriteUInt32BigEndian(frame.AsSpan(1, 4), (uint)message.Length);
             message.CopyTo(frame, 5);

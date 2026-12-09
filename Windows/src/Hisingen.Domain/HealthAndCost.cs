@@ -209,7 +209,7 @@ public sealed record VehicleHealthState(
             or VehicleHealthModel.VolvoC40 or VehicleHealthModel.VolvoEC40 => 78.0,
         VehicleHealthModel.VolvoEX30 => 69.0,
         VehicleHealthModel.VolvoEX90 or VehicleHealthModel.VolvoES90 => 111.0,
-        _ => 0
+        _ => 75.0
     };
 
     private static double ModelUsableCapacityKwh(VehicleHealthModel model) => model switch
@@ -224,7 +224,7 @@ public sealed record VehicleHealthState(
             or VehicleHealthModel.VolvoC40 or VehicleHealthModel.VolvoEC40 => 75.0,
         VehicleHealthModel.VolvoEX30 => 64.0,
         VehicleHealthModel.VolvoEX90 or VehicleHealthModel.VolvoES90 => 107.0,
-        _ => 0
+        _ => 75.0
     };
 
     private static double ModelWltpRangeKm(VehicleHealthModel model) => model switch
@@ -239,7 +239,7 @@ public sealed record VehicleHealthState(
         VehicleHealthModel.VolvoC40 or VehicleHealthModel.VolvoEC40 => 580.0,
         VehicleHealthModel.VolvoEX30 => 476.0,
         VehicleHealthModel.VolvoEX90 or VehicleHealthModel.VolvoES90 => 600.0,
-        _ => 0
+        _ => 480.0
     };
 }
 
@@ -535,7 +535,8 @@ public sealed record PricedChargingSession(
     double? SpotCost = null,
     double? StoredCost = null,
     double? TariffPricePerKwh = null,
-    string? CurrencySymbol = null);
+    string? CurrencySymbol = null,
+    bool CostManuallyEdited = false);
 
 /// <summary>
 /// The home-versus-public split of stored charging cost. One pure calculation, so the trend total
@@ -603,7 +604,9 @@ public sealed record ChargingCostSplit
                 session.EnergyKwh,
                 session.StoredCost,
                 session.TariffPricePerKwh,
-                fallbackPricePerKwh);
+                fallbackPricePerKwh,
+                session.Place,
+                session.CostManuallyEdited);
             if (resolved.UsedFallback)
             {
                 split.FallbackSessions++;

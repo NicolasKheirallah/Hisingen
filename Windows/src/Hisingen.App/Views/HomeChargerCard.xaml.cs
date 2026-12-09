@@ -34,6 +34,8 @@ public sealed class HomeChargerViewModel : INotifyPropertyChanged
     private string noticeText = string.Empty;
     private string noticeDetailText = string.Empty;
     private string freshnessText = string.Empty;
+    private string solarText = string.Empty;
+    private string carbonText = string.Empty;
     private bool needsSavedLogin;
     private bool loginRejected;
     private bool isStale;
@@ -134,6 +136,36 @@ public sealed class HomeChargerViewModel : INotifyPropertyChanged
     }
 
     public bool HasFreshness => freshnessText.Length > 0;
+
+    /// <summary>The solar forecast for the charger's place, when a forecast was fetched.</summary>
+    public string SolarText
+    {
+        get => solarText;
+        set
+        {
+            if (Set(ref solarText, value ?? string.Empty, nameof(SolarText)))
+            {
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasSolar)));
+            }
+        }
+    }
+
+    public bool HasSolar => solarText.Length > 0;
+
+    /// <summary>Live grid carbon for the active market, when a reading was fetched.</summary>
+    public string CarbonText
+    {
+        get => carbonText;
+        set
+        {
+            if (Set(ref carbonText, value ?? string.Empty, nameof(CarbonText)))
+            {
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasCarbon)));
+            }
+        }
+    }
+
+    public bool HasCarbon => carbonText.Length > 0;
 
     /// <summary>No saved login for the paired service: the card asks the host to open sign-in.</summary>
     public bool NeedsSavedLogin { get => needsSavedLogin; set => Set(ref needsSavedLogin, value, nameof(NeedsSavedLogin)); }

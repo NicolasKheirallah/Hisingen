@@ -197,10 +197,17 @@ public sealed partial class App
         }
 
         var locked = NowTelemetry.Flag(reading, NowTelemetry.Locked);
-        if (locked is { } reportedLocked)
+        var lockAge = ReadingTime(reading, "locksReportedAtUnixSeconds") is { } locksReported
+            ? Localized("NowObserved", "Reported {0}", AgePhrase(locksReported, now))
+            : null;
+        if (locked is not null || lockAge is not null)
         {
             var previous = details.GetValueOrDefault(NowQuickControl.Locks) ?? new NowControlDetail();
-            details[NowQuickControl.Locks] = previous with { IsLocked = reportedLocked };
+            details[NowQuickControl.Locks] = previous with
+            {
+                IsLocked = locked,
+                SubText = previous.SubText ?? lockAge
+            };
         }
 
         var climate = NowTelemetry.Flag(reading, TraySignals.ClimateActiveKey);
@@ -542,11 +549,17 @@ public sealed partial class App
 
         var vehicle = new NowVehicleContext(true, powertrain);
         void Add(NowCardKind kind, string title, IEnumerable<string?> lines, ViewSurface? destination = null,
-            Uri? link = null, bool showUnavailable = false, NowChargingDetail? chargingDetail = null)
+            Uri? link = null, bool showUnavailable = false, NowChargingDetail? chargingDetail = null,
+            DateTimeOffset? reportedAt = null)
         {
-            var reported = lines.OfType<string>().ToArray();
-            if (reported.Length > 0)
+            var reported = lines.OfType<string>().ToList();
+            if (reported.Count > 0)
             {
+                if (reportedAt is { } stamp)
+                {
+                    reported.Add(Localized("NowObserved", "Reported {0}", AgePhrase(stamp, at)));
+                }
+
                 cards[kind] = new(title, reported, destination, link, Charging: chargingDetail);
             }
             else if (showUnavailable)
@@ -598,7 +611,8 @@ public sealed partial class App
             lastSession);
         Add(NowCardKind.Charging, Localized("NowControlCharging.Text", "Charging"), chargingLines,
             latest is null ? ViewSurface.Plan : ViewSurface.Log, showUnavailable: vehicle.HasElectricRange,
-            chargingDetail: chargingDetail);
+            chargingDetail: chargingDetail,
+            reportedAt: ReadingTime(reading, "chargingReportedAtUnixSeconds"));
 
         Add(NowCardKind.FuelEngine, Localized("NowFuelHeading", "Fuel & engine"), new[]
         {
@@ -613,14 +627,18 @@ public sealed partial class App
                 false => Localized("NowEngineStopped", "Engine stopped"),
                 _ => null
             }
-        }, showUnavailable: vehicle.HasCombustionEngine);
+        }, showUnavailable: vehicle.HasCombustionEngine,
+            reportedAt: ReadingTime(reading, "reportedAtUnixSeconds"));
 
-        Add(NowCardKind.Exceptions, Localized("NowExceptionsHeading", "Needs attention"), warnings);
+        Add(NowCardKind.Exceptions, Localized("NowExceptionsHeading", "Needs attention"), warnings,
+            reportedAt: ReadingTime(reading, "healthReportedAtUnixSeconds"));
         Add(NowCardKind.Openings, Localized("NowOpeningsHeading", "Doors & openings"),
             NowTelemetry.Openings.Select(key => OpeningText(NowTelemetry.Opening(reading, key)) is { } state
-                ? $"{PositionText(key)} · {state}" : null), showUnavailable: true);
+                ? $"{PositionText(key)} · {state}" : null), showUnavailable: true,
+            reportedAt: ReadingTime(reading, "openingsReportedAtUnixSeconds"));
         Add(NowCardKind.Tyres, Localized("NowTyresHeading", "Tyre status"),
-            NowTelemetry.Wheels.Select(wheel => TyreLine(reading, wheel)), showUnavailable: true);
+            NowTelemetry.Wheels.Select(wheel => TyreLine(reading, wheel)), showUnavailable: true,
+            reportedAt: ReadingTime(reading, "healthReportedAtUnixSeconds"));
 
         if (features.Contains(NowFeatureFlag.VehicleLocation) && !PrivacyRedactionEnabled
             && Number(reading, "latitude") is >= -90 and <= 90 and { } latitude
@@ -630,6 +648,7 @@ public sealed partial class App
                 new[]
                 {
                     FormattableString.Invariant($"{latitude:0.00000}, {longitude:0.00000}"),
+                    LocationSpeed(reading),
                     ReadingTime(reading, NowTelemetry.LocationReportedAt) is { } reported
                         ? Localized("NowWeatherObserved", "Observed {0}", AgePhrase(reported, at)) : null
                 }, link: NowMapsLink(latitude, longitude));
@@ -650,6 +669,13 @@ public sealed partial class App
 
     private static Uri VehicleMapUri(double latitude, double longitude) => new(FormattableString.Invariant(
         $"https://www.openstreetmap.org/?mlat={latitude:0.00000}&mlon={longitude:0.00000}#map=18/{latitude:0.00000}/{longitude:0.00000}"));
+
+    /// <summary>Speed when the car reported motion; a parked car keeps the row quiet.</summary>
+    private string? LocationSpeed(ReadingSnapshot? reading) =>
+        Number(reading, VolvoProvider.SpeedKey, "speedKmh", "speed") is { } speed && speed > 0
+            ? Localized("NowLocationSpeed", "Speed {0} km/h",
+                speed.ToString("0", CultureInfo.CurrentCulture))
+            : null;
 
     private string? TyreLine(ReadingSnapshot? reading, string wheel) =>
         TyreValue(reading, wheel) is { } value ? $"{PositionText(wheel)} · {value}" : null;

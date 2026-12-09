@@ -175,6 +175,19 @@
                 Text="{x:Bind ViewModel.FreshnessText, Mode=OneWay}"
                 Visibility="{x:Bind Visible(ViewModel.HasFreshness), Mode=OneWay}" />
 
+            <StackPanel Spacing="2" Visibility="{x:Bind Visible(ViewModel.HasSolar, ViewModel.HasCarbon), Mode=OneWay}">
+                <TextBlock
+                    Style="{StaticResource HisLabelTextStyle}"
+                    Text="{x:Bind ViewModel.SolarText, Mode=OneWay}"
+                    TextWrapping="Wrap"
+                    Visibility="{x:Bind Visible(ViewModel.HasSolar), Mode=OneWay}" />
+                <TextBlock
+                    Style="{StaticResource HisLabelTextStyle}"
+                    Text="{x:Bind ViewModel.CarbonText, Mode=OneWay}"
+                    TextWrapping="Wrap"
+                    Visibility="{x:Bind Visible(ViewModel.HasCarbon), Mode=OneWay}" />
+            </StackPanel>
+
             <local:NowWrapPanel
                 x:Uid="HomeChargerActionsPanel"
                 Visibility="{x:Bind FullVisible(IsSummary), Mode=OneWay}">

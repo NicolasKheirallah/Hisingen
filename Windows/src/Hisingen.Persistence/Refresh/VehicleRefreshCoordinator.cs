@@ -48,16 +48,21 @@ public sealed class VehicleRefreshCoordinator
     private readonly Dictionary<TripHistoryScope, CancellationTokenSource> inFlight = [];
     private readonly Func<DateTimeOffset> now;
     private readonly TimeSpan freshWindow;
+    private readonly ISnapshotCache? snapshotCache;
     private string provider = string.Empty;
     private string account = string.Empty;
     private string vin = string.Empty;
     private long generation;
     private bool suspended;
 
-    public VehicleRefreshCoordinator(Func<DateTimeOffset>? now = null, TimeSpan? freshWindow = null)
+    public VehicleRefreshCoordinator(
+        Func<DateTimeOffset>? now = null,
+        TimeSpan? freshWindow = null,
+        ISnapshotCache? snapshotCache = null)
     {
         this.now = now ?? (() => DateTimeOffset.UtcNow);
         this.freshWindow = freshWindow ?? TimeSpan.FromMinutes(15);
+        this.snapshotCache = snapshotCache;
     }
 
     public long Generation
@@ -135,6 +140,31 @@ public sealed class VehicleRefreshCoordinator
         }
     }
 
+    /// <summary>
+    /// Drops every cached reading and cancels all in-flight work while keeping the current
+    /// selection. A full local-data erase uses this so an erased snapshot cannot keep answering
+    /// from memory until the next fetch.
+    /// </summary>
+    public void InvalidateAll()
+    {
+        lock (gate)
+        {
+            generation++;
+            CancelAllLocked();
+            foreach (var scope in cache.Keys)
+            {
+                snapshotCache?.Clear(scope);
+            }
+
+            if (snapshotCache is not null && provider.Length > 0 && account.Length > 0 && vin.Length > 0)
+            {
+                snapshotCache.Clear(new TripHistoryScope(provider, account, vin));
+            }
+
+            cache.Clear();
+        }
+    }
+
     /// <summary>Privacy changes invalidate cached coordinates without touching other scopes.</summary>
     public void InvalidatePrivacy(TripHistoryScope scope)
     {
@@ -146,6 +176,7 @@ public sealed class VehicleRefreshCoordinator
                 cancellation.Cancel();
             }
 
+            snapshotCache?.Clear(scope);
             if (!cache.TryGetValue(scope, out var cached) || cached.Snapshot is not { } snapshot)
             {
                 return;
@@ -206,6 +237,7 @@ public sealed class VehicleRefreshCoordinator
                     ? RefreshStatus.Fresh : RefreshStatus.Partial;
                 var result = new CachedReading(status, snapshot, snapshot.FetchedAt, generation) { RetryAt = retryAt };
                 cache[scope] = result;
+                snapshotCache?.Write(scope, snapshot);
                 return result;
             }
         }
@@ -251,7 +283,9 @@ public sealed class VehicleRefreshCoordinator
     {
         var result = cache.TryGetValue(scope, out var previous) && previous.Snapshot is not null
             ? previous with { Status = RefreshStatus.Stale, Generation = generation }
-            : new CachedReading(RefreshStatus.Failed, null, now(), generation);
+            : snapshotCache?.Read(scope) is { } restored
+                ? new CachedReading(RefreshStatus.Stale, restored, restored.FetchedAt, generation)
+                : new CachedReading(RefreshStatus.Failed, null, now(), generation);
         result = result with { RetryAt = retryAt };
         cache[scope] = result;
         return result;
@@ -264,7 +298,15 @@ public sealed class VehicleRefreshCoordinator
         {
             if (!cache.TryGetValue(scope, out var cached))
             {
-                return null;
+                if (snapshotCache?.Read(scope) is { } restored)
+                {
+                    cached = new CachedReading(RefreshStatus.Stale, restored, restored.FetchedAt, generation);
+                    cache[scope] = cached;
+                }
+                else
+                {
+                    return null;
+                }
             }
 
             var reference = at ?? now();

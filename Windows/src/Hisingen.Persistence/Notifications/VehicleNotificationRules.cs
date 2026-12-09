@@ -1,4 +1,5 @@
 using System.Globalization;
+using Hisingen.Domain;
 using Hisingen.Persistence.Refresh;
 
 namespace Hisingen.Persistence.Notifications;
@@ -58,6 +59,8 @@ public static class VehicleNotificationRules
         var threshold = Math.Clamp(lowBatteryThreshold, MinimumLowBatteryThreshold, MaximumLowBatteryThreshold);
         var wasCharging = IsCharging(before);
         var isCharging = IsCharging(current);
+        var beforeState = VehicleReadouts.ChargingStateOf(before);
+        var currentState = VehicleReadouts.ChargingStateOf(current);
         var battery = Battery(current);
         var previousBattery = Battery(before);
 
@@ -75,6 +78,15 @@ public static class VehicleNotificationRules
                 ? "Finished charging."
                 : "Finished charging at " + Percent(full) + ".";
             drafts.Add(Draft(NotificationKind.ChargingComplete, "Charging complete", body, vehicleId));
+        }
+
+        if (currentState == DomainChargingState.Fault && beforeState != DomainChargingState.Fault)
+        {
+            drafts.Add(Draft(
+                NotificationKind.ChargingProblem,
+                "Charging problem",
+                "The vehicle reported a charging fault.",
+                vehicleId));
         }
 
         // Crossing from above the threshold into it, while not charging. Repeats inside the same

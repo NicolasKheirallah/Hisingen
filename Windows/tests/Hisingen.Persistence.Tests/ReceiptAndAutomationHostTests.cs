@@ -152,6 +152,78 @@ public sealed class ReceiptAndAutomationHostTests
     }
 
     [TestMethod]
+    public void EraseAllLocalDataRemovesEveryReceiptAndTruncatesTheJournal()
+    {
+        var clock = Epoch;
+        var store = new CommandReceiptStore(receiptPath, () => clock);
+        Assert.IsTrue(store.Save(Vehicle, CommandReceiptRecord.Create("private-receipt-a", CommandCase.Lock, Epoch)));
+        Assert.IsTrue(store.Save(OtherVin, CommandReceiptRecord.Create("private-receipt-b", CommandCase.Lock, Epoch)));
+
+        Assert.AreEqual(2, store.EraseAllLocalData());
+
+        Assert.IsNull(store.Read("private-receipt-a"));
+        Assert.IsNull(store.Read("private-receipt-b"));
+        Assert.IsEmpty(store.ReadForNow(Vehicle));
+        Assert.IsEmpty(store.ReadForNow(OtherVin));
+        Assert.IsFalse(ContainsBytes(receiptPath, "private-receipt-a"));
+        Assert.IsFalse(ContainsBytes(receiptPath, "private-receipt-b"));
+
+        // A full erase leaves a usable ledger for the next delivered command.
+        Assert.IsTrue(store.Save(Vehicle, CommandReceiptRecord.Create("after-erase", CommandCase.Lock, Epoch)));
+        Assert.AreEqual("after-erase", store.ReadPending(Vehicle).Single().ReceiptId);
+    }
+
+    [TestMethod]
+    public void ScopedAndAccountReceiptEraseKeepUnrelatedRows()
+    {
+        var clock = Epoch;
+        var store = new CommandReceiptStore(receiptPath, () => clock);
+        store.Save(Vehicle, CommandReceiptRecord.Create("vehicle", CommandCase.Lock, Epoch));
+        store.Save(OtherVin, CommandReceiptRecord.Create("other-vin", CommandCase.Lock, Epoch));
+        store.Save(OtherAccount, CommandReceiptRecord.Create("other-account", CommandCase.Lock, Epoch));
+        store.Save(OtherProvider, CommandReceiptRecord.Create("other-provider", CommandCase.Lock, Epoch));
+
+        Assert.AreEqual(1, store.Erase(Vehicle));
+        Assert.IsNull(store.Read("vehicle"));
+        Assert.IsNotNull(store.Read("other-vin"));
+        Assert.IsNotNull(store.Read("other-account"));
+        Assert.IsNotNull(store.Read("other-provider"));
+
+        Assert.AreEqual(1, store.EraseAccount("volvo", "account-1"));
+        Assert.IsNull(store.Read("other-vin"));
+        Assert.IsNotNull(store.Read("other-account"));
+        Assert.IsNotNull(store.Read("other-provider"));
+    }
+
+    [TestMethod]
+    public void EveryOpenReceiptStaysVisibleUntilItIsHandled()
+    {
+        var clock = Epoch;
+        var store = new CommandReceiptStore(receiptPath, () => clock);
+        store.Save(Vehicle, CommandReceiptRecord.Create("first", CommandCase.Lock, Epoch));
+        store.Save(Vehicle, CommandReceiptRecord.Create("second", CommandCase.StartClimate, Epoch.AddSeconds(5)));
+        store.Save(Vehicle, CommandReceiptRecord.Create("third", CommandCase.SetChargeTarget, Epoch.AddSeconds(10))
+            with
+        { RequestedValue = 80 });
+
+        var open = store.ReadForNow(Vehicle);
+        CollectionAssert.AreEqual(new[] { "third", "second", "first" },
+            open.Select(record => record.ReceiptId).ToArray());
+        Assert.AreEqual(80, open[0].RequestedValue);
+        Assert.AreEqual(CommandCase.StartClimate, open[1].Command);
+
+        Assert.IsTrue(store.Dismiss(Vehicle, "second"));
+        CollectionAssert.AreEqual(new[] { "third", "first" },
+            store.ReadForNow(Vehicle).Select(record => record.ReceiptId).ToArray());
+
+        clock = Epoch.AddMinutes(6);
+        // The dismissed receipt still holds a pending row; dismissal only hides it from Now.
+        Assert.AreEqual(3, store.ExpireStale(clock));
+        Assert.IsEmpty(store.ReadForNow(Vehicle));
+        Assert.AreEqual(CommandReceiptStatus.Expired, store.Read("first")!.State);
+    }
+
+    [TestMethod]
     public void UndoWindowClosesAtThirtySeconds()
     {
         var store = new CommandReceiptStore(receiptPath);
@@ -346,6 +418,25 @@ public sealed class ReceiptAndAutomationHostTests
         Assert.IsTrue(reopened.TryClaim(repeatable, Epoch, safeToRepeat: true));
         Assert.IsTrue(reopened.Release(repeatable));
         Assert.IsFalse(reopened.Contains(repeatable));
+    }
+
+    private static bool ContainsBytes(string path, string value)
+    {
+        var needle = System.Text.Encoding.UTF8.GetBytes(value);
+        foreach (var candidate in new[] { path, path + "-wal" })
+        {
+            if (!File.Exists(candidate))
+            {
+                continue;
+            }
+
+            if (File.ReadAllBytes(candidate).AsSpan().IndexOf(needle) >= 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static SqliteConnection OpenForTest(string path)
