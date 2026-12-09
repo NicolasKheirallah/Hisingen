@@ -891,7 +891,7 @@ public sealed class VolvoProviderTests
             $"{Redirect}?code=write-code&state={commandSignIn.State}", commandSignIn.Verifier);
         Assert.IsTrue(provider.StoredCommandScopes(Account).Count > 0);
 
-        Assert.AreEqual(1, provider.SignOut(Account));
+        Assert.AreEqual(3, provider.SignOut(Account));
 
         Assert.IsNull(store.Read(new CredentialScope("volvo", Account, CredentialGrant.Read)));
         Assert.IsNull(store.Read(new CredentialScope("volvo", Account, CredentialGrant.Write)));

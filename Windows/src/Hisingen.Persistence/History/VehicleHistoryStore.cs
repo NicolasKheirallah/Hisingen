@@ -356,7 +356,7 @@ public sealed partial class VehicleHistoryStore
                     && energyHolder.ValueKind == JsonValueKind.Number
                     && energyHolder.TryGetDouble(out var kwh)
                     && double.IsFinite(kwh) && kwh > 0
-                        ? kwh : null;
+                        ? kwh : (double?)null;
                 return new StoredChargingRow(recordId, payload, started, ended, charger, wallboxEnergy);
             }
             catch (JsonException)
