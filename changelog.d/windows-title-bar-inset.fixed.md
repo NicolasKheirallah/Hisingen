@@ -1,0 +1,1 @@
+- **The custom title bar no longer throws while recalculating the non-client inset.** A window state can report a negative right inset; the header now clamps it before constructing the caption column, so resizing or restoring the window cannot fail the layout pass.

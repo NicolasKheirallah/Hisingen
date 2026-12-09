@@ -171,9 +171,16 @@ public sealed partial class MainWindow
             var inset = AppWindowTitleBar.IsCustomizationSupported()
                 ? AppWindow.TitleBar.RightInset / scale
                 : 0;
+            // Some window states report a negative right inset. GridLength rejects anything
+            // below zero, so clamp the non-client reservation before it reaches the column.
+            if (!double.IsFinite(inset) || inset < 0)
+            {
+                inset = 0;
+            }
+
             // The wordmark lines up with the page's gutter, which grows on a large window.
             var gutter = 32d * Views.PageCanvas.ScaleFor(HeaderRoot.ActualWidth);
-            if (!double.IsFinite(gutter) || !double.IsFinite(inset))
+            if (!double.IsFinite(gutter) || gutter < 0)
             {
                 return;
             }
