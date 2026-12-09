@@ -38,8 +38,8 @@ This is an explicit polling decision, not a claim of consumer live-stream parity
   lists portal cars and adds `consumer-session-required`; portal values remain observed and
   consumer overlays are marked cached.
 - The account preference accepts `augmented`, and production composition maps it to
-  `PolestarMode.Augmented`. The Settings copy still carries the older “not supported on Windows”
-  label; that copy is a UI follow-up, not a provider limitation.
+  `PolestarMode.Augmented`. The Settings option names it “Augmented (sign-in + Data Portal keys)”,
+  and the connection note explains that it uses both grants.
 
 Evidence: `PolestarAugmentedPortalTests` (separate portal/consumer bearers and portal-only
 discovery), `PolestarProviderTests` augmented provenance cases, and the full Persistence suite.
@@ -65,8 +65,9 @@ discovery), `PolestarProviderTests` augmented provenance cases, and the full Per
 - The global charging timer advertises daily start/stop and no weekday mask; the provider rejects
   weekdays for that service. The climate timer advertises a ready time and an optional weekday
   mask and has no stop time. The CLI table, authority schema and provider client agree.
-- A saved-place current limit accepts `0..64` A; `0` means “no limit for this place” and is sent
-  as zero. `SetAmpLimit` still uses the vehicle’s advertised charging bounds.
+- A saved-place current limit accepts `0..64` A; `0` means “no limit for this place”. Creating a
+  saved place omits the field at zero, while updating an existing limit sends zero explicitly.
+  `SetAmpLimit` still uses the vehicle’s advertised charging bounds.
 - A charge-target undo targets the value captured before dispatch (`PreviousChargeTarget`). No
   previous value means no undo offer. Other reversible cases keep their original inverse command.
 - `ProviderCommandSink.Create` returns no sink when neither provider exists and never installs an

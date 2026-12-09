@@ -1204,6 +1204,9 @@ public sealed partial class PlanPage : Page
     private void RefreshComposedChrome()
     {
         PlanPageBody.Padding = composedCardOnly ? new Thickness(0) : expandedPagePadding;
+        // A composed tab embeds this page as one card; its own title names the card, so the
+        // page-level heading must not become a second Level-1 inside it.
+        PlanPageTitle.Visibility = composedCardOnly ? Visibility.Collapsed : Visibility.Visible;
         PlanColumns.MaxColumns = composedCardOnly ? 1 : 2;
         PlanColumns.MinColumnWidth = composedCardOnly ? 0 : 440;
         PlanColumns.ColumnSpacing = composedCardOnly ? 0 : 48;

@@ -225,8 +225,9 @@ internal sealed class AccountSection : IDisposable
 
     private UIElement PolestarConnectionModeRow(ConnectedAccount account)
     {
-        var current = preferences.Get(PreferenceKeys.PolestarConnectionMode,
-            PreferenceScope.Account(account.Provider, account.AccountId));
+        // The app constructs one Polestar provider for the whole process, and composition reads
+        // the global key. A per-account value here would look saved but never reach the provider.
+        var current = preferences.Get(PreferenceKeys.PolestarConnectionMode);
         var mode = SettingsUi.Choice(
             SettingsUi.Loc("Settings.Account.ConnectionMode", "Polestar connection mode"),
             new[]
@@ -248,8 +249,7 @@ internal sealed class AccountSection : IDisposable
         {
             if (SettingsUi.Selected<string>(mode) is { } value)
             {
-                preferences.Set(PreferenceKeys.PolestarConnectionMode, value,
-                    PreferenceScope.Account(account.Provider, account.AccountId));
+                preferences.Set(PreferenceKeys.PolestarConnectionMode, value);
                 status.Text = SettingsUi.Loc("Settings.Account.ConnectionModeSaved",
                     "Connection mode saved. Restart Hisingen to apply it.");
             }

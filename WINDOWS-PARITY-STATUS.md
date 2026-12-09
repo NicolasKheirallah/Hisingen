@@ -15,7 +15,7 @@ working checkpoint, not a release claim.
 - P1 wave 2 is committed at `36f6290c`; review fixes and live-account probes are included.
 - Build lane: `Windows/scripts/build-lane.ps1 -WaitSeconds 1800 -Command dotnet -CommandArguments @(...)`.
 - Local SDK note: the system `dotnet` currently resolves an incomplete 11.0.100 while `Windows/global.json` pins it. Use `C:\Users\Nicol\.dotnet\dotnet.exe` (10.0.404) from a directory outside the repository, or temporarily point `global.json` at 10.0.404 with `"test": {"runner": "Microsoft.Testing.Platform"}`, then restore it. Do not commit the temporary pin.
-- P0 gate: `Windows/scripts/parity-regression.ps1` (54 Domain + 188 Persistence vectors at the checkpoint).
+- P0 gate: `Windows/scripts/parity-regression.ps1` (55 Domain + 193 Persistence vectors at this checkpoint).
 
 ## P0 — verified at the checkpoint
 
@@ -63,7 +63,7 @@ pass's English literals; L10N-01 remains open.
 | SHELL-05 | Platform equivalents decision record `docs/windows/SHELL-PLATFORM-EQUIVALENTS.md` maps Services, Window, Help, widgets, shortcuts/intents, Spotlight, Control Center, Focus, calendar writes and motion; unsupported surfaces are named instead of claimed. Review PASS. |
 | PROV-10 | Discovery reconciles the provider's current fleet; sold/removed cars disappear and the selection falls back or clears; hidden/detached preferences stay separate. Review PASS on `ProviderRegistry.Reconcile` plus the removed-car and hidden-car tests. 10/10 registry tests. |
 | PROV-03 | Portal golden snapshot (`PolestarPortalGoldenSnapshotCoversEveryDecodedDomainAtOnce`) covers battery/range/power, odometer, nested target SOC, amp limit, flat health, exterior, availability, climate, pre-cleaning, location, charge locations, global and climate timers, and energy breakdowns. Existing fixture domains stay separate. PASS. |
-| PROV-04/05 | Augmented mode now uses a separate portal M2M lifecycle for discovery/telemetry and the consumer grant for identity/commands; a portal-only session still lists cars. Production composition maps the `augmented` preference. Consumer live streaming is explicitly declined in favour of polling, with the 30-second opt-in cadence, switch/suspend cancellation and persisted portal quota documented in `docs/windows/PROVIDER-VALIDATION-MATRIX.md`. PASS at provider/composition level; Settings copy and an interactive augmented run remain follow-ups. |
+| PROV-04/05 | Augmented mode now uses a separate portal M2M lifecycle for discovery/telemetry and the consumer grant for identity/commands; a portal-only session still lists cars. Production composition maps the `augmented` preference. Consumer live streaming is explicitly declined in favour of polling, with the 30-second opt-in cadence, switch/suspend cancellation and persisted portal quota documented in `docs/windows/PROVIDER-VALIDATION-MATRIX.md`. PASS at provider/composition level; the Settings option and note now describe the dual grant, while an interactive augmented account run remains a follow-up. |
 | PROV-07 | Read-scope records (requested, granted, tier, grant time, expiry) persist per account; a read re-sign-in validates the returned subject against an existing command identity; the command grant survives a read sign-in and sign-out purges both. `VolvoP1ParityTests` covers relaunch, mismatch and grant preservation. PASS (deterministic); live interactive OAuth remains blocked. |
 | PROV-08/09 | Volvo command discovery caches for 15 minutes and returns stale names on failure; subscription reads are PHEV-only with a one-hour TTL; command stages map Accepted/Delivered/Completed; 422 detail reaches the receipt; the status merge keeps sibling endpoints; details now carry upholstery, gross weight, seats, doors, steering and both HTTPS images. `VolvoP1ParityTests` covers each. PASS (deterministic). |
 | PROV-18 | `HistoricalSpotBackfill` asks the configured Swedish/ENTSO-E/Tibber source for the exact unpriced-session range, is bounded to 31 days and six-hour retries, and then uses the existing per-session backfill. `HistoricalSpotBackfillTests` 2/2. PASS at provider/domain layer. |
@@ -125,12 +125,31 @@ enabled. Pages were exercised at 1470×927 (and 1400×900 after the window move)
 - **Blocked externally:** interactive Volvo OAuth, a live Home Assistant URL/token, signed MSIX
   install/update evidence and ARM64 hardware.
 
+## Independent review of `597055c0`
+
+A read-only review of the committed feature found three blocking defects, all fixed in the
+follow-up commit:
+
+- Log summary: the consumption card was registered under both `HistoryConsumption` and
+  `HistoryEfficiency`, so Driving and Energy & Fuel could draw it twice. It is now registered once
+  under the composed id.
+- Plan: the new Level-1 `Plan` heading (and page-level loading notice) rendered inside every
+  composed Plan-control card. The heading is named and collapsed with the rest of the page chrome
+  when `composedCardOnly` is set, and the loading state is suppressed in that mode.
+- Settings: the Polestar connection-mode row wrote an account-scoped value while composition reads
+  the global key. Both read and write now use the global mode.
+
+Area verdicts after the fixes: Car PASS, dialogs PASS, Log PASS, Settings PASS, Plan PASS,
+providers PASS (deterministic), changelog/docs PASS. Non-blocking notes retained: dead
+`CarCardSelector` wiring, the Log summary's Overview gate, packaged-but-unpinned update copy,
+unexposed stale-command-list flag and a fatal timeout in the spot backfill.
+
 ## Verification at this checkpoint
 
 | Check | Result |
 | --- | --- |
 | Release x64 build (SDK 10.0.404, `EnableWinUIDesignTimeGeneratedXamlCompileItems=false`) | 0 warnings, 0 errors |
-| App tests | 101/101 passed |
+| App tests | 103/103 passed |
 | Domain tests | 964/964 passed |
 | Persistence tests | 1513 passed, 4 live probes skipped, 0 failed |
 | Changelog fragments | `python Scripts/changelog.py check`: 252 OK |

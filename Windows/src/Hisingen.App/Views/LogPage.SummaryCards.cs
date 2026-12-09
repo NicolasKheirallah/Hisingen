@@ -46,10 +46,15 @@ public sealed partial class LogPage
             In(HistoryGroup.Driving) ? DrivingCard() : null);
         Add(TabItemId.HistoryEmissions,
             In(HistoryGroup.Driving) ? EmissionsCard() : null);
-        Add(TabItemId.HistoryConsumption,
-            In(HistoryGroup.Driving, HistoryGroup.EnergyAndFuel) ? ConsumptionCard() : null);
-        Add(TabItemId.HistoryEfficiency,
-            In(HistoryGroup.Driving, HistoryGroup.EnergyAndFuel) ? ConsumptionCard() : null);
+        // Consumption and efficiency are two names for the same card in the shipped composition.
+        // Register it once under whichever of the two ids the reader kept enabled.
+        if (In(HistoryGroup.Driving, HistoryGroup.EnergyAndFuel))
+        {
+            var consumptionId = Composed(TabItemId.HistoryEfficiency)
+                ? TabItemId.HistoryEfficiency
+                : TabItemId.HistoryConsumption;
+            Add(consumptionId, ConsumptionCard());
+        }
         Add(TabItemId.HistoryTyrePressure,
             In(HistoryGroup.Status) ? TyreLeakCard() : null);
         Add(TabItemId.HistoryAirQuality,

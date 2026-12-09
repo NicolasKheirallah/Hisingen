@@ -43,6 +43,7 @@
         <Border x:Name="PlanPageBody" Padding="{StaticResource HisPagePadding}">
         <StackPanel Spacing="{StaticResource HisSectionSpacing}">
         <TextBlock
+            x:Name="PlanPageTitle"
             x:Uid="PlanPageTitle"
             Style="{StaticResource HisTitleTextStyle}"
             Text="Plan"

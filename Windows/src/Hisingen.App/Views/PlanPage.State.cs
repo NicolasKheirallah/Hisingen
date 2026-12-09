@@ -17,7 +17,9 @@ public static class PlanSurfaceStateRules
         bool placedControls,
         bool anyControl) =>
         new(
-            Loading: isLoading,
+            // The composed card owns its planner's loading line; the page-level notice belongs
+            // to the full Plan surface only.
+            Loading: isLoading && !composedCardOnly,
             Empty: !isLoading && !composedCardOnly && nothingReported,
             NoControls: !isLoading && !composedCardOnly && !nothingReported
                 && placedControls && !anyControl);

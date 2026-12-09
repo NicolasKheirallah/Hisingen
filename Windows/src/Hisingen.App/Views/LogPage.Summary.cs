@@ -27,7 +27,10 @@ public sealed partial class LogPage
         // period, and the warning timeline below carries it.
         var emptyPeriod = !isLoading && terminalState == LogPeriodStatus.NothingInRange
             && !HasOpenWarning();
-        var hasMeasuredSummary = rangeSessions.Count > 0 || rangeTrips.Count > 0;
+        // Cabin/Status cards are built from observations and health records, not sessions or
+        // trips, so their groups need the summary panel even in a period with neither.
+        var hasMeasuredSummary = rangeSessions.Count > 0 || rangeTrips.Count > 0
+            || group is HistoryGroup.Cabin or HistoryGroup.Status or HistoryGroup.Activity;
         // A group whose records are not the period's charging summary hides the headline and
         // comparisons instead of leaving "Energy charged" over Cabin, Activity or Status lists;
         // Driving keeps a distance headline. Its scoped cards still draw in the summary panel.
