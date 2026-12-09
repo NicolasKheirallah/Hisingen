@@ -90,6 +90,8 @@ public sealed partial class App
             panelController?.Close();
             compactPanel?.HidePanel();
             window?.CloseForQuit();
+            instanceLease?.Dispose();
+            instanceLease = null;
             Application.Current.Exit();
         });
     }
