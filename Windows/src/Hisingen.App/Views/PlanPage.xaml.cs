@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Shapes;
 using Microsoft.Windows.ApplicationModel.Resources;
 
 namespace Hisingen.App.Views;
@@ -167,6 +168,11 @@ public sealed partial class PlanPage : Page
     private bool canStopCharging;
     private bool remoteChargingEnabled;
     private TabComposition composition = TabComposition.Default;
+    private TabRef layoutTab = TabRef.Controls;
+    private bool composedCardOnly;
+    private string planCardOrderSignature = string.Empty;
+    private Thickness expandedPagePadding;
+    private readonly Dictionary<TabItemId, PortableCardSection> portableSections = [];
     private bool busy;
     private bool sending;
     private CommandCase? sendingCommand;
@@ -177,6 +183,7 @@ public sealed partial class PlanPage : Page
     public PlanPage()
     {
         InitializeComponent();
+        expandedPagePadding = PlanPageBody.Padding;
         // The page heading names the planner, so the card's own title is not drawn twice.
         PlanPlannerCard.ShowTitle = false;
         PlanPlannerCard.ShowOpenInPlan = false;
@@ -223,6 +230,8 @@ public sealed partial class PlanPage : Page
     public void ApplyHomeCharger(HomeChargerViewModel? charger, string? vehicle)
     {
         homeChargerVehicle = vehicle;
+        PlanHomeCharger.IsSummary = layoutTab.BuiltIn != BuiltInTab.Controls
+            && composition.ViewType(TabItemId.VehicleHomeCharger, layoutTab) == CardViewType.Summary;
         PlanHomeCharger.ViewModel = charger ?? new HomeChargerViewModel();
         PlanHomeCharger.Visibility = charger is not null && vehicle is not null
             && Composed(TabItemId.VehicleHomeCharger)
@@ -284,10 +293,31 @@ public sealed partial class PlanPage : Page
     {
         ArgumentNullException.ThrowIfNull(composition);
         this.composition = composition;
+        layoutTab = TabRef.Controls;
+        composedCardOnly = false;
         Refresh();
     }
 
-    private bool Composed(TabItemId item) => composition.Shows(item, TabRef.Controls);
+    /// <summary>
+    /// Configures the page as the renderer for one card on a tab of the reader's own. The
+    /// composition is the caller's copy with only this card placed, so every other Plan section
+    /// leaves the page and the card keeps its saved view type.
+    /// </summary>
+    internal void ApplyComposedLayout(TabRef tab, TabComposition value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        layoutTab = tab;
+        composition = value;
+        composedCardOnly = true;
+        Refresh();
+    }
+
+    private bool Composed(TabItemId item)
+    {
+        var canonical = TabCatalog.Canonical(item);
+        return composition.Items(layoutTab).Contains(canonical)
+            && composition.Shows(canonical, layoutTab);
+    }
 
     /// <summary>Applies schedules and their next starts. A null list means unavailable, not empty.</summary>
     public void ApplySchedules(
@@ -722,9 +752,93 @@ public sealed partial class PlanPage : Page
         RefreshEngine();
         RefreshSoftware();
         RefreshClimateVisibility();
+        RefreshAccess();
+        RefreshWindowsLocate();
+        RefreshPortableCards();
+        RefreshPlanCardOrder();
+        RefreshBanners();
         RefreshError();
+        RefreshComposedChrome();
         RefreshPlanParityState();
         RefreshPlanParityFromHost();
+    }
+
+    /// <summary>
+    /// Applies the shell's current projection to a page mounted as one composed card. This is the
+    /// same data the built-in Plan page receives from the host; a missing reading stays null.
+    /// </summary>
+    internal void ApplyComposedSnapshot(ShellSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        var enabled = snapshot.EnabledFeatures;
+        ApplyAvailability(
+            snapshot.SignedIn,
+            enabled.Contains(AppFeatures.Id(AppFeature.ChargingSchedule)) || snapshot.Figures is not null,
+            snapshot.Figures is not null,
+            snapshot.Figures is not null);
+        ApplyChargingFeature(enabled.Contains(AppFeatures.Id(AppFeature.RemoteCharging)));
+        var app = Application.Current as App;
+        ApplyFormatPolicy(app is null ? CreateFormat() : AppDisplayPreferences.CreateFormatPolicy(app.ComposedPreferences));
+        SetDepartureEvaluator(when => app?.AssessDepartureAt(when));
+        if (app is { } host)
+        {
+            ConfigureScheduleActions(
+                schedule => host.MayChangePlanSchedule(schedule, false),
+                schedule => host.MayChangePlanSchedule(schedule, true));
+            if (snapshot.Now.SelectedCarId is { } vehicle)
+            {
+                SetCommandDispatcher((command, schedule) =>
+                    host.EditDepartureScheduleAsync(this, vehicle, command, schedule));
+            }
+
+            host.ConfigureComposedPlanClimate(this);
+        }
+
+        ApplySchedules(snapshot.Schedules, DateTimeOffset.UtcNow);
+        var chargingIntent = snapshot.Now.CommandIntents?.GetValueOrDefault(NowQuickControl.Charging);
+        ApplyChargingActions(
+            chargingIntent?.Command == CommandCase.StartChargingOverride,
+            chargingIntent?.Command == CommandCase.StopChargingOverride);
+        ApplyFigures(snapshot.Figures);
+        ApplyError(snapshot.Notice);
+        ApplyPlanner(snapshot.Planner);
+        ApplyHomeCharger(snapshot.HomeCharger, snapshot.Now.SelectedCarId);
+        ApplyReceipt(snapshot.Receipt);
+        ApplyReadiness(snapshot.Readiness);
+        ApplyPrivacyRedaction(snapshot.Now.PrivacyRedaction);
+    }
+
+    /// <summary>Hides the page chrome that belongs to the full Plan surface, not to one card.</summary>
+    private void RefreshComposedChrome()
+    {
+        PlanPageBody.Padding = composedCardOnly ? new Thickness(0) : expandedPagePadding;
+        PlanColumns.MaxColumns = composedCardOnly ? 1 : 2;
+        PlanColumns.MinColumnWidth = composedCardOnly ? 0 : 440;
+        PlanColumns.ColumnSpacing = composedCardOnly ? 0 : 48;
+        ScheduleSection.Visibility = composedCardOnly ? Visibility.Collapsed : Visibility.Visible;
+        PlanFootnote.Visibility = composedCardOnly ? Visibility.Collapsed : Visibility.Visible;
+        if (composedCardOnly)
+        {
+            ErrorPanel.Visibility = Visibility.Collapsed;
+            AvailabilityPanel.Visibility = Visibility.Collapsed;
+            PlanFeedbackBanner.Visibility = Visibility.Collapsed;
+        }
+
+        var showPlannerTitle = composedCardOnly;
+        if (PlanPlannerCard.ShowTitle != showPlannerTitle)
+        {
+            PlanPlannerCard.ShowTitle = showPlannerTitle;
+        }
+    }
+
+    private void RefreshBanners()
+    {
+        var show = !composedCardOnly && Composed(TabItemId.ControlsBanners);
+        PlanFeedbackBanner.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (!show)
+        {
+            HideFeedback();
+        }
     }
 
     /// <summary>
@@ -760,9 +874,12 @@ public sealed partial class PlanPage : Page
 
     private void RefreshAvailability()
     {
+        var chargingPlaced = Composed(TabItemId.ControlsCharging);
+        var plannerPlaced = Composed(TabItemId.ControlsChargingPlanner);
         var mode = !IsDrawable(ChargingMode) ? ChargingMode : PlannerMode;
-        var show = mode is PlacementMode.NotSignedIn or PlacementMode.SwitchedOff
-            or PlacementMode.Unsupported or PlacementMode.NotReported;
+        var show = (chargingPlaced || plannerPlaced)
+            && mode is PlacementMode.NotSignedIn or PlacementMode.SwitchedOff
+                or PlacementMode.Unsupported or PlacementMode.NotReported;
         AvailabilityPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         AvailabilityNote.Text = show
             ? AvailabilityReason(ReasonToken(mode))
@@ -1550,6 +1667,118 @@ public sealed partial class PlanPage : Page
         RaiseCharging(CommandCase.LockReducedGuard);
     }
 
+    private void AccessLockClick(object sender, RoutedEventArgs e)
+    {
+        if (RaiseNowIntent(NowQuickControl.Locks, CommandCase.Lock))
+        {
+            return;
+        }
+
+        RaiseAccess(CommandCase.Lock);
+    }
+
+    private void AccessUnlockClick(object sender, RoutedEventArgs e)
+    {
+        if (RaiseNowIntent(NowQuickControl.Locks, CommandCase.Unlock))
+        {
+            return;
+        }
+
+        RaiseAccess(CommandCase.Unlock);
+    }
+
+    private void AccessTailgateClick(object sender, RoutedEventArgs e)
+    {
+        var command = Supports(CommandCase.OpenTailgate)
+            ? CommandCase.OpenTailgate : CommandCase.CloseTailgate;
+        if (RaiseNowIntent(NowQuickControl.Tailgate, command))
+        {
+            return;
+        }
+
+        RaiseAccess(command);
+    }
+
+    private void AccessUnlockTrunkClick(object sender, RoutedEventArgs e)
+    {
+        if (RaiseNowIntent(NowQuickControl.Tailgate, CommandCase.UnlockTrunk))
+        {
+            return;
+        }
+
+        RaiseAccess(CommandCase.UnlockTrunk);
+    }
+
+    /// <summary>
+    /// Uses the same command intent Now already validated for a quick control. Windows, locks and
+    /// locate commands have their own feature permission, so the charging path would misreport it.
+    /// </summary>
+    private bool RaiseNowIntent(NowQuickControl control, CommandCase command)
+    {
+        var snapshot = ComposedShellData.Current;
+        if (sending || !Supports(command)
+            || snapshot?.Now.CommandIntents?.GetValueOrDefault(control) is not { } intent
+            || intent.Command != command)
+        {
+            return false;
+        }
+
+        ComposedShellBridge.QuickControl(intent with { VehicleId = snapshot!.Now.SelectedCarId });
+        return true;
+    }
+
+    private void RaiseAccess(CommandCase command)
+    {
+        if (!Supports(command) || sending)
+        {
+            return;
+        }
+
+        RaiseCharging(command);
+    }
+
+    private void CloseWindowsClick(object sender, RoutedEventArgs e)
+    {
+        if (!RaiseNowIntent(NowQuickControl.Windows, CommandCase.CloseWindows))
+        {
+            RaiseLocate(CommandCase.CloseWindows);
+        }
+    }
+
+    private void FlashLightsClick(object sender, RoutedEventArgs e)
+    {
+        if (!RaiseNowIntent(NowQuickControl.Locate, CommandCase.FlashLights))
+        {
+            RaiseLocate(CommandCase.FlashLights);
+        }
+    }
+
+    private void HonkFlashClick(object sender, RoutedEventArgs e)
+    {
+        if (!RaiseNowIntent(NowQuickControl.Locate, CommandCase.HonkAndFlash))
+        {
+            RaiseLocate(CommandCase.HonkAndFlash);
+        }
+    }
+
+    private void HonkHornClick(object sender, RoutedEventArgs e)
+    {
+        if (!RaiseNowIntent(NowQuickControl.Locate, CommandCase.HonkHorn))
+        {
+            RaiseLocate(CommandCase.HonkHorn);
+        }
+    }
+
+    private void RaiseLocate(CommandCase command)
+    {
+        if (!Supports(command) || sending)
+        {
+            return;
+        }
+
+        RaiseCharging(command);
+    }
+
     private void ScheduleOtaClick(object sender, RoutedEventArgs e)
     {
         if (!Supports(CommandCase.ScheduleOta) || sending)
@@ -1592,12 +1821,8 @@ public sealed partial class PlanPage : Page
     {
         var startSupported = Supports(CommandCase.StartEngine);
         var stopSupported = Supports(CommandCase.StopEngine);
-        var guardSupported = Supports(CommandCase.LockReducedGuard);
         EngineSection.Visibility = Composed(TabItemId.ControlsEngine)
             && (startSupported || stopSupported) && FeatureEnabled(AppFeature.RemoteClimate)
-                ? Visibility.Visible : Visibility.Collapsed;
-        AccessSection.Visibility = Composed(TabItemId.ControlsAccess) && guardSupported
-            && FeatureEnabled(AppFeature.RemoteLocks)
                 ? Visibility.Visible : Visibility.Collapsed;
         if (EngineSection.Visibility != Visibility.Visible)
         {
@@ -1634,7 +1859,7 @@ public sealed partial class PlanPage : Page
         var anyCommand = Supports(CommandCase.ScheduleOta) || Supports(CommandCase.InstallOtaNow)
             || Supports(CommandCase.CancelOta);
         OtaSection.Visibility = Composed(TabItemId.ControlsOta)
-            && (anyCommand || software is not null) && FeatureEnabled(AppFeature.RemoteOta)
+            && FeatureEnabled(AppFeature.RemoteOta)
                 ? Visibility.Visible : Visibility.Collapsed;
         if (OtaSection.Visibility != Visibility.Visible)
         {
@@ -1684,6 +1909,405 @@ public sealed partial class PlanPage : Page
             ? Visibility.Collapsed : Visibility.Visible;
     }
 
+    /// <summary>Access draws its lock actions only when the reader placed it and the feature is on.</summary>
+    private void RefreshAccess()
+    {
+        AccessSection.Visibility = Composed(TabItemId.ControlsAccess)
+            && FeatureEnabled(AppFeature.RemoteLocks)
+                ? Visibility.Visible : Visibility.Collapsed;
+        if (AccessSection.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        var lockSupported = Supports(CommandCase.Lock);
+        var unlockSupported = Supports(CommandCase.Unlock);
+        var tailgateSupported = Supports(CommandCase.OpenTailgate) || Supports(CommandCase.CloseTailgate);
+        var trunkSupported = Supports(CommandCase.UnlockTrunk);
+        var guardSupported = Supports(CommandCase.LockReducedGuard);
+        AccessLockButton.Visibility = lockSupported ? Visibility.Visible : Visibility.Collapsed;
+        AccessUnlockButton.Visibility = unlockSupported ? Visibility.Visible : Visibility.Collapsed;
+        AccessTailgateButton.Visibility = tailgateSupported ? Visibility.Visible : Visibility.Collapsed;
+        AccessUnlockTrunkButton.Visibility = trunkSupported ? Visibility.Visible : Visibility.Collapsed;
+        ReducedGuardButton.Visibility = guardSupported ? Visibility.Visible : Visibility.Collapsed;
+        AccessLockButton.IsEnabled = lockSupported && !sending;
+        AccessUnlockButton.IsEnabled = unlockSupported && !sending;
+        AccessTailgateButton.IsEnabled = tailgateSupported && !sending;
+        AccessUnlockTrunkButton.IsEnabled = trunkSupported && !sending;
+        ReducedGuardButton.IsEnabled = guardSupported && !sending;
+
+        var any = lockSupported || unlockSupported || tailgateSupported || trunkSupported || guardSupported;
+        AccessActionAvailability.Text = any
+            ? string.Empty
+            : Localized("PlanAccessNoControl",
+                "This car or account does not report remote lock controls.");
+        AccessActionAvailability.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
+        AccessStateText.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>Windows, honk and flash are separate authority cases, so each is offered alone.</summary>
+    private void RefreshWindowsLocate()
+    {
+        WindowsLocateSection.Visibility = Composed(TabItemId.ControlsWindowsLocate)
+            && FeatureEnabled(AppFeature.RemoteWindows)
+                ? Visibility.Visible : Visibility.Collapsed;
+        if (WindowsLocateSection.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        var closeSupported = Supports(CommandCase.CloseWindows);
+        var flashSupported = Supports(CommandCase.FlashLights);
+        var combinedSupported = Supports(CommandCase.HonkAndFlash);
+        var hornSupported = Supports(CommandCase.HonkHorn);
+        CloseWindowsButton.Visibility = closeSupported ? Visibility.Visible : Visibility.Collapsed;
+        FlashLightsButton.Visibility = flashSupported ? Visibility.Visible : Visibility.Collapsed;
+        HonkFlashButton.Visibility = combinedSupported ? Visibility.Visible : Visibility.Collapsed;
+        HonkHornButton.Visibility = hornSupported ? Visibility.Visible : Visibility.Collapsed;
+        CloseWindowsButton.IsEnabled = closeSupported && !sending;
+        FlashLightsButton.IsEnabled = flashSupported && !sending;
+        HonkFlashButton.IsEnabled = combinedSupported && !sending;
+        HonkHornButton.IsEnabled = hornSupported && !sending;
+
+        var any = closeSupported || flashSupported || combinedSupported || hornSupported;
+        WindowsLocateAvailability.Text = any
+            ? string.Empty
+            : Localized("PlanWindowsLocateNoControl",
+                "This car or account does not report window or locate controls.");
+        WindowsLocateAvailability.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
+
+        var snapshot = ComposedShellData.Current;
+        var windowLines = snapshot?.Now.DetailCards?.GetValueOrDefault(NowCardKind.Openings)?.Lines
+            .Where(line => line.Contains("window", StringComparison.OrdinalIgnoreCase))
+            .ToArray() ?? [];
+        WindowsLocateStateText.Text = windowLines.Length > 0
+            ? string.Join(Environment.NewLine, windowLines)
+            : Localized("PlanWindowsLocateNoReading", "No window state was reported by the car.");
+    }
+
+    /// <summary>
+    /// Updates the portable cards a reader can place on Plan. Each reads the same projection the
+    /// tab that owns it reads; a card with no reading says so instead of leaving a blank section.
+    /// </summary>
+    private void RefreshPortableCards()
+    {
+        foreach (var (item, section) in portableSections)
+        {
+            RefreshPortableCard(item, section);
+        }
+    }
+
+    private void RefreshPortableCard(TabItemId item, PortableCardSection section)
+    {
+        var snapshot = ComposedShellData.Current;
+        var summary = composition.ViewType(item, layoutTab) == CardViewType.Summary;
+        var entry = TabCatalog.Entry(item);
+        section.Root.Visibility = Composed(item) ? Visibility.Visible : Visibility.Collapsed;
+        if (!Composed(item))
+        {
+            return;
+        }
+
+        if (snapshot is null)
+        {
+            section.Set(entry?.Title ?? TabCatalog.Id(item),
+                Localized("PlanPortableUnavailable", "The car has not reported this card yet."),
+                null, null);
+            return;
+        }
+
+        if (!snapshot.SignedIn)
+        {
+            section.Set(entry?.Title ?? TabCatalog.Id(item),
+                Localized("PlanPortableSignIn", "Sign in to see this card."),
+                null, null);
+            return;
+        }
+
+        var (heading, lines, link) = PortableContent(item, snapshot);
+        section.Set(
+            heading ?? entry?.Title ?? TabCatalog.Id(item),
+            lines.Count == 0
+                ? Localized("PlanPortableNotReported", "Not reported by the car.")
+                : string.Join(Environment.NewLine, summary ? lines.Take(1) : lines),
+            link,
+            entry is null ? null : () => OpenSourceTab(entry.SourceTab));
+    }
+
+    private (string? Heading, IReadOnlyList<string> Lines, Uri? Link) PortableContent(
+        TabItemId item, ShellSnapshot snapshot)
+    {
+        var now = snapshot.Now;
+        if (PortableDetailKind(item) is { } kind)
+        {
+            var card = now.DetailCards?.GetValueOrDefault(kind);
+            if (card is null)
+            {
+                return (null, Array.Empty<string>(), null);
+            }
+
+            if (kind == NowCardKind.Location && (now.PrivacyRedaction || redactSensitive))
+            {
+                return (card.Heading,
+                    new[]
+                    {
+                        Localized("PlanPortableLocationHidden",
+                            "Location is hidden while privacy redaction is on.")
+                    }, null);
+            }
+
+            return (card.Heading, card.Lines.Where(line => !string.IsNullOrWhiteSpace(line)).ToArray(),
+                kind == NowCardKind.Location ? card.Link : null);
+        }
+
+        return item switch
+        {
+            TabItemId.VehicleHero => (null, HeroLines(now), (Uri?)null),
+            TabItemId.VehicleWeather => (null, WeatherLines(now), null),
+            TabItemId.VehicleReadiness => (null, ReadinessLines(now), null),
+            TabItemId.VehicleAttention => (null, AttentionLines(now), null),
+            _ => (null, Array.Empty<string>(), null)
+        };
+    }
+
+    private static NowCardKind? PortableDetailKind(TabItemId item) => item switch
+    {
+        TabItemId.VehicleCharging => NowCardKind.Charging,
+        TabItemId.VehicleOpenings => NowCardKind.Openings,
+        TabItemId.VehicleTyres => NowCardKind.Tyres,
+        TabItemId.VehicleLocation => NowCardKind.Location,
+        _ => null
+    };
+
+    private static IReadOnlyList<string> HeroLines(NowVehicleSnapshot now)
+    {
+        var lines = new List<string>();
+        AddLine(lines, now.ModelTitle);
+        AddLine(lines, now.ModelName);
+        if (!now.PrivacyRedaction)
+        {
+            AddLine(lines, now.VehicleIdentityText);
+        }
+
+        AddLine(lines, now.BatteryText);
+        AddLine(lines, now.RangeText);
+        AddLine(lines, now.FreshnessText);
+        return lines;
+    }
+
+    private static IReadOnlyList<string> WeatherLines(NowVehicleSnapshot now)
+    {
+        var lines = new List<string>();
+        AddLine(lines, now.WeatherTemperatureText);
+        AddLine(lines, now.WeatherConditionText);
+        AddLine(lines, now.WeatherObservedText);
+        return lines;
+    }
+
+    private static IReadOnlyList<string> ReadinessLines(NowVehicleSnapshot now)
+    {
+        var lines = new List<string>();
+        AddLine(lines, now.ReadinessText);
+        AddLine(lines, now.DepartureText);
+        AddLine(lines, now.RangeForecastText);
+        AddLine(lines, now.DepartureAdviceText);
+        return lines;
+    }
+
+    private static IReadOnlyList<string> AttentionLines(NowVehicleSnapshot now)
+    {
+        var lines = new List<string>();
+        AddLine(lines, now.AttentionText);
+        AddLine(lines, now.ErrorText);
+        return lines;
+    }
+
+    private static void AddLine(List<string> lines, string? value)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            lines.Add(value.Trim());
+        }
+    }
+
+    private void OpenSourceTab(BuiltInTab? source)
+    {
+        if (source is not { } tab)
+        {
+            return;
+        }
+
+        Navigation = Navigation.SelectTab(ViewSurfaces.FromTab(tab));
+        NavigateRequested?.Invoke(this, ViewSurfaces.FromTab(tab));
+    }
+
+    /// <summary>
+    /// Puts the placed Plan cards into the saved order. The page uses the same AdaptiveColumns
+    /// panel as the shipped layout, so reordering the children changes document order without
+    /// inventing a second layout.
+    /// </summary>
+    private void RefreshPlanCardOrder()
+    {
+        PlanHomeCharger.IsSummary = layoutTab.BuiltIn != BuiltInTab.Controls
+            && composition.ViewType(TabItemId.VehicleHomeCharger, layoutTab) == CardViewType.Summary;
+        var items = composition.VisibleItems(layoutTab).Where(TabCatalog.IsCard).ToArray();
+        var signature = layoutTab.StorageKey + "|" + string.Join("|", items.Select(TabCatalog.Id));
+        if (string.Equals(signature, planCardOrderSignature, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        planCardOrderSignature = signature;
+        var mapped = new List<UIElement>();
+        foreach (var item in items)
+        {
+            if (CardElement(item) is { } element)
+            {
+                mapped.Add(element);
+            }
+
+            if (item == TabItemId.ControlsCharging)
+            {
+                mapped.Add(SavedLocationsSection);
+                mapped.Add(ChargerScheduleSection);
+            }
+        }
+
+        foreach (var element in KnownCardElements())
+        {
+            PlanColumns.Children.Remove(element);
+        }
+
+        var index = PlanColumns.Children.IndexOf(ScheduleSection);
+        index = index < 0 ? PlanColumns.Children.Count : index + 1;
+        foreach (var element in mapped)
+        {
+            PlanColumns.Children.Insert(index++, element);
+        }
+    }
+
+    private UIElement? CardElement(TabItemId item) => item switch
+    {
+        TabItemId.ControlsCharging => ChargingCard,
+        TabItemId.ControlsChargingPlanner => PlannerBlock,
+        TabItemId.VehicleHomeCharger => PlanHomeCharger,
+        TabItemId.VehicleReceipts => PlanReceiptCard,
+        TabItemId.ControlsClimate => ClimateSection,
+        TabItemId.ControlsEngine => EngineSection,
+        TabItemId.ControlsRoutines => RoutinesSection,
+        TabItemId.ControlsAccess => AccessSection,
+        TabItemId.ControlsWindowsLocate => WindowsLocateSection,
+        TabItemId.ControlsOta => OtaSection,
+        _ when TabCatalog.PortableCards.Contains(TabCatalog.Canonical(item))
+            => PortableSection(item).Root,
+        _ => null
+    };
+
+    private IEnumerable<UIElement> KnownCardElements()
+    {
+        yield return ChargingCard;
+        yield return PlannerBlock;
+        yield return PlanHomeCharger;
+        yield return PlanReceiptCard;
+        yield return ClimateSection;
+        yield return EngineSection;
+        yield return RoutinesSection;
+        yield return AccessSection;
+        yield return WindowsLocateSection;
+        yield return OtaSection;
+        yield return SavedLocationsSection;
+        yield return ChargerScheduleSection;
+        foreach (var section in portableSections.Values)
+        {
+            yield return section.Root;
+        }
+    }
+
+    private PortableCardSection PortableSection(TabItemId item)
+    {
+        if (!portableSections.TryGetValue(item, out var section))
+        {
+            section = new PortableCardSection(item, this);
+            portableSections[item] = section;
+            RefreshPortableCard(item, section);
+        }
+
+        return section;
+    }
+
+    /// <summary>One live portable card: a heading, the reported lines and a way to the source tab.</summary>
+    private sealed class PortableCardSection
+    {
+        private readonly TextBlock heading;
+        private readonly TextBlock body;
+        private readonly HyperlinkButton link;
+        private readonly Button open;
+
+        public PortableCardSection(TabItemId item, PlanPage page)
+        {
+            Root = new StackPanel
+            {
+                Spacing = 8,
+                Visibility = Visibility.Collapsed,
+                Tag = item
+            };
+            heading = new TextBlock
+            {
+                Style = page.StyleFor("HisSectionHeadingTextStyle"),
+                TextWrapping = TextWrapping.Wrap
+            };
+            AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
+            body = new TextBlock
+            {
+                Style = page.StyleFor("HisBodyTextStyle"),
+                TextWrapping = TextWrapping.Wrap
+            };
+            link = new HyperlinkButton
+            {
+                Content = page.LocalizedText("Car.Info.OpenMaps", "Open in Maps"),
+                Visibility = Visibility.Collapsed
+            };
+            open = new Button
+            {
+                Style = page.StyleFor("HisTextButtonStyle"),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Visibility = Visibility.Collapsed
+            };
+            Root.Children.Add(heading);
+            Root.Children.Add(new Rectangle { Style = page.StyleFor("HisHairline") });
+            Root.Children.Add(body);
+            Root.Children.Add(link);
+            Root.Children.Add(open);
+        }
+
+        public StackPanel Root { get; }
+
+        public void Set(string title, string text, Uri? target, Action? openSource)
+        {
+            heading.Text = title;
+            body.Text = text;
+            link.NavigateUri = target;
+            link.Visibility = target is null ? Visibility.Collapsed : Visibility.Visible;
+            open.Content = openSource is null ? string.Empty
+                : Localized("PlanPortableOpenSource", "Open in the tab that owns this card");
+            open.Visibility = openSource is null ? Visibility.Collapsed : Visibility.Visible;
+            open.Click -= OnOpen;
+            if (openSource is not null)
+            {
+                open.Click += OnOpen;
+                clickAction = openSource;
+            }
+        }
+
+        private Action? clickAction;
+
+        private void OnOpen(object sender, RoutedEventArgs e) => clickAction?.Invoke();
+
+        private string Localized(string key, string fallback) => PlanPage.Localized(key, fallback);
+    }
+
+    private string LocalizedText(string key, string fallback) => Localized(key, fallback);
+
     private void RefreshPlannerLinks(bool plannerVisible)
     {
         PlannerLinksPanel.Visibility = plannerVisible ? Visibility.Visible : Visibility.Collapsed;
@@ -1699,7 +2323,8 @@ public sealed partial class PlanPage : Page
     private void RefreshSavedLocations()
     {
         var places = figures?.ChargeLocations;
-        var show = places is not null && FeatureEnabled(AppFeature.ChargeLocations);
+        var show = places is not null && FeatureEnabled(AppFeature.ChargeLocations)
+            && Composed(TabItemId.ControlsCharging);
         SavedLocationsSection.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         if (!show || places is null)
         {
@@ -2339,4 +2964,16 @@ public sealed partial class PlanPage : Page
             ApplyError(Localized("PlanCommandFailed", "The action could not be sent."));
         }
     }
+}
+
+/// <summary>
+/// The card sections the Plan surface has a renderer for. The list is the contract between the
+/// shipped composition and the page: an item is drawn only when it is placed, and the saved order
+/// is the order these sections are arranged in.
+/// </summary>
+public static class PlanCardSections
+{
+    public static IReadOnlyList<TabItemId> RenderedItems => TabCatalog.PlanRenderedCards;
+
+    public static bool Draws(TabItemId item) => RenderedItems.Contains(TabCatalog.Canonical(item));
 }

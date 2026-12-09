@@ -1,0 +1,1 @@
+- **Add the seven remote commands to the command palette.** Each row is disabled with the shared authority's reason when consent, capability, grant or cooldown blocks it; running it goes through the same command path as Now and Plan.

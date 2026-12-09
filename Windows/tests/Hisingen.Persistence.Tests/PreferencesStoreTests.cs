@@ -588,16 +588,12 @@ public sealed class PreferencesStoreTests
     }
 
     [TestMethod]
-    public void RemoteCommandFamiliesDefaultToEveryCommandAndNeverTravel()
+    public void RemoteCommandFamiliesStartOffAndNeverTravel()
     {
         var store = new PreferencesStore(filePath);
         var defaults = store.Get(PreferenceKeys.EnabledRemoteFeatures);
-        CollectionAssert.AreEquivalent(
-            Hisingen.Domain.AppFeatures.All
-                .Where(Hisingen.Domain.AppFeatures.IsRemoteControl)
-                .Select(Hisingen.Domain.AppFeatures.Id)
-                .ToArray(),
-            defaults);
+        Assert.IsEmpty(defaults,
+            "A fresh install must not opt into any remote family; the reader enables each one.");
 
         store.Set(PreferenceKeys.EnabledRemoteFeatures,
             new[] { "remote-locks", "remote-climate", "unknown-command" });

@@ -24,7 +24,8 @@ public enum NotificationKind
     PriceAlert,
     DailySummary,
     ClimateChange,
-    ChargerConnection
+    ChargerConnection,
+    PlannerPricesPublished
 }
 
 public enum ActivationStatus
@@ -37,7 +38,7 @@ public enum ActivationStatus
 /// <summary>
 /// Per-alert switches and the quiet-hours window. The defaults mirror
 /// <c>PreferencesStore+Notifications.swift</c>: event alerts, sounds and private details start
-/// on; the convenience, summary, price, quiet-hours and badge switches start off.
+/// on; the convenience, summary, price, tomorrow-prices, quiet-hours and badge switches start off.
 /// </summary>
 public sealed class NotificationPolicy
 {
@@ -71,6 +72,13 @@ public sealed class NotificationPolicy
     public bool QuietHours { get; set; }
     public bool ShowWarningBadge { get; set; }
 
+    /// <summary>
+    /// The tomorrow-prices switch is owned by the app producer because its preference lives beside
+    /// the planner controls. The publisher sets this flag only for the gated publish call, so the
+    /// default policy never enables the family on its own.
+    /// </summary>
+    public bool PlannerPricesPublished { get; set; }
+
     /// <summary>The whole-body replacement used when the reader asked for private notification details.</summary>
     public string PrivateDetailsBody { get; set; } = "Open Hisingen for details.";
 
@@ -88,7 +96,7 @@ public sealed class NotificationPolicy
         || LowBattery || PluginReminder || SoftwareUpdate || VehicleWarning
         || OpeningsLeftOpen || ServiceDue || StaleTelemetry || SlowCharging
         || RainWithWindowsOpen || EveningUnlocked || ChargerConnection || ClimateChanges
-        || DailySummary || UsageConvenience || PriceThreshold;
+        || DailySummary || PriceThreshold || PlannerPricesPublished;
 
     public NotificationPolicy UseHomeTimeZone(ResolvedHomeTimeZone homeTimeZone)
     {
@@ -129,6 +137,7 @@ public sealed class NotificationPolicy
         NotificationKind.DailySummary => DailySummary,
         NotificationKind.ClimateChange => ClimateChanges,
         NotificationKind.ChargerConnection => ChargerConnection,
+        NotificationKind.PlannerPricesPublished => PlannerPricesPublished,
         _ => false
     };
 

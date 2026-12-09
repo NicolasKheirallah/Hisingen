@@ -16,15 +16,24 @@ public sealed partial class App
     private static readonly PreferenceDescriptor<int> DriverHeat =
         new(AppNowIdentifier("plan_driver_heat", "driver heat preference"),
             -1, value => Math.Clamp(value, -1, 3));
+    private static readonly PreferenceDescriptor<int> FrontRightHeat =
+        new(AppNowIdentifier("plan_front_right_heat", "front passenger heat preference"),
+            -1, value => Math.Clamp(value, -1, 3));
+    private static readonly PreferenceDescriptor<int> RearLeftHeat =
+        new(AppNowIdentifier("plan_rear_left_heat", "rear left heat preference"),
+            -1, value => Math.Clamp(value, -1, 3));
+    private static readonly PreferenceDescriptor<int> RearRightHeat =
+        new(AppNowIdentifier("plan_rear_right_heat", "rear right heat preference"),
+            -1, value => Math.Clamp(value, -1, 3));
     private static readonly PreferenceDescriptor<int> WheelHeat =
         new(AppNowIdentifier("plan_wheel_heat", "wheel heat preference"),
             -1, value => Math.Clamp(value, -1, 1));
 
     private static string AppNowIdentifier(string key, string fallback) => key;
 
-    private int? ClimateHeatOf(TripHistoryScope scope, bool wheel)
+    private int? ClimateHeatOf(TripHistoryScope scope, PreferenceDescriptor<int> preference)
     {
-        var value = preferences?.Get(wheel ? WheelHeat : DriverHeat, PreferenceScope.Vehicle(scope.Vin));
+        var value = preferences?.Get(preference, PreferenceScope.Vehicle(scope.Vin));
         return value is >= 0 ? value : null;
     }
 
@@ -44,7 +53,7 @@ public sealed partial class App
             PresentSettingsChange();
         }
 
-        plan.ConfigureClimateHeat(ClimateHeatOf(scope, false), ClimateHeatOf(scope, true),
+        plan.ConfigureClimateHeat(ClimateHeatOf(scope, DriverHeat), ClimateHeatOf(scope, WheelHeat),
             current.Profile.FrontSeatHeating ? level => Save(false, level) : null,
             current.Profile.SteeringWheelHeating ? level => Save(true, level) : null);
     }
@@ -190,6 +199,13 @@ public sealed partial class App
         PolestarCommandProfile? profile, TripHistoryScope? climateScope)
     {
         var intents = new Dictionary<NowQuickControl, NowCommandRequest>();
+        var bounds = VehicleChargeBounds.From(
+            profile?.TargetMinimum, profile?.CurrentMinimum, profile?.CurrentMaximum, profile?.DailyTarget);
+        if (climateScope is { } commandScope)
+        {
+            commands?.SetChargeBounds(commandScope, bounds);
+        }
+
         void Decorate(NowQuickControl control, string? sub = null, bool active = false)
         {
             var previous = details.GetValueOrDefault(control) ?? new NowControlDetail();
@@ -235,25 +251,27 @@ public sealed partial class App
             }
 
             var parameters = new Dictionary<string, string>(StringComparer.Ordinal);
-            if (command == CommandCase.StartClimate && climateScope?.Provider == PolestarProvider.ProviderName)
+            if (command == CommandCase.StartClimate && climateScope is { } climateVehicle)
             {
-                var temperature = TryGetPreference(PreferenceKeys.RemoteClimateTemperature,
-                    PreferenceKeys.RemoteClimateTemperature.Default);
-                parameters[AppNowIdentifier("temperature", "climate temperature parameter")]
-                    = temperature.ToString("0.#", CultureInfo.InvariantCulture);
-                if (climateScope is not null && profile is not null)
+                var polestar = climateVehicle.Provider == PolestarProvider.ProviderName;
+                var rearSeatsSet = ClimateHeatOf(climateVehicle, RearLeftHeat) is not null
+                    || ClimateHeatOf(climateVehicle, RearRightHeat) is not null;
+                var climate = ClimateCommandParameters.Build(
+                    supportsTemperature: polestar && profile?.ClimateTemperature != false,
+                    supportsFrontSeats: polestar && profile?.FrontSeatHeating == true,
+                    supportsRearSeats: polestar && profile?.RearSeatHeating == true,
+                    supportsSteeringWheel: polestar && profile?.SteeringWheelHeating == true,
+                    temperatureCelsius: TryGetPreference(
+                        PreferenceKeys.RemoteClimateTemperature,
+                        PreferenceKeys.RemoteClimateTemperature.Default),
+                    frontLeftSeat: ClimateHeatOf(climateVehicle, DriverHeat),
+                    frontRightSeat: ClimateHeatOf(climateVehicle, FrontRightHeat),
+                    rearLeftSeat: rearSeatsSet ? ClimateHeatOf(climateVehicle, RearLeftHeat) : null,
+                    rearRightSeat: rearSeatsSet ? ClimateHeatOf(climateVehicle, RearRightHeat) : null,
+                    steeringWheel: ClimateHeatOf(climateVehicle, WheelHeat));
+                foreach (var (name, climateValue) in climate)
                 {
-                    if (profile.FrontSeatHeating && ClimateHeatOf(climateScope, false) is { } seat)
-                    {
-                        parameters[AppNowIdentifier("frontLeftSeat", "front seat parameter")]
-                            = seat.ToString(CultureInfo.InvariantCulture);
-                    }
-
-                    if (profile.SteeringWheelHeating && ClimateHeatOf(climateScope, true) is { } wheel)
-                    {
-                        parameters[AppNowIdentifier("steeringWheel", "steering wheel parameter")]
-                            = wheel.ToString(CultureInfo.InvariantCulture);
-                    }
+                    parameters[name] = climateValue;
                 }
             }
             if (parameter is not null)
@@ -266,68 +284,52 @@ public sealed partial class App
             details[control] = previous with { Verb = verb };
         }
 
-        if (locked is { } lockState)
-        {
-            Offer(NowQuickControl.Locks, lockState ? CommandCase.Unlock : CommandCase.Lock,
-                lockState ? Localized("Command.Unlock", "Unlock") : Localized("Command.Lock", "Lock"));
-        }
+        var lockCommand = QuickCommandPolicy.Locks(locked);
+        Offer(NowQuickControl.Locks, lockCommand,
+            lockCommand == CommandCase.Unlock
+                ? Localized("Command.Unlock", "Unlock")
+                : Localized("Command.Lock", "Lock"));
 
-        if (climate is { } running)
-        {
-            Offer(NowQuickControl.Climate, running ? CommandCase.StopClimate : CommandCase.StartClimate,
-                running ? Localized("Command.StopClimate", "Stop climate") : Localized("Command.StartClimate", "Start climate"));
-        }
-        else if (climateScope?.Provider == ProviderRegistry.VolvoProviderName)
-        {
-            Offer(NowQuickControl.Climate, CommandCase.StartClimate, Localized("Command.StartClimate", "Start climate"));
-        }
+        var climateCommand = QuickCommandPolicy.Climate(climate);
+        Offer(NowQuickControl.Climate, climateCommand,
+            climateCommand == CommandCase.StopClimate
+                ? Localized("Command.StopClimate", "Stop climate")
+                : Localized("Command.StartClimate", "Start climate"));
 
-        if (cleaning is { } active)
-        {
-            Offer(NowQuickControl.AirCleaning, active ? CommandCase.StopPreCleaning : CommandCase.StartPreCleaning,
-                active ? Localized("NowStopAirCleaning", "Stop air cleaning") : Localized("NowStartAirCleaning", "Start air cleaning"));
-        }
+        var cleaningCommand = QuickCommandPolicy.AirCleaning(cleaning);
+        Offer(NowQuickControl.AirCleaning, cleaningCommand,
+            cleaningCommand == CommandCase.StopPreCleaning
+                ? Localized("NowStopAirCleaning", "Stop air cleaning")
+                : Localized("NowStartAirCleaning", "Start air cleaning"));
 
-        if (ConnectionOf(reading) == DomainChargerConnection.Connected)
+        var overrideActive = NowTelemetry.Flag(reading, NowTelemetry.ChargingOverride) == true;
+        if (QuickCommandPolicy.ChargingOverride(
+                overrideActive, ConnectionOf(reading), charging) is { } chargingCommand)
         {
-            if (NowTelemetry.Flag(reading, NowTelemetry.ChargingOverride) == true)
-            {
-                Offer(NowQuickControl.Charging, CommandCase.StopChargingOverride,
-                    Localized("NowResumeSchedule", "Resume schedule"));
-            }
-            else if (charging is DomainChargingState.Idle or DomainChargingState.Paused or DomainChargingState.Scheduled)
-            {
-                Offer(NowQuickControl.Charging, CommandCase.StartChargingOverride, Localized("NowChargeNow", "Charge now"));
-            }
+            Offer(NowQuickControl.Charging, chargingCommand,
+                chargingCommand == CommandCase.StopChargingOverride
+                    ? Localized("NowResumeSchedule", "Resume schedule")
+                    : Localized("NowChargeNow", "Charge now"));
         }
 
         var windows = NowTelemetry.Openings.Where(key => key.EndsWith("Window", StringComparison.Ordinal))
             .Select(key => NowTelemetry.Opening(reading, key)).ToArray();
-        if (windows.Any(IsOpen))
-        {
-            Offer(NowQuickControl.Windows, CommandCase.CloseWindows, Localized("NowCloseWindows", "Close windows"));
-        }
-        else if (windows.All(state => state == DomainOpeningState.Closed))
-        {
-            Offer(NowQuickControl.Windows, CommandCase.OpenWindows, Localized("NowOpenWindows", "Open windows"));
-        }
+        var windowsCommand = QuickCommandPolicy.Windows(windows);
+        Offer(NowQuickControl.Windows, windowsCommand,
+            windowsCommand == CommandCase.OpenWindows
+                ? Localized("NowOpenWindows", "Open windows")
+                : Localized("NowCloseWindows", "Close windows"));
 
         var tailgate = NowTelemetry.Opening(reading, "tailgate");
-        if (IsOpen(tailgate))
-        {
-            Offer(NowQuickControl.Tailgate, CommandCase.CloseTailgate, Localized("NowCloseTailgate", "Close tailgate"));
-        }
-        else if (tailgate == DomainOpeningState.Closed)
-        {
-            if (supported.Contains(CommandCase.OpenTailgate))
+        var tailgateCommand = QuickCommandPolicy.Tailgate(
+            tailgate, supported.Contains(CommandCase.OpenTailgate));
+        Offer(NowQuickControl.Tailgate, tailgateCommand,
+            tailgateCommand switch
             {
-                Offer(NowQuickControl.Tailgate, CommandCase.OpenTailgate, Localized("NowOpenTailgate", "Open tailgate"));
-            }
-            else
-            {
-                Offer(NowQuickControl.Tailgate, CommandCase.UnlockTrunk, Localized("NowUnlockTailgate", "Unlock tailgate"));
-            }
-        }
+                CommandCase.CloseTailgate => Localized("NowCloseTailgate", "Close tailgate"),
+                CommandCase.OpenTailgate => Localized("NowOpenTailgate", "Open tailgate"),
+                _ => Localized("NowUnlockTailgate", "Unlock tailgate")
+            });
 
         if (supported.Contains(CommandCase.HonkAndFlash))
         {
@@ -356,21 +358,15 @@ public sealed partial class App
                 : Localized("NowRaiseLimit", "Raise to {0}", $"{next}{unit}"), parameter, next, range);
         }
 
-        if (target is { } percent)
+        if (target is > 0 and <= 100 and { } percent)
         {
-            var minimum = Math.Max(40, profile?.TargetMinimum ?? 40);
-            Step(NowQuickControl.ChargeLimit, CommandCase.SetChargeTarget, percent, new IntegerRange(minimum, 100), "percent", "%");
+            Step(NowQuickControl.ChargeLimit, CommandCase.SetChargeTarget, percent, bounds.TargetRange, "percent", "%");
         }
 
-        if (currentLimit is >= 6 and <= 32 and { } amps && amps == Math.Truncate(amps))
+        if (currentLimit is >= 1 and <= 64 and { } amps && amps == Math.Truncate(amps))
         {
-            var minimum = Math.Max(6, profile?.CurrentMinimum ?? 6);
-            var maximum = Math.Min(32, profile?.CurrentMaximum ?? 32);
-            if (minimum <= maximum)
-            {
-                Step(NowQuickControl.CurrentLimit, CommandCase.SetAmpLimit, (int)amps,
-                    new IntegerRange(minimum, maximum), "amps", " A");
-            }
+            Step(NowQuickControl.CurrentLimit, CommandCase.SetAmpLimit, (int)amps,
+                bounds.AmperageRange, "amps", " A");
         }
 
         return intents;

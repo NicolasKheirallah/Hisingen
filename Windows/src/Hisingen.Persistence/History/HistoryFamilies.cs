@@ -34,6 +34,18 @@ public sealed record HistoryFamilyObservation(
     double? OdometerKm = null,
     double? Cost = null);
 
+/// <summary>One warning from first report to clear, collapsed from every stored report.</summary>
+public sealed record WarningEpisode(
+    string Code,
+    string Title,
+    DateTimeOffset FirstSeen,
+    DateTimeOffset LastSeen,
+    DateTimeOffset? ClearedAt,
+    string? Detail)
+{
+    public bool IsOpen => ClearedAt is null;
+}
+
 /// <summary>What the stored telemetry actually covers, and whether that coverage is thin.</summary>
 public sealed record HistoryCoverage(
     DateTimeOffset From,
@@ -52,6 +64,9 @@ public sealed record StoredHistoryFamilies(
 {
     public static StoredHistoryFamilies Empty { get; } = new(
         [], [], [], [], null);
+
+    /// <summary>The collapsed warning timeline; one entry per episode, newest first.</summary>
+    public IReadOnlyList<WarningEpisode> WarningEpisodes { get; init; } = [];
 }
 
 /// <summary>
@@ -74,6 +89,7 @@ public static class HistoryFamilies
         var fuel = new List<FuelFill>();
         var health = new List<BatteryHealthRecord>();
         var maintenance = new List<MaintenanceEntry>();
+        var warningEpisodes = new List<WarningEpisode>();
 
         foreach (var record in store.Read(scope, HistoryKind.Fuel, limit: limit))
         {
@@ -88,12 +104,13 @@ public static class HistoryFamilies
             }
         }
 
-        foreach (var record in store.Read(scope, HistoryKind.Warning, limit: limit))
+        // Warning reports collapse into episodes before they become rows. A refresh that repeats
+        // an open warning, or a second clear report, must not add another timeline entry.
+        foreach (var episode in WarningEpisodesOf(
+            store.Read(scope, HistoryKind.Warning, limit: int.MaxValue)))
         {
-            if (ParseObservation(record, HistoryObservationFamily.Warning) is { } entry)
-            {
-                observations.Add(entry);
-            }
+            warningEpisodes.Add(episode);
+            observations.Add(ObservationOf(episode));
         }
 
         foreach (var record in store.Read(scope, HistoryKind.Activity, limit: limit))
@@ -168,7 +185,9 @@ public static class HistoryFamilies
             }
         }
 
-        foreach (var record in store.Read(scope, HistoryKind.Health, limit: limit))
+        // Health is a milestone ledger, not a page: the Log's lifetime trend and projection need
+        // the oldest rows too. The recorder keeps new rows sparse, so this stays bounded in use.
+        foreach (var record in store.Read(scope, HistoryKind.Health, limit: int.MaxValue))
         {
             if (ParseHealth(record, record.Id, referenceCapacityKwh) is { } parsed)
             {
@@ -203,7 +222,12 @@ public static class HistoryFamilies
             fuel.OrderByDescending(item => item.Date).ToArray(),
             health.OrderByDescending(item => item.Timestamp).ToArray(),
             maintenance.OrderByDescending(item => item.Date).ToArray(),
-            coverage);
+            coverage)
+        {
+            WarningEpisodes = warningEpisodes
+                .OrderByDescending(episode => episode.ClearedAt ?? episode.FirstSeen)
+                .ToArray()
+        };
     }
 
     private static (FuelFill? Fill, HistoryFamilyObservation Observation)? ParseFuel(HistoryRecord record)
@@ -287,6 +311,224 @@ public static class HistoryFamilies
         var text = string.Join(" · ", parts.Where(part => !string.IsNullOrWhiteSpace(part)));
         return text.Length == 0 ? null : text;
     }
+
+    /// <summary>
+    /// Collapses warning reports into episodes. A report that repeats an open warning extends the
+    /// episode instead of adding a row; a clear closes the open episode once. Imported macOS events
+    /// carry their own first-seen and clear stamps and stay one episode each.
+    /// </summary>
+    private static IReadOnlyList<WarningEpisode> WarningEpisodesOf(
+        IReadOnlyList<HistoryRecord> records)
+    {
+        var facts = records
+            .Select(ParseWarningFact)
+            .OfType<WarningFact>()
+            .OrderBy(fact => fact.EventAt)
+            .ThenBy(fact => fact.RecordedAt)
+            .ThenBy(fact => fact.Id)
+            .ToArray();
+        var episodes = new List<MutableWarningEpisode>();
+        var open = new Dictionary<string, MutableWarningEpisode>(StringComparer.OrdinalIgnoreCase);
+        foreach (var fact in facts)
+        {
+            // An imported closed interval can already describe this episode. A live open report
+            // inside it is evidence of the same episode, not a second open row.
+            if (ClosedEpisodeContaining(episodes, fact.Key, fact.FirstSeen) is { } containing
+                && fact.IsOpen)
+            {
+                containing.LastSeen = Later(containing.LastSeen, fact.EventAt);
+                containing.Title = fact.Title;
+                containing.Detail = fact.Detail ?? containing.Detail;
+                continue;
+            }
+
+            if (fact.IsOpen)
+            {
+                if (open.TryGetValue(fact.Key, out var current))
+                {
+                    current.FirstSeen = Earlier(current.FirstSeen, fact.FirstSeen);
+                    current.LastSeen = Later(current.LastSeen, fact.EventAt);
+                    current.Title = fact.Title;
+                    current.Detail = fact.Detail ?? current.Detail;
+                    continue;
+                }
+
+                var episode = new MutableWarningEpisode(
+                    fact.Key, fact.Title, fact.FirstSeen, fact.EventAt, fact.Detail);
+                open[fact.Key] = episode;
+                episodes.Add(episode);
+                continue;
+            }
+
+            if (open.Remove(fact.Key, out var closing))
+            {
+                closing.ClearedAt = fact.ClearedAt ?? fact.EventAt;
+                closing.LastSeen = Later(closing.LastSeen, closing.ClearedAt.Value);
+                closing.FirstSeen = fact.HasFirstSeen
+                    ? Earlier(closing.FirstSeen, fact.FirstSeen)
+                    : closing.FirstSeen;
+                closing.Title = fact.Title;
+                closing.Detail = fact.Detail ?? closing.Detail;
+                continue;
+            }
+
+            // A clear report with no matching open episode is only meaningful when the payload
+            // carries the episode's own start. A repeated clear does not create a second episode.
+            if (!fact.HasCompleteEvent
+                || ClosedEpisodeContaining(episodes, fact.Key, fact.FirstSeen) is not null)
+            {
+                continue;
+            }
+
+            var firstSeen = fact.OpenedAt ?? fact.FirstSeen;
+            if (episodes.Any(existing => string.Equals(
+                    existing.Code, fact.Key, StringComparison.OrdinalIgnoreCase)
+                && existing.FirstSeen == firstSeen))
+            {
+                continue;
+            }
+
+            var closed = new MutableWarningEpisode(
+                fact.Key, fact.Title, firstSeen, fact.EventAt, fact.Detail)
+            {
+                ClearedAt = fact.ClearedAt
+            };
+            closed.LastSeen = Later(closed.LastSeen, fact.ClearedAt!.Value);
+            episodes.Add(closed);
+        }
+
+        return episodes
+            .Select(episode => episode.ToRecord())
+            .OrderByDescending(episode => episode.ClearedAt ?? episode.FirstSeen)
+            .ToArray();
+    }
+
+    private static MutableWarningEpisode? ClosedEpisodeContaining(
+        IEnumerable<MutableWarningEpisode> episodes, string key, DateTimeOffset at) =>
+        episodes.FirstOrDefault(episode => episode.ClearedAt is { } cleared
+            && string.Equals(episode.Code, key, StringComparison.OrdinalIgnoreCase)
+            && at >= episode.FirstSeen && at <= cleared);
+
+    private static WarningFact? ParseWarningFact(HistoryRecord record)
+    {
+        if (Root(record) is not { } root)
+        {
+            return null;
+        }
+
+        var rawKey = Text(root, "code", "warning", "subject")
+            ?? Text(root, "title", "message", "name");
+        if (string.IsNullOrWhiteSpace(rawKey))
+        {
+            return null;
+        }
+
+        var key = WarningKey(rawKey);
+
+        var eventAt = Time(root, "timestamp", "reportedAt", "firstSeen", "clearedAt", "at", "date",
+            "executedAt") ?? record.RecordedAt;
+        var hasFirstSeen = Time(root, "firstSeen") is not null;
+        var openedAt = Time(root, "openedAt");
+        var firstSeen = Time(root, "firstSeen") ?? openedAt ?? eventAt;
+        var clearedAt = Time(root, "clearedAt", "cleared_at");
+        var isOpen = IsWarningOpen(record.Payload);
+        var title = Text(root, "message", "title", "name", "code", "warning", "activity")
+            ?? DefaultTitle(HistoryObservationFamily.Warning);
+        var detail = Text(root, "detail", "details", "description", "note");
+        return new WarningFact(
+            record.Id,
+            key.Trim(),
+            title.Trim(),
+            detail,
+            record.RecordedAt,
+            eventAt,
+            firstSeen,
+            openedAt,
+            clearedAt,
+            isOpen,
+            hasFirstSeen,
+            !isOpen && clearedAt is not null && (hasFirstSeen || openedAt is not null));
+    }
+
+    private static HistoryFamilyObservation ObservationOf(WarningEpisode episode)
+    {
+        var parts = new List<string?>();
+        if (!string.IsNullOrWhiteSpace(episode.Detail))
+        {
+            parts.Add(episode.Detail);
+        }
+
+        if (episode.IsOpen)
+        {
+            // A repeated open report is suppressed, so no later "last reported" timestamp is
+            // actually stored. Mac wording says only when it started and that it is still there.
+            parts.Add("Since " + Stamp(episode.FirstSeen));
+            parts.Add("Still reported");
+        }
+        else
+        {
+            parts.Add("First seen " + Stamp(episode.FirstSeen));
+            if (episode.ClearedAt is { } clearedAt && episode.LastSeen != clearedAt)
+            {
+                parts.Add("Last reported " + Stamp(episode.LastSeen));
+            }
+
+            parts.Add("Cleared " + Stamp(episode.ClearedAt!.Value));
+        }
+
+        return new HistoryFamilyObservation(
+            HistoryObservationFamily.Warning,
+            episode.ClearedAt ?? episode.FirstSeen,
+            episode.Title,
+            episode.IsOpen ? "Active" : "Clear",
+            Join(parts.ToArray()));
+    }
+
+    private static string Stamp(DateTimeOffset instant) =>
+        instant.ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture);
+
+    private static DateTimeOffset Earlier(DateTimeOffset left, DateTimeOffset right) =>
+        left <= right ? left : right;
+
+    private static DateTimeOffset Later(DateTimeOffset left, DateTimeOffset right) =>
+        left >= right ? left : right;
+
+    private sealed class MutableWarningEpisode(
+        string code,
+        string title,
+        DateTimeOffset firstSeen,
+        DateTimeOffset lastSeen,
+        string? detail)
+    {
+        public string Code { get; } = code;
+
+        public string Title { get; set; } = title;
+
+        public DateTimeOffset FirstSeen { get; set; } = firstSeen;
+
+        public DateTimeOffset LastSeen { get; set; } = lastSeen;
+
+        public DateTimeOffset? ClearedAt { get; set; }
+
+        public string? Detail { get; set; } = detail;
+
+        public WarningEpisode ToRecord() => new(
+            Code, Title, FirstSeen, LastSeen, ClearedAt, Detail);
+    }
+
+    private sealed record WarningFact(
+        long Id,
+        string Key,
+        string Title,
+        string? Detail,
+        DateTimeOffset RecordedAt,
+        DateTimeOffset EventAt,
+        DateTimeOffset FirstSeen,
+        DateTimeOffset? OpenedAt,
+        DateTimeOffset? ClearedAt,
+        bool IsOpen,
+        bool HasFirstSeen,
+        bool HasCompleteEvent);
 
     private static HistoryFamilyObservation? ParseTyre(HistoryRecord record)
     {
@@ -395,16 +637,28 @@ public static class HistoryFamilies
             return null;
         }
 
-        var plugged = false;
-        if (root.TryGetProperty("plugged", out var flag) && flag.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        bool? plugged = null;
+        if (root.TryGetProperty("plugged", out var flag)
+            && flag.ValueKind is JsonValueKind.True or JsonValueKind.False)
         {
             plugged = flag.GetBoolean();
         }
+        else if (root.TryGetProperty("isPluggedIn", out var pluggedIn)
+            && pluggedIn.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        {
+            plugged = pluggedIn.GetBoolean();
+        }
 
+        var cable = plugged switch
+        {
+            true => "Cable connected",
+            false => "Cable disconnected",
+            _ => null
+        };
         return new HistoryFamilyObservation(
             HistoryObservationFamily.BatteryLevel, at, "Battery level",
             percent.Value.ToString("0", CultureInfo.InvariantCulture) + " %",
-            plugged ? "Cable connected" : null);
+            cable);
     }
 
     private static string PositionTitle(string position) => position.Trim().ToLowerInvariant() switch
@@ -428,7 +682,8 @@ public static class HistoryFamilies
         var odometer = Number(root, "odometerKm", "odometer");
         var capacity = Number(root,
             "effectiveUsableKwh", "usableBatteryCapacityKwh", "capacityKwh", "estimatedUsableCapacityKwh");
-        var soh = Number(root, "stateOfHealthPct", "sohPercent", "stateOfHealth", "soh")
+        var reportedSoh = Number(root, "stateOfHealthPct", "sohPercent", "stateOfHealth", "soh");
+        var soh = reportedSoh
             ?? HistoryInsights.StateOfHealthPercent(capacity, referenceCapacityKwh);
         if (soh is not { } state)
         {
@@ -447,10 +702,10 @@ public static class HistoryFamilies
         var reference = Number(root, "referenceUsableCapacityKwh", "referenceCapacityKwh");
         var effective = capacity
             ?? (reference is { } known ? known * state / 100 : null);
-        var source = Text(root, "measurementSource", "method", "source") ?? "calculated";
-        var reading = new BatteryHealthRecord(id, at, state, Vin: string.Empty,
-            OdometerKm: odometer ?? 0, DegradationPct: degradation, EffectiveUsableKwh: effective,
-            MeasurementSource: source);
+        // A SoH derived from capacity is calculated, never a vehicle-reported health value.
+        var source = reportedSoh is null
+            ? "calculated-v2"
+            : Text(root, "measurementSource", "method", "source") ?? "calculated";
         var observation = new HistoryFamilyObservation(
             HistoryObservationFamily.Health, at,
             "State of health",
@@ -459,6 +714,20 @@ public static class HistoryFamilies
                 ? loss.ToString("0.0", CultureInfo.InvariantCulture) + " % degradation"
                 : null,
             odometer);
+        // A state of health without distance cannot be a trend point. Keep the reading visible
+        // but never store it at a fabricated 0 km.
+        if (odometer is not > 0)
+        {
+            return (null, observation with
+            {
+                Note = Join(observation.Note,
+                    "No odometer reading, so this point is not plotted.")
+            });
+        }
+
+        var reading = new BatteryHealthRecord(id, at, state, Vin: string.Empty,
+            OdometerKm: odometer.Value, DegradationPct: degradation,
+            EffectiveUsableKwh: effective, MeasurementSource: source);
         return (reading, observation);
     }
 
@@ -556,6 +825,77 @@ public static class HistoryFamilies
         "activity" or null or "" => HistoryObservationFamily.Activity,
         _ => HistoryObservationFamily.Other
     };
+
+    /// <summary>
+    /// The one open/closed rule shared by the timeline and the recorder. A non-empty
+    /// <c>clearedAt</c> is proof of a closed episode, even when a legacy payload has no
+    /// <c>isOpen</c> flag; every other shape falls back to the retention predicate.
+    /// </summary>
+    public static bool IsWarningOpen(string payload)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(payload);
+            if (document.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var key in new[] { "clearedAt", "cleared_at" })
+                {
+                    if (!document.RootElement.TryGetProperty(key, out var value))
+                    {
+                        continue;
+                    }
+
+                    if (value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+                    {
+                        continue;
+                    }
+
+                    if (value.ValueKind == JsonValueKind.String
+                        && string.IsNullOrWhiteSpace(value.GetString()))
+                    {
+                        continue;
+                    }
+
+                    return false;
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            return true;
+        }
+
+        return WarningRetention.IsOpen(payload);
+    }
+
+    /// <summary>
+    /// One warning can arrive under a macOS code (<c>washerFluid</c>) or a Windows provider code
+    /// (<c>washerFluidWarning</c>). The display title keeps the source text; grouping uses this
+    /// stable key so migration plus a live report do not become two episodes.
+    /// </summary>
+    internal static string WarningKey(string code)
+    {
+        var compact = string.Concat(code.Trim().ToLowerInvariant()
+            .Where(character => character is not ' ' and not '-' and not '_'));
+        return compact switch
+        {
+            "service" or "servicewarning" => "service",
+            "brakefluid" or "brakefluidwarning" => "brakefluid",
+            "enginecoolant" or "coolant" or "coolantwarning" => "coolant",
+            "oil" or "oilwarning" => "oil",
+            "washerfluid" or "washerfluidwarning" => "washerfluid",
+            "lowvoltagebattery" or "lowvoltagebatterywarning" or "12vbattery" =>
+                "lowvoltagebattery",
+            "tyrepressure" or "tirepressure" => "tyrepressure",
+            "exteriorlight" or "exteriorlightwarning" => "exteriorlight",
+            "software" or "softwarewarning" => "software",
+            "alarm" or "alarmtriggered" or "alarmtriggeredwarning" => "alarm",
+            _ => compact.EndsWith("warning", StringComparison.Ordinal)
+                && compact.Length > "warning".Length
+                    ? compact[..^"warning".Length]
+                    : compact
+        };
+    }
 
     private static string DefaultTitle(HistoryObservationFamily family) => family switch
     {

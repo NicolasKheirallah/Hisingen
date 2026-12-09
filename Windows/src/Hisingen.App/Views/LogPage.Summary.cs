@@ -23,7 +23,10 @@ public sealed partial class LogPage
     private void RefreshSummary()
     {
         var hasData = !isLoading && terminalState == LogPeriodStatus.HasData;
-        var emptyPeriod = !isLoading && terminalState == LogPeriodStatus.NothingInRange;
+        // An open warning that predates the range is still true of the car; it is not an empty
+        // period, and the warning timeline below carries it.
+        var emptyPeriod = !isLoading && terminalState == LogPeriodStatus.NothingInRange
+            && !HasOpenWarning();
         var hasMeasuredSummary = rangeSessions.Count > 0 || rangeTrips.Count > 0;
         SummaryPanel.Visibility = Composed(TabItemId.HistoryOverview)
             && (emptyPeriod || hasData && hasMeasuredSummary)
@@ -235,7 +238,8 @@ public sealed partial class LogPage
 
     private bool HasVisibleContextRows()
     {
-        if (context.Observations.Any(item => currentRange.Contains(item.Timestamp)
+        if (context.Observations.Any(item => (currentRange.Contains(item.Timestamp)
+                || IsOpenWarningInPeriod(item))
             && ObservationMatchesGroup(item.Kind) && ActivityMatches(item.Kind)))
         {
             return true;
@@ -246,7 +250,7 @@ public sealed partial class LogPage
             || GroupIncludes(HistoryGroup.All, HistoryGroup.Driving, HistoryGroup.Status)
                 && context.OdometerSamples.Any(item => currentRange.Contains(item.Timestamp))
             || GroupIncludes(HistoryGroup.All, HistoryGroup.Status)
-                && (context.BatteryHealthReadings.Any(item => currentRange.Contains(item.Timestamp))
+                && (context.BatteryHealthReadings.Count > 0
                     || context.CommandAudit.Any(item => currentRange.Contains(item.Timestamp))
                     || context.Coverage is not null
                     || !string.IsNullOrWhiteSpace(context.DataConfidenceNote));
@@ -333,7 +337,8 @@ public sealed partial class LogPage
         // so a large range must not claim that older rows were silently dropped.
         TruncationNotice.Visibility = Visibility.Collapsed;
 
-        var emptyPeriod = !isLoading && terminalState == LogPeriodStatus.NothingInRange;
+        var emptyPeriod = !isLoading && terminalState == LogPeriodStatus.NothingInRange
+            && !HasOpenWarning();
         EmptyRangeDetail.Visibility = emptyPeriod ? Visibility.Visible : Visibility.Collapsed;
         if (emptyPeriod)
         {

@@ -104,63 +104,86 @@ public sealed partial class App
             }
         }
 
-        if (enabled.Contains(AppFeatures.Id(AppFeature.VehicleLocation)) && !PrivacyRedactionEnabled
-            && Number(reading, "latitude") is >= -90 and <= 90 and { } latitude
-            && Number(reading, "longitude") is >= -180 and <= 180 and { } longitude)
+        if (enabled.Contains(AppFeatures.Id(AppFeature.VehicleLocation))
+            && Number(reading, "latitude") is >= -90 and <= 90
+            && Number(reading, "longitude") is >= -180 and <= 180)
         {
             var label = Localized("NowLocationHeading", "Parking location");
-            var at = ReadingTime(reading, NowTelemetry.LocationReportedAt);
-            var rows = new List<Views.Car.CarInfoReading>();
-            if (ParkingAddressFor(scope, reading) is { } address)
+            if (PrivacyRedactionEnabled)
             {
-                rows.Add(new Views.Car.CarInfoReading(
-                    Localized("Car.Info.Address", "Address"), address,
-                    Localized("Car.Info.OpenStreetMap", "OpenStreetMap"), at, isPrivate: true));
+                // The reader asked for privacy. The car may well have a position, but this page
+                // says it is withheld rather than claiming the provider did not report it.
+                cards.Add(new Views.Car.CarInfoCard("parking", label, "Access",
+                    new[]
+                    {
+                        new Views.Car.CarInfoReading(
+                            Localized("Car.Info.GpsCoordinates", "GPS coordinates"),
+                            Localized("Car.Info.Withheld", "Withheld"),
+                            reason: Localized(
+                                "Car.Info.RedactionWithheld", "Withheld — privacy redaction is on"))
+                    },
+                    provenance));
             }
-
-            rows.Add(new Views.Car.CarInfoReading(
-                Localized("Car.Info.GpsCoordinates", "GPS coordinates"),
-                $"{latitude:0.00000}, {longitude:0.00000}", source, at, isPrivate: true));
-            if (at is not null)
+            else if (Number(reading, "latitude") is { } latitude
+                     && Number(reading, "longitude") is { } longitude)
             {
-                rows.Add(new Views.Car.CarInfoReading(
-                    Localized("Car.Info.Observed", "Observed"), WhenOf(at), source, at));
-            }
+                var at = ReadingTime(reading, NowTelemetry.LocationReportedAt);
+                var rows = new List<Views.Car.CarInfoReading>();
+                if (ParkingAddressFor(scope, reading) is { } address)
+                {
+                    rows.Add(new Views.Car.CarInfoReading(
+                        Localized("Car.Info.Address", "Address"), address,
+                        Localized("Car.Info.OpenStreetMap", "OpenStreetMap"), at, isPrivate: true));
+                }
 
-            var parking = CarTelemetry.Parking(reading?.Values);
-            if (parking.SpeedKmh is > 0 and { } speed)
-            {
                 rows.Add(new Views.Car.CarInfoReading(
-                    Localized("Car.Info.Speed", "Speed"), SpeedText(speed, format), source, at));
-            }
+                    Localized("Car.Info.GpsCoordinates", "GPS coordinates"),
+                    $"{latitude:0.00000}, {longitude:0.00000}", source, at, isPrivate: true));
+                if (at is not null)
+                {
+                    rows.Add(new Views.Car.CarInfoReading(
+                        Localized("Car.Info.Observed", "Observed"), WhenOf(at), source, at));
+                }
 
-            if (parking.AltitudeMeters is { } altitude)
-            {
-                rows.Add(new Views.Car.CarInfoReading(
-                    Localized("Car.Info.Altitude", "Altitude"),
-                    string.Format(CultureInfo.CurrentCulture,
-                        Localized("Car.Info.Meters", "{0:0} m"), altitude), source, at));
-            }
+                var parking = CarTelemetry.Parking(reading?.Values);
+                if (parking.SpeedKmh is > 0 and { } speed)
+                {
+                    rows.Add(new Views.Car.CarInfoReading(
+                        Localized("Car.Info.Speed", "Speed"), SpeedText(speed, format), source, at));
+                }
 
-            if (parking.AccuracyMeters is { } accuracy)
-            {
-                rows.Add(new Views.Car.CarInfoReading(
-                    Localized("Car.Info.GpsAccuracy", "GPS accuracy"),
-                    string.Format(CultureInfo.CurrentCulture,
-                        Localized("Car.Info.AccuracyMeters", "±{0:0} m"), accuracy), source, at));
-            }
+                if (parking.AltitudeMeters is { } altitude)
+                {
+                    rows.Add(new Views.Car.CarInfoReading(
+                        Localized("Car.Info.Altitude", "Altitude"),
+                        string.Format(CultureInfo.CurrentCulture,
+                            Localized("Car.Info.Meters", "{0:0} m"), altitude), source, at));
+                }
 
-            if (parking.HeadingDegrees is { } heading)
-            {
-                rows.Add(new Views.Car.CarInfoReading(
-                    Localized("Car.Info.VehicleHeading", "Vehicle heading"),
-                    string.Format(CultureInfo.CurrentCulture,
-                        Localized("Car.Info.Heading", "{0} ({1:0}°)"),
-                        CarTelemetry.Cardinal(heading), heading), source, at));
-            }
+                if (parking.AccuracyMeters is { } accuracy)
+                {
+                    rows.Add(new Views.Car.CarInfoReading(
+                        Localized("Car.Info.GpsAccuracy", "GPS accuracy"),
+                        string.Format(CultureInfo.CurrentCulture,
+                            Localized("Car.Info.AccuracyMeters", "±{0:0} m"), accuracy), source, at));
+                }
 
-            cards.Add(new Views.Car.CarInfoCard("parking", label, "Access", rows,
-                link: VehicleMapUri(latitude, longitude)));
+                if (parking.HeadingDegrees is { } heading)
+                {
+                    rows.Add(new Views.Car.CarInfoReading(
+                        Localized("Car.Info.VehicleHeading", "Vehicle heading"),
+                        string.Format(CultureInfo.CurrentCulture,
+                            Localized("Car.Info.Heading", "{0} ({1:0}°)"),
+                            CarTelemetry.Cardinal(heading), heading), source, at));
+                }
+
+                cards.Add(new Views.Car.CarInfoCard("parking", label, "Access", rows,
+                    link: VehicleMapUri(latitude, longitude))
+                {
+                    Latitude = latitude,
+                    Longitude = longitude
+                });
+            }
         }
 
         if (enabled.Contains(AppFeatures.Id(AppFeature.VehicleHealth)) && FluidsCardOf(reading, source) is { } fluids)
@@ -234,6 +257,8 @@ public sealed partial class App
             Cards = cards,
             Commands = CarCommandContextOf(scope, reading, carData, enabled),
             Provenance = provenance,
+            LocationConsent = preferences?.Get(PreferenceKeys.PersistLocationHistory) ?? false,
+            IsCharging = VehicleReadouts.ChargingStateOf(reading).IsActivelyCharging(),
             StudioImages = image is null ? null : new Dictionary<string, Uri> { ["exterior"] = image },
             HandoverSessions = sessions,
             HandoverTrips = trips,

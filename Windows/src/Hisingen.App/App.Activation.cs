@@ -195,7 +195,12 @@ public sealed partial class App
             }
             else if (TryCommandUri(activation, out var command))
             {
-                Enqueue(() => _ = HandleCommandLinkAsync(command));
+                Enqueue(() => _ = HandleShellLinkAsync(
+                    new ShellDeepLink(ShellDeepLinkAction.Command, command)));
+            }
+            else if (TryShellUri(activation, out var shellLink))
+            {
+                Enqueue(() => _ = HandleShellLinkAsync(shellLink));
             }
             else if (TryNavigationUri(activation, out var action, out var link))
             {
@@ -349,6 +354,15 @@ public sealed partial class App
             && protocol.Uri is { } candidate
             && CommandDeepLinkParser.TryParse(
                 new Uri(candidate.AbsoluteUri, UriKind.Absolute), out command);
+    }
+
+    private static bool TryShellUri(AppActivationArguments activation, out ShellDeepLink link)
+    {
+        link = null!;
+        return activation.Data is Windows.ApplicationModel.Activation.IProtocolActivatedEventArgs protocol
+            && protocol.Uri is { } candidate
+            && ShellDeepLinkParser.TryParse(
+                new Uri(candidate.AbsoluteUri, UriKind.Absolute), out link);
     }
 
     /// <summary>Navigation links are data, not commands: they may open a surface or refresh, and

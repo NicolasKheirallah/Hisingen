@@ -462,7 +462,7 @@ public sealed partial class PlanPage
 
     private void RefreshPlanChargerSchedule()
     {
-        var show = planChargerSchedule is { Items.Count: > 0 };
+        var show = Composed(TabItemId.ControlsCharging) && planChargerSchedule is { Items.Count: > 0 };
         ChargerScheduleSection.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         if (!show)
         {

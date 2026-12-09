@@ -126,7 +126,7 @@ public static class PreferenceKeys
         new("time_format", "24h", value => value is "12h" ? "12h" : "24h", transferable: true);
 
     public static readonly PreferenceDescriptor<string> InterfaceLanguage =
-        new("interface_language", "system", value => string.IsNullOrWhiteSpace(value) ? "system" : value, true);
+        new("interface_language", "system", SettingsBindings.NormalizeLanguage, true);
 
     public static readonly PreferenceDescriptor<string> AppearanceMode =
         new("his_appearanceMode", "system", value => value is "light" or "dark" ? value : "system", true);
@@ -149,7 +149,7 @@ public static class PreferenceKeys
 
     /// <summary>Auto-show follows charging until the reader dismisses the floating panel.</summary>
     public static readonly PreferenceDescriptor<bool> FloatingChargingPanel =
-        new("floating_charging_panel", true, value => value, true);
+        new("floating_charging_panel", false, value => value, true);
 
     public static readonly PreferenceDescriptor<string> DistanceUnit =
         new("distance_unit", "kilometers", value => value is "miles" ? value : "kilometers", true);
@@ -174,7 +174,10 @@ public static class PreferenceKeys
         new("temperature_unit", "celsius", value => value is "fahrenheit" ? value : "celsius", true);
 
     public static readonly PreferenceDescriptor<string> TyrePressureUnit =
-        new("pressure_unit", "kpa", value => value is "bar" or "psi" ? value : "kpa", true);
+        new("pressure_unit", "kpa",
+            value => value is "bar" or "bars" ? "bar"
+                : value is "psi" ? "psi"
+                : value is "kpa" or "kilopascals" or "kPa" ? "kpa" : "kpa", true);
 
     /// <summary>The render angle the image service is asked for: 1 is front three-quarter, then
     /// 2 front, 0 side, 3 rear three-quarter, 4 rear and 5 overhead, as on macOS. 100 and above
@@ -263,13 +266,13 @@ public static class PreferenceKeys
         new("consent_remote_controls", false, value => value, transferable: false);
 
     /// <summary>
-    /// Which remote-command families the reader allowed after granting consent. The default is
-    /// every command so an installation that only stored consent keeps all of them. Not
-    /// transferable: a settings archive must never grant remote access.
+    /// Which remote-command families the reader explicitly allowed after granting consent. The
+    /// default is empty: consent alone never opts into a family. Not transferable: a settings
+    /// archive must never grant remote access.
     /// </summary>
     public static readonly PreferenceDescriptor<string[]> EnabledRemoteFeatures =
         new("enabled_remote_features_v1",
-            AppFeatures.All.Where(AppFeatures.IsRemoteControl).Select(AppFeatures.Id).ToArray(),
+            Array.Empty<string>(),
             value => AppFeatures.All.Where(AppFeatures.IsRemoteControl)
                 .Select(AppFeatures.Id)
                 .Where(value.Contains)

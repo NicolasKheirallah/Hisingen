@@ -215,54 +215,79 @@ public sealed partial class MainWindow
     /// Preferred quick-control path. A value the reader still has to choose is never guessed; every
     /// other intent goes through the same authority, verifier and sink as the tray and CLI.
     /// </summary>
-    private async void OnCommandRequested(object? sender, NowCommandRequest request)
+    private async void OnCommandRequested(object? sender, NowCommandRequest request) =>
+        await DispatchRemoteCommandAsync(request, trackControl: true);
+
+    /// <summary>
+    /// A command from the palette or a protocol link. It uses the same router, verifier, provider
+    /// sink and one-at-a-time gate as a Now tap, but keeps its outcome in the shell notice instead
+    /// of painting a control card the command did not come from.
+    /// </summary>
+    internal void RequestRemoteCommand(NowCommandRequest request) =>
+        _ = DispatchRemoteCommandAsync(request, trackControl: false);
+
+    private async Task DispatchRemoteCommandAsync(NowCommandRequest request, bool trackControl)
     {
+        void Report(CommandMessage message)
+        {
+            if (trackControl)
+            {
+                ShowControlReceipt(request.Control, message);
+            }
+            else
+            {
+                ShowCommandNotice(message);
+            }
+        }
+
         if (request.RequiresValue)
         {
-            ShowControlReceipt(request.Control, Localized("QuickControlNeedsValue",
-                "Choose the setting in Car first. Nothing was sent."));
+            Report(new CommandMessage(Localized("QuickControlNeedsValue",
+                "Choose the setting in Car first. Nothing was sent.")));
             return;
         }
 
         if (commandRouter is null || ownerVerifier is null || commandSink is null || session is null)
         {
-            ShowControlReceipt(request.Control, Localized("QuickControlUnavailable",
-                "Remote commands aren't connected in this session. Nothing was sent."));
+            Report(new CommandMessage(Localized("QuickControlUnavailable",
+                "Remote commands aren't connected in this session. Nothing was sent.")));
+            return;
+        }
+
+        if (CommandFeature.For(request.Command) is not { } feature)
+        {
+            Report(new CommandMessage(Localized("QuickControlCapability",
+                "This car or account does not allow this command. Nothing was sent.")));
             return;
         }
 
         var scope = session.SelectedScope();
         if (scope is null || request.VehicleId != VehicleId(scope))
         {
-            ShowControlReceipt(request.Control, Localized("QuickControlNoCar",
-                "Select a car first. Nothing was sent."));
+            Report(new CommandMessage(Localized("QuickControlNoCar",
+                "Select a car first. Nothing was sent.")));
             return;
         }
 
         var commandRequest = new CommandRequest(
             request.Command, scope,
             new Dictionary<string, string>(request.Parameters, StringComparer.Ordinal),
-            AppFeatures.Id(request.Control switch
-            {
-                NowQuickControl.Climate => AppFeature.RemoteClimate,
-                NowQuickControl.AirCleaning => AppFeature.RemotePreCleaning,
-                NowQuickControl.Charging or NowQuickControl.ChargeLimit or NowQuickControl.CurrentLimit
-                    => AppFeature.RemoteCharging,
-                NowQuickControl.Windows => AppFeature.RemoteWindows,
-                NowQuickControl.Locate => AppFeature.RemoteHonkFlash,
-                _ => AppFeature.RemoteLocks
-            }), request.Command.ToString(),
+            AppFeatures.Id(feature), request.Command.ToString(),
             RequiresConfirmation: false);
         if (!commandDispatchGate.Wait(0))
         {
-            ShowControlReceipt(request.Control, Localized(
+            Report(new CommandMessage(Localized(
                 "QuickControlAlreadyPending",
-                "Another vehicle command is still pending. Check its status before trying again."));
+                "Another vehicle command is still pending. Check its status before trying again.")));
             return;
         }
 
         var sink = new DeliveryRecordingSink(commandSink);
-        SetControlSending(request.Control, true);
+        if (trackControl)
+        {
+            SetControlSending(request.Control, true);
+        }
+
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
@@ -273,8 +298,7 @@ public sealed partial class MainWindow
                 $"command {request.Command} -> {result.Status}"));
             if (session?.SelectedScope() == scope)
             {
-                ShowControlReceipt(request.Control, MessageFor(request.Command, result, sink.LastError,
-                    sink.LastStage));
+                Report(MessageFor(request.Command, result, sink.LastError, sink.LastStage));
             }
         }
         catch (Exception exception)
@@ -282,13 +306,17 @@ public sealed partial class MainWindow
             StartupLog.Write("command", exception);
             if (session?.SelectedScope() == scope)
             {
-                ShowControlReceipt(request.Control, Localized("QuickControlFailed",
-                    "Hisingen could not send this. Nothing is confirmed."));
+                Report(new CommandMessage(Localized("QuickControlFailed",
+                    "Hisingen could not send this. Nothing is confirmed.")));
             }
         }
         finally
         {
-            SetControlSending(request.Control, false);
+            if (trackControl)
+            {
+                SetControlSending(request.Control, false);
+            }
+
             commandDispatchGate.Release();
         }
     }

@@ -33,7 +33,8 @@ public static class DailySummaryNotice
         int dueHour,
         DateTimeOffset now,
         TimeZoneInfo homeTimeZone,
-        DateOnly? lastAttemptDay)
+        DateOnly? lastAttemptDay,
+        NotificationLocalizer? localize = null)
     {
         ArgumentNullException.ThrowIfNull(homeTimeZone);
         if (!masterEnabled || !dailySummaryEnabled || string.IsNullOrWhiteSpace(inputs.VehicleId))
@@ -48,15 +49,16 @@ public static class DailySummaryNotice
             return null;
         }
 
+        var copy = NotificationCopy.OrEnglish(localize);
         return new NotificationDraft(
             NotificationKind.DailySummary,
-            "Daily summary",
-            ComposeBody(inputs),
+            copy("Settings.Notifications.DailySummary", "Daily summary"),
+            ComposeBody(inputs, copy),
             IsUrgent: false,
             inputs.VehicleId);
     }
 
-    private static string ComposeBody(DailySummaryInputs inputs)
+    private static string ComposeBody(DailySummaryInputs inputs, NotificationLocalizer copy)
     {
         var parts = new List<string>();
         if (!string.IsNullOrWhiteSpace(inputs.BatteryText))
@@ -65,12 +67,18 @@ public static class DailySummaryNotice
         }
         else if (inputs.BatteryPercentage is { } percentage && double.IsFinite(percentage))
         {
-            parts.Add(percentage.ToString("0", CultureInfo.InvariantCulture) + "% battery");
+            parts.Add(string.Format(
+                CultureInfo.CurrentCulture,
+                copy("Notification.DailySummaryBattery", "{0}% battery"),
+                percentage.ToString("0", CultureInfo.InvariantCulture)));
         }
 
         if (!string.IsNullOrWhiteSpace(inputs.RangeText))
         {
-            parts.Add(inputs.RangeText.Trim() + " range");
+            parts.Add(string.Format(
+                CultureInfo.CurrentCulture,
+                copy("Notification.DailySummaryRange", "{0} range"),
+                inputs.RangeText.Trim()));
         }
 
         if (!string.IsNullOrWhiteSpace(inputs.ChargingStateText))
@@ -86,22 +94,23 @@ public static class DailySummaryNotice
         if (parts.Count == 0)
         {
             parts.Add(inputs.IsOffline || inputs.IsStale
-                ? "The latest vehicle data is stale."
-                : "No new vehicle readings today.");
+                ? copy("Notification.DailySummaryStale", "The latest vehicle data is stale.")
+                : copy("Notification.DailySummaryEmpty", "No new vehicle readings today."));
         }
 
-        var label = SafeLabel(inputs.VehicleLabel, inputs.VehicleId);
+        var label = SafeLabel(inputs.VehicleLabel, inputs.VehicleId, copy);
         return ExtraSpaces.Replace(label + ": " + string.Join(", ", parts) + ".", " ").Trim();
     }
 
-    private static string SafeLabel(string? label, string vehicleId)
+    private static string SafeLabel(
+        string? label, string vehicleId, NotificationLocalizer copy)
     {
         if (string.IsNullOrWhiteSpace(label))
         {
-            return "Your vehicle";
+            return copy("Notification.DailySummaryVehicle", "Your vehicle");
         }
 
         var safe = label.Replace(vehicleId, string.Empty, StringComparison.OrdinalIgnoreCase).Trim();
-        return safe.Length == 0 ? "Your vehicle" : safe;
+        return safe.Length == 0 ? copy("Notification.DailySummaryVehicle", "Your vehicle") : safe;
     }
 }

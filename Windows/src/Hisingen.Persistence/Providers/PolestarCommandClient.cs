@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
@@ -39,6 +40,15 @@ public sealed record PolestarCommandProfile(
     bool FrontSeatHeating = false, bool SteeringWheelHeating = false)
 {
     public IReadOnlyDictionary<VehicleCapability, bool>? AdvertisedCapabilities { get; init; }
+
+    /// <summary>The car's own daily target, already known to be inside the advertised range.</summary>
+    public int? DailyTarget { get; init; }
+
+    /// <summary>Rear-seat heating is a separate climate settings message from the front seats.</summary>
+    public bool RearSeatHeating { get; init; }
+
+    /// <summary>Whether the profile advertised a selectable climate temperature.</summary>
+    public bool ClimateTemperature { get; init; }
 }
 
 public sealed class PolestarCommandProfileUnavailableException(string message) : Exception(message);
@@ -111,6 +121,8 @@ public sealed class PolestarCommandClient
     private readonly TimeZoneInfo zone;
     private readonly TimeSpan deadline;
     private readonly Func<string> softwareLocale;
+    private readonly ConcurrentDictionary<string, VehicleChargeBounds> chargeBoundsByVin =
+        new(StringComparer.OrdinalIgnoreCase);
     private Uri? invocationHost;
     private DateTimeOffset invocationHostExpiry;
 
@@ -173,7 +185,12 @@ public sealed class PolestarCommandClient
 
         if (reply.Message is { } body)
         {
-            return Capabilities(body, vin);
+            var profile = Capabilities(body, vin);
+            // The command-surface profile is the only place these limits are advertised, so keep
+            // them beside the client that will validate the write.
+            chargeBoundsByVin[vin] = VehicleChargeBounds.From(
+                profile.TargetMinimum, profile.CurrentMinimum, profile.CurrentMaximum, profile.DailyTarget);
+            return profile;
         }
 
         // A gRPC refusal settles the read as unusable: a data frame before a nonzero trailer is
@@ -235,6 +252,8 @@ public sealed class PolestarCommandClient
             var climate = Nested(car, 37);
             var timers = Nested(climate, 13);
             var honkFlash = car.Number(16);
+            var frontSeats = climate?.Number(8);
+            var rearSeats = climate?.Number(9);
 
             void Add(bool supported, params CommandCase[] commands)
             {
@@ -268,8 +287,16 @@ public sealed class PolestarCommandClient
                 Limit(targetSettings, 2, 20, 100),
                 Limit(currentSettings, 3, 2, 64),
                 Limit(currentSettings, 4, 2, 64),
-                Limit(timers, 7, 1, 32), climate?.Number(8) == 1, climate?.Number(10) == 1)
+                Limit(timers, 7, 1, 32),
+                frontSeats is > 0 || Nested(climate, 8)?.Number(1) is > 0,
+                climate?.Number(10) == 1)
             {
+                RearSeatHeating = rearSeats is > 0 || Nested(climate, 9)?.Number(1) is > 0,
+                ClimateTemperature = Nested(climate, 6)?.Number(1) == 1
+                    || climate?.Number(6) == 1,
+                DailyTarget = targetSettings?.Number(6) is > 0
+                    ? Limit(targetSettings, 5, 1, 100)
+                    : null,
                 AdvertisedCapabilities = ReadAdvertisedCapabilities(car)
             };
         }
@@ -481,9 +508,12 @@ public sealed class PolestarCommandClient
         {
             case CommandCase.SetChargeTarget:
                 // The car enforces its own narrower range and says so when it refuses.
-                if (!Whole(parameters, "percent", 40, 100, out var percent))
+                var targetBounds = ChargeBoundsFor(vin);
+                if (!Whole(parameters, "percent", 1, 100, out var percent)
+                    || !targetBounds.AllowsTarget(percent))
                 {
-                    return Refused("Choose a charge target between 40 and 100 percent.");
+                    return Refused(
+                        $"Choose a charge target between {targetBounds.TargetRange.Lower} and {targetBounds.TargetRange.Upper} percent.");
                 }
 
                 // Setting type 3 (custom) is the one that changes the car's target.
@@ -491,9 +521,12 @@ public sealed class PolestarCommandClient
                 (path, statusField) = ($"/{TargetSoc}/SetTargetSoc", 3);
                 break;
             case CommandCase.SetAmpLimit:
-                if (!Whole(parameters, "amps", 6, 32, out var amps))
+                var ampBounds = ChargeBoundsFor(vin);
+                if (!Whole(parameters, "amps", 1, 64, out var amps)
+                    || !ampBounds.AllowsAmperage(amps))
                 {
-                    return Refused("Choose a charging current between 6 and 32 amps.");
+                    return Refused(
+                        $"Choose a charging current between {ampBounds.AmperageRange.Lower} and {ampBounds.AmperageRange.Upper} amps.");
                 }
 
                 request.Int(2, amps);
@@ -555,9 +588,24 @@ public sealed class PolestarCommandClient
 
                 // The backend pins the location to the car's current GPS position.
                 request.String(2, alias.Trim());
-                if (Whole(parameters, "amps", 0, 64, out var createAmps) && createAmps > 0)
+                if (parameters.TryGetValue("amps", out _))
                 {
-                    request.Int(3, createAmps);
+                    if (!Whole(parameters, "amps", 0, 64, out var createAmps))
+                    {
+                        return Refused("Choose a valid charging current for the saved place.");
+                    }
+
+                    if (createAmps > 0)
+                    {
+                        var createBounds = ChargeBoundsFor(vin);
+                        if (!createBounds.AllowsAmperage(createAmps))
+                        {
+                            return Refused(
+                                $"Choose a charging current between {createBounds.AmperageRange.Lower} and {createBounds.AmperageRange.Upper} amps.");
+                        }
+
+                        request.Int(3, createAmps);
+                    }
                 }
 
                 if (Whole(parameters, "soc", 0, 100, out var createSoc) && createSoc > 0)
@@ -584,10 +632,13 @@ public sealed class PolestarCommandClient
                 (path, statusField) = ($"/{ChargeLocation}/UpdateAlias", 1);
                 break;
             case CommandCase.UpdateChargeLocationAmpLimit:
+                var locationBounds = ChargeBoundsFor(vin);
                 if (!ChargeLocationId(parameters, out var ampId)
-                    || !Whole(parameters, "amps", 6, 32, out var locationAmps))
+                    || !Whole(parameters, "amps", 1, 64, out var locationAmps)
+                    || !locationBounds.AllowsAmperage(locationAmps))
                 {
-                    return Refused("Choose a charging current between 6 and 32 amps.");
+                    return Refused(
+                        $"Choose a charging current between {locationBounds.AmperageRange.Lower} and {locationBounds.AmperageRange.Upper} amps.");
                 }
 
                 request.String(2, ampId).Int(3, locationAmps);
@@ -1172,6 +1223,9 @@ public sealed class PolestarCommandClient
         new(true, "polestar-" + (reference == "invocation" ? Guid.NewGuid().ToString("N") : reference), null, stage);
 
     private static PolestarCommandResult Refused(string reason) => new(false, null, reason);
+
+    private VehicleChargeBounds ChargeBoundsFor(string vin) =>
+        chargeBoundsByVin.TryGetValue(vin, out var bounds) ? bounds : VehicleChargeBounds.Fallback;
 
     private static bool Whole(
         IReadOnlyDictionary<string, string> parameters, string name, int minimum, int maximum, out int value)

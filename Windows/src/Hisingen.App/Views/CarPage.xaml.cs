@@ -1,20 +1,27 @@
 using Hisingen.App.Platform;
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Hisingen.App.Views.Car;
+using Hisingen.App.Views.Controls;
 using Hisingen.Domain;
 using Hisingen.Persistence.Commands;
+using Hisingen.Persistence.Providers;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Windows.ApplicationModel.Resources;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
+using Windows.Storage;
+using Windows.Storage.Streams;
 using Windows.System;
 
 namespace Hisingen.App.Views;
@@ -38,12 +45,15 @@ public sealed partial class CarPage : Page
     private readonly ObservableCollection<CarCommandCard> commandCards = [];
     private TabComposition composition = TabComposition.Default;
     private readonly ObservableCollection<CarSpecFigure> specFigures = [];
+    private readonly ObservableCollection<CarHeroAngle> heroAngles = [];
+    private IReadOnlyList<CarRender> galleryRenders = [];
     private IReadOnlyList<CarInfoSection> allSections = [];
     private CarInfoDetails? details;
     private bool commandHostAvailable;
     private string commandFeedbackText = string.Empty;
     private CarInfoSegment segment = CarInfoSegment.All;
     private string heroView = "exterior";
+    private int? heroAngleCode;
     private bool isLoading;
     private bool reduceMotion;
     private bool rebuildQueued;
@@ -71,6 +81,7 @@ public sealed partial class CarPage : Page
         ReportMenu.Content = Text("Car.Info.Report", "Report");
 
         AutomationProperties.SetName(HeroPanel, Text("Car.Info.Hero.Name", "Vehicle presentation"));
+        AutomationProperties.SetName(HeroColourPill, Text("Car.Info.ColourTrimPill", "Exterior colour and trim"));
         AutomationProperties.SetName(CopyVinButton, Text("Car.Info.CopyVinButton", "Copy VIN"));
         CopyVinButton.Content = Text("Car.Info.CopyVinButton", "Copy VIN");
         AutomationProperties.SetHelpText(CopyVinButton,
@@ -93,15 +104,13 @@ public sealed partial class CarPage : Page
         SavePassportButton.Text = Text("Car.Info.SavePassport", "Save passport CSV");
         ExportAwardButton.Text = Text("Car.Info.ExportAward", "Award CSV");
         AllSegmentButton.Content = Text("Car.Filter.All", "All");
-        AccessSegmentButton.Content = Text("Car.Filter.Access", "Access");
-        TyresSegmentButton.Content = Text("Car.Filter.Tyres", "Tyres");
+        SpecsSegmentButton.Content = Text("Car.Filter.Specs", "Specs");
         BatterySegmentButton.Content = Text("Car.Filter.Battery", "Battery");
-        SoftwareSegmentButton.Content = Text("Car.Filter.Software", "Software");
+        StatusSegmentButton.Content = Text("Car.Filter.Status", "Status");
         AutomationProperties.SetName(AllSegmentButton, Text("Car.Info.Segment.All", "All sections"));
-        AutomationProperties.SetName(AccessSegmentButton, Text("Car.Info.Segment.Access", "Access"));
-        AutomationProperties.SetName(TyresSegmentButton, Text("Car.Info.Segment.Tyres", "Tyres"));
+        AutomationProperties.SetName(SpecsSegmentButton, Text("Car.Info.Segment.Specs", "Specifications"));
         AutomationProperties.SetName(BatterySegmentButton, Text("Car.Info.Segment.Battery", "Battery"));
-        AutomationProperties.SetName(SoftwareSegmentButton, Text("Car.Info.Segment.Software", "Software"));
+        AutomationProperties.SetName(StatusSegmentButton, Text("Car.Info.Segment.Status", "Status"));
         AutomationProperties.SetName(HeroExteriorButton, Text("Car.Info.View.Exterior", "Exterior view"));
         AutomationProperties.SetName(HeroInteriorButton, Text("Car.Info.View.Interior", "Interior view"));
         HeroExteriorButton.Content = Text("Car.Info.View.Exterior", "Exterior");
@@ -125,44 +134,45 @@ public sealed partial class CarPage : Page
     {
         ArgumentNullException.ThrowIfNull(value);
         composition = value;
-        RebuildSections();
-        RebuildMenu();
-        Refresh();
+        if (!composition.Shows(TabItemId.InfoNavBar, TabRef.Info)
+            && segment != CarInfoSegment.All)
+        {
+            // The filter controls live in the nav bar; hiding it cannot leave the page filtered
+            // with no visible way back to All.
+            segment = CarInfoSegment.All;
+        }
+
+        Rebuild();
     }
 
     private bool Composed(string anchorId) =>
         CompositionItem(anchorId) is not { } item || composition.Shows(item, TabRef.Info);
 
-    private static TabItemId? CompositionItem(string anchorId) => anchorId switch
+    /// <summary>The composition item each page anchor belongs to.</summary>
+    internal static TabItemId? CompositionItem(string anchorId) => CarSectionComposition.ItemFor(anchorId);
+
+    /// <summary>
+    /// The reader's saved order for a section or command card. Anything the composition does not
+    /// name keeps its builder order at the end.
+    /// </summary>
+    private int CompositionRank(string anchorId)
     {
-        "parking" => TabItemId.InfoLocation,
-        "openings" => TabItemId.InfoDoors,
-        "tyres" => TabItemId.InfoTyres,
-        "fluids" => TabItemId.InfoFluids,
-        "lighting" => TabItemId.InfoFluids,
-        "brakes" => TabItemId.InfoFluids,
-        "interior" => TabItemId.InfoInterior,
-        "climate" => TabItemId.InfoInterior,
-        "exterior" => TabItemId.InfoExterior,
-        "powertrain" => TabItemId.InfoPowertrain,
-        "trip-computer" => TabItemId.InfoTrip,
-        "connectivity" => TabItemId.InfoConnectivity,
-        "weather" => TabItemId.InfoWeather,
-        "air-quality" => TabItemId.InfoAirQuality,
-        "service" => TabItemId.InfoService,
-        "warranty" => TabItemId.InfoWarranty,
-        "ota" => TabItemId.InfoSoftware,
-        "battery-health" => TabItemId.InfoBatteryHealth,
-        "battery-diagnostics" => TabItemId.InfoBatteryDiagnostics,
-        "activity" => TabItemId.InfoActivity,
-        "timestamp-details" => TabItemId.InfoFreshness,
-        "capabilities" => TabItemId.InfoCapabilities,
-        "factory-passport" => TabItemId.InfoFactoryBuild,
-        "controls-access" => TabItemId.ControlsAccess,
-        "controls-windows-locate" => TabItemId.ControlsWindowsLocate,
-        "controls-ota" => TabItemId.ControlsOta,
-        _ => TabCatalog.Resolve("info-" + anchorId)
-    };
+        if (CompositionItem(anchorId) is not { } item)
+        {
+            return int.MaxValue;
+        }
+
+        var order = composition.Items(TabRef.Info);
+        for (var index = 0; index < order.Count; index++)
+        {
+            if (order[index] == item)
+            {
+                return index;
+            }
+        }
+
+        return int.MaxValue;
+    }
 
     private static FormatPolicy CreateFormat() =>
         new(LocaleCatalog.Resolve(CultureInfo.CurrentUICulture.Name));
@@ -396,11 +406,6 @@ public sealed partial class CarPage : Page
             LocationConsentEnabled = consent;
         }
 
-        if (supplied?.StudioImages is not { } images || !images.ContainsKey("interior"))
-        {
-            heroView = "exterior";
-        }
-
         QueueRebuild();
     }
 
@@ -470,7 +475,10 @@ public sealed partial class CarPage : Page
 
     public Visibility SectionRowsVisibility => VisibleWhen(HasContent && sectionItems.Count > 0);
 
-    public Visibility JumpVisibility => VisibleWhen(HasContent && sectionItems.Count > 0);
+    public Visibility NavBarVisibility =>
+        VisibleWhen(HasContent && composition.Shows(TabItemId.InfoNavBar, TabRef.Info));
+
+    public Visibility JumpVisibility => VisibleWhen(HasContent && JumpSections().Any());
 
     public Visibility AvailabilityVisibility => VisibleWhen(HasContent);
 
@@ -480,7 +488,8 @@ public sealed partial class CarPage : Page
     public Visibility GateNoticeVisibility => VisibleWhen(StatusSummaryText.Length > 0 && !isLoading);
 
     public Visibility HeroVisibility => VisibleWhen(CanExposeIdentity
-        && composition.Shows(TabItemId.InfoOverview, TabRef.Info));
+        && composition.Shows(TabItemId.InfoOverview, TabRef.Info)
+        && MatchesSegment("overview"));
 
     public Visibility SegmentVisibility => VisibleWhen(HasContent);
 
@@ -552,8 +561,8 @@ public sealed partial class CarPage : Page
     }
 
     /// <summary>
-    /// The VIN as the page draws it: full unless privacy redaction is on, when a fixed marker
-    /// replaces it. Copy and the exports take the same value from <see cref="VinTextValue"/>.
+    /// The VIN as the page draws it. It takes the report's own display rule, so the page and a
+    /// copied or saved report never disagree about what a redacted VIN looks like.
     /// </summary>
     public string VinDisplayText
     {
@@ -564,9 +573,7 @@ public sealed partial class CarPage : Page
                 return string.Empty;
             }
 
-            return PrivacyRedactionEnabled
-                ? CarInfoText.Redacted
-                : IdentityProjection.Vin;
+            return CarInfoExporter.DisplayVin(IdentityProjection.Vin, PrivacyRedactionEnabled);
         }
     }
 
@@ -588,6 +595,7 @@ public sealed partial class CarPage : Page
         }
     }
 
+    /// <summary>The colour and trim pill. Empty when the factory build reported neither.</summary>
     public string HeroColourText
     {
         get
@@ -597,15 +605,19 @@ public sealed partial class CarPage : Page
                 return string.Empty;
             }
 
-            var parts = new[] { Build?.ExteriorColour, Build?.Upholstery }
-                .Where(part => !string.IsNullOrWhiteSpace(part));
-            return parts.Any()
-                ? string.Join(" · ", parts)
-                : Text("Car.Info.NoColour", "No colour or upholstery reported");
+            return string.Join(" · ", new[] { Build?.ExteriorColour, Build?.Upholstery }
+                .Where(part => !string.IsNullOrWhiteSpace(part))
+                .Select(part => part!.Trim()));
         }
     }
 
-    public string HeroUnavailableText => HasStudioImages || HasInteriorPlaceholder
+    public Visibility HeroColourVisibility => VisibleWhen(HeroColourText.Length > 0);
+
+    /// <summary>
+    /// The message shown only when neither a downloaded render nor a model outline exists. A
+    /// known model always gets its own outline; an unknown one never gets a blank studio panel.
+    /// </summary>
+    public string HeroUnavailableText => HasExteriorImage || HasInteriorImage || HasModelOutline
         ? string.Empty
         : CarInfoText.NoImage;
 
@@ -614,27 +626,33 @@ public sealed partial class CarPage : Page
 
     public bool HeroSelectorEnabled => CanExposeIdentity;
 
-    public string HeroViewText => HasStudioImages || HasInteriorPlaceholder
+    public string HeroViewText => HasExteriorImage || HasInteriorImage || HasInteriorPlaceholder
         ? heroView
         : string.Empty;
 
+    /// <summary>Every downloaded exterior render, in the service's code order.</summary>
+    public ObservableCollection<CarHeroAngle> HeroAngles => heroAngles;
+
+    public Visibility HeroAngleSelectorVisibility => VisibleWhen(CanExposeIdentity && heroAngles.Count > 1);
+
     private bool HasStudioImages =>
-        CanExposeIdentity
-        && !PrivacyRedactionEnabled
-        && details?.StudioImages is { Count: > 0 };
+        CanExposeIdentity && details?.StudioImages is { Count: > 0 };
 
     private bool HasInteriorImage =>
         HasStudioImages && details!.StudioImages!.ContainsKey("interior");
 
     private bool HasExteriorImage =>
-        HasStudioImages && details!.StudioImages!.ContainsKey("exterior");
+        CanExposeIdentity && (GalleryRenders().Count > 0
+            || details?.StudioImages?.ContainsKey("exterior") == true);
+
+    private bool HasModelOutline => PolestarOutlines.AssetFor(ModelNameText) is not null;
 
     /// <summary>
     /// Every identifiable car gets an interior view: the provider image when one was downloaded,
     /// otherwise the page's own interior drawing. It is never passed off as a vehicle photograph.
+    /// Privacy redaction leaves the car's own appearance visible.
     /// </summary>
-    private bool HasInteriorPlaceholder =>
-        CanExposeIdentity && !PrivacyRedactionEnabled;
+    private bool HasInteriorPlaceholder => CanExposeIdentity;
 
     private bool HasInteriorView => HasInteriorImage || HasInteriorPlaceholder;
 
@@ -644,7 +662,18 @@ public sealed partial class CarPage : Page
 
     public Visibility HeroPictureHostVisibility =>
         VisibleWhen(CanExposeIdentity
-            && !(HasInteriorPlaceholder && heroView == "interior" && !HasInteriorImage));
+            && !(HasInteriorPlaceholder && heroView == "interior" && !HasInteriorImage)
+            && (HasExteriorImage || HasInteriorImage || HasModelOutline));
+
+    public bool HasHeroPhoto => CanExposeIdentity && HeroImageUri() is not null;
+
+    public string HeroPictureAutomationName =>
+        heroView == "interior"
+            ? Text("Car.Info.InteriorView.Name", "Interior view of the vehicle")
+            : Text("Car.Info.RenderAutomation", "{0} studio render", SelectedAngleLabel());
+
+    public string HeroPictureHelpText =>
+        Text("Car.Info.HeroHelp", "Activate to open the full-size image");
 
     public string InteriorPlaceholderAutomationName =>
         Text("Car.Info.InteriorPlaceholder.Name", "Interior view placeholder");
@@ -732,7 +761,9 @@ public sealed partial class CarPage : Page
 
     /// <summary>
     /// A line for the notice under the title when the readings are an offline copy, from a sleeping
-    /// car or stale. Empty when they are current, since the footer already covers that.
+    /// car or stale. Empty when they are current, since the footer already covers that. The macOS
+    /// windows apply here: one hour for a resting car, fifteen minutes while charging, and a
+    /// two-minute poll grace before an old reading is called a stale check.
     /// </summary>
     public string ProvenanceTextValue
     {
@@ -743,20 +774,26 @@ public sealed partial class CarPage : Page
                 return string.Empty;
             }
 
-            if (VehicleSleeping)
+            var provenance = CarFreshness.Classify(
+                snapshot.IsCached,
+                snapshot.VehicleReportedAt,
+                snapshot.FetchedAt,
+                Now,
+                details?.IsCharging ?? false,
+                VehicleSleeping);
+            return provenance switch
             {
-                return Text("Car.Provenance.Sleeping", "Vehicle asleep — showing last known readings");
-            }
-
-            if (snapshot.IsCached)
-            {
-                return Text("Car.Provenance.OfflineCopy", "Offline copy — the car has not reported since this copy was saved");
-            }
-
-            var reportedAt = snapshot.VehicleReportedAt ?? snapshot.FetchedAt;
-            return VehicleFreshness.IsFresh(reportedAt, snapshot.IsCached, Now)
-                ? string.Empty
-                : Text("Car.Provenance.Stale", "Stale — the last reading is older than the freshness window");
+                CarReadingProvenance.OfflineCopy => Text(
+                    "Car.Provenance.OfflineCopy",
+                    "Offline copy — the car has not reported since this copy was saved"),
+                CarReadingProvenance.Stale => Text(
+                    "Car.Provenance.Stale",
+                    "Stale — the last reading is older than the freshness window"),
+                CarReadingProvenance.Sleeping => Text(
+                    "Car.Provenance.Sleeping",
+                    "Vehicle asleep — showing last known readings"),
+                _ => string.Empty
+            };
         }
     }
 
@@ -774,12 +811,14 @@ public sealed partial class CarPage : Page
         RebuildRows();
         // OrderBy is stable, so sections keep their builder order inside a presentation rank.
         var features = EffectiveFeatures();
+        // The reader's saved composition owns the order: it is applied before the page's active
+        // filter, and the builder order only breaks ties between anchors that share an item.
         allSections = CarInfoBuilder.Build(
             Specifications, Build, details,
             SignedIn, features, CapabilitySupported, SupportedCategories,
             VehicleSleeping, LocationConsentEnabled, PrivacyRedactionEnabled,
             Now, format, AgeWithTime, (key, fallback) => Text(key, fallback))
-            .OrderBy(PresentationRank)
+            .OrderBy(section => CompositionRank(section.AnchorId))
             .ToArray();
 
         foreach (var section in allSections)
@@ -791,11 +830,13 @@ public sealed partial class CarPage : Page
             section.ApplyRedaction(PrivacyRedactionEnabled);
             if (string.Equals(section.AnchorId, "parking", StringComparison.Ordinal))
             {
-                section.Link = LocationConsentEnabled && !PrivacyRedactionEnabled
-                    ? details?.Card("parking")?.Link
-                    : null;
+                var consented = LocationConsentEnabled && !PrivacyRedactionEnabled;
+                var card = consented ? details?.Card("parking") : null;
+                section.Link = consented ? card?.Link : null;
+                section.Latitude = consented ? card?.Latitude : null;
+                section.Longitude = consented ? card?.Longitude : null;
                 section.LinkLabel = Text("Car.Info.OpenMaps", "Open in Maps");
-                section.AlwaysShowLink = true;
+                section.AlwaysShowLink = !PrivacyRedactionEnabled;
                 section.NavigationDestination = ViewSurface.Now;
                 section.NavigationLabel = Text("Car.Info.OpenControls", "Open controls in Now");
             }
@@ -823,6 +864,7 @@ public sealed partial class CarPage : Page
 
         RebuildCommandCards();
         RebuildSpecFigures();
+        RebuildHeroAngles();
         ApplyFigureWidths();
         RebuildSections();
         RebuildMenu();
@@ -845,7 +887,9 @@ public sealed partial class CarPage : Page
 
         foreach (var card in CarInfoBuilder.BuildCommands(
                      context, (key, fallback) => Text(key, fallback))
-                 .Where(card => Composed(card.Id)))
+                 .Where(card => Composed(card.Id))
+                 .Where(card => MatchesSegment(card.Id))
+                 .OrderBy(card => CompositionRank(card.Id)))
         {
             commandCards.Add(card);
         }
@@ -855,26 +899,6 @@ public sealed partial class CarPage : Page
             commandFeedbackText = string.Empty;
         }
     }
-
-    /// <summary>
-    /// Presentation order only: parking and access, tyres, service and software come first, the
-    /// remaining groups follow in their workflow order, and reading times close the page.
-    /// </summary>
-    private static int PresentationRank(CarInfoSection section) => section.AnchorId switch
-    {
-        "parking" => 0,
-        "openings" => 1,
-        "tyres" => 2,
-        "service" => 3,
-        "ota" => 4,
-        "battery-health" => 5,
-        "battery-diagnostics" => 6,
-        "climate" => 7,
-        "weather" => 8,
-        "brakes" => 9,
-        "timestamp-details" => 100,
-        _ => 10 + CarInfoText.GroupIndex(section.Group)
-    };
 
     /// <summary>The spec headings for the sections the car page names. Other sections keep their catalogue title.</summary>
     private string? PresentationTitle(string anchorId) => anchorId switch
@@ -1037,32 +1061,43 @@ public sealed partial class CarPage : Page
     private void RebuildSections()
     {
         sectionItems.Clear();
+        var visible = allSections
+            .Where(section => Composed(section.AnchorId)
+                && (CanExposeIdentity || !FunctionalUxPresentation.IsCarIdentitySection(section.AnchorId)))
+            .ToArray();
+        var groupCounts = visible
+            .GroupBy(section => section.Group, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
         string? previousGroup = null;
-        foreach (var section in allSections.Where(MatchesSegment).Where(section =>
-            Composed(section.AnchorId)
-            && (CanExposeIdentity || !FunctionalUxPresentation.IsCarIdentitySection(section.AnchorId))))
+        foreach (var section in visible.Where(MatchesSegment))
         {
-            section.ShowsGroupHeading = !string.Equals(section.Group, previousGroup, StringComparison.Ordinal);
+            // A heading only earns its space when the reader can see a run of more than one
+            // section from that group, as on macOS. A lone section already names itself.
+            section.ShowsGroupHeading =
+                groupCounts.GetValueOrDefault(section.Group) > 1
+                && !string.Equals(section.Group, previousGroup, StringComparison.Ordinal);
             previousGroup = section.Group;
             sectionItems.Add(section);
         }
     }
 
-    private bool MatchesSegment(CarInfoSection section) => segment switch
-    {
-        CarInfoSegment.Access => string.Equals(section.Group, "Access", StringComparison.Ordinal)
-                                 && !string.Equals(section.AnchorId, "tyres", StringComparison.Ordinal),
-        CarInfoSegment.Tyres => string.Equals(section.AnchorId, "tyres", StringComparison.Ordinal),
-        CarInfoSegment.Battery => string.Equals(section.Group, "Battery", StringComparison.Ordinal),
-        CarInfoSegment.Software => string.Equals(section.AnchorId, "ota", StringComparison.Ordinal),
-        _ => true
-    };
+    private bool MatchesSegment(CarInfoSection section) => MatchesSegment(section.AnchorId);
 
-    /// <summary>The jump menu lists the sections that are drawn in the current filter.</summary>
+    private bool MatchesSegment(string anchorId) => CarSectionComposition.Matches(segment, anchorId);
+
+    /// <summary>
+    /// The sections the jump menu can reach: everything composed and drawable, independent of
+    /// the current filter. Choosing one outside the filter switches to All first, as on macOS.
+    /// </summary>
+    private IEnumerable<CarInfoSection> JumpSections() =>
+        allSections.Where(section =>
+            Composed(section.AnchorId)
+            && (CanExposeIdentity || !FunctionalUxPresentation.IsCarIdentitySection(section.AnchorId)));
+
     private void RebuildMenu()
     {
         SectionMenu.Items.Clear();
-        foreach (var section in sectionItems)
+        foreach (var section in JumpSections())
         {
             var entry = new MenuFlyoutItem { Text = section.HeadingText, Tag = section.AnchorId };
             AutomationProperties.SetName(entry, section.AutomationName);
@@ -1204,14 +1239,14 @@ public sealed partial class CarPage : Page
         var key = (sender as FrameworkElement)?.Tag as string;
         segment = key switch
         {
-            "access" => CarInfoSegment.Access,
-            "tyres" => CarInfoSegment.Tyres,
+            "specs" => CarInfoSegment.Specs,
             "battery" => CarInfoSegment.Battery,
-            "software" => CarInfoSegment.Software,
+            "status" => CarInfoSegment.Status,
             _ => CarInfoSegment.All
         };
         UpdateSegmentVisuals();
         RebuildSections();
+        RebuildCommandCards();
         RebuildMenu();
         if (RootScroll is not null)
         {
@@ -1224,10 +1259,9 @@ public sealed partial class CarPage : Page
     private void UpdateSegmentVisuals()
     {
         SelectSegment(AllSegmentButton, CarInfoSegment.All);
-        SelectSegment(AccessSegmentButton, CarInfoSegment.Access);
-        SelectSegment(TyresSegmentButton, CarInfoSegment.Tyres);
+        SelectSegment(SpecsSegmentButton, CarInfoSegment.Specs);
         SelectSegment(BatterySegmentButton, CarInfoSegment.Battery);
-        SelectSegment(SoftwareSegmentButton, CarInfoSegment.Software);
+        SelectSegment(StatusSegmentButton, CarInfoSegment.Status);
     }
 
     private void SelectSegment(RadioButton? button, CarInfoSegment candidate)
@@ -1248,8 +1282,38 @@ public sealed partial class CarPage : Page
         }
     }
 
-    /// <summary>Scrolls to a drawn section. Animation follows the reduced-motion setting.</summary>
+    /// <summary>
+    /// Scrolls to a drawable section. A target outside the active filter switches the page to
+    /// All first, so the jump menu reaches every section from any filter.
+    /// </summary>
     private void JumpTo(string anchorId)
+    {
+        var section = JumpSections().FirstOrDefault(candidate =>
+            string.Equals(candidate.AnchorId, anchorId, StringComparison.Ordinal));
+        if (section is null)
+        {
+            return;
+        }
+
+        if (!MatchesSegment(section))
+        {
+            segment = CarInfoSegment.All;
+            UpdateSegmentVisuals();
+            RebuildSections();
+            RebuildCommandCards();
+            RebuildMenu();
+            Refresh();
+        }
+
+        ScrollToAnchor(anchorId);
+        if (SpecificationRows is not null)
+        {
+            // A section just readmitted to the filter may not have a realized container yet.
+            DispatcherQueue?.TryEnqueue(() => ScrollToAnchor(anchorId));
+        }
+    }
+
+    private void ScrollToAnchor(string anchorId)
     {
         var index = -1;
         for (var position = 0; position < sectionItems.Count; position++)
@@ -1288,8 +1352,131 @@ public sealed partial class CarPage : Page
         }
 
         heroView = requested;
+        RebuildHeroAngles();
         ShowHeroImage();
         Refresh();
+    }
+
+    /// <summary>Selects one exterior angle, keeps it as the reader's last choice and redraws.</summary>
+    private void HeroAngleClick(object sender, RoutedEventArgs e)
+    {
+        var tag = (sender as FrameworkElement)?.Tag;
+        var code = tag switch
+        {
+            int number => number,
+            string text when int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
+                => parsed,
+            _ => -1
+        };
+        if (code < 0 || !GalleryRenders().Any(render => render.Code == code))
+        {
+            return;
+        }
+
+        heroView = "exterior";
+        heroAngleCode = code;
+        CarGallery.Choose?.Invoke(code);
+        RebuildHeroAngles();
+        ShowHeroImage();
+        Refresh();
+    }
+
+    private IReadOnlyList<CarRender> GalleryRenders() => galleryRenders;
+
+    private void RefreshGalleryRenders()
+    {
+        try
+        {
+            galleryRenders = CarGallery.Source?.Invoke() ?? [];
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("car-gallery-read", exception);
+            galleryRenders = [];
+        }
+    }
+
+    private Uri? HeroImageUri()
+    {
+        if (!CanExposeIdentity)
+        {
+            return null;
+        }
+
+        if (heroView == "interior")
+        {
+            return HasInteriorImage && details?.StudioImages is { } interior
+                && interior.TryGetValue("interior", out var picture)
+                    ? picture
+                    : null;
+        }
+
+        var renders = GalleryRenders();
+        if (heroAngleCode is { } selected
+            && renders.FirstOrDefault(render => render.Code == selected) is { } chosen)
+        {
+            return chosen.Image;
+        }
+
+        if (renders.Count > 0)
+        {
+            return renders[0].Image;
+        }
+
+        return details?.StudioImages is { } images && images.TryGetValue("exterior", out var exterior)
+            ? exterior
+            : null;
+    }
+
+    private string SelectedAngleCodeLabel()
+    {
+        var code = heroAngleCode
+            ?? CarGallery.Selected?.Invoke()
+            ?? GalleryRenders().Select(render => (int?)render.Code).FirstOrDefault();
+        return code is { } selected ? AngleLabel(selected) : Text("Car.Info.View.Exterior", "Exterior");
+    }
+
+    private string SelectedAngleLabel() => SelectedAngleCodeLabel();
+
+    private static string AngleLabel(int code)
+    {
+        var angle = CarRenderCode.Angle(code);
+        var name = angle switch
+        {
+            0 => Text("Settings.VehicleImage.SideProfile", "Side profile"),
+            1 => Text("Settings.VehicleImage.FrontThreeQuarter", "Front three-quarter"),
+            2 => Text("Settings.VehicleImage.FrontDirect", "Front direct"),
+            3 => Text("Settings.VehicleImage.RearThreeQuarter", "Rear three-quarter"),
+            4 => Text("Settings.VehicleImage.RearProfile", "Rear profile"),
+            5 => Text("Settings.VehicleImage.Overhead", "Overhead"),
+            _ => Text("CarGalleryPlain", "Angle {0}", angle)
+        };
+        return CarRenderCode.IsOpaque(code)
+            ? Text("CarGalleryBackground", "{0}, with background", name)
+            : name;
+    }
+
+    private void RebuildHeroAngles()
+    {
+        heroAngles.Clear();
+        RefreshGalleryRenders();
+        if (!CanExposeIdentity)
+        {
+            return;
+        }
+
+        var renders = GalleryRenders();
+        var preferred = heroAngleCode ?? CarGallery.Selected?.Invoke();
+        var selected = preferred is { } wanted && renders.Any(render => render.Code == wanted)
+            ? wanted
+            : renders.Select(render => (int?)render.Code).FirstOrDefault();
+        heroAngleCode = selected;
+        var exteriorSelected = heroView == "exterior";
+        foreach (var render in renders)
+        {
+            heroAngles.Add(new CarHeroAngle(
+                render.Code, AngleLabel(render.Code), exteriorSelected && render.Code == selected));
+        }
     }
 
     /// <summary>
@@ -1307,38 +1494,251 @@ public sealed partial class CarPage : Page
         }
 
         var interiorWithoutImage = HasInteriorPlaceholder && heroView == "interior" && !HasInteriorImage;
+        var image = HeroImageUri();
+        // Keep the model so a render that fails to decode still falls back to its own outline.
         CarPicture.ModelName = interiorWithoutImage ? null : ModelNameText;
-        CarPicture.Image = HasStudioImages && details?.StudioImages is { } images
-            && images.TryGetValue(heroView, out var uri)
-                ? uri
-                : null;
+        CarPicture.Image = image;
     }
 
-    /// <summary>The view choice appears whenever the car has an exterior or an interior view.</summary>
+    /// <summary>The view choice appears whenever the car has an exterior angle or an interior view.</summary>
     public Visibility HeroSelectorVisibility =>
-        VisibleWhen(HasInteriorView || HasExteriorImage);
+        VisibleWhen(HasInteriorView || HasExteriorImage || heroAngles.Count > 1);
 
     public Visibility HeroExteriorVisibility =>
-        VisibleWhen(CanExposeIdentity && (HasExteriorImage || HasInteriorView));
+        VisibleWhen(CanExposeIdentity && (HasExteriorImage || HasInteriorView)
+            && heroAngles.Count <= 1);
 
     public Visibility HeroInteriorVisibility =>
         VisibleWhen(HasInteriorView);
 
+    /// <summary>The VIN may be copied only when it is whole; a withheld VIN is a refusal.</summary>
+    internal static string? CopyableVin(bool canExposeIdentity, bool redact, string? vin) =>
+        CarIdentityRules.CopyableVin(canExposeIdentity, redact, vin);
+
     private void CopyVinClick(object sender, RoutedEventArgs e)
     {
-        if (!CanExposeIdentity)
+        var value = CarIdentityRules.CopyableVin(
+            CanExposeIdentity, PrivacyRedactionEnabled, IdentityProjection.Vin);
+        if (value is null)
+        {
+            reportNoticeText = PrivacyRedactionEnabled
+                ? Text("Car.Info.CopyVin.NoticeRedacted", "The VIN was withheld — privacy redaction is on")
+                : Text("Car.Info.CopyVin.Missing", "No VIN was reported; nothing was copied");
+            Refresh();
+            return;
+        }
+
+        CopyToClipboard(value, Text("Car.Info.CopyVin.Notice", "VIN copied to clipboard"));
+    }
+
+    private void HeroPictureTapped(object sender, TappedRoutedEventArgs e)
+    {
+        if (HasHeroPhoto)
+        {
+            _ = OpenHeroImageFullSizeAsync();
+        }
+    }
+
+    private void HeroPictureKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key is VirtualKey.Enter or VirtualKey.Space && HasHeroPhoto)
+        {
+            e.Handled = true;
+            _ = OpenHeroImageFullSizeAsync();
+        }
+    }
+
+    private async void HeroCopyImageClick(object sender, RoutedEventArgs e) => await CopyHeroImageAsync();
+
+    private async void HeroSaveImageClick(object sender, RoutedEventArgs e) => await SaveHeroImageAsync();
+
+    private async void HeroOpenImageClick(object sender, RoutedEventArgs e) => await OpenHeroImageFullSizeAsync();
+
+    private async Task CopyHeroImageAsync()
+    {
+        if (HeroImageUri() is not { } uri || !uri.IsFile)
         {
             return;
         }
 
-        var value = PrivacyRedactionEnabled
-            ? Text("Car.Info.CopyVin.Redacted", CarInfoText.Redacted)
-            : VinTextValue;
-        CopyToClipboard(value,
-            PrivacyRedactionEnabled
-                ? Text("Car.Info.CopyVin.NoticeRedacted", "The VIN was withheld — privacy redaction is on")
-                : Text("Car.Info.CopyVin.Notice", "VIN copied to clipboard"));
+        try
+        {
+            var file = await StorageFile.GetFileFromPathAsync(uri.LocalPath);
+            var package = new DataPackage();
+            package.SetBitmap(RandomAccessStreamReference.CreateFromFile(file));
+            Clipboard.SetContent(package);
+            reportNoticeText = Text("Car.Info.ImageCopied", "Vehicle image copied to clipboard");
+        }
+        catch (Exception)
+        {
+            reportNoticeText = Text("Car.Info.ImageCopyFailed", "The vehicle image could not be copied");
+        }
+
+        Refresh();
     }
+
+    private async Task SaveHeroImageAsync()
+    {
+        if (HeroImageUri() is not { } uri || !uri.IsFile)
+        {
+            return;
+        }
+
+        try
+        {
+            var bytes = await File.ReadAllBytesAsync(uri.LocalPath);
+            var extension = Path.GetExtension(uri.LocalPath);
+            if (string.IsNullOrEmpty(extension))
+            {
+                extension = ".png";
+            }
+
+            var (done, error) = await CarExportService.SaveBytesAsync(
+                WindowHandle,
+                SuggestedImageName(extension),
+                Text("Car.Info.ImageFileType", "Image"),
+                extension,
+                bytes);
+            reportNoticeText = error ?? (done
+                ? Text("Car.Info.ImageSaved", "Vehicle image saved")
+                : string.Empty);
+        }
+        catch (Exception)
+        {
+            reportNoticeText = Text("Car.Info.ImageSaveFailed", "The vehicle image could not be saved");
+        }
+
+        Refresh();
+    }
+
+    private async Task OpenHeroImageFullSizeAsync()
+    {
+        if (HeroImageUri() is not { } uri || !uri.IsFile)
+        {
+            return;
+        }
+
+        try
+        {
+            var file = await StorageFile.GetFileFromPathAsync(uri.LocalPath);
+            var opened = await Launcher.LaunchFileAsync(file);
+            reportNoticeText = opened
+                ? Text("Car.Info.ImageOpened", "Vehicle image opened")
+                : Text("Car.Info.ImageOpenFailed", "The vehicle image could not be opened");
+        }
+        catch (Exception)
+        {
+            reportNoticeText = Text("Car.Info.ImageOpenFailed", "The vehicle image could not be opened");
+        }
+
+        Refresh();
+    }
+
+    private string SuggestedImageName(string extension)
+    {
+        var stem = new string((TitleTextValue.Length > 0 ? TitleTextValue : "vehicle")
+            .Select(character => char.IsLetterOrDigit(character) || character is '-' or '_'
+                ? character : '_')
+            .ToArray()).Trim('_');
+        if (stem.Length == 0)
+        {
+            stem = "vehicle";
+        }
+
+        return stem[..Math.Min(stem.Length, 64)] + "-render" + extension;
+    }
+
+    /// <summary>
+    /// Builds the map menu for the parking row after the page's consent and privacy gate. Each
+    /// action re-checks consent through <see cref="ConsentedMapSection"/> before it can act.
+    /// </summary>
+    private void OpenMapsMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || ConsentedMapSection(sender) is not { } section)
+        {
+            return;
+        }
+
+        var flyout = new MenuFlyout();
+        var apple = new MenuFlyoutItem { Text = section.AppleMapsLabel, Tag = section.AnchorId };
+        apple.Click += OpenAppleMapsClick;
+        flyout.Items.Add(apple);
+        var google = new MenuFlyoutItem
+        {
+            Text = section.GoogleMapsLabel,
+            Tag = section.AnchorId,
+            IsEnabled = section.HasCoordinates
+        };
+        google.Click += OpenGoogleMapsClick;
+        flyout.Items.Add(google);
+        var copy = new MenuFlyoutItem
+        {
+            Text = section.CopyCoordinatesLabel,
+            Tag = section.AnchorId,
+            IsEnabled = section.HasCoordinates
+        };
+        copy.Click += CopyCoordinatesClick;
+        flyout.Items.Add(copy);
+        flyout.ShowAt(button);
+    }
+
+    private void OpenAppleMapsClick(object sender, RoutedEventArgs e)
+    {
+        if (ConsentedMapSection(sender) is not { } section)
+        {
+            return;
+        }
+
+        var uri = section.HasCoordinates
+            ? AppleMapsUri(section.Latitude!.Value, section.Longitude!.Value)
+            : section.Link;
+        if (uri is not null)
+        {
+            _ = Launch(uri);
+        }
+    }
+
+    private void OpenGoogleMapsClick(object sender, RoutedEventArgs e)
+    {
+        if (ConsentedMapSection(sender) is not { } section || !section.HasCoordinates)
+        {
+            return;
+        }
+
+        _ = Launch(GoogleMapsUri(section.Latitude!.Value, section.Longitude!.Value));
+    }
+
+    private void CopyCoordinatesClick(object sender, RoutedEventArgs e)
+    {
+        if (ConsentedMapSection(sender) is not { } section || !section.HasCoordinates)
+        {
+            return;
+        }
+
+        CopyToClipboard(section.CoordinatesText,
+            Text("Car.Info.CoordinatesCopied", "Coordinates copied to clipboard"));
+    }
+
+    /// <summary>Every map action re-checks consent, so a stale flyout cannot bypass the setting.</summary>
+    private CarInfoSection? ConsentedMapSection(object sender)
+    {
+        if (PrivacyRedactionEnabled || !LocationConsentEnabled)
+        {
+            reportNoticeText = LocationConsentEnabled ? RedactionNoteText : ConsentNoteText;
+            Refresh();
+            return null;
+        }
+
+        var anchor = (sender as FrameworkElement)?.Tag as string;
+        return allSections.FirstOrDefault(candidate =>
+            string.Equals(candidate.AnchorId, anchor, StringComparison.Ordinal));
+    }
+
+    private static Uri AppleMapsUri(double latitude, double longitude) => new(FormattableString.Invariant(
+        $"https://maps.apple.com/?ll={latitude:0.00000},{longitude:0.00000}&q={latitude:0.00000},{longitude:0.00000}"));
+
+    private static Uri GoogleMapsUri(double latitude, double longitude) => new(FormattableString.Invariant(
+        $"https://www.google.com/maps/search/?api=1&query={latitude:0.00000},{longitude:0.00000}"));
 
     private void CopyReportClick(object sender, RoutedEventArgs e)
     {

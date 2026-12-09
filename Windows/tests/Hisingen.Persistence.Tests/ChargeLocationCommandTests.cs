@@ -39,7 +39,7 @@ public sealed class ChargeLocationCommandTests
             new Dictionary<string, string> { ["id"] = "loc-1", ["minimumSoc"] = "40" }, out _));
         Assert.IsFalse(CommandParameters.Validate(
             CommandCase.UpdateChargeLocationAmpLimit,
-            new Dictionary<string, string> { ["id"] = "loc-1", ["amps"] = "40" }, out _));
+            new Dictionary<string, string> { ["id"] = "loc-1", ["amps"] = "65" }, out _));
     }
 
     [TestMethod]

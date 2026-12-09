@@ -1,0 +1,1 @@
+- **Accept the macOS language names and pressure spellings when importing settings.** `swedish`, `chinese`, `kilopascals` and `bars` normalize to the same stored values the Windows settings use, while BCP-47 tags still round-trip.

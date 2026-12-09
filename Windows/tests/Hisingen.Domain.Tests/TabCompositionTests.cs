@@ -420,6 +420,15 @@ public sealed class TabCompositionTests
     }
 
     [TestMethod]
+    public void PlanRenderedCardsCoverEveryPortableCard()
+    {
+        foreach (var portable in TabCatalog.PortableCards)
+        {
+            CollectionAssert.Contains(TabCatalog.PlanRenderedCards.ToArray(), portable, portable.ToString());
+        }
+    }
+
+    [TestMethod]
     public void CustomTabsKeepTheirIdsAcrossReorderingAndDuplication()
     {
         var composition = TabComposition.Default;
@@ -442,5 +451,80 @@ public sealed class TabCompositionTests
         Assert.AreNotEqual(first, copy!.Value);
         Assert.AreEqual(4, composition.CustomTabs.Count);
         Assert.IsTrue(composition.CustomTabs.Any(tab => tab.Id == copy.Value.CustomId));
+    }
+
+    [TestMethod]
+    public void PlanDefaultsExcludeCarOnlyControlsButKeepThemPlaceable()
+    {
+        var defaults = TabCatalog.DefaultItems(BuiltInTab.Controls);
+
+        CollectionAssert.DoesNotContain(defaults.ToArray(), TabItemId.ControlsAccess);
+        CollectionAssert.DoesNotContain(defaults.ToArray(), TabItemId.ControlsWindowsLocate);
+        CollectionAssert.DoesNotContain(defaults.ToArray(), TabItemId.ControlsOta);
+        CollectionAssert.DoesNotContain(defaults.ToArray(), TabItemId.VehicleOpenings);
+        CollectionAssert.DoesNotContain(defaults.ToArray(), TabItemId.VehicleTyres);
+        CollectionAssert.DoesNotContain(defaults.ToArray(), TabItemId.VehicleLocation);
+
+        var plan = TabComposition.Default;
+        var visible = plan.VisibleCards(TabRef.Controls);
+        CollectionAssert.DoesNotContain(visible.ToArray(), TabItemId.ControlsAccess);
+        CollectionAssert.DoesNotContain(visible.ToArray(), TabItemId.ControlsOta);
+
+        foreach (var portable in new[]
+                 {
+                     TabItemId.ControlsAccess, TabItemId.ControlsWindowsLocate, TabItemId.ControlsOta,
+                     TabItemId.VehicleOpenings, TabItemId.VehicleTyres, TabItemId.VehicleLocation
+                 })
+        {
+            Assert.IsTrue(TabCatalog.PortableCards.Contains(portable), portable.ToString());
+            Assert.IsTrue(TabCatalog.CanRender(portable, TabRef.Controls), portable.ToString());
+            Assert.IsTrue(TabCatalog.PlanRenderedCards.Contains(portable), portable.ToString());
+        }
+    }
+
+    [TestMethod]
+    public void APlacedPortableCardAppearsOnlyOnTheTabThatPlacedIt()
+    {
+        var composition = TabComposition.Default;
+        composition.AddItem(TabItemId.VehicleOpenings, TabRef.Controls);
+        composition.AddItem(TabItemId.ControlsOta, TabRef.Controls);
+
+        CollectionAssert.Contains(composition.VisibleCards(TabRef.Controls).ToArray(), TabItemId.VehicleOpenings);
+        CollectionAssert.Contains(composition.VisibleCards(TabRef.Controls).ToArray(), TabItemId.ControlsOta);
+
+        // The shipped layout is untouched: a later reset returns to the Plan macOS ships.
+        CollectionAssert.DoesNotContain(
+            TabCatalog.DefaultItems(BuiltInTab.Controls).ToArray(), TabItemId.VehicleOpenings);
+        CollectionAssert.DoesNotContain(
+            TabCatalog.DefaultItems(BuiltInTab.Controls).ToArray(), TabItemId.ControlsOta);
+
+        var reset = new TabEditor(composition);
+        Assert.IsTrue(reset.ResetTab(TabRef.Controls));
+        CollectionAssert.DoesNotContain(
+            composition.VisibleCards(TabRef.Controls).ToArray(), TabItemId.VehicleOpenings);
+    }
+
+    [TestMethod]
+    public void PlanOrderAndPortableViewTypeComeFromTheSavedComposition()
+    {
+        var composition = TabComposition.Default;
+        CollectionAssert.AreEqual(
+            new[]
+            {
+                TabItemId.ControlsCharging, TabItemId.VehicleHomeCharger,
+                TabItemId.VehicleReceipts, TabItemId.ControlsChargingPlanner, TabItemId.ControlsClimate,
+                TabItemId.ControlsEngine, TabItemId.ControlsRoutines
+            },
+            composition.VisibleCards(TabRef.Controls).ToArray());
+
+        composition.Move(TabItemId.ControlsRoutines, TabItemId.ControlsClimate, TabRef.Controls);
+        var reordered = composition.VisibleCards(TabRef.Controls).ToArray();
+        Assert.AreEqual(TabItemId.ControlsRoutines, reordered[4]);
+        Assert.AreEqual(TabItemId.ControlsClimate, reordered[5]);
+
+        composition.AddItem(TabItemId.VehicleLocation, TabRef.Controls);
+        composition.SetViewType(CardViewType.Summary, TabItemId.VehicleLocation, TabRef.Controls);
+        Assert.AreEqual(CardViewType.Summary, composition.ViewType(TabItemId.VehicleLocation, TabRef.Controls));
+        Assert.IsTrue(composition.VisibleCards(TabRef.Controls).Contains(TabItemId.VehicleLocation));
     }
 }

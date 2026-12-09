@@ -1,0 +1,1 @@
+- **Let each idle/overstay fee rule keep its own currency.** The editor fills the configured electricity currency but saves the value the reader wrote with the rule, so a mixed-currency rule set is not relabelled.

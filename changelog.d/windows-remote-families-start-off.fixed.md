@@ -1,0 +1,1 @@
+- **Start a fresh installation with every remote command family switched off.** Enabling remote controls no longer opts into locks, climate, charging, windows or software implicitly; the reader enables each family explicitly.

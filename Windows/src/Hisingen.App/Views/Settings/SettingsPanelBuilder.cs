@@ -272,20 +272,6 @@ public sealed class SettingsPanelBuilder
                         preferences.Set(SettingsPreferences.NowFirstReading, value);
                         Saved?.Invoke();
                     })),
-            Row(Loc("Settings.Panel.WideLayout", "Wide card layout"),
-                Choice(
-                    Loc("Settings.Panel.WideLayout", "Wide card layout"),
-                    new[]
-                    {
-                        (Loc("Settings.Panel.WideFullWidth", "Full width"), "full-width"),
-                        (Loc("Settings.Panel.WideTwoColumns", "Two columns"), "two-columns")
-                    },
-                    preferences.Get(SettingsPreferences.WideCardLayout),
-                    value =>
-                    {
-                        preferences.Set(SettingsPreferences.WideCardLayout, value);
-                        Saved?.Invoke();
-                    })),
             new Controls.CarGallery());
     }
 
@@ -502,6 +488,41 @@ public sealed class SettingsPanelBuilder
                 Saved?.Invoke();
             });
 
+        var reset = SettingsUi.Button(
+            Loc("Settings.Panel.ResetSizes", "Reset panel sizes"),
+            Loc("Settings.Panel.ResetSizesHelp",
+                "Restores the standard size, density and dimensions."));
+        reset.Click += (_, _) =>
+        {
+            preferences.Set(PreferenceKeys.PanelSize, "standard");
+            preferences.Set(PreferenceKeys.ContentDensity, "standard");
+            preferences.Set(SettingsPreferences.CustomPanelSizeEnabled, false);
+            preferences.Set(SettingsPreferences.CustomPanelWidth, 440);
+            preferences.Set(SettingsPreferences.CustomPanelHeight, 620);
+            preferences.Set(SettingsPreferences.PanelCloseBehavior, "keep-open");
+            custom.IsOn = false;
+            width.Text = SettingsUi.Format(440);
+            height.Text = SettingsUi.Format(620);
+            width.IsEnabled = height.IsEnabled = false;
+            Select(size, "standard");
+            Select(density, "standard");
+            Select(close, "keep-open");
+            Saved?.Invoke();
+        };
+
+        static void Select(ComboBox combo, string value)
+        {
+            for (var index = 0; index < combo.Items.Count; index++)
+            {
+                if (combo.Items[index] is ComboBoxItem item
+                    && string.Equals(item.Tag as string, value, StringComparison.Ordinal))
+                {
+                    combo.SelectedIndex = index;
+                    return;
+                }
+            }
+        }
+
         return Rows(
             FloatingPanelRow(),
             Row(Loc("Settings.Panel.Size", "Panel size"), size,
@@ -512,7 +533,8 @@ public sealed class SettingsPanelBuilder
                 Loc("Settings.Panel.CustomSizeNote", "Overrides the preset with an exact width and height.")),
             Row(Loc("Settings.Panel.CustomWidth", "Width"), width),
             Row(Loc("Settings.Panel.CustomHeight", "Height"), height),
-            Row(Loc("Settings.Panel.Close", "When another app takes focus"), close));
+            Row(Loc("Settings.Panel.Close", "When another app takes focus"), close),
+            Row(Loc("Settings.Panel.ResetSizes", "Reset panel sizes"), reset));
     }
 
     /// <summary>
@@ -920,12 +942,8 @@ public sealed class SettingsPanelBuilder
             {
                 (Loc("Settings.Tray.DisplayBattery", "Battery percentage"), "battery"),
                 (Loc("Settings.Tray.DisplayBatteryRange", "Battery and range"), "battery-and-range"),
-                (Loc("Settings.Tray.DisplayCharging", "Charging aware"), "charging-aware"),
-                (Loc("Settings.Tray.DisplayCompactCharging", "Compact charging"), "compact-charging"),
-                (Loc("Settings.Tray.DisplayBatteryPower", "Battery and power"), "battery-and-power"),
                 (Loc("Settings.Tray.DisplayRange", "Range"), "range"),
-                (Loc("Settings.Tray.DisplayIconOnly", "Icon only"), "icon-only"),
-                (Loc("Settings.Tray.DisplayLockBattery", "Lock status and battery"), "lock-and-battery")
+                (Loc("Settings.Tray.DisplayIconOnly", "Icon only"), "icon-only")
             },
             preferences.Get(SettingsPreferences.StatusbarDisplayOption),
             value =>
@@ -1148,8 +1166,7 @@ public sealed class SettingsPanelBuilder
 
         void Save()
         {
-            var ordered = NowQuickControls.All.Where(selected.Contains).ToList();
-            preferences.Set(App.NowControlsKey, NowQuickControls.Serialize(ordered));
+            preferences.Set(App.NowControlsKey, NowQuickControls.Serialize(selected));
             Saved?.Invoke();
         }
 

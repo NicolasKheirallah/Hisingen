@@ -35,7 +35,8 @@
                 x:Name="ToolbarPanel"
                 ColumnSpacing="16"
                 RowSpacing="0"
-                SizeChanged="OnToolbarPanelSizeChanged">
+                SizeChanged="OnToolbarPanelSizeChanged"
+                Visibility="{x:Bind NavBarVisibility, Mode=OneTime}">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
@@ -55,19 +56,13 @@
                         Click="SegmentClick"
                         GroupName="CarFilter"
                         Style="{StaticResource HisUnderlinedChoiceStyle}"
-                        Tag="All" />
+                        Tag="all" />
                     <RadioButton
-                        x:Name="AccessSegmentButton"
+                        x:Name="SpecsSegmentButton"
                         Click="SegmentClick"
                         GroupName="CarFilter"
                         Style="{StaticResource HisUnderlinedChoiceStyle}"
-                        Tag="access" />
-                    <RadioButton
-                        x:Name="TyresSegmentButton"
-                        Click="SegmentClick"
-                        GroupName="CarFilter"
-                        Style="{StaticResource HisUnderlinedChoiceStyle}"
-                        Tag="tyres" />
+                        Tag="specs" />
                     <RadioButton
                         x:Name="BatterySegmentButton"
                         Click="SegmentClick"
@@ -75,11 +70,11 @@
                         Style="{StaticResource HisUnderlinedChoiceStyle}"
                         Tag="battery" />
                     <RadioButton
-                        x:Name="SoftwareSegmentButton"
+                        x:Name="StatusSegmentButton"
                         Click="SegmentClick"
                         GroupName="CarFilter"
                         Style="{StaticResource HisUnderlinedChoiceStyle}"
-                        Tag="software" />
+                        Tag="status" />
                 </local:NowWrapPanel>
                 <local:NowWrapPanel
                     x:Name="ToolbarActions"
@@ -212,6 +207,21 @@
                     Foreground="{ThemeResource HisingenMutedBrush}"
                     Text="{x:Bind ModelYearValue, Mode=OneTime}"
                     VerticalAlignment="Bottom" />
+                <Border
+                    x:Name="HeroColourPill"
+                    Padding="8,2"
+                    VerticalAlignment="Center"
+                    Background="{ThemeResource HisingenStudioBrush}"
+                    BorderBrush="{ThemeResource HisingenHairlineBrush}"
+                    BorderThickness="1"
+                    CornerRadius="10"
+                    Visibility="{x:Bind HeroColourVisibility, Mode=OneTime}">
+                    <TextBlock
+                        FontSize="12"
+                        Foreground="{ThemeResource HisingenInkBrush}"
+                        Text="{x:Bind HeroColourText, Mode=OneTime}"
+                        TextWrapping="Wrap" />
+                </Border>
             </local:NowWrapPanel>
 
             <!-- The car and its identity sit side by side when the window holds two columns. -->
@@ -229,11 +239,30 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <Grid>
                     <Grid
                         x:Name="HeroPictureHost"
-                        Visibility="{x:Bind HeroPictureHostVisibility, Mode=OneTime}">
+                        IsTabStop="True"
+                        Tapped="HeroPictureTapped"
+                        KeyDown="HeroPictureKeyDown"
+                        Visibility="{x:Bind HeroPictureHostVisibility, Mode=OneTime}"
+                        AutomationProperties.Name="{x:Bind HeroPictureAutomationName, Mode=OneTime}"
+                        AutomationProperties.HelpText="{x:Bind HeroPictureHelpText, Mode=OneTime}">
+                        <Grid.ContextFlyout>
+                            <MenuFlyout>
+                                <MenuFlyoutItem
+                                    Click="HeroCopyImageClick"
+                                    Text="Copy image" />
+                                <MenuFlyoutItem
+                                    Click="HeroSaveImageClick"
+                                    Text="Save image…" />
+                                <MenuFlyoutItem
+                                    Click="HeroOpenImageClick"
+                                    Text="View full size" />
+                            </MenuFlyout>
+                        </Grid.ContextFlyout>
                         <artwork:CarArtwork x:Name="CarPicture" Height="260" />
                     </Grid>
                     <!-- The interior view is page-owned when the service has no interior image. It
@@ -301,28 +330,60 @@
                 </Grid>
                 <StackPanel
                     Grid.Row="1"
-                    Orientation="Horizontal"
-                    Spacing="20"
-                    Visibility="{x:Bind HeroSelectorVisibility, Mode=OneTime}">
-                    <RadioButton
-                        x:Name="HeroExteriorButton"
-                        Click="HeroViewClick"
-                        GroupName="CarHeroView"
-                        IsChecked="{x:Bind HeroExteriorChecked, Mode=OneTime}"
-                        IsEnabled="{x:Bind HeroSelectorEnabled, Mode=OneTime}"
-                        Style="{StaticResource HisUnderlinedChoiceStyle}"
-                        Tag="exterior"
-                        Visibility="{x:Bind HeroExteriorVisibility, Mode=OneTime}" />
-                    <RadioButton
-                        x:Name="HeroInteriorButton"
-                        Click="HeroViewClick"
-                        GroupName="CarHeroView"
-                        IsChecked="{x:Bind HeroInteriorChecked, Mode=OneTime}"
-                        IsEnabled="{x:Bind HeroSelectorEnabled, Mode=OneTime}"
-                        Style="{StaticResource HisUnderlinedChoiceStyle}"
-                        Tag="interior"
-                        Visibility="{x:Bind HeroInteriorVisibility, Mode=OneTime}" />
+                    Spacing="8">
+                    <ItemsControl
+                        x:Name="HeroAngleList"
+                        IsTabStop="False"
+                        ItemsSource="{x:Bind HeroAngles, Mode=OneTime}"
+                        Visibility="{x:Bind HeroAngleSelectorVisibility, Mode=OneTime}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <local:NowWrapPanel HorizontalSpacing="20" VerticalSpacing="4" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="car:CarHeroAngle">
+                                <RadioButton
+                                    Click="HeroAngleClick"
+                                    GroupName="CarHeroAngle"
+                                    Content="{x:Bind Label}"
+                                    IsChecked="{x:Bind IsSelected, Mode=OneTime}"
+                                    Style="{StaticResource HisUnderlinedChoiceStyle}"
+                                    Tag="{x:Bind Code}"
+                                    AutomationProperties.Name="{x:Bind AutomationName}" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <StackPanel
+                        Orientation="Horizontal"
+                        Spacing="20"
+                        Visibility="{x:Bind HeroSelectorVisibility, Mode=OneTime}">
+                        <RadioButton
+                            x:Name="HeroExteriorButton"
+                            Click="HeroViewClick"
+                            GroupName="CarHeroView"
+                            IsChecked="{x:Bind HeroExteriorChecked, Mode=OneTime}"
+                            IsEnabled="{x:Bind HeroSelectorEnabled, Mode=OneTime}"
+                            Style="{StaticResource HisUnderlinedChoiceStyle}"
+                            Tag="exterior"
+                            Visibility="{x:Bind HeroExteriorVisibility, Mode=OneTime}" />
+                        <RadioButton
+                            x:Name="HeroInteriorButton"
+                            Click="HeroViewClick"
+                            GroupName="CarHeroView"
+                            IsChecked="{x:Bind HeroInteriorChecked, Mode=OneTime}"
+                            IsEnabled="{x:Bind HeroSelectorEnabled, Mode=OneTime}"
+                            Style="{StaticResource HisUnderlinedChoiceStyle}"
+                            Tag="interior"
+                            Visibility="{x:Bind HeroInteriorVisibility, Mode=OneTime}" />
+                    </StackPanel>
                 </StackPanel>
+                <TextBlock
+                    x:Name="HeroUnavailable"
+                    Grid.Row="2"
+                    Style="{StaticResource CarMutedBodyStyle}"
+                    Text="{x:Bind HeroUnavailableText, Mode=OneTime}"
+                    Visibility="{x:Bind HeroUnavailableVisibility, Mode=OneTime}" />
             </Grid>
 
             <!-- The VIN in the mono face with its label, then the figures reported for the car, three to a line. -->
@@ -459,6 +520,12 @@
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="car:CarInfoSection">
                         <StackPanel Spacing="8">
+                            <TextBlock
+                                Style="{StaticResource HisBodyStrongTextStyle}"
+                                Text="{Binding Group}"
+                                TextWrapping="Wrap"
+                                Visibility="{Binding GroupHeadingVisibility}"
+                                AutomationProperties.HeadingLevel="Level2" />
                             <Grid ColumnSpacing="8">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -739,13 +806,15 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
 
-                            <!-- A maps handoff is a place to go, so it takes a navigation row. It stays visible and reads unavailable without consent. -->
+                            <!-- A maps handoff is a place to go, so it takes a navigation row. It stays
+                                 visible and reads unavailable without location consent; the menu only
+                                 offers actions the reader's consent admits. -->
                             <Button
                                 Style="{StaticResource HisNavigationRowStyle}"
                                 Content="{x:Bind LinkLabel}"
-                                Click="OpenSectionLinkClick"
+                                Click="OpenMapsMenuClick"
+                                IsEnabled="{x:Bind HasMapActions}"
                                 Tag="{x:Bind AnchorId}"
-                                IsEnabled="{x:Bind HasLink}"
                                 Visibility="{x:Bind LinkVisibility}"
                                 AutomationProperties.Name="{x:Bind LinkAutomationName}" />
                             <Button

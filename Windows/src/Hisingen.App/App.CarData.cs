@@ -185,30 +185,44 @@ public sealed partial class App
             cards.Add(Take("air-quality", "Car.Data.Air", "CleanZone Air Quality", "Access", at));
         }
 
-        if (data.ChargeLocations is { Count: > 0 } places && !PrivacyRedactionEnabled)
+        if (data.ChargeLocations is { Count: > 0 } places)
         {
-            var unnamed = Localized("Car.Data.UnnamedPlace", "Unnamed place");
-            foreach (var place in places)
+            if (PrivacyRedactionEnabled)
             {
-                var parts = new List<string>();
-                if (place.AmpLimit is { } amps)
+                // The provider did report saved places. Privacy replaces their names with one
+                // explicit withheld row instead of pretending the car reported nothing.
+                rows.Add(new CarInfoReading(
+                    Localized("Car.Info.SavedLocations", "Saved Charge Locations"),
+                    Localized("Car.Info.Withheld", "Withheld"),
+                    source, fetchedAt,
+                    reason: Localized(
+                        "Car.Info.RedactionWithheld", "Withheld — privacy redaction is on")));
+            }
+            else
+            {
+                var unnamed = Localized("Car.Data.UnnamedPlace", "Unnamed place");
+                foreach (var place in places)
                 {
-                    parts.Add(string.Format(culture, "{0} A", amps));
-                }
+                    var parts = new List<string>();
+                    if (place.AmpLimit is { } amps)
+                    {
+                        parts.Add(string.Format(culture, "{0} A", amps));
+                    }
 
-                if (place.MinimumCharge is { } minimum)
-                {
-                    parts.Add(string.Format(culture, Localized("Car.Data.Minimum", "minimum {0} %"), minimum));
-                }
+                    if (place.MinimumCharge is { } minimum)
+                    {
+                        parts.Add(string.Format(culture, Localized("Car.Data.Minimum", "minimum {0} %"), minimum));
+                    }
 
-                if (place.OptimisedCharging)
-                {
-                    parts.Add(Localized("Car.Data.Optimised", "optimised charging"));
-                }
+                    if (place.OptimisedCharging)
+                    {
+                        parts.Add(Localized("Car.Data.Optimised", "optimised charging"));
+                    }
 
-                rows.Add(new CarInfoReading(place.Name ?? unnamed,
-                    parts.Count == 0 ? Localized("Car.Data.Saved", "Saved") : string.Join(" · ", parts),
-                    source, fetchedAt, isPrivate: true));
+                    rows.Add(new CarInfoReading(place.Name ?? unnamed,
+                        parts.Count == 0 ? Localized("Car.Data.Saved", "Saved") : string.Join(" · ", parts),
+                        source, fetchedAt, isPrivate: true));
+                }
             }
 
             cards.Add(Take("saved-charge-locations", "Car.Info.SavedLocations", "Saved Charge Locations", "Access"));

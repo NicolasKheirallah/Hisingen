@@ -652,10 +652,17 @@ public sealed partial class MainWindow
         }
     }
 
-    private sealed record PaletteEntry(string Title, Action Run);
+    private sealed record PaletteEntry(
+        string Title, Action Run, bool IsEnabled = true, string? DisabledReason = null)
+    {
+        public string Display => IsEnabled || string.IsNullOrWhiteSpace(DisabledReason)
+            ? Title
+            : $"{Title} - {DisabledReason}";
+    }
 
-    /// <summary>A keyboard-first way to reach every shell surface. It only navigates or refreshes;
-    /// vehicle commands stay on the shared command authority.</summary>
+    /// <summary>A keyboard-first way to reach every shell surface and the seven macOS remote
+    /// commands. Navigation stays local; every command row is enabled by the shared authority and
+    /// dispatched through the same router, verifier and sink as a Now card or the tray.</summary>
     private async void ShowCommandPalette()
     {
         if (onboardingActive || RootPanel.XamlRoot is not { } root)
@@ -688,25 +695,75 @@ public sealed partial class MainWindow
             }
         }
 
+        var remoteCommands = (Application.Current as App)?.BuildCommandPaletteRemoteCommands()
+            ?? CommandPaletteCommands.Build(
+                Localized("QuickControlUnavailable",
+                    "Remote commands aren't connected in this session. Nothing was sent."),
+                _ => null);
+        foreach (var remote in remoteCommands)
+        {
+            entries.Add(new PaletteEntry(
+                Localized(remote.TitleKey, remote.TitleFallback),
+                () => RunRemoteCommand(remote),
+                remote.IsEnabled,
+                remote.DisabledReason));
+        }
+
         var box = new AutoSuggestBox
         {
             PlaceholderText = Localized("PalettePlaceholder", "Type a destination or action"),
-            TextMemberPath = nameof(PaletteEntry.Title),
+            TextMemberPath = nameof(PaletteEntry.Display),
             ItemsSource = entries
         };
+        var reason = new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            Visibility = Visibility.Collapsed
+        };
+        var content = new StackPanel { Spacing = 8 };
+        content.Children.Add(box);
+        content.Children.Add(reason);
         var dialog = new ContentDialog
         {
             XamlRoot = root,
             Title = Localized("PaletteTitle", "Command palette"),
-            Content = box,
+            Content = content,
             CloseButtonText = Localized("NoticeClose", "Close"),
             DefaultButton = ContentDialogButton.Close
         };
+
+        void RunRemoteCommand(CommandPaletteRemoteCommand remote)
+        {
+            if (lastNowSnapshot?.SelectedCarId is not { } vehicleId)
+            {
+                ShowCommandNotice(new CommandMessage(Localized("QuickControlNoCar",
+                    "Select a car first. Nothing was sent.")));
+                return;
+            }
+
+            RequestRemoteCommand(new NowCommandRequest(
+                remote.Control, remote.Command, remote.Parameters,
+                RequiresValue: false, VehicleId: vehicleId));
+        }
 
         void Choose(PaletteEntry? entry)
         {
             if (entry is null)
             {
+                return;
+            }
+
+            if (!entry.IsEnabled)
+            {
+                var text = entry.DisabledReason
+                    ?? Localized("PaletteUnavailable", "This action is not available right now.");
+                // The suggestion text is applied just after this event; show the reason last so a
+                // programmatic TextChanged cannot clear it.
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    reason.Text = text;
+                    reason.Visibility = Visibility.Visible;
+                });
                 return;
             }
 
@@ -716,6 +773,8 @@ public sealed partial class MainWindow
 
         box.TextChanged += (_, args) =>
         {
+            reason.Text = string.Empty;
+            reason.Visibility = Visibility.Collapsed;
             var query = args.Reason == AutoSuggestionBoxTextChangeReason.UserInput
                 ? box.Text?.Trim() : null;
             IEnumerable<PaletteEntry> filtered = string.IsNullOrEmpty(query)
@@ -737,6 +796,19 @@ public sealed partial class MainWindow
         catch (Exception exception)
         {
             StartupLog.Write("command-palette", exception);
+        }
+    }
+
+    /// <summary>The settings command link toggles the same destination the button opens.</summary>
+    internal void ToggleSettings()
+    {
+        if (PageHost.Content is SettingsPage)
+        {
+            SelectInitialSurface();
+        }
+        else
+        {
+            SelectSettings();
         }
     }
 

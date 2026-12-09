@@ -82,6 +82,32 @@ public sealed class PolestarCommandClientTests
     }
 
     [TestMethod]
+    public async Task ClimateEncodesEveryExplicitSeatAndTheSteeringWheel()
+    {
+        var handler = new Handler(request => request.Method == HttpMethod.Get
+            ? Discovery() : Reply(Invocation(status: 1)));
+        var values = new Dictionary<string, string>
+        {
+            ["temperature"] = "22.5",
+            ["frontLeftSeat"] = "1",
+            ["frontRightSeat"] = "2",
+            ["rearLeftSeat"] = "3",
+            ["rearRightSeat"] = "0",
+            ["steeringWheel"] = "1"
+        };
+
+        Assert.IsTrue((await Client(handler).SendAsync(
+            CommandCase.StartClimate, Vin, values, Tokens)).Accepted);
+
+        var payload = ProtoMessage.TryParse(handler.Requests[1].Body[5..])!;
+        Assert.AreEqual(3UL, payload.Number(4));
+        Assert.AreEqual(2UL, payload.Number(5));
+        Assert.AreEqual(1UL, payload.Number(6));
+        Assert.AreEqual(4UL, payload.Number(7));
+        Assert.AreEqual(2UL, payload.Number(8));
+    }
+
+    [TestMethod]
     public async Task ClimateTimerMaximumComesOnlyFromTheSelectedVehicle()
     {
         var car = new ProtoWriter().String(1, Vin)
@@ -616,6 +642,62 @@ public sealed class PolestarCommandClientTests
         Assert.AreEqual("read-token", sent.Token);
         // {2: 80, 3: 3 (custom)} follow the request envelope.
         CollectionAssert.AreEqual(new byte[] { 0x10, 0x50, 0x18, 0x03 }, sent.Body[^4..]);
+    }
+
+    [TestMethod]
+    public async Task TheAdvertisedChargeRangeDrivesTheChargingCommandValidation()
+    {
+        var targetSettings = new ProtoWriter().Int(1, 1).Int(2, 20).Int(5, 60).Int(6, 1);
+        var currentSettings = new ProtoWriter().Int(1, 1).Int(3, 6).Int(4, 64);
+        var climate = new ProtoWriter().Message(6, new ProtoWriter().Int(1, 1))
+            .Int(8, 1).Int(9, 1).Int(10, 1);
+        var car = new ProtoWriter().String(1, Vin)
+            .Message(35, new ProtoWriter().Int(1, 1)
+                .Message(8, targetSettings)
+                .Message(9, currentSettings))
+            .Message(37, climate);
+        var profileBody = new ProtoWriter()
+            .Message(1, new ProtoWriter().Message(1, car)).ToArray();
+        var handler = new Handler(request => request.RequestUri!.AbsolutePath.Contains("GetMyCars", StringComparison.Ordinal)
+            ? Reply(profileBody)
+            : request.Method == HttpMethod.Get ? Discovery()
+            : Reply(new ProtoWriter().Int(3, 1).ToArray()));
+
+        var client = Client(handler);
+        var profile = await client.ReadCommandProfileAsync(Vin, Tokens.AccessToken);
+
+        Assert.AreEqual(20, profile.TargetMinimum);
+        Assert.AreEqual(6, profile.CurrentMinimum);
+        Assert.AreEqual(64, profile.CurrentMaximum);
+        Assert.AreEqual(60, profile.DailyTarget);
+        Assert.IsTrue(profile.FrontSeatHeating);
+        Assert.IsTrue(profile.RearSeatHeating);
+        Assert.IsTrue(profile.SteeringWheelHeating);
+        Assert.IsTrue(profile.ClimateTemperature);
+
+        var target = await client.SendAsync(CommandCase.SetChargeTarget, Vin,
+            new Dictionary<string, string> { ["percent"] = "20" }, Tokens);
+        var current = await client.SendAsync(CommandCase.SetAmpLimit, Vin,
+            new Dictionary<string, string> { ["amps"] = "64" }, Tokens);
+        Assert.IsTrue(target.Accepted, target.Refusal);
+        Assert.IsTrue(current.Accepted, current.Refusal);
+
+        var targetRequest = ProtoMessage.TryParse(handler.Requests
+            .Single(request => request.Url.EndsWith("/SetTargetSoc", StringComparison.Ordinal))
+            .Body[5..])!;
+        var currentRequest = ProtoMessage.TryParse(handler.Requests
+            .Single(request => request.Url.EndsWith("/SetAmpLimit", StringComparison.Ordinal))
+            .Body[5..])!;
+        Assert.AreEqual(20UL, targetRequest.Number(2));
+        Assert.AreEqual(3UL, targetRequest.Number(3));
+        Assert.AreEqual(64UL, currentRequest.Number(2));
+
+        var sent = handler.Requests.Count;
+        Assert.IsFalse((await client.SendAsync(CommandCase.SetChargeTarget, Vin,
+            new Dictionary<string, string> { ["percent"] = "19" }, Tokens)).Accepted);
+        Assert.IsFalse((await client.SendAsync(CommandCase.SetAmpLimit, Vin,
+            new Dictionary<string, string> { ["amps"] = "65" }, Tokens)).Accepted);
+        Assert.AreEqual(sent, handler.Requests.Count);
     }
 
     [TestMethod]

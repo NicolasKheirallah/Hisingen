@@ -1,0 +1,1 @@
+- **Show only tray label styles that the Windows tray actually renders distinctly.** Battery, battery and range, range and icon-only remain; the four duplicate styles are no longer offered.

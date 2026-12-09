@@ -217,6 +217,30 @@ internal sealed class NativeNotificationPublisher : IDisposable
     }
 
     /// <summary>
+    /// The planner's tomorrow-prices notice is opt-in outside the shared snapshot. The same master
+    /// gate and claim still apply here, so a caller that forgets to check either cannot post it.
+    /// </summary>
+    public PublishDecision PublishPlannerPrices(
+        NotificationDraft draft, bool enabled, bool masterEnabled)
+    {
+        lock (gate)
+        {
+            ThrowIfDisposed();
+            var now = clock();
+            var currentSettings = settings();
+            currentSettings.PlannerPricesPublished = enabled && masterEnabled;
+            var decision = Evaluate(draft, string.Empty, confirmed: false, now, currentSettings);
+            if (decision.Status == ActivationStatus.Deferred)
+            {
+                Defer(new DeferredBanner(draft, string.Empty, Confirmed: false, now));
+                return decision;
+            }
+
+            return Post(draft, decision, currentSettings);
+        }
+    }
+
+    /// <summary>
     /// Starts a new offline episode for a vehicle. Call it after a refresh succeeds, so the next
     /// outage posts its banner once instead of being silenced by the previous one. A successful
     /// refresh also clears that car's contribution to the warning badge; a still-active warning
@@ -549,7 +573,7 @@ internal sealed class NativeNotificationPublisher : IDisposable
         NotificationKind.PlannerWindowStart or NotificationKind.ChargingStarted
             or NotificationKind.ChargingComplete or NotificationKind.ChargingProblem
             or NotificationKind.SlowCharging or NotificationKind.PriceAlert
-            or NotificationKind.ChargerConnection => "hisingen://plan",
+            or NotificationKind.ChargerConnection or NotificationKind.PlannerPricesPublished => "hisingen://plan",
         NotificationKind.SoftwareUpdate or NotificationKind.VehicleWarning
             or NotificationKind.OpeningsLeftOpen or NotificationKind.RainWithWindows
             or NotificationKind.EveningUnlocked or NotificationKind.ServiceDue => "hisingen://car",
@@ -561,7 +585,7 @@ internal sealed class NativeNotificationPublisher : IDisposable
         NotificationKind.PlannerWindowStart or NotificationKind.ChargingStarted
             or NotificationKind.ChargingComplete or NotificationKind.ChargingProblem
             or NotificationKind.SlowCharging or NotificationKind.PriceAlert
-            or NotificationKind.ChargerConnection => "Open plan",
+            or NotificationKind.ChargerConnection or NotificationKind.PlannerPricesPublished => "Open plan",
         NotificationKind.SoftwareUpdate or NotificationKind.VehicleWarning
             or NotificationKind.OpeningsLeftOpen or NotificationKind.RainWithWindows
             or NotificationKind.EveningUnlocked or NotificationKind.ServiceDue => "Open car",

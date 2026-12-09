@@ -40,7 +40,26 @@ public static class SettingsBindings
     public static string HourLabel(int hour) => $"{ValidHour(hour, 0):00}:00";
 
     public static string NormalizeLanguage(string? tag) =>
-        tag is not null && InterfaceLanguages.Contains(tag, StringComparer.Ordinal) ? tag : "system";
+        tag switch
+        {
+            // The macOS settings archive stores language names, not BCP-47 tags.
+            "swedish" => "sv",
+            "english" => "en-US",
+            "danish" => "da",
+            "german" => "de",
+            "spanish" => "es",
+            "finnish" => "fi",
+            "french" => "fr",
+            "italian" => "it",
+            "korean" => "ko",
+            "norwegian" => "nb",
+            "dutch" => "nl",
+            "polish" => "pl",
+            "portuguese" => "pt",
+            "chinese" => "zh-Hans",
+            _ => tag is not null && InterfaceLanguages.Contains(tag, StringComparer.Ordinal)
+                ? tag : "system"
+        };
 
     public static string NormalizeAppearanceMode(string? mode) =>
         mode is not null && AppearanceModes.Contains(mode, StringComparer.Ordinal) ? mode : "system";

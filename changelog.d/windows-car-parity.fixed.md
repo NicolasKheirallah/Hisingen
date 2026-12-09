@@ -1,0 +1,1 @@
+- **Complete the Car tab's composition, hero gallery and privacy behavior.** Sections follow the saved order and filter, the hero supports angle selection and image actions, Copy VIN refuses instead of copying a redaction notice, withheld locations say withheld, and a resting car reads asleep under the Mac freshness rules.

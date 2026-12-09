@@ -14,6 +14,9 @@ namespace Hisingen.App.Views;
 
 public sealed partial class LogPage
 {
+    private readonly LogChartCard batteryLevelCard = new();
+    private readonly StackPanel batteryCharts = new() { Spacing = 12 };
+
     // ------------------------------------------------------------------------ daily energy chart
 
     /// <summary>
@@ -162,19 +165,30 @@ public sealed partial class LogPage
             odometer, format.HomeZone).Count > 0;
         var drivingVisible = FunctionalUxPresentation.IsHistoryChartVisible(
             group, FunctionalUxSectionIds.DrivingPatterns, hasData && rangeTrips.Count >= 4);
-        var batteryHealthVisible = hasData && statusGroup
-            && context.BatteryHealthReadings.Any(reading => currentRange.Contains(reading.Timestamp));
+        // Battery health is a lifetime ledger; the selected period must not hide it. The level
+        // chart follows the selected range because plugged bands and parked drain are about that
+        // stretch of time.
+        var batteryLevels = BatteryLevelPoints();
+        var batteryHealthVisible = !isLoading
+            && terminalState is LogPeriodStatus.HasData or LogPeriodStatus.NothingInRange
+            && statusGroup
+            && Composed(TabItemId.HistoryBatteryHealth)
+            && context.BatteryHealthReadings.Count > 0;
+        var batteryLevelVisible = hasData && statusGroup
+            && Composed(TabItemId.HistoryBatteryHealth)
+            && batteryLevels.Count >= 3;
         var chartsComposed = Composed(TabItemId.HistoryChargingCurve)
             || Composed(TabItemId.HistoryTyrePressure)
             || Composed(TabItemId.HistoryAirQuality)
             || Composed(TabItemId.HistoryCabinClimate)
             || Composed(TabItemId.HistoryFuelEconomy)
-            || Composed(TabItemId.HistoryRecentFills);
+            || Composed(TabItemId.HistoryRecentFills)
+            || Composed(TabItemId.HistoryBatteryHealth);
         ChartsSection.Visibility = chartsComposed
             && (efficiencyVisible || monthlyVisible || peakVisible || chargingTimeVisible
                 || consumptionTemperatureVisible || distanceVisible || odometerVisible
                 || monthlyCostVisible || locationEnergyVisible || monthlyMileageVisible
-                || drivingVisible || batteryHealthVisible || tyreVisible
+                || drivingVisible || batteryHealthVisible || batteryLevelVisible || tyreVisible
                 || airQualityVisible || cabinTemperatureVisible || fuelVisible)
                 ? Visibility.Visible
                 : Visibility.Collapsed;
@@ -212,7 +226,11 @@ public sealed partial class LogPage
         DrivingPatternChartCard.Visibility = drivingVisible
             ? Visibility.Visible
             : Visibility.Collapsed;
-        BatteryHealthChartCard.Visibility = batteryHealthVisible ? Visibility.Visible : Visibility.Collapsed;
+        BatteryHealthChartCard.Visibility = batteryHealthVisible || batteryLevelVisible
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        batteryLevelCard.Visibility = batteryLevelVisible ? Visibility.Visible : Visibility.Collapsed;
+        batteryHealthCard.Visibility = batteryHealthVisible ? Visibility.Visible : Visibility.Collapsed;
         if (ChartsSection.Visibility != Visibility.Visible)
         {
             return;
@@ -233,7 +251,7 @@ public sealed partial class LogPage
         AttachOnce(OdometerChartCard, odometerCard);
         AttachOnce(MonthlyMileageChartCard, monthlyMileageCard);
         AttachOnce(DrivingPatternChartCard, drivingPatternCard);
-        AttachOnce(BatteryHealthChartCard, batteryHealthCard);
+        AttachBatteryCharts();
 
         if (efficiencyVisible)
         {
@@ -310,10 +328,26 @@ public sealed partial class LogPage
             RefreshDrivingPatternChart();
         }
 
+        if (batteryLevelVisible)
+        {
+            RefreshBatteryLevelChart();
+        }
+
         if (batteryHealthVisible)
         {
             RefreshBatteryHealthChart();
         }
+    }
+
+    private void AttachBatteryCharts()
+    {
+        if (batteryCharts.Children.Count == 0)
+        {
+            batteryCharts.Children.Add(batteryLevelCard);
+            batteryCharts.Children.Add(batteryHealthCard);
+        }
+
+        AttachOnce(BatteryHealthChartCard, batteryCharts);
     }
 
     private void RefreshEfficiencyChart()
@@ -882,10 +916,89 @@ public sealed partial class LogPage
             spec?.DataTableText ?? string.Empty);
     }
 
+    private void RefreshBatteryLevelChart()
+    {
+        var levels = BatteryLevelPoints();
+        if (levels.Count < 3)
+        {
+            batteryLevelCard.SetContent(
+                Text("LogBatteryLevelChartTitle", "Battery level"), NotReported + ".", null, string.Empty);
+            return;
+        }
+
+        var first = levels[0].Timestamp;
+        var plotted = Thin(levels, 900);
+        var points = plotted.Select(level => new HistoryChartPoint(
+            (level.Timestamp - first).TotalDays, level.Percent, level.Timestamp)).ToArray();
+        var bands = new List<HistoryChartBand>();
+        for (var index = 1; index < levels.Count; index++)
+        {
+            // A band needs two known plugged states; an unknown report must not extend one.
+            if (levels[index - 1].Plugged is not true
+                || levels[index].Plugged is not true
+                || levels[index].Timestamp - levels[index - 1].Timestamp > TimeSpan.FromHours(12))
+            {
+                continue;
+            }
+
+            bands.Add(new HistoryChartBand(
+                (levels[index - 1].Timestamp - first).TotalDays,
+                (levels[index].Timestamp - first).TotalDays,
+                Text("LogBatteryPluggedBand", "Plugged in")));
+        }
+
+        var nearbyTrips = trips
+            .Where(trip => trip.EndedAt >= currentRange.Start - TimeSpan.FromHours(12)
+                && trip.StartedAt <= currentRange.End + TimeSpan.FromHours(12))
+            .ToArray();
+        var drain = HistoryInsights.ParkedDrain(levels, nearbyTrips, zone: format.HomeZone);
+        var caption = Text("LogBatteryLevelChartCaption",
+            "Reported charge level. Shaded stretches are readings taken while the cable was connected.");
+        if (drain.PercentPerDay is { } perDay)
+        {
+            caption += " " + string.Format(CultureInfo.CurrentCulture,
+                Text("LogBatteryParkedDrain", "Lost while parked {0} %/day over {1:0.#} observed hours."),
+                perDay.ToString("0.0", CultureInfo.CurrentCulture),
+                drain.ObservedHours);
+        }
+
+        if (drain.ObservedHours > 0)
+        {
+            caption += " " + Text("LogBatteryParkedFloor",
+                "Parked drain counts only unplugged stretches with no trip in between, so it is a floor, not a total.");
+        }
+
+        var spec = new HistoryChartSpec(
+            Text("LogBatteryLevelChartName", "Battery level"),
+            caption,
+            HistoryChartKind.Line,
+            new HistoryChartSeries[]
+            {
+                new(Text("LogBatteryLevelSeries", "Charge level"), points, MaxGapX: 0.5)
+            },
+            bands,
+            days => first.AddDays(days).ToString("d MMM", CultureInfo.CurrentCulture),
+            value => value.ToString("0", CultureInfo.CurrentCulture) + " %",
+            string.Join("\n", plotted.Select(level =>
+                When(level.Timestamp) + " · "
+                + level.Percent.ToString("0", CultureInfo.CurrentCulture) + " % · "
+                + (level.Plugged switch
+                {
+                    true => Text("LogBatteryPluggedRow", "Plugged in"),
+                    false => Text("LogBatteryParkedRow", "Parked"),
+                    null => Text("LogBatteryCableUnknown", "Cable state unknown")
+                }))),
+            MaxGapX: 0.5,
+            XAxisLabel: Text("LogChartAxisDate", "Date"),
+            YAxisLabel: "%");
+        batteryLevelCard.SetContent(
+            Text("LogBatteryLevelChartTitle", "Battery level"), caption, spec,
+            spec.DataTableText);
+    }
+
     private void RefreshBatteryHealthChart()
     {
         var readings = context.BatteryHealthReadings
-            .Where(reading => currentRange.Contains(reading.Timestamp))
             .OrderBy(reading => reading.Timestamp)
             .ToArray();
         // A history can hold both a stored SoH milestone and a raw capacity sample. One chart
@@ -897,8 +1010,16 @@ public sealed partial class LogPage
             .ToArray();
         var chosen = groups.FirstOrDefault(group => string.Equals(group.Key, "%", StringComparison.OrdinalIgnoreCase))
             ?? groups.OrderByDescending(group => group.Count()).FirstOrDefault();
-        var plotted = chosen?.ToArray() ?? Array.Empty<LogMeterReading>();
-        var first = plotted.Length > 0 ? plotted[0].Timestamp : DateTimeOffset.MinValue;
+        var lifetime = chosen?.ToArray() ?? Array.Empty<LogMeterReading>();
+        var plotted = Thin(lifetime, 900);
+        if (plotted.Length == 0)
+        {
+            batteryHealthCard.SetContent(
+                Text("LogBatteryHealthChartTitle", "Battery health"), NotReported + ".", null, string.Empty);
+            return;
+        }
+
+        var first = lifetime[0].Timestamp;
         var points = plotted.Select(reading =>
             new HistoryChartPoint(
                 (reading.Timestamp - first).TotalDays,
@@ -906,36 +1027,194 @@ public sealed partial class LogPage
                 reading.Timestamp)).ToArray();
         var unit = chosen?.Key ?? "%";
         var soh = string.Equals(unit, "%", StringComparison.OrdinalIgnoreCase);
-        HistoryChartSpec? spec = points.Length == 0
-            ? null
-            : new HistoryChartSpec(
-                Text("LogBatteryHealthChartName", "Battery health trend"),
-                soh
-                    ? Text("LogBatteryHealthSoHCaption",
-                        "State of health calculated from the reported usable capacity against the reference pack size.")
-                    : Text("LogBatteryHealthCapacityCaption",
-                        "Reported usable battery capacity. No reference capacity is configured, so state of health is unavailable."),
-                HistoryChartKind.Line,
-                new HistoryChartSeries[]
+        var caption = soh
+            ? Text("LogBatteryHealthSoHCaption",
+                "State of health calculated from the reported usable capacity against the reference pack size.")
+            : Text("LogBatteryHealthCapacityCaption",
+                "Reported usable battery capacity. No reference capacity is configured, so state of health is unavailable.");
+        if (soh)
+        {
+            var latest = lifetime[^1];
+            caption += " " + string.Format(CultureInfo.CurrentCulture,
+                Text("LogBatteryHealthLatest", "Latest {0}."),
+                latest.Value.ToString("0.#", CultureInfo.CurrentCulture) + " " + unit);
+            if (HistoryInsights.DegradationPercent(latest.Value) is { } degradation)
+            {
+                caption += " " + string.Format(CultureInfo.CurrentCulture,
+                    Text("LogBatteryHealthDegradation", "Degradation {0}."),
+                    degradation.ToString("0.#", CultureInfo.CurrentCulture) + " %");
+            }
+
+            var withOdometer = BatteryHealthOdometerPoints(lifetime);
+            // A dense imported ledger can hold a reading per refresh. Theil-Sen is quadratic,
+            // so fit an evenly spaced sample and keep the true latest odometer for the target.
+            var trendPoints = Thin(withOdometer, 400);
+            if (trendPoints.Length >= 3
+                && HistoryInsights.BatteryHealthTrendSlope(trendPoints) is { } slope)
+            {
+                caption += " " + string.Format(CultureInfo.CurrentCulture,
+                    Text("LogBatteryHealthTrend", "Trend {0} % / 10,000 km."),
+                    slope.ToString("+0.00;-0.00;0.00", CultureInfo.CurrentCulture));
+                if (HistoryInsights.ProjectedStateOfHealth(
+                        trendPoints, withOdometer[^1].OdometerKm + 10_000) is { } projected)
                 {
-                    new(Text(soh ? "LogBatteryHealthSeries" : "LogBatteryCapacitySeries",
-                        soh ? "State of health" : "Usable capacity"), points, MaxGapX: 90)
-                },
-                Array.Empty<HistoryChartBand>(),
-                days => first.AddDays(days).ToString("d MMM", CultureInfo.CurrentCulture),
-                value => value.ToString("0.#", CultureInfo.CurrentCulture) + " " + unit,
-                string.Join("\n", plotted.Select(reading =>
-                    When(reading.Timestamp) + " · "
-                    + reading.Value.ToString("0.#", CultureInfo.CurrentCulture)
-                    + " " + reading.Unit)),
-                MaxGapX: 90,
-                XAxisLabel: Text("LogChartAxisDate", "Date"),
-                YAxisLabel: unit);
+                    caption += " " + string.Format(CultureInfo.CurrentCulture,
+                        Text("LogBatteryHealthProjection",
+                            "Projected in +10,000 km {0}."),
+                        projected.ToString("0.#", CultureInfo.CurrentCulture) + " %");
+                }
+            }
+
+            caption += " " + string.Format(CultureInfo.CurrentCulture,
+                Text("LogBatteryHealthEstimateCount", "{0} estimates recorded."), lifetime.Length);
+        }
+
+        var spec = new HistoryChartSpec(
+            Text("LogBatteryHealthChartName", "Battery health trend"),
+            caption,
+            HistoryChartKind.Line,
+            new HistoryChartSeries[]
+            {
+                new(Text(soh ? "LogBatteryHealthSeries" : "LogBatteryCapacitySeries",
+                    soh ? "State of health" : "Usable capacity"), points, MaxGapX: 90)
+            },
+            Array.Empty<HistoryChartBand>(),
+            days => first.AddDays(days).ToString("d MMM", CultureInfo.CurrentCulture),
+            value => value.ToString("0.#", CultureInfo.CurrentCulture) + " " + unit,
+            string.Join("\n", plotted.Select(reading =>
+                When(reading.Timestamp) + " · "
+                + reading.Value.ToString("0.#", CultureInfo.CurrentCulture)
+                + " " + reading.Unit)),
+            MaxGapX: 90,
+            XAxisLabel: Text("LogChartAxisDate", "Date"),
+            YAxisLabel: unit);
         batteryHealthCard.SetContent(
             Text("LogBatteryHealthChartTitle", "Battery health"),
-            spec?.Description ?? NotReported + ".",
+            caption,
             spec,
-            spec?.DataTableText ?? string.Empty);
+            spec.DataTableText);
+    }
+
+    private IReadOnlyList<BatteryLevelPoint> BatteryLevelPoints()
+    {
+        var points = new List<BatteryLevelPoint>();
+        foreach (var item in context.Observations
+            .Where(item => item.Kind == LogObservationKind.Battery
+                && currentRange.Contains(item.Timestamp))
+            .OrderBy(item => item.Timestamp))
+        {
+            if (HistoryObservationCharts.LeadingNumber(item.Value) is { } percent
+                && percent is >= 0 and <= 100)
+            {
+                points.Add(new BatteryLevelPoint(
+                    item.Timestamp, percent, BatteryCableState(item.Note)));
+            }
+        }
+
+        return points;
+    }
+
+    /// <summary>
+    /// The stored observation note is the cable state. Anything else is unknown, never parked.
+    /// </summary>
+    private static bool? BatteryCableState(string? note)
+    {
+        if (string.IsNullOrWhiteSpace(note))
+        {
+            return null;
+        }
+
+        var trimmed = note.Trim();
+        if (trimmed.StartsWith("Cable connected", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return trimmed.StartsWith("Cable disconnected", StringComparison.OrdinalIgnoreCase)
+            ? false
+            : null;
+    }
+
+    /// <summary>
+    /// Matches health readings to a reported odometer close enough to be the same snapshot. A
+    /// reading with no nearby odometer stays out of the trend instead of borrowing a distance.
+    /// </summary>
+    private IReadOnlyList<(double OdometerKm, double StateOfHealthPct)> BatteryHealthOdometerPoints(
+        IReadOnlyList<LogMeterReading> readings)
+    {
+        var odometers = context.OdometerSamples
+            .Where(sample => sample.OdometerKm is { } km && km > 0 && double.IsFinite(km))
+            .OrderBy(sample => sample.Timestamp)
+            .Select(sample => (sample.Timestamp, Km: sample.OdometerKm!.Value))
+            .ToArray();
+        if (odometers.Length == 0)
+        {
+            return [];
+        }
+
+        var points = new List<(double OdometerKm, double StateOfHealthPct)>();
+        foreach (var reading in readings.Where(reading =>
+            string.Equals(reading.Unit.Trim(), "%", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (NearestOdometer(odometers, reading.Timestamp) is { } odometer)
+            {
+                points.Add((odometer, reading.Value));
+            }
+        }
+
+        return points;
+    }
+
+    private static double? NearestOdometer(
+        (DateTimeOffset Timestamp, double Km)[] samples, DateTimeOffset at)
+    {
+        var low = 0;
+        var high = samples.Length - 1;
+        while (low <= high)
+        {
+            var middle = low + (high - low) / 2;
+            if (samples[middle].Timestamp < at)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle - 1;
+            }
+        }
+
+        var best = (double?)null;
+        var distance = TimeSpan.MaxValue;
+        foreach (var index in new[] { low - 1, low })
+        {
+            if (index < 0 || index >= samples.Length)
+            {
+                continue;
+            }
+
+            var gap = (samples[index].Timestamp - at).Duration();
+            if (gap < distance)
+            {
+                distance = gap;
+                best = samples[index].Km;
+            }
+        }
+
+        return distance <= TimeSpan.FromMinutes(15) ? best : null;
+    }
+
+    /// <summary>At most <paramref name="limit"/> evenly spaced rows, keeping the first and last.</summary>
+    private static T[] Thin<T>(IReadOnlyList<T> items, int limit)
+    {
+        if (items.Count <= limit || limit < 2)
+        {
+            return items.ToArray();
+        }
+
+        var stride = (double)(items.Count - 1) / (limit - 1);
+        return Enumerable.Range(0, limit)
+            .Select(index => items[(int)Math.Round(index * stride)])
+            .ToArray();
     }
 
     private void RefreshTyrePressureChart()

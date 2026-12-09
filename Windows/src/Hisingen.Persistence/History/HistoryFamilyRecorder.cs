@@ -19,7 +19,15 @@ namespace Hisingen.Persistence.History;
 /// </remarks>
 public static class HistoryFamilyRecorder
 {
-    private const int WarningScanLimit = 200;
+    // Warning rows are state changes, not heartbeats. Reading the whole ledger keeps an old open
+    // episode from being missed (and reopened) behind newer rows for other warnings.
+    private const int WarningScanLimit = int.MaxValue;
+
+    // exteriorLightWarning is a provider warning that the shared Now list does not carry yet.
+    private static readonly string[] WarningCodes = NowTelemetry.Warnings
+        .Append("exteriorLightWarning")
+        .Distinct(StringComparer.Ordinal)
+        .ToArray();
 
     /// <summary>Records every family the snapshot can prove, under one writer revision.</summary>
     public static int Record(
@@ -99,16 +107,17 @@ public static class HistoryFamilyRecorder
         var open = OpenWarnings(store, scope);
         var reportedAt = ReadingTime(snapshot, "healthReportedAtUnixSeconds") ?? at;
         var written = 0;
-        foreach (var code in NowTelemetry.Warnings)
+        foreach (var code in WarningCodes)
         {
             if (NowTelemetry.Flag(snapshot, code) is not { } reported)
             {
                 continue;
             }
 
+            var key = HistoryFamilies.WarningKey(code);
             if (reported)
             {
-                if (open.ContainsKey(code))
+                if (open.ContainsKey(key))
                 {
                     continue;
                 }
@@ -124,7 +133,7 @@ public static class HistoryFamilyRecorder
                 });
                 written += Append(store, scope, HistoryKind.Warning, at, payload, revision);
             }
-            else if (open.TryGetValue(code, out var episodeAt))
+            else if (open.TryGetValue(key, out var episodeAt))
             {
                 var payload = JsonSerializer.Serialize(new
                 {
@@ -158,7 +167,7 @@ public static class HistoryFamilyRecorder
                 continue;
             }
 
-            if (WarningRetention.IsOpen(record.Payload))
+            if (HistoryFamilies.IsWarningOpen(record.Payload))
             {
                 result[code] = OpenedAt(record.Payload) ?? record.RecordedAt;
             }
@@ -172,11 +181,12 @@ public static class HistoryFamilyRecorder
         try
         {
             using var document = JsonDocument.Parse(payload);
-            return document.RootElement.ValueKind == JsonValueKind.Object
-                && document.RootElement.TryGetProperty("code", out var code)
-                && code.ValueKind == JsonValueKind.String
-                ? code.GetString()
+            var code = document.RootElement.ValueKind == JsonValueKind.Object
+                ? StringOf(document.RootElement, "code", "warning", "subject")
                 : null;
+            return string.IsNullOrWhiteSpace(code)
+                ? null
+                : HistoryFamilies.WarningKey(code);
         }
         catch (JsonException)
         {
@@ -190,17 +200,42 @@ public static class HistoryFamilyRecorder
         {
             using var document = JsonDocument.Parse(payload);
             return document.RootElement.ValueKind == JsonValueKind.Object
-                && document.RootElement.TryGetProperty("reportedAt", out var value)
-                && value.ValueKind == JsonValueKind.String
-                && DateTimeOffset.TryParse(value.GetString(), CultureInfo.InvariantCulture,
-                    DateTimeStyles.RoundtripKind, out var at)
-                ? at
+                ? TimeOf(document.RootElement, "openedAt", "firstSeen", "reportedAt", "timestamp")
                 : null;
         }
         catch (JsonException)
         {
             return null;
         }
+    }
+
+    private static string? StringOf(JsonElement root, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+                && value.GetString() is { Length: > 0 } text)
+            {
+                return text;
+            }
+        }
+
+        return null;
+    }
+
+    private static DateTimeOffset? TimeOf(JsonElement root, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+                && DateTimeOffset.TryParse(value.GetString(), CultureInfo.InvariantCulture,
+                    DateTimeStyles.RoundtripKind, out var at))
+            {
+                return at;
+            }
+        }
+
+        return null;
     }
 
     private static int RecordTyres(
@@ -315,15 +350,105 @@ public static class HistoryFamilyRecorder
             return 0;
         }
 
+        var odometer = NowTelemetry.Number(snapshot, "odometerKm")
+            ?? NowTelemetry.Number(snapshot, "odometer");
+        // Without distance the reading cannot join the health trend; never store it as 0 km.
+        if (odometer is not > 0)
+        {
+            return 0;
+        }
+
+        if (!IsBatteryHealthMilestone(store, scope, capacity.Value, odometer, at))
+        {
+            return 0;
+        }
+
         var payload = JsonSerializer.Serialize(new
         {
             usableBatteryCapacityKwh = capacity,
-            odometerKm = NowTelemetry.Number(snapshot, "odometerKm")
-                ?? NowTelemetry.Number(snapshot, "odometer"),
+            odometerKm = odometer,
             recordedAt = at,
-            source = "vehicle"
+            // The state of health is derived from capacity against the configured reference.
+            source = "calculated-v2"
         });
         return Append(store, scope, HistoryKind.Health, at, payload, revision);
+    }
+
+    /// <summary>
+    /// A refresh repeats the same health reading minutes apart. Keep a row only when an hour has
+    /// passed, the pack moved by at least half a percent, or the car covered 500 km since the
+    /// previous milestone. Without this the health ledger grew on every refresh forever.
+    /// </summary>
+    private static bool IsBatteryHealthMilestone(
+        VehicleHistoryStore store, TripHistoryScope scope, double capacity,
+        double? odometer, DateTimeOffset at)
+    {
+        foreach (var record in store.Read(scope, HistoryKind.Health, limit: 20))
+        {
+            if (HealthReadingOf(record.Payload) is not { } previous)
+            {
+                continue;
+            }
+
+            if (at - previous.At >= TimeSpan.FromHours(1))
+            {
+                return true;
+            }
+
+            if (previous.Capacity is { } previousCapacity && previousCapacity > 0
+                && Math.Abs(capacity - previousCapacity) / previousCapacity * 100 >= 0.5)
+            {
+                return true;
+            }
+
+            if (odometer is { } currentOdometer && previous.Odometer is { } previousOdometer
+                && currentOdometer - previousOdometer >= 500)
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        return true;
+    }
+
+    private static (DateTimeOffset At, double? Capacity, double? Odometer)? HealthReadingOf(
+        string payload)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(payload);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || TimeOf(root, "recordedAt", "timestamp", "fetchedAt", "date") is not { } at)
+            {
+                return null;
+            }
+
+            return (at,
+                DoubleOf(root, "usableBatteryCapacityKwh", "effectiveUsableKwh", "capacityKwh",
+                    "estimatedUsableCapacityKwh"),
+                DoubleOf(root, "odometerKm", "odometer"));
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static double? DoubleOf(JsonElement root, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number
+                && value.TryGetDouble(out var number) && double.IsFinite(number))
+            {
+                return number;
+            }
+        }
+
+        return null;
     }
 
     private static int RecordChargingActivity(
@@ -411,6 +536,7 @@ public static class HistoryFamilyRecorder
         "washerFluidWarning" => "Washer fluid",
         "lowVoltageBatteryWarning" => "12 V battery",
         "softwareWarning" => "Software",
+        "exteriorLightWarning" => "Exterior light",
         TraySignals.AlarmTriggeredKey => "Alarm",
         _ => code
     };

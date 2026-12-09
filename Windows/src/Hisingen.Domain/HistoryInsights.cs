@@ -270,6 +270,15 @@ public sealed record FuelEconomyPoint(
     double LitersPer100Km,
     double PricePerLiter);
 
+/// <summary>
+/// One charge-level reading with its reported cable state. Null means the report did not say,
+/// not that the car was unplugged.
+/// </summary>
+public sealed record BatteryLevelPoint(
+    DateTimeOffset Timestamp,
+    double Percent,
+    bool? Plugged);
+
 /// <summary>A history session with the provenance fields the dashboard needs to price it.</summary>
 public sealed record HistoryChargingSession(
     string Id,
@@ -874,6 +883,159 @@ public static class HistoryInsights
         stateOfHealthPercent is { } soh && double.IsFinite(soh)
             ? RoundToTenths(Math.Max(0, 100 - Math.Min(100, soh)))
             : null;
+
+    /// <summary>
+    /// Slope of stored state-of-health milestones against distance, in percentage points per
+    /// 10,000 km. Theil-Sen ignores one noisy milestone; a straight fit is the fallback when every
+    /// milestone shares the same odometer and no pair has a slope.
+    /// </summary>
+    public static double? BatteryHealthTrendSlope(IReadOnlyList<BatteryHealthRecord> records)
+    {
+        ArgumentNullException.ThrowIfNull(records);
+        return BatteryHealthTrendSlope(records
+            .Select(record => (record.OdometerKm, record.StateOfHealthPct))
+            .ToArray());
+    }
+
+    public static double? BatteryHealthTrendSlope(
+        IReadOnlyList<(double OdometerKm, double StateOfHealthPct)> points)
+    {
+        ArgumentNullException.ThrowIfNull(points);
+        var scaled = ScaledBatteryHealthPoints(points);
+        if (scaled.Length < 2)
+        {
+            return null;
+        }
+
+        return Statistics.TheilSenSlope(scaled)
+            ?? Statistics.LinearRegression(scaled)?.Slope;
+    }
+
+    /// <summary>
+    /// State of health at a future odometer reading from the same straight fit the slope uses.
+    /// A projection outside 0…100 % is not a physical reading, so it stays unavailable.
+    /// </summary>
+    public static double? ProjectedStateOfHealth(
+        IReadOnlyList<BatteryHealthRecord> records, double targetOdometerKm)
+    {
+        ArgumentNullException.ThrowIfNull(records);
+        return ProjectedStateOfHealth(
+            records.Select(record => (record.OdometerKm, record.StateOfHealthPct)).ToArray(),
+            targetOdometerKm);
+    }
+
+    public static double? ProjectedStateOfHealth(
+        IReadOnlyList<(double OdometerKm, double StateOfHealthPct)> points,
+        double targetOdometerKm)
+    {
+        ArgumentNullException.ThrowIfNull(points);
+        if (!double.IsFinite(targetOdometerKm))
+        {
+            return null;
+        }
+
+        var scaled = ScaledBatteryHealthPoints(points);
+        if (scaled.Length < 2 ||
+            Statistics.LinearRegression(scaled) is not { } fit)
+        {
+            return null;
+        }
+
+        var projected = fit.ValueAt(targetOdometerKm / 10_000);
+        return double.IsFinite(projected) && projected is >= 0 and <= 100
+            ? projected
+            : null;
+    }
+
+    private static (double X, double Y)[] ScaledBatteryHealthPoints(
+        IReadOnlyList<(double OdometerKm, double StateOfHealthPct)> points) =>
+        points
+            .Where(point => double.IsFinite(point.OdometerKm)
+                && double.IsFinite(point.StateOfHealthPct))
+            .Select(point => (X: point.OdometerKm / 10_000, Y: point.StateOfHealthPct))
+            .ToArray();
+
+    /// <summary>Charge lost on one home-zone day while the car stood unplugged.</summary>
+    public readonly record struct ParkedDrainDay(
+        DateTimeOffset Day, double PercentLost, double Hours);
+
+    /// <summary>
+    /// Observed parked drain. It is a floor: only stretches between two unplugged readings,
+    /// without an overlapping trip and without an impossible parked rate, contribute.
+    /// </summary>
+    public sealed record ParkedDrainResult(
+        IReadOnlyList<ParkedDrainDay> Days,
+        double? PercentPerDay,
+        double ObservedHours);
+
+    public static ParkedDrainResult ParkedDrain(
+        IEnumerable<BatteryLevelPoint> levels,
+        IEnumerable<DetectedTrip>? trips = null,
+        TimeSpan? maxGap = null,
+        TimeZoneInfo? zone = null)
+    {
+        ArgumentNullException.ThrowIfNull(levels);
+        var home = HomeClock.Resolve(zone);
+        var gap = maxGap ?? TimeSpan.FromHours(12);
+        var ordered = levels
+            .Where(level => level.Percent is >= 0 and <= 100
+                && double.IsFinite(level.Percent))
+            .OrderBy(level => level.Timestamp)
+            .ToArray();
+        var detected = trips?.ToArray() ?? [];
+        var byDay = new Dictionary<DateOnly, (double Lost, double Hours)>();
+        for (var index = 1; index < ordered.Length; index++)
+        {
+            var earlier = ordered[index - 1];
+            var later = ordered[index];
+            // Only two reports that both prove the cable was out count. A missing cable state
+            // must not be treated as parked, and a plugged report must not either.
+            if (earlier.Plugged != false || later.Plugged != false)
+            {
+                continue;
+            }
+
+            var seconds = (later.Timestamp - earlier.Timestamp).TotalSeconds;
+            if (seconds < 60 || seconds > gap.TotalSeconds || later.Percent > earlier.Percent)
+            {
+                continue;
+            }
+
+            if (detected.Any(trip => trip.StartedAt < later.Timestamp
+                && trip.EndedAt > earlier.Timestamp))
+            {
+                continue;
+            }
+
+            var hours = seconds / 3_600;
+            var lost = earlier.Percent - later.Percent;
+            // A parked car cannot lose 25 points a day; that is an unrecorded drive.
+            if (lost / hours * 24 > 25)
+            {
+                continue;
+            }
+
+            var local = HomeClock.ToHome(earlier.Timestamp, home).DateTime;
+            var day = new DateOnly(local.Year, local.Month, local.Day);
+            byDay.TryGetValue(day, out var existing);
+            byDay[day] = (existing.Lost + lost, existing.Hours + hours);
+        }
+
+        var days = byDay
+            .OrderBy(entry => entry.Key)
+            .Select(entry => new ParkedDrainDay(
+                HomeClock.AtWallClock(entry.Key, 0, 0, home),
+                entry.Value.Lost,
+                entry.Value.Hours))
+            .ToArray();
+        var observedHours = days.Sum(day => day.Hours);
+        return new ParkedDrainResult(
+            days,
+            observedHours >= 6
+                ? days.Sum(day => day.PercentLost) / observedHours * 24
+                : null,
+            observedHours);
+    }
 
     /// <summary>
     /// A session's average cost per kWh for the price filter and the comparison figure. A

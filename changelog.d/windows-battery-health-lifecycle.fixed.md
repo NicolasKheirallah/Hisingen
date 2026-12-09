@@ -1,0 +1,1 @@
+- **Keep a lifetime battery-health trend instead of every refresh.** Readings are milestone-gated, the chart and projection use the full history, and parked drain is shown as a floor on unplugged no-trip stretches.

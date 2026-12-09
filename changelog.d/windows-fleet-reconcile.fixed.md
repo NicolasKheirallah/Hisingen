@@ -1,0 +1,1 @@
+- **Remove cars the provider no longer lists and select a remaining car instead of keeping a sold car active.** Hidden or detached preferences stay independent of the provider's current list.

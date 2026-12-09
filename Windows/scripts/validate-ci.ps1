@@ -87,6 +87,7 @@ try {
         'selection=deterministic Windows contract tests'
         "assemblies=$($assemblies -join ',')"
         'filters=FullyQualifiedName~Hisingen.App.Tests,FullyQualifiedName~Hisingen.Domain.Tests,FullyQualifiedName~Hisingen.Persistence.Tests'
+        'p0_gate=Windows/scripts/parity-regression.ps1'
         'minimum_expected_tests=1 per assembly'
     ) | Set-Content -LiteralPath (Join-Path $artifacts 'windows-contract-test-selection.txt') `
         -Encoding ascii

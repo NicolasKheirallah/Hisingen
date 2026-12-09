@@ -30,7 +30,11 @@ public sealed class HistoryFamilyRecorderTests
     }
 
     private static ReadingSnapshot Snapshot(params (string Key, double Value)[] values) =>
-        new(At, values.ToDictionary(item => item.Key, item => (double?)item.Value, StringComparer.Ordinal), []);
+        SnapshotAt(At, values);
+
+    private static ReadingSnapshot SnapshotAt(
+        DateTimeOffset at, params (string Key, double Value)[] values) =>
+        new(at, values.ToDictionary(item => item.Key, item => (double?)item.Value, StringComparer.Ordinal), []);
 
     [TestMethod]
     public void AFreshSnapshotWritesTheFamiliesTheLogReads()
@@ -108,6 +112,93 @@ public sealed class HistoryFamilyRecorderTests
             entry.Family == HistoryObservationFamily.Cabin && entry.Value == "21.5 °C"));
         Assert.IsTrue(families.Observations.Any(entry =>
             entry.Family == HistoryObservationFamily.AirQuality && entry.Value == "AQI 12"));
+    }
+
+    [TestMethod]
+    public void BatteryHealthMilestonesDedupeRepeatedRefreshes()
+    {
+        var store = new VehicleHistoryStore(filePath);
+        Assert.AreEqual(1, HistoryFamilyRecorder.Record(store, Vehicle, SnapshotAt(
+            At, ("usableBatteryCapacityKwh", 67.5), ("odometerKm", 13000))));
+        Assert.AreEqual(0, HistoryFamilyRecorder.Record(store, Vehicle, SnapshotAt(
+            At.AddMinutes(10), ("usableBatteryCapacityKwh", 67.5), ("odometerKm", 13000))));
+        Assert.AreEqual(1, HistoryFamilyRecorder.Record(store, Vehicle, SnapshotAt(
+            At.AddHours(2), ("usableBatteryCapacityKwh", 67.5), ("odometerKm", 13000))));
+        Assert.AreEqual(1, HistoryFamilyRecorder.Record(store, Vehicle, SnapshotAt(
+            At.AddHours(2).AddMinutes(10), ("usableBatteryCapacityKwh", 67.0), ("odometerKm", 13000))));
+        Assert.AreEqual(1, HistoryFamilyRecorder.Record(store, Vehicle, SnapshotAt(
+            At.AddHours(2).AddMinutes(20), ("usableBatteryCapacityKwh", 67.0), ("odometerKm", 13500))));
+
+        Assert.AreEqual(4L, store.Count(Vehicle, HistoryKind.Health));
+    }
+
+    [TestMethod]
+    public void CapacityOnlyHealthDoesNotCreateAZeroKilometrePoint()
+    {
+        var store = new VehicleHistoryStore(filePath);
+        Assert.AreEqual(0, HistoryFamilyRecorder.Record(store, Vehicle,
+            Snapshot(("usableBatteryCapacityKwh", 67.5))));
+        Assert.AreEqual(0L, store.Count(Vehicle, HistoryKind.Health));
+    }
+
+    [TestMethod]
+    public void HealthMilestoneGatesUseExactOneHourHalfPercentAndFiveHundredKilometres()
+    {
+        var store = new VehicleHistoryStore(filePath);
+        Assert.AreEqual(1, HistoryFamilyRecorder.Record(store, Vehicle, SnapshotAt(
+            At, ("usableBatteryCapacityKwh", 100), ("odometerKm", 13000))));
+        Assert.AreEqual(0, HistoryFamilyRecorder.Record(store, Vehicle, SnapshotAt(
+            At.AddHours(1).AddTicks(-1), ("usableBatteryCapacityKwh", 100),
+            ("odometerKm", 13000))));
+        Assert.AreEqual(1, HistoryFamilyRecorder.Record(store, Vehicle, SnapshotAt(
+            At.AddHours(1), ("usableBatteryCapacityKwh", 100), ("odometerKm", 13000))));
+        Assert.AreEqual(1, HistoryFamilyRecorder.Record(store, Vehicle, SnapshotAt(
+            At.AddHours(1).AddMinutes(10), ("usableBatteryCapacityKwh", 99.5),
+            ("odometerKm", 13000))));
+        Assert.AreEqual(0, HistoryFamilyRecorder.Record(store, Vehicle, SnapshotAt(
+            At.AddHours(1).AddMinutes(20), ("usableBatteryCapacityKwh", 99.49),
+            ("odometerKm", 13000))));
+        Assert.AreEqual(0, HistoryFamilyRecorder.Record(store, Vehicle, SnapshotAt(
+            At.AddHours(1).AddMinutes(30), ("usableBatteryCapacityKwh", 99.49),
+            ("odometerKm", 13499))));
+        Assert.AreEqual(1, HistoryFamilyRecorder.Record(store, Vehicle, SnapshotAt(
+            At.AddHours(1).AddMinutes(40), ("usableBatteryCapacityKwh", 99.49),
+            ("odometerKm", 13500))));
+        Assert.AreEqual(4L, store.Count(Vehicle, HistoryKind.Health));
+    }
+
+    [TestMethod]
+    public void DerivedStateOfHealthIsStoredAsCalculated()
+    {
+        var store = new VehicleHistoryStore(filePath);
+        HistoryFamilyRecorder.Record(store, Vehicle, Snapshot(
+            ("usableBatteryCapacityKwh", 67.5), ("odometerKm", 13000)));
+
+        var reading = HistoryFamilies.Read(store, Vehicle, referenceCapacityKwh: 75)
+            .BatteryHealth.Single();
+
+        Assert.AreEqual("calculated-v2", reading.MeasurementSource);
+        Assert.AreEqual(13000, reading.OdometerKm, 1e-9);
+    }
+
+    [TestMethod]
+    public void HistoryReadKeepsHealthBeyondTheTwoThousandRowPage()
+    {
+        var store = new VehicleHistoryStore(filePath);
+        for (var index = 0; index < 2_005; index++)
+        {
+            store.Append(Vehicle, HistoryKind.Health, At.AddHours(index),
+                "{\"usableBatteryCapacityKwh\":" + (67.5 - index * 0.001)
+                    .ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + ",\"odometerKm\":" + (13000 + index)
+                    .ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + ",\"recordedAt\":\"" + At.AddHours(index).ToString("O")
+                + "\",\"source\":\"calculated-v2\"}");
+        }
+
+        var families = HistoryFamilies.Read(store, Vehicle, referenceCapacityKwh: 75);
+
+        Assert.HasCount(2_005, families.BatteryHealth);
     }
 
     [TestMethod]

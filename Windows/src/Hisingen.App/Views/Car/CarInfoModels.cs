@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Globalization;
 using System.Linq;
 using Hisingen.Domain;
 using Hisingen.Domain.Trips;
@@ -8,14 +9,193 @@ using Hisingen.Persistence.Commands;
 
 namespace Hisingen.App.Views.Car;
 
-/// <summary>The display filters. Group or section membership, not a numeric range, decides what is shown.</summary>
+/// <summary>
+/// The macOS Car filters. Section membership, not a numeric range, decides what is shown:
+/// Specs is the vehicle presentation and factory/equipment record, Battery the electric
+/// powertrain, and Status everything the car reports about its current state.
+/// </summary>
 public enum CarInfoSegment
 {
     All,
-    Access,
-    Tyres,
+    Specs,
     Battery,
-    Software
+    Status
+}
+
+/// <summary>
+/// The macOS freshness rules for a vehicle reading. A resting car's reading is old after one
+/// hour, an actively charging car's after fifteen minutes, and a check only turns stale after
+/// two minutes without a poll. A provider availability answer of unavailable means the car is
+/// asleep even while its last reading is still recent.
+/// </summary>
+public static class CarFreshness
+{
+    public static readonly TimeSpan RestingMaximumAge = TimeSpan.FromHours(1);
+    public static readonly TimeSpan ChargingMaximumAge = TimeSpan.FromMinutes(15);
+    public static readonly TimeSpan StalePollGrace = TimeSpan.FromMinutes(2);
+
+    /// <summary>Whether the reading itself is older than the car's current state allows.</summary>
+    public static bool HasOldData(DateTimeOffset? reportedAt, DateTimeOffset now, bool isCharging)
+    {
+        if (reportedAt is not { } date)
+        {
+            return false;
+        }
+
+        var maximum = isCharging ? ChargingMaximumAge : RestingMaximumAge;
+        return now - date > maximum;
+    }
+
+    /// <summary>
+    /// A stale check needs both an old reading and at least two minutes since the last poll, so
+    /// the normal polling window is never mistaken for a broken connection.
+    /// </summary>
+    public static bool IsStale(
+        DateTimeOffset? reportedAt, DateTimeOffset? fetchedAt, DateTimeOffset now, bool isCharging)
+    {
+        if (fetchedAt is not { } fetched)
+        {
+            return false;
+        }
+
+        return now - fetched >= StalePollGrace
+            && HasOldData(reportedAt ?? fetched, now, isCharging);
+    }
+
+    /// <summary>
+    /// A sleeping car is either reported unavailable by the provider or resting on a reading
+    /// older than its freshness window. Charging always keeps the shorter window and is never
+    /// labelled asleep.
+    /// </summary>
+    public static bool IsSleeping(
+        DateTimeOffset? reportedAt,
+        DateTimeOffset? fetchedAt,
+        DateTimeOffset now,
+        bool isCharging,
+        bool? vehicleAvailable)
+    {
+        if (isCharging)
+        {
+            return false;
+        }
+
+        return vehicleAvailable == false
+            || HasOldData(reportedAt ?? fetchedAt, now, isCharging);
+    }
+
+    /// <summary>The single provenance label the Car page should draw for one snapshot.</summary>
+    public static CarReadingProvenance Classify(
+        bool isCached,
+        DateTimeOffset? reportedAt,
+        DateTimeOffset fetchedAt,
+        DateTimeOffset now,
+        bool isCharging,
+        bool vehicleSleeping)
+    {
+        if (isCached)
+        {
+            return CarReadingProvenance.OfflineCopy;
+        }
+
+        if (IsStale(reportedAt, fetchedAt, now, isCharging))
+        {
+            return CarReadingProvenance.Stale;
+        }
+
+        var sleeping = (vehicleSleeping && !isCharging)
+            || HasOldData(reportedAt ?? fetchedAt, now, isCharging);
+        return sleeping ? CarReadingProvenance.Sleeping : CarReadingProvenance.Current;
+    }
+}
+
+public enum CarReadingProvenance
+{
+    Current,
+    Sleeping,
+    Stale,
+    OfflineCopy
+}
+
+/// <summary>The VIN rules shared by the page and its clipboard action.</summary>
+public static class CarIdentityRules
+{
+    /// <summary>A VIN can be copied only when privacy allows it and one was reported.</summary>
+    public static string? CopyableVin(bool canExposeIdentity, bool redact, string? vin) =>
+        canExposeIdentity && !redact && !string.IsNullOrWhiteSpace(vin) ? vin.Trim() : null;
+}
+
+/// <summary>The composition item each page anchor belongs to.</summary>
+public static class CarSectionComposition
+{
+    /// <summary>
+    /// Anchors with no shipped Info card map to the nearest catalogue item, so hiding that card
+    /// never leaves its section behind.
+    /// </summary>
+    public static TabItemId? ItemFor(string anchorId) => anchorId switch
+    {
+        "identity" => TabItemId.InfoFactoryBuild,
+        "factory-passport" => TabItemId.InfoFactoryBuild,
+        "award-passport" or "awards" => TabItemId.InfoFactoryBuild,
+        "parking" => TabItemId.InfoLocation,
+        "openings" => TabItemId.InfoDoors,
+        "tyres" => TabItemId.InfoTyres,
+        "fluids" => TabItemId.InfoFluids,
+        "lighting" => TabItemId.InfoFluids,
+        "brakes" => TabItemId.InfoFluids,
+        "interior" => TabItemId.InfoInterior,
+        "climate" => TabItemId.InfoInterior,
+        "exterior" => TabItemId.InfoExterior,
+        "powertrain" => TabItemId.InfoPowertrain,
+        "trip-computer" => TabItemId.InfoTrip,
+        "connectivity" => TabItemId.InfoConnectivity,
+        "weather" => TabItemId.InfoWeather,
+        "air-quality" => TabItemId.InfoAirQuality,
+        "service" => TabItemId.InfoService,
+        "warranty" => TabItemId.InfoWarranty,
+        "ota" => TabItemId.InfoSoftware,
+        "battery-health" => TabItemId.InfoBatteryHealth,
+        "battery-diagnostics" => TabItemId.InfoBatteryDiagnostics,
+        "activity" or "activity-history" => TabItemId.InfoActivity,
+        "timestamp-details" => TabItemId.InfoFreshness,
+        "capabilities" => TabItemId.InfoCapabilities,
+        "saved-charge-locations" => TabItemId.InfoChargeLocations,
+        "controls-access" => TabItemId.ControlsAccess,
+        "controls-windows-locate" => TabItemId.ControlsWindowsLocate,
+        "controls-ota" => TabItemId.ControlsOta,
+        _ => TabCatalog.Resolve("info-" + anchorId)
+    };
+
+    /// <summary>Whether the active filter draws a section or command card with this anchor.</summary>
+    public static bool Matches(CarInfoSegment segment, string anchorId) => segment switch
+    {
+        CarInfoSegment.Specs => anchorId is
+            "overview" or "identity" or "factory-passport" or "award-passport" or "powertrain"
+            or "exterior" or "interior" or "climate" or "ota" or "connectivity" or "controls-ota",
+        CarInfoSegment.Battery => anchorId is
+            "powertrain" or "battery-health" or "battery-diagnostics" or "saved-charge-locations",
+        CarInfoSegment.Status => anchorId is
+            "parking" or "openings" or "tyres" or "fluids" or "lighting" or "brakes" or "weather"
+            or "trip-computer" or "air-quality" or "service" or "warranty" or "capabilities"
+            or "activity" or "activity-history" or "timestamp-details"
+            or "controls-access" or "controls-windows-locate",
+        _ => true
+    };
+}
+
+/// <summary>One exterior angle choice in the hero switcher.</summary>
+public sealed class CarHeroAngle
+{
+    public CarHeroAngle(int code, string label, bool isSelected)
+    {
+        Code = code;
+        Label = string.IsNullOrWhiteSpace(label) ? code.ToString(CultureInfo.InvariantCulture) : label;
+        IsSelected = isSelected;
+    }
+
+    public int Code { get; }
+    public string Label { get; }
+    public bool IsSelected { get; }
+    public string AutomationName => Label;
 }
 
 /// <summary>Stable labels for the wording the reader sees when a reading is absent.</summary>
@@ -37,6 +217,13 @@ public static class CarInfoText
 
     public static string Redacted =>
         CarPage.Text("Car.Info.Redacted", "VIN withheld — privacy redaction is on");
+
+    /// <summary>A value the reader may not see, never a zero or a "not reported" claim.</summary>
+    public static string Withheld =>
+        CarPage.Text("Car.Info.Withheld", "Withheld");
+
+    public static string RedactionWithheld =>
+        CarPage.Text("Car.Info.RedactionWithheld", "Withheld — privacy redaction is on");
 
     /// <summary>The four workflow groups, in the order the macOS Info tab uses.</summary>
     public static readonly IReadOnlyList<string> Groups =
@@ -216,6 +403,14 @@ public sealed record CarInfoCard
     public Uri? Link { get; }
     public CarInfoState State { get; }
     public string? Reason { get; }
+
+    /// <summary>
+    /// The reported position, when the host supplies one. It is only placed on a card the host
+    /// already admitted; the page still gates every map action on location consent.
+    /// </summary>
+    public double? Latitude { get; init; }
+
+    public double? Longitude { get; init; }
 }
 
 /// <summary>The four terminal states an activity-style card can be in.</summary>
@@ -267,6 +462,13 @@ public sealed record CarInfoDetails
     /// </summary>
     public string? ReleaseNotes { get; init; }
     public bool? LocationConsent { get; init; }
+
+    /// <summary>
+    /// Whether the car reported active charging. The host derives this from the provider's
+    /// charging state; the page uses it only to choose the freshness window.
+    /// </summary>
+    public bool IsCharging { get; init; }
+
     public CarInfoState ActivityState { get; init; } = CarInfoState.NotSupplied;
 
     /// <summary>Absolute URIs of supplied studio images, by view name. No assets are bundled here.</summary>
@@ -326,6 +528,22 @@ public sealed class CarInfoSection
 
     public bool HasLink => Link is not null;
 
+    /// <summary>
+    /// The reported position for the map menu. The page only sets it when location consent is
+    /// on and privacy redaction is off, so a withheld position never reaches an action.
+    /// </summary>
+    public double? Latitude { get; set; }
+
+    public double? Longitude { get; set; }
+
+    public bool HasCoordinates => Latitude is not null && Longitude is not null;
+
+    public bool HasMapActions => HasLink || HasCoordinates;
+
+    public string CoordinatesText => HasCoordinates
+        ? string.Format(CultureInfo.InvariantCulture, "{0:0.00000}, {1:0.00000}", Latitude, Longitude)
+        : string.Empty;
+
     /// <summary>The parking section shows its maps row even without a link, so the row can read as unavailable.</summary>
     public bool AlwaysShowLink { get; set; }
 
@@ -337,6 +555,15 @@ public sealed class CarInfoSection
 
     public string LinkAutomationName =>
         CarPage.Text("Car.Info.OpenMapsFor", "Open maps for {0}", Title);
+
+    public string AppleMapsLabel =>
+        CarPage.Text("Car.Info.OpenAppleMaps", "Open in Apple Maps");
+
+    public string GoogleMapsLabel =>
+        CarPage.Text("Car.Info.OpenGoogleMaps", "Open in Google Maps");
+
+    public string CopyCoordinatesLabel =>
+        CarPage.Text("Car.Info.CopyCoordinates", "Copy coordinates");
 
     public string AutomationName => $"{HeadingText}, {Group}";
 

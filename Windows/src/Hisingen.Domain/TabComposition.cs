@@ -612,6 +612,33 @@ public static class TabCatalog
     public static IReadOnlySet<TabItemId> PortableCards =>
         StandaloneItems.Where(IsCard).ToHashSet();
 
+    /// <summary>
+    /// The cards the Plan surface can draw, in its shipped order plus the portable cards a reader
+    /// may place deliberately. Membership is a renderer contract: a card not here is not drawn on
+    /// Plan even when it belongs to another tab, and no portable card is drawn unless placed.
+    /// </summary>
+    public static readonly IReadOnlyList<TabItemId> PlanRenderedCards =
+    [
+        TabItemId.ControlsCharging,
+        TabItemId.ControlsChargingPlanner,
+        TabItemId.VehicleHomeCharger,
+        TabItemId.VehicleReceipts,
+        TabItemId.ControlsClimate,
+        TabItemId.ControlsEngine,
+        TabItemId.ControlsRoutines,
+        TabItemId.ControlsAccess,
+        TabItemId.ControlsWindowsLocate,
+        TabItemId.ControlsOta,
+        TabItemId.VehicleCharging,
+        TabItemId.VehicleOpenings,
+        TabItemId.VehicleTyres,
+        TabItemId.VehicleLocation,
+        TabItemId.VehicleReadiness,
+        TabItemId.VehicleWeather,
+        TabItemId.VehicleAttention,
+        TabItemId.VehicleHero
+    ];
+
     /// <summary>Cards whose content needs a capability the vehicle may not report.</summary>
     public static readonly IReadOnlySet<TabItemId> CapabilitySensitive = new HashSet<TabItemId>
     {

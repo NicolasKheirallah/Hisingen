@@ -89,6 +89,14 @@ public sealed partial class MainWindow
                 }
 
                 var carFeatures = CarFeatures(snapshot.EnabledFeatures);
+                var reading = snapshot.Result.Reading?.Snapshot;
+                var charging = VehicleReadouts.ChargingStateOf(reading).IsActivelyCharging();
+                var sleeping = CarFreshness.IsSleeping(
+                    snapshot.Specifications?.VehicleReportedAt ?? reading?.FetchedAt,
+                    reading?.FetchedAt,
+                    DateTimeOffset.UtcNow,
+                    charging,
+                    VehicleAvailabilityOf(reading));
                 car.ApplyFeatures(carFeatures);
                 car.ApplyCommandHost(
                     commandRouter is not null && ownerVerifier is not null && commandSink is not null);
@@ -96,11 +104,12 @@ public sealed partial class MainWindow
                     snapshot.SignedIn,
                     carFeatures.Count > 0,
                     snapshot.Supported.Count > 0,
-                    snapshot.Supported);
+                    snapshot.Supported,
+                    sleeping);
                 car.ApplySpecifications(snapshot.Specifications, snapshot.Build);
                 car.ApplyPrivacy(redact);
                 car.ApplyDetails(snapshot.CarDetails);
-                car.ApplyLocationConsent(snapshot.EnabledFeatures.Contains(AppFeatures.Id(AppFeature.VehicleLocation)));
+                car.ApplyLocationConsent(preferences?.Get(PreferenceKeys.PersistLocationHistory) ?? false);
             }
 
             if (FindPage<PlanPage>() is { } plan)
@@ -346,6 +355,13 @@ public sealed partial class MainWindow
 
         FindPage<NowPage>()?.SetControlSending(control, sending);
     }
+
+    /// <summary>The provider's three-state availability answer, when it reported one.</summary>
+    private static bool? VehicleAvailabilityOf(ReadingSnapshot? reading) =>
+        reading is { } snapshot
+        && snapshot.Values.TryGetValue(NowTelemetry.VehicleAvailable, out var value)
+            ? value switch { 0d => false, 1d => true, _ => null }
+            : null;
 
     /// <summary>The stored feature identifiers as the domain enum the Car controls read.</summary>
     private static IReadOnlySet<AppFeature> CarFeatures(IReadOnlySet<string> enabled)

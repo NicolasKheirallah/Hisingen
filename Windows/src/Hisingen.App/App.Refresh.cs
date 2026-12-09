@@ -25,6 +25,7 @@ using Hisingen.Persistence.Security;
 using Hisingen.Persistence.Storage;
 using Hisingen.Domain.Trips;
 using Hisingen.Persistence.Trips;
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net.Http;
 using System.Net.NetworkInformation;
@@ -41,6 +42,15 @@ public sealed partial class App
     private DateTimeOffset? lastPlannerNoticeWindow;
     private DateTimeOffset? lastPriceNoticeAt;
     private DateTimeOffset? lastPriceNoticeSlot;
+    private DateOnly? lastTomorrowPricesAttemptDay;
+    private string? lastTomorrowPricesIdentity;
+    private readonly ConcurrentDictionary<string, DateTimeOffset> openingsSinceByVin = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, bool> openingsNotifiedByVin = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, DateTimeOffset> slowChargingSinceByVin = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, bool> slowChargingNotifiedByVin = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, bool> serviceDueByVin = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, string> softwareStateByVin = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, int> weatherCodeByVin = new(StringComparer.Ordinal);
 
     private void StartRefreshSchedule()
     {
@@ -270,33 +280,22 @@ public sealed partial class App
             return;
         }
 
-        PublishReadingChanges(result, notifications);
         // A successful, non-offline refresh ends any earlier offline episode for this car (BUG-33).
         if (!result.IsOffline)
         {
             notifications.MarkOnline(result.Scope.Vin);
-        }
-
-        var (kind, title, body, urgent) = result.IsOffline
-            ? (NotificationKind.StaleTelemetry, "Vehicle unavailable",
-               "The vehicle's readings are temporarily unavailable.", false)
-            : result.Tray.AlarmTriggered
-                ? (NotificationKind.VehicleWarning, "Vehicle warning",
-                   "The vehicle reported a warning.", true)
-                : ((NotificationKind?)null, string.Empty, string.Empty, false);
-        if (kind is null)
-        {
             return;
         }
 
-        TryRun("notification", () => notifications.Publish(
-            new NotificationDraft(kind.Value, title, body, urgent, result.Scope.Vin)));
+        var draft = VehicleNotificationRules.StaleTelemetry(result.Scope.Vin, Localized);
+        TryRun("notification", () => notifications.Publish(draft));
     }
 
     /// <summary>
-    /// Producers for the notices that need the projected planner rather than the raw reading:
-    /// the cheapest window opening and a price above the reader's threshold. Both are deduped by
-    /// window/hour so a refresh loop cannot repeat them.
+    /// Producers for the notices that need the projected snapshot rather than the raw reading:
+    /// every vehicle transition, the cheapest window opening, a price above the reader's
+    /// threshold, and the once-a-day tomorrow-prices notice. Each is deduped by window, hour or
+    /// local day so a refresh loop cannot repeat it.
     /// </summary>
     private void PublishSnapshotNotifications(ShellSnapshot snapshot)
     {
@@ -305,65 +304,239 @@ public sealed partial class App
             return;
         }
 
+        PublishReadingChanges(snapshot, notifications);
         var now = DateTimeOffset.Now;
         var figures = snapshot.Figures;
         if (figures?.CheapestWindowStart?.Value is { } windowStart
             && TryGetPreference(SettingsPreferences.NotifyPlannerWindow, true)
-            && now >= windowStart.AddMinutes(-TryGetPreference(SettingsPreferences.PlannerLeadMinutes, 15))
-            && now < windowStart
             && lastPlannerNoticeWindow != windowStart)
         {
-            lastPlannerNoticeWindow = windowStart;
             var local = TimeZoneInfo.ConvertTime(windowStart, AppHomeTimeZone().Zone);
-            TryRun("notification-planner", () => notifications.Publish(new NotificationDraft(
-                NotificationKind.PlannerWindowStart,
-                "Charging window starts soon",
-                "The cheapest charging window starts at " + local.ToString("HH:mm", CultureInfo.CurrentCulture) + ".",
-                false,
-                scope.Vin)));
+            var draft = PlannerNotificationRules.WindowStartingSoon(
+                windowStart,
+                TryGetPreference(SettingsPreferences.PlannerLeadMinutes, 15),
+                now,
+                scope.Vin,
+                local.ToString("HH:mm", CultureInfo.CurrentCulture),
+                Localized);
+            if (draft is { } windowNotice)
+            {
+                lastPlannerNoticeWindow = windowStart;
+                TryRun("notification-planner", () => notifications.Publish(windowNotice));
+            }
         }
 
         var threshold = TryGetPreference(SettingsPreferences.PriceThreshold, 0d);
-        var slot = new DateTimeOffset(now.Ticks - now.Ticks % TimeSpan.TicksPerHour, now.Offset);
-        if (figures?.PriceNow?.Value is { } price && double.IsFinite(price)
-            && TryGetPreference(SettingsPreferences.NotifyPriceThreshold, false)
-            && threshold > 0 && price > threshold
-            && lastPriceNoticeSlot != slot
-            && (lastPriceNoticeAt is not { } last
-                || now - last >= TimeSpan.FromMinutes(TryGetPreference(SettingsPreferences.PriceQuietMinutes, 60))))
+        if (figures?.PriceNow?.Value is { } price)
         {
-            lastPriceNoticeAt = now;
-            lastPriceNoticeSlot = slot;
             var unit = figures.PriceUnit ?? "SEK";
-            TryRun("notification-price", () => notifications.Publish(new NotificationDraft(
-                NotificationKind.PriceAlert,
-                "Electricity price above your threshold",
-                "The current price is " + price.ToString("0.00", CultureInfo.CurrentCulture) + " " + unit + " per kWh.",
-                NotificationPolicy.IsUrgent(NotificationKind.PriceAlert),
-                scope.Vin)));
+            var draft = PlannerNotificationRules.PriceAboveThreshold(
+                price,
+                threshold,
+                unit,
+                TimeSpan.FromMinutes(TryGetPreference(SettingsPreferences.PriceQuietMinutes, 60)),
+                lastPriceNoticeAt,
+                lastPriceNoticeSlot,
+                now,
+                scope.Vin,
+                Localized);
+            if (draft is { } priceNotice && TryGetPreference(SettingsPreferences.NotifyPriceThreshold, false))
+            {
+                lastPriceNoticeAt = now;
+                lastPriceNoticeSlot = new DateTimeOffset(
+                    now.Ticks - now.Ticks % TimeSpan.TicksPerHour, now.Offset);
+                TryRun("notification-price", () => notifications.Publish(priceNotice));
+            }
         }
+
+        PublishTomorrowPricesNotice(snapshot);
+    }
+
+    /// <summary>
+    /// One banner after the local publication hour when tomorrow's prices are already in the
+    /// planner series. The attempt day is kept in memory; the durable once-per-day claim still
+    /// covers a restart. The master switch and the dedicated opt-in are checked before drafting.
+    /// </summary>
+    private void PublishTomorrowPricesNotice(ShellSnapshot snapshot)
+    {
+        if (notifications is null || preferences is null
+            || snapshot.Result.Scope is not { } scope)
+        {
+            return;
+        }
+
+        var masterEnabled = TryGetPreference(SettingsPreferences.MasterNotifications, true);
+        var enabled = TryGetPreference(
+            NotificationPreferenceDescriptors.PlannerPricesPublished, false);
+        var identity = TomorrowPricesIdentity();
+        if (!string.Equals(identity, lastTomorrowPricesIdentity, StringComparison.Ordinal))
+        {
+            lastTomorrowPricesIdentity = identity;
+            lastTomorrowPricesAttemptDay = null;
+        }
+
+        var home = AppHomeTimeZone().Zone;
+        var now = DateTimeOffset.Now;
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, home).DateTime);
+        var slots = PlannerMarketSlots();
+        if (slots.Count == 0)
+        {
+            return;
+        }
+
+        var currency = CurrencyCode.Normalize(
+            TryGetPreference(PreferenceKeys.ElectricityCurrencySymbol, "SEK"), "SEK");
+        var draft = PlannerNotificationRules.TomorrowPricesPublished(
+            new PlannerNotificationRules.TomorrowPricesInput(
+                slots, today.AddDays(1), home, currency, now),
+            masterEnabled,
+            enabled,
+            lastTomorrowPricesAttemptDay,
+            scope.Vin,
+            Localized);
+        if (draft is not { } notice)
+        {
+            return;
+        }
+
+        lastTomorrowPricesAttemptDay = today;
+        TryRun("notification-tomorrow-prices", () =>
+            notifications.PublishPlannerPrices(notice, enabled, masterEnabled));
+    }
+
+    private string TomorrowPricesIdentity()
+    {
+        var provider = TryGetPreference(SettingsPreferences.ElectricityProvider, "other");
+        var market = string.Equals(provider, "tibber", StringComparison.OrdinalIgnoreCase)
+            ? TryGetPreference(TibberHomeId, string.Empty)
+            : TryGetPreference(SettingsPreferences.MarketCountry, "sweden") + ":"
+                + TryGetPreference(SettingsPreferences.PriceZone, "SE3");
+        return provider + "|" + market;
     }
 
     /// <summary>Compares this fresh reading with the previous one for the same car.</summary>
-    private void PublishReadingChanges(SessionRefreshResult result, NativeNotificationPublisher publisher)
+    private void PublishReadingChanges(ShellSnapshot snapshot, NativeNotificationPublisher publisher)
     {
-        // The reader's saved threshold, not an assumption baked into the notice rules.
-        var lowBatteryThreshold = LowBatteryLimit();
+        var result = snapshot.Result;
         if (result.Scope is not { } scope || result.Reading?.Snapshot is not { } reading
             || result.IsCached || result.IsOffline)
         {
             return;
         }
 
-        ReadingSnapshot? previous = lastReadingByVin.TryGetValue(scope.Vin, out var prior) ? prior : null;
-        lastReadingByVin[scope.Vin] = reading;
-        var privateDetails = preferences?.Get(PreferenceKeys.PrivateNotificationDetails) ?? true;
-        foreach (var draft in VehicleNotificationRules.Evaluate(
-            previous, reading, scope.Vin, lowBatteryThreshold, privateDetails))
+        var vin = scope.Vin;
+        ReadingSnapshot? previous = lastReadingByVin.TryGetValue(vin, out var prior) ? prior : null;
+        lastReadingByVin[vin] = reading;
+
+        var now = DateTimeOffset.Now;
+        var home = AppHomeTimeZone().Zone;
+        var localHour = TimeZoneInfo.ConvertTime(now, home).Hour;
+        int? previousLocalHour = previous is { } earlier
+            ? TimeZoneInfo.ConvertTime(earlier.FetchedAt, home).Hour
+            : null;
+
+        var software = CarDataOf(scope)?.Software;
+        var softwareState = string.IsNullOrWhiteSpace(software?.State) ? null : software.State;
+        softwareStateByVin.TryGetValue(vin, out var previousSoftwareState);
+        if (softwareState is null)
+        {
+            softwareStateByVin.TryRemove(vin, out _);
+        }
+
+        var weather = WeatherFor(scope, reading, now);
+        int? previousWeatherCode = weatherCodeByVin.TryGetValue(vin, out var priorWeather)
+            ? priorWeather : null;
+        if (weather?.Code is { } code)
+        {
+            weatherCodeByVin[vin] = code;
+        }
+        else
+        {
+            weatherCodeByVin.TryRemove(vin, out _);
+        }
+
+        var power = Number(reading, VehicleNotificationRules.ChargingPowerKey);
+        var openingsOpen = HasOpenOpening(reading);
+        var openingsOpenFor = TimeSpan.Zero;
+        if (openingsOpen)
+        {
+            var since = openingsSinceByVin.GetOrAdd(vin, now);
+            openingsOpenFor = now - since;
+        }
+        else
+        {
+            openingsSinceByVin.TryRemove(vin, out _);
+            openingsNotifiedByVin.TryRemove(vin, out _);
+        }
+
+        var slowCharging = power is > 0 and < 2_000;
+        var slowChargingFor = TimeSpan.Zero;
+        if (slowCharging)
+        {
+            var since = slowChargingSinceByVin.GetOrAdd(vin, now);
+            slowChargingFor = now - since;
+        }
+        else
+        {
+            slowChargingSinceByVin.TryRemove(vin, out _);
+            slowChargingNotifiedByVin.TryRemove(vin, out _);
+        }
+
+        var service = snapshot.CarDetails?.Service;
+        serviceDueByVin.TryGetValue(vin, out var serviceWasDue);
+
+        var context = new VehicleNotificationContext
+        {
+            LowBatteryThreshold = LowBatteryLimit(),
+            PluginThreshold = TryGetPreference(SettingsPreferences.PluginThreshold, 40),
+            OpeningsDelayMinutes = TryGetPreference(SettingsPreferences.OpeningsDelay, 15),
+            EveningStartHour = TryGetPreference(SettingsPreferences.EveningStart, 21),
+            PrivateDetails = preferences?.Get(PreferenceKeys.PrivateNotificationDetails) ?? true,
+            HasElectricRange = result.Powertrain is VehiclePowertrain.BatteryElectric
+                or VehiclePowertrain.PlugInHybrid,
+            OpeningsOpenFor = openingsOpenFor,
+            OpeningsNotified = openingsNotifiedByVin.ContainsKey(vin),
+            SlowChargingFor = slowChargingFor,
+            SlowChargingNotified = slowChargingNotifiedByVin.ContainsKey(vin),
+            SoftwareState = softwareState,
+            PreviousSoftwareState = previousSoftwareState,
+            SoftwareVersion = software?.Version,
+            Service = service,
+            ServiceWasDue = serviceWasDue,
+            WeatherCode = weather?.Code,
+            PreviousWeatherCode = previousWeatherCode,
+            LocalHour = localHour,
+            PreviousLocalHour = previousLocalHour,
+            Localize = Localized
+        };
+
+        var drafts = VehicleNotificationRules.Evaluate(previous, reading, vin, context);
+        var produced = drafts.Select(draft => draft.Kind).ToHashSet();
+        if (openingsOpen && produced.Contains(NotificationKind.OpeningsLeftOpen))
+        {
+            openingsNotifiedByVin[vin] = true;
+        }
+
+        if (slowCharging && produced.Contains(NotificationKind.SlowCharging))
+        {
+            slowChargingNotifiedByVin[vin] = true;
+        }
+
+        serviceDueByVin[vin] = VehicleNotificationRules.IsServiceDueSoon(reading, service);
+        if (softwareState is not null)
+        {
+            softwareStateByVin[vin] = softwareState;
+        }
+
+        foreach (var draft in drafts)
         {
             TryRun("notification", () => publisher.Publish(draft));
         }
     }
+
+    private static bool HasOpenOpening(ReadingSnapshot reading) =>
+        NowTelemetry.Openings.Any(opening => NowTelemetry.Opening(reading, opening)
+            is DomainOpeningState.Open or DomainOpeningState.Ajar);
 
     private void OnRefreshRequested()
     {

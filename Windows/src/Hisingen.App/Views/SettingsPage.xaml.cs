@@ -750,7 +750,13 @@ public sealed partial class SettingsPage : UserControl
             Text("Settings.VehicleData.MultipleVehiclesNote", "Move between cars on the same account.")),
         (AppFeature.VehicleWeather, "Weather",
             Text("Settings.VehicleData.Weather", "Weather"),
-            Text("Settings.VehicleData.WeatherNote", "Weather reported for the car."))
+            Text("Settings.VehicleData.WeatherNote", "Weather reported for the car.")),
+        (AppFeature.Notifications, "Notifications",
+            Text("Settings.VehicleData.Notifications", "Notifications"),
+            Text("Settings.VehicleData.NotificationsNote", "Allow notification banners and the daily summary.")),
+        (AppFeature.UpdateChecks, "UpdateChecks",
+            Text("Settings.VehicleData.UpdateChecks", "Update checks"),
+            Text("Settings.VehicleData.UpdateChecksNote", "Allow the app to check its signed update channel."))
     ];
 
     private readonly record struct RemoteCommandInfo(
@@ -865,8 +871,11 @@ public sealed partial class SettingsPage : UserControl
             Text("Settings.Updates.Interval", "Check frequency"),
             new (string Label, string Value)[]
             {
+                (Text("Settings.Updates.IntervalHour", "Hourly"), "hour"),
+                (Text("Settings.Updates.IntervalSixHours", "Every six hours"), "six_hours"),
                 (Text("Settings.Updates.IntervalDaily", "Daily"), "daily"),
                 (Text("Settings.Updates.IntervalWeekly", "Weekly"), "weekly"),
+                (Text("Settings.Updates.IntervalMonthly", "Monthly"), "monthly"),
                 (Text("Settings.Updates.IntervalManual", "Manual"), "manual")
             },
             preferences.Get(SettingsPreferences.UpdateCheckInterval));
@@ -1007,7 +1016,11 @@ public sealed partial class SettingsPage : UserControl
         {
             var picker = new FileSavePicker { SuggestedFileName = "hisingen-settings" };
             picker.FileTypeChoices.Add(
-                Text("Settings.Backup.FileType", "Hisingen settings"), new List<string> { ".json" });
+                Text("Settings.Backup.FileTypePlist", "Hisingen settings (macOS)"),
+                new List<string> { ".plist" });
+            picker.FileTypeChoices.Add(
+                Text("Settings.Backup.FileType", "Hisingen settings (JSON)"),
+                new List<string> { ".json" });
             InitializeWithWindow.Initialize(picker, WindowHandle);
             var file = await picker.PickSaveFileAsync();
             if (file is null)
@@ -1022,7 +1035,9 @@ public sealed partial class SettingsPage : UserControl
                 var transferable = stored
                     .Where(entry => SettingsResetScope.IsResettable(entry.Key))
                     .ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal);
-                return (SettingsTransfer.Export(transferable), transferable.Count);
+                return (file.FileType == ".plist"
+                    ? SettingsTransfer.ExportPropertyList(transferable)
+                    : SettingsTransfer.Export(transferable), transferable.Count);
             });
             await FileIO.WriteTextAsync(file, archive);
             SetTransferStatus(string.Format(
@@ -1030,7 +1045,8 @@ public sealed partial class SettingsPage : UserControl
                 Text("Settings.Backup.ExportedCount", "Exported {0} settings."),
                 count));
         }
-        catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is InvalidDataException or IOException
+            or UnauthorizedAccessException or ExportAuditException or ArgumentException)
         {
             SetTransferStatus(Text("Settings.Backup.ExportFailed", "Settings could not be exported."));
         }
@@ -1072,15 +1088,19 @@ public sealed partial class SettingsPage : UserControl
             }
 
             var archive = await FileIO.ReadTextAsync(file);
+            SettingsImportResult imported = null!;
             await Task.Run(() =>
             {
-                var migrated = SettingsTransfer.Import(archive);
-                preferences.ImportTransferable(JsonSerializer.Serialize(migrated));
+                imported = SettingsTransfer.ImportWithReport(archive);
+                preferences.ImportTransferable(JsonSerializer.Serialize(imported.Values));
                 SettingsParityPreferences.MigrateEraseHistoryKey(preferences);
             });
             RebuildDestinationPanel();
             PreferencesChanged?.Invoke();
-            SetTransferStatus(Text("Settings.Backup.Imported", "Settings imported."));
+            var skipped = imported.Notes.Count == 0
+                ? string.Empty
+                : " " + string.Join(" ", imported.Notes.Select(note => note.Reason));
+            SetTransferStatus(Text("Settings.Backup.Imported", "Settings imported.") + skipped);
         }
         catch (InvalidDataException)
         {

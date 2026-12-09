@@ -260,6 +260,7 @@ public static class LocalDataBackup
         var maintenance = 0;
         var remoteCommands = 0;
         var ownership = 0;
+        var ownershipInPreferences = 0;
         var notes = new List<string>();
         try
         {
@@ -446,6 +447,7 @@ public static class LocalDataBackup
                     if (changed)
                     {
                         ownership++;
+                        ownershipInPreferences++;
                     }
 
                     continue;
@@ -465,9 +467,9 @@ public static class LocalDataBackup
 
             if (ownershipRows.Length > 0 && ownership > 0)
             {
-                notes.Add(ownershipPreferences is null
-                    ? "Ownership was stored as an activity record because no preferences store was available."
-                    : "Ownership was saved to the vehicle's report preference.");
+                notes.Add(ownershipInPreferences > 0
+                    ? "Ownership was saved to the vehicle's report preference."
+                    : "Ownership was stored as an activity record because the report preference was not available.");
             }
 
             return new MacHistoryImportResult(

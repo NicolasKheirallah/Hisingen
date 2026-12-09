@@ -1,0 +1,1 @@
+- **Offer hourly, six-hour and monthly update checks and keep the Updates page reachable while automatic checks are off.** The stored interval now round-trips through the same allowlist the checker uses.

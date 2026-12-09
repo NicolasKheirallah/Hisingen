@@ -10,50 +10,42 @@ using Windows.System;
 namespace Hisingen.App.Views.Settings;
 
 /// <summary>
-/// Every notification switch the policy understands. The same descriptors are read by
+/// Every notification switch the host actually produces. Most descriptors are read by
 /// <see cref="NotificationPreferences.Snapshot"/>; the native publisher takes that snapshot, so
-/// a value written here is the value the activation authority actually sees. A test banner is a
-/// host request: a silent host never becomes a successful test.
+/// a value written here is the value the activation authority actually sees. The tomorrow-prices
+/// opt-in is applied by its producer and the publisher's dedicated gate. A test banner is a host
+/// request: a silent host never becomes a successful test.
 /// </summary>
 internal sealed class NotificationSection
 {
-    private static readonly (string Label, PreferenceDescriptor<bool> Descriptor)[] EventToggles =
-    [
-        (SettingsUi.Loc("Settings.Notifications.ChargingStarted", "Charging started"),
-            SettingsPreferences.NotifyChargingStarted),
-        (SettingsUi.Loc("Settings.Notifications.ChargingComplete", "Charging complete"),
-            SettingsPreferences.NotifyChargingComplete),
-        (SettingsUi.Loc("Settings.Notifications.ChargingProblem", "Charging problem"),
-            SettingsPreferences.NotifyChargingProblem),
-        (SettingsUi.Loc("Settings.Notifications.LowBattery", "Low battery"),
-            SettingsPreferences.NotifyLowBattery),
-        (SettingsUi.Loc("Settings.Notifications.PluginReminder", "Plug-in reminder"),
-            SettingsPreferences.NotifyPluginReminder),
-        (SettingsUi.Loc("Settings.Notifications.Software", "Vehicle software update"),
-            SettingsPreferences.NotifySoftware),
-        (SettingsUi.Loc("Settings.Notifications.VehicleWarning", "Vehicle warning"),
-            SettingsPreferences.NotifyVehicleWarning),
-        (SettingsUi.Loc("Settings.Notifications.Openings", "Doors or windows left open"),
-            SettingsPreferences.NotifyOpenings),
-        (SettingsUi.Loc("Settings.Notifications.ServiceDue", "Service due"),
-            SettingsPreferences.NotifyServiceDue),
-        (SettingsUi.Loc("Settings.Notifications.Stale", "Stale vehicle data"),
-            SettingsPreferences.NotifyStale),
-        (SettingsUi.Loc("Settings.Notifications.SlowCharging", "Slow charging"),
-            SettingsPreferences.NotifySlowCharging),
-        (SettingsUi.Loc("Settings.Notifications.Rain", "Rain with windows open"),
-            SettingsPreferences.NotifyRainWithWindows),
-        (SettingsUi.Loc("Settings.Notifications.EveningUnlocked", "Unlocked in the evening"),
-            SettingsPreferences.NotifyEveningUnlocked),
-        (SettingsUi.Loc("Settings.Notifications.ChargerConnection", "Charger connection"),
-            SettingsPreferences.NotifyChargerConnection),
-        (SettingsUi.Loc("Settings.Notifications.Climate", "Climate change"),
-            SettingsPreferences.NotifyClimate),
-        (SettingsUi.Loc("Settings.Notifications.Convenience", "Convenience mode"),
-            SettingsPreferences.NotifyConvenience),
-        (SettingsUi.Loc("Settings.Notifications.DailySummary", "Daily summary"),
-            SettingsPreferences.NotifyDailySummary)
-    ];
+    /// <summary>
+    /// The descriptor for each catalog key. Keeping this map beside the section means a catalog
+    /// entry cannot silently render a switch that writes nowhere.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, PreferenceDescriptor<bool>> Descriptors =
+        new Dictionary<string, PreferenceDescriptor<bool>>(StringComparer.Ordinal)
+        {
+            [SettingsPreferences.NotifyChargingStarted.Key] = SettingsPreferences.NotifyChargingStarted,
+            [SettingsPreferences.NotifyChargingComplete.Key] = SettingsPreferences.NotifyChargingComplete,
+            [SettingsPreferences.NotifyChargingProblem.Key] = SettingsPreferences.NotifyChargingProblem,
+            [SettingsPreferences.NotifyLowBattery.Key] = SettingsPreferences.NotifyLowBattery,
+            [SettingsPreferences.NotifyPluginReminder.Key] = SettingsPreferences.NotifyPluginReminder,
+            [SettingsPreferences.NotifySoftware.Key] = SettingsPreferences.NotifySoftware,
+            [SettingsPreferences.NotifyVehicleWarning.Key] = SettingsPreferences.NotifyVehicleWarning,
+            [SettingsPreferences.NotifyOpenings.Key] = SettingsPreferences.NotifyOpenings,
+            [SettingsPreferences.NotifyServiceDue.Key] = SettingsPreferences.NotifyServiceDue,
+            [SettingsPreferences.NotifyStale.Key] = SettingsPreferences.NotifyStale,
+            [SettingsPreferences.NotifySlowCharging.Key] = SettingsPreferences.NotifySlowCharging,
+            [SettingsPreferences.NotifyRainWithWindows.Key] = SettingsPreferences.NotifyRainWithWindows,
+            [SettingsPreferences.NotifyEveningUnlocked.Key] = SettingsPreferences.NotifyEveningUnlocked,
+            [SettingsPreferences.NotifyChargerConnection.Key] = SettingsPreferences.NotifyChargerConnection,
+            [SettingsPreferences.NotifyClimate.Key] = SettingsPreferences.NotifyClimate,
+            [SettingsPreferences.NotifyDailySummary.Key] = SettingsPreferences.NotifyDailySummary,
+            [SettingsPreferences.NotifyPlannerWindow.Key] = SettingsPreferences.NotifyPlannerWindow,
+            [NotificationPreferenceDescriptors.PlannerPricesPublished.Key] =
+                NotificationPreferenceDescriptors.PlannerPricesPublished,
+            [SettingsPreferences.NotifyPriceThreshold.Key] = SettingsPreferences.NotifyPriceThreshold
+        };
 
     private readonly PreferencesStore preferences;
     private readonly TextBlock status;
@@ -78,9 +70,12 @@ internal sealed class NotificationSection
         test.Click += (_, _) => _ = SendTestAsync(test);
 
         var events = new StackPanel { Spacing = 8 };
-        foreach (var (label, descriptor) in EventToggles)
+        // "Convenience mode" is intentionally absent: Windows provider readings expose
+        // preconditioning, not the vehicle's usage mode, so no producer could honour the switch.
+        foreach (var definition in NotificationToggleCatalog.EventToggles)
         {
-            var toggle = Toggle(label, descriptor);
+            var label = SettingsUi.Loc(definition.LabelResourceKey, definition.FallbackLabel);
+            var toggle = Toggle(label, Descriptors[definition.PreferenceKey]);
             eventToggles.Add(toggle);
             events.Children.Add(SettingsUi.Row(label, toggle));
         }
@@ -141,24 +136,43 @@ internal sealed class NotificationSection
                 SettingsUi.Loc("Settings.Notifications.QuietEnd", "Quiet until"),
                 SettingsBindings.QuietHoursEnd));
 
-        var windowLabel = SettingsUi.Loc("Settings.Notifications.PlannerWindow", "Planned cheap window");
-        var priceLabel = SettingsUi.Loc("Settings.Notifications.PriceThreshold", "Price threshold");
-        var windowToggle = Toggle(windowLabel, SettingsPreferences.NotifyPlannerWindow);
-        var priceToggle = Toggle(priceLabel, SettingsPreferences.NotifyPriceThreshold);
+        var windowDefinition = NotificationToggleCatalog.For(NotificationKind.PlannerWindowStart);
+        var pricesDefinition = NotificationToggleCatalog.For(NotificationKind.PlannerPricesPublished);
+        var priceDefinition = NotificationToggleCatalog.For(NotificationKind.PriceAlert);
+        var windowLabel = SettingsUi.Loc(
+            windowDefinition.LabelResourceKey, windowDefinition.FallbackLabel);
+        var pricesLabel = SettingsUi.Loc(
+            pricesDefinition.LabelResourceKey, pricesDefinition.FallbackLabel);
+        var priceLabel = SettingsUi.Loc(
+            priceDefinition.LabelResourceKey, priceDefinition.FallbackLabel);
+        var windowToggle = Toggle(windowLabel, Descriptors[windowDefinition.PreferenceKey]);
+        var pricesToggle = Toggle(pricesLabel, Descriptors[pricesDefinition.PreferenceKey]);
+        var priceToggle = Toggle(priceLabel, Descriptors[priceDefinition.PreferenceKey]);
         plannerToggles.Add(windowToggle);
+        plannerToggles.Add(pricesToggle);
         plannerToggles.Add(priceToggle);
-        PlannerContent = SettingsUi.Rows(
-            SettingsUi.Row(windowLabel, windowToggle),
+        var priceLevelRow = DecimalPreference(
+            SettingsUi.Loc("Settings.Notifications.PriceLevel", "Price alert level"),
+            SettingsPreferences.PriceThreshold, 0, 1_000);
+        var priceBlock = SettingsUi.Rows(
             SettingsUi.Row(priceLabel, priceToggle),
-            Number(
-                SettingsUi.Loc("Settings.Notifications.PlannerLead", "Planner alert lead (minutes)"),
-                SettingsPreferences.PlannerLeadMinutes, 0, 1_440),
-            DecimalPreference(
-                SettingsUi.Loc("Settings.Notifications.PriceLevel", "Price alert level"),
-                SettingsPreferences.PriceThreshold, 0, 1_000),
+            priceLevelRow,
             Number(
                 SettingsUi.Loc("Settings.Notifications.PriceQuiet", "Price alert quiet period (minutes)"),
                 SettingsPreferences.PriceQuietMinutes, 15, 720));
+        priceBlock.Visibility = string.Equals(
+            preferences.Get(SettingsPreferences.RateMode), "automatic",
+            StringComparison.OrdinalIgnoreCase)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+
+        PlannerContent = SettingsUi.Rows(
+            SettingsUi.Row(windowLabel, windowToggle),
+            SettingsUi.Row(pricesLabel, pricesToggle),
+            Number(
+                SettingsUi.Loc("Settings.Notifications.PlannerLead", "Planner alert lead (minutes)"),
+                SettingsPreferences.PlannerLeadMinutes, 0, 1_440),
+            priceBlock);
 
         master.Toggled += (_, _) =>
         {

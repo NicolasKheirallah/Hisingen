@@ -324,6 +324,37 @@ public sealed class CommandAuthorityTests
     }
 
     [TestMethod]
+    public async Task AnAdvertisedChargeRangeExtendsValidationForTheSelectedCar()
+    {
+        var authority = Ready(out var transport);
+        authority.SetChargeBounds(Vehicle, VehicleChargeBounds.From(20, 6, 64, 60));
+
+        var target = Request(CommandCase.SetChargeTarget,
+            new Dictionary<string, string> { ["percent"] = "20" });
+        var current = Request(CommandCase.SetAmpLimit,
+            new Dictionary<string, string> { ["amps"] = "64" });
+        Assert.AreEqual(CommandStatus.Delivered,
+            (await authority.ExecuteAsync(target, new Verifier(true), transport)).Status);
+        Assert.AreEqual(CommandStatus.Delivered,
+            (await authority.ExecuteAsync(current, new Verifier(true), transport)).Status);
+
+        Assert.AreEqual(CommandStatus.DeniedParameters,
+            (await authority.ExecuteAsync(
+                Request(CommandCase.SetChargeTarget, new Dictionary<string, string> { ["percent"] = "19" }),
+                new Verifier(true), transport)).Status);
+        Assert.AreEqual(CommandStatus.DeniedParameters,
+            (await authority.ExecuteAsync(
+                Request(CommandCase.SetAmpLimit, new Dictionary<string, string> { ["amps"] = "65" }),
+                new Verifier(true), transport)).Status);
+
+        var availability = authority.Describe(target);
+        var percent = availability.Parameters.Single(spec => spec.Name == "percent");
+        Assert.AreEqual(20, percent.Minimum);
+        Assert.AreEqual(100, percent.Maximum);
+        Assert.AreEqual(2, transport.Calls);
+    }
+
+    [TestMethod]
     public void AllThirtyThreeCommandCasesAreCataloged()
     {
         Assert.AreEqual(33, Enum.GetValues<CommandCase>().Length);

@@ -38,6 +38,9 @@ public sealed class SettingsTransferTests
         HistoryBackupValidator.Validate(
             backup.ToJsonString(), new HistoryBackupValidationOptions { AllowLocation = allowLocation });
 
+    private static string Data(string json) =>
+        Convert.ToBase64String(Encoding.UTF8.GetBytes(json));
+
     [TestMethod]
     public void ExportKeepsOnlyAllowlistedKeysAndDropsForbiddenFragments()
     {
@@ -276,6 +279,254 @@ public sealed class SettingsTransferTests
             """;
         Assert.ThrowsExactly<InvalidDataException>(() => SettingsTransfer.Import(unsupported, target));
         Assert.AreEqual("miles", target["distance_unit"]);
+    }
+
+    [TestMethod]
+    public void ImportReadsMacPropertyListDataForThemesLayoutAndOverstayRules()
+    {
+        const string themeJson = """
+            [{"id":"11111111-1111-4111-8111-111111111111","name":"Night",
+              "accentHex":"#B5770F","lightBackgroundHex":"#FFFFFF","darkBackgroundHex":"#000000"}]
+            """;
+        const string layoutJson = """
+            {"version":5,"tabContents":{"builtin:vehicle":["battery"]},
+             "hiddenItems":[],"customTabs":[{"id":"22222222-2222-4222-8222-222222222222",
+             "name":"Mine","symbol":"star.fill"}],"tabOrder":["builtin:vehicle"]}
+            """;
+        const string overstayJson = """
+            [{"id":"33333333-3333-4333-8333-333333333333","scope":"charger",
+              "target":"CHARGER-1","graceMinutes":10,"amount":60,"unit":"per_hour","currencySymbol":"kr"}]
+            """;
+        var plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            + "<plist version=\"1.0\"><dict>"
+            + "<key>distance_unit</key><string>miles</string>"
+            + "<key>custom_themes_v1</key><data>" + Data(themeJson) + "</data>"
+            + "<key>tab_composition_v1</key><data>" + Data(layoutJson) + "</data>"
+            + "<key>electricity_overstay_rules_v1</key><data>" + Data(overstayJson) + "</data>"
+            + "</dict></plist>";
+
+        var result = SettingsTransfer.ImportWithReport(plist);
+
+        Assert.IsFalse(result.HasNotes, string.Join("; ", result.Notes.Select(note => note.Reason)));
+        Assert.AreEqual("miles", result.Values["distance_unit"]);
+        using var themes = JsonDocument.Parse(result.Values["custom_themes_v1"]);
+        Assert.AreEqual("Night", themes.RootElement[0].GetProperty("name").GetString());
+        using var layout = JsonDocument.Parse(result.Values["tab_composition_v1"]);
+        Assert.AreEqual("22222222-2222-4222-8222-222222222222",
+            layout.RootElement.GetProperty("customTabs")[0].GetProperty("id").GetString());
+        CollectionAssert.AreEqual(
+            new[] { "battery" },
+            layout.RootElement.GetProperty("tabContents").GetProperty("builtin:vehicle")
+                .EnumerateArray().Select(item => item.GetString()).ToArray());
+        using var overstay = JsonDocument.Parse(result.Values["electricity_overstay_rules_v1"]);
+        var rule = overstay.RootElement[0];
+        Assert.AreEqual("CHARGER-1", rule.GetProperty("target").GetString());
+        Assert.AreEqual("per_hour", rule.GetProperty("unit").GetString());
+        Assert.AreEqual(10, rule.GetProperty("graceMinutes").GetInt32());
+    }
+
+    [TestMethod]
+    public void ImportSkipsMalformedPropertyListDataWithANote()
+    {
+        const string overstayJson = """
+            [{"id":"33333333-3333-4333-8333-333333333333","scope":"charger",
+              "target":"CHARGER-1","graceMinutes":10,"amount":60,"unit":"per_hour","currencySymbol":"kr"}]
+            """;
+        var plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            + "<plist version=\"1.0\"><dict>"
+            + "<key>distance_unit</key><string>miles</string>"
+            + "<key>custom_themes_v1</key><data>%%not-base64%%</data>"
+            + "<key>tab_composition_v1</key><data>" + Data("[1,2]") + "</data>"
+            + "<key>electricity_overstay_rules_v1</key><data>" + Data(overstayJson) + "</data>"
+            + "</dict></plist>";
+        var target = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["custom_themes_v1"] = "[]",
+            ["tab_composition_v1"] = "{}",
+            ["electricity_overstay_rules_v1"] = "[]"
+        };
+
+        var notes = SettingsTransfer.ImportWithReport(plist, target);
+
+        CollectionAssert.AreEquivalent(
+            new[] { "custom_themes_v1", "tab_composition_v1" },
+            notes.Select(note => note.Key).ToArray());
+        StringAssert.Contains(string.Join("; ", notes.Select(note => note.Reason)), "base64");
+        StringAssert.Contains(string.Join("; ", notes.Select(note => note.Reason)), "JSON object");
+        Assert.IsFalse(target.ContainsKey("custom_themes_v1"));
+        Assert.IsFalse(target.ContainsKey("tab_composition_v1"));
+        Assert.AreEqual("miles", target["distance_unit"]);
+        using var overstay = JsonDocument.Parse(target["electricity_overstay_rules_v1"]);
+        Assert.AreEqual("per_hour", overstay.RootElement[0].GetProperty("unit").GetString());
+    }
+
+    [TestMethod]
+    public void ImportRefusesCredentialMaterialInsidePropertyListData()
+    {
+        const string themeJson = "[{\"id\":\"theme\",\"access_token\":\"abcdefghijklmnopqrstuvwxyz012345\"}]";
+        var plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            + "<plist version=\"1.0\"><dict>"
+            + "<key>distance_unit</key><string>miles</string>"
+            + "<key>custom_themes_v1</key><data>" + Data(themeJson) + "</data>"
+            + "</dict></plist>";
+        var target = new Dictionary<string, string>(StringComparer.Ordinal) { ["distance_unit"] = "kilometers" };
+
+        Assert.ThrowsExactly<InvalidDataException>(() => SettingsTransfer.Import(plist, target));
+        Assert.AreEqual("kilometers", target["distance_unit"]);
+    }
+
+    [TestMethod]
+    public void CustomThemeSelectionsExportWithoutBeingTreatedAsTokens()
+    {
+        var prefs = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["app_theme"] = "custom:11111111-1111-4111-8111-111111111111",
+            ["theme_for_polestar"] = "custom:22222222-2222-4222-8222-222222222222"
+        };
+
+        var json = SettingsTransfer.Export(prefs);
+        var plist = SettingsTransfer.ExportPropertyList(prefs);
+
+        // The audit masks the UUID only in its private copy; the export keeps the real ID.
+        StringAssert.Contains(json, "custom:11111111-1111-4111-8111-111111111111");
+        StringAssert.Contains(json, "custom:22222222-2222-4222-8222-222222222222");
+        StringAssert.Contains(plist, "custom:11111111-1111-4111-8111-111111111111");
+    }
+
+    [TestMethod]
+    public void PlistUsesMacLanguageAndPressureNames()
+    {
+        var prefs = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["interface_language"] = "sv",
+            ["pressure_unit"] = "kpa"
+        };
+
+        var plist = SettingsTransfer.ExportPropertyList(prefs);
+
+        StringAssert.Contains(plist, "<string>swedish</string>");
+        StringAssert.Contains(plist, "<string>kilopascals</string>");
+    }
+
+    [TestMethod]
+    public void PropertyListExportRoundTripsThemesLayoutAndOverstayRules()
+    {
+        const string themeJson = """
+            [{"id":"11111111-1111-4111-8111-111111111111","name":"Night",
+              "accentHex":"#B5770F","lightBackgroundHex":"#FFFFFF","darkBackgroundHex":"#000000"}]
+            """;
+        const string layoutJson = """
+            {"version":5,"tabContents":{"builtin:vehicle":["battery"]},
+             "hiddenItems":[],"customTabs":[{"id":"22222222-2222-4222-8222-222222222222",
+             "name":"Mine","symbol":"star.fill"}],"tabOrder":["builtin:vehicle"]}
+            """;
+        const string overstayJson = """
+            [{"Id":"33333333-3333-4333-8333-333333333333","Scope":"Charger",
+              "Target":"CHARGER-1","GraceMinutes":10,"Amount":60,"Unit":"perHour","CurrencySymbol":"kr"}]
+            """;
+        var prefs = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["distance_unit"] = "miles",
+            ["enabled_features_v2"] = "[\"notifications\",\"remote-locks\"]",
+            ["custom_themes_v1"] = themeJson,
+            ["tab_composition_v1"] = layoutJson,
+            ["electricity_overstay_rules_v1"] = overstayJson,
+            ["grid_tariff_kind"] = "elvia",
+            ["hotkey_panel"] = "Ctrl+Alt+P",
+            ["session_token"] = "abcdefghijklmnopqrstuvwxyz012345",
+            ["polestar-email"] = "someone@example.com"
+        };
+
+        var json = SettingsTransfer.Export(prefs);
+        var plist = SettingsTransfer.ExportPropertyList(prefs);
+
+        StringAssert.Contains(json, "grid_tariff_kind");
+        Assert.IsFalse(json.Contains("session_token", StringComparison.Ordinal));
+        Assert.IsFalse(json.Contains("someone@example.com", StringComparison.Ordinal));
+        StringAssert.StartsWith(plist, "<?xml");
+        StringAssert.Contains(plist, "<data>");
+        Assert.IsFalse(plist.Contains("grid_tariff_kind", StringComparison.Ordinal),
+            "The macOS importer refuses a key outside its allowlist.");
+        Assert.IsFalse(plist.Contains("hotkey_panel", StringComparison.Ordinal));
+        Assert.IsFalse(plist.Contains("session_token", StringComparison.Ordinal));
+        Assert.IsFalse(plist.Contains("someone@example.com", StringComparison.Ordinal));
+        Assert.IsFalse(plist.Contains("remote-locks", StringComparison.Ordinal));
+
+        var imported = SettingsTransfer.ImportWithReport(plist);
+
+        Assert.IsFalse(imported.HasNotes, string.Join("; ", imported.Notes.Select(note => note.Reason)));
+        Assert.AreEqual("miles", imported.Values["distance_unit"]);
+        using var features = JsonDocument.Parse(imported.Values["enabled_features_v2"]);
+        CollectionAssert.AreEqual(
+            new[] { "notifications" },
+            features.RootElement.EnumerateArray().Select(item => item.GetString()).ToArray());
+        using var themes = JsonDocument.Parse(imported.Values["custom_themes_v1"]);
+        Assert.AreEqual("Night", themes.RootElement[0].GetProperty("name").GetString());
+        using var layout = JsonDocument.Parse(imported.Values["tab_composition_v1"]);
+        Assert.AreEqual("Mine",
+            layout.RootElement.GetProperty("customTabs")[0].GetProperty("name").GetString());
+        using var overstay = JsonDocument.Parse(imported.Values["electricity_overstay_rules_v1"]);
+        var rule = overstay.RootElement[0];
+        Assert.AreEqual("charger", rule.GetProperty("scope").GetString());
+        Assert.AreEqual("per_hour", rule.GetProperty("unit").GetString());
+        Assert.AreEqual("CHARGER-1", rule.GetProperty("target").GetString());
+        Assert.AreEqual(10, rule.GetProperty("graceMinutes").GetInt32());
+        Assert.IsFalse(rule.TryGetProperty("GraceMinutes", out _));
+        Assert.IsFalse(rule.TryGetProperty("Unit", out _));
+    }
+
+    [TestMethod]
+    public void BothExportsKeepConsentIdentityAndSecretKeysHome()
+    {
+        var prefs = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["distance_unit"] = "miles",
+            ["session_token"] = "abcdefghijklmnopqrstuvwxyz012345",
+            ["polestar-email"] = "someone@example.com",
+            ["api_key"] = "secret",
+            ["nickname"] = "Car",
+            ["theme_for_vin"] = "circuitBlue",
+            ["persist_location_history"] = "true",
+            ["onboarding_complete"] = "true",
+            ["automation_enabled"] = "true",
+            ["require_biometrics_for_remote_controls"] = "true",
+            ["polestar_connection_mode"] = "dataPortal",
+            ["volvo_session_identity"] = "volvoID"
+        };
+
+        foreach (var archive in new[] { SettingsTransfer.Export(prefs), SettingsTransfer.ExportPropertyList(prefs) })
+        {
+            StringAssert.Contains(archive, "distance_unit");
+            foreach (var forbidden in new[]
+                     {
+                         "session_token", "polestar-email", "api_key", "nickname", "theme_for_vin",
+                         "persist_location_history", "onboarding_complete", "automation_enabled",
+                         "require_biometrics_for_remote_controls", "polestar_connection_mode",
+                         "volvo_session_identity", "someone@example.com"
+                     })
+            {
+                Assert.IsFalse(archive.Contains(forbidden, StringComparison.Ordinal), forbidden);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void BothExportsStillRefuseASecretHiddenInATransferableValue()
+    {
+        var prefs = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["notify_webhook"] = "https://example.invalid/hook?access_token=abcdefghijklmnopqrstuvwxyz012345"
+        };
+        var structured = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["custom_themes_v1"] =
+                "[{\"id\":\"theme\",\"access_token\":\"abcdefghijklmnopqrstuvwxyz012345\"}]"
+        };
+
+        Assert.ThrowsExactly<ExportAuditException>(() => SettingsTransfer.Export(prefs));
+        Assert.ThrowsExactly<ExportAuditException>(() => SettingsTransfer.ExportPropertyList(prefs));
+        Assert.ThrowsExactly<ExportAuditException>(() => SettingsTransfer.Export(structured));
+        Assert.ThrowsExactly<ExportAuditException>(() => SettingsTransfer.ExportPropertyList(structured));
     }
 
     [TestMethod]

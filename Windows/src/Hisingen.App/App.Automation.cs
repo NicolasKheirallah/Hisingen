@@ -212,7 +212,8 @@ public sealed partial class App
                 preferences.Get(SettingsPreferences.DailySummaryHour),
                 localNow,
                 homeZone,
-                lastDailySummaryAttemptDay);
+                lastDailySummaryAttemptDay,
+                localize: AppStrings.Get);
             if (draft is not { } summary)
             {
                 return;

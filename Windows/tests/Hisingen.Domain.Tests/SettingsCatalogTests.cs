@@ -178,8 +178,8 @@ public sealed class SettingsCatalogTests
             requiresSignIn);
 
         var noFeatures = new HashSet<string>();
-        Assert.AreEqual(15, SettingsCatalog.Visible(SettingsCatalog.All, false, noFeatures).Count);
-        Assert.AreEqual(25, SettingsCatalog.Visible(SettingsCatalog.All, true, noFeatures).Count);
+        Assert.AreEqual(16, SettingsCatalog.Visible(SettingsCatalog.All, false, noFeatures).Count);
+        Assert.AreEqual(26, SettingsCatalog.Visible(SettingsCatalog.All, true, noFeatures).Count);
 
         var allFeatures = new HashSet<string>(new[]
         {
@@ -196,7 +196,8 @@ public sealed class SettingsCatalogTests
         Assert.AreEqual("smartChargingPlanner", SettingsCatalog.Find("plannerSettings")!.RequiresFeature);
         Assert.AreEqual("smartChargingPlanner", SettingsCatalog.Find("plannerAlerts")!.RequiresFeature);
         Assert.AreEqual("notifications", SettingsCatalog.Find("notifications")!.RequiresFeature);
-        Assert.AreEqual("updateChecks", SettingsCatalog.Find("updates")!.RequiresFeature);
+        Assert.IsNull(SettingsCatalog.Find("updates")!.RequiresFeature,
+            "The Updates page stays reachable while its own toggle is off.");
         // Consent is granted on this destination, so consent cannot be what reveals it.
         Assert.IsNull(SettingsCatalog.Find("remoteFeatures")!.RequiresFeature);
         Assert.IsNull(SettingsCatalog.Find("appearance")!.RequiresFeature);
@@ -207,7 +208,8 @@ public sealed class SettingsCatalogTests
         Assert.IsTrue(visible.Contains("plannerAlerts"));
         Assert.IsTrue(visible.Contains("remoteFeatures"));
         Assert.IsFalse(visible.Contains("notifications"));
-        Assert.IsFalse(visible.Contains("updates"));
+        Assert.IsTrue(visible.Contains("updates"),
+            "A reader can open Updates and switch checks on without visiting Features first.");
     }
 
     [TestMethod]

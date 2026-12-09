@@ -960,7 +960,27 @@ public sealed partial class NowPage : Page
     {
         var capabilities = current.Capabilities ?? NoCapabilities;
         var chosen = current.ChosenControls ?? NowQuickControls.All;
-        var canonical = NowQuickControls.All.Where(chosen.Contains).ToArray();
+        var canonical = chosen.Distinct().ToArray();
+        // The grid arranges its child collection in order; move the chosen cards to match the
+        // reader's saved order instead of leaving the XAML declaration order.
+        var target = 0;
+        foreach (var control in canonical)
+        {
+            if (!controlCards.TryGetValue(control, out var card)
+                || !ControlsGrid.Children.Contains(card))
+            {
+                continue;
+            }
+
+            var currentIndex = ControlsGrid.Children.IndexOf(card);
+            if (currentIndex != target)
+            {
+                ControlsGrid.Children.RemoveAt(currentIndex);
+                ControlsGrid.Children.Insert(target, card);
+            }
+
+            target++;
+        }
         var applicable = FunctionalUxPresentation.VisibleNowControls(
             canonical,
             features,
@@ -971,7 +991,7 @@ public sealed partial class NowPage : Page
         var entranceIndex = 0;
 
         var notReported = Text("NowStatusNotReported.Text", "Not reported");
-        foreach (var control in NowQuickControls.All)
+        foreach (var control in canonical)
         {
             var card = controlCards[control];
             var draws = applicable.Contains(control);

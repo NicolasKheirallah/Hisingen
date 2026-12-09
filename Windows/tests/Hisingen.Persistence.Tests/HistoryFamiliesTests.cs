@@ -90,6 +90,44 @@ public sealed class HistoryFamiliesTests
     }
 
     [TestMethod]
+    public void UnknownCableStateStaysUnknownInsteadOfParked()
+    {
+        var store = new VehicleHistoryStore(filePath);
+        store.Append(Vehicle, HistoryKind.BatteryLevel, Origin,
+            """{"batteryPercent":62}""");
+        store.Append(Vehicle, HistoryKind.BatteryLevel, Origin.AddMinutes(10),
+            """{"batteryPercent":61,"plugged":true}""");
+        store.Append(Vehicle, HistoryKind.BatteryLevel, Origin.AddMinutes(20),
+            """{"batteryPercent":60,"plugged":false}""");
+
+        var observations = HistoryFamilies.Read(store, Vehicle).Observations
+            .Where(item => item.Family == HistoryObservationFamily.BatteryLevel)
+            .OrderBy(item => item.At)
+            .ToArray();
+
+        Assert.HasCount(3, observations);
+        Assert.IsNull(observations[0].Note);
+        Assert.AreEqual("Cable connected", observations[1].Note);
+        Assert.AreEqual("Cable disconnected", observations[2].Note);
+    }
+
+    [TestMethod]
+    public void HealthWithoutAnOdometerNeverBecomesAZeroKilometreRecord()
+    {
+        var store = new VehicleHistoryStore(filePath);
+        store.Append(Vehicle, HistoryKind.Health, Origin,
+            """{"usableBatteryCapacityKwh":67.5}""");
+
+        var families = HistoryFamilies.Read(store, Vehicle, referenceCapacityKwh: 75);
+
+        Assert.IsEmpty(families.BatteryHealth);
+        Assert.IsTrue(families.Observations.Any(item =>
+            item.Family == HistoryObservationFamily.Health
+            && item.Title == "State of health"
+            && item.OdometerKm is null));
+    }
+
+    [TestMethod]
     public void CoverageNamesTheSpanAndThinSampling()
     {
         var store = new VehicleHistoryStore(filePath);

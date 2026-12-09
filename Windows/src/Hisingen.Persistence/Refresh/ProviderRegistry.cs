@@ -130,7 +130,7 @@ public sealed class Fleet(Func<TripHistoryScope, bool>? isHidden = null)
         {
             foreach (var vehicle in vehicles)
             {
-                if (vehicle.Scope is null || string.IsNullOrWhiteSpace(vehicle.Vin))
+                if (string.IsNullOrWhiteSpace(vehicle.Vin))
                 {
                     continue;
                 }
@@ -145,6 +145,69 @@ public sealed class Fleet(Func<TripHistoryScope, bool>? isHidden = null)
         }
 
         return added;
+    }
+
+    /// <summary>
+    /// Replaces one account's discovered cars with the provider's current answer. A sold or
+    /// removed car disappears, while a hidden/detached preference stays independent of this set.
+    /// If the selected car is gone, the first remaining visible car of that account is selected;
+    /// when none remains the selection clears. A selection change advances the generation so work
+    /// started for the missing car is dropped.
+    /// </summary>
+    public int Reconcile(string provider, string accountId, IEnumerable<FleetVehicle> vehicles)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(provider);
+        ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+        ArgumentNullException.ThrowIfNull(vehicles);
+        lock (gate)
+        {
+            var next = new Dictionary<TripHistoryScope, FleetVehicle>();
+            foreach (var vehicle in vehicles)
+            {
+                if (string.IsNullOrWhiteSpace(vehicle.Vin)
+                    || !string.Equals(vehicle.Provider, provider, StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(vehicle.AccountId, accountId, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                next[vehicle.Scope] = vehicle with { Label = Normalize(vehicle.Label) };
+            }
+
+            var removed = entries
+                .Where(entry => string.Equals(entry.Key.Provider, provider, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(entry.Key.AccountId, accountId, StringComparison.Ordinal)
+                    && !next.ContainsKey(entry.Key))
+                .Select(entry => entry.Key)
+                .ToArray();
+            foreach (var scope in removed)
+            {
+                entries.Remove(scope);
+            }
+
+            foreach (var (scope, vehicle) in next)
+            {
+                entries[scope] = vehicle;
+            }
+
+            if (selected is { } current
+                && string.Equals(current.Provider, provider, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(current.AccountId, accountId, StringComparison.Ordinal)
+                && !entries.ContainsKey(current))
+            {
+                selected = entries
+                    .Where(entry => string.Equals(entry.Key.Provider, provider, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(entry.Key.AccountId, accountId, StringComparison.Ordinal)
+                        && IsVisible(entry.Key))
+                    .OrderBy(entry => entry.Value.Label, StringComparer.Ordinal)
+                    .ThenBy(entry => entry.Key.Vin, StringComparer.Ordinal)
+                    .Select(entry => (TripHistoryScope?)entry.Key)
+                    .FirstOrDefault();
+                Generation++;
+            }
+
+            return removed.Length;
+        }
     }
 
     /// <summary>Switches the selected car. Selecting the same car again is not a switch and leaves
@@ -322,7 +385,7 @@ public sealed class ProviderRegistry
                 return [];
             }
 
-            Fleet.Add(scoped);
+            Fleet.Reconcile(adapter.Name, accountId, scoped);
             return Fleet.For(adapter.Name, accountId);
         }
     }

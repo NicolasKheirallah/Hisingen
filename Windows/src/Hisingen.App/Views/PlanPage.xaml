@@ -40,8 +40,9 @@
     </Page.KeyboardAccelerators>
     <ScrollViewer>
         <local:PageCanvas>
-        <Border Padding="{StaticResource HisPagePadding}">
+        <Border x:Name="PlanPageBody" Padding="{StaticResource HisPagePadding}">
         <local:AdaptiveColumns
+            x:Name="PlanColumns"
             MaxColumns="2"
             MinColumnWidth="440"
             RowSpacing="{StaticResource HisSectionSpacing}">
@@ -92,7 +93,7 @@
                 Margin="0,0,0,4" />
 
             <!-- When: the departure, the day ruler and the schedules stay together in one column. -->
-            <StackPanel Spacing="{StaticResource HisSectionSpacing}">
+            <StackPanel x:Name="ScheduleSection" Spacing="{StaticResource HisSectionSpacing}">
 
             <!-- Header: a muted source line, the departure, its readiness, then a check of another time. -->
             <StackPanel Spacing="4">
@@ -280,6 +281,31 @@
                         AutomationProperties.LiveSetting="Polite"
                         Visibility="Collapsed" />
                 </StackPanel>
+                <Border
+                    x:Name="DeletePanel"
+                    Style="{StaticResource HisNoticeStyle}"
+                    Visibility="Collapsed">
+                    <StackPanel Spacing="8">
+                        <TextBlock
+                            x:Name="DeletePrompt"
+                            Style="{StaticResource HisBodyTextStyle}" />
+                        <local:NowWrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                            <Button
+                                x:Name="DeleteAcceptButton"
+                                x:Uid="PlanDeleteAccept"
+                                Style="{StaticResource HisOutlinedButtonStyle}"
+                                AccessKey="D"
+                                Click="ConfirmDeleteClick" />
+                            <Button
+                                x:Name="DeleteCancelButton"
+                                x:Uid="PlanDeleteCancel"
+                                Style="{StaticResource HisTextButtonStyle}"
+                                AccessKey="C"
+                                Click="CancelDeleteClick" />
+                        </local:NowWrapPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
             </StackPanel>
 
             <!-- Saved routines: rows come from the automation store; Run uses the same host gate. -->
@@ -328,32 +354,6 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-            </StackPanel>
-
-            <Border
-                x:Name="DeletePanel"
-                Style="{StaticResource HisNoticeStyle}"
-                Visibility="Collapsed">
-                <StackPanel Spacing="8">
-                    <TextBlock
-                        x:Name="DeletePrompt"
-                        Style="{StaticResource HisBodyTextStyle}" />
-                    <local:NowWrapPanel HorizontalSpacing="8" VerticalSpacing="8">
-                        <Button
-                            x:Name="DeleteAcceptButton"
-                            x:Uid="PlanDeleteAccept"
-                            Style="{StaticResource HisOutlinedButtonStyle}"
-                            AccessKey="D"
-                            Click="ConfirmDeleteClick" />
-                        <Button
-                            x:Name="DeleteCancelButton"
-                            x:Uid="PlanDeleteCancel"
-                            Style="{StaticResource HisTextButtonStyle}"
-                            AccessKey="C"
-                            Click="CancelDeleteClick" />
-                    </local:NowWrapPanel>
-                </StackPanel>
-            </Border>
             </StackPanel>
 
             <!-- Charging: the target, the current limit with its presets, then the two commands. -->
@@ -476,7 +476,7 @@
             </StackPanel>
 
             <!-- Charging planner: the card carries the cheapest window, the figures and the hourly chart. -->
-            <StackPanel Spacing="12">
+            <StackPanel x:Name="PlannerBlock" Spacing="12">
                 <TextBlock
                     x:Name="PlannerHeading"
                     x:Uid="PlanPlannerHeading"
@@ -486,9 +486,6 @@
                     Visibility="Collapsed" />
                 <local:ChargingPlannerCard
                     x:Name="PlanPlannerCard"
-                    Visibility="Collapsed" />
-                <local:HomeChargerCard
-                    x:Name="PlanHomeCharger"
                     Visibility="Collapsed" />
                 <local:NowWrapPanel
                     x:Name="PlannerLinksPanel"
@@ -515,10 +512,15 @@
                         x:Name="PlannerStatusText"
                         Style="{StaticResource HisBodyTextStyle}" />
                 </Border>
-                <local:CommandReceiptCard
-                    x:Name="PlanReceiptCard"
-                    Visibility="Collapsed" />
             </StackPanel>
+
+            <local:HomeChargerCard
+                x:Name="PlanHomeCharger"
+                Visibility="Collapsed" />
+
+            <local:CommandReceiptCard
+                x:Name="PlanReceiptCard"
+                Visibility="Collapsed" />
 
             <!-- Saved charge locations: read from the car, edited through one command per field. -->
             <StackPanel x:Name="SavedLocationsSection" Spacing="8" Visibility="Collapsed">
@@ -761,25 +763,106 @@
                 </local:NowWrapPanel>
             </StackPanel>
 
-            <!-- Reduced guard is the one access write that had no Plan entry point. -->
+            <!-- Access: the lock, unlock and tailgate writes the car reports as available. -->
             <StackPanel x:Name="AccessSection" Spacing="8" Visibility="Collapsed">
                 <TextBlock
                     x:Uid="PlanAccessHeading"
                     Style="{StaticResource HisSectionHeadingTextStyle}"
                     Text="Access"
                     AutomationProperties.HeadingLevel="Level2" />
+                <Rectangle Style="{StaticResource HisHairline}" />
                 <TextBlock
-                    x:Uid="PlanReducedGuardCaption"
+                    x:Name="AccessStateText"
+                    Style="{StaticResource HisBodyTextStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
+                <TextBlock
                     Style="{StaticResource HisLabelTextStyle}"
-                    Text="Locks the car with the interior movement sensor reduced, for a ferry or a pet inside."
+                    Text="Lock, unlock and tailgate controls the car reports as available."
                     TextWrapping="Wrap" />
-                <Button
-                    x:Name="ReducedGuardButton"
-                    x:Uid="PlanReducedGuardButton"
-                    Style="{StaticResource HisOutlinedButtonStyle}"
-                    Content="Lock with reduced guard"
-                    HorizontalAlignment="Left"
-                    Click="ReducedGuardClick" />
+                <local:NowWrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                    <Button
+                        x:Name="AccessLockButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Lock"
+                        Visibility="Collapsed"
+                        Click="AccessLockClick" />
+                    <Button
+                        x:Name="AccessUnlockButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Unlock"
+                        Visibility="Collapsed"
+                        Click="AccessUnlockClick" />
+                    <Button
+                        x:Name="AccessTailgateButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Tailgate"
+                        Visibility="Collapsed"
+                        Click="AccessTailgateClick" />
+                    <Button
+                        x:Name="AccessUnlockTrunkButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Unlock trunk"
+                        Visibility="Collapsed"
+                        Click="AccessUnlockTrunkClick" />
+                    <Button
+                        x:Name="ReducedGuardButton"
+                        x:Uid="PlanReducedGuardButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Lock with reduced guard"
+                        AutomationProperties.HelpText="Locks the car with the interior movement sensor reduced, for a ferry or a pet inside."
+                        Visibility="Collapsed"
+                        Click="ReducedGuardClick" />
+                </local:NowWrapPanel>
+                <TextBlock
+                    x:Name="AccessActionAvailability"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
+            </StackPanel>
+
+            <!-- Windows and locate: commands the car reports, with the same authority gate as Access. -->
+            <StackPanel x:Name="WindowsLocateSection" Spacing="8" Visibility="Collapsed">
+                <TextBlock
+                    Style="{StaticResource HisSectionHeadingTextStyle}"
+                    Text="Windows, honk &amp; flash"
+                    AutomationProperties.HeadingLevel="Level2" />
+                <Rectangle Style="{StaticResource HisHairline}" />
+                <TextBlock
+                    x:Name="WindowsLocateStateText"
+                    Style="{StaticResource HisBodyTextStyle}"
+                    TextWrapping="Wrap" />
+                <local:NowWrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                    <Button
+                        x:Name="CloseWindowsButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Close windows"
+                        Visibility="Collapsed"
+                        Click="CloseWindowsClick" />
+                    <Button
+                        x:Name="FlashLightsButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Flash lights"
+                        Visibility="Collapsed"
+                        Click="FlashLightsClick" />
+                    <Button
+                        x:Name="HonkFlashButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Honk and flash"
+                        Visibility="Collapsed"
+                        Click="HonkFlashClick" />
+                    <Button
+                        x:Name="HonkHornButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Honk"
+                        Visibility="Collapsed"
+                        Click="HonkHornClick" />
+                </local:NowWrapPanel>
+                <TextBlock
+                    x:Name="WindowsLocateAvailability"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
             </StackPanel>
 
             <!-- Vehicle software: status from the car, writes only in a state the scheduler accepts. -->
@@ -838,6 +921,7 @@
             </StackPanel>
 
             <TextBlock
+                x:Name="PlanFootnote"
                 x:Uid="PlanRemoteFootnote"
                 local:AdaptiveColumns.FullSpan="True"
                 Style="{StaticResource HisLabelTextStyle}"

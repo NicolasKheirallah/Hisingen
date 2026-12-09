@@ -79,7 +79,7 @@ public static class SettingsPreferences
         Number("custom_panel_height", 620, 280, 1_400, transferable: true);
 
     public static readonly PreferenceDescriptor<string> PanelCloseBehavior = new(
-        "panel_close_behavior", "close-on-focus-loss",
+        "panel_close_behavior", "keep-open",
         value => value is "keep-open" ? "keep-open" : "close-on-focus-loss", transferable: true);
 
     public static readonly PreferenceDescriptor<string> WideCardLayout = new(
@@ -88,8 +88,7 @@ public static class SettingsPreferences
 
     public static readonly PreferenceDescriptor<string> StatusbarDisplayOption = new(
         "statusbar_display_option", "battery",
-        value => value is "battery-and-range" or "charging-aware" or "compact-charging"
-            or "battery-and-power" or "range" or "icon-only" or "lock-and-battery"
+        value => value is "battery-and-range" or "range" or "icon-only"
             ? value : "battery", transferable: true);
 
     public static readonly PreferenceDescriptor<bool> TintMenuBarIcon =
@@ -431,7 +430,8 @@ public static class SettingsPreferences
 
     public static readonly PreferenceDescriptor<string> UpdateCheckInterval =
         new("update_check_interval", "daily",
-            value => value is "daily" or "weekly" or "manual" ? value : "daily", transferable: true);
+            value => value is "hour" or "six_hours" or "daily" or "weekly" or "monthly" or "manual"
+                ? value : "daily", transferable: true);
 
     /// <summary>
     /// One descriptor per navigation, refresh or panel shortcut. The key names an action and a
@@ -494,6 +494,7 @@ public static class NotificationPreferences
             DailySummary = preferences.Get(SettingsPreferences.NotifyDailySummary),
             UsageConvenience = preferences.Get(SettingsPreferences.NotifyConvenience),
             PriceThreshold = preferences.Get(SettingsPreferences.NotifyPriceThreshold),
+            PlannerPricesPublished = preferences.Get(NotificationPreferenceDescriptors.PlannerPricesPublished),
             QuietHours = preferences.Get(SettingsBindings.QuietHoursEnabled),
             ShowWarningBadge = preferences.Get(SettingsPreferences.ShowWarningBadge),
             QuietHoursStartHour = preferences.Get(SettingsBindings.QuietHoursStart),
@@ -520,6 +521,14 @@ public static class NotificationPreferences
             policy.ClimateChanges = false;
             policy.DailySummary = false;
             policy.UsageConvenience = false;
+            policy.PriceThreshold = false;
+            policy.PlannerPricesPublished = false;
+        }
+
+        // A fixed tariff has no moving price to compare with the threshold.
+        if (!string.Equals(preferences.Get(SettingsPreferences.RateMode), "automatic",
+                StringComparison.OrdinalIgnoreCase))
+        {
             policy.PriceThreshold = false;
         }
 

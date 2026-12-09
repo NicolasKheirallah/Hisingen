@@ -44,6 +44,29 @@ public sealed class ProviderRegistryTests
     }
 
     [TestMethod]
+    public async Task A_removed_car_disappears_and_the_selection_falls_back()
+    {
+        var current = new List<string> { "VIN-1", "VIN-2" };
+        var adapter = new FakeAdapter(ProviderRegistry.VolvoProviderName, discover: (account, _) =>
+            Task.FromResult<IReadOnlyList<FleetVehicle>>(
+                current.Select(vin => new FleetVehicle(ProviderRegistry.VolvoProviderName, account, vin)).ToArray()));
+        var registry = new ProviderRegistry(Coordinator(), [adapter]);
+        await registry.DiscoverAsync(ProviderRegistry.VolvoProviderName, "account-1");
+        Assert.IsTrue(registry.Select(ProviderRegistry.VolvoProviderName, "account-1", "VIN-2"));
+        var generation = registry.Fleet.Generation;
+
+        current.Remove("VIN-2");
+        var listed = await registry.DiscoverAsync(ProviderRegistry.VolvoProviderName, "account-1");
+
+        Assert.AreEqual(1, listed.Count);
+        Assert.AreEqual("VIN-1", listed[0].Vin);
+        Assert.AreEqual("VIN-1", registry.Fleet.Selected?.Vin,
+            "The sold car cannot remain selected; the remaining car takes over.");
+        Assert.IsTrue(registry.Fleet.Generation > generation);
+        Assert.AreEqual(1, registry.Fleet.For(ProviderRegistry.VolvoProviderName, "account-1").Count);
+    }
+
+    [TestMethod]
     public async Task HiddenCarsStayInGarageAndCannotRemainSelected()
     {
         var hidden = new HashSet<TripHistoryScope>();

@@ -1,0 +1,1 @@
+- **Show warnings as one episode from first seen to cleared or still open.** A repeated refresh no longer duplicates a warning, a pre-period open warning remains visible, and a cleared warning closes once.

@@ -86,7 +86,7 @@ public static class SettingsCatalog
         Destination("diagnostics", "Diagnostics", "updates",
             "diagnostics provider status refresh rate limit log filter clear export support"),
         Destination("updates", "Hisingen Updates", "updates",
-            "app automatic update check download version frequency interval channel release about", requiresFeature: "updateChecks")
+            "app automatic update check download version frequency interval channel release about")
     ];
 
     public static SettingsDestination? Find(string? stableId) =>

@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 using Hisingen.Domain;
@@ -13,7 +15,9 @@ namespace Hisingen.Persistence.Export;
 /// The allowlisted settings archive from PreferencesStore+SettingsTransfer.swift. Presentation,
 /// unit, notification and update preferences travel; identity, credentials, privacy consent,
 /// history data and remote-command grants stay on the machine. Values are opaque strings, which
-/// is how PreferencesStore already stores a coerced preference.
+/// is how PreferencesStore already stores a coerced preference. <see cref="Export"/> writes the
+/// Windows-to-Windows JSON archive; <see cref="ExportPropertyList"/> writes the XML property list
+/// the macOS app imports, including its theme, tab-layout and overstay data payloads.
 /// </summary>
 public static class SettingsTransfer
 {
@@ -23,6 +27,53 @@ public static class SettingsTransfer
     private const string AppThemeKey = "app_theme";
     private const string ThemePrefix = "theme_for_";
     private const string VehicleThemesKey = "vehicle_themes_v1";
+    private const string CustomThemesKey = "custom_themes_v1";
+    private const string TabCompositionKey = "tab_composition_v1";
+    private const string OverstayRulesKey = "electricity_overstay_rules_v1";
+
+    // Theme, tab and rule identifiers are UUIDs. They are identifiers rather than credentials,
+    // so the archive audit masks them instead of refusing a legitimate export as an opaque token.
+    private static readonly Regex IdentifierPattern = new(
+        @"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    // The audit reads human-readable JSON. Escaping a structured value's quotes as \u0022
+    // would glue an escape to the following word and fake a 17-character VIN.
+    private static readonly JsonSerializerOptions AuditJson = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
+    // The fields the macOS Codable definitions read, in their encoded camelCase spelling.
+    private static readonly string[] CustomThemeFields =
+        ["id", "name", "accentHex", "lightBackgroundHex", "darkBackgroundHex"];
+
+    private static readonly string[] OverstayRuleFields =
+        ["id", "scope", "target", "graceMinutes", "amount", "unit", "currencySymbol"];
+
+    // PreferencesStore+SettingsTransfer.swift's exact allowlist. The macOS importer refuses an
+    // archive with any key outside it, so a plist export omits Windows-only transferable keys
+    // such as grid_tariff_ and hotkey_ instead of producing an archive the Mac cannot read.
+    private static readonly HashSet<string> MacOsTransferableKeys = new(
+    [
+        "charging_stat_order", "floating_charging_panel", "privacy_redaction_enabled",
+        "statusbar_display_option", "panel_size", "content_density",
+        "custom_panel_size_enabled", "custom_panel_width", "custom_panel_height",
+        "wide_card_layout", "panel_close_behavior", "car_render_angle",
+        "vehicle_model_badge_position", "registration_badge_position", "now_readings_position",
+        "now_first_reading", "now_quick_controls", "now_limit_step", "custom_themes_v1",
+        "vehicle_label_format", "distance_unit", "temperature_unit", "pressure_unit",
+        "fuel_volume_unit", "fuel_economy_unit", "energy_consumption_unit",
+        "history_sample_retention_days", "interface_language", "time_format",
+        "tint_menu_bar_icon", "launch_at_login", "his_appearanceMode", "app_theme",
+        "enabled_features_v2", "store_charging_history", "private_notification_details",
+        "low_battery_threshold", "automatically_check_for_updates",
+        "automatically_download_updates", "update_check_interval", "show_warning_badge",
+        "grid_carbon_intensity_g_per_kwh", "tab_composition_v1", "history_page_sizes"
+    ], StringComparer.Ordinal);
+
+    private static readonly string[] MacOsTransferablePrefixes =
+        ["notify_", "remote_", "night_", "electricity_", "theme_for_"];
 
     // AppFeature.swift: only known, non-remote identifiers survive a transfer.
     private static readonly HashSet<string> SafeFeatures = new(
@@ -47,11 +98,47 @@ public static class SettingsTransfer
     public static string Export(IReadOnlyDictionary<string, string> prefs)
     {
         ArgumentNullException.ThrowIfNull(prefs);
+        var values = TransferableValues(prefs);
+        Audit(values, "settings.json");
+        return JsonSerializer.Serialize(values);
+    }
 
+    /// <summary>
+    /// Builds the transferable subset the macOS app imports as an XML property list. Custom themes,
+    /// the tab composition and overstay rules travel as property-list data holding the same UTF-8
+    /// JSON the macOS app stores. Windows-only transferable keys (the <c>grid_tariff_</c> and
+    /// <c>hotkey_</c> families and app-only preferences) are omitted because the macOS importer
+    /// refuses an archive naming a key outside its own allowlist. The JSON export stays the
+    /// Windows-to-Windows format and is not read by the macOS app; this is the reciprocal one.
+    /// </summary>
+    public static string ExportPropertyList(IReadOnlyDictionary<string, string> prefs)
+    {
+        ArgumentNullException.ThrowIfNull(prefs);
+        var values = TransferableValues(prefs, macOsOnly: true);
+        Audit(values, "settings.plist");
+
+        var dictionary = new XElement("dict");
+        foreach (var (key, value) in values)
+        {
+            dictionary.Add(new XElement("key", key));
+            dictionary.Add(ToPropertyListValue(key, value));
+        }
+
+        var plist = new XElement("plist", new XAttribute("version", "1.0"), dictionary);
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            + "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
+            + "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+            + plist + "\n";
+    }
+
+    private static Dictionary<string, string> TransferableValues(
+        IReadOnlyDictionary<string, string> prefs, bool macOsOnly = false)
+    {
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (key, value) in prefs)
         {
-            if (!PreferenceKeys.IsTransferable(key))
+            if (!PreferenceKeys.IsTransferable(key)
+                || (macOsOnly && !IsMacOsTransferable(key)))
             {
                 continue;
             }
@@ -59,20 +146,51 @@ public static class SettingsTransfer
             values[key] = key == FeaturesKey ? TransferableFeatures(value) : value;
         }
 
-        var archive = JsonSerializer.Serialize(values);
+        return values;
+    }
+
+    private static bool IsThemeSelectionKey(string key) =>
+        string.Equals(key, AppThemeKey, StringComparison.Ordinal)
+        || key.StartsWith(ThemePrefix, StringComparison.Ordinal);
+
+    private static bool IsMacOsTransferable(string key) => MacOsTransferableKeys.Contains(key)
+        || MacOsTransferablePrefixes.Any(prefix => key.StartsWith(prefix, StringComparison.Ordinal));
+
+    private static void Audit(IReadOnlyDictionary<string, string> values, string documentName)
+    {
         // The last step before the file picker writes: a transferable key whose value smuggled a
-        // raw VIN, a coordinate or a token is refused whole.
-        ExportAudit.InspectOrThrow("settings.json", archive, context: "settings");
-        return archive;
+        // raw VIN, a coordinate or a token is refused whole. Structured collections carry
+        // generated UUID identifiers; only those are masked for the audit.
+        var audited = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (key, value) in values)
+        {
+            audited[key] = IsDataKey(key) || IsThemeSelectionKey(key)
+                ? IdentifierPattern.Replace(value, "<id>")
+                : value;
+        }
+
+        ExportAudit.InspectOrThrow(
+            documentName, JsonSerializer.Serialize(audited, AuditJson), context: "settings");
     }
 
     /// <summary>
     /// Validates an archive before touching <paramref name="prefs"/>. Non-transferable keys,
     /// including consent and automation switches, are skipped so the rest still imports.
     /// Transferable keys already present are reset, then the archive is applied; a credential key
-    /// or an invalid value leaves the dictionary unchanged.
+    /// or an invalid value leaves the dictionary unchanged. Use
+    /// <see cref="ImportWithReport(string, IDictionary{string, string})"/> to receive the keys a
+    /// malformed property-list data payload skipped.
     /// </summary>
-    public static void Import(string archive, IDictionary<string, string> prefs)
+    public static void Import(string archive, IDictionary<string, string> prefs) =>
+        _ = ImportWithReport(archive, prefs);
+
+    /// <summary>
+    /// Same as <see cref="Import(string, IDictionary{string, string})"/>, and additionally reports
+    /// property-list data keys that were skipped. A malformed data payload never refuses the
+    /// archive: the key is left out with a note and every readable key still imports.
+    /// </summary>
+    public static IReadOnlyList<SettingsImportNote> ImportWithReport(
+        string archive, IDictionary<string, string> prefs)
     {
         ArgumentNullException.ThrowIfNull(archive);
         ArgumentNullException.ThrowIfNull(prefs);
@@ -86,10 +204,15 @@ public static class SettingsTransfer
         // keeps an archive from either platform in the same transfer action.
         if (LooksLikePropertyList(archive))
         {
-            ImportPropertyList(archive, prefs);
-            return;
+            return ImportPropertyList(archive, prefs);
         }
 
+        ImportJson(archive, prefs);
+        return [];
+    }
+
+    private static void ImportJson(string archive, IDictionary<string, string> prefs)
+    {
         JsonDocument document;
         try
         {
@@ -161,8 +284,11 @@ public static class SettingsTransfer
     /// <summary>
     /// Reads the XML property list a Mac exports. Binary property lists are refused with a
     /// clear reason rather than misread as JSON; every other archive rule matches the JSON path.
+    /// A <c>&lt;data&gt;</c> payload for a collection key is decoded on its own, so one malformed
+    /// payload becomes a note instead of refusing every readable setting in the archive.
     /// </summary>
-    private static void ImportPropertyList(string archive, IDictionary<string, string> prefs)
+    private static IReadOnlyList<SettingsImportNote> ImportPropertyList(
+        string archive, IDictionary<string, string> prefs)
     {
         if (archive.TrimStart().StartsWith("bplist00", StringComparison.Ordinal))
         {
@@ -203,6 +329,7 @@ public static class SettingsTransfer
         }
 
         var incoming = new Dictionary<string, string>(StringComparer.Ordinal);
+        var notes = new List<SettingsImportNote>();
         for (var index = 0; index < children.Length; index += 2)
         {
             var keyElement = children[index];
@@ -225,6 +352,24 @@ public static class SettingsTransfer
                 continue;
             }
 
+            if (valueElement.Name.LocalName == "data")
+            {
+                if (!TryReadPropertyListData(name, valueElement.Value, out var data, out var reason))
+                {
+                    notes.Add(new SettingsImportNote(name, reason));
+                    continue;
+                }
+
+                using var dataGuard = JsonDocument.Parse(data);
+                if (CredentialMigrationGuard.ContainsCredentialMaterial(dataGuard.RootElement))
+                {
+                    throw new InvalidDataException("The settings archive contains credential material.");
+                }
+
+                incoming[name] = name == FeaturesKey ? TransferableFeatures(data) : data;
+                continue;
+            }
+
             if (!TryPropertyListValue(valueElement, out var value))
             {
                 throw new InvalidDataException("The settings archive contains an unsupported value.");
@@ -234,6 +379,71 @@ public static class SettingsTransfer
         }
 
         ApplyIncoming(prefs, incoming);
+        return notes;
+    }
+
+    private static bool IsDataKey(string key) =>
+        key is CustomThemesKey or TabCompositionKey or OverstayRulesKey;
+
+    private static JsonValueKind ExpectedDataKind(string key) =>
+        key == TabCompositionKey ? JsonValueKind.Object : JsonValueKind.Array;
+
+    private static bool TryReadPropertyListData(
+        string key, string base64, out string json, out string reason)
+    {
+        json = string.Empty;
+        if (!IsDataKey(key))
+        {
+            reason = "This key does not accept a property-list data value.";
+            return false;
+        }
+
+        byte[] bytes;
+        try
+        {
+            bytes = Convert.FromBase64String(base64);
+        }
+        catch (FormatException)
+        {
+            reason = "The property-list data is not valid base64.";
+            return false;
+        }
+
+        string text;
+        try
+        {
+            text = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true)
+                .GetString(bytes)
+                .TrimStart('\uFEFF')
+                .Trim();
+        }
+        catch (DecoderFallbackException)
+        {
+            reason = "The property-list data is not valid UTF-8.";
+            return false;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(text);
+            var expected = ExpectedDataKind(key);
+            if (document.RootElement.ValueKind != expected)
+            {
+                reason = expected == JsonValueKind.Array
+                    ? "The property-list data is not a JSON array."
+                    : "The property-list data is not a JSON object.";
+                return false;
+            }
+
+            json = document.RootElement.GetRawText();
+            reason = string.Empty;
+            return true;
+        }
+        catch (JsonException)
+        {
+            reason = "The property-list data is not valid JSON.";
+            return false;
+        }
     }
 
     private static bool TryPropertyListValue(XElement element, out string value)
@@ -311,12 +521,322 @@ public static class SettingsTransfer
         }
     }
 
+    private static XElement ToPropertyListValue(string key, string raw)
+    {
+        if (IsDataKey(key))
+        {
+            var data = CanonicalDataJson(key, raw);
+            return new XElement("data", Convert.ToBase64String(Encoding.UTF8.GetBytes(data)));
+        }
+
+        raw = MacOsValue(key, raw);
+        var json = NormalizeTransferJson(raw);
+        using var document = JsonDocument.Parse(json);
+        return ToPropertyListValue(document.RootElement);
+    }
+
+    /// <summary>The macOS importer stores language and pressure by source name, not by the
+    /// Windows canonical tag. Convert only the two keys whose vocabularies differ.</summary>
+    private static string MacOsValue(string key, string raw)
+    {
+        string text = raw;
+        if (raw.Length >= 2 && raw[0] == '"' && raw[^1] == '"')
+        {
+            try
+            {
+                text = JsonSerializer.Deserialize<string>(raw) ?? raw;
+            }
+            catch (JsonException)
+            {
+                return raw;
+            }
+        }
+
+        if (key == "interface_language")
+        {
+            var name = text switch
+            {
+                "sv" => "swedish",
+                "en-US" => "english",
+                "da" => "danish",
+                "de" => "german",
+                "es" => "spanish",
+                "fi" => "finnish",
+                "fr" => "french",
+                "it" => "italian",
+                "ko" => "korean",
+                "nb" => "norwegian",
+                "nl" => "dutch",
+                "pl" => "polish",
+                "pt" => "portuguese",
+                "zh-Hans" => "chinese",
+                _ => text
+            };
+            return name == text ? raw : JsonSerializer.Serialize(name);
+        }
+
+        if (key == "pressure_unit")
+        {
+            var unit = text switch
+            {
+                "kpa" => "kilopascals",
+                "bar" => "bars",
+                "psi" => "psi",
+                _ => text
+            };
+            return unit == text ? raw : JsonSerializer.Serialize(unit);
+        }
+
+        if (key == "wide_card_layout")
+        {
+            var layout = text switch
+            {
+                "full-width" => "fullWidth",
+                "two-columns" => "twoColumns",
+                _ => text
+            };
+            return layout == text ? raw : JsonSerializer.Serialize(layout);
+        }
+
+        return raw;
+    }
+
+    /// <summary>
+    /// Unwraps the one JSON-string layer a stored preference may carry and exposes JSON arrays
+    /// and objects as structure. A plain value becomes a JSON string.
+    /// </summary>
+    private static string NormalizeTransferJson(string raw)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(raw);
+            if (document.RootElement.ValueKind != JsonValueKind.String)
+            {
+                return document.RootElement.GetRawText();
+            }
+
+            var inner = document.RootElement.GetString() ?? string.Empty;
+            return TryParseStructuredJson(inner, out var structured)
+                ? structured
+                : JsonSerializer.Serialize(inner);
+        }
+        catch (JsonException)
+        {
+            return JsonSerializer.Serialize(raw);
+        }
+    }
+
+    private static bool TryParseStructuredJson(string text, out string raw)
+    {
+        raw = string.Empty;
+        var trimmed = text.TrimStart();
+        if (trimmed.Length == 0 || (trimmed[0] != '{' && trimmed[0] != '['))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(text);
+            if (document.RootElement.ValueKind is not (JsonValueKind.Object or JsonValueKind.Array))
+            {
+                return false;
+            }
+
+            raw = document.RootElement.GetRawText();
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static XElement ToPropertyListValue(JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                var dictionary = new XElement("dict");
+                foreach (var property in element.EnumerateObject())
+                {
+                    dictionary.Add(new XElement("key", property.Name));
+                    dictionary.Add(ToPropertyListValue(property.Value));
+                }
+
+                return dictionary;
+            case JsonValueKind.Array:
+                return new XElement("array", element.EnumerateArray().Select(ToPropertyListValue));
+            case JsonValueKind.String:
+                return new XElement("string", element.GetString() ?? string.Empty);
+            case JsonValueKind.Number:
+                return NumberElement(element);
+            case JsonValueKind.True:
+                return new XElement("true");
+            case JsonValueKind.False:
+                return new XElement("false");
+            default:
+                return new XElement("string", string.Empty);
+        }
+    }
+
+    private static XElement NumberElement(JsonElement element)
+    {
+        if (element.TryGetInt64(out var integer))
+        {
+            return new XElement("integer", integer.ToString(CultureInfo.InvariantCulture));
+        }
+
+        var number = element.GetDouble();
+        return double.IsFinite(number)
+            ? new XElement("real", number.ToString("R", CultureInfo.InvariantCulture))
+            : new XElement("string", element.GetRawText());
+    }
+
+    /// <summary>
+    /// Reads the stored collection and writes the camelCase JSON its macOS Codable definition
+    /// expects. A value that is not the expected JSON is copied as it stands; the import side
+    /// skips one unreadable payload without refusing the archive.
+    /// </summary>
+    private static string CanonicalDataJson(string key, string raw)
+    {
+        var text = UnwrapStoredText(raw);
+        try
+        {
+            using var document = JsonDocument.Parse(text);
+            return key switch
+            {
+                CustomThemesKey when document.RootElement.ValueKind == JsonValueKind.Array =>
+                    CanonicalObjects(document.RootElement, CustomThemeFields, NormalizeThemeField),
+                OverstayRulesKey when document.RootElement.ValueKind == JsonValueKind.Array =>
+                    CanonicalObjects(document.RootElement, OverstayRuleFields, NormalizeOverstayField),
+                _ => document.RootElement.GetRawText()
+            };
+        }
+        catch (JsonException)
+        {
+            return text;
+        }
+    }
+
+    private static string UnwrapStoredText(string raw)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(raw);
+            return document.RootElement.ValueKind == JsonValueKind.String
+                ? document.RootElement.GetString() ?? string.Empty
+                : document.RootElement.GetRawText();
+        }
+        catch (JsonException)
+        {
+            return raw;
+        }
+    }
+
+    private static string CanonicalObjects(
+        JsonElement root,
+        IReadOnlyList<string> fields,
+        Func<string, string?, string?> normalize)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartArray();
+            foreach (var item in root.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object
+                    || fields.Any(field => !TryGetPropertyIgnoreCase(item, field, out _)))
+                {
+                    item.WriteTo(writer);
+                    continue;
+                }
+
+                writer.WriteStartObject();
+                foreach (var field in fields)
+                {
+                    TryGetPropertyIgnoreCase(item, field, out var value);
+                    writer.WritePropertyName(field);
+                    if (value.ValueKind == JsonValueKind.String
+                        && normalize(field, value.GetString()) is { } normalized)
+                    {
+                        writer.WriteStringValue(normalized);
+                    }
+                    else
+                    {
+                        value.WriteTo(writer);
+                    }
+                }
+
+                foreach (var property in item.EnumerateObject())
+                {
+                    if (!fields.Contains(property.Name, StringComparer.OrdinalIgnoreCase))
+                    {
+                        property.WriteTo(writer);
+                    }
+                }
+
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+        }
+
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
+    private static string? NormalizeThemeField(string field, string? value) => null;
+
+    private static string? NormalizeOverstayField(string field, string? value) => field switch
+    {
+        "scope" when value is not null => value.Trim().ToLowerInvariant() switch
+        {
+            "charger" => "charger",
+            "location" => "location",
+            _ => null
+        },
+        "unit" when value is not null => value.Trim()
+            .Replace("_", string.Empty, StringComparison.Ordinal)
+            .Replace("-", string.Empty, StringComparison.Ordinal)
+            .Replace(" ", string.Empty, StringComparison.Ordinal)
+            .ToLowerInvariant() switch
+        {
+            "perhour" => "per_hour",
+            "perminute" => "per_minute",
+            _ => null
+        },
+        _ => null
+    };
+
+    private static bool TryGetPropertyIgnoreCase(
+        JsonElement element, string name, out JsonElement value)
+    {
+        foreach (var property in element.EnumerateObject())
+        {
+            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                value = property.Value;
+                return true;
+            }
+        }
+
+        value = default;
+        return false;
+    }
+
     /// <summary>Imports into a fresh dictionary, for callers without an in-memory store.</summary>
-    public static IReadOnlyDictionary<string, string> Import(string archive)
+    public static IReadOnlyDictionary<string, string> Import(string archive) =>
+        ImportWithReport(archive).Values;
+
+    /// <summary>
+    /// Imports into a fresh dictionary and reports the data keys it skipped. The dictionary is
+    /// empty of a skipped key, just as if that key had been absent from the archive.
+    /// </summary>
+    public static SettingsImportResult ImportWithReport(string archive)
     {
         var prefs = new Dictionary<string, string>(StringComparer.Ordinal);
-        Import(archive, prefs);
-        return prefs;
+        var notes = ImportWithReport(archive, prefs);
+        return new SettingsImportResult(prefs, notes);
     }
 
     private static string TransferableFeatures(string value)
@@ -435,6 +955,17 @@ public static class SettingsTransfer
         value = raw;
         return false;
     }
+}
+
+/// <summary>One key whose property-list data was skipped; the rest of the archive still imported.</summary>
+public sealed record SettingsImportNote(string Key, string Reason);
+
+/// <summary>The preferences an import produced and the data keys it skipped.</summary>
+public sealed record SettingsImportResult(
+    IReadOnlyDictionary<string, string> Values,
+    IReadOnlyList<SettingsImportNote> Notes)
+{
+    public bool HasNotes => Notes.Count > 0;
 }
 
 /// <summary>Options for validating a macOS history backup before a Windows migration.</summary>

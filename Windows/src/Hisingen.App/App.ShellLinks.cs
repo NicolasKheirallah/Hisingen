@@ -1,77 +1,223 @@
+using System.Globalization;
 using Hisingen.App.Platform;
 using Hisingen.App.Views;
 using Hisingen.Domain;
 using Hisingen.Persistence.Commands;
+using Hisingen.Persistence.Preferences;
 
 namespace Hisingen.App;
 
 public sealed partial class App
 {
     /// <summary>
-    /// P1-12: a command link can only replay one of the intents the current projection already
-    /// offered. Scope, consent, capability and confirmation stay with the shared command path.
+    /// Routes every macOS-style <c>hisingen://</c> link. Navigation is data; a command still goes
+    /// through <see cref="MainWindow.RequestRemoteCommand"/>, the shared authority, router,
+    /// verifier and provider sink. The scheme belongs to the MSIX manifest: the standalone EXE
+    /// registers nothing, so it refuses an activation explicitly instead of pretending support.
     /// </summary>
-    private async Task HandleCommandLinkAsync(CommandDeepLinkCommand command)
+    private async Task HandleShellLinkAsync(ShellDeepLink link)
     {
+        ArgumentNullException.ThrowIfNull(link);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         try
         {
             if (!await startupReady.Task.WaitAsync(timeout.Token))
             {
-                ShowCommandLinkFailure();
+                ShowShellLinkFailure();
                 return;
             }
         }
         catch (OperationCanceledException)
         {
-            ShowCommandLinkFailure();
+            ShowShellLinkFailure();
             return;
         }
 
         if (!OAuthProtocolRegistration.HasPackagedIdentity()
             || protocolRegistration?.IsRegistered != true)
         {
-            ShowCommandLinkFailure();
+            ShowPackagedLinkFailure();
             return;
         }
 
         ShowExpanded();
-        var now = lastSnapshot?.Now;
-        var target = MapCommand(command);
-        if (now is not { SelectedCarId: { Length: > 0 } vehicleId }
-            || target is not { } mapped
-            || now.CommandIntents?.GetValueOrDefault(mapped.Control) is not { } intent
-            || intent.Command != mapped.Command)
+        switch (link.Action)
+        {
+            case ShellDeepLinkAction.SelectCar:
+                if (!SelectLinkedVehicle(link.Vin, link.VehicleIndex))
+                {
+                    ShowShellLinkFailure();
+                }
+
+                break;
+            case ShellDeepLinkAction.Refresh:
+                OnRefreshRequested();
+                break;
+            case ShellDeepLinkAction.Settings:
+                window?.OpenSettings();
+                break;
+            case ShellDeepLinkAction.ToggleSettings:
+                window?.ToggleSettings();
+                break;
+            case ShellDeepLinkAction.Status:
+                window?.OpenSurface(ViewSurface.Now);
+                break;
+            case ShellDeepLinkAction.Command:
+                RequestShellCommand(link);
+                break;
+            default:
+                ShowShellLinkFailure();
+                break;
+        }
+    }
+
+    private void RequestShellCommand(ShellDeepLink link)
+    {
+        // A target VIN is resolved against the visible fleet first; an unknown VIN selects nothing
+        // and sends nothing. The command then uses the selected car's scope, never the raw URL text.
+        if (!string.IsNullOrWhiteSpace(link.Vin) && !SelectLinkedVehicle(link.Vin, null))
         {
             ShowCommandLinkFailure();
             return;
         }
 
-        window?.RequestQuickControl(intent with { VehicleId = vehicleId });
+        if (session?.SelectedScope() is not { } scope)
+        {
+            ShowCommandLinkFailure();
+            return;
+        }
+
+        if (!CommandDeepLinkMapping.TryMap(link, DefaultClimateTemperature, out var mapped))
+        {
+            ShowCommandLinkFailure();
+            return;
+        }
+
+        window?.RequestRemoteCommand(new NowCommandRequest(
+            mapped.Control, mapped.Command, mapped.Parameters,
+            RequiresValue: false, VehicleId: CarId(scope)));
     }
 
-    private static (NowQuickControl Control, CommandCase Command)? MapCommand(
-        CommandDeepLinkCommand command) => command switch
+    /// <summary>
+    /// Selects a car from a link by VIN or by its index in the visible fleet. A switch schedules
+    /// a refresh through the one selection path; the return value says whether the car is now
+    /// selected, so a command link cannot fall through to a different car.
+    /// </summary>
+    private bool SelectLinkedVehicle(string? vin, int? index)
+    {
+        var vehicles = providers?.Fleet.VisibleVehicles ?? [];
+        Hisingen.Persistence.Refresh.FleetVehicle? target = null;
+        if (!string.IsNullOrWhiteSpace(vin))
         {
-            CommandDeepLinkCommand.Lock => (NowQuickControl.Locks, CommandCase.Lock),
-            CommandDeepLinkCommand.Unlock => (NowQuickControl.Locks, CommandCase.Unlock),
-            CommandDeepLinkCommand.StartClimate => (NowQuickControl.Climate, CommandCase.StartClimate),
-            CommandDeepLinkCommand.StopClimate => (NowQuickControl.Climate, CommandCase.StopClimate),
-            CommandDeepLinkCommand.StartPreCleaning => (NowQuickControl.AirCleaning, CommandCase.StartPreCleaning),
-            CommandDeepLinkCommand.StopPreCleaning => (NowQuickControl.AirCleaning, CommandCase.StopPreCleaning),
-            CommandDeepLinkCommand.StartCharging => (NowQuickControl.Charging, CommandCase.StartChargingOverride),
-            CommandDeepLinkCommand.StopCharging => (NowQuickControl.Charging, CommandCase.StopChargingOverride),
-            CommandDeepLinkCommand.OpenWindows => (NowQuickControl.Windows, CommandCase.OpenWindows),
-            CommandDeepLinkCommand.CloseWindows => (NowQuickControl.Windows, CommandCase.CloseWindows),
-            CommandDeepLinkCommand.FlashLights => (NowQuickControl.Locate, CommandCase.FlashLights),
-            CommandDeepLinkCommand.HonkAndFlash => (NowQuickControl.Locate, CommandCase.HonkAndFlash),
-            _ => null
+            target = vehicles.FirstOrDefault(vehicle => string.Equals(
+                vehicle.Scope?.Vin, vin, StringComparison.OrdinalIgnoreCase));
+        }
+        else if (index is int position && position >= 0 && position < vehicles.Count)
+        {
+            target = vehicles[position];
+        }
+
+        if (target is not { Scope: { } scope })
+        {
+            return false;
+        }
+
+        if (providers?.Fleet.Selected is { } selected
+            && string.Equals(CarId(selected), CarId(scope), StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        SwitchCar(CarId(scope));
+        return providers?.Fleet.Selected is { } current
+            && string.Equals(CarId(current), CarId(scope), StringComparison.Ordinal);
+    }
+
+    private double DefaultClimateTemperature =>
+        TryGetPreference(PreferenceKeys.RemoteClimateTemperature, PreferenceKeys.RemoteClimateTemperature.Default);
+
+    /// <summary>
+    /// The palette's seven remote rows, each answered by the same <see cref="CommandRouter"/>
+    /// availability query the Car and tray controls use. The reason is the authority's own, so a
+    /// disabled row and a refused send cannot disagree.
+    /// </summary>
+    internal IReadOnlyList<CommandPaletteRemoteCommand> BuildCommandPaletteRemoteCommands()
+    {
+        var unavailable = commandRouter is null || ownerVerifier is null || commandSink is null
+            ? Localized("QuickControlUnavailable",
+                "Remote commands aren't connected in this session. Nothing was sent.")
+            : session?.SelectedScope() is null
+                ? Localized("QuickControlNoCar", "Select a car first. Nothing was sent.")
+                : null;
+        var climate = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["temperature"] = DefaultClimateTemperature.ToString("0.#", CultureInfo.InvariantCulture)
         };
+
+        string? Reason(CommandCase command)
+        {
+            if (unavailable is not null)
+            {
+                return unavailable;
+            }
+
+            var scope = session?.SelectedScope();
+            if (scope is null || commandRouter is not { } router || commandSink is not { } sink
+                || CommandFeature.For(command) is not { } feature)
+            {
+                return Localized("QuickControlCapability",
+                    "This car or account does not allow this command. Nothing was sent.");
+            }
+
+            try
+            {
+                if (!sink.Supports(command, scope))
+                {
+                    return Localized("QuickControlProviderUnavailable",
+                        "The selected car service cannot send this command in this build. Nothing will be sent.");
+                }
+
+                var parameters = command == CommandCase.StartClimate
+                    ? climate
+                    : new Dictionary<string, string>(StringComparer.Ordinal);
+                var request = new CommandRequest(
+                    command, scope, parameters, AppFeatures.Id(feature), command.ToString(),
+                    RequiresConfirmation: false);
+                var availability = router.Describe(request);
+                if (availability.BlockingStatus == CommandStatus.DeniedCapability
+                    && availability.GrantAvailable)
+                {
+                    return CommandDiscoveryBlocker() ?? availability.Reason ?? unavailable;
+                }
+
+                return availability.Blocked ? availability.Reason ?? unavailable : null;
+            }
+            catch (Exception exception)
+            {
+                StartupLog.Write("palette-command-availability", exception);
+                return Localized("QuickControlUnavailable",
+                    "Remote commands aren't connected in this session. Nothing was sent.");
+            }
+        }
+
+        return CommandPaletteCommands.Build(unavailable, Reason, climate);
+    }
+
+    private void ShowShellLinkFailure() =>
+        window?.ShowFailureNotice(
+            Identifier("protocol-link", "protocol link"),
+            Localized("ProtocolLinkUnavailable",
+                "That Hisingen link isn't available. Open Hisingen and try again."));
 
     private void ShowCommandLinkFailure() =>
         window?.ShowFailureNotice(
             Identifier("protocol-command", "protocol command"),
-            Localized(
-                "ProtocolCommandUnavailable",
+            Localized("ProtocolCommandUnavailable",
                 "That command isn't available for the selected car. Nothing was sent."));
+
+    private void ShowPackagedLinkFailure() =>
+        window?.ShowFailureNotice(
+            Identifier("protocol-packaged", "protocol package"),
+            Localized("ProtocolPackagedOnly",
+                "This link needs the installed Hisingen package. The standalone app does not register hisingen:// links."));
 }

@@ -537,6 +537,9 @@ internal sealed class ElectricityRateSection
             SettingsUi.Loc("Settings.Electricity.OverstayGrace", "Grace minutes"), "15");
         var amount = SettingsUi.TextBox(
             SettingsUi.Loc("Settings.Electricity.OverstayAmount", "Fee"), "0");
+        var currency = SettingsUi.TextBox(
+            SettingsUi.Loc("Settings.Electricity.OverstayCurrency", "Currency"),
+            preferences.Get(PreferenceKeys.ElectricityCurrencySymbol));
         var unit = SettingsUi.Choice(
             SettingsUi.Loc("Settings.Electricity.OverstayUnit", "Charged per"),
             new[]
@@ -571,7 +574,9 @@ internal sealed class ElectricityRateSection
                 GraceMinutes = minutes,
                 Amount = fee,
                 Unit = SettingsUi.Selected<string>(unit) ?? "per_hour",
-                CurrencySymbol = preferences.Get(PreferenceKeys.ElectricityCurrencySymbol)
+                CurrencySymbol = string.IsNullOrWhiteSpace(currency.Text)
+                    ? preferences.Get(PreferenceKeys.ElectricityCurrencySymbol)
+                    : currency.Text.Trim()
             });
             WriteRules(rules);
             RefreshRules();
@@ -581,6 +586,7 @@ internal sealed class ElectricityRateSection
             SettingsUi.Row(SettingsUi.Loc("Settings.Electricity.OverstayTarget", "Charger or location"), target),
             SettingsUi.Row(SettingsUi.Loc("Settings.Electricity.OverstayGrace", "Grace minutes"), grace),
             SettingsUi.Row(SettingsUi.Loc("Settings.Electricity.OverstayAmount", "Fee"), amount),
+            SettingsUi.Row(SettingsUi.Loc("Settings.Electricity.OverstayCurrency", "Currency"), currency),
             SettingsUi.Row(SettingsUi.Loc("Settings.Electricity.OverstayUnit", "Charged per"), unit),
             error,
             add);

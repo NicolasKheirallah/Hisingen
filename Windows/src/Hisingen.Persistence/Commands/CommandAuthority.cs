@@ -301,10 +301,32 @@ public static class CommandParameters
     public static bool Validate(
         CommandCase command,
         IReadOnlyDictionary<string, string>? parameters,
+        out string reason) =>
+        Validate(For(command), command, parameters, out reason);
+
+    /// <summary>
+    /// The same schema with the vehicle's advertised charge ranges applied. A caller that knows
+    /// the profile must use this overload so a lower target minimum or a current limit above 32 A
+    /// is not refused by a range the car did not set.
+    /// </summary>
+    public static bool Validate(
+        CommandRequest request, out string reason, VehicleChargeBounds bounds) =>
+        Validate(request.Case, request.Parameters, out reason, bounds);
+
+    public static bool Validate(
+        CommandCase command,
+        IReadOnlyDictionary<string, string>? parameters,
+        out string reason,
+        VehicleChargeBounds bounds) =>
+        Validate(For(command, bounds), command, parameters, out reason);
+
+    private static bool Validate(
+        IReadOnlyList<CommandParameterSpec> specs,
+        CommandCase command,
+        IReadOnlyDictionary<string, string>? parameters,
         out string reason)
     {
         parameters ??= Empty;
-        var specs = For(command);
         var known = new HashSet<string>(specs.Select(spec => spec.Name), StringComparer.Ordinal);
         foreach (var key in parameters.Keys)
         {
@@ -338,6 +360,31 @@ public static class CommandParameters
         reason = string.Empty;
         return true;
     }
+
+    /// <summary>The schema with charging ranges resolved from the selected vehicle.</summary>
+    public static IReadOnlyList<CommandParameterSpec> For(CommandCase command, VehicleChargeBounds bounds)
+    {
+        ArgumentNullException.ThrowIfNull(bounds);
+        var specs = For(command);
+        return command switch
+        {
+            CommandCase.SetChargeTarget => ReplaceRange(
+                specs, "percent", bounds.TargetRange.Lower, bounds.TargetRange.Upper),
+            CommandCase.SetAmpLimit or CommandCase.UpdateChargeLocationAmpLimit => ReplaceRange(
+                specs, "amps", bounds.AmperageRange.Lower, bounds.AmperageRange.Upper),
+            // A saved place may omit its current limit; a provided value is held to the vehicle's
+            // advertised range.
+            CommandCase.CreateChargeLocationAtCar => ReplaceRange(
+                specs, "amps", bounds.AmperageRange.Lower, bounds.AmperageRange.Upper),
+            _ => specs
+        };
+    }
+
+    private static IReadOnlyList<CommandParameterSpec> ReplaceRange(
+        IReadOnlyList<CommandParameterSpec> specs, string name, int minimum, int maximum) =>
+        specs.Select(spec => string.Equals(spec.Name, name, StringComparison.Ordinal)
+            ? spec with { Minimum = minimum, Maximum = maximum }
+            : spec).ToArray();
 
     private static bool Valid(CommandParameterSpec spec, string raw) => spec.Kind switch
     {
@@ -420,7 +467,7 @@ public static class CommandParameters
             [CommandCase.HonkAndFlash] = [],
             [CommandCase.HonkHorn] = [],
             [CommandCase.SetChargeTarget] = [Integer("percent", 0, 100, "50")],
-            [CommandCase.SetAmpLimit] = [Integer("amps", 6, 32, "16")],
+            [CommandCase.SetAmpLimit] = [Integer("amps", 6, 64, "16")],
             [CommandCase.StartChargingOverride] = [],
             [CommandCase.StopChargingOverride] = [],
             [CommandCase.SetGlobalChargeTimer] = Timer(),
@@ -433,18 +480,215 @@ public static class CommandParameters
             [CommandCase.CreateChargeLocationAtCar] =
             [
                 new("alias", CommandParameterKind.Text, true, MaxLength: 64, Example: "Home"),
-                Integer("amps", 6, 32, "16", required: false),
+                Integer("amps", 6, 64, "16", required: false),
                 Integer("soc", 0, 100, "40", required: false),
                 Switch("optimisedCharging", required: false)
             ],
             [CommandCase.UpdateChargeLocationAlias] = [Text("id"), new("alias", CommandParameterKind.Text, true, MaxLength: 64, Example: "Work")],
-            [CommandCase.UpdateChargeLocationAmpLimit] = [Text("id"), Integer("amps", 6, 32, "16")],
+            [CommandCase.UpdateChargeLocationAmpLimit] = [Text("id"), Integer("amps", 6, 64, "16")],
             [CommandCase.UpdateChargeLocationMinimumSoc] = [Text("id"), Integer("percent", 0, 100, "40")],
             [CommandCase.SetChargeLocationOptimisedCharging] = [Text("id"), Switch("enabled")],
             [CommandCase.DeleteChargeLocation] = [Text("id")],
             [CommandCase.StartEngine] = [Integer("minutes", 1, 15, "15")],
             [CommandCase.StopEngine] = []
         };
+    }
+}
+
+/// <summary>
+/// Charging limits resolved from the vehicle's command profile. The source app treats an
+/// advertised zero as unknown and falls back independently for each side; otherwise the car's
+/// own range is used, including a target minimum below 40 and a current limit above 32 A.
+/// </summary>
+public sealed record VehicleChargeBounds(
+    IntegerRange TargetRange,
+    IntegerRange AmperageRange,
+    int? DailyTarget = null)
+{
+    public const int FallbackTargetMinimum = 40;
+    public const int FallbackAmperageMinimum = 6;
+    public const int FallbackAmperageMaximum = 32;
+    public const int MaximumAmperage = 64;
+
+    /// <summary>The conservative range used until the car has advertised its own.</summary>
+    public static VehicleChargeBounds Fallback { get; } = new(
+        new IntegerRange(FallbackTargetMinimum, 100),
+        new IntegerRange(FallbackAmperageMinimum, FallbackAmperageMaximum));
+
+    public static VehicleChargeBounds From(
+        int? targetMinimum, int? currentMinimum, int? currentMaximum, int? dailyTarget = null)
+    {
+        var targetLow = targetMinimum is > 0
+            ? Math.Clamp(targetMinimum.Value, 1, 100)
+            : FallbackTargetMinimum;
+        var targetRange = new IntegerRange(targetLow, 100);
+
+        var ampLow = currentMinimum is > 0
+            ? Math.Clamp(currentMinimum.Value, 1, MaximumAmperage)
+            : FallbackAmperageMinimum;
+        var ampHigh = currentMaximum is > 0
+            ? Math.Clamp(currentMaximum.Value, 1, MaximumAmperage)
+            : FallbackAmperageMaximum;
+        if (ampHigh < ampLow)
+        {
+            ampHigh = ampLow;
+        }
+
+        var daily = dailyTarget is { } value
+            && value >= targetRange.Lower && value <= targetRange.Upper
+                ? value
+                : (int?)null;
+        return new VehicleChargeBounds(targetRange, new IntegerRange(ampLow, ampHigh), daily);
+    }
+
+    public bool AllowsTarget(int percent) =>
+        percent >= TargetRange.Lower && percent <= TargetRange.Upper;
+
+    public bool AllowsAmperage(int amps) =>
+        amps >= AmperageRange.Lower && amps <= AmperageRange.Upper;
+
+    /// <summary>Round target presets plus the car's daily target, matching the source card.</summary>
+    public IReadOnlyList<int> TargetPresets(int step = 10)
+    {
+        if (step <= 0)
+        {
+            return [TargetRange.Lower, TargetRange.Upper];
+        }
+
+        var values = new List<int> { TargetRange.Lower };
+        var value = ((TargetRange.Lower + step - 1) / step) * step;
+        while (value < TargetRange.Upper)
+        {
+            if (value > TargetRange.Lower)
+            {
+                values.Add(value);
+            }
+
+            value += step;
+        }
+
+        if (values[^1] != TargetRange.Upper)
+        {
+            values.Add(TargetRange.Upper);
+        }
+
+        if (DailyTarget is { } daily && !values.Contains(daily))
+        {
+            values.Add(daily);
+        }
+
+        return values.Order().ToArray();
+    }
+
+    /// <summary>The source card's whole-amp presets, kept only where this vehicle admits them.</summary>
+    public IReadOnlyList<int> AmperagePresets(IReadOnlyList<int>? candidates = null)
+    {
+        var wanted = candidates ?? [6, 8, 10, 13, 16, 20, 24, 32];
+        return wanted.Where(AllowsAmperage).Distinct().Order().ToArray();
+    }
+}
+
+/// <summary>
+/// The plain command each quick control offers, including when the car has not reported its
+/// state. Destructive or ambiguous directions stay explicit: only a command the car advertises
+/// is offered, and the authority, opt-in, grant and confirmation gates still decide delivery.
+/// </summary>
+public static class QuickCommandPolicy
+{
+    /// <summary>An unknown lock state offers Lock, the non-destructive state command.</summary>
+    public static CommandCase Locks(bool? locked) =>
+        locked == true ? CommandCase.Unlock : CommandCase.Lock;
+
+    public static CommandCase Climate(bool? active) =>
+        active == true ? CommandCase.StopClimate : CommandCase.StartClimate;
+
+    public static CommandCase AirCleaning(bool? active) =>
+        active == true ? CommandCase.StopPreCleaning : CommandCase.StartPreCleaning;
+
+    /// <summary>An unreadable lid offers the normal open command, not an invented state.</summary>
+    public static CommandCase Tailgate(DomainOpeningState state, bool supportsOpenTailgate) =>
+        state is DomainOpeningState.Open or DomainOpeningState.Ajar
+            ? CommandCase.CloseTailgate
+            : supportsOpenTailgate ? CommandCase.OpenTailgate : CommandCase.UnlockTrunk;
+
+    /// <summary>Close is the safe default when no window has reported closed.</summary>
+    public static CommandCase Windows(IReadOnlyCollection<DomainOpeningState> states) =>
+        states.Count > 0 && states.All(state => state == DomainOpeningState.Closed)
+            ? CommandCase.OpenWindows
+            : CommandCase.CloseWindows;
+
+    public static CommandCase? ChargingOverride(
+        bool overrideActive, DomainChargerConnection connection, DomainChargingState charging)
+    {
+        if (overrideActive)
+        {
+            return CommandCase.StopChargingOverride;
+        }
+
+        if (connection is DomainChargerConnection.Disconnected or DomainChargerConnection.Fault)
+        {
+            return null;
+        }
+
+        return charging is DomainChargingState.Charging or DomainChargingState.SmartCharging
+            or DomainChargingState.Discharging or DomainChargingState.Complete or DomainChargingState.Fault
+                ? null
+                : CommandCase.StartChargingOverride;
+    }
+}
+
+/// <summary>
+/// Builds StartClimate parameters from the saved preferences. A provider that does not accept a
+/// field gets no field at all: Volvo's public climate command has no arguments, and a Polestar
+/// profile that reported no temperature, front-seat, rear-seat or wheel support omits that key.
+/// </summary>
+public static class ClimateCommandParameters
+{
+    public const string Temperature = "temperature";
+    public const string FrontLeftSeat = "frontLeftSeat";
+    public const string FrontRightSeat = "frontRightSeat";
+    public const string RearLeftSeat = "rearLeftSeat";
+    public const string RearRightSeat = "rearRightSeat";
+    public const string SteeringWheel = "steeringWheel";
+
+    public static IReadOnlyDictionary<string, string> Build(
+        bool supportsTemperature,
+        bool supportsFrontSeats,
+        bool supportsRearSeats,
+        bool supportsSteeringWheel,
+        double temperatureCelsius,
+        int? frontLeftSeat = null,
+        int? frontRightSeat = null,
+        int? rearLeftSeat = null,
+        int? rearRightSeat = null,
+        int? steeringWheel = null)
+    {
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (supportsTemperature && double.IsFinite(temperatureCelsius) && temperatureCelsius > 0)
+        {
+            var normalized = Math.Round(
+                Math.Clamp(temperatureCelsius, 16d, 30d) * 2, MidpointRounding.AwayFromZero) / 2;
+            var text = normalized.ToString("0.#", CultureInfo.InvariantCulture);
+            if (CommandParameters.IsClimateTemperature(text))
+            {
+                values[Temperature] = text;
+            }
+        }
+
+        void Seat(string name, int? level, bool supported)
+        {
+            if (supported && level is >= 0 and <= 3)
+            {
+                values[name] = level.Value.ToString(CultureInfo.InvariantCulture);
+            }
+        }
+
+        Seat(FrontLeftSeat, frontLeftSeat, supportsFrontSeats);
+        Seat(FrontRightSeat, frontRightSeat, supportsFrontSeats);
+        Seat(RearLeftSeat, rearLeftSeat, supportsRearSeats);
+        Seat(RearRightSeat, rearRightSeat, supportsRearSeats);
+        Seat(SteeringWheel, steeringWheel, supportsSteeringWheel);
+        return values;
     }
 }
 
@@ -466,6 +710,7 @@ public sealed class CommandAuthority
     private readonly HashSet<(string Provider, string Account, string Vin, string Capability)> capabilities = [];
     private readonly Dictionary<(string Provider, string Account, string Vin, CommandCase Family), DateTimeOffset> cooldowns = [];
     private readonly HashSet<(string Provider, string Account, string Vin, CommandCase Family)> activeFamilies = [];
+    private readonly Dictionary<(string Provider, string Account, string Vin), VehicleChargeBounds> chargeBounds = [];
     private readonly HashSet<string> delivered = new(StringComparer.Ordinal);
     private readonly HashSet<string> observed = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTimeOffset> deliveredAt = new(StringComparer.Ordinal);
@@ -653,6 +898,39 @@ public sealed class CommandAuthority
         }
     }
 
+    /// <summary>
+    /// Records the charging range the selected vehicle advertised. The caller that owns command
+    /// discovery supplies it, so a target minimum below 40 and a current limit above 32 A pass
+    /// validation exactly where the Now and Plan controls offer them.
+    /// </summary>
+    public void SetChargeBounds(TripHistoryScope scope, VehicleChargeBounds bounds)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(bounds);
+        lock (gate)
+        {
+            chargeBounds[(scope.Provider, scope.AccountId, scope.Vin)] = bounds;
+        }
+    }
+
+    /// <summary>The range in force for one vehicle; the conservative fallback before discovery.</summary>
+    public VehicleChargeBounds ChargeBoundsFor(TripHistoryScope scope)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        lock (gate)
+        {
+            return chargeBounds.GetValueOrDefault((scope.Provider, scope.AccountId, scope.Vin))
+                ?? VehicleChargeBounds.Fallback;
+        }
+    }
+
+    private VehicleChargeBounds ChargeBoundsLocked(string provider, string account, string vin) =>
+        chargeBounds.GetValueOrDefault((provider, account, vin)) ?? VehicleChargeBounds.Fallback;
+
+    /// <summary>The selected vehicle's range; the fallback when no car is selected.</summary>
+    private VehicleChargeBounds ChargeBoundsLocked() =>
+        provider.Length == 0 ? VehicleChargeBounds.Fallback : ChargeBoundsLocked(provider, account, vin);
+
     // ---------------------------------------------------------------- queries
     // Read-only. Nothing here claims a family slot, starts a timer or performs owner verification.
 
@@ -691,6 +969,7 @@ public sealed class CommandAuthority
                 CapabilityEnabled = capabilities.Contains((request.Scope.Provider, request.Scope.AccountId,
                     request.Scope.Vin, request.Capability)),
                 RequiredFeature = request.Feature,
+                Parameters = CommandParameters.For(request.Case, ChargeBoundsFor(request.Scope)),
                 CooldownRemaining = retryAfter ?? availability.CooldownRemaining,
                 Blocked = reason is not null,
                 BlockingStatus = reason is null ? null : status,
@@ -816,7 +1095,7 @@ public sealed class CommandAuthority
 
         return new CommandCaseAvailability(
             command, command.ToString(), RemoteCommandsFeature, enabled, capabilityEnabled,
-            GrantAvailable: true, CredentialGrant.Write, CommandParameters.For(command), risk,
+            GrantAvailable: true, CredentialGrant.Write, CommandParameters.For(command, ChargeBoundsLocked()), risk,
             CommandRisk.RequiresConfirmation(command), ConfirmationReasonFor(risk),
             cooldown, remaining, undo, blocked, status, reason);
     }
@@ -872,7 +1151,8 @@ public sealed class CommandAuthority
             return "The command targets a different car than the one selected.";
         }
 
-        if (checkParameters && !CommandParameters.Validate(request, out var parameterReason))
+        if (checkParameters && !CommandParameters.Validate(
+                request.Case, request.Parameters, out var parameterReason, ChargeBoundsFor(request.Scope)))
         {
             status = CommandStatus.DeniedParameters;
             return parameterReason;

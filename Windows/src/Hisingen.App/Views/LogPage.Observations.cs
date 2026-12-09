@@ -19,7 +19,7 @@ public sealed partial class LogPage
     private void RefreshObservedSections()
     {
         var observations = context.Observations
-            .Where(item => currentRange.Contains(item.Timestamp)
+            .Where(item => (currentRange.Contains(item.Timestamp) || IsOpenWarningInPeriod(item))
                 && ObservationMatchesGroup(item.Kind)
                 && ActivityMatches(item.Kind))
             .OrderByDescending(item => item.Timestamp)
@@ -88,10 +88,23 @@ public sealed partial class LogPage
 
         var healthRows = context.BatteryHealthReadings.Where(item => currentRange.Contains(item.Timestamp))
             .OrderByDescending(item => item.Timestamp)
+            .Take(200)
             .Select(item => new LogValueRow(
                 item.Value.ToString("0.0", CultureInfo.CurrentCulture) + " " + item.Unit,
                 When(item.Timestamp),
-                item.Note ?? string.Empty));
+                item.Note ?? string.Empty))
+            .ToList();
+        // The health ledger is lifetime data. Name its newest reading even when the selected
+        // period predates it, instead of letting the range hide every health value.
+        if (context.BatteryHealthReadings.OrderBy(item => item.Timestamp).LastOrDefault() is { } latest
+            && !currentRange.Contains(latest.Timestamp))
+        {
+            healthRows.Insert(0, new LogValueRow(
+                latest.Value.ToString("0.0", CultureInfo.CurrentCulture) + " " + latest.Unit,
+                Text("LogBatteryHealthLatest", "Latest") + " · " + When(latest.Timestamp),
+                latest.Note ?? string.Empty));
+        }
+
         var showHealth = GroupIncludes(HistoryGroup.All, HistoryGroup.Status);
         SetObserved("health", showHealth
             ? observedBySection.GetValueOrDefault("health", new List<LogValueRow>())
@@ -165,6 +178,22 @@ public sealed partial class LogPage
             ? Array.Empty<LogValueRow>()
             : new LogValueRow[] { new(context.DataConfidenceNote!, Text("LogConfidenceNote", "Note")) });
     }
+
+    /// <summary>
+    /// An open episode belongs on the timeline even when it began before the selected period.
+    /// It has no end timestamp to fall inside the range, so its status is the proof.
+    /// </summary>
+    private static bool IsOpenWarning(LogObservation item) =>
+        item.Kind == LogObservationKind.Warning
+        && string.Equals(item.Value, "Active", StringComparison.OrdinalIgnoreCase);
+
+    private bool IsOpenWarningInPeriod(LogObservation item) =>
+        IsOpenWarning(item) && item.Timestamp < currentRange.End;
+
+    private bool HasOpenWarning() =>
+        context.Observations.Any(item => IsOpenWarningInPeriod(item)
+            && ObservationMatchesGroup(item.Kind)
+            && ActivityMatches(item.Kind));
 
     private static string SectionId(LogObservationKind kind) => kind switch
     {
