@@ -75,6 +75,12 @@ WRAPPER_DECL_RE = re.compile(
     r"\s*string\s*\??\s*(?:fallback\w*|label|title|format\w*|property|text|note|key)\b"
 )
 
+# A localizer passed as a delegate is the same key/fallback contract as a declared wrapper:
+# ``Func<string, string, string> text`` receives a resource key and its English fallback.
+LOCALIZER_DELEGATE_RE = re.compile(
+    r"\bFunc\s*<\s*string\s*,\s*string\s*,\s*string\s*>\s+([A-Za-z_]\w*)"
+)
+
 # Local diagnostics wrappers and the logging/telemetry receivers they forward to take English
 # event names, not copy. Property assignments and UI validation helpers such as SettingsUi.Error
 # are deliberately not matched here: their arguments may be shown to the user.
@@ -119,6 +125,52 @@ RESOURCE_KEY_RE = re.compile(
     r"(?:HisingenChart[A-Za-z0-9]+Brush|NowIcon[A-Za-z0-9]+)\Z"
 )
 
+# Values that select a preference, telemetry key, anchor, activation or wire state are
+# identifiers, not copy. UI copy is a sentence or a capitalized label; these lone lowercase
+# tokens are the app's persisted/enum values. The list is explicit so a new lowercase label
+# cannot join it silently.
+IDENTIFIER_VALUES = frozenset({
+    "abort", "above", "active", "address", "afternoon", "augmented", "awards", "below",
+    "brakes", "calculated", "car", "chargers", "charts", "clear", "climate", "compact",
+    "completed", "custom", "denmark", "development", "ellevio", "elvia", "enabled",
+    "entsoe", "evening", "export", "fail", "false", "filter", "fixture", "flat", "freshness",
+    "germany", "grand", "hidden", "history", "hood", "large", "lat", "liander", "location",
+    "log", "lon", "maintenance", "measured", "mid", "monthly", "morning", "netherlands",
+    "nickname", "norway", "now", "observations", "open", "overview", "plan", "range",
+    "registration", "relaxed", "report", "retail", "retained", "routines", "sessions",
+    "settings", "signin", "soc", "specs", "spot", "stale", "start", "state", "stop",
+    "subheadline", "summary", "sunroof", "target", "telemetry", "temperature", "test",
+    "trigger", "trip", "true", "wallbox", "warranty", "weather", "weekdays", "wide",
+    "window",
+})
+UPPER_IDENTIFIER_RE = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_?\Z")
+KEBAB_IDENTIFIER_RE = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)+\Z")
+CAMEL_IDENTIFIER_RE = re.compile(r"[a-z][a-z0-9]*(?:[A-Z][a-z0-9]*)+\Z")
+PASCAL_IDENTIFIER_RE = re.compile(r"[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+\Z")
+DOTTED_IDENTIFIER_RE = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)+\Z")
+FILE_NAME_RE = re.compile(
+    r"[\w.-]+\.(?:sqlite3|db|json|plist|xml|txt|log|png|jpe?g|gif|webp|bmp|pdf|xlsx|tsv|csv|gpx|lock)\Z",
+    re.IGNORECASE,
+)
+FILE_EXTENSION_RE = re.compile(r"(?:\.[A-Za-z0-9]+)+\Z")
+NUMBER_UNIT_RE = re.compile(
+    r"\d+(?:[.,]\d+)?\s*(?:min|h|s|km|mi|m|kg|kW|kWh|A|V|%|\u00b0C|\u00b0F|kPa|psi|bar|L)\Z"
+)
+SQL_STATEMENT_RE = re.compile(r"\b(?:SELECT|INSERT|UPDATE|DELETE|PRAGMA|CREATE|ALTER)\b", re.IGNORECASE)
+
+# A format string may contain only placeholders, numbers, punctuation and unit tokens.
+UNIT_TOKENS = frozenset({
+    "kW", "kWh", "MWh", "Wh", "W", "V", "A", "km", "km/h", "mi", "mph", "m", "m/s",
+    "min", "h", "s", "kg", "L", "l", "100km", "kWh/100km", "kWh/100mi", "mi/kWh",
+    "kPa", "psi", "bar", "%", "\u00b0C", "\u00b0F", "CO", "CO\u2082", "g", "dB",
+})
+
+
+def unit_format_only(text: str) -> bool:
+    stripped = re.sub(r"\{[^}]*\}", " ", text)
+    tokens = re.findall(r"[A-Za-z\u00b0\u2082/%]+", stripped)
+    return bool(tokens) and all(token in UNIT_TOKENS for token in tokens)
+
 WORD_RE = re.compile(r"\w")
 STRING_ESCAPE_RE = re.compile(r"\\(?:[\"\\'nrt0abfv]|u[0-9A-Fa-f]{4})")
 
@@ -154,6 +206,22 @@ def exempt(value: str) -> bool:
     if DATE_FORMAT_RE.fullmatch(text):
         return True
     if SNAKE_IDENTIFIER_RE.fullmatch(text):
+        return True
+    if (
+        text in IDENTIFIER_VALUES
+        or UPPER_IDENTIFIER_RE.fullmatch(text)
+        or KEBAB_IDENTIFIER_RE.fullmatch(text)
+        or CAMEL_IDENTIFIER_RE.fullmatch(text)
+        or PASCAL_IDENTIFIER_RE.fullmatch(text)
+        or DOTTED_IDENTIFIER_RE.fullmatch(text)
+        or FILE_NAME_RE.fullmatch(text)
+        or FILE_EXTENSION_RE.fullmatch(text)
+        or NUMBER_UNIT_RE.fullmatch(text)
+    ):
+        return True
+    if SQL_STATEMENT_RE.search(text):
+        return True
+    if unit_format_only(text):
         return True
     if RESOURCE_KEY_RE.fullmatch(text):
         return True
@@ -301,6 +369,7 @@ def wrapper_names(path: Path) -> set[str]:
     for member in partial_group(path):
         _, syntax = scan_csharp(member.read_text(encoding="utf-8", errors="replace"))
         names.update(WRAPPER_DECL_RE.findall(syntax))
+        names.update(LOCALIZER_DELEGATE_RE.findall(syntax))
     return names
 
 

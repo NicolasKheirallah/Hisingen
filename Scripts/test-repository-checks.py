@@ -26,6 +26,34 @@ def load_module(name, filename):
 localization = load_module("localization", "check-localization.py")
 sync = load_module("sync", "check-sync.py")
 notices = load_module("notices", "check-third-party-notices.py")
+windows_l10n = load_module("windows_l10n", "verify-windows-l10n.py")
+
+
+class WindowsLiteralAuditTests(unittest.TestCase):
+    def test_preference_values_identifiers_and_unit_formats_are_not_copy(self):
+        for value in (
+            "saved-charge-locations",
+            "USAGE_MODE_",
+            "startLatitude",
+            "CarCardSelector",
+            "Settings.Panel.SizeCompact",
+            ".tsv",
+            "notification-claims.sqlite3",
+            "{0:0.#} kW",
+            "5 min",
+            "SELECT COUNT(*) FROM t",
+        ):
+            self.assertFalse(windows_l10n.candidate(value), value)
+
+    def test_sentences_and_capitalized_labels_stay_copy(self):
+        for value in (
+            "Charging sessions",
+            "{0} of {1}",
+            "No signal",
+            "Compact",
+            "Battery health",
+        ):
+            self.assertTrue(windows_l10n.candidate(value), value)
 
 
 class ThirdPartyNoticeFixTests(unittest.TestCase):

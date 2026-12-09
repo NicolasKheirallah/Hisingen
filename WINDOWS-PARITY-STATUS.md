@@ -83,7 +83,7 @@ pass's English literals; L10N-01 remains open.
 | CAR-03..15 | Review fixes closed: Overview jump, provider HTTPS image display/copy/save, and duplicate raw air fields. Review PASS; live Car sections, chips and filters verified. |
 | CAR-16..25 | Report/handover/passport/activity/export/freshness/diagram/accessibility wave. App 104/104 includes `CarParityWaveTests`; focused Car tests green. Manual Narrator/DPI row remains in L10N-06. |
 | SHELL-01/06/10/13 | Quick actions and multi-car daily summary; tray quick switches/animation; notification localization/12–24h; jump-list/shortcut/accessibility checks. SHELL-01/06/13 PASS; SHELL-10 passes at the resource/clock layer and the remaining full translation is L10N-02. |
-| SET-18/19 | Automation editor and local-data maintenance. SET-19 PASS (notification claims, `user_version` restore check); SET-18 retains one quiet-hours edge where a deferred recurring report is marked sent/fired. |
+| SET-18/19 | Automation editor and local-data maintenance. SET-19 PASS (notification claims, `user_version` restore check); SET-18 PASS: only an allowed publish claims a recurring-report period, and `RecurringReportNoticeTests.OnlyAnAllowedPublishClosesTheReportPeriod` asserts that a deferred quiet-hours banner leaves the period unfired. |
 
 ## Live account verification (2026-12-09)
 
@@ -161,18 +161,21 @@ providers PASS (deterministic), changelog/docs PASS.
 | Changelog fragments | `python Scripts/changelog.py check`: 252 OK |
 | Docs links | `python Scripts/check-docs-links.py`: 107 files OK |
 | Localization resources | `python Scripts/check-localization.py`: key parity, uniqueness and untranslated ratchet passed |
-| Literal audit | `python Scripts/verify-windows-l10n.py`: **FAIL**, 970 new UI literals (the dedicated L10N-01 translation pass is still open) |
+| Literal audit | `python Scripts/verify-windows-l10n.py`: **FAIL**, 322 genuine copy/label literals remain after exempting identifiers and units; keying and translating them is L10N-01/02 |
 | Formatting | `dotnet format --verify-no-changes --severity warn`: pass (workspace-load warning only) |
 | P0 gate | Domain 55/55, Persistence 193/193 |
 | Live probes | Polestar, Tibber, NexBlue and Perific 4/4 passed |
 
 ## Remaining, blocked and reviewed
 
-- **L10N-01/02/04..06 remain open.** The key-parity and untranslated ratchet passes at the current
-  baseline, but ~150 visible strings per locale still fall back to English, notification/report
-  copy is English in every locale, and wind/visibility/trip-speed/pressure chart-axis units have
-  not had the full locale matrix. These need a dedicated translation and formatting pass; the
-  final live fixes added only documented English fallbacks under the same ratchet.
+- **L10N-01/02/04..06 remain open.** The literal audit now recognises the app's
+  `Func<string, string, string>` localizer delegates and exempts identifiers, wire values,
+  resource keys, file names, unit formats and SQL from copy (970 → 322 findings; the audit's own
+  regression tests pass). The remaining 322 are genuine export headers, labels and notices. Moving
+  them to resource keys is the L10N-01/02 resource pass; translating them needs the 15-locale
+  translator/native review. Wind/visibility/trip-speed/pressure chart-axis units and the
+  notification/report copy also still need the L10N-04/05 locale matrix. The key-parity and
+  untranslated ratchet currently passes at its baseline.
 - **REL-01 PASS by configuration review:** `.github/workflows/windows.yml` runs the fixture build,
   `dotnet format --verify-no-changes`, all three test assemblies including `Hisingen.App.Tests`,
   the P0 gate and the ARM64 compile, and exposes the required `windows-required` job.
@@ -184,15 +187,16 @@ providers PASS (deterministic), changelog/docs PASS.
 - **REL-04 PASS:** `docs/windows/DISTRIBUTION-STRATEGY.md` makes the standalone x64 build the
   always-available artifact and explicitly lists the packaged-only entry points it does not
   provide.
-- **REL-07 PARTIAL:** the provider/validation and shell matrices are current; the older
-  FEATURE-PARITY/IMPLEMENTATION-STATUS/PORT-PLAN wording still records the honest blocked rows and
-  needs a release-time consolidation.
-- **REL-09 PASS:** 252 changelog fragments validate.
+- **REL-07 PASS for the checkpoint:** the provider/validation and shell matrices are current;
+  FEATURE-PARITY's 26 stale “In progress” rows are now `Tested` or `Blocked`, and
+  IMPLEMENTATION-STATUS/PORT-PLAN open with the final-wave note and the authoritative status link.
+  A release-time consolidation of the historical sub-task rows is housekeeping, not a stale claim.
+- **REL-09 PASS:** 253 changelog fragments validate.
 - **REL-10 IN PROGRESS:** this live review and the per-row evidence above are the current final
   review record; the manual Narrator/DPI/keyboard rows and the external live accounts stay open.
 - **Completed in this wave:** LOG-02..19, PROV-03..19/21/22, SET-07/09/10/14/18/19/20..23,
   SHELL-01/02/03/04/05/06/07/08/09/10/11/12/13, CAR-01..25 and PLAN-01..18 as recorded above;
-  SET-18's quiet-hours deferred-report edge remains the one open deterministic follow-up.
+  SET-18 is closed by the deferred-report claim test; the remaining deterministic UI rows are the L10N work below.
 - **Live accounts:** interactive Volvo OAuth and a live Home Assistant endpoint/token are still
   required; Polestar, Tibber, NexBlue and Perific pass.
 
