@@ -150,6 +150,19 @@ public sealed partial class LogPage : Page
         };
     }
 
+    /// <summary>
+    /// Attaches a card to its host only when it is not already there. Reassigning the same
+    /// ContentControl.Content value makes WinUI try to reparent the element, which throws
+    /// "Element is already the child of another element" during a refresh.
+    /// </summary>
+    private static void AttachOnce(ContentControl host, UIElement content)
+    {
+        if (!ReferenceEquals(host.Content, content))
+        {
+            host.Content = content;
+        }
+    }
+
     public ViewNavigation Navigation { get; private set; } = ViewNavigation.Initial;
 
     public event EventHandler<ViewSurface>? NavigateRequested;

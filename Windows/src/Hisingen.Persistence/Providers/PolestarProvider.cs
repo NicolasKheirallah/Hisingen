@@ -421,8 +421,10 @@ public sealed class PolestarProvider
         var capturedEpoch = Volatile.Read(ref epoch);
         var commandToken = verifiedCommandTokens is { } verified && verified.Account == scope.AccountId
             ? verified.Write : null;
+        var advertisedCapabilities = CarData(scope)?.Equipment?.AdvertisedCapabilities;
         var details = readsServices && carDataClient is not null
-            ? carDataClient.ReadAsync(scope.Vin, token, commandToken, nowFeatures!, cancellationToken)
+            ? carDataClient.ReadAsync(
+                scope.Vin, token, commandToken, nowFeatures!, cancellationToken, advertisedCapabilities)
             : null;
         var extras = readsServices && nowClient is not null
             ? await nowClient.ReadDetailedAsync(scope.Vin, token, nowFeatures!, cancellationToken)
@@ -438,7 +440,12 @@ public sealed class PolestarProvider
                 token = await AccessTokenAsync(scope.AccountId, CredentialGrant.Read, cancellationToken,
                     rejectedToken: token).ConfigureAwait(false);
                 read = await carDataClient!.ReadAsync(scope.Vin, token, commandToken, nowFeatures!,
-                    cancellationToken).ConfigureAwait(false);
+                    cancellationToken, advertisedCapabilities).ConfigureAwait(false);
+                if (read.UnauthorizedStatus is 401 or 403)
+                {
+                    throw new PolestarProviderException(
+                        "The renewed Polestar grant was rejected.", read.UnauthorizedStatus);
+                }
             }
 
             // The single health read belongs to the Now client; keep its decoded detail beside the
@@ -725,6 +732,8 @@ public sealed class PolestarProvider
             {
                 carData.Remove(scope);
             }
+
+            carDataClient?.Reset();
         }
     }
 

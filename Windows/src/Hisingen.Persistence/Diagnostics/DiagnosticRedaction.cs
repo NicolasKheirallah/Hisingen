@@ -30,13 +30,27 @@ public static class DiagnosticRedaction
         .ThenBy(alias => alias, StringComparer.Ordinal)
         .ToArray();
 
-    public static string SingleLine(string? message)
+    public static string SingleLine(string? message) => Sanitize(message, redactTokens: true);
+
+    /// <summary>
+    /// Sanitizes a known diagnostic label (a stage name or exception type). It still removes
+    /// paths, VINs and credential assignments, but it does not treat a long identifier as a
+    /// bearer token: names such as "notification-register" and "HttpRequestException" are the
+    /// labels a support log needs to keep.
+    /// </summary>
+    public static string Label(string? value) => Sanitize(value, redactTokens: false);
+
+    private static string Sanitize(string? message, bool redactTokens)
     {
         var line = (message ?? string.Empty).Replace('\r', ' ').Replace('\n', ' ');
         line = Path.Replace(line, "[path]");
         line = Vin.Replace(line, "[vin]");
         line = RedactCredentialValues(line, "[redacted]");
-        line = Token.Replace(line, "[redacted]");
+        if (redactTokens)
+        {
+            line = Token.Replace(line, "[redacted]");
+        }
+
         return line.Length <= 240 ? line : line[..240] + "...";
     }
 

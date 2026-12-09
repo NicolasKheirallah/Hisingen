@@ -1,8 +1,10 @@
 using System.Web;
 using Hisingen.Domain;
+using Hisingen.Persistence.Commands;
 using Hisingen.Persistence.Providers;
 using Hisingen.Persistence.Refresh;
 using Hisingen.Persistence.Security;
+using Hisingen.Persistence.Trips;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Hisingen.Persistence.Tests;
@@ -823,6 +825,78 @@ public sealed class VolvoProviderTests
         provider.SignOut(Account);
         Assert.IsNull(store.Read(new CredentialScope("volvo", Account, CredentialGrant.Write)));
         Assert.IsNull(store.Read(new CredentialScope("volvo", Account, CredentialGrant.Identity)));
+    }
+
+    [TestMethod]
+    public async Task AnOrdinaryReadSignInKeepsTheSeparatelyAuthorizedCommandGrant()
+    {
+        var provider = NewProvider(out var transport, out var store, out _);
+        await SignInAsync(provider, transport);
+        transport.Set("/oauth/userinfo", Ok("""{"sub":"subject-one"}"""));
+        transport.Set("/command-list", Ok("""{"data":[{"command":"LOCK"}]}"""));
+        transport.Set("/oauth/token", Ok("""
+            {"access_token":"write-access","refresh_token":"write-refresh","expires_in":3600,
+             "scope":"openid conve:commands conve:lock"}
+            """));
+        var commandSignIn = await provider.BeginCommandSignInAsync(Account, Redirect, ["conve:lock"]);
+        var commandAccount = await provider.CompleteSignIn(
+            $"{Redirect}?code=write-code&state={commandSignIn.State}", commandSignIn.Verifier);
+        Assert.IsTrue(commandAccount.GrantedScopes.Contains("conve:lock", StringComparer.Ordinal));
+
+        var read = new CredentialScope("volvo", Account, CredentialGrant.Read);
+        var write = new CredentialScope("volvo", Account, CredentialGrant.Write);
+        var identity = new CredentialScope("volvo", Account, CredentialGrant.Identity);
+        Assert.IsNotNull(store.Read(write));
+        Assert.AreEqual("subject-one", store.Read(identity));
+        Assert.IsTrue(provider.StoredCommandScopes(Account).Contains("conve:lock", StringComparer.Ordinal));
+
+        // A later ordinary read sign-in must not revoke the independent command authorization.
+        await SignInAsync(provider, transport);
+
+        Assert.AreEqual("fixture-refresh-token-not-real", store.Read(read));
+        Assert.IsNotNull(store.Read(write));
+        Assert.AreEqual("subject-one", store.Read(identity));
+        Assert.IsTrue(provider.StoredCommandScopes(Account).Contains("conve:lock", StringComparer.Ordinal));
+
+        // The preserved command grant still authorizes a real send after that read sign-in.
+        transport.Set("/oauth/token", Ok("""
+            {"access_token":"rotated-access","refresh_token":"rotated-refresh","expires_in":3600}
+            """));
+        transport.Set("/oauth/userinfo", Ok("""{"sub":"subject-one"}"""));
+        transport.Set("/command-list", Ok("""{"data":[{"command":"LOCK"}]}"""));
+        transport.Set("/command/lock", Ok("""{"data":{"invokeStatus":"COMPLETED"}}"""));
+        var sink = provider.CreateCommandSink();
+        var delivery = await sink.SendAsync(
+            CommandCase.Lock, new TripHistoryScope("volvo", Account, FixtureVin),
+            new Dictionary<string, string>(), CredentialGrant.Write, CancellationToken.None);
+
+        Assert.IsTrue(delivery.Accepted);
+        StringAssert.StartsWith(delivery.RemoteReceipt!, "volvo-acknowledged-");
+        StringAssert.Contains(store.Read(write)!, "rotated-refresh");
+    }
+
+    [TestMethod]
+    public async Task SignOutAfterCommandAuthorizationClearsBothGrants()
+    {
+        var provider = NewProvider(out var transport, out var store, out _);
+        await SignInAsync(provider, transport);
+        transport.Set("/oauth/userinfo", Ok("""{"sub":"subject-one"}"""));
+        transport.Set("/command-list", Ok("""{"data":[{"command":"LOCK"}]}"""));
+        transport.Set("/oauth/token", Ok("""
+            {"access_token":"write-access","refresh_token":"write-refresh","expires_in":3600,
+             "scope":"openid conve:commands conve:lock"}
+            """));
+        var commandSignIn = await provider.BeginCommandSignInAsync(Account, Redirect, ["conve:lock"]);
+        await provider.CompleteSignIn(
+            $"{Redirect}?code=write-code&state={commandSignIn.State}", commandSignIn.Verifier);
+        Assert.IsTrue(provider.StoredCommandScopes(Account).Count > 0);
+
+        Assert.AreEqual(1, provider.SignOut(Account));
+
+        Assert.IsNull(store.Read(new CredentialScope("volvo", Account, CredentialGrant.Read)));
+        Assert.IsNull(store.Read(new CredentialScope("volvo", Account, CredentialGrant.Write)));
+        Assert.IsNull(store.Read(new CredentialScope("volvo", Account, CredentialGrant.Identity)));
+        Assert.IsEmpty(provider.StoredCommandScopes(Account));
     }
 
     [TestMethod]

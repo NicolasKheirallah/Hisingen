@@ -138,6 +138,11 @@ public static class PreferenceKeys
         new("panel_size", "standard",
             value => value is "compact" or "standard" or "wide" or "large" or "grand" ? value : "standard", true);
 
+    /// <summary>The expanded window frame, stored as "x,y,width,height". Device-local and not
+    /// transferable, like the floating panel frame.</summary>
+    public static readonly PreferenceDescriptor<string> MainWindowFrame =
+        new("main_window_frame_v1", string.Empty, CoerceWindowFrame);
+
     public static readonly PreferenceDescriptor<string> ContentDensity =
         new("content_density", "standard",
             value => value is "compact" or "standard" or "relaxed" ? value : "standard", true);
@@ -305,9 +310,28 @@ public static class PreferenceKeys
 
     private static readonly string[] TransferablePrefixes = ["notify_", "remote_", "night_", "electricity_", "theme_for_"];
 
+    private static string CoerceWindowFrame(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return string.Empty;
+        }
+
+        var parts = value.Split(',');
+        return parts.Length == 4
+            && int.TryParse(parts[0], out _)
+            && int.TryParse(parts[1], out _)
+            && int.TryParse(parts[2], out var width)
+            && int.TryParse(parts[3], out var height)
+            && width > 0
+            && height > 0
+                ? value
+                : string.Empty;
+    }
+
     private static IEnumerable<IPreferenceDescriptor> AllDescriptors =>
     [
-        TimeFormat, InterfaceLanguage, AppearanceMode, AppTheme, PanelSize, ContentDensity, FloatingChargingPanel, DistanceUnit,
+        TimeFormat, InterfaceLanguage, AppearanceMode, AppTheme, PanelSize, MainWindowFrame, ContentDensity, FloatingChargingPanel, DistanceUnit,
         TemperatureUnit, TyrePressureUnit, ChargingStats, TrayStatusIcon, TrayVehicleTooltip, TaskbarChargingProgress,
         FuelVolumeUnit, FuelEconomyUnit, EnergyConsumptionUnit,
         CarRenderAngle, NowLimitStep, ElectricityPricePerKwh, ElectricityCurrencySymbol, ElectricityIncludesVat,

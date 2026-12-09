@@ -56,6 +56,13 @@ public sealed class HomeChargingSessionSinkTests
 
         Assert.IsFalse(store.ImportChargingSession(Vehicle, overlapping));
         Assert.AreEqual(1, store.Count(Vehicle, HistoryKind.ChargingSession));
+        using (var document = JsonDocument.Parse(
+            store.Read(Vehicle, HistoryKind.ChargingSession).Single().Payload))
+        {
+            var root = document.RootElement;
+            Assert.AreEqual(14, root.GetProperty("wallboxEnergyKwh").GetDouble(), 0.001);
+            Assert.AreEqual("EH123", root.GetProperty("wallboxChargerID").GetString());
+        }
 
         Assert.IsTrue(store.ImportChargingSession(Vehicle, Session(Start.AddHours(4), Start.AddHours(5), 4)));
         Assert.AreEqual(2, store.Count(Vehicle, HistoryKind.ChargingSession));
@@ -72,6 +79,13 @@ public sealed class HomeChargingSessionSinkTests
 
         Assert.IsFalse(store.ImportChargingSession(Vehicle, Session(Start, Start.AddHours(2), 10)));
         Assert.AreEqual(1, store.Count(Vehicle, HistoryKind.ChargingSession));
+        using var document = JsonDocument.Parse(
+            store.Read(Vehicle, HistoryKind.ChargingSession).Single().Payload);
+        var root = document.RootElement;
+        Assert.AreEqual(10, root.GetProperty("wallboxEnergyKwh").GetDouble(), 0.001);
+        Assert.AreEqual("EH123", root.GetProperty("wallboxChargerID").GetString());
+        Assert.AreEqual(9.5, root.GetProperty("energyKwh").GetDouble(), 0.001);
+        Assert.IsTrue(root.GetProperty("energyKwhKnown").GetBoolean());
     }
 
     [TestMethod]

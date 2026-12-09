@@ -1,0 +1,1 @@
+- **A successful car gallery refresh is no longer recorded as a warning.** Listing the available renders is diagnostic information, so it goes to the informational log and no longer appears beside real failures.

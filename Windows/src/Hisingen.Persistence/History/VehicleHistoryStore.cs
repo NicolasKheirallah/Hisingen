@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Hisingen.Domain;
 using Hisingen.Persistence.Preferences;
 using Hisingen.Persistence.Storage;
@@ -253,25 +254,39 @@ public sealed partial class VehicleHistoryStore
         }
 
         command.CommandText = $"""
-            SELECT payload FROM history_records
+            SELECT id, payload FROM history_records
             WHERE {ScopeFilter} AND kind = $kind
             ORDER BY recorded_ticks DESC, id DESC LIMIT 10000
             """;
         command.Parameters.AddWithValue("$kind", (int)HistoryKind.ChargingSession);
-        var import = new ChargingSessionImportSet();
+        var stored = new List<StoredChargingRow>();
         using (var reader = command.ExecuteReader())
         {
             while (reader.Read())
             {
-                if (StoredChargingSession(reader.GetString(0), session.ChargerId) is { } stored)
+                if (StoredChargingRow.TryRead(reader.GetInt64(0), reader.GetString(1)) is { } row)
                 {
-                    import.Import(stored);
+                    stored.Add(row);
                 }
             }
         }
 
-        if (!import.Import(session))
+        // One physical charge is one row: an exact key updates that row, an overlapping report
+        // from this charger enriches the vehicle's row, and only a genuinely new charge inserts.
+        var match = stored.FirstOrDefault(row => row.Overlaps(session));
+        if (match.RecordId != 0)
         {
+            if (match.HasSameFigures(session))
+            {
+                transaction.Commit();
+                return false;
+            }
+
+            command.Parameters.Clear();
+            command.CommandText = "UPDATE history_records SET payload = $payload WHERE id = $id";
+            command.Parameters.AddWithValue("$id", match.RecordId);
+            command.Parameters.AddWithValue("$payload", match.MergedWith(session));
+            command.ExecuteNonQuery();
             transaction.Commit();
             return false;
         }
@@ -305,43 +320,82 @@ public sealed partial class VehicleHistoryStore
         return true;
     }
 
-    /// <summary>A stored session as the import set sees it. A row written from vehicle telemetry
-    /// has no charger id, so it takes this import's charger: both describe the same plug-in.</summary>
-    private static NormalizedChargingSession? StoredChargingSession(string payload, string fallbackChargerId)
+    private readonly record struct StoredChargingRow(
+        long RecordId,
+        string Payload,
+        DateTimeOffset StartedAt,
+        DateTimeOffset EndedAt,
+        string? ChargerId,
+        double? WallboxEnergyKwh)
     {
-        try
+        public static StoredChargingRow? TryRead(long recordId, string payload)
         {
-            using var document = JsonDocument.Parse(payload);
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object
-                || !root.TryGetProperty("startedAt", out var startedHolder)
-                || startedHolder.ValueKind != JsonValueKind.String
-                || !DateTimeOffset.TryParse(startedHolder.GetString(), CultureInfo.InvariantCulture,
-                    DateTimeStyles.RoundtripKind, out var started)
-                || !root.TryGetProperty("endedAt", out var endedHolder)
-                || endedHolder.ValueKind != JsonValueKind.String
-                || !DateTimeOffset.TryParse(endedHolder.GetString(), CultureInfo.InvariantCulture,
-                    DateTimeStyles.RoundtripKind, out var ended)
-                || ended <= started)
+            try
+            {
+                using var document = JsonDocument.Parse(payload);
+                var root = document.RootElement;
+                if (root.ValueKind != JsonValueKind.Object
+                    || !root.TryGetProperty("startedAt", out var startedHolder)
+                    || startedHolder.ValueKind != JsonValueKind.String
+                    || !DateTimeOffset.TryParse(startedHolder.GetString(), CultureInfo.InvariantCulture,
+                        DateTimeStyles.RoundtripKind, out var started)
+                    || !root.TryGetProperty("endedAt", out var endedHolder)
+                    || endedHolder.ValueKind != JsonValueKind.String
+                    || !DateTimeOffset.TryParse(endedHolder.GetString(), CultureInfo.InvariantCulture,
+                        DateTimeStyles.RoundtripKind, out var ended)
+                    || ended <= started)
+                {
+                    return null;
+                }
+
+                var charger = root.TryGetProperty("wallboxChargerID", out var chargerHolder)
+                    && chargerHolder.ValueKind == JsonValueKind.String
+                    && chargerHolder.GetString() is { Length: > 0 } id
+                        ? id : null;
+                var wallboxEnergy = root.TryGetProperty("wallboxEnergyKwh", out var energyHolder)
+                    && energyHolder.ValueKind == JsonValueKind.Number
+                    && energyHolder.TryGetDouble(out var kwh)
+                    && double.IsFinite(kwh) && kwh > 0
+                        ? kwh : null;
+                return new StoredChargingRow(recordId, payload, started, ended, charger, wallboxEnergy);
+            }
+            catch (JsonException)
             {
                 return null;
             }
-
-            var energy = root.TryGetProperty("energyKwh", out var energyHolder)
-                && energyHolder.ValueKind == JsonValueKind.Number
-                && energyHolder.TryGetDouble(out var kwh)
-                && double.IsFinite(kwh) && kwh > 0
-                    ? kwh : 0;
-            var charger = root.TryGetProperty("wallboxChargerID", out var chargerHolder)
-                && chargerHolder.ValueKind == JsonValueKind.String
-                && chargerHolder.GetString() is { Length: > 0 } id
-                    ? id : fallbackChargerId;
-            return NormalizedChargingSession.Measured(
-                ChargerKind.HomeAssistant, charger, started, ended, energy);
         }
-        catch (JsonException)
+
+        /// <summary>A vehicle row has no charger id and accepts the report from this plug-in;
+        /// two different non-null charger ids are different physical chargers.</summary>
+        public bool Overlaps(NormalizedChargingSession session) =>
+            (ChargerId is null || string.Equals(ChargerId, session.ChargerId, StringComparison.Ordinal))
+            && StartedAt < session.EndedAt && session.StartedAt < EndedAt;
+
+        public bool HasSameFigures(NormalizedChargingSession session) =>
+            string.Equals(ChargerId, session.ChargerId, StringComparison.Ordinal)
+            && WallboxEnergyKwh is { } energy
+            && Math.Abs(energy - session.EnergyKwh) < 0.0005;
+
+        public string MergedWith(NormalizedChargingSession session)
         {
-            return null;
+            var root = JsonNode.Parse(Payload) as JsonObject
+                ?? throw new InvalidDataException("The charging session payload is not an object.");
+            root["wallboxEnergyKwh"] = session.EnergyKwh;
+            root["wallboxChargerID"] = session.ChargerId;
+            root["wallboxEndedAt"] = session.EndedAt;
+            root["hasWallbox"] = true;
+            var direct = string.Equals(root["source"]?.GetValue<string>(), "directCharger",
+                StringComparison.Ordinal);
+            var hasEnergy = root["energyKwh"] is JsonValue energy
+                && energy.TryGetValue<double>(out var current) && current > 0;
+            if (!hasEnergy || direct)
+            {
+                root["energyKwh"] = session.EnergyKwh;
+                root["energyKwhKnown"] = true;
+            }
+
+            root["place"] ??= "home";
+            return root.ToJsonString();
         }
     }
 

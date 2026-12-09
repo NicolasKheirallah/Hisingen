@@ -217,40 +217,29 @@ public sealed partial class TripHistoryStore
 
         using var connection = OpenConnection(connectionString);
         var requestedLimit = Math.Min(limit, MaximumTripsPerRead);
-        var trips = new List<DetectedTrip>(Math.Min(requestedLimit, 1_000));
-        var accumulator = new ReverseTripAccumulator(scope.Vin, completed =>
-        {
-            trips.Add(completed);
-            return trips.Count >= requestedLimit;
-        });
+        var readings = new List<TripReading>(Math.Min(requestedLimit * 32, 32_768));
         (long Ticks, long Id)? cursor = null;
         while (true)
         {
-            var readings = ReadTripPage(connection, scope, since, cursor);
-            if (readings.Count == 0)
+            var page = ReadTripPage(connection, scope, since, cursor);
+            if (page.Count == 0)
             {
-                accumulator.Finish();
                 break;
             }
 
-            foreach (var reading in readings)
-            {
-                if (accumulator.Add(reading))
-                {
-                    return trips;
-                }
-            }
-
-            var last = readings[^1];
+            readings.AddRange(page);
+            var last = page[^1];
             cursor = (last.Timestamp.UtcTicks, last.Id);
-            if (readings.Count < TripReadPageSize)
+            if (page.Count < TripReadPageSize)
             {
-                accumulator.Finish();
                 break;
             }
         }
 
-        return trips;
+        // The domain segmenter owns the counter-source rules: it keeps one distance source
+        // across whole-kilometre odometer ticks, reconciles long movement gaps and only emits
+        // consumption when a counter actually advanced.
+        return TripSegmentation.Detect(readings, scope.Vin, requestedLimit, includeReconciledGaps: true);
     }
 
     public int Prune(TripHistoryScope scope, DateTimeOffset cutoff)
@@ -302,7 +291,7 @@ public sealed partial class TripHistoryStore
         (long Ticks, long Id)? cursor)
     {
         var cursorFilter = cursor.HasValue
-            ? " AND (recorded_ticks < $cursorTicks OR (recorded_ticks = $cursorTicks AND id < $cursorId))"
+            ? " AND (recorded_ticks > $cursorTicks OR (recorded_ticks = $cursorTicks AND id > $cursorId))"
             : string.Empty;
         var timeFilter = since.HasValue ? " AND recorded_ticks >= $since" : string.Empty;
         using var command = connection.CreateCommand();
@@ -315,7 +304,7 @@ public sealed partial class TripHistoryStore
                 CASE WHEN (SELECT persist_location FROM privacy) = 1 THEN longitude END
             FROM trip_samples WHERE {ScopeFilter}{timeFilter}{cursorFilter}
                 AND COALESCE((SELECT pending_erase FROM privacy), 0) <> 2
-            ORDER BY recorded_ticks DESC, id DESC LIMIT $limit
+            ORDER BY recorded_ticks ASC, id ASC LIMIT $limit
             """;
         BindScope(command, scope);
         command.Parameters.AddWithValue("$limit", TripReadPageSize);
@@ -367,104 +356,4 @@ public sealed partial class TripHistoryStore
     private static bool CountersDiffer(TripReading first, TripReading second) =>
         first.OdometerKm != second.OdometerKm || first.TripAutomaticKm != second.TripAutomaticKm
         || first.TripManualKm != second.TripManualKm;
-
-    private sealed class ReverseTripAccumulator
-    {
-        private const double MinimumDistanceKm = 0.05;
-        private const double MaximumDistanceKm = 2_000;
-        private static readonly TimeSpan MaximumGap = TimeSpan.FromMinutes(45);
-        private readonly Func<DetectedTrip, bool> completed;
-        private readonly string vin;
-        private TripReading? oldest;
-        private TripReading? newest;
-        private bool hasMovement;
-        private double distanceKm;
-        private SampleAverage consumption;
-        private SampleAverage temperature;
-
-        public ReverseTripAccumulator(string vin, Func<DetectedTrip, bool> completed)
-        {
-            this.vin = vin;
-            this.completed = completed;
-        }
-
-        public bool Add(TripReading reading)
-        {
-            if (oldest is not { } newer)
-            {
-                oldest = newest = reading;
-                return false;
-            }
-
-            var gap = newer.Timestamp - reading.Timestamp;
-            var distance = PlausibleDelta(reading.OdometerKm, newer.OdometerKm)
-                ?? PlausibleDelta(reading.TripAutomaticKm, newer.TripAutomaticKm)
-                ?? PlausibleDelta(reading.TripManualKm, newer.TripManualKm);
-            if (distance is null || gap < TimeSpan.Zero || gap > MaximumGap)
-            {
-                var enough = Finish();
-                oldest = newest = reading;
-                return enough;
-            }
-
-            hasMovement = true;
-            distanceKm += distance.Value;
-            if (gap > TimeSpan.Zero)
-            {
-                consumption.Add(newer.AverageConsumption ?? reading.AverageConsumption);
-                temperature.Add(newer.AmbientTemperatureCelsius ?? reading.AmbientTemperatureCelsius);
-            }
-
-            oldest = reading;
-            return false;
-        }
-
-        public bool Finish()
-        {
-            if (!hasMovement || oldest is not { } first || newest is not { } last)
-            {
-                Reset();
-                return false;
-            }
-
-            var trip = new DetectedTrip(
-                FormattableString.Invariant($"{first.Id}-{last.Id}"), vin,
-                first.Timestamp, last.Timestamp, distanceKm, consumption.Value, temperature.Value,
-                first.Latitude, first.Longitude, last.Latitude, last.Longitude);
-            Reset();
-            return completed(trip);
-        }
-
-        private void Reset()
-        {
-            oldest = newest = null;
-            hasMovement = false;
-            distanceKm = 0;
-            consumption = default;
-            temperature = default;
-        }
-
-        private static double? PlausibleDelta(double? start, double? end)
-        {
-            var delta = end - start;
-            return delta is >= MinimumDistanceKm and < MaximumDistanceKm ? delta : null;
-        }
-
-        private struct SampleAverage
-        {
-            private double total;
-            private int count;
-
-            public readonly double? Value => count > 0 ? total / count : null;
-
-            public void Add(double? sample)
-            {
-                if (sample is { } value)
-                {
-                    total += value;
-                    count++;
-                }
-            }
-        }
-    }
 }

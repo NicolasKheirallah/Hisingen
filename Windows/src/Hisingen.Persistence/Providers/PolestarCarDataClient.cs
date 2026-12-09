@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using Hisingen.Domain;
@@ -11,21 +12,34 @@ namespace Hisingen.Persistence.Providers;
 /// duplicates that call. Each remaining read is behind its feature switch and fails on its own.
 /// </summary>
 internal sealed class PolestarCarDataClient(
-    PolestarCommandClient transport, Action<string>? diagnostics = null, Func<string>? locale = null)
+    PolestarCommandClient transport, Action<string>? diagnostics = null, Func<string>? locale = null,
+    Func<DateTimeOffset>? now = null)
 {
     private const string Chronos = "/pccs.chronos.services.";
     private static readonly Uri Pccs = new(PolestarCommandClient.PccsEndpoint);
+    private static readonly TimeSpan ExceptionBackoff = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan RefusalBackoff = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan EmptyBackoff = TimeSpan.FromHours(1);
     private readonly Func<string> softwareLocale = locale ?? (() => CultureInfo.CurrentUICulture.Name);
+    private readonly Func<DateTimeOffset> clock = now ?? (() => DateTimeOffset.UtcNow);
+    // A car that does not expose an optional service keeps answering empty. Remember that per
+    // car and read so the refresh loop does not ask again every cycle or log the same absence.
+    private readonly ConcurrentDictionary<string, DateTimeOffset> backoff = new(StringComparer.Ordinal);
 
     internal async Task<PolestarCarData> ReadAsync(
         string vin, string accessToken, string? alternateAccessToken,
-        IReadOnlySet<string> features, CancellationToken cancellationToken)
+        IReadOnlySet<string> features, CancellationToken cancellationToken,
+        IReadOnlyDictionary<VehicleCapability, bool>? advertisedCapabilities = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(8));
         var token = deadline.Token;
         var unauthorizedStatus = 0;
         bool On(params AppFeature[] any) => any.Any(feature => features.Contains(AppFeatures.Id(feature)));
+        bool RefusedByVehicle(VehicleCapability capability) =>
+            advertisedCapabilities is { } capabilities
+            && capabilities.TryGetValue(capability, out var supported)
+            && !supported;
 
         Uri? c3 = null;
         try
@@ -47,6 +61,13 @@ internal sealed class PolestarCarDataClient(
             }
 
             var name = path[(path.LastIndexOf('/') + 1)..];
+            var backoffKey = vin + "/" + name;
+            var at = clock();
+            if (backoff.TryGetValue(backoffKey, out var retryAt) && retryAt > at)
+            {
+                return null;
+            }
+
             try
             {
                 var reply = await transport
@@ -58,18 +79,34 @@ internal sealed class PolestarCarDataClient(
 
                 var data = reply.Message;
                 var decoded = data is not null && ProtoMessage.TryParse(data) is { } message ? decode(message) : null;
-                if (decoded is null)
+                if (decoded is not null)
                 {
-                    // Keep provider detail out of diagnostics; only the fact of a refusal is safe.
-                    diagnostics?.Invoke(reply.Refusal is null
-                        ? name + " answered without readings"
-                        : name + " was refused by the service");
+                    backoff.TryRemove(backoffKey, out _);
+                    return decoded;
                 }
 
-                return decoded;
+                // The provider renews and replays a 401/403 once, so never suppress that retry.
+                if (reply.UnauthorizedStatus is 401 or 403)
+                {
+                    return null;
+                }
+
+                if (reply.Refusal is null)
+                {
+                    // An empty optional answer means "not reported by this car", not a failure.
+                    // Remember it for a while so the fan-out does not ask the same service every cycle.
+                    backoff[backoffKey] = at + EmptyBackoff;
+                    return null;
+                }
+
+                backoff[backoffKey] = at + RefusalBackoff;
+                // Keep provider detail out of diagnostics; only the fact of a refusal is safe.
+                diagnostics?.Invoke(name + " was refused by the service");
+                return null;
             }
             catch (Exception exception) when (Optional(exception, cancellationToken))
             {
+                backoff[backoffKey] = at + ExceptionBackoff;
                 diagnostics?.Invoke(name + " did not answer: " + exception.GetType().Name);
                 return null;
             }
@@ -92,23 +129,29 @@ internal sealed class PolestarCarDataClient(
         var equipment = Read(
             On(AppFeature.VehicleIdentity, AppFeature.SoftwareUpdates, AppFeature.BatteryDiagnostics),
             c3, "/car_information.CarInformation/GetMyCars", Vehicle(), reply => Equipment(reply, vin));
-        var softwareWanted = On(AppFeature.SoftwareUpdates, AppFeature.RemoteOta);
+        var softwareWanted = On(AppFeature.SoftwareUpdates, AppFeature.RemoteOta)
+            && !RefusedByVehicle(VehicleCapability.SoftwareStatus);
         var software = Read(softwareWanted, c3,
             "/ota_mobcache.OtaDiscoveryService/GetSoftwareInfo",
             new ProtoWriter().String(1, vin).String(2, SoftwareLocale()),
             reply => Nested(reply, 1) is { } payload ? Software(payload) : null);
         // The Scheduler is a second source of the schedule and software id. macOS asks it beside
         // GetSoftwareInfo, whose stream can be empty while a scheduled install still exists.
-        var softwareSchedule = Read(softwareWanted, c3,
+        var scheduleWanted = On(AppFeature.SoftwareUpdates, AppFeature.RemoteOta)
+            && !RefusedByVehicle(VehicleCapability.SoftwareInstallControl);
+        var softwareSchedule = Read(scheduleWanted, c3,
             "/ota_mobcache.SchedulerService/GetSchedule",
             new ProtoWriter().String(1, vin),
             reply => Nested(reply, 1) is { } scheduler ? SoftwareSchedule(scheduler) : null);
-        var trips = Read(On(AppFeature.TripMeters), c3,
-            "/services.vehiclestates.odometer.OdometerService/GetOdometer", Short(), Enveloped(Trips));
+        var trips = Read(On(AppFeature.TripMeters) && !RefusedByVehicle(VehicleCapability.TripMeters), c3,
+            "/services/vehiclestates.odometer.OdometerService/GetOdometer", Short(), Enveloped(Trips));
+        // No connectivity capability is advertised by the Windows capability producers, so this
+        // read stays feature-gated and relies on the empty/refusal stand-down to avoid a loop.
         var connectivity = Read(On(AppFeature.ConnectivityDiagnostics), c3,
             "/services.vehiclestates.dashboard.DashboardService/GetLatestDashboard", Vehicle(),
             Enveloped(Connectivity));
-        var air = Read(On(AppFeature.AirQuality, AppFeature.RemotePreCleaning), c3,
+        var air = Read(On(AppFeature.AirQuality, AppFeature.RemotePreCleaning)
+                && !RefusedByVehicle(VehicleCapability.PreCleaning), c3,
             "/services.vehiclestates.precleaning.PreCleaningService/GetPreCleaning", Short(), Enveloped(AirQuality));
         var showLocations = On(AppFeature.ChargeLocations);
         var showSchedules = On(AppFeature.ChargingSchedule, AppFeature.RemoteSchedules);
@@ -148,6 +191,9 @@ internal sealed class PolestarCarDataClient(
             return "en";
         }
     }
+
+    /// <summary>Clears per-car read stand-downs when the account signs out or changes.</summary>
+    internal void Reset() => backoff.Clear();
 
     /// <summary>GetSoftwareInfo's state and descriptions with the Scheduler's independent
     /// schedule, relative time, setter and software id. An empty info read with a live schedule

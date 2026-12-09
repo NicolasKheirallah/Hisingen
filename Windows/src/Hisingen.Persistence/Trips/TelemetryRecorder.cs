@@ -232,8 +232,11 @@ public sealed class TelemetryRecorder
             is >= 0 and <= 1_000 and { } amps ? amps : null;
         double? voltage = NowTelemetry.Number(snapshot, NowTelemetry.ChargingVoltage)
             is >= 0 and <= 2_000 and { } volts ? volts : null;
+        double? capacity = NowTelemetry.Number(snapshot, "usableBatteryCapacityKwh")
+            is > 0 and <= 500 and { } usable ? usable : null;
         return history.RecordCharging(refresh.Scope, refresh.HistoryRevision,
-            new ChargingObservation(at, state, watts, battery, current, voltage));
+            new ChargingObservation(at, state, watts, battery, current, voltage,
+                UsableBatteryCapacityKwh: capacity));
     }
 
     private static DateTimeOffset? ReportedTime(ReadingSnapshot snapshot, string key) =>

@@ -54,54 +54,26 @@ public sealed partial class App
             var instance = AppInstance.FindOrRegisterForKey(InstanceKey);
             if (instance.IsCurrent)
             {
-                return true;
-            }
-
-            // This launch is a second instance. It must not open stores, so it either hands off or exits.
-            var listener = cliRequested ? CliReplyListener.TryCreate() : null;
-            if (cliRequested && listener is null)
-            {
-                Console.Error.WriteLine(Localized(
-                    "CliReplyChannelUnavailable",
-                    "The running app could not be given a private reply channel. Nothing was sent."));
-                ProcessExitCode = (int)CliEntryPoint.ExitCode.NotSent;
-                return EndSecondLaunch(current);
-            }
-
-            if (listener is not null)
-            {
-                var command = Environment.GetCommandLineArgs().Skip(1).ToArray();
-                using var handoffTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                if (!await CliCommandSender.SendAsync(
-                    listener.PipeName, command, TimeSpan.FromSeconds(5), handoffTimeout.Token))
+                var (lease, raced) = TryAcquireInstanceLease();
+                if (lease is not null)
                 {
-                    listener.Dispose();
-                    ProcessExitCode = (int)CliEntryPoint.ExitCode.NotSent;
-                    await Console.Error.WriteLineAsync(
-                        Localized("CliHandoffUnavailable",
-                            "The running Hisingen app did not accept the command. Nothing was sent."));
-                    return EndSecondLaunch(current);
+                    instanceLease = lease;
+                    return true;
                 }
 
-                ProcessExitCode = await AwaitForwardedReplyAsync(listener);
-                listener.Dispose();
-                return EndSecondLaunch(current);
+                if (!raced)
+                {
+                    // The lock failed for a reason other than another process holding it.
+                    // Degrade to the existing AppInstance-only guard instead of exiting.
+                    return true;
+                }
+
+                // Two launches both observed themselves as current. Let the winner finish
+                // creating its window and CLI host, then hand this launch off normally.
+                await Task.Delay(TimeSpan.FromMilliseconds(750));
             }
 
-            try
-            {
-                await instance.RedirectActivationToAsync(current.GetActivatedEventArgs());
-            }
-            catch (Exception exception)
-            {
-                // The running instance may not have received this launch; do not open stores here.
-                StartupLog.Write("activation-redirect", exception);
-                listener?.Dispose();
-                ProcessExitCode = cliRequested ? (int)CliEntryPoint.ExitCode.NotSent : 0;
-                return EndSecondLaunch(current);
-            }
-
-            return EndSecondLaunch(current);
+            return await HandOffSecondLaunchAsync(instance, current, cliRequested);
         }
         catch (Exception exception)
         {
@@ -125,6 +97,83 @@ public sealed partial class App
 
             return false;
         }
+    }
+
+    /// <summary>
+    /// Opens the per-user instance lease. A sharing violation means another process owns it;
+    /// any other failure is reported and treated as a degraded single-instance guard rather
+    /// than blocking a legitimate launch.
+    /// </summary>
+    private (FileStream? Stream, bool Raced) TryAcquireInstanceLease()
+    {
+        try
+        {
+            Directory.CreateDirectory(DataDirectory);
+            var path = Path.Combine(DataDirectory, ".instance.lock");
+            return (new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None), false);
+        }
+        catch (IOException)
+        {
+            return (null, true);
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("instance-lock", exception);
+            return (null, false);
+        }
+    }
+
+    /// <summary>
+    /// This launch is a second instance. It must not open stores, so it either hands a CLI
+    /// command to the running instance or redirects its activation and exits.
+    /// </summary>
+    private async Task<bool> HandOffSecondLaunchAsync(
+        AppInstance instance, AppInstance current, bool cliRequested)
+    {
+        var listener = cliRequested ? CliReplyListener.TryCreate() : null;
+        if (cliRequested && listener is null)
+        {
+            Console.Error.WriteLine(Localized(
+                "CliReplyChannelUnavailable",
+                "The running app could not be given a private reply channel. Nothing was sent."));
+            ProcessExitCode = (int)CliEntryPoint.ExitCode.NotSent;
+            return EndSecondLaunch(current);
+        }
+
+        if (listener is not null)
+        {
+            var command = Environment.GetCommandLineArgs().Skip(1).ToArray();
+            using var handoffTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            if (!await CliCommandSender.SendAsync(
+                listener.PipeName, command, TimeSpan.FromSeconds(5), handoffTimeout.Token))
+            {
+                listener.Dispose();
+                ProcessExitCode = (int)CliEntryPoint.ExitCode.NotSent;
+                await Console.Error.WriteLineAsync(
+                    Localized("CliHandoffUnavailable",
+                        "The running Hisingen app did not accept the command. Nothing was sent."));
+                return EndSecondLaunch(current);
+            }
+
+            ProcessExitCode = await AwaitForwardedReplyAsync(listener);
+            listener.Dispose();
+            return EndSecondLaunch(current);
+        }
+
+        try
+        {
+            await instance.RedirectActivationToAsync(current.GetActivatedEventArgs());
+        }
+        catch (Exception exception)
+        {
+            // The running instance may not have received this launch; do not open stores here.
+            StartupLog.Write("activation-redirect", exception);
+            listener?.Dispose();
+            ProcessExitCode = cliRequested ? (int)CliEntryPoint.ExitCode.NotSent : 0;
+            return EndSecondLaunch(current);
+        }
+
+        return EndSecondLaunch(current);
     }
 
     /// <summary>Detaches this launch from the instance it handed off to and ends it. Always false.</summary>

@@ -172,6 +172,11 @@ public sealed partial class App
             currentInstance = null;
         }
 
+        TryRun("instance-lock-dispose", () =>
+        {
+            instanceLease?.Dispose();
+            instanceLease = null;
+        });
         TryRun("schedule-dispose", StopRefreshSchedule);
         TryRun("keep-awake-dispose", () =>
         {

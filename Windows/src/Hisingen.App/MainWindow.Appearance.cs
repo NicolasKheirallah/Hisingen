@@ -386,32 +386,47 @@ public sealed partial class MainWindow
 
     private const string MainWindowFrameKey = "main_window_frame_v1";
 
-    private static ShellRect? SavedMainWindowFrame()
+    private ShellRect? SavedMainWindowFrame()
+    {
+        var text = preferences?.Get(PreferenceKeys.MainWindowFrame);
+        if (string.IsNullOrWhiteSpace(text)
+            && OAuthProtocolRegistration.HasPackagedIdentity())
+        {
+            // Migrate the packaged-only ApplicationData value once; unpackaged builds never
+            // touch it, so they cannot turn a missing package identity into a startup warning.
+            text = ReadPackagedMainWindowFrame();
+        }
+
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        var parts = text.Split(',');
+        if (parts.Length == 4
+            && int.TryParse(parts[0], out var x)
+            && int.TryParse(parts[1], out var y)
+            && int.TryParse(parts[2], out var width)
+            && int.TryParse(parts[3], out var height)
+            && width > 0 && height > 0)
+        {
+            return new ShellRect(x, y, width, height);
+        }
+
+        return null;
+    }
+
+    private static string? ReadPackagedMainWindowFrame()
     {
         try
         {
-            if (ApplicationData.Current.LocalSettings.Values[MainWindowFrameKey] is not string text)
-            {
-                return null;
-            }
-
-            var parts = text.Split(',');
-            if (parts.Length == 4
-                && int.TryParse(parts[0], out var x)
-                && int.TryParse(parts[1], out var y)
-                && int.TryParse(parts[2], out var width)
-                && int.TryParse(parts[3], out var height)
-                && width > 0 && height > 0)
-            {
-                return new ShellRect(x, y, width, height);
-            }
+            return ApplicationData.Current.LocalSettings.Values[MainWindowFrameKey] as string;
         }
         catch (Exception exception)
         {
             StartupLog.Write("window-frame-read", exception);
+            return null;
         }
-
-        return null;
     }
 
     private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
@@ -430,8 +445,25 @@ public sealed partial class MainWindow
                 return;
             }
 
-            ApplicationData.Current.LocalSettings.Values[MainWindowFrameKey] =
-                $"{position.X},{position.Y},{size.Width},{size.Height}";
+            SaveMainWindowFrame($"{position.X},{position.Y},{size.Width},{size.Height}");
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("window-frame-save", exception);
+        }
+    }
+
+    private void SaveMainWindowFrame(string text)
+    {
+        if (preferences is { } store)
+        {
+            store.Set(PreferenceKeys.MainWindowFrame, text);
+            return;
+        }
+
+        try
+        {
+            ApplicationData.Current.LocalSettings.Values[MainWindowFrameKey] = text;
         }
         catch (Exception exception)
         {

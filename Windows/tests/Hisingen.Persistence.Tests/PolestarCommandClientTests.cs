@@ -529,7 +529,7 @@ public sealed class PolestarCommandClientTests
         string[] methods =
         [
             "GetHealth", "GetOdometer", "GetPreCleaning", "GetLatestAvailability", "GetSoftwareInfo",
-            "GetTargetSoc", "GetAmpLimit", "GetGlobalChargeTimerStream", "GetTimers"
+            "GetTargetSoc", "GetAmpLimit", "GetGlobalChargeTimerStream", "GetTimers", "GetSchedule"
         ];
         byte[] frame = new ProtoWriter().Int(1, 1).ToArray();
         var host = new Uri("https://c3.example.invalid");

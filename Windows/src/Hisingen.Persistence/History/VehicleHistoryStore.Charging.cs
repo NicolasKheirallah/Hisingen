@@ -19,7 +19,8 @@ internal readonly record struct ChargingObservation(
     double? TariffPricePerKwh = null,
     string? CurrencySymbol = null,
     string? Note = null,
-    double? OverstayFee = null);
+    double? OverstayFee = null,
+    double? UsableBatteryCapacityKwh = null);
 
 /// <summary>
 /// Optional facts a host knows about one charging session beyond the car's own telemetry. A null
@@ -84,6 +85,12 @@ public sealed partial class VehicleHistoryStore
             LocationName, WallboxEnergyKwh, WallboxCost, SpotCost, StoredCost,
             TariffPricePerKwh, CurrencySymbol, Note, OverstayFee, Place, CostManuallyEdited,
             WallboxEndedAt, ChargerId);
+
+        public double? StartBatteryPercent { get; init; }
+        public double? LastBatteryPercent { get; init; }
+        public double? UsableBatteryCapacityKwh { get; init; }
+        public double CoveredSeconds { get; init; }
+        public double? PeakPowerWatts { get; init; }
     }
 
     /// <summary>
@@ -186,8 +193,9 @@ public sealed partial class VehicleHistoryStore
         if (active is { } previous && (completed || !continuous))
         {
             var endedAt = !continuous ? previous.LastActiveAt : idle ? lastAt : observation.At;
-            var endEstimate = continuous && previous.WasActive
-                ? Integrate(previous, observation, lastAt) : previous.EnergyKwh;
+            var endEstimate = continuous
+                ? EstimateEnergy(previous, observation, lastAt, endedAt)
+                : previous.EnergyKwh;
             command.CommandText = """
                 INSERT INTO history_records (provider, account_id, vin, kind, recorded_ticks, payload)
                 VALUES ($provider, $account, $vin, $kind, $start, $payload)
@@ -230,21 +238,33 @@ public sealed partial class VehicleHistoryStore
             if (active is null)
             {
                 active = new ActiveCharge(Guid.NewGuid().ToString("N"), observation.At, observation.At,
-                    true, observation.PowerWatts, 0, 0,
+                    true, observation.PowerWatts, null, 0,
                     observation.LocationName, observation.WallboxEnergyKwh, observation.WallboxCost,
                     observation.SpotCost, observation.StoredCost, observation.TariffPricePerKwh,
-                    observation.CurrencySymbol, observation.Note, observation.OverstayFee);
+                    observation.CurrencySymbol, observation.Note, observation.OverstayFee)
+                {
+                    StartBatteryPercent = observation.BatteryPercent,
+                    LastBatteryPercent = observation.BatteryPercent,
+                    UsableBatteryCapacityKwh = observation.UsableBatteryCapacityKwh,
+                    PeakPowerWatts = observation.PowerWatts
+                };
             }
             else
             {
+                var (energy, covered) = AddInterval(active, observation, lastAt);
                 active = active with
                 {
                     LastActiveAt = observation.At,
                     WasActive = true,
                     LastPowerWatts = observation.PowerWatts,
                     IdleReports = 0,
-                    EnergyKwh = active.WasActive
-                        ? Integrate(active, observation, lastAt) : active.EnergyKwh,
+                    EnergyKwh = energy,
+                    CoveredSeconds = covered,
+                    StartBatteryPercent = active.StartBatteryPercent ?? observation.BatteryPercent,
+                    LastBatteryPercent = observation.BatteryPercent ?? active.LastBatteryPercent,
+                    UsableBatteryCapacityKwh = active.UsableBatteryCapacityKwh
+                        ?? observation.UsableBatteryCapacityKwh,
+                    PeakPowerWatts = Max(active.PeakPowerWatts, observation.PowerWatts),
                     LocationName = observation.LocationName ?? active.LocationName,
                     WallboxEnergyKwh = observation.WallboxEnergyKwh ?? active.WallboxEnergyKwh,
                     WallboxCost = observation.WallboxCost ?? active.WallboxCost,
@@ -259,11 +279,20 @@ public sealed partial class VehicleHistoryStore
         }
         else if (active is not null)
         {
+            var (energy, covered) = active.WasActive
+                ? AddInterval(active, observation, lastAt)
+                : (active.EnergyKwh, active.CoveredSeconds);
             active = active with
             {
                 WasActive = false,
                 IdleReports = idle ? active.IdleReports + 1 : 0,
-                EnergyKwh = active.WasActive ? Integrate(active, observation, lastAt) : active.EnergyKwh,
+                EnergyKwh = energy,
+                CoveredSeconds = covered,
+                StartBatteryPercent = active.StartBatteryPercent ?? observation.BatteryPercent,
+                LastBatteryPercent = observation.BatteryPercent ?? active.LastBatteryPercent,
+                UsableBatteryCapacityKwh = active.UsableBatteryCapacityKwh
+                    ?? observation.UsableBatteryCapacityKwh,
+                PeakPowerWatts = Max(active.PeakPowerWatts, observation.PowerWatts),
                 LocationName = observation.LocationName ?? active.LocationName,
                 WallboxEnergyKwh = observation.WallboxEnergyKwh ?? active.WallboxEnergyKwh,
                 WallboxCost = observation.WallboxCost ?? active.WallboxCost,
@@ -541,11 +570,66 @@ public sealed partial class VehicleHistoryStore
         }
     }
 
-    private static double? Integrate(ActiveCharge active, ChargingObservation observation, DateTimeOffset lastAt)
+    private static readonly TimeSpan MaximumIntegratableGap = TimeSpan.FromMinutes(15);
+
+    private static (double? EnergyKwh, double CoveredSeconds) AddInterval(
+        ActiveCharge active, ChargingObservation observation, DateTimeOffset lastAt)
     {
         var elapsed = observation.At - lastAt;
-        return active.EnergyKwh is { } total && elapsed <= TimeSpan.FromMinutes(15)
-            && active.LastPowerWatts is { } previousWatts && observation.PowerWatts is { } watts
-            ? total + (previousWatts + watts) / 2_000 * elapsed.TotalHours : null;
+        if (elapsed <= TimeSpan.Zero || elapsed > MaximumIntegratableGap
+            || active.LastPowerWatts is not { } previousWatts
+            || observation.PowerWatts is not { } watts
+            || !double.IsFinite(previousWatts) || !double.IsFinite(watts))
+        {
+            // A gap or a missing power sample is uncovered time, not zero energy. Keep what was
+            // already integrated and let the SoC fallback cover the remainder.
+            return (active.EnergyKwh, active.CoveredSeconds);
+        }
+
+        var energy = (active.EnergyKwh ?? 0)
+            + (Math.Max(0, previousWatts) + Math.Max(0, watts)) / 2_000 * elapsed.TotalHours;
+        return (energy, active.CoveredSeconds + elapsed.TotalSeconds);
     }
+
+    /// <summary>
+    /// The completed session energy. Observed power integration wins only when it covers enough
+    /// of the session and does not undercount the charge-level change; otherwise the SoC gain is
+    /// used, matching <c>ChargingSessionSummaryCalculator</c> on macOS. A known total is never
+    /// replaced by null.
+    /// </summary>
+    private static double? EstimateEnergy(
+        ActiveCharge active, ChargingObservation observation, DateTimeOffset lastAt, DateTimeOffset endedAt)
+    {
+        var (integrated, coveredSeconds) = active.WasActive
+            ? AddInterval(active, observation, lastAt)
+            : (active.EnergyKwh, active.CoveredSeconds);
+        var duration = Math.Max(0, (endedAt - active.StartedAt).TotalSeconds);
+        var coverage = duration > 0 ? Math.Min(1, coveredSeconds / duration) : 0;
+        var capacity = active.UsableBatteryCapacityKwh ?? observation.UsableBatteryCapacityKwh;
+        var startSoc = active.StartBatteryPercent;
+        var endSoc = Max(
+            Max(active.LastBatteryPercent, observation.BatteryPercent),
+            active.StartBatteryPercent);
+        double? socEnergy = startSoc is { } start && endSoc is { } end
+            && capacity is > 0 and { } usable && double.IsFinite(usable)
+                ? Math.Max(0, end - start) / 100 * usable
+                : null;
+
+        var undercounts = coverage < 0.90 && socEnergy is { } estimate
+            && integrated < estimate * 0.85;
+        if (integrated is > 0 && coverage >= 0.70 && !undercounts)
+        {
+            return integrated;
+        }
+
+        return socEnergy ?? integrated;
+    }
+
+    private static double? Max(double? first, double? second) => (first, second) switch
+    {
+        ({ } a, { } b) => Math.Max(a, b),
+        ({ } a, null) => a,
+        (null, { } b) => b,
+        _ => null
+    };
 }

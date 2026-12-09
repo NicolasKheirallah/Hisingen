@@ -60,6 +60,48 @@ public sealed class VehicleHistoryStoreTests
     }
 
     [TestMethod]
+    public void CompletedChargingWithoutAValidPowerPairFallsBackToSocGain()
+    {
+        var store = new VehicleHistoryStore(filePath);
+        var revision = store.BeginWriter(Vehicle)!;
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision,
+            new ChargingObservation(Epoch, DomainChargingState.Charging, 11_000, 40,
+                UsableBatteryCapacityKwh: 75)));
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision,
+            new ChargingObservation(Epoch.AddMinutes(20), DomainChargingState.Complete, null, 50)));
+
+        using var document = System.Text.Json.JsonDocument.Parse(
+            store.Read(Vehicle, HistoryKind.ChargingSession).Single().Payload);
+        var root = document.RootElement;
+        Assert.AreEqual(7.5, root.GetProperty("energyKwh").GetDouble(), 0.001);
+        Assert.IsTrue(root.GetProperty("energyKwhKnown").GetBoolean());
+    }
+
+    [TestMethod]
+    public void CompletedChargingNeverOverwritesAKnownTotalWithNull()
+    {
+        var store = new VehicleHistoryStore(filePath);
+        var revision = store.BeginWriter(Vehicle)!;
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision,
+            new ChargingObservation(Epoch, DomainChargingState.Charging, 11_000, 40,
+                UsableBatteryCapacityKwh: 75)));
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision,
+            new ChargingObservation(Epoch.AddMinutes(5), DomainChargingState.Charging, 11_000, 45,
+                UsableBatteryCapacityKwh: 75)));
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision,
+            new ChargingObservation(Epoch.AddMinutes(10), DomainChargingState.Charging, 11_000, 50,
+                UsableBatteryCapacityKwh: 75)));
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision,
+            new ChargingObservation(Epoch.AddMinutes(15), DomainChargingState.Complete, null, 50)));
+
+        using var document = System.Text.Json.JsonDocument.Parse(
+            store.Read(Vehicle, HistoryKind.ChargingSession).Single().Payload);
+        var root = document.RootElement;
+        Assert.IsTrue(root.GetProperty("energyKwhKnown").GetBoolean());
+        Assert.IsTrue(root.GetProperty("energyKwh").GetDouble() > 0);
+    }
+
+    [TestMethod]
     public void UpdatingASessionMergesOnlyTheFactsTheHostSupplies()
     {
         var store = new VehicleHistoryStore(filePath);

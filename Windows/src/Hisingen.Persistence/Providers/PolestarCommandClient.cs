@@ -204,6 +204,7 @@ public sealed class PolestarCommandClient
         var method = path[(path.LastIndexOf('/') + 1)..];
         var completion = method is "GetHealth" or "GetOdometer" or "GetPreCleaning" or "GetLatestAvailability"
             or "GetTargetSoc" or "GetAmpLimit" or "GetGlobalChargeTimerStream" or "GetTimers" or "GetSoftwareInfo"
+            or "GetSchedule"
             ? RpcCompletion.FirstSnapshot : RpcCompletion.UnaryRead;
         var result = await CallAsync(new Uri(host, path), request, vin, accessToken, token, completion)
             .ConfigureAwait(false);

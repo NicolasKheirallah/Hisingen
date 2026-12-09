@@ -593,22 +593,43 @@ public sealed class HomeAssistantClient
         ConfirmCore(receipt, observation, now ?? timing.Now);
 
     /// <summary>
-    /// Posts one Home Assistant service call and returns the answer verbatim. The body is built by
-    /// the caller and may ask for <c>return_response</c>; no success is inferred from the HTTP
-    /// status alone, and a thrown failure never carries the token or the request body.
+    /// Posts one Home Assistant service call and returns the answer verbatim. A call that wants the
+    /// action's own data must use <see cref="CallServiceForResponseAsync"/>: Home Assistant takes
+    /// <c>return_response</c> as a query flag, never as a body key. No success is inferred from the
+    /// HTTP status alone, and a thrown failure never carries the token or the request body.
     /// </summary>
     public async Task<string> CallServiceAsync(
         string domain, string service, string? jsonBody, CancellationToken cancellationToken)
+    {
+        EnsureServiceName(domain, service);
+        EnsureConfigured();
+        return await RequestAsync(
+            baseUri!, "POST", $"/api/services/{domain}/{service}", jsonBody, CurrentToken(), cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Posts one service call that asks Home Assistant for the action's own data. The
+    /// <c>return_response</c> flag is the only query the transport allows, and the client adds it
+    /// here so a caller cannot send any other query. The answer keeps Home Assistant's envelope;
+    /// the caller decodes <c>service_response</c> inside it.
+    /// </summary>
+    public async Task<string> CallServiceForResponseAsync(
+        string domain, string service, string? jsonBody, CancellationToken cancellationToken)
+    {
+        EnsureServiceName(domain, service);
+        EnsureConfigured();
+        return await RequestAsync(
+            baseUri!, "POST", $"/api/services/{domain}/{service}?return_response", jsonBody,
+            CurrentToken(), cancellationToken).ConfigureAwait(false);
+    }
+
+    private static void EnsureServiceName(string domain, string service)
     {
         if (!IsServicePart(domain) || !IsServicePart(service))
         {
             throw new ArgumentException("A Home Assistant service name is not valid.");
         }
-
-        EnsureConfigured();
-        return await RequestAsync(
-            baseUri!, "POST", $"/api/services/{domain}/{service}", jsonBody, CurrentToken(), cancellationToken)
-            .ConfigureAwait(false);
     }
 
     private static bool IsServicePart(string value)

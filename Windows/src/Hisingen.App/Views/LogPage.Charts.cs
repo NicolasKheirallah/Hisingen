@@ -218,22 +218,22 @@ public sealed partial class LogPage
             return;
         }
 
-        EfficiencyChartCard.Content = efficiencyCard;
-        MonthlyEnergyChartCard.Content = monthlyEnergyCard;
-        MonthlyCostChartCard.Content = monthlyCostCard;
-        LocationEnergyChartCard.Content = locationEnergyCard;
-        DistanceChartCard.Content = distanceCard;
-        PeakPowerChartCard.Content = peakPowerCard;
-        ChargingTimeChartCard.Content = chargingTimeCard;
-        ConsumptionTemperatureChartCard.Content = consumptionTemperatureCard;
-        TyrePressureChartCard.Content = tyrePressureCard;
-        AirQualityChartCard.Content = airQualityCard;
-        CabinTemperatureChartCard.Content = cabinTemperatureCard;
-        FuelHistoryChartCard.Content = fuelHistoryCard;
-        OdometerChartCard.Content = odometerCard;
-        MonthlyMileageChartCard.Content = monthlyMileageCard;
-        DrivingPatternChartCard.Content = drivingPatternCard;
-        BatteryHealthChartCard.Content = batteryHealthCard;
+        AttachOnce(EfficiencyChartCard, efficiencyCard);
+        AttachOnce(MonthlyEnergyChartCard, monthlyEnergyCard);
+        AttachOnce(MonthlyCostChartCard, monthlyCostCard);
+        AttachOnce(LocationEnergyChartCard, locationEnergyCard);
+        AttachOnce(DistanceChartCard, distanceCard);
+        AttachOnce(PeakPowerChartCard, peakPowerCard);
+        AttachOnce(ChargingTimeChartCard, chargingTimeCard);
+        AttachOnce(ConsumptionTemperatureChartCard, consumptionTemperatureCard);
+        AttachOnce(TyrePressureChartCard, tyrePressureCard);
+        AttachOnce(AirQualityChartCard, airQualityCard);
+        AttachOnce(CabinTemperatureChartCard, cabinTemperatureCard);
+        AttachOnce(FuelHistoryChartCard, fuelHistoryCard);
+        AttachOnce(OdometerChartCard, odometerCard);
+        AttachOnce(MonthlyMileageChartCard, monthlyMileageCard);
+        AttachOnce(DrivingPatternChartCard, drivingPatternCard);
+        AttachOnce(BatteryHealthChartCard, batteryHealthCard);
 
         if (efficiencyVisible)
         {

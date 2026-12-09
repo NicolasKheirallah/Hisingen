@@ -307,7 +307,7 @@ public sealed partial class LogPage
             var section = new LogObservationSection();
             section.SetContent(title, Array.Empty<LogValueRow>(), NotReported + ".");
             observedSections[id] = section;
-            host.Content = section;
+            AttachOnce(host, section);
         }
 
         Add("fuel", FuelSection, Text("LogFuelHeading", "Fuel fill-ups"));

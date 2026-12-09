@@ -409,6 +409,32 @@ public sealed class TripHistoryStoreTests
     }
 
     [TestMethod]
+    public void WholeKilometreOdometerAndFractionalTripMeterAreNotDoubleCounted()
+    {
+        var store = new TripHistoryStore(filePath);
+        Record(store, Vehicle, new TripSample(Epoch, OdometerKm: 1_000, TripAutomaticKm: 0));
+        Record(store, Vehicle, new TripSample(Epoch.AddMinutes(1), OdometerKm: 1_000, TripAutomaticKm: 0.1));
+        Record(store, Vehicle, new TripSample(Epoch.AddMinutes(2), OdometerKm: 1_000, TripAutomaticKm: 0.2));
+        Record(store, Vehicle, new TripSample(Epoch.AddMinutes(3), OdometerKm: 1_001, TripAutomaticKm: 0.3));
+        Record(store, Vehicle, new TripSample(Epoch.AddMinutes(4), OdometerKm: 1_001, TripAutomaticKm: 0.4));
+
+        var trip = store.ReadTrips(Vehicle).Single();
+        Assert.AreEqual(0.4, trip.DistanceKm, 0.0001);
+    }
+
+    [TestMethod]
+    public void ReconciledLongGapProducesOneReportedTrip()
+    {
+        var store = new TripHistoryStore(filePath);
+        Record(store, Vehicle, new TripSample(Epoch, OdometerKm: 1_000));
+        Record(store, Vehicle, new TripSample(Epoch.AddMinutes(60), OdometerKm: 1_005));
+
+        var trip = store.ReadTrips(Vehicle).Single();
+        Assert.IsTrue(trip.IsReconciledGap);
+        Assert.AreEqual(5d, trip.DistanceKm);
+    }
+
+    [TestMethod]
     public void ARefreshFromAnotherFileIsRejected()
     {
         var recorder = new TripHistoryStore(filePath);

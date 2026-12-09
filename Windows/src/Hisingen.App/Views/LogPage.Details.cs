@@ -362,7 +362,7 @@ public sealed partial class LogPage
 
     private void RefreshSessionCurve(HistoryChargingSession session, LogSessionDetail? detail)
     {
-        SessionCurveCard.Content = sessionCurveCard;
+        AttachOnce(SessionCurveCard, sessionCurveCard);
         var samples = detail?.Samples ?? Array.Empty<LogChargeSample>();
         var ordered = samples
             .OrderBy(sample => sample.Timestamp)
@@ -449,7 +449,7 @@ public sealed partial class LogPage
         string title,
         string seriesTitle)
     {
-        host.Content = card;
+        AttachOnce(host, card);
         var points = samples
             .Where(sample => select(sample) is { } value && double.IsFinite(value))
             .Select(sample => new HistoryChartPoint(

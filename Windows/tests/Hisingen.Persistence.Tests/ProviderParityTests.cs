@@ -104,6 +104,99 @@ public sealed class ProviderParityTests
     }
 
     [TestMethod]
+    public async Task EmptyOptionalReadIsQuietAndStandsDownForAnHour()
+    {
+        var now = new DateTimeOffset(2026, 12, 9, 12, 0, 0, TimeSpan.Zero);
+        var requested = 0;
+        var diagnostics = new List<string>();
+        var handler = new Handler(request =>
+        {
+            if (request.Method == HttpMethod.Get)
+            {
+                return Discovery();
+            }
+
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/GetPreCleaning", StringComparison.Ordinal)
+                || path.EndsWith("/GetLatestDashboard", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref requested);
+                return Reply([]);
+            }
+
+            throw new InvalidOperationException("Unexpected optional read " + path);
+        });
+        var client = new PolestarCarDataClient(
+            new PolestarCommandClient(new HttpClient(handler), zone: TimeZoneInfo.Utc),
+            diagnostics.Add, now: () => now);
+        var features = new HashSet<string>
+        {
+            AppFeatures.Id(AppFeature.AirQuality),
+            AppFeatures.Id(AppFeature.ConnectivityDiagnostics)
+        };
+
+        var first = await client.ReadAsync(Vin, Token, null, features, default);
+
+        Assert.IsNull(first.AirQuality);
+        Assert.IsNull(first.Connectivity);
+        Assert.AreEqual(2, Volatile.Read(ref requested));
+        Assert.AreEqual(0, diagnostics.Count);
+
+        now = now.AddMinutes(30);
+        var second = await client.ReadAsync(Vin, Token, null, features, default);
+
+        Assert.IsNull(second.AirQuality);
+        Assert.IsNull(second.Connectivity);
+        Assert.AreEqual(2, Volatile.Read(ref requested));
+        Assert.AreEqual(0, diagnostics.Count);
+    }
+
+    [TestMethod]
+    public async Task ExplicitlyUnsupportedCapabilitiesSkipTheirReads()
+    {
+        var calls = new List<string>();
+        var handler = new Handler(request =>
+        {
+            if (request.Method == HttpMethod.Get)
+            {
+                return Discovery();
+            }
+
+            var path = request.RequestUri!.AbsolutePath;
+            calls.Add(path);
+            if (path.EndsWith("/GetMyCars", StringComparison.Ordinal))
+            {
+                return Reply([]);
+            }
+
+            throw new InvalidOperationException("A gated read should not run: " + path);
+        });
+        var client = new PolestarCarDataClient(
+            new PolestarCommandClient(new HttpClient(handler), zone: TimeZoneInfo.Utc));
+        var features = new HashSet<string>
+        {
+            AppFeatures.Id(AppFeature.AirQuality),
+            AppFeatures.Id(AppFeature.SoftwareUpdates),
+            AppFeatures.Id(AppFeature.TripMeters)
+        };
+        var capabilities = new Dictionary<VehicleCapability, bool>
+        {
+            [VehicleCapability.PreCleaning] = false,
+            [VehicleCapability.SoftwareStatus] = false,
+            [VehicleCapability.SoftwareInstallControl] = false,
+            [VehicleCapability.TripMeters] = false
+        };
+
+        var data = await client.ReadAsync(
+            Vin, Token, null, features, default, capabilities);
+
+        Assert.IsNull(data.AirQuality);
+        Assert.IsNull(data.Software);
+        Assert.AreEqual(1, calls.Count);
+        Assert.IsTrue(calls[0].EndsWith("/GetMyCars", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
     public async Task OtaCommandDiscoveryAlsoUsesTheCurrentLocale()
     {
         var handler = new Handler(request =>

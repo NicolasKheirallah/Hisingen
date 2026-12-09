@@ -105,6 +105,10 @@ public sealed partial class App : Application
     private bool notificationRegistrationUnavailable;
     private CliCommandHost? cliCommandHost;
     private bool cliCommandHostUnavailable;
+    // AppInstance registration is atomic, but two launches that arrive together can both
+    // observe themselves as current. This per-user file lock closes that window before any
+    // store, hotkey or pipe is opened.
+    private FileStream? instanceLease;
     private readonly TaskCompletionSource<bool> startupReady =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly SemaphoreSlim cliDispatchGate = new(1, 1);

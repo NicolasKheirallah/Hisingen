@@ -30,6 +30,9 @@ internal sealed class AccountSection : IDisposable
         status = SettingsUi.Label(string.Empty, "HisBodyTextStyle", muted: true);
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         accounts = new StackPanel { Spacing = 12 };
+        // RefreshAccounts reads both fields, so both must exist before the first refresh.
+        quota = SettingsUi.Label(string.Empty, "HisLabelTextStyle", muted: true);
+        AutomationProperties.SetLiveSetting(quota, AutomationLiveSetting.Polite);
         RefreshAccounts();
 
         addAccount = SettingsUi.Button(
@@ -47,9 +50,6 @@ internal sealed class AccountSection : IDisposable
 
             AddRequested.Invoke(this, EventArgs.Empty);
         };
-
-        quota = SettingsUi.Label(string.Empty, "HisLabelTextStyle", muted: true);
-        AutomationProperties.SetLiveSetting(quota, AutomationLiveSetting.Polite);
 
         var demo = SettingsUi.Toggle(
             SettingsUi.Loc("Settings.Account.DemoMode", "Demo mode"),

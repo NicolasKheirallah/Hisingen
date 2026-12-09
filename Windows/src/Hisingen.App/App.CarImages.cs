@@ -1,3 +1,4 @@
+using System.Net;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -155,9 +156,17 @@ public sealed partial class App
                         cache.Save(scope.Vin, image, code);
                         Enqueue(Views.Controls.CarGallery.Invalidate);
                     }).ConfigureAwait(false);
-                StartupLog.Write("car-gallery", new InvalidOperationException(
+                fileLog?.Info("car-gallery",
                     "listed transparent " + Angles(listed, opaque: false)
-                    + "; opaque " + Angles(listed, opaque: true)));
+                    + "; opaque " + Angles(listed, opaque: true));
+            }
+            catch (HttpRequestException exception)
+                when (exception.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+            {
+                // The bundled public key can be rotated by the image service. Cached renders
+                // remain usable, so this is one information line, not a warning every launch.
+                fileLog?.Info("car-gallery",
+                    "The image service rejected the configured image API key; cached renders remain available.");
             }
             catch (Exception exception)
             {
@@ -180,8 +189,10 @@ public sealed partial class App
                 .FirstOrDefault(attribute => attribute.Key == "PolestarImageApiKey")?.Value
                 is { Length: > 0 } embedded ? embedded : StockImageKey;
 
-    /// <summary>The public vehicle-image key, separate from account and portal credentials.</summary>
-    internal const string StockImageKey = "dma2-js63uvc7c5hwpdudt657d5lyou";
+    /// <summary>The public vehicle-image key, separate from account and portal credentials.
+    /// Keep this byte-for-byte in step with BuiltinPolestarSecrets.swift. The AppSync key
+    /// prefix is "da2-"; a mistyped key is rejected with 401 before any render is listed.</summary>
+    internal const string StockImageKey = "da2-js63uvc7c5hwpdudt657d5lyou";
 
     private int RenderAngle() =>
         preferences?.Get(PreferenceKeys.CarRenderAngle) ?? PolestarImageClient.DefaultAngle;

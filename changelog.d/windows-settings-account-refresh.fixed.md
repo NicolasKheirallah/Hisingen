@@ -1,0 +1,1 @@
+- **The Settings page no longer fails to construct on every launch.** The account section now initializes its quota label before the first refresh reads it, so the gear remains available and every Settings destination can open.

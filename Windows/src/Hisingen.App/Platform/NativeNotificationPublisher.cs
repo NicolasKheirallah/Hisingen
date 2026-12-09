@@ -22,6 +22,7 @@ internal sealed class NativeNotificationPublisher : IDisposable
 {
     private const string Group = "hisingen.notices";
     private const string ArgumentKey = "hisingen.notice";
+    private const int NoApplicationIdentity = unchecked((int)0x80073D57);
     private static readonly string KindKey =
         NotificationIdentifier("hisingen.notice.kind", "notification kind argument");
     private static readonly string DestinationKey =
@@ -112,7 +113,16 @@ internal sealed class NativeNotificationPublisher : IDisposable
         }
         catch (Exception exception)
         {
-            StartupLog.Write("notification-register", exception);
+            // A portable launch has no package identity to hand the notification COM server.
+            // Settings still reports RegistrationFailed; a warning on every launch only adds
+            // noise to a limitation the reader cannot fix from the app.
+            var expectedUnpackaged = exception is COMException { HResult: NoApplicationIdentity }
+                && !OAuthProtocolRegistration.HasPackagedIdentity();
+            if (!expectedUnpackaged)
+            {
+                StartupLog.Write("notification-register", exception);
+            }
+
             lock (gate)
             {
                 AppNotificationManager.Default.NotificationInvoked -= OnNotificationInvoked;

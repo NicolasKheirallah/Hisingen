@@ -88,8 +88,11 @@ public static class JumpListService
 
             // A packaged launch already owns the package AUMID. Setting the unpackaged id would
             // split the window, its taskbar button and this list across two shell identities.
+            // Only ask AppInfo for an identity when the process actually has one; on unpackaged
+            // launches AppInfo.Current throws 0x80073D57 before the fallback is even considered.
+            var packaged = OAuthProtocolRegistration.HasPackagedIdentity();
             var appId = JumpListIdentity.AppUserModelId(
-                OAuthProtocolRegistration.HasPackagedIdentity(), PackagedAppUserModelId());
+                packaged, packaged ? PackagedAppUserModelId() : null);
             if (appId is not null)
             {
                 hr = list.SetAppID(appId);

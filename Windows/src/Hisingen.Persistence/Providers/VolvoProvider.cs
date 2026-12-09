@@ -532,8 +532,9 @@ public sealed class VolvoProvider
             }
 
             epoch++;
-            credentials.Delete(new CredentialScope(options.ProviderName, flow.AccountId, CredentialGrant.Write));
-            credentials.Delete(new CredentialScope(options.ProviderName, flow.AccountId, CredentialGrant.Identity));
+            // An ordinary read sign-in replaces only the read grant. The command grant and its
+            // identity were authorized separately; they stay valid until a command sign-in
+            // replaces them or SignOut purges every grant for the account.
             var slot = new CredentialScope(options.ProviderName, flow.AccountId, flow.Grant);
             // Only the refresh token reaches disk; the access token stays in memory.
             if (string.IsNullOrEmpty(grant.RefreshToken))
@@ -546,7 +547,6 @@ public sealed class VolvoProvider
             }
 
             unstored.Remove(flow.AccountId);
-            unstoredCommandGrants.Remove(flow.AccountId);
             tokens.CancelInFlightGrant();
             tokens.Reset();
             tokens.Adopt(
