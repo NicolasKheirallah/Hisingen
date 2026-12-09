@@ -608,7 +608,7 @@ public sealed partial class NowPage : Page
             [TabItemId.VehicleWeather] = WeatherBlock,
             [TabItemId.VehicleAttention] = AttentionNotice,
             [TabItemId.VehicleHomeCharger] = HomeChargerCardView,
-            [TabItemId.VehicleReceipts] = ReceiptCard,
+            [TabItemId.VehicleReceipts] = ReceiptGroup,
             [TabItemId.ControlsChargingPlanner] = PlannerCard
         };
         var activeDetails = new HashSet<TabItemId>();
@@ -667,7 +667,7 @@ public sealed partial class NowPage : Page
                 {
                     panel.Children.Add(new ItemsControl
                     {
-                        ItemsSource = summary ? card.Lines.Take(1).ToArray() : card.Lines,
+                        ItemsSource = summary ? card.Lines.Take(1).ToArray() : card.Lines.ToArray(),
                         ItemsPanel = DetailLinesPanel("DetailLinesPanel", "detail lines panel"),
                         ItemTemplate = DetailLineTemplate("DetailLineTemplate", "detail line template")
                     });
@@ -705,45 +705,51 @@ public sealed partial class NowPage : Page
             renderedDetails.Remove(removed);
         }
 
-        var ordered = new List<UIElement> { TopRow, ErrorNotice };
+        var ordered = new List<UIElement>();
+        var seen = new HashSet<UIElement>(ReferenceEqualityComparer.Instance);
+        void Add(UIElement view)
+        {
+            if (seen.Add(view))
+            {
+                ordered.Add(view);
+            }
+        }
+
+        Add(TopRow);
+        Add(ErrorNotice);
         if (!Placed(current, TabItemId.VehicleHero))
         {
-            ordered.Add(ControlsGrid);
+            Add(ControlsGrid);
         }
 
         foreach (var item in current.Layout ?? TabCatalog.DefaultItems(BuiltInTab.Vehicle))
         {
             if (mounted.TryGetValue(item, out var view))
             {
-                ordered.Add(view);
+                Add(view);
             }
 
             if (item == TabItemId.VehicleHero)
             {
-                ordered.Add(ControlsGrid);
+                Add(ControlsGrid);
             }
         }
 
-        ordered.Add(FooterNavigation);
+        Add(FooterNavigation);
         var children = VehiclePanel.Children;
-        for (var index = children.Count - 1; index >= 0; index--)
+        if (children.Count == ordered.Count
+            && children.SequenceEqual(ordered, ReferenceEqualityComparer.Instance))
         {
-            if (!ordered.Contains(children[index]))
-            {
-                children.RemoveAt(index);
-            }
+            return;
         }
 
-        for (var index = 0; index < ordered.Count; index++)
+        // Rebuild the panel order in one pass. UIElementCollection.Insert is unreliable for an
+        // element that is already parented; clearing first detaches every child and Add reattaches
+        // it in the requested order. The sequence check above keeps an unchanged layout untouched.
+        children.Clear();
+        foreach (var view in ordered)
         {
-            var view = ordered[index];
-            if (index < children.Count && ReferenceEquals(children[index], view))
-            {
-                continue;
-            }
-
-            children.Remove(view);
-            children.Insert(index, view);
+            children.Add(view);
         }
     }
 

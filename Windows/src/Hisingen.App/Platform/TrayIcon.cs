@@ -1496,7 +1496,7 @@ internal sealed class TrayIcon : IDisposable
         [DllImport("user32.dll", ExactSpelling = true)]
         internal static extern bool GetIconInfo(nint icon, out IconInfo info);
 
-        [DllImport("gdi32.dll", ExactSpelling = true)]
+        [DllImport("gdi32.dll", EntryPoint = "GetObjectW", ExactSpelling = true)]
         internal static extern int GetObject(nint handle, int size, ref Bitmap bitmap);
 
         [DllImport("gdi32.dll", ExactSpelling = true)]
