@@ -43,7 +43,10 @@ public sealed class CliCommandTableTests
     [TestMethod]
     public void ReadOnlyCommandsDoNotRequireAuthorization()
     {
-        foreach (var name in new[] { "help", "list", "status", "refresh" })
+        foreach (var name in new[]
+                 {
+                     "help", "list", "vehicles", "status", "refresh", "routines", "chargers", "export"
+                 })
         {
             var spec = CliCommandTable.Find(name);
             Assert.IsNotNull(spec, name);
@@ -141,7 +144,8 @@ public sealed class CliCommandTableTests
             ["set-location-min-soc"] = ["id", "percent"],
             ["set-location-optimised-charging"] = ["id"],
             ["delete-charge-location"] = ["id"],
-            ["start-engine"] = ["minutes"]
+            ["start-engine"] = ["minutes"],
+            ["export"] = ["target"]
         };
 
         foreach (var (name, names) in expected)
@@ -163,6 +167,51 @@ public sealed class CliCommandTableTests
         Assert.IsTrue(Reject("delete-charge-location --confirm").Contains("needs", StringComparison.Ordinal));
         Assert.IsTrue(Reject("set-charge-target 80 extra --confirm").Contains("accepts", StringComparison.Ordinal));
         Assert.IsTrue(Reject("rename-charge-location id --confirm").Contains("needs", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public void ParserAcceptsVehiclesRoutinesChargersAndExport()
+    {
+        var vehicles = Accept("vehicles --json --refresh");
+        Assert.AreEqual("vehicles", vehicles.Command.Name);
+        Assert.IsTrue(vehicles.Json);
+        Assert.IsTrue(vehicles.Refresh);
+        Assert.AreEqual("vehicles", CliCommandTable.Find("vehicles")!.Name);
+        Assert.AreEqual("list", Accept("vehicles/list").Command.Name);
+
+        var routines = Accept("routines --json");
+        Assert.AreEqual("routines", routines.Command.Name);
+        Assert.IsTrue(routines.Json);
+
+        var chargers = Accept("chargers");
+        Assert.AreEqual("chargers", chargers.Command.Name);
+        Assert.IsFalse(chargers.Json);
+
+        var export = Accept("export sessions --format csv --vin \"ABC 123\"");
+        Assert.AreEqual("export", export.Command.Name);
+        Assert.AreEqual("sessions", export.Positionals.Single());
+        Assert.AreEqual("csv", export.Format);
+        Assert.AreEqual("ABC 123", export.Vehicle);
+
+        // The source parser defaults a missing target to sessions; --format=json is inline.
+        var implicitTarget = Accept("export --format=json");
+        Assert.AreEqual(0, implicitTarget.Positionals.Count);
+        Assert.AreEqual("json", implicitTarget.Format);
+    }
+
+    [TestMethod]
+    public void ParserRejectsMalformedExportArguments()
+    {
+        StringAssert.Contains(Reject("export trips --format csv"),
+            "Unsupported export target", StringComparison.Ordinal);
+        StringAssert.Contains(Reject("export sessions --format xml"),
+            "Unsupported export format", StringComparison.Ordinal);
+        StringAssert.Contains(Reject("export sessions --format"),
+            "needs a value", StringComparison.Ordinal);
+        StringAssert.Contains(Reject("export sessions csv --format csv"),
+            "accepts", StringComparison.Ordinal);
+        StringAssert.Contains(Reject("export sessions --format=csv=extra"),
+            "Unsupported export format", StringComparison.Ordinal);
     }
 
     private static CliRequest Accept(string commandLine)

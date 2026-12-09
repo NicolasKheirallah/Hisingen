@@ -150,7 +150,7 @@ public sealed partial class LogPage
         var monthlyVisible = FunctionalUxPresentation.IsHistoryChartVisible(
             group, FunctionalUxSectionIds.MonthlyCharging, hasData && knownEnergy.Length > 0);
         var monthlyCostVisible = hasData && chargingGroup
-            && filteredSessions.Any(session => ResolvedCost(session, format.CurrencySymbol) is not null);
+            && filteredSessions.Any(session => ResolvedCost(session, costCurrency) is not null);
         var locationEnergyVisible = hasData && chargingGroup
             && filteredSessions.Any(session =>
                 session.HasKnownEnergy && !string.IsNullOrWhiteSpace(session.LocationName));
@@ -408,14 +408,14 @@ public sealed partial class LogPage
     private void RefreshMonthlyCostChart()
     {
         var priced = filteredSessions
-            .Select(session => (Session: session, Cost: ResolvedCost(session, format.CurrencySymbol)))
+            .Select(session => (Session: session, Cost: ResolvedCost(session, costCurrency)))
             .Where(entry => entry.Cost is not null)
             .Select(entry => (entry.Session, Cost: entry.Cost!.Value))
             .ToArray();
         var currencyGroup = priced
             .GroupBy(entry => entry.Cost.Currency, StringComparer.OrdinalIgnoreCase)
-            .OrderByDescending(group => string.Equals(
-                group.Key, format.CurrencySymbol, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(group => CurrencyCode.Same(
+                group.Key, costCurrency))
             .ThenByDescending(group => group.Count())
             .FirstOrDefault();
         HistoryChartSpec? spec = null;

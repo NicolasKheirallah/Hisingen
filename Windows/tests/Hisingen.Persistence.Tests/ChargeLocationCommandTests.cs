@@ -61,7 +61,8 @@ public sealed class ChargeLocationCommandTests
         }
 
         var credentials = new InMemoryCredentialStore();
-        credentials.Write(new CredentialScope(Car.Provider, Car.AccountId, CredentialGrant.Write), "fixture");
+        // Charge-location edits are Polestar chronos writes: they ride the ordinary read grant.
+        credentials.Write(new CredentialScope(Car.Provider, Car.AccountId, CredentialGrant.Read), "fixture");
         var router = new CommandRouter(authority, credentials);
         var sink = new RecordingSink();
 

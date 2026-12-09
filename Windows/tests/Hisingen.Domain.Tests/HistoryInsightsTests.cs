@@ -327,7 +327,7 @@ public sealed class HistoryCostAttributionTests
 
         var cost = HistoryInsights.SessionCost(session, Fixed, 2, "kr")!.Value;
         Assert.AreEqual(-12.5, cost.Amount, 1e-9);
-        Assert.AreEqual("kr", cost.Currency);
+        Assert.AreEqual("SEK", cost.Currency);
         Assert.AreEqual(Attribution.Measured, cost.Source);
         Assert.AreEqual("Total Price", cost.Label);
         Assert.IsFalse(cost.IsEstimated);
@@ -368,7 +368,7 @@ public sealed class HistoryCostAttributionTests
         var missingPrice = Session() with { CurrencySymbol = "" };
         var fallback = HistoryInsights.SessionCost(missingPrice, Fixed, 2, "kr")!.Value;
         Assert.AreEqual(20.0, fallback.Amount, 1e-9);
-        Assert.AreEqual("kr", fallback.Currency);
+        Assert.AreEqual("SEK", fallback.Currency);
         Assert.AreEqual(Attribution.Estimated, fallback.Source);
         StringAssert.Contains(fallback.Note!, "fixed rate");
 
@@ -419,14 +419,48 @@ public sealed class HistoryCostAttributionTests
         var rows = HistoryInsights.LocationCostRows(sessions, Automatic, 2, "kr", "Unknown");
         CollectionAssert.AreEqual(new[] { "Home", "Work", "Home", "Unknown" },
             rows.Select(row => row.Name).ToArray());
-        CollectionAssert.AreEqual(new[] { "kr", "kr", "€", "kr" },
+        CollectionAssert.AreEqual(new[] { "SEK", "SEK", "EUR", "SEK" },
             rows.Select(row => row.Currency).ToArray());
         Assert.AreEqual(2, rows[0].SessionCount);
         Assert.AreEqual(20.0, rows[0].EnergyKwh, 1e-9);
         Assert.AreEqual(5.0, rows[0].TotalCost, 1e-9, "The negative slot price is not discarded.");
         Assert.AreEqual(0.25, rows[0].AverageCostPerKwh!.Value, 1e-9);
-        Assert.AreEqual("Home\u001Fkr", rows[0].Id);
+        Assert.AreEqual("Home\u001FSEK", rows[0].Id);
         Assert.AreEqual("Unknown", rows[3].Name);
+    }
+
+    [TestMethod]
+    public void A_fallback_price_uses_the_configured_currency_not_a_foreign_label()
+    {
+        var session = Session(10) with { CurrencySymbol = "EUR" };
+        var cost = HistoryInsights.SessionCost(session, Fixed, 2, "SEK")!.Value;
+
+        Assert.AreEqual(20.0, cost.Amount, 1e-9);
+        Assert.AreEqual("SEK", cost.Currency,
+            "The amount was computed from the configured SEK rate, so the EUR label is not honest.");
+    }
+
+    [TestMethod]
+    public void PriceFilterComparesOnlyWithinOneCurrency()
+    {
+        var sessions = new[]
+        {
+            Session(10) with { Id = "sek-high", StoredCost = 100, CurrencySymbol = "SEK" },
+            Session(10) with { Id = "sek-low", StoredCost = 10, CurrencySymbol = "kr" },
+            Session(10) with { Id = "eur", StoredCost = 1_000, CurrencySymbol = "EUR" }
+        };
+
+        var below = HistoryInsights.FilterSessionsByPrice(
+            sessions, Fixed, 2, "SEK", HistoryInsights.SessionPriceSelection.AtOrBelowAverage);
+        Assert.AreEqual(2, below.Count,
+            "Within EUR the only session is at its own average; actual: "
+            + string.Join(",", below.Select(session => session.Id)));
+        CollectionAssert.AreEquivalent(new[] { "sek-low", "eur" },
+            below.Select(session => session.Id).ToArray());
+        var above = HistoryInsights.FilterSessionsByPrice(
+            sessions, Fixed, 2, "SEK", HistoryInsights.SessionPriceSelection.AboveAverage);
+        CollectionAssert.AreEqual(new[] { "sek-high" },
+            above.Select(session => session.Id).ToArray());
     }
 }
 

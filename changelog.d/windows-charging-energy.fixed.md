@@ -1,0 +1,1 @@
+- **Keep a completed charging session's energy when a poll gap or missing power reading interrupts integration, falling back to the battery-level gain.** Covered by the focused regression tests and review.

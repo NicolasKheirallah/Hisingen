@@ -5,7 +5,8 @@ namespace Hisingen.Domain;
 /// <summary>
 /// One command the command line can name. <c>Name</c> is the CLI identifier, <c>Summary</c> is
 /// its usage fragment and <c>ArgumentNames</c> are the named <c>--key value</c> options it reads;
-/// positional values are described in the summary.
+/// positional values are described in the summary. <c>MinimumPositionals</c> is -1 when every
+/// declared positional is required, or the smallest count a command accepts.
 /// </summary>
 public sealed record CliCommandSpec(
     string Name,
@@ -13,7 +14,8 @@ public sealed record CliCommandSpec(
     IReadOnlyList<string> ArgumentNames,
     bool RequiresExplicitAuthorization,
     bool IsWrite,
-    IReadOnlyList<string>? PositionalNames = null);
+    IReadOnlyList<string>? PositionalNames = null,
+    int MinimumPositionals = -1);
 
 /// <summary>A parsed invocation. Building this value never runs, sends or authorizes a command.</summary>
 public sealed record CliRequest(
@@ -29,6 +31,9 @@ public sealed record CliRequest(
     public bool Json => Switches.Contains("json");
 
     public bool Refresh => Switches.Contains("refresh");
+
+    /// <summary>The raw <c>--format</c> value, if the command reads one.</summary>
+    public string? Format => Arguments.TryGetValue("format", out var format) ? format : null;
 
     /// <summary>
     /// A write is executable only when its spec demands explicit authorization and the caller
@@ -94,13 +99,20 @@ public static class CliCommandTable
         new("stop-engine", "", [], true, true),
     ];
 
-    // The source surface reads help and list (with a refresh flag) without sending anything.
-    // status and refresh are exposed as read-only names for the native surface as well.
+    // The source surface reads vehicles, help, routines, chargers and an export without sending
+    // anything. `list` remains the native spelling of `vehicles`; status and refresh stay as
+    // read-only names for the native surface as well. Export's target is optional and defaults to
+    // `sessions`, matching the source parser.
     private static readonly CliCommandSpec[] ReadSpecs =
     [
         new("status", "", [], false, false),
         new("refresh", "", [], false, false),
         new("list", "[--json] [--refresh]", [], false, false),
+        new("vehicles", "[--json] [--refresh]", [], false, false),
+        new("routines", "[--json]", [], false, false),
+        new("chargers", "[--json]", [], false, false),
+        new("export", "sessions [--format csv|json] [--vin <vin>]", ["format"], false, false,
+            ["target"], 0),
         new("help", "", [], false, false),
     ];
 
@@ -138,7 +150,9 @@ public static class CliCommandTable
         ["updateChargeLocationAlias"] = "rename-charge-location",
         ["updateChargeLocationAmpLimit"] = "set-location-amp-limit",
         ["updateChargeLocationMinimumSoc"] = "set-location-min-soc",
-        ["setChargeLocationOptimisedCharging"] = "set-location-optimised-charging"
+        ["setChargeLocationOptimisedCharging"] = "set-location-optimised-charging",
+        // The source surface also names the read alias this way.
+        ["vehicles/list"] = "list"
     };
 
     /// <summary>
@@ -242,11 +256,32 @@ public static class CliCommandTable
         }
 
         var expectedPositionals = spec.PositionalNames?.Count ?? 0;
-        if (positionals.Count != expectedPositionals)
+        var minimumPositionals = spec.MinimumPositionals >= 0
+            ? Math.Min(spec.MinimumPositionals, expectedPositionals)
+            : expectedPositionals;
+        if (positionals.Count < minimumPositionals || positionals.Count > expectedPositionals)
         {
-            return new CliParseResult.Rejected(positionals.Count < expectedPositionals
-                ? $"\"{spec.Name}\" needs {expectedPositionals} positional value(s)."
+            return new CliParseResult.Rejected(positionals.Count < minimumPositionals
+                ? $"\"{spec.Name}\" needs {minimumPositionals} positional value(s)."
                 : $"\"{spec.Name}\" accepts {expectedPositionals} positional value(s).");
+        }
+
+        if (spec.Name == "export")
+        {
+            var target = positionals.Count > 0 ? positionals[0] : "sessions";
+            if (!target.Equals("sessions", StringComparison.OrdinalIgnoreCase))
+            {
+                return new CliParseResult.Rejected(
+                    $"Unsupported export target \"{target}\". Use \"sessions\".");
+            }
+
+            var format = values.TryGetValue("format", out var requestedFormat) ? requestedFormat : "csv";
+            if (!format.Equals("csv", StringComparison.OrdinalIgnoreCase)
+                && !format.Equals("json", StringComparison.OrdinalIgnoreCase))
+            {
+                return new CliParseResult.Rejected(
+                    $"Unsupported export format \"{format}\". Use \"csv\" or \"json\".");
+            }
         }
 
         return new CliParseResult.Accepted(new CliRequest(spec, values, switches, positionals));

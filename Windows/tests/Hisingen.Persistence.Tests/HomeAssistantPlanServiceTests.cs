@@ -34,6 +34,10 @@ public sealed class HomeAssistantPlanServiceTests
         }}}
         """;
 
+    private const string ChargingStatus = """
+        {"changed_states":[],"service_response":{"state":"charging","attributes":{"plan_id":"plan-1"}}}
+        """;
+
     [TestMethod]
     public async Task PreviewUsesTheComponentServiceAndDecodesEveryStatusField()
     {
@@ -69,9 +73,12 @@ public sealed class HomeAssistantPlanServiceTests
 
         var write = transport.Requests.Single(item =>
             item.Uri.AbsolutePath == "/api/services/hisingen_home_charging/preview_plan");
+        Assert.AreEqual("?return_response", write.Uri.Query,
+            "Home Assistant takes return_response as a query flag.");
         using var body = JsonDocument.Parse(write.Body!);
         var root = body.RootElement;
-        Assert.IsTrue(root.GetProperty("return_response").GetBoolean());
+        Assert.IsFalse(root.TryGetProperty("return_response", out _),
+            "return_response is a query flag, never a body key.");
         Assert.AreEqual("plan-1", root.GetProperty("plan_id").GetString());
         Assert.AreEqual("charger-1", root.GetProperty("charger_id").GetString());
         Assert.AreEqual("switch.wallbox", root.GetProperty("charger").GetProperty("switch").GetString());
@@ -101,8 +108,38 @@ public sealed class HomeAssistantPlanServiceTests
         var status = await plans.SubmitPlanAsync(Request(), Entities());
 
         Assert.AreEqual(HomePlanPhase.Scheduled, status!.Phase);
-        Assert.IsNotNull(transport.Requests.SingleOrDefault(item =>
-            item.Uri.AbsolutePath == "/api/services/hisingen_home_charging/submit_plan"));
+        var write = transport.Requests.Single(item =>
+            item.Uri.AbsolutePath == "/api/services/hisingen_home_charging/submit_plan");
+        Assert.AreEqual("?return_response", write.Uri.Query);
+        using var body = JsonDocument.Parse(write.Body!);
+        Assert.IsFalse(body.RootElement.TryGetProperty("return_response", out _));
+    }
+
+    [TestMethod]
+    public async Task ServiceResponseEnvelopesParseForPreviewSubmitAndStatus()
+    {
+        var (client, transport) = await ConnectedClient();
+        foreach (var service in new[] { "preview_plan", "submit_plan", "get_status" })
+        {
+            transport.Set("POST", "/api/services/hisingen_home_charging/" + service,
+                new HomeAssistantResponse(200, ChargingStatus));
+        }
+
+        var plans = new HomeChargingPlanClient(client);
+
+        Assert.AreEqual(HomePlanPhase.Charging, (await plans.PreviewPlanAsync(Request(), Entities()))!.Phase);
+        Assert.AreEqual(HomePlanPhase.Charging, (await plans.SubmitPlanAsync(Request(), Entities()))!.Phase);
+        Assert.AreEqual(HomePlanPhase.Charging, (await plans.GetStatusAsync("charger-1"))!.Phase);
+
+        foreach (var service in new[] { "preview_plan", "submit_plan", "get_status" })
+        {
+            var write = transport.Requests.Single(item =>
+                item.Uri.AbsolutePath == "/api/services/hisingen_home_charging/" + service);
+            Assert.AreEqual("?return_response", write.Uri.Query);
+            using var body = JsonDocument.Parse(write.Body!);
+            Assert.IsFalse(body.RootElement.TryGetProperty("return_response", out _),
+                "return_response is a query flag, never a body key.");
+        }
     }
 
     [TestMethod]
@@ -112,7 +149,8 @@ public sealed class HomeAssistantPlanServiceTests
         foreach (var service in new[] { "cancel_plan", "pause_plan", "resume_plan", "get_status" })
         {
             transport.Set("POST", "/api/services/hisingen_home_charging/" + service,
-                new HomeAssistantResponse(200, """{"state":"holding","attributes":{}}"""));
+                new HomeAssistantResponse(200,
+                    """{"changed_states":[],"service_response":{"state":"holding","attributes":{}}}"""));
         }
 
         var plans = new HomeChargingPlanClient(client);
@@ -125,11 +163,12 @@ public sealed class HomeAssistantPlanServiceTests
         {
             var write = transport.Requests.Single(item =>
                 item.Uri.AbsolutePath == "/api/services/hisingen_home_charging/" + service);
+            Assert.AreEqual("?return_response", write.Uri.Query);
             using var body = JsonDocument.Parse(write.Body!);
-            Assert.IsTrue(body.RootElement.GetProperty("return_response").GetBoolean());
             Assert.AreEqual("charger-1", body.RootElement.GetProperty("charger_id").GetString());
-            Assert.AreEqual(2, body.RootElement.EnumerateObject().Count(),
-                "A control call must not carry a plan or target it could rewrite.");
+            Assert.AreEqual(1, body.RootElement.EnumerateObject().Count(),
+                "A control call must not carry a plan, target or response flag it could rewrite.");
+            Assert.IsFalse(body.RootElement.TryGetProperty("return_response", out _));
         }
     }
 
@@ -137,14 +176,23 @@ public sealed class HomeAssistantPlanServiceTests
     public async Task AnAcceptedCallWithoutAStatusIsAFailure()
     {
         var (client, transport) = await ConnectedClient();
-        transport.Set("POST", "/api/services/hisingen_home_charging/submit_plan",
-            new HomeAssistantResponse(200, """{"service_response":{}}"""));
         var plans = new HomeChargingPlanClient(client);
+        foreach (var answer in new[]
+        {
+            """{"service_response":{}}""",
+            """{"changed_states":[]}""",
+            "{}",
+            string.Empty
+        })
+        {
+            transport.Set("POST", "/api/services/hisingen_home_charging/submit_plan",
+                new HomeAssistantResponse(200, answer));
 
-        var failure = await Assert.ThrowsExactlyAsync<HomeChargingPlanException>(
-            () => plans.SubmitPlanAsync(Request(), Entities()));
+            var failure = await Assert.ThrowsExactlyAsync<HomeChargingPlanException>(
+                () => plans.SubmitPlanAsync(Request(), Entities()));
 
-        Assert.AreEqual(HomeChargingPlanFailure.MalformedResponse, failure.Failure);
+            Assert.AreEqual(HomeChargingPlanFailure.MalformedResponse, failure.Failure);
+        }
     }
 
     [TestMethod]

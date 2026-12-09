@@ -112,6 +112,15 @@ public readonly record struct PolestarTelemetrySnapshot(
 
     public DateTimeOffset FetchedAt => Snapshot.FetchedAt;
 
+    /// <summary>Optional portal domains that answered with an error or an unreadable payload
+    /// on this refresh. Their previous values stay untouched; the alias is explicit so a
+    /// caller can tell an absent reading from a zero.</summary>
+    public IReadOnlyList<string> FailedDomains { get; init; } = [];
+
+    /// <summary>Optional portal domains that truthfully reported no data for this vehicle
+    /// (HTTP 404 with `DATA_NOT_AVAILABLE`). This is an absence, not an outage.</summary>
+    public IReadOnlyList<string> AbsentDomains { get; init; } = [];
+
     public static implicit operator ReadingSnapshot(PolestarTelemetrySnapshot snapshot) => snapshot.Snapshot;
 }
 
@@ -128,12 +137,74 @@ public sealed class PolestarProvider
         ["battery", "range", "odometer", "chargingPowerWatts", "targetSoc"];
 
     /// <summary>Carried when reported, never listed as missing.</summary>
-    private static readonly string[] OptionalReadingKeys =
-    [
-        "isCharging", "minutesToFull", "reportedAtUnixSeconds", "daysToService", "distanceToServiceKm",
-        "serviceWarning", "brakeFluidWarning", "coolantWarning", "oilWarning", VehicleReadouts.ChargingStateKey,
-        NowTelemetry.ChargingReportedAt, NowTelemetry.ChargingPowerReportedAt
-    ];
+    private static readonly string[] OptionalReadingKeys = BuildOptionalReadingKeys();
+
+    private static string[] BuildOptionalReadingKeys()
+    {
+        var keys = new List<string>
+        {
+            "isCharging", "minutesToFull", "reportedAtUnixSeconds", "daysToService", "distanceToServiceKm",
+            "serviceWarning", "brakeFluidWarning", "coolantWarning", "oilWarning", "washerFluidWarning",
+            "lowVoltageBatteryWarning", "exteriorLightWarning", "engineHoursToService",
+            "healthReportedAtUnixSeconds", "chargingType", "chargerPowerState", "minutesToTarget",
+            "minutesToMinimumSoc", "minutesToTargetDistance", "averageConsumption",
+            "averageConsumptionAutomatic", "averageConsumptionSinceCharge", "energyUsedManualTripWh",
+            "energyUsedAutomaticTripWh", "energyUsedSinceChargeWh", "energyAvailableKwh",
+            "energyAvailableIncreaseKwh", "powerLimitKw", "batteryPreconditioningStatus",
+            "batteryPreconditioningEndsAtUnixSeconds", "tailgateLocked", "locksReportedAtUnixSeconds",
+            "openingsReportedAtUnixSeconds", "interiorTemperatureCelsius", "climateVentilation",
+            "climateSessionStartedAtUnixSeconds", "climateSessionEndsAtUnixSeconds", "climateStartReason",
+            "passengerSeatHeatingLevel", "rearLeftSeatHeatingLevel", "rearRightSeatHeatingLevel",
+            "airQualityIndex", "particulateMatter25", "particulateMatter10", "latitude", "longitude",
+            "chargeTargetSettingMode", "pendingChargeTargetSoc", "pendingChargeCurrentLimitAmps",
+            "chargeLocationsCount", "chargeLocationAmpLimitAmps", "chargeLocationMinimumSocPercent",
+            "chargeLocationLatitude", "chargeLocationLongitude", "chargeLocationOptimizedCharging",
+            "chargeLocationBidirectionalCharging", "chargeLocationChargeTimerCount",
+            "chargeLocationDepartureTimerCount", "chargeLocationsOptimizedCount",
+            "pendingChargeLocationsCount", "pendingChargeLocationDeletionCount",
+            "globalChargeTimerCount", "globalChargeTimerActive", "globalChargeTimerStartHour",
+            "globalChargeTimerStartMinute", "globalChargeTimerEndHour", "globalChargeTimerEndMinute",
+            "globalChargeTimerPending", "globalChargeTimerSyncPending", "pendingClimateTimersCount",
+            "pendingClimateTimerDeletionCount", "climateTimersCount", "climateTimerActiveCount",
+            "climateTimerOneShotCount", "climateTimerStartHour", "climateTimerStartMinute",
+            "chargeNowReportedAtUnixSeconds", "pendingChargingOverride",
+            VehicleReadouts.ChargingStateKey, NowTelemetry.ChargingReportedAt,
+            NowTelemetry.ChargingPowerReportedAt, NowTelemetry.ChargingCurrent,
+            NowTelemetry.ChargingVoltage, NowTelemetry.ChargerConnection, NowTelemetry.Locked,
+            NowTelemetry.VehicleAvailable, NowTelemetry.AvailabilityReportedAt,
+            NowTelemetry.ClimateMinutes, NowTelemetry.ClimateReportedAt,
+            NowTelemetry.ClimateRequestedTemperature, NowTelemetry.DriverSeatHeating,
+            NowTelemetry.SteeringWheelHeating, NowTelemetry.Cleaning, NowTelemetry.LocationReportedAt,
+            TraySignals.PluggedInKey, TraySignals.AlarmTriggeredKey, TraySignals.ClimateActiveKey,
+            VolvoProvider.ChargingCurrentLimitKey, NowTelemetry.ChargingOverride,
+            CarTelemetry.AltitudeKey, VolvoProvider.SpeedKey, CarTelemetry.HeadingKey
+        };
+        foreach (var wheel in NowTelemetry.Wheels)
+        {
+            keys.Add(NowTelemetry.TyrePressure(wheel));
+            keys.Add(NowTelemetry.TyreReferencePressure(wheel));
+            keys.Add(NowTelemetry.TyreWarning(wheel));
+        }
+
+        foreach (var opening in NowTelemetry.Openings)
+        {
+            keys.Add(opening);
+            keys.Add(NowTelemetry.OpeningReportedAt(opening));
+        }
+
+        string[] breakdowns = ["ManualTrip", "AutomaticTrip", "SinceCharge"];
+        string[] categories = ["Other", "Driving", "Climate", "Battery"];
+        foreach (var breakdown in breakdowns)
+        {
+            foreach (var category in categories)
+            {
+                keys.Add("energy" + breakdown + category + "Wh");
+                keys.Add("energy" + breakdown + "Percent" + category);
+            }
+        }
+
+        return keys.ToArray();
+    }
 
     private readonly object gate = new();
     private readonly IPolestarTransport transport;
@@ -494,7 +565,7 @@ public sealed class PolestarProvider
             }
 
             var snapshot = BuildSnapshot(state, observedAt.GetValueOrDefault(scope),
-                fetched.QuotaExhausted, fetched.Warnings);
+                fetched.QuotaExhausted, fetched.Warnings, fetched.FailedDomains, fetched.AbsentDomains);
             if (extras is { Values.Count: > 0 })
             {
                 snapshot = MergeNowReadings(snapshot, extras.Values);
@@ -543,7 +614,7 @@ public sealed class PolestarProvider
     }
 
     private async Task<(List<DecodedTelemetryResponse> Responses, List<string> Warnings,
-        bool QuotaExhausted, int UnauthorizedStatus)> FetchAsync(
+        bool QuotaExhausted, int UnauthorizedStatus, List<string> FailedDomains, List<string> AbsentDomains)> FetchAsync(
         string token, PolestarTelemetryMode domainMode, TripHistoryScope scope,
         CancellationToken cancellationToken, IReadOnlySet<string>? features)
     {
@@ -551,6 +622,8 @@ public sealed class PolestarProvider
         var warnings = new List<string>();
         var quotaExhausted = false;
         var unauthorizedStatus = 0;
+        var failedDomains = new List<string>();
+        var absentDomains = new List<string>();
 
         if (mode != PolestarMode.Consumer)
         {
@@ -600,24 +673,66 @@ public sealed class PolestarProvider
             PersistQuota();
             foreach (var domain in admitted)
             {
-                var response = await GetAsync(PortalUri(scope, $"telemetry/{domain}"), token, cancellationToken)
+                var response = await GetAsync(PortalUri(scope, PortalDomainPath(domain)), token, cancellationToken)
                     .ConfigureAwait(false);
                 if (response.StatusCode is 401 or 403)
                 {
                     unauthorizedStatus = response.StatusCode;
+                    continue;
                 }
-                else if (response.IsQuotaExhausted)
+
+                if (response.IsQuotaExhausted)
                 {
                     quotaExhausted = true;
+                    failedDomains.Add(domain);
                     if (response.RetryAfterSeconds is { } seconds)
                     {
                         quota.Block(TimeSpan.FromSeconds(seconds), now());
                         PersistQuota();
                     }
+
+                    continue;
                 }
-                else
+
+                if (!response.IsSuccess)
                 {
-                    responses.Add(DecodePayload(response, domainMode, TelemetryChannel.DataPortal, scope.Vin));
+                    if (IsRequiredPortalDomain(domain))
+                    {
+                        EnsureSuccess(response, "Polestar telemetry");
+                    }
+
+                    if (IsDataNotAvailable(response))
+                    {
+                        // The portal answered truthfully that this vehicle reports no such data.
+                        // It is an absence, not an outage, so it names no warning.
+                        absentDomains.Add(domain);
+                    }
+                    else
+                    {
+                        failedDomains.Add(domain);
+                        warnings.Add($"domain-unavailable:{domain}:HTTP {response.StatusCode}");
+                    }
+
+                    continue;
+                }
+
+                try
+                {
+                    responses.Add(DecodePayload(
+                        response, domainMode, TelemetryChannel.DataPortal, scope.Vin, domain));
+                }
+                catch (PolestarProviderException)
+                {
+                    if (IsRequiredPortalDomain(domain))
+                    {
+                        throw;
+                    }
+
+                    // One malformed optional payload must not discard the battery, odometer or
+                    // any other domain that answered. The domain stays explicitly failed and
+                    // its previous reading is left untouched.
+                    failedDomains.Add(domain);
+                    warnings.Add($"domain-unreadable:{domain}");
                 }
             }
         }
@@ -672,7 +787,7 @@ public sealed class PolestarProvider
             // is removed; GraphQL remains the only consumer telemetry channel here.
         }
 
-        return (responses, warnings, quotaExhausted, unauthorizedStatus);
+        return (responses, warnings, quotaExhausted, unauthorizedStatus, failedDomains, absentDomains);
     }
 
     private void PersistQuota()
@@ -772,14 +887,34 @@ public sealed class PolestarProvider
         string accountId, bool needsCommandClient, CancellationToken cancellationToken = default)
     {
         accountId = CanonicalAccount(accountId);
+        var capturedEpoch = Volatile.Read(ref epoch);
+        var access = await AccessTokenAsync(accountId, CredentialGrant.Read, cancellationToken)
+            .ConfigureAwait(false);
+
+        // Charging, timers and OTA use the ordinary session token; only the invocation-backed
+        // commands need the separately authorized command client.
+        if (!needsCommandClient)
+        {
+            lock (gate)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (capturedEpoch != epoch
+                    || lifecycleOwners.GetValueOrDefault(CredentialGrant.Read) != accountId
+                    || readTokens.AccessToken != access)
+                {
+                    throw new PolestarProviderException(
+                        "The Polestar sign-in changed before the command could be sent.");
+                }
+
+                return new PolestarCommandTokens(access, null);
+            }
+        }
+
         if (!HasCommandGrant(accountId))
         {
             throw new PolestarProviderException("Authorize Polestar remote commands first.");
         }
 
-        var capturedEpoch = Volatile.Read(ref epoch);
-        var access = await AccessTokenAsync(accountId, CredentialGrant.Read, cancellationToken)
-            .ConfigureAwait(false);
         var command = await AccessTokenAsync(accountId, CredentialGrant.Write, cancellationToken)
             .ConfigureAwait(false);
         var pair = (accountId, access, command);
@@ -1188,7 +1323,8 @@ public sealed class PolestarProvider
         PolestarHttpResponse response,
         PolestarTelemetryMode domainMode,
         TelemetryChannel channel,
-        string vin)
+        string vin,
+        string? portalDomain = null)
     {
         var decoded = new DecodedTelemetryResponse { QuotaExhausted = response.IsQuotaExhausted };
         if (!response.IsSuccess && !response.IsQuotaExhausted)
@@ -1203,8 +1339,78 @@ public sealed class PolestarProvider
 
         using var document = ParseJson(response.Body, "Polestar telemetry");
         var decoder = PolestarTelemetry.Decoder(domainMode, channel);
-        DecodeTelematics(decoded, document.RootElement, decoder, vin);
+        if (portalDomain is null)
+        {
+            DecodeTelematics(decoded, document.RootElement, decoder, vin);
+            return decoded;
+        }
+
+        var payload = document.RootElement;
+        if (TryObject(payload, "data", out var data))
+        {
+            payload = data;
+        }
+
+        DecodePortalDomain(decoded, portalDomain, payload, decoder);
         return decoded;
+    }
+
+    /// <summary>Decodes one Data Portal domain. Each branch follows the shapes in
+    /// PolestarDataPortalModels.swift: flat telemetry documents, nested charging setting
+    /// values and the optional `data` envelope.</summary>
+    private static void DecodePortalDomain(
+        DecodedTelemetryResponse decoded, string domain, JsonElement payload, GraphQLFieldDecoder decoder)
+    {
+        if (payload.ValueKind != JsonValueKind.Object)
+        {
+            return;
+        }
+
+        switch (domain)
+        {
+            case "battery":
+                DecodePortalBattery(decoded, payload, decoder);
+                break;
+            case "odometer":
+                DecodePortalOdometer(decoded, payload, decoder);
+                break;
+            case "health":
+                DecodeHealthFields(decoded, payload, decoder);
+                break;
+            case "exterior":
+                DecodePortalExterior(decoded, payload, decoder);
+                break;
+            case "availability":
+                DecodePortalAvailability(decoded, payload, decoder);
+                break;
+            case "location":
+                DecodePortalLocation(decoded, payload, decoder);
+                break;
+            case "climate":
+                DecodePortalClimate(decoded, payload, decoder);
+                break;
+            case "pre-cleaning":
+                DecodePortalPreCleaning(decoded, payload, decoder);
+                break;
+            case "target-soc":
+                DecodePortalTargetSoc(decoded, payload, decoder);
+                break;
+            case "amp-limit":
+                DecodePortalAmpLimit(decoded, payload, decoder);
+                break;
+            case "charge-locations":
+                DecodePortalChargeLocations(decoded, payload, decoder);
+                break;
+            case "global-charge-timer":
+                DecodePortalGlobalChargeTimer(decoded, payload, decoder);
+                break;
+            case "parking-climate-timer":
+                DecodePortalParkingClimateTimer(decoded, payload, decoder);
+                break;
+            case "charge-now":
+                DecodePortalChargeNow(decoded, payload, decoder);
+                break;
+        }
     }
 
     private static void DecodeTelematics(
@@ -1286,16 +1492,941 @@ public sealed class PolestarProvider
         }
 
         var health = SelectReading(payload, "health", vin);
+        if (health.ValueKind != JsonValueKind.Object
+            && HasAny(payload, "daysToService", "distanceToServiceKm", "serviceWarning",
+                "brakeFluidLevelWarning", "engineCoolantLevelWarning", "oilLevelWarning",
+                "washerFluidLevelWarning", "lowVoltageBatteryWarning", "engineHoursToService",
+                "frontLeftTyrePressureKpa", "frontLeftTyrePressureWarning", "lightWarnings"))
+        {
+            health = payload;
+        }
+
         if (health.ValueKind == JsonValueKind.Object)
         {
-            AddReported(decoded, "daysToService", decoder.FlexibleInt(health, "daysToService"), minimum: 0);
-            AddReported(decoded, "distanceToServiceKm",
-                decoder.FlexibleInt(health, "distanceToServiceKm"), minimum: 0);
-            AddWarning(decoded, "serviceWarning", decoder, health, "serviceWarning");
-            AddWarning(decoded, "brakeFluidWarning", decoder, health, "brakeFluidLevelWarning");
-            AddWarning(decoded, "coolantWarning", decoder, health, "engineCoolantLevelWarning");
-            AddWarning(decoded, "oilWarning", decoder, health, "oilLevelWarning");
+            DecodeHealthFields(decoded, health, decoder);
         }
+    }
+
+    private static void DecodePortalBattery(
+        DecodedTelemetryResponse decoded, JsonElement payload, GraphQLFieldDecoder decoder)
+    {
+        AddRanged(decoded, "battery",
+            decoder.Double(payload, "batteryChargeLevelPercentage"), 0, 100);
+        AddRanged(decoded, "range",
+            decoder.Double(payload, "estimatedDistanceToEmptyKm"), 0, 100_000);
+        AddRanged(decoded, "chargingPowerWatts",
+            decoder.Double(payload, "chargingPowerWatts"), 0, 10_000_000);
+        AddRanged(decoded, NowTelemetry.ChargingCurrent,
+            decoder.Double(payload, "chargingCurrentAmps"), 0, 10_000);
+        AddRanged(decoded, NowTelemetry.ChargingVoltage,
+            decoder.Double(payload, "chargingVoltageVolts"), 0, 10_000);
+        AddRangedInt(decoded, "minutesToFull",
+            decoder.FlexibleInt(payload, "estimatedChargingTimeToFullMinutes"), 0, 525_600);
+        AddRangedInt(decoded, "minutesToMinimumSoc",
+            decoder.FlexibleInt(payload, "estimatedChargingTimeMinutesToMinimumSoc"), 0, 525_600);
+        AddRangedInt(decoded, "minutesToTargetDistance",
+            decoder.FlexibleInt(payload, "estimatedChargingTimeMinutesToTargetDistance"), 0, 525_600);
+
+        AddRanged(decoded, "averageConsumption",
+            decoder.Double(payload, "averageEnergyConsumptionKwhPer100Km"), 0, 1_000);
+        AddRanged(decoded, "averageConsumptionAutomatic",
+            decoder.Double(payload, "averageEnergyConsumptionKwhPer100KmAutomatic"), 0, 1_000);
+        AddRanged(decoded, "averageConsumptionSinceCharge",
+            decoder.Double(payload, "averageEnergyConsumptionKwhPer100KmSinceCharge"), 0, 1_000);
+        AddRanged(decoded, "energyUsedManualTripWh",
+            decoder.Double(payload, "totalEnergyConsumptionWh"), 0, 1e12);
+        AddRanged(decoded, "energyUsedAutomaticTripWh",
+            decoder.Double(payload, "totalEnergyConsumptionWhAutomatic"), 0, 1e12);
+        AddRanged(decoded, "energyUsedSinceChargeWh",
+            decoder.Double(payload, "totalEnergyConsumptionWhSinceCharge"), 0, 1e12);
+
+        if (TryObject(payload, "dischargeInfo", out var discharge))
+        {
+            AddRanged(decoded, "powerLimitKw",
+                decoder.Double(discharge, "powerLimit"), 0, 1_000_000);
+            AddRanged(decoded, "energyAvailableKwh",
+                decoder.Double(discharge, "energyAvailable"), 0, 1_000_000);
+            AddRanged(decoded, "energyAvailableIncreaseKwh",
+                decoder.Double(discharge, "energyAvailableIncrease"), 0, 1_000_000);
+        }
+
+        AddPortalEnergyBreakdown(decoded, payload, decoder, "energyConsumptionWhManual", "energyManualTrip");
+        AddPortalEnergyBreakdown(decoded, payload, decoder, "energyConsumptionWhAutomatic", "energyAutomaticTrip");
+        AddPortalEnergyBreakdown(decoded, payload, decoder, "energyConsumptionWhSinceCharge", "energySinceCharge");
+        AddPortalEnergyBreakdown(decoded, payload, decoder, "energyConsumptionPercentageManual", "energyManualTripPercent");
+        AddPortalEnergyBreakdown(decoded, payload, decoder, "energyConsumptionPercentageAutomatic", "energyAutomaticTripPercent");
+        AddPortalEnergyBreakdown(decoded, payload, decoder, "energyConsumptionPercentageSinceCharge", "energySinceChargePercent");
+
+        var chargingType = decoder.FlexibleString(payload, "chargingType");
+        if (chargingType.IsAvailable && chargingType.Value is { } typeToken)
+        {
+            var upper = typeToken.ToUpperInvariant();
+            // Wire order follows PolestarGRPC: 1 none, 2 AC, 3 DC, 4 wireless.
+            var code = upper.Contains("WIRELESS", StringComparison.Ordinal) ? 4d
+                : upper.Contains("DC", StringComparison.Ordinal) ? 3d
+                : upper.Contains("AC", StringComparison.Ordinal) ? 2d
+                : upper.Contains("NONE", StringComparison.Ordinal) ? 1d
+                : (double?)null;
+            if (code is { } value)
+            {
+                decoded.With("chargingType", new ProvenanceValue<double>(value, chargingType.Provenance));
+            }
+        }
+
+        var powerState = decoder.FlexibleString(payload, "chargerPowerStatus");
+        if (powerState.IsAvailable && powerState.Value is { } powerToken)
+        {
+            var upper = powerToken.ToUpperInvariant();
+            var code = upper.Contains("PROVIDING", StringComparison.Ordinal) ? 4d
+                : upper.Contains("NO_POWER", StringComparison.Ordinal) ? 1d
+                : upper.Contains("INITIALIZ", StringComparison.Ordinal) ? 2d
+                : upper.Contains("AVAILABLE", StringComparison.Ordinal) ? 3d
+                : upper.Contains("FAULT", StringComparison.Ordinal) ? 5d
+                : (double?)null;
+            if (code is { } value)
+            {
+                decoded.With("chargerPowerState", new ProvenanceValue<double>(value, powerState.Provenance));
+            }
+        }
+
+        var connection = decoder.FlexibleString(payload, "chargerConnectionStatus");
+        if (connection.IsAvailable && connection.Value is { } connectionToken)
+        {
+            var upper = connectionToken.ToUpperInvariant();
+            DomainChargerConnection? parsed = upper.Contains("DISCONNECTED", StringComparison.Ordinal)
+                ? DomainChargerConnection.Disconnected
+                : upper.Contains("CONNECTED", StringComparison.Ordinal) ? DomainChargerConnection.Connected
+                : upper.Contains("FAULT", StringComparison.Ordinal) || upper.Contains("ERROR", StringComparison.Ordinal)
+                    ? DomainChargerConnection.Fault
+                    : null;
+            if (parsed is { } value)
+            {
+                decoded.With(NowTelemetry.ChargerConnection,
+                    new ProvenanceValue<double>((int)value, connection.Provenance));
+                decoded.With(TraySignals.PluggedInKey, new ProvenanceValue<double>(
+                    value == DomainChargerConnection.Connected ? 1d : 0d, connection.Provenance));
+            }
+        }
+
+        // The portal's V2 token is the primary source; fall back to the legacy token the same
+        // way the macOS battery mapper does.
+        var charging = ChargingState(payload);
+        if (charging != DomainChargingState.Unknown)
+        {
+            decoded.With("isCharging",
+                new ProvenanceValue<double>(charging.IsActivelyCharging() ? 1d : 0d, ReadingProvenance.Observed));
+            decoded.With(VehicleReadouts.ChargingStateKey,
+                new ProvenanceValue<double>((int)charging, ReadingProvenance.Observed));
+        }
+
+        if (ReportedSeconds(payload) is { } reportedAt)
+        {
+            decoded.With("reportedAtUnixSeconds",
+                new ProvenanceValue<double>(reportedAt, ReadingProvenance.Observed));
+            if (charging != DomainChargingState.Unknown)
+            {
+                decoded.With(NowTelemetry.ChargingReportedAt,
+                    new ProvenanceValue<double>(reportedAt, ReadingProvenance.Observed));
+            }
+
+            if (decoder.Double(payload, "chargingPowerWatts").IsAvailable)
+            {
+                decoded.With(NowTelemetry.ChargingPowerReportedAt,
+                    new ProvenanceValue<double>(reportedAt, ReadingProvenance.Observed));
+            }
+        }
+
+        if (TryObject(payload, "manualPreconditioning", out var preconditioning))
+        {
+            var status = decoder.FlexibleString(preconditioning, "preconditioningStatus");
+            if (status.IsAvailable && status.Value is { } token)
+            {
+                var upper = token.ToUpperInvariant();
+                var code = upper.Contains("OFF", StringComparison.Ordinal) ? 1d
+                    : upper.Contains("FINISHED", StringComparison.Ordinal) ? 2d
+                    : upper.Contains("ON", StringComparison.Ordinal) || upper.Contains("ACTIVE", StringComparison.Ordinal) ? 3d
+                    : upper.Contains("OPTIMAL", StringComparison.Ordinal) ? 4d
+                    : upper.Contains("UNAVAILABLE", StringComparison.Ordinal) ? 5d
+                    : (double?)null;
+                if (code is { } value)
+                {
+                    decoded.With("batteryPreconditioningStatus",
+                        new ProvenanceValue<double>(value, status.Provenance));
+                }
+            }
+
+            if (FieldSeconds(preconditioning, "endingAt") is { } endsAt)
+            {
+                decoded.With("batteryPreconditioningEndsAtUnixSeconds",
+                    new ProvenanceValue<double>(endsAt, ReadingProvenance.Observed));
+            }
+        }
+    }
+
+    private static void AddPortalEnergyBreakdown(
+        DecodedTelemetryResponse decoded, JsonElement payload, GraphQLFieldDecoder decoder,
+        string sourceField, string prefix)
+    {
+        if (!TryObject(payload, sourceField, out var source))
+        {
+            return;
+        }
+
+        AddRanged(decoded, prefix + "Driving", decoder.Double(source, "driving"), 0, 1e12);
+        AddRanged(decoded, prefix + "Climate", decoder.Double(source, "climate"), 0, 1e12);
+        AddRanged(decoded, prefix + "Battery", decoder.Double(source, "battery"), 0, 1e12);
+        AddRanged(decoded, prefix + "Other", decoder.Double(source, "other"), 0, 1e12);
+    }
+
+    private static void DecodePortalOdometer(
+        DecodedTelemetryResponse decoded, JsonElement payload, GraphQLFieldDecoder decoder)
+    {
+        var meters = decoder.FlexibleInt(payload, "odometerMeters");
+        if (meters.IsAvailable && meters.Value >= 0)
+        {
+            decoded.With("odometer",
+                new ProvenanceValue<double>(meters.Value / 1000.0, meters.Provenance));
+        }
+    }
+
+    private static void DecodeHealthFields(
+        DecodedTelemetryResponse decoded, JsonElement health, GraphQLFieldDecoder decoder)
+    {
+        AddRangedInt(decoded, "daysToService", decoder.FlexibleInt(health, "daysToService"), 0, int.MaxValue);
+        AddRangedInt(decoded, "distanceToServiceKm",
+            decoder.FlexibleInt(health, "distanceToServiceKm"), 0, int.MaxValue);
+        AddRangedInt(decoded, "engineHoursToService",
+            decoder.FlexibleInt(health, "engineHoursToService"), 0, int.MaxValue);
+        AddHealthWarning(decoded, "serviceWarning", decoder, health, "serviceWarning");
+        AddHealthWarning(decoded, "brakeFluidWarning", decoder, health, "brakeFluidLevelWarning");
+        AddHealthWarning(decoded, "coolantWarning", decoder, health, "engineCoolantLevelWarning");
+        AddHealthWarning(decoded, "oilWarning", decoder, health, "oilLevelWarning");
+        AddHealthWarning(decoded, "washerFluidWarning", decoder, health, "washerFluidLevelWarning");
+        AddHealthWarning(decoded, "lowVoltageBatteryWarning", decoder, health, "lowVoltageBatteryWarning");
+
+        string[] wheels = ["frontLeft", "frontRight", "rearLeft", "rearRight"];
+        string[] pressureFields = ["frontLeftTyrePressureKpa", "frontRightTyrePressureKpa", "rearLeftTyrePressureKpa", "rearRightTyrePressureKpa"];
+        string[] warningFields = ["frontLeftTyrePressureWarning", "frontRightTyrePressureWarning", "rearLeftTyrePressureWarning", "rearRightTyrePressureWarning"];
+        string[] referenceFields = ["frontTyresReferencePressureKpa", "frontTyresReferencePressureKpa", "rearTyresReferencePressureKpa", "rearTyresReferencePressureKpa"];
+        for (var index = 0; index < wheels.Length; index++)
+        {
+            var wheel = wheels[index];
+            var pressure = decoder.FlexibleInt(health, pressureFields[index]);
+            if (pressure.IsAvailable && pressure.Value is >= 0 and <= 1000)
+            {
+                decoded.With(NowTelemetry.TyrePressure(wheel),
+                    new ProvenanceValue<double>(pressure.Value, pressure.Provenance));
+            }
+
+            var reference = decoder.FlexibleInt(health, referenceFields[index]);
+            if (reference.IsAvailable && reference.Value is >= 0 and <= 1000)
+            {
+                decoded.With(NowTelemetry.TyreReferencePressure(wheel),
+                    new ProvenanceValue<double>(reference.Value, reference.Provenance));
+            }
+
+            var warning = decoder.FlexibleString(health, warningFields[index]);
+            if (warning.IsAvailable && warning.Value is { } token
+                && TyreWarningCode(token) is { } code)
+            {
+                decoded.With(NowTelemetry.TyreWarning(wheel),
+                    new ProvenanceValue<double>(code, warning.Provenance));
+            }
+        }
+
+        if (TryObject(health, "lightWarnings", out var lights))
+        {
+            bool? failed = null;
+            foreach (var light in lights.EnumerateObject())
+            {
+                if (light.Value.ValueKind != JsonValueKind.String)
+                {
+                    continue;
+                }
+
+                var token = light.Value.GetString()?.ToUpperInvariant() ?? string.Empty;
+                if (token.Contains("FAILURE", StringComparison.Ordinal)
+                    || token.Contains("FAULT", StringComparison.Ordinal)
+                    || token.Contains("DEFECT", StringComparison.Ordinal))
+                {
+                    failed = true;
+                }
+                else if (failed != true
+                    && (token.Contains("NO_WARNING", StringComparison.Ordinal)
+                        || token.Contains("UNSPECIFIED", StringComparison.Ordinal)
+                        || token.Contains("NORMAL", StringComparison.Ordinal)))
+                {
+                    failed ??= false;
+                }
+            }
+
+            if (failed is { } value)
+            {
+                decoded.With("exteriorLightWarning",
+                    new ProvenanceValue<double>(value ? 1d : 0d, ReadingProvenance.Observed));
+            }
+        }
+
+        if (ReportedSeconds(health) is { } reportedAt)
+        {
+            decoded.With("healthReportedAtUnixSeconds",
+                new ProvenanceValue<double>(reportedAt, ReadingProvenance.Observed));
+        }
+    }
+
+    private static void AddHealthWarning(
+        DecodedTelemetryResponse decoded, string key, GraphQLFieldDecoder decoder,
+        JsonElement health, string field)
+    {
+        var value = decoder.FlexibleString(health, field);
+        if (value.IsAvailable && value.Value is { } token && WarningCode(token) is { } code)
+        {
+            decoded.With(key, new ProvenanceValue<double>(code, value.Provenance));
+        }
+    }
+
+    /// <summary>The source's warning vocabulary: an explicit no-warning token is a reported zero,
+    /// an active token is a reported one, and an unknown token stays unreported.</summary>
+    private static double? WarningCode(string token)
+    {
+        var upper = token.ToUpperInvariant();
+        if (upper.Contains("NO_WARNING", StringComparison.Ordinal)
+            || upper.Contains("NORMAL", StringComparison.Ordinal)
+            || upper == "FALSE")
+        {
+            return 0d;
+        }
+
+        // UNSPECIFIED means the car did not report this warning, which is different from a
+        // reported all-clear. Leaving it unavailable keeps that distinction.
+        if (upper.Contains("UNSPECIFIED", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        if (upper.Contains("TOO_LOW", StringComparison.Ordinal)
+            || upper.Contains("CRITICALLY_LOW", StringComparison.Ordinal)
+            || upper.Contains("TIME_FOR_SERVICE", StringComparison.Ordinal)
+            || upper.Contains("OVERDUE", StringComparison.Ordinal)
+            || upper.Contains("FAULT", StringComparison.Ordinal)
+            || upper.Contains("FAILURE", StringComparison.Ordinal)
+            || upper.Contains("DEFECT", StringComparison.Ordinal)
+            || upper == "TRUE"
+            || upper == "LOW_WARNING")
+        {
+            return 1d;
+        }
+
+        return null;
+    }
+
+    private static double? TyreWarningCode(string token)
+    {
+        var upper = token.ToUpperInvariant();
+        if (upper.Contains("VERY_LOW", StringComparison.Ordinal))
+        {
+            return (double)NowTyreWarning.VeryLow;
+        }
+
+        if (upper.Contains("LOW", StringComparison.Ordinal))
+        {
+            return (double)NowTyreWarning.Low;
+        }
+
+        if (upper.Contains("HIGH", StringComparison.Ordinal))
+        {
+            return (double)NowTyreWarning.High;
+        }
+
+        if (upper.Contains("FAULT", StringComparison.Ordinal)
+            || upper.Contains("ERROR", StringComparison.Ordinal))
+        {
+            return (double)NowTyreWarning.SensorFault;
+        }
+
+        if (upper.Contains("NO_WARNING", StringComparison.Ordinal)
+            || upper.Contains("NORMAL", StringComparison.Ordinal))
+        {
+            return (double)NowTyreWarning.None;
+        }
+
+        return null;
+    }
+
+    private static void DecodePortalExterior(
+        DecodedTelemetryResponse decoded, JsonElement payload, GraphQLFieldDecoder decoder)
+    {
+        var locked = decoder.FlexibleString(payload, "centralLock");
+        if (locked.IsAvailable && locked.Value is { } lockToken)
+        {
+            var upper = lockToken.ToUpperInvariant();
+            var value = upper.Contains("UNLOCKED", StringComparison.Ordinal) ? 0d
+                : upper.Contains("LOCKED", StringComparison.Ordinal) ? 1d
+                : (double?)null;
+            if (value is { } reported)
+            {
+                decoded.With(NowTelemetry.Locked, new ProvenanceValue<double>(reported, locked.Provenance));
+            }
+        }
+
+        var alarm = decoder.FlexibleString(payload, "alarm");
+        if (alarm.IsAvailable && alarm.Value is { } alarmToken)
+        {
+            var upper = alarmToken.ToUpperInvariant();
+            // Only the TRIGGERED spelling is an alarm event; the spec's IDLE and values such as
+            // ARMED are a reported non-event.
+            var value = upper.Contains("TRIGGERED", StringComparison.Ordinal) ? 1d : 0d;
+            decoded.With(TraySignals.AlarmTriggeredKey,
+                new ProvenanceValue<double>(value, alarm.Provenance));
+        }
+
+        var tailgateLock = decoder.FlexibleString(payload, "tailgateLock");
+        if (tailgateLock.IsAvailable && tailgateLock.Value is { } tailgateToken)
+        {
+            var upper = tailgateToken.ToUpperInvariant();
+            var value = upper.Contains("UNLOCKED", StringComparison.Ordinal) ? 0d
+                : upper.Contains("LOCKED", StringComparison.Ordinal) ? 1d
+                : (double?)null;
+            if (value is { } reported)
+            {
+                decoded.With("tailgateLocked",
+                    new ProvenanceValue<double>(reported, tailgateLock.Provenance));
+            }
+        }
+
+        foreach (var opening in NowTelemetry.Openings)
+        {
+            var value = decoder.FlexibleString(payload, opening);
+            if (!value.IsAvailable || value.Value is not { } token)
+            {
+                continue;
+            }
+
+            var upper = token.ToUpperInvariant();
+            var state = upper.Contains("_CLOSED", StringComparison.Ordinal) || upper == "CLOSED" ? 2d
+                : upper.Contains("_AJAR", StringComparison.Ordinal) || upper == "AJAR" ? 3d
+                : upper.Contains("_OPEN", StringComparison.Ordinal) || upper == "OPEN" ? 1d
+                : (double?)null;
+            if (state is { } reported)
+            {
+                decoded.With(opening, new ProvenanceValue<double>(reported, value.Provenance));
+            }
+        }
+
+        if (ReportedSeconds(payload) is { } reportedAt)
+        {
+            decoded.With("locksReportedAtUnixSeconds",
+                new ProvenanceValue<double>(reportedAt, ReadingProvenance.Observed));
+            decoded.With("openingsReportedAtUnixSeconds",
+                new ProvenanceValue<double>(reportedAt, ReadingProvenance.Observed));
+            foreach (var opening in NowTelemetry.Openings)
+            {
+                if (decoded.Values.ContainsKey(opening))
+                {
+                    decoded.With(NowTelemetry.OpeningReportedAt(opening),
+                        new ProvenanceValue<double>(reportedAt, ReadingProvenance.Observed));
+                }
+            }
+        }
+    }
+
+    private static void DecodePortalAvailability(
+        DecodedTelemetryResponse decoded, JsonElement payload, GraphQLFieldDecoder decoder)
+    {
+        var status = decoder.FlexibleString(payload, "availabilityStatus");
+        if (status.IsAvailable && status.Value is { } token)
+        {
+            var upper = token.ToUpperInvariant();
+            var value = upper is "AVAILABLE" or "AVAILABILITY_STATUS_AVAILABLE" or "ONLINE" ? 1d
+                : upper is "UNAVAILABLE" or "AVAILABILITY_STATUS_UNAVAILABLE" or "OFFLINE" ? 0d
+                : (double?)null;
+            if (value is { } reported)
+            {
+                decoded.With(NowTelemetry.VehicleAvailable,
+                    new ProvenanceValue<double>(reported, status.Provenance));
+            }
+        }
+
+        if (ReportedSeconds(payload) is { } reportedAt)
+        {
+            decoded.With(NowTelemetry.AvailabilityReportedAt,
+                new ProvenanceValue<double>(reportedAt, ReadingProvenance.Observed));
+        }
+    }
+
+    private static void DecodePortalLocation(
+        DecodedTelemetryResponse decoded, JsonElement payload, GraphQLFieldDecoder decoder)
+    {
+        var coordinate = payload;
+        if (TryObject(payload, "coordinate", out var nested))
+        {
+            coordinate = nested;
+        }
+
+        AddRanged(decoded, "latitude", decoder.Double(coordinate, "latitude"), -90, 90);
+        AddRanged(decoded, "longitude", decoder.Double(coordinate, "longitude"), -180, 180);
+        if (ParsedDouble(decoder.FlexibleString(payload, "altitude")) is { } altitude)
+        {
+            AddPlain(decoded, CarTelemetry.AltitudeKey, altitude, -1_000, 20_000, ReadingProvenance.Observed);
+        }
+
+        if (ParsedDouble(decoder.FlexibleString(payload, "speed")) is { } speed)
+        {
+            AddPlain(decoded, VolvoProvider.SpeedKey, speed, 0, 1_000, ReadingProvenance.Observed);
+        }
+
+        AddRanged(decoded, CarTelemetry.HeadingKey, decoder.Double(payload, "heading"), 0, 360);
+        if (ReportedSeconds(payload) is { } reportedAt)
+        {
+            decoded.With(NowTelemetry.LocationReportedAt,
+                new ProvenanceValue<double>(reportedAt, ReadingProvenance.Observed));
+        }
+    }
+
+    private static void DecodePortalClimate(
+        DecodedTelemetryResponse decoded, JsonElement payload, GraphQLFieldDecoder decoder)
+    {
+        var running = decoder.FlexibleString(payload, "runningStatus");
+        if (running.IsAvailable && running.Value is { } status)
+        {
+            var upper = status.ToUpperInvariant();
+            var value = upper.Contains("RUNNING_STATUS_ON", StringComparison.Ordinal)
+                || upper.Contains("RUNNING_STATUS_PENDING", StringComparison.Ordinal) ? 1d
+                : upper.Contains("RUNNING_STATUS_OFF", StringComparison.Ordinal) ? 0d
+                : (double?)null;
+            if (value is { } reported)
+            {
+                decoded.With(TraySignals.ClimateActiveKey,
+                    new ProvenanceValue<double>(reported, running.Provenance));
+            }
+        }
+
+        AddRangedInt(decoded, NowTelemetry.ClimateMinutes,
+            decoder.FlexibleInt(payload, "runtimeLeftMinutes"), 0, 525_600);
+        AddRanged(decoded, "interiorTemperatureCelsius",
+            decoder.Double(payload, "currentCompartmentTemperatureCelsius"), -80, 100);
+        AddRanged(decoded, NowTelemetry.ClimateRequestedTemperature,
+            decoder.Double(payload, "requestedCompartmentTemperatureCelsius"), -40, 60);
+
+        foreach (var (field, key) in new[]
+        {
+            ("requestedFrontLeftSeat", NowTelemetry.DriverSeatHeating),
+            ("requestedFrontRightSeat", "passengerSeatHeatingLevel"),
+            ("requestedRearLeftSeat", "rearLeftSeatHeatingLevel"),
+            ("requestedRearRightSeat", "rearRightSeatHeatingLevel"),
+            ("requestedSteeringWheelHeating", NowTelemetry.SteeringWheelHeating)
+        })
+        {
+            var seat = decoder.FlexibleString(payload, field);
+            if (seat.IsAvailable && seat.Value is { } token && SeatLevel(token) is { } level)
+            {
+                decoded.With(key, new ProvenanceValue<double>(level, seat.Provenance));
+            }
+        }
+
+        var ventilation = decoder.FlexibleString(payload, "ventilation");
+        if (ventilation.IsAvailable && ventilation.Value is { } ventToken)
+        {
+            var upper = ventToken.ToUpperInvariant();
+            var value = upper.Contains("COOLING", StringComparison.Ordinal) ? 1d
+                : upper.Contains("HEATING", StringComparison.Ordinal) ? 2d
+                : upper.Contains("NEUTRAL", StringComparison.Ordinal) ? 3d
+                : (double?)null;
+            if (value is { } reported)
+            {
+                decoded.With("climateVentilation",
+                    new ProvenanceValue<double>(reported, ventilation.Provenance));
+            }
+        }
+
+        if (FieldSeconds(payload, "startedAt") is { } startedAt)
+        {
+            decoded.With("climateSessionStartedAtUnixSeconds",
+                new ProvenanceValue<double>(startedAt, ReadingProvenance.Observed));
+        }
+
+        if (FieldSeconds(payload, "endingAt") is { } endsAt)
+        {
+            decoded.With("climateSessionEndsAtUnixSeconds",
+                new ProvenanceValue<double>(endsAt, ReadingProvenance.Observed));
+        }
+
+        var reason = decoder.FlexibleString(payload, "startReason");
+        if (reason.IsAvailable && reason.Value is { } reasonToken)
+        {
+            var upper = reasonToken.ToUpperInvariant();
+            var value = upper.Contains("MANUAL", StringComparison.Ordinal) ? 1d
+                : upper.Contains("REMOTE", StringComparison.Ordinal) ? 2d
+                : upper.Contains("TIMER", StringComparison.Ordinal) ? 3d
+                : upper.Contains("KEEP", StringComparison.Ordinal) ? 4d
+                : (double?)null;
+            if (value is { } reported)
+            {
+                decoded.With("climateStartReason",
+                    new ProvenanceValue<double>(reported, reason.Provenance));
+            }
+        }
+
+        if (ReportedSeconds(payload) is { } reportedAt)
+        {
+            decoded.With(NowTelemetry.ClimateReportedAt,
+                new ProvenanceValue<double>(reportedAt, ReadingProvenance.Observed));
+        }
+    }
+
+    private static void DecodePortalPreCleaning(
+        DecodedTelemetryResponse decoded, JsonElement payload, GraphQLFieldDecoder decoder)
+    {
+        var running = decoder.FlexibleString(payload, "runningStatus");
+        if (running.IsAvailable && running.Value is { } status)
+        {
+            var upper = status.ToUpperInvariant();
+            var value = upper.Contains("RUNNING_STATUS_ON", StringComparison.Ordinal)
+                || upper.Contains("RUNNING_STATUS_PENDING", StringComparison.Ordinal) ? 1d
+                : upper.Contains("RUNNING_STATUS_OFF", StringComparison.Ordinal) ? 0d
+                : (double?)null;
+            if (value is { } reported)
+            {
+                decoded.With(NowTelemetry.Cleaning,
+                    new ProvenanceValue<double>(reported, running.Provenance));
+            }
+        }
+
+        AddRangedInt(decoded, "airQualityIndex",
+            decoder.FlexibleInt(payload, "measuredAirQualityIndex"), 0, 100_000);
+        AddRangedInt(decoded, "particulateMatter25",
+            decoder.FlexibleInt(payload, "measuredParticulateMatter25"), 0, 100_000);
+    }
+
+    private static void DecodePortalTargetSoc(
+        DecodedTelemetryResponse decoded, JsonElement payload, GraphQLFieldDecoder decoder)
+    {
+        var level = ProvenanceValue<double>.Unavailable();
+        if (payload.TryGetProperty("targetSoc", out var target))
+        {
+            level = target.ValueKind == JsonValueKind.Object
+                ? FirstDouble(decoder, target, "batteryChargeTargetLevel", "value", "targetSocPercentage")
+                : decoder.Double(payload, "targetSoc");
+        }
+
+        if (!level.IsAvailable)
+        {
+            level = decoder.Double(payload, "targetSocPercentage");
+        }
+
+        AddRanged(decoded, "targetSoc", level, 0, 100);
+
+        if (target.ValueKind == JsonValueKind.Object)
+        {
+            var mode = decoder.FlexibleString(target, "chargeTargetLevelSettingType");
+            if (mode.IsAvailable && mode.Value is { } token)
+            {
+                var code = token.ToUpperInvariant() switch
+                {
+                    "DAILY" => 1d,
+                    "LONG_TRIP" => 2d,
+                    "CUSTOM" => 3d,
+                    _ => (double?)null
+                };
+                if (code is { } value)
+                {
+                    decoded.With("chargeTargetSettingMode",
+                        new ProvenanceValue<double>(value, mode.Provenance));
+                }
+            }
+        }
+
+        if (TryObject(payload, "pendingTargetSoc", out var pending))
+        {
+            var pendingLevel = FirstDouble(decoder, pending,
+                "batteryChargeTargetLevel", "value", "targetSocPercentage");
+            AddRanged(decoded, "pendingChargeTargetSoc", pendingLevel, 0, 100);
+        }
+    }
+
+    private static void DecodePortalAmpLimit(
+        DecodedTelemetryResponse decoded, JsonElement payload, GraphQLFieldDecoder decoder)
+    {
+        var limit = ProvenanceValue<double>.Unavailable();
+        if (payload.TryGetProperty("ampLimit", out var amp))
+        {
+            limit = amp.ValueKind == JsonValueKind.Object
+                ? FirstDouble(decoder, amp, "ampLimit", "value")
+                : decoder.Double(payload, "ampLimit");
+        }
+
+        if (!limit.IsAvailable && TryObject(payload, "syncedAmpLimit", out var synced))
+        {
+            limit = FirstDouble(decoder, synced, "ampLimit", "value");
+        }
+
+        AddRanged(decoded, VolvoProvider.ChargingCurrentLimitKey, limit, 0, 1_000);
+
+        if (TryObject(payload, "pendingAmpLimit", out var pending))
+        {
+            AddRanged(decoded, "pendingChargeCurrentLimitAmps",
+                FirstDouble(decoder, pending, "ampLimit", "value"), 0, 1_000);
+        }
+    }
+
+    private static void DecodePortalChargeLocations(
+        DecodedTelemetryResponse decoded, JsonElement payload, GraphQLFieldDecoder decoder)
+    {
+        if (payload.TryGetProperty("chargeLocations", out var locations)
+            && locations.ValueKind == JsonValueKind.Array)
+        {
+            decoded.With("chargeLocationsCount",
+                new ProvenanceValue<double>(locations.GetArrayLength(), ReadingProvenance.Observed));
+            var optimized = 0;
+            JsonElement? first = null;
+            foreach (var location in locations.EnumerateArray())
+            {
+                if (location.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                first ??= location;
+                if (decoder.Bool(location, "isOptimizedChargingEnabled") is { IsAvailable: true, Value: true })
+                {
+                    optimized++;
+                }
+            }
+
+            if (first is { } item)
+            {
+                AddRanged(decoded, "chargeLocationAmpLimitAmps",
+                    decoder.Double(item, "ampLimit"), 0, 1_000);
+                AddRanged(decoded, "chargeLocationMinimumSocPercent",
+                    decoder.Double(item, "minimumSoc"), 0, 100);
+                if (TryObject(item, "coordinate", out var coordinate))
+                {
+                    AddRanged(decoded, "chargeLocationLatitude",
+                        decoder.Double(coordinate, "latitude"), -90, 90);
+                    AddRanged(decoded, "chargeLocationLongitude",
+                        decoder.Double(coordinate, "longitude"), -180, 180);
+                }
+
+                AddFlag(decoded, "chargeLocationOptimizedCharging",
+                    decoder.Bool(item, "isOptimizedChargingEnabled"));
+                AddFlag(decoded, "chargeLocationBidirectionalCharging",
+                    decoder.Bool(item, "isBidirectionalChargingEnabled"));
+
+                if (item.TryGetProperty("chargeTimers", out var timers)
+                    && timers.ValueKind == JsonValueKind.Array)
+                {
+                    decoded.With("chargeLocationChargeTimerCount",
+                        new ProvenanceValue<double>(timers.GetArrayLength(), ReadingProvenance.Observed));
+                }
+
+                if (item.TryGetProperty("departureTimes", out var departures)
+                    && departures.ValueKind == JsonValueKind.Array)
+                {
+                    decoded.With("chargeLocationDepartureTimerCount",
+                        new ProvenanceValue<double>(departures.GetArrayLength(), ReadingProvenance.Observed));
+                }
+            }
+
+            decoded.With("chargeLocationsOptimizedCount",
+                new ProvenanceValue<double>(optimized, ReadingProvenance.Observed));
+        }
+
+        AddCount(decoded, "pendingChargeLocationsCount", payload, "pendingChargeLocations");
+        AddCount(decoded, "pendingChargeLocationDeletionCount", payload, "pendingDeleteChargeLocations");
+    }
+
+    private static void DecodePortalGlobalChargeTimer(
+        DecodedTelemetryResponse decoded, JsonElement payload, GraphQLFieldDecoder decoder)
+    {
+        if (TryObject(payload, "globalChargeTimer", out var timer))
+        {
+            decoded.With("globalChargeTimerCount",
+                new ProvenanceValue<double>(1, ReadingProvenance.Observed));
+            AddFlag(decoded, "globalChargeTimerActive", decoder.Bool(timer, "activated"));
+            if (TryObject(timer, "start", out var start))
+            {
+                AddRangedInt(decoded, "globalChargeTimerStartHour",
+                    decoder.FlexibleInt(start, "hour"), 0, 23);
+                AddRangedInt(decoded, "globalChargeTimerStartMinute",
+                    decoder.FlexibleInt(start, "minute"), 0, 59);
+            }
+
+            if (TryObject(timer, "stop", out var stop))
+            {
+                AddRangedInt(decoded, "globalChargeTimerEndHour",
+                    decoder.FlexibleInt(stop, "hour"), 0, 23);
+                AddRangedInt(decoded, "globalChargeTimerEndMinute",
+                    decoder.FlexibleInt(stop, "minute"), 0, 59);
+            }
+
+            if (TryObject(timer, "metadata", out var metadata)
+                && TryObject(metadata, "syncStatus", out var syncStatus)
+                && decoder.FlexibleString(syncStatus, "value").Value is { } status)
+            {
+                decoded.With("globalChargeTimerSyncPending",
+                    new ProvenanceValue<double>(status.Equals("PENDING", StringComparison.OrdinalIgnoreCase) ? 1d : 0d,
+                        ReadingProvenance.Observed));
+            }
+        }
+
+        if (TryObject(payload, "pendingGlobalChargeTimer", out _))
+        {
+            decoded.With("globalChargeTimerPending",
+                new ProvenanceValue<double>(1, ReadingProvenance.Observed));
+        }
+    }
+
+    private static void DecodePortalParkingClimateTimer(
+        DecodedTelemetryResponse decoded, JsonElement payload, GraphQLFieldDecoder decoder)
+    {
+        if (payload.TryGetProperty("parkingClimateTimers", out var timers)
+            && timers.ValueKind == JsonValueKind.Array)
+        {
+            decoded.With("climateTimersCount",
+                new ProvenanceValue<double>(timers.GetArrayLength(), ReadingProvenance.Observed));
+            var active = 0;
+            var oneShot = 0;
+            JsonElement? first = null;
+            foreach (var timer in timers.EnumerateArray())
+            {
+                if (timer.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                first ??= timer;
+                if (decoder.Bool(timer, "activated") is { IsAvailable: true, Value: true })
+                {
+                    active++;
+                }
+
+                if (decoder.Bool(timer, "repeat") is { IsAvailable: true, Value: false })
+                {
+                    oneShot++;
+                }
+            }
+
+            decoded.With("climateTimerActiveCount",
+                new ProvenanceValue<double>(active, ReadingProvenance.Observed));
+            decoded.With("climateTimerOneShotCount",
+                new ProvenanceValue<double>(oneShot, ReadingProvenance.Observed));
+            if (first is { } item && TryObject(item, "readyAt", out var readyAt))
+            {
+                AddRangedInt(decoded, "climateTimerStartHour",
+                    decoder.FlexibleInt(readyAt, "hour"), 0, 23);
+                AddRangedInt(decoded, "climateTimerStartMinute",
+                    decoder.FlexibleInt(readyAt, "minute"), 0, 59);
+            }
+        }
+
+        AddCount(decoded, "pendingClimateTimersCount", payload, "pendingParkingClimateTimers");
+        AddCount(decoded, "pendingClimateTimerDeletionCount", payload, "pendingDeleteParkingClimateTimers");
+    }
+
+    private static void DecodePortalChargeNow(
+        DecodedTelemetryResponse decoded, JsonElement payload, GraphQLFieldDecoder decoder)
+    {
+        if (TryObject(payload, "syncedOverrideChargeTimer", out var synced))
+        {
+            AddFlag(decoded, NowTelemetry.ChargingOverride, decoder.Bool(synced, "override"));
+            if (FieldSeconds(synced, "updatedAtTimestamp") is { } reportedAt)
+            {
+                decoded.With("chargeNowReportedAtUnixSeconds",
+                    new ProvenanceValue<double>(reportedAt, ReadingProvenance.Observed));
+            }
+        }
+        else
+        {
+            AddFlag(decoded, NowTelemetry.ChargingOverride, decoder.Bool(payload, "chargeNow"));
+        }
+
+        if (TryObject(payload, "pendingOverrideChargeTimer", out var pending))
+        {
+            AddFlag(decoded, "pendingChargingOverride", decoder.Bool(pending, "override"));
+        }
+    }
+
+    private static void AddRanged(
+        DecodedTelemetryResponse decoded, string key, ProvenanceValue<double> value,
+        double minimum, double maximum)
+    {
+        if (value.IsAvailable && value.Value is { } number && double.IsFinite(number)
+            && number >= minimum && number <= maximum)
+        {
+            decoded.With(key, new ProvenanceValue<double>(number, value.Provenance));
+        }
+    }
+
+    private static void AddRangedInt(
+        DecodedTelemetryResponse decoded, string key, ProvenanceValue<int> value,
+        int minimum, int maximum)
+    {
+        if (value.IsAvailable && value.Value >= minimum && value.Value <= maximum)
+        {
+            decoded.With(key, new ProvenanceValue<double>(value.Value, value.Provenance));
+        }
+    }
+
+    private static void AddPlain(
+        DecodedTelemetryResponse decoded, string key, double value,
+        double minimum, double maximum, ReadingProvenance provenance)
+    {
+        if (double.IsFinite(value) && value >= minimum && value <= maximum)
+        {
+            decoded.With(key, new ProvenanceValue<double>(value, provenance));
+        }
+    }
+
+    private static void AddFlag(
+        DecodedTelemetryResponse decoded, string key, ProvenanceValue<bool> value)
+    {
+        if (value.IsAvailable && value.Value is { } flag)
+        {
+            decoded.With(key, new ProvenanceValue<double>(flag ? 1d : 0d, value.Provenance));
+        }
+    }
+
+    private static void AddCount(
+        DecodedTelemetryResponse decoded, string key, JsonElement payload, string field)
+    {
+        if (payload.TryGetProperty(field, out var value) && value.ValueKind == JsonValueKind.Array)
+        {
+            decoded.With(key, new ProvenanceValue<double>(value.GetArrayLength(), ReadingProvenance.Observed));
+        }
+    }
+
+    private static ProvenanceValue<double> FirstDouble(
+        GraphQLFieldDecoder decoder, JsonElement parent, params string[] fields)
+    {
+        foreach (var field in fields)
+        {
+            var value = decoder.Double(parent, field);
+            if (value.IsAvailable)
+            {
+                return value;
+            }
+        }
+
+        return ProvenanceValue<double>.Unavailable();
+    }
+
+    private static double? ParsedDouble(ProvenanceValue<string> value) =>
+        value.IsAvailable && double.TryParse(value.Value, NumberStyles.Float,
+            CultureInfo.InvariantCulture, out var parsed) && double.IsFinite(parsed)
+            ? parsed
+            : null;
+
+    private static double? SeatLevel(string token)
+    {
+        var upper = token.ToUpperInvariant();
+        if (upper.Contains("_OFF", StringComparison.Ordinal) || upper == "OFF") return 0;
+        if (upper.Contains("_LOW", StringComparison.Ordinal) || upper.Contains("LEVEL1", StringComparison.Ordinal)
+            || upper.Contains("LEVEL_1", StringComparison.Ordinal) || upper == "LOW") return 1;
+        if (upper.Contains("MEDIUM", StringComparison.Ordinal) || upper.Contains("LEVEL2", StringComparison.Ordinal)
+            || upper.Contains("LEVEL_2", StringComparison.Ordinal)) return 2;
+        if (upper.Contains("HIGH", StringComparison.Ordinal) || upper.Contains("LEVEL3", StringComparison.Ordinal)
+            || upper.Contains("LEVEL_3", StringComparison.Ordinal)) return 3;
+        return null;
     }
 
     private static void AddReported(
@@ -1307,27 +2438,23 @@ public sealed class PolestarProvider
         }
     }
 
-    /// <summary>1 when the car reports a warning, 0 when it reports none. An unspecified or
-    /// missing value stays unreported rather than reading as "no warning".</summary>
-    private static void AddWarning(
-        DecodedTelemetryResponse decoded, string key, GraphQLFieldDecoder decoder,
-        JsonElement health, string field)
+    private static double? ReportedSeconds(JsonElement reading) => FieldSeconds(reading, "timestamp");
+
+    private static double? FieldSeconds(JsonElement parent, string field)
     {
-        var value = decoder.FlexibleString(health, field);
-        if (!value.IsAvailable || value.Value is not { Length: > 0 } text
-            || text.Contains("UNSPECIFIED", StringComparison.OrdinalIgnoreCase))
+        if (parent.ValueKind != JsonValueKind.Object
+            || !parent.TryGetProperty(field, out var value))
         {
-            return;
+            return null;
         }
 
-        var warning = text.Contains("NO_WARNING", StringComparison.OrdinalIgnoreCase) ? 0d : 1d;
-        decoded.With(key, new ProvenanceValue<double>(warning, value.Provenance));
+        return SecondsOf(value);
     }
 
-    private static double? ReportedSeconds(JsonElement reading)
+    private static double? SecondsOf(JsonElement value)
     {
-        if (!TryObject(reading, "timestamp", out var timestamp)
-            || !timestamp.TryGetProperty("seconds", out var seconds))
+        if (value.ValueKind != JsonValueKind.Object
+            || !value.TryGetProperty("seconds", out var seconds))
         {
             return null;
         }
@@ -1344,8 +2471,13 @@ public sealed class PolestarProvider
 
     private static DomainChargingState ChargingState(JsonElement battery)
     {
-        if (battery.ValueKind != JsonValueKind.Object
-            || !battery.TryGetProperty("chargingStatusV2", out var status))
+        if (battery.ValueKind != JsonValueKind.Object)
+        {
+            return DomainChargingState.Unknown;
+        }
+
+        if (!battery.TryGetProperty("chargingStatusV2", out var status)
+            && !battery.TryGetProperty("chargingStatus", out status))
         {
             return DomainChargingState.Unknown;
         }
@@ -1465,7 +2597,8 @@ public sealed class PolestarProvider
     }
 
     private static PolestarTelemetrySnapshot BuildSnapshot(
-        TelemetryState state, DateTimeOffset fetchedAt, bool quotaExhausted, IReadOnlyList<string> warnings)
+        TelemetryState state, DateTimeOffset fetchedAt, bool quotaExhausted,
+        IReadOnlyList<string> warnings, IReadOnlyList<string> failedDomains, IReadOnlyList<string> absentDomains)
     {
         var values = new Dictionary<string, double?>(StringComparer.Ordinal);
         var provenance = new Dictionary<string, ReadingProvenance>(StringComparer.Ordinal);
@@ -1492,7 +2625,11 @@ public sealed class PolestarProvider
         }
 
         return new PolestarTelemetrySnapshot(
-            new ReadingSnapshot(fetchedAt, values, missing), provenance, quotaExhausted, warnings);
+            new ReadingSnapshot(fetchedAt, values, missing), provenance, quotaExhausted, warnings)
+        {
+            FailedDomains = failedDomains,
+            AbsentDomains = absentDomains
+        };
     }
 
     private static PolestarTelemetryMode DomainMode(PolestarMode value) => value switch
@@ -1502,6 +2639,24 @@ public sealed class PolestarProvider
         PolestarMode.Augmented => PolestarTelemetryMode.Augmented,
         _ => throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown Polestar mode.")
     };
+
+    /// <summary>The portal's charging resources live under `/charging/`, not `/telemetry/`.
+    /// Using the telemetry segment made every charging setting read fail while battery and
+    /// odometer kept working, which hid the charge target and current limit.</summary>
+    private static string PortalDomainPath(string domain) => domain switch
+    {
+        "target-soc" => "charging/target-soc",
+        "amp-limit" => "charging/amp-limit",
+        "charge-locations" => "charging/charge-locations",
+        "global-charge-timer" => "charging/global-charge-timer",
+        "parking-climate-timer" => "charging/parking-climate-timer",
+        "charge-now" => "charging/charge-now",
+        "climate" => "telemetry/parking-climatization",
+        _ => $"telemetry/{domain}"
+    };
+
+    private static bool IsRequiredPortalDomain(string domain) =>
+        PolestarPortalFetchPlan.CoreDomains.Contains(domain, StringComparer.Ordinal);
 
     private static Uri PortalUri(TripHistoryScope scope, string path) =>
         new(new Uri(PolestarEndpoints.DataPortal), $"v1/vehicles/{Uri.EscapeDataString(scope.Vin)}/{path}");
@@ -1573,6 +2728,32 @@ public sealed class PolestarProvider
         {
             throw new PolestarProviderException(
                 $"{operation} failed with HTTP {response.StatusCode}", response.StatusCode);
+        }
+    }
+
+    /// <summary>HTTP 404 with body code `DATA_NOT_AVAILABLE` means the vehicle truthfully has no
+    /// such data, matching PolestarDataPortalError.isDataNotAvailable on macOS. It is an
+    /// absence, not an outage, so it is not reported as a failed domain.</summary>
+    private static bool IsDataNotAvailable(PolestarHttpResponse response)
+    {
+        if (response.StatusCode != 404)
+        {
+            return false;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(response.Body);
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("error", out var error)
+                && error.ValueKind == JsonValueKind.Object
+                && error.TryGetProperty("code", out var code)
+                && code.ValueKind == JsonValueKind.String
+                && string.Equals(code.GetString(), "DATA_NOT_AVAILABLE", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (JsonException)
+        {
+            return false;
         }
     }
 

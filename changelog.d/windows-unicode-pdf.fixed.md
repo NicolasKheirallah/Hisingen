@@ -1,0 +1,1 @@
+- **Export reports and handover PDFs with the original Unicode text, including Nordic letters, `€`, `°C` and CJK, and never put a VIN in the suggested filename.** Covered by the focused regression tests and review.

@@ -132,7 +132,7 @@ public sealed partial class LogPage
 
         var energy = HistoryInsights.SessionEnergy(session);
         var detail = context.SessionDetails.FirstOrDefault(item => item.SessionId == session.Id);
-        var cost = ResolvedCost(session, format.CurrencySymbol);
+        var cost = ResolvedCost(session, costCurrency);
         RefreshSessionPrice(session.StartedAt, energy.Kwh, cost);
         RefreshSessionChart(session, detail, energy.Kwh, cost);
         var overstayFee = detail?.OverstayFee ?? session.OverstayFee;
@@ -210,7 +210,10 @@ public sealed partial class LogPage
         {
             var wallboxFormat = string.IsNullOrWhiteSpace(session.CurrencySymbol)
                 ? format
-                : format with { CurrencySymbol = session.CurrencySymbol! };
+                : format with
+                {
+                    CurrencySymbol = CurrencyCode.Normalize(session.CurrencySymbol, costCurrency)
+                };
             rows.Add(new LogValueRow(
                 wallboxFormat.FormatCurrency(wallboxCost),
                 Text("LogWallboxCost", "Charger total")));
@@ -647,7 +650,7 @@ public sealed partial class LogPage
         var currency = new TextBox
         {
             Header = Text("LogEditCurrency", "Currency"),
-            Text = session.CurrencySymbol ?? format.CurrencySymbol,
+            Text = session.CurrencySymbol ?? costCurrency,
             MaxLength = 8
         };
         var panel = new StackPanel { Spacing = 12 };
@@ -790,7 +793,7 @@ public sealed partial class LogPage
             Clean(energy) ?? 0,
             string.IsNullOrWhiteSpace(location.Text) ? null : location.Text.Trim(),
             Clean(cost),
-            string.IsNullOrWhiteSpace(format.CurrencySymbol) ? null : format.CurrencySymbol,
+            string.IsNullOrWhiteSpace(costCurrency) ? null : costCurrency,
             string.IsNullOrWhiteSpace(note.Text) ? null : note.Text.Trim(),
             SelectedPlace(place));
         var saved = (Application.Current as App)?.TryAddChargingSession(candidate) == true;

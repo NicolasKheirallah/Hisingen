@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
+using Hisingen.Domain;
 
 namespace Hisingen.Persistence.Export;
 
@@ -162,86 +163,22 @@ public static class HistoryDocumentExporter
     private static byte[] WritePdf(IReadOnlyList<string> lines)
     {
         const int linesPerPage = 58;
-        var pages = new List<string[]>();
+        const int left = 40;
+        const int top = 802;
+        const int lineHeight = 12;
+        var pages = new List<List<PdfTextLine>>();
         for (var start = 0; start < Math.Max(1, lines.Count); start += linesPerPage)
         {
-            pages.Add(lines.Skip(start).Take(linesPerPage).ToArray());
-        }
-
-        var objects = new List<string>();
-        var pageCount = pages.Count;
-        var fontObject = 3 + pageCount * 2;
-        var kids = string.Join(' ', Enumerable.Range(0, pageCount)
-            .Select(index => (3 + index * 2).ToString(CultureInfo.InvariantCulture) + " 0 R"));
-        objects.Add("<< /Type /Catalog /Pages 2 0 R >>");
-        objects.Add($"<< /Type /Pages /Kids [{kids}] /Count {pageCount} >>");
-        foreach (var page in pages)
-        {
-            var pageObject = objects.Count + 1;
-            var contentObject = pageObject + 1;
-            objects.Add($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
-                + $"/Resources << /Font << /F1 {fontObject} 0 R >> >> /Contents {contentObject} 0 R >>");
-            var content = new StringBuilder("BT /F1 9 Tf 12 TL 40 802 Td\n");
-            foreach (var line in page)
+            var page = new List<PdfTextLine>(linesPerPage);
+            var count = Math.Min(linesPerPage, lines.Count - start);
+            for (var index = 0; index < count; index++)
             {
-                content.Append('(').Append(PdfText(line)).Append(") Tj T*\n");
+                page.Add(new PdfTextLine(lines[start + index], left, top - index * lineHeight, 9));
             }
 
-            content.Append("ET");
-            var stream = content.ToString();
-            objects.Add($"<< /Length {Encoding.ASCII.GetByteCount(stream)} >>\nstream\n{stream}\nendstream");
+            pages.Add(page);
         }
 
-        objects.Add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
-
-        using var buffer = new MemoryStream();
-        using var writer = new StreamWriter(buffer, Encoding.ASCII, leaveOpen: true) { NewLine = "\n" };
-        writer.Write("%PDF-1.4\n");
-        writer.Flush();
-        var offsets = new List<long>();
-        for (var index = 0; index < objects.Count; index++)
-        {
-            offsets.Add(buffer.Position);
-            writer.Write($"{index + 1} 0 obj\n{objects[index]}\nendobj\n");
-            writer.Flush();
-        }
-
-        var xref = buffer.Position;
-        writer.Write($"xref\n0 {objects.Count + 1}\n0000000000 65535 f \n");
-        foreach (var offset in offsets)
-        {
-            writer.Write(offset.ToString("0000000000", CultureInfo.InvariantCulture) + " 00000 n \n");
-        }
-
-        writer.Write($"trailer\n<< /Size {objects.Count + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
-        writer.Flush();
-        return buffer.ToArray();
-    }
-
-    private static string PdfText(string value)
-    {
-        var text = new StringBuilder(value.Length);
-        foreach (var character in value)
-        {
-            var code = character <= 0xFF ? (byte)character : (byte)'?';
-            if (code is (byte)'(' or (byte)')' or (byte)'\\')
-            {
-                text.Append('\\').Append((char)code);
-            }
-            else if (code < 32)
-            {
-                text.Append(' ');
-            }
-            else if (code > 126)
-            {
-                text.Append('\\').Append(Convert.ToString(code, 8).PadLeft(3, '0'));
-            }
-            else
-            {
-                text.Append((char)code);
-            }
-        }
-
-        return text.ToString();
+        return PdfTextDocument.Write(pages);
     }
 }

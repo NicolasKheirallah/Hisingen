@@ -820,7 +820,8 @@ public sealed class PolestarCommandClientTests
         authority.SetOptIn(CommandAuthority.RemoteCommandsFeature, true);
         authority.SetCapability(scope, nameof(CommandCase.StopChargingOverride), true);
         var credentials = new InMemoryCredentialStore();
-        credentials.Write(new CredentialScope("polestar", "default", CredentialGrant.Write), "refresh");
+        // StopChargingOverride is a Polestar chronos write: it rides the ordinary read grant.
+        credentials.Write(new CredentialScope("polestar", "default", CredentialGrant.Read), "refresh");
         var handler = new Handler(_ => new HttpResponseMessage(HttpStatusCode.GatewayTimeout));
         var sink = new PolestarLiveCommandSink(Client(handler), (_, _, _) => Task.FromResult(Tokens));
 

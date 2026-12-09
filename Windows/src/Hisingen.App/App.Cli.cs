@@ -175,7 +175,14 @@ public sealed partial class App
                 .ToArray();
             var dispatcher = new CliDispatcher(
                 commands, verifier, transport, scope,
-                new CliHostState(vehicles, scope),
+                new CliHostState(
+                    vehicles,
+                    scope,
+                    null,
+                    new CliReadSources(
+                        Routines: CliRoutineReports,
+                        Chargers: CliChargerReports,
+                        ExportSessions: CliExportSessions)),
                 commandCompleted: (request, result) => FileNowCommand(request.Scope, result, request));
             return await CliEntryPoint.RunAsync(args, dispatcher, output, error, cancellationToken);
         }
@@ -185,5 +192,119 @@ public sealed partial class App
             await error.WriteLineAsync("The command could not be completed.");
             return (int)CliEntryPoint.ExitCode.Failure;
         }
+    }
+
+    /// <summary>Saved routines for the CLI listing; a store failure is an empty read, not a write.</summary>
+    private IReadOnlyList<CliRoutineReport> CliRoutineReports()
+    {
+        try
+        {
+            return automationRules?.ListRoutines()
+                .Select(routine => new CliRoutineReport(
+                    routine.Id, routine.Name, routine.Steps.Count))
+                .ToArray() ?? Array.Empty<CliRoutineReport>();
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("cli-routines", exception);
+            return Array.Empty<CliRoutineReport>();
+        }
+    }
+
+    /// <summary>
+    /// The one paired charger the selected car can have on Windows. This is a read-only lookup:
+    /// unlike the interactive path it never saves a fallback pairing.
+    /// </summary>
+    private IReadOnlyList<CliChargerReport> CliChargerReports()
+    {
+        if (session?.SelectedScope() is not { } scope || preferences is not { } store)
+        {
+            return Array.Empty<CliChargerReport>();
+        }
+
+        NowChargerPair? pair;
+        try
+        {
+            var payload = store.Get(PairedNowCharger, ChargerScope(scope));
+            pair = string.IsNullOrWhiteSpace(payload)
+                ? null
+                : JsonSerializer.Deserialize<NowChargerPair>(payload);
+        }
+        catch (JsonException)
+        {
+            pair = null;
+        }
+
+        pair ??= DirectChargerPairCandidate();
+        return pair is null
+            ? Array.Empty<CliChargerReport>()
+            : new[]
+            {
+                new CliChargerReport(
+                    pair.Id,
+                    pair.Name,
+                    pair.DirectProvider is { Length: > 0 } source ? source : "homeAssistant",
+                    scope.Vin)
+            };
+    }
+
+    /// <summary>
+    /// Renders stored charging sessions for one vehicle. The export is scoped by the requested
+    /// VIN (or the selected car) and leaves account ids, credentials and location names out.
+    /// </summary>
+    private string CliExportSessions(CliSessionExportRequest request)
+    {
+        if (history is not { } store
+            || ResolveCliExportScope(request.Vin) is not { } target)
+        {
+            return CliSessionExport.Render(Array.Empty<CliChargingSession>(), request.Format);
+        }
+
+        try
+        {
+            var records = store.Read(target, HistoryKind.ChargingSession, limit: 100_000);
+            return CliSessionExport.Render(CliSessionExport.Parse(records), request.Format);
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("cli-export-sessions", exception);
+            return CliSessionExport.Render(Array.Empty<CliChargingSession>(), request.Format);
+        }
+    }
+
+    /// <summary>Resolves a VIN suffix or saved name for an export without changing the selection.</summary>
+    private TripHistoryScope? ResolveCliExportScope(string? vin)
+    {
+        if (session?.SelectedScope() is not { } selected)
+        {
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(vin)
+            || string.Equals(vin.Trim(), selected.Vin, StringComparison.OrdinalIgnoreCase))
+        {
+            return selected;
+        }
+
+        var wanted = vin.Trim();
+        var fleet = providers?.Fleet.Vehicles
+            ?? Array.Empty<Hisingen.Persistence.Refresh.FleetVehicle>();
+        var match = fleet
+            .Where(vehicle =>
+                string.Equals(vehicle.Scope.Vin, wanted, StringComparison.OrdinalIgnoreCase))
+            .Select(vehicle => (FleetVehicle?)vehicle)
+            .FirstOrDefault()
+            ?? fleet
+                .Where(vehicle => wanted.Length >= 3
+                    && vehicle.Scope.Vin.Contains(wanted, StringComparison.OrdinalIgnoreCase))
+                .Select(vehicle => (FleetVehicle?)vehicle)
+                .FirstOrDefault()
+            ?? fleet
+                .Where(vehicle =>
+                    string.Equals(vehicle.Label, wanted, StringComparison.OrdinalIgnoreCase))
+                .Select(vehicle => (FleetVehicle?)vehicle)
+                .FirstOrDefault();
+        return match?.Scope
+            ?? new TripHistoryScope(selected.Provider, selected.AccountId, wanted);
     }
 }

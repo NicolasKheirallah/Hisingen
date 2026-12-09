@@ -237,25 +237,55 @@ public static class HistoryFamilies
             return null;
         }
 
-        var at = Time(root, "timestamp", "reportedAt", "clearedAt", "at", "date") ?? record.RecordedAt;
+        var at = Time(root, "timestamp", "reportedAt", "firstSeen", "clearedAt", "at", "date",
+            "executedAt")
+            ?? record.RecordedAt;
         var family = forcedFamily ?? FamilyOf(Text(root, "kind", "type", "category", "family"));
         var title = Text(root, "title", "message", "name", "code", "warning", "activity")
             ?? DefaultTitle(family);
-        var value = Text(root, "value", "severity", "status", "state", "detail");
-        var note = Text(root, "note", "details", "description", "code");
-        if (root.TryGetProperty("active", out var active) && active.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        var value = Text(root, "value", "severity", "status", "state");
+        var detail = Text(root, "note", "details", "description", "detail", "code");
+        var clearedAt = Time(root, "clearedAt", "cleared_at");
+        if (root.TryGetProperty("isOpen", out var isOpen)
+            && isOpen.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        {
+            value = isOpen.GetBoolean() ? "Active" : "Clear";
+        }
+
+        if (root.TryGetProperty("active", out var active)
+            && active.ValueKind is JsonValueKind.True or JsonValueKind.False)
         {
             value = active.GetBoolean() ? "Active" : "Clear";
         }
 
-        if (root.TryGetProperty("cleared", out var cleared) && cleared.ValueKind is JsonValueKind.True or JsonValueKind.False
+        if (root.TryGetProperty("cleared", out var cleared)
+            && cleared.ValueKind is JsonValueKind.True or JsonValueKind.False
             && cleared.GetBoolean())
         {
             value = "Clear";
         }
 
-        return new HistoryFamilyObservation(family, at, title.Trim(), value, note,
+        if (clearedAt is { } clearedStamp)
+        {
+            value = "Clear";
+            detail = Join(detail, "Cleared "
+                + clearedStamp.ToUniversalTime().ToString(
+                    "yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture));
+        }
+        else if (root.TryGetProperty("clearedAt", out var clearedField)
+            && clearedField.ValueKind is JsonValueKind.Null)
+        {
+            value ??= "Active";
+        }
+
+        return new HistoryFamilyObservation(family, at, title.Trim(), value, detail,
             Number(root, "odometerKm", "odometer"));
+    }
+
+    private static string? Join(params string?[] parts)
+    {
+        var text = string.Join(" · ", parts.Where(part => !string.IsNullOrWhiteSpace(part)));
+        return text.Length == 0 ? null : text;
     }
 
     private static HistoryFamilyObservation? ParseTyre(HistoryRecord record)
@@ -297,7 +327,8 @@ public static class HistoryFamilies
         var aqi = Number(root, "airQualityIndex", "aqi");
         var pm25 = Number(root, "particulateMatter25", "pm25");
         var pm10 = Number(root, "particulateMatter10", "pm10");
-        var filter = Number(root, "filterRemainingPercent", "filterRemaining");
+        var filter = Number(root,
+            "filterRemainingPercent", "filterRemaining", "filterPercent");
         var parts = new List<string>();
         if (aqi is { } index)
         {
@@ -519,6 +550,9 @@ public static class HistoryFamilies
         "connectivity" or "network" => HistoryObservationFamily.Connectivity,
         "software" or "software-version" => HistoryObservationFamily.Software,
         "energy-breakdown" or "energy-use" => HistoryObservationFamily.EnergyBreakdown,
+        "remote-command" or "remotecommand" or "remote_commands" or "remote-commands"
+            or "command" => HistoryObservationFamily.Activity,
+        "ownership" => HistoryObservationFamily.Activity,
         "activity" or null or "" => HistoryObservationFamily.Activity,
         _ => HistoryObservationFamily.Other
     };

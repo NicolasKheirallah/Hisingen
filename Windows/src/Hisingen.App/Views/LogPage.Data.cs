@@ -173,7 +173,7 @@ public sealed partial class LogPage
     private LogSessionRow SessionRow(HistoryChargingSession session)
     {
         var energy = HistoryInsights.SessionEnergy(session);
-        var cost = ResolvedCost(session, format.CurrencySymbol);
+        var cost = ResolvedCost(session, costCurrency);
         // A session without a usable price says so rather than leaving the column blank.
         var price = cost is { } priced
             ? (format with { CurrencySymbol = priced.Currency }).FormatCurrency(priced.Amount)

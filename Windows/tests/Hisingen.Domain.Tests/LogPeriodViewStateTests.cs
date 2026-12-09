@@ -26,6 +26,17 @@ public sealed class LogPeriodViewStateTests
     }
 
     [TestMethod]
+    public void LargeRangeIsNotSilentlyTruncated()
+    {
+        var samples = Enumerable.Range(0, LogPeriodViewState.MaxRows + 500)
+            .Select(index => new TelemetrySample(index, Start.AddSeconds(index)))
+            .ToArray();
+        var state = LogPeriodViewState.Create(Range, samples, [], [], new HashSet<string>(), false);
+        Assert.AreEqual(samples.Length, state.Samples.Count);
+        Assert.AreEqual(LogPeriodStatus.HasData, state.Status);
+    }
+
+    [TestMethod]
     public void DistinguishesEmptyPeriodFromNewAndUnreadableStores()
     {
         var hidden = new HashSet<string>();

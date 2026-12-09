@@ -51,7 +51,7 @@ public sealed partial class LogPage
         // The split is the same pure calculation the trends total uses, so home and public energy
         // cannot disagree with the figure above them.
         if (HistoryInsights.HomePublicCostSplit(
-                rangeSessions, ratePolicy, fallbackPricePerKwh, format.CurrencySymbol) is { } split
+                rangeSessions, ratePolicy, fallbackPricePerKwh, costCurrency) is { } split
             && split.TotalSessionCount > 0)
         {
             var splitFormat = string.IsNullOrWhiteSpace(split.Currency)
@@ -102,12 +102,14 @@ public sealed partial class LogPage
             ? DateRangeLabel(previousStart, previousEnd)
             : Text("LogNoPreviousPeriod", "no earlier period");
 
-        SetComparison(CostFigure, CostLabel, totals.Cost is { } cost ? format.FormatCurrency(cost) : null,
+        SetComparison(CostFigure, CostLabel,
+            totals.Cost is { } cost ? Money(cost, totals.Currency) : null,
             Text("LogCostLabel.Text", "Charging cost"), previousLabel,
-            last.Cost is { } previousCost ? format.FormatCurrency(previousCost) : null);
-        SetComparison(RateFigure, RateLabel, totals.AverageRate is { } rate ? format.FormatCurrency(rate) : null,
+            last.Cost is { } previousCost ? Money(previousCost, last.Currency) : null);
+        SetComparison(RateFigure, RateLabel,
+            totals.AverageRate is { } rate ? Money(rate, totals.Currency) : null,
             Text("LogRateLabel.Text", "Average per kWh"), previousLabel,
-            last.AverageRate is { } previousRate ? format.FormatCurrency(previousRate) : null);
+            last.AverageRate is { } previousRate ? Money(previousRate, last.Currency) : null);
         SetComparison(PerHundredFigure, PerHundredLabel,
             totals.DrivingKwhPer100Km is { } per ? format.FormatConsumption(per) : null,
             Text("LogConsumptionPer100Label.Text", "Driving consumption"), previousLabel,
@@ -138,26 +140,48 @@ public sealed partial class LogPage
         var pricedEnergy = 0d;
         var knownEnergy = false;
         double? cost = null;
+        string? currency = null;
+        var mixedCurrency = false;
         foreach (var session in chargeRecords)
         {
-            if (!session.HasKnownEnergy)
+            var kwh = HistoryInsights.SessionEnergy(session).Kwh;
+            if (!session.HasKnownEnergy && session.WallboxCost is null)
             {
                 continue;
             }
 
-            var kwh = HistoryInsights.SessionEnergy(session).Kwh;
-            knownEnergy = true;
-            energy += kwh;
-            if (ResolvedCost(session, format.CurrencySymbol) is { } priced)
+            if (session.HasKnownEnergy)
             {
+                knownEnergy = true;
+                energy += kwh;
+            }
+
+            if (ResolvedCost(session, costCurrency) is { } priced)
+            {
+                var normalized = CurrencyCode.Normalize(priced.Currency, costCurrency);
+                if (currency is null)
+                {
+                    currency = normalized;
+                }
+                else if (!CurrencyCode.Same(currency, normalized))
+                {
+                    mixedCurrency = true;
+                }
+
                 cost = (cost ?? 0) + priced.Amount;
                 pricedEnergy += Math.Max(0, kwh);
             }
         }
 
+        if (mixedCurrency)
+        {
+            cost = null;
+            currency = null;
+        }
+
         var distance = tripRecords.Sum(trip => trip.DistanceKm);
         return new PeriodTotals(energy, pricedEnergy, cost, distance, knownEnergy,
-            HistoryInsights.DrivingKwhPer100Km(tripRecords));
+            HistoryInsights.DrivingKwhPer100Km(tripRecords), currency);
     }
 
     private void RefreshLists()
@@ -305,19 +329,9 @@ public sealed partial class LogPage
             : context.StaleReason?.Trim() ?? Text("LogFreshnessUnavailable",
                 "Refresh time is not reported by this vehicle.");
 
-        // Only a range that actually reached the cap has hidden rows. Stored totals outside the
-        // range say nothing about what this view drew.
-        var capped = filteredSamples.Count >= MaxRows
-            || rangeTrips.Count >= MaxRows
-            || rangeSessions.Count >= MaxRows;
-        TruncationNotice.Visibility = capped ? Visibility.Visible : Visibility.Collapsed;
-        if (capped)
-        {
-            TruncationText.Text = string.Format(
-                CultureInfo.CurrentCulture,
-                Text("LogTruncated", "This view is limited to the newest {0} records of each kind; older rows in the range are not shown."),
-                MaxRows);
-        }
+        // The stored range is no longer truncated at 3,000 rows. Page sizes bound what is drawn,
+        // so a large range must not claim that older rows were silently dropped.
+        TruncationNotice.Visibility = Visibility.Collapsed;
 
         var emptyPeriod = !isLoading && terminalState == LogPeriodStatus.NothingInRange;
         EmptyRangeDetail.Visibility = emptyPeriod ? Visibility.Visible : Visibility.Collapsed;

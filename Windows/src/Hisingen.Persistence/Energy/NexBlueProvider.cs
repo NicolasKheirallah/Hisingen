@@ -23,11 +23,27 @@ public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerSche
 
     private readonly DirectChargerSession session;
     private readonly object rotationGate = new();
+    private readonly Action<string>? persistRefreshToken;
     private string? refreshToken;
 
+    /// <summary>
+    /// <paramref name="persistRefreshToken"/> receives every refresh token the service issues, before
+    /// the bearer built from that grant is returned. A storage failure stops the grant, so a token
+    /// the service has already rotated away from is never used again.
+    /// </summary>
     public NexBlueProvider(
         IPriceTransport transport, string? refreshToken = null, DirectChargerCredentials? credentials = null,
-        Uri? baseUrl = null, Func<DateTimeOffset>? now = null)
+        Uri? baseUrl = null, Func<DateTimeOffset>? now = null,
+        Action<string>? persistRefreshToken = null)
+    {
+        var root = RootUri(baseUrl);
+        this.refreshToken = string.IsNullOrWhiteSpace(refreshToken) ? null : refreshToken;
+        this.persistRefreshToken = persistRefreshToken;
+        session = new DirectChargerSession(root, transport, now ?? (() => DateTimeOffset.UtcNow),
+            token => AuthenticateAsync(transport, root, credentials, token));
+    }
+
+    private static Uri RootUri(Uri? baseUrl)
     {
         var root = baseUrl ?? DefaultBaseUrl;
         if (!string.Equals(root.IdnHost, DefaultBaseUrl.IdnHost, StringComparison.OrdinalIgnoreCase))
@@ -35,9 +51,7 @@ public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerSche
             throw new ArgumentException("NexBlue requests must go to the NexBlue cloud.", nameof(baseUrl));
         }
 
-        this.refreshToken = string.IsNullOrWhiteSpace(refreshToken) ? null : refreshToken;
-        session = new DirectChargerSession(root, transport, now ?? (() => DateTimeOffset.UtcNow),
-            token => AuthenticateAsync(transport, root, credentials, token));
+        return root;
     }
 
     public ChargerKind Kind => ChargerKind.NexBlue;
@@ -50,7 +64,7 @@ public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerSche
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(credentials);
-        var root = baseUrl ?? DefaultBaseUrl;
+        var root = RootUri(baseUrl);
         var tokens = await GrantAsync(transport, root, "login", new Dictionary<string, string>
         {
             ["username"] = credentials.Username.Trim(),
@@ -62,24 +76,35 @@ public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerSche
             throw new DirectChargerException(DirectChargerFailure.MalformedResponse);
         }
 
-        var provider = new NexBlueProvider(transport, tokens.RefreshToken, credentials, root);
-        var chargers = await provider.ChargersAsync(cancellationToken).ConfigureAwait(false);
-        return new NexBlueSetup(tokens.Bearer, tokens.RefreshToken!, chargers);
+        // Use the just-issued bearer directly. Constructing a provider would refresh the token to
+        // list chargers, rotating it away from the value returned to the caller.
+        var login = new DirectChargerSession(root, transport, () => DateTimeOffset.UtcNow,
+            _ => Task.FromResult(tokens.Bearer));
+        var json = await login.DataAsync("GET", Root + "/chargers", null, null, cancellationToken)
+            .ConfigureAwait(false);
+        return new NexBlueSetup(tokens.Bearer, tokens.RefreshToken!, ParseChargers(json));
     }
 
     public static Task<DirectChargerToken> RefreshAsync(
         string refreshToken, IPriceTransport transport, Uri? baseUrl = null,
-        CancellationToken cancellationToken = default) =>
-        RefreshCoreAsync(transport, baseUrl ?? DefaultBaseUrl, refreshToken, cancellationToken);
+        CancellationToken cancellationToken = default,
+        Action<string>? persistRefreshToken = null) =>
+        RefreshCoreAsync(transport, RootUri(baseUrl), refreshToken, cancellationToken, persistRefreshToken);
 
     private static async Task<DirectChargerToken> RefreshCoreAsync(
-        IPriceTransport transport, Uri root, string refreshToken, CancellationToken cancellationToken)
+        IPriceTransport transport, Uri root, string refreshToken, CancellationToken cancellationToken,
+        Action<string>? persistRefreshToken = null)
     {
         var tokens = await GrantAsync(transport, root, "refresh_token", new Dictionary<string, string>
         {
             ["refresh_token"] = refreshToken,
             ["account_type"] = "0"
         }, invalidGrantCode: 1502, cancellationToken).ConfigureAwait(false);
+        if (tokens.RefreshToken is { Length: > 0 } rotated)
+        {
+            persistRefreshToken?.Invoke(rotated);
+        }
+
         return tokens.Bearer;
     }
 
@@ -102,10 +127,7 @@ public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerSche
 
             var setup = await SignInAsync(credentials, transport, root, cancellationToken)
                 .ConfigureAwait(false);
-            lock (rotationGate)
-            {
-                refreshToken = setup.RefreshToken;
-            }
+            AdoptRefreshToken(setup.RefreshToken);
 
             return setup.Bearer;
         }
@@ -119,10 +141,7 @@ public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerSche
             }, invalidGrantCode: 1502, cancellationToken).ConfigureAwait(false);
             if (tokens.RefreshToken is { Length: > 0 } rotated)
             {
-                lock (rotationGate)
-                {
-                    refreshToken = rotated;
-                }
+                AdoptRefreshToken(rotated);
             }
 
             return tokens.Bearer;
@@ -137,12 +156,18 @@ public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerSche
             // A revoked refresh token with a working password is a new setup, not a dead account.
             var setup = await SignInAsync(credentials, transport, root, cancellationToken)
                 .ConfigureAwait(false);
-            lock (rotationGate)
-            {
-                refreshToken = setup.RefreshToken;
-            }
+            AdoptRefreshToken(setup.RefreshToken);
 
             return setup.Bearer;
+        }
+    }
+
+    private void AdoptRefreshToken(string token)
+    {
+        persistRefreshToken?.Invoke(token);
+        lock (rotationGate)
+        {
+            refreshToken = token;
         }
     }
 
@@ -402,9 +427,8 @@ public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerSche
         var json = await session.DataAsync(
             "POST", CommandPath(chargerId, action), null, "{}", cancellationToken).ConfigureAwait(false);
         using var document = EaseeProvider.Parse(json);
-        var code = DirectChargerJson.Double(DirectChargerJson.AnyProperty(document.RootElement, "code"))
-            ?? throw new DirectChargerException(DirectChargerFailure.MalformedResponse);
-        switch ((int)code)
+        var code = CommandResult(document.RootElement);
+        switch (code)
         {
             case 0:
                 return;
@@ -422,6 +446,27 @@ public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerSche
             default:
                 throw new DirectChargerException(DirectChargerFailure.Rejected, string.Empty, 200);
         }
+    }
+
+    /// <summary>
+    /// NexBlue answers a command with <c>result</c>. It is either the vendor's integer code or the
+    /// literal <c>"success"</c>; the older <c>code</c> field is not this endpoint's answer.
+    /// </summary>
+    private static int CommandResult(JsonElement root)
+    {
+        var result = DirectChargerJson.AnyProperty(root, "result");
+        if (result.ValueKind == JsonValueKind.Number && result.TryGetInt32(out var code))
+        {
+            return code;
+        }
+
+        if (result.ValueKind == JsonValueKind.String
+            && string.Equals(result.GetString(), "success", StringComparison.Ordinal))
+        {
+            return 0;
+        }
+
+        throw new DirectChargerException(DirectChargerFailure.MalformedResponse);
     }
 
     public async Task<IReadOnlyList<HomeChargingSessionCandidate>> SessionsAsync(
@@ -572,7 +617,8 @@ public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerSche
         var payload = document.RootElement;
         var token = DirectChargerJson.String(DirectChargerJson.AnyProperty(payload, "access_token"));
         var expires = DirectChargerJson.Double(DirectChargerJson.AnyProperty(payload, "expires_in"));
-        if (string.IsNullOrEmpty(token) || expires is not > 0)
+        if (string.IsNullOrEmpty(token) || expires is not > 0
+            || !double.IsFinite(expires.Value) || expires > TimeSpan.FromDays(30).TotalSeconds)
         {
             throw new DirectChargerException(DirectChargerFailure.MalformedResponse);
         }

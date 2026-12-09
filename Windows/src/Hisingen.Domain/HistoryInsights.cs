@@ -293,7 +293,11 @@ public sealed record HistoryChargingSession(
     bool CostManuallyEdited = false,
     ChargingSessionLifecycleState LifecycleState = ChargingSessionLifecycleState.Completed,
     string? ChargerId = null,
-    DateTimeOffset? WallboxEndedAt = null)
+    DateTimeOffset? WallboxEndedAt = null,
+    double? SpotEstimatedCost = null,
+    string? PricingBasis = null,
+    bool SpotCostIsRate = false,
+    double? EstimatedCost = null)
 {
     public bool HasKnownEnergy => EnergyKnown || WallboxEnergyKwh is > 0;
 }
@@ -697,6 +701,100 @@ public static class HistoryInsights
     }
 
     /// <summary>
+    /// Time-weighted market price over a period, or null when no slot covers any of it. Missing
+    /// slots stay missing: they are never filled with a zero or an adjacent price.
+    /// </summary>
+    public static double? AverageSpotPrice(
+        IEnumerable<PlannerPriceSlot> slots, DateTimeOffset start, DateTimeOffset end)
+    {
+        ArgumentNullException.ThrowIfNull(slots);
+        var covered = 0d;
+        var cost = 0d;
+        foreach (var slot in slots)
+        {
+            var from = slot.Start > start ? slot.Start : start;
+            var until = slot.End < end ? slot.End : end;
+            var seconds = (until - from).TotalSeconds;
+            if (seconds <= 0 || !double.IsFinite(slot.SekPerKwh))
+            {
+                continue;
+            }
+
+            covered += seconds;
+            cost += seconds * slot.SekPerKwh;
+        }
+
+        return covered > 0 ? cost / covered : null;
+    }
+
+    /// <summary>
+    /// The price one report trip uses. A market average is retailed once unless the series is
+    /// already all-in (Tibber or a non-SEK market); with no market average the reader's fixed
+    /// fallback applies, and with neither the trip stays unpriced.
+    /// </summary>
+    public static double? ReportTripPrice(
+        double? marketAverage, bool allIn, ElectricityRatePolicy policy, double fallbackPricePerKwh)
+    {
+        if (marketAverage is { } spot && double.IsFinite(spot))
+        {
+            return allIn ? spot : policy.RetailPrice(spot);
+        }
+
+        return fallbackPricePerKwh > 0 && double.IsFinite(fallbackPricePerKwh)
+            ? fallbackPricePerKwh
+            : null;
+    }
+
+    /// <summary>One command's receipt tally.</summary>
+    public readonly record struct CommandAuditCommand(string Name, int Total, int Succeeded);
+
+    /// <summary>
+    /// The command-audit figures shared by the Log panel and the report. A terminal receipt is a
+    /// success when its outcome is Confirmed, Completed or success; everything else is a failure.
+    /// </summary>
+    public sealed record CommandAuditSummary(
+        int Total,
+        int Succeeded,
+        int Failed,
+        string? MostUsed,
+        int MostUsedCount,
+        double? AverageLatencyMs,
+        IReadOnlyList<CommandAuditCommand> Commands)
+    {
+        public double? SuccessRate => Total > 0 ? (double)Succeeded / Total : null;
+    }
+
+    public static CommandAuditSummary SummarizeCommandAudit(
+        IEnumerable<(string Command, string Outcome, double? LatencyMs)> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        var audit = rows.Select(row => (
+            Command: row.Command.Trim(),
+            Succeeded: row.Outcome is "Confirmed" or "Completed"
+                || row.Outcome.Equals("success", StringComparison.OrdinalIgnoreCase),
+            row.LatencyMs)).ToArray();
+        var latencies = audit
+            .Where(row => row.LatencyMs is { } value && double.IsFinite(value) && value >= 0)
+            .Select(row => row.LatencyMs!.Value)
+            .ToArray();
+        var commands = audit
+            .GroupBy(row => row.Command, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(group => group.Count())
+            .ThenBy(group => group.Key, StringComparer.Ordinal)
+            .Select(group => new CommandAuditCommand(
+                group.Key, group.Count(), group.Count(row => row.Succeeded)))
+            .ToArray();
+        return new CommandAuditSummary(
+            audit.Length,
+            audit.Count(row => row.Succeeded),
+            audit.Count(row => !row.Succeeded),
+            commands.FirstOrDefault().Name,
+            commands.FirstOrDefault().Total,
+            latencies.Length > 0 ? latencies.Average() : null,
+            commands);
+    }
+
+    /// <summary>
     /// The session cost a card can show: metered when the charger reported a total, estimated
     /// otherwise. Every amount is resolved through the shared rate policy.
     /// </summary>
@@ -711,9 +809,7 @@ public static class HistoryInsights
             return null;
         }
 
-        var currency = string.IsNullOrWhiteSpace(session.CurrencySymbol)
-            ? defaultCurrency
-            : session.CurrencySymbol!.Trim();
+        var sessionCurrency = CurrencyCode.Normalize(session.CurrencySymbol, defaultCurrency);
         var attributedEnergy = SessionEnergy(session).Kwh;
         // A reader-entered cost and tariff outrank both the charger's total and every automatic
         // spot figure; that is the point of correcting a session by hand.
@@ -721,28 +817,38 @@ public static class HistoryInsights
             && (session.StoredCost ?? session.TariffPricePerKwh * attributedEnergy) is { } manual
             && double.IsFinite(manual))
         {
-            return new AttributedCost(manual, currency, Attribution.Measured, "Entered by hand");
+            return new AttributedCost(manual, sessionCurrency, Attribution.Measured, "Entered by hand");
         }
 
         if (session.WallboxCost is { } measured)
         {
-            return new AttributedCost(measured, currency, Attribution.Measured);
+            return new AttributedCost(measured, sessionCurrency, Attribution.Measured);
         }
 
         var resolved = EnergyPricing.ResolveCost(
             policy,
             session.WallboxCost,
             session.HasWallbox,
-            session.SpotCost,
+            session.SpotCostIsRate && session.SpotCost is { } rate
+                ? rate * attributedEnergy
+                : session.SpotCost,
             attributedEnergy,
             session.StoredCost,
             session.TariffPricePerKwh,
             fallbackPricePerKwh,
             session.Place,
-            session.CostManuallyEdited);
+            session.CostManuallyEdited,
+            session.SpotEstimatedCost,
+            session.PricingBasis,
+            session.EstimatedCost);
         var note = resolved.UsedFallback
             ? "Priced with your fixed rate; no charger or session price was available."
             : null;
+        // The fixed fallback is priced in the reader's configured currency; a foreign label on a
+        // session that had no price of its own must not relabel that amount.
+        var currency = resolved.UsedFallback
+            ? CurrencyCode.Normalize(null, defaultCurrency)
+            : sessionCurrency;
         return new AttributedCost(resolved.Amount, currency, Attribution.Estimated, note);
     }
 
@@ -821,6 +927,7 @@ public static class HistoryInsights
 
         var priced = source
             .Select(session => (Session: session,
+                Currency: CurrencyCode.Normalize(session.CurrencySymbol, defaultCurrency),
                 Price: SessionPricePerKwh(session, policy, fallbackPricePerKwh, defaultCurrency)))
             .Where(entry => entry.Price is not null)
             .ToArray();
@@ -829,11 +936,16 @@ public static class HistoryInsights
             return [];
         }
 
-        var average = priced.Average(entry => entry.Price!.Value);
+        // Prices are compared only inside one currency. Averaging SEK and EUR as raw numbers
+        // would call a cheap euro session expensive just because its figure is larger.
+        var averages = priced
+            .GroupBy(entry => entry.Currency, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key,
+                group => group.Average(entry => entry.Price!.Value), StringComparer.Ordinal);
         return priced
             .Where(entry => selection == SessionPriceSelection.AtOrBelowAverage
-                ? entry.Price <= average
-                : entry.Price > average)
+                ? entry.Price <= averages[entry.Currency]
+                : entry.Price > averages[entry.Currency])
             .Select(entry => entry.Session)
             .ToArray();
     }
@@ -900,27 +1012,36 @@ public static class HistoryInsights
             var name = string.IsNullOrWhiteSpace(session.LocationName)
                 ? unknownLabel
                 : session.LocationName!.Trim();
-            var currency = string.IsNullOrWhiteSpace(session.CurrencySymbol)
-                ? fallbackCurrency
-                : session.CurrencySymbol!.Trim();
+            var currency = CurrencyCode.Normalize(session.CurrencySymbol, fallbackCurrency);
             var attributedEnergy = SessionEnergy(session).Kwh;
+            var resolved = EnergyPricing.ResolveCost(
+                policy,
+                session.WallboxCost,
+                session.HasWallbox,
+                session.SpotCostIsRate && session.SpotCost is { } rate
+                    ? rate * attributedEnergy
+                    : session.SpotCost,
+                attributedEnergy,
+                session.StoredCost,
+                session.TariffPricePerKwh,
+                fallbackPricePerKwh,
+                session.Place,
+                session.CostManuallyEdited,
+                session.SpotEstimatedCost,
+                session.PricingBasis,
+                session.EstimatedCost);
+            if (resolved.UsedFallback)
+            {
+                currency = CurrencyCode.Normalize(null, fallbackCurrency);
+            }
+
             var key = $"{name}\u001F{currency}";
             byKey.TryGetValue(key, out var entry);
             entry.Name = name;
             entry.Currency = currency;
             entry.Count++;
             entry.Energy += attributedEnergy;
-            entry.Cost += EnergyPricing.ResolveCost(
-                policy,
-                session.WallboxCost,
-                session.HasWallbox,
-                session.SpotCost,
-                attributedEnergy,
-                session.StoredCost,
-                session.TariffPricePerKwh,
-                fallbackPricePerKwh,
-                session.Place,
-                session.CostManuallyEdited).Amount;
+            entry.Cost += resolved.Amount;
             byKey[key] = entry;
         }
 
@@ -950,11 +1071,15 @@ public static class HistoryInsights
                 SessionEnergy(session).Kwh,
                 session.WallboxCost,
                 session.HasWallbox,
-                session.SpotCost,
+                session.SpotCostIsRate && session.SpotCost is { } rate
+                    ? rate * SessionEnergy(session).Kwh
+                    : session.SpotCost,
                 session.StoredCost,
                 session.TariffPricePerKwh,
                 session.CurrencySymbol,
-                session.CostManuallyEdited)),
+                session.CostManuallyEdited,
+                session.SpotEstimatedCost,
+                session.EstimatedCost)),
             policy,
             fallbackPricePerKwh,
             defaultCurrency);

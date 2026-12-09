@@ -107,7 +107,7 @@ public sealed partial class LogPage
         };
         if (totals.Cost is { } cost)
         {
-            lines.Add("Estimated cost: " + format.FormatCurrency(cost));
+            lines.Add("Estimated cost: " + Money(cost, totals.Currency));
         }
 
         if (HistoryInsights.DrivingKwhPer100Km(rangeTrips) is { } consumption)
@@ -138,27 +138,39 @@ public sealed partial class LogPage
 
     private PeriodReportInput BuildReportInput(ReportPeriod period)
     {
+        var marketPrice = ratePolicy.IsAutomatic ? AverageSpot(period) : null;
         var reportTrips = trips
             .Where(trip => !hiddenTripIds.Contains(trip.Id) && period.Contains(trip.EndedAt))
             .OrderByDescending(trip => trip.EndedAt)
             .Select(trip =>
             {
                 var energy = TripCost.EnergyKwh(trip.DistanceKm, trip.AverageConsumption);
-                var cost = TripCost.Cost(energy, fallbackPricePerKwh > 0 ? fallbackPricePerKwh : null);
+                var price = HistoryInsights.ReportTripPrice(
+                    marketPrice, priceSlotsAreAllIn, ratePolicy, fallbackPricePerKwh);
+                var cost = TripCost.Cost(energy, price);
                 return new PeriodReportTrip(trip.EndedAt, trip.DistanceKm, energy, cost,
-                    PriceUsedFallback: cost is not null);
+                    PriceUsedFallback: cost is not null && marketPrice is null);
             })
             .ToArray();
-        var charges = sessions
-            .Where(session => period.Contains(session.StartedAt))
-            .OrderBy(session => session.StartedAt)
-            .Select(session =>
+        var charges = new List<PeriodReportCharge>();
+        foreach (var session in sessions.Where(session => period.Contains(session.StartedAt)))
+        {
+            var energy = HistoryInsights.SessionEnergy(session).Kwh;
+            var sessionCurrency = CurrencyCode.Normalize(session.CurrencySymbol, costCurrency);
+            if (!CurrencyCode.Same(sessionCurrency, costCurrency))
             {
-                var energy = HistoryInsights.SessionEnergy(session).Kwh;
-                var cost = ResolvedCost(session, format.CurrencySymbol);
-                return new PeriodReportCharge(session.StartedAt, energy, cost?.Amount);
-            })
-            .ToArray();
+                continue;
+            }
+
+            var cost = ResolvedCost(session, costCurrency);
+            if (cost is { } priced && !CurrencyCode.Same(priced.Currency, costCurrency))
+            {
+                continue;
+            }
+
+            charges.Add(new PeriodReportCharge(session.StartedAt, energy, cost?.Amount));
+        }
+        charges = charges.OrderBy(charge => charge.StartedAt).ToList();
         var maintenance = context.Maintenance
             .Where(entry => period.Contains(entry.Date))
             .OrderBy(entry => entry.Date)
@@ -179,10 +191,15 @@ public sealed partial class LogPage
             OdometerEndKm: endKm,
             Depreciation: null,
             DepreciationBasis: null,
-            CurrencySymbol: format.CurrencySymbol,
+            CurrencySymbol: costCurrency,
             DistanceUnit: format.DistanceUnit,
             GeneratedAt: DateTimeOffset.Now,
-            Redacted: true);
+            Redacted: (Application.Current as App)?.PrivacyRedactionEnabled ?? true);
         return VehicleOwnership.Apply(input, CurrentReportAssumption());
     }
+
+    /// <summary>Time-weighted spot average over the report period, or null when the cached series
+    /// does not cover it. Missing slots are not filled with a zero or an adjacent price.</summary>
+    private double? AverageSpot(ReportPeriod period) =>
+        HistoryInsights.AverageSpotPrice(priceSlots, period.Start, period.End);
 }

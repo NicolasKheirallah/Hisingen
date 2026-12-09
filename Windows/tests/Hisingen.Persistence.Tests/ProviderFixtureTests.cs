@@ -32,6 +32,18 @@ public sealed class ProviderFixtureTests
     private const string PolestarVehicles = "polestar-portal-vehicles.json";
     private const string PolestarBattery = "polestar-portal-battery.json";
     private const string PolestarOdometer = "polestar-portal-odometer.json";
+    private const string PolestarHealth = "polestar-portal-health.json";
+    private const string PolestarExterior = "polestar-portal-exterior.json";
+    private const string PolestarAvailability = "polestar-portal-availability.json";
+    private const string PolestarLocation = "polestar-portal-location.json";
+    private const string PolestarClimate = "polestar-portal-telemetry-parking-climatization.json";
+    private const string PolestarCleaning = "polestar-portal-telemetry-pre-cleaning.json";
+    private const string PolestarTargetSoc = "polestar-portal-charging-target-soc.json";
+    private const string PolestarAmpLimit = "polestar-portal-charging-amp-limit.json";
+    private const string PolestarChargeLocations = "polestar-portal-charging-charge-locations.json";
+    private const string PolestarGlobalChargeTimer = "polestar-portal-charging-global-charge-timer.json";
+    private const string PolestarChargeNow = "polestar-portal-charging-charge-now.json";
+    private const string PolestarParkingClimateTimer = "polestar-portal-charging-parking-climate-timer.json";
     private const string PolestarConsumerCars = "account-cars-multi.json";
     private const string GraphQLError = "graphql-error.json";
     private const string TibberPrices = "home-assistant-tibber-prices.json";
@@ -63,6 +75,18 @@ public sealed class ProviderFixtureTests
         (PolestarVehicles, "Portal VIN list with a consumer-only twin in the other fixture."),
         (PolestarBattery, "Flat portal battery document: SOC, range and charge power."),
         (PolestarOdometer, "Flat portal odometer document in metres."),
+        (PolestarHealth, "Flat portal health document with service, warning and tyre fields."),
+        (PolestarExterior, "Flat portal exterior document with lock, alarm and every opening."),
+        (PolestarAvailability, "Flat portal availability document with usage mode."),
+        (PolestarLocation, "Flat portal location document with coordinate, altitude and speed strings."),
+        (PolestarClimate, "Portal parking-climatization document with status, seats and session window."),
+        (PolestarCleaning, "Portal pre-cleaning document with measured air quality."),
+        (PolestarTargetSoc, "Nested portal charge target with its setting mode."),
+        (PolestarAmpLimit, "Nested portal charge-current limit."),
+        (PolestarChargeLocations, "Portal saved charge locations with timers and departure times."),
+        (PolestarGlobalChargeTimer, "Portal global charge timer with a pending acknowledgement."),
+        (PolestarChargeNow, "Portal synced charge-now override."),
+        (PolestarParkingClimateTimer, "Portal climate timers including a one-shot entry."),
         (PolestarConsumerCars, "Consumer getConsumerCarsV2 string/int fields."),
         (GraphQLError, "Root GraphQL authorisation error with data null."),
         (TibberPrices, "Home Assistant Tibber price service response; no Windows decoder yet.")
@@ -328,8 +352,286 @@ public sealed class ProviderFixtureTests
         Assert.IsFalse(result.QuotaExhausted);
         Assert.AreEqual(0, result.Warnings.Count);
         // The charging flag is a reported yes or no, so its zero is not a stand-in for a reading.
-        Assert.IsFalse(result.Values.Any(pair => pair.Key != "isCharging" && pair.Value == 0d));
+        // `chargerConnection` is an enum whose Connected value is also zero; it is the only other
+        // reported zero this fixture may carry.
+        Assert.IsFalse(result.Values.Any(pair => pair.Key != "isCharging"
+            && pair.Key != NowTelemetry.ChargerConnection && pair.Value == 0d));
         Assert.AreEqual(2, transport.Calls.Count);
+    }
+
+    [TestMethod]
+    public async Task PolestarPortalChargingDomainsUseChargingPathsAndDecodeEverySetting()
+    {
+        var transport = new FakePolestarTransport((uri, _) => PortalFixtureResponse(uri));
+        var provider = NewPolestarProvider(transport, PolestarMode.DataPortal);
+        var features = new HashSet<string>
+        {
+            AppFeatures.Id(AppFeature.ChargingDetails),
+            AppFeatures.Id(AppFeature.TripMeters),
+            AppFeatures.Id(AppFeature.VehicleHealth),
+            AppFeatures.Id(AppFeature.ExteriorStatus),
+            AppFeatures.Id(AppFeature.VehicleAvailability),
+            AppFeatures.Id(AppFeature.VehicleLocation),
+            AppFeatures.Id(AppFeature.ClimateStatus),
+            AppFeatures.Id(AppFeature.AirQuality)
+        };
+
+        var result = await provider.ReadTelemetryAsync(VehicleScope, default, features);
+
+        // Battery and odometer keep arriving through the telemetry segment.
+        Assert.AreEqual(78.5d, result.Values["battery"]);
+        Assert.AreEqual(340d, result.Values["range"]);
+        Assert.AreEqual(48_500d, result.Values["chargingPowerWatts"]);
+        Assert.AreEqual(42_150.8d, result.Values["odometer"].GetValueOrDefault(), 1e-6);
+        Assert.AreEqual((double)(int)DomainChargingState.Charging,
+            result.Values[VehicleReadouts.ChargingStateKey]);
+
+        // Charging settings decode from their nested portal shapes.
+        Assert.AreEqual(80d, result.Values["targetSoc"]);
+        Assert.AreEqual(1d, result.Values["chargeTargetSettingMode"]);
+        Assert.AreEqual(16d, result.Values[VolvoProvider.ChargingCurrentLimitKey]);
+        Assert.AreEqual(16d, result.Values["chargeLocationAmpLimitAmps"]);
+        Assert.AreEqual(90d, result.Values["chargeLocationMinimumSocPercent"]);
+        Assert.AreEqual(1d, result.Values["chargeLocationsCount"]);
+        Assert.AreEqual(1d, result.Values["chargeLocationChargeTimerCount"]);
+        Assert.AreEqual(1d, result.Values["chargeLocationDepartureTimerCount"]);
+        Assert.AreEqual(1d, result.Values["globalChargeTimerCount"]);
+        Assert.AreEqual(1d, result.Values["globalChargeTimerActive"]);
+        Assert.AreEqual(23d, result.Values["globalChargeTimerStartHour"]);
+        Assert.AreEqual(0d, result.Values["globalChargeTimerStartMinute"]);
+        Assert.AreEqual(6d, result.Values["globalChargeTimerEndHour"]);
+        Assert.AreEqual(0d, result.Values["globalChargeTimerEndMinute"]);
+        Assert.AreEqual(1d, result.Values["globalChargeTimerSyncPending"]);
+        Assert.AreEqual(2d, result.Values["climateTimersCount"]);
+        Assert.AreEqual(2d, result.Values["climateTimerActiveCount"]);
+        Assert.AreEqual(1d, result.Values["climateTimerOneShotCount"]);
+        Assert.AreEqual(7d, result.Values["climateTimerStartHour"]);
+        Assert.AreEqual(30d, result.Values["climateTimerStartMinute"]);
+        Assert.AreEqual(1d, result.Values[NowTelemetry.ChargingOverride]);
+
+        // Flat health fields, including the NORMAL no-warning tokens and tyres.
+        Assert.AreEqual(180d, result.Values["daysToService"]);
+        Assert.AreEqual(15_400d, result.Values["distanceToServiceKm"]);
+        Assert.AreEqual(320d, result.Values["engineHoursToService"]);
+        Assert.AreEqual(0d, result.Values["serviceWarning"]);
+        Assert.AreEqual(0d, result.Values["lowVoltageBatteryWarning"]);
+        Assert.AreEqual(0d, result.Values["exteriorLightWarning"]);
+        Assert.AreEqual(280d, result.Values[NowTelemetry.TyrePressure("frontLeft")]);
+        Assert.AreEqual(290d, result.Values[NowTelemetry.TyrePressure("rearLeft")]);
+        Assert.AreEqual((double)NowTyreWarning.None,
+            result.Values[NowTelemetry.TyreWarning("frontLeft")]);
+
+        // Exterior, availability, location, climate and pre-cleaning shapes.
+        Assert.AreEqual(1d, result.Values[NowTelemetry.Locked]);
+        Assert.AreEqual(0d, result.Values[TraySignals.AlarmTriggeredKey]);
+        Assert.AreEqual(2d, result.Values["frontLeftDoor"]);
+        Assert.AreEqual(1d, result.Values["tailgateLocked"]);
+        Assert.AreEqual(1d, result.Values[NowTelemetry.VehicleAvailable]);
+        Assert.AreEqual(57.70887d, result.Values["latitude"].GetValueOrDefault(), 1e-9);
+        Assert.AreEqual(11.97456d, result.Values["longitude"].GetValueOrDefault(), 1e-9);
+        Assert.AreEqual(24.5d, result.Values[CarTelemetry.AltitudeKey]);
+        Assert.AreEqual(180d, result.Values[CarTelemetry.HeadingKey]);
+        Assert.AreEqual(1d, result.Values[TraySignals.ClimateActiveKey]);
+        Assert.AreEqual(18d, result.Values[NowTelemetry.ClimateMinutes]);
+        Assert.AreEqual(16.5d, result.Values["interiorTemperatureCelsius"]);
+        Assert.AreEqual(21d, result.Values[NowTelemetry.ClimateRequestedTemperature]);
+        Assert.AreEqual(2d, result.Values[NowTelemetry.DriverSeatHeating]);
+        Assert.AreEqual(1d, result.Values[NowTelemetry.SteeringWheelHeating]);
+        Assert.AreEqual(2d, result.Values["climateVentilation"]);
+        Assert.AreEqual(1_716_299_980d, result.Values["climateSessionStartedAtUnixSeconds"]);
+        Assert.AreEqual(0d, result.Values[NowTelemetry.Cleaning]);
+        Assert.AreEqual(25d, result.Values["airQualityIndex"]);
+        Assert.AreEqual(8d, result.Values["particulateMatter25"]);
+
+        var paths = transport.Calls.Select(uri => uri.AbsolutePath).ToArray();
+        string[] chargingDomains =
+        [
+            "target-soc", "amp-limit", "charge-locations", "global-charge-timer",
+            "parking-climate-timer", "charge-now"
+        ];
+        foreach (var domain in chargingDomains)
+        {
+            Assert.IsTrue(paths.Any(path => path.EndsWith(
+                    $"/v1/vehicles/{Vin}/charging/{domain}", StringComparison.Ordinal)),
+                $"Charging domain '{domain}' must use the /charging/ segment.");
+            Assert.IsFalse(paths.Any(path => path.EndsWith(
+                    $"/telemetry/{domain}", StringComparison.Ordinal)),
+                $"Charging domain '{domain}' must not use /telemetry/.");
+        }
+
+        string[] telemetryDomains =
+        [
+            "battery", "odometer", "health", "exterior", "availability", "location",
+            "parking-climatization", "pre-cleaning"
+        ];
+        foreach (var domain in telemetryDomains)
+        {
+            Assert.IsTrue(paths.Any(path => path.EndsWith(
+                    $"/v1/vehicles/{Vin}/telemetry/{domain}", StringComparison.Ordinal)),
+                $"Telemetry domain '{domain}' must use the /telemetry/ segment.");
+            Assert.IsFalse(paths.Any(path => path.EndsWith(
+                    $"/charging/{domain}", StringComparison.Ordinal)),
+                $"Telemetry domain '{domain}' must not use /charging/.");
+        }
+
+        Assert.AreEqual(0, result.FailedDomains.Count);
+        Assert.AreEqual(0, result.AbsentDomains.Count);
+    }
+
+    [TestMethod]
+    public async Task PolestarPortalOptionalDomainErrorsKeepSiblingReadingsAndStayExplicit()
+    {
+        var failOptional = false;
+        var odometerMeters = 42_150_800L;
+        var transport = new FakePolestarTransport((uri, _) =>
+        {
+            var path = uri.AbsolutePath;
+            if (path.EndsWith("/telemetry/battery", StringComparison.Ordinal))
+            {
+                return PolestarHttpResponse.Json(200, Text(PolestarBattery));
+            }
+
+            if (path.EndsWith("/telemetry/odometer", StringComparison.Ordinal))
+            {
+                return PolestarHttpResponse.Json(200, new JsonObject
+                {
+                    ["data"] = new JsonObject
+                    {
+                        ["vin"] = Vin,
+                        ["odometerMeters"] = odometerMeters
+                    }
+                }.ToJsonString());
+            }
+
+            if (path.EndsWith("/charging/target-soc", StringComparison.Ordinal))
+            {
+                return failOptional
+                    ? PolestarHttpResponse.Json(404, """{"error":"missing"}""")
+                    : PolestarHttpResponse.Json(200, Text(PolestarTargetSoc));
+            }
+
+            if (path.EndsWith("/charging/amp-limit", StringComparison.Ordinal))
+            {
+                return failOptional
+                    ? PolestarHttpResponse.Json(500, """{"error":"server"}""")
+                    : PolestarHttpResponse.Json(200, Text(PolestarAmpLimit));
+            }
+
+            if (path.EndsWith("/charging/charge-locations", StringComparison.Ordinal))
+            {
+                return failOptional
+                    ? PolestarHttpResponse.Json(200, """{"data":""")
+                    : PolestarHttpResponse.Json(200, Text(PolestarChargeLocations));
+            }
+
+            if (path.EndsWith("/charging/global-charge-timer", StringComparison.Ordinal))
+            {
+                return PolestarHttpResponse.Json(200, Text(PolestarGlobalChargeTimer));
+            }
+
+            if (path.EndsWith("/charging/charge-now", StringComparison.Ordinal))
+            {
+                return failOptional
+                    ? PolestarHttpResponse.Json(404, """{"error":{"code":"DATA_NOT_AVAILABLE"}}""")
+                    : PolestarHttpResponse.Json(200, Text(PolestarChargeNow));
+            }
+
+            throw new InvalidOperationException($"No fixture route for '{uri}'.");
+        });
+        var provider = NewPolestarProvider(transport, PolestarMode.DataPortal);
+        var features = new HashSet<string>
+        {
+            AppFeatures.Id(AppFeature.ChargingDetails),
+            AppFeatures.Id(AppFeature.TripMeters)
+        };
+
+        var first = await provider.ReadTelemetryAsync(VehicleScope, default, features);
+        Assert.AreEqual(78.5d, first.Values["battery"]);
+        Assert.AreEqual(80d, first.Values["targetSoc"]);
+        Assert.AreEqual(16d, first.Values[VolvoProvider.ChargingCurrentLimitKey]);
+        Assert.AreEqual(1d, first.Values["chargeLocationsCount"]);
+        Assert.AreEqual(1d, first.Values[NowTelemetry.ChargingOverride]);
+        Assert.AreEqual(0, first.FailedDomains.Count);
+        Assert.AreEqual(0, first.AbsentDomains.Count);
+
+        failOptional = true;
+        odometerMeters = 42_200_000;
+        var second = await provider.ReadTelemetryAsync(VehicleScope, default, features);
+
+        // Sibling domains still decode and apply; the failed settings keep their last reading
+        // instead of turning into zero or blanking the refresh.
+        Assert.AreEqual(78.5d, second.Values["battery"]);
+        Assert.AreEqual(42_200d, second.Values["odometer"]);
+        Assert.AreEqual(80d, second.Values["targetSoc"]);
+        Assert.AreEqual(16d, second.Values[VolvoProvider.ChargingCurrentLimitKey]);
+        Assert.AreEqual(1d, second.Values["chargeLocationsCount"]);
+        Assert.AreEqual(1d, second.Values[NowTelemetry.ChargingOverride]);
+        Assert.AreEqual(1d, second.Values["globalChargeTimerActive"]);
+
+        CollectionAssert.Contains(second.FailedDomains.ToArray(), "target-soc");
+        CollectionAssert.Contains(second.FailedDomains.ToArray(), "amp-limit");
+        CollectionAssert.Contains(second.FailedDomains.ToArray(), "charge-locations");
+        CollectionAssert.Contains(second.AbsentDomains.ToArray(), "charge-now");
+        Assert.IsFalse(second.FailedDomains.Contains("battery", StringComparer.Ordinal));
+        Assert.IsFalse(second.FailedDomains.Contains("odometer", StringComparer.Ordinal));
+        Assert.IsFalse(second.FailedDomains.Contains("global-charge-timer", StringComparer.Ordinal));
+        Assert.IsTrue(second.Warnings.Any(warning =>
+            warning.StartsWith("domain-unavailable:target-soc", StringComparison.Ordinal)));
+        Assert.IsTrue(second.Warnings.Any(warning =>
+            warning.StartsWith("domain-unreadable:charge-locations", StringComparison.Ordinal)));
+
+        // A fresh provider has no previous reading to retain, so the failed domains stay absent
+        // rather than being published as zeros.
+        var fresh = await NewPolestarProvider(transport, PolestarMode.DataPortal)
+            .ReadTelemetryAsync(VehicleScope, default, features);
+        Assert.AreEqual(78.5d, fresh.Values["battery"]);
+        Assert.AreEqual(42_200d, fresh.Values["odometer"]);
+        Assert.IsNull(fresh.Values["targetSoc"]);
+        Assert.IsFalse(fresh.Values.ContainsKey(VolvoProvider.ChargingCurrentLimitKey));
+        Assert.IsFalse(fresh.Values.ContainsKey("chargeLocationsCount"));
+        Assert.IsFalse(fresh.Values.ContainsKey(NowTelemetry.ChargingOverride));
+    }
+
+    [TestMethod]
+    public async Task PolestarPortalBareTargetSocDocumentAcceptsTheNestedValueShape()
+    {
+        var transport = new FakePolestarTransport((uri, _) =>
+        {
+            var path = uri.AbsolutePath;
+            if (path.EndsWith("/telemetry/battery", StringComparison.Ordinal))
+            {
+                return PolestarHttpResponse.Json(200, Text(PolestarBattery));
+            }
+
+            if (path.EndsWith("/telemetry/odometer", StringComparison.Ordinal))
+            {
+                return PolestarHttpResponse.Json(200, Text(PolestarOdometer));
+            }
+
+            if (path.EndsWith("/charging/target-soc", StringComparison.Ordinal))
+            {
+                // The portal also serves the domain as a bare document, and some payloads
+                // wrap the percentage in `value` rather than `batteryChargeTargetLevel`.
+                return PolestarHttpResponse.Json(200,
+                    """{"vin":"YSMVSEDE6PL147228","targetSoc":{"value":80}}""");
+            }
+
+            return PolestarHttpResponse.Json(404, """{"error":{"code":"DATA_NOT_AVAILABLE"}}""");
+        });
+        var provider = NewPolestarProvider(transport, PolestarMode.DataPortal);
+        var features = new HashSet<string>
+        {
+            AppFeatures.Id(AppFeature.ChargingDetails),
+            AppFeatures.Id(AppFeature.TripMeters)
+        };
+
+        var result = await provider.ReadTelemetryAsync(VehicleScope, default, features);
+
+        Assert.AreEqual(80d, result.Values["targetSoc"]);
+        Assert.AreEqual(78.5d, result.Values["battery"]);
+        Assert.AreEqual(42_150.8d, result.Values["odometer"].GetValueOrDefault(), 1e-6);
+        CollectionAssert.Contains(result.AbsentDomains.ToArray(), "amp-limit");
+        CollectionAssert.DoesNotContain(result.FailedDomains.ToArray(), "target-soc");
     }
 
     [TestMethod]
@@ -566,6 +868,82 @@ public sealed class ProviderFixtureTests
             throw new InvalidOperationException($"No fixture route for '{uri}'.");
         });
         return transport;
+    }
+
+    private static PolestarHttpResponse PortalFixtureResponse(Uri uri)
+    {
+        var path = uri.AbsolutePath;
+        if (path.EndsWith("/telemetry/battery", StringComparison.Ordinal))
+        {
+            return PolestarHttpResponse.Json(200, Text(PolestarBattery));
+        }
+
+        if (path.EndsWith("/telemetry/odometer", StringComparison.Ordinal))
+        {
+            return PolestarHttpResponse.Json(200, Text(PolestarOdometer));
+        }
+
+        if (path.EndsWith("/telemetry/health", StringComparison.Ordinal))
+        {
+            return PolestarHttpResponse.Json(200, Text(PolestarHealth));
+        }
+
+        if (path.EndsWith("/telemetry/exterior", StringComparison.Ordinal))
+        {
+            return PolestarHttpResponse.Json(200, Text(PolestarExterior));
+        }
+
+        if (path.EndsWith("/telemetry/availability", StringComparison.Ordinal))
+        {
+            return PolestarHttpResponse.Json(200, Text(PolestarAvailability));
+        }
+
+        if (path.EndsWith("/telemetry/location", StringComparison.Ordinal))
+        {
+            return PolestarHttpResponse.Json(200, Text(PolestarLocation));
+        }
+
+        if (path.EndsWith("/telemetry/parking-climatization", StringComparison.Ordinal))
+        {
+            return PolestarHttpResponse.Json(200, Text(PolestarClimate));
+        }
+
+        if (path.EndsWith("/telemetry/pre-cleaning", StringComparison.Ordinal))
+        {
+            return PolestarHttpResponse.Json(200, Text(PolestarCleaning));
+        }
+
+        if (path.EndsWith("/charging/target-soc", StringComparison.Ordinal))
+        {
+            return PolestarHttpResponse.Json(200, Text(PolestarTargetSoc));
+        }
+
+        if (path.EndsWith("/charging/amp-limit", StringComparison.Ordinal))
+        {
+            return PolestarHttpResponse.Json(200, Text(PolestarAmpLimit));
+        }
+
+        if (path.EndsWith("/charging/charge-locations", StringComparison.Ordinal))
+        {
+            return PolestarHttpResponse.Json(200, Text(PolestarChargeLocations));
+        }
+
+        if (path.EndsWith("/charging/global-charge-timer", StringComparison.Ordinal))
+        {
+            return PolestarHttpResponse.Json(200, Text(PolestarGlobalChargeTimer));
+        }
+
+        if (path.EndsWith("/charging/parking-climate-timer", StringComparison.Ordinal))
+        {
+            return PolestarHttpResponse.Json(200, Text(PolestarParkingClimateTimer));
+        }
+
+        if (path.EndsWith("/charging/charge-now", StringComparison.Ordinal))
+        {
+            return PolestarHttpResponse.Json(200, Text(PolestarChargeNow));
+        }
+
+        throw new InvalidOperationException($"No fixture route for '{uri}'.");
     }
 
     private static VolvoHttpResponse Ok(string json) => new(200, json);

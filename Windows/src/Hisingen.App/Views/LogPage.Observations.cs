@@ -103,17 +103,34 @@ public sealed partial class LogPage
         var auditRows = new List<LogValueRow>();
         if (audit.Length > 0)
         {
-            var successes = audit.Count(item => item.Outcome.Equals("success", StringComparison.OrdinalIgnoreCase));
-            var latencies = audit.Where(item => item.LatencyMs is { } value && double.IsFinite(value))
-                .Select(item => item.LatencyMs!.Value).ToArray();
+            var summary = HistoryInsights.SummarizeCommandAudit(
+                audit.Select(item => (item.Command, item.Outcome, item.LatencyMs)));
             auditRows.Add(new LogValueRow(
-                successes + " / " + audit.Length,
+                summary.Succeeded + " / " + summary.Total,
                 Text("LogAuditSuccessRate", "Success rate")));
-            if (latencies.Length > 0)
+            auditRows.Add(new LogValueRow(
+                summary.Failed.ToString(CultureInfo.CurrentCulture),
+                Text("LogAuditFailures", "Failed commands")));
+            if (summary.MostUsed is { Length: > 0 } mostUsed)
             {
                 auditRows.Add(new LogValueRow(
-                    latencies.Average().ToString("0", CultureInfo.CurrentCulture) + " ms",
+                    summary.MostUsedCount.ToString(CultureInfo.CurrentCulture),
+                    Text("LogAuditMostUsed", "Most used") + " · " + mostUsed));
+            }
+
+            if (summary.AverageLatencyMs is { } latency)
+            {
+                auditRows.Add(new LogValueRow(
+                    latency.ToString("0", CultureInfo.CurrentCulture) + " ms",
                     Text("LogAuditLatency", "Average latency")));
+            }
+
+            foreach (var command in summary.Commands.Take(8))
+            {
+                auditRows.Add(new LogValueRow(
+                    command.Total.ToString(CultureInfo.CurrentCulture),
+                    Text("LogAuditPerCommand", "Command") + " · " + command.Name,
+                    command.Succeeded + " / " + command.Total));
             }
 
             auditRows.AddRange(audit.Select(item => new LogValueRow(

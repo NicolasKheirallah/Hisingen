@@ -71,6 +71,86 @@ public sealed class HomeAssistantHttpTransportTests
     }
 
     [TestMethod]
+    public async Task A_service_not_found_message_survives_but_other_error_text_does_not()
+    {
+        var handler = new FakeHandler(call => call.Uri.AbsolutePath.EndsWith("/preview_plan", StringComparison.Ordinal)
+            ? Json("""{"message":"Service hisingen_home_charging.preview_plan not found"}""",
+                HttpStatusCode.BadRequest)
+            : Json($$"""{"message":"bad token {{Token}}"}""", HttpStatusCode.BadRequest));
+        using var client = new HttpClient(handler);
+        using var transport = new HomeAssistantHttpTransport(BaseUri, Token, client);
+        const string body = """{"plan_id":"plan-1"}""";
+
+        var missing = await transport.SendAsync(
+            new HomeAssistantRequest(
+                "POST",
+                new Uri(BaseUri, "/api/services/hisingen_home_charging/preview_plan?return_response"),
+                Headers("application/json"), body),
+            CancellationToken.None);
+        var refused = await transport.SendAsync(
+            new HomeAssistantRequest(
+                "POST",
+                new Uri(BaseUri, "/api/services/hisingen_home_charging/submit_plan?return_response"),
+                Headers("application/json"), body),
+            CancellationToken.None);
+
+        Assert.AreEqual(400, missing.StatusCode);
+        StringAssert.Contains(missing.Body!, "not found");
+        StringAssert.Contains(refused.Body!, "Home Assistant rejected the request.");
+        Assert.IsFalse(refused.Body!.Contains(Token, StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public async Task ServiceResponseCallsAllowTheReturnResponseQueryAndKeepItOffTheBody()
+    {
+        var handler = new FakeHandler(_ => Json(
+            """{"changed_states":[],"service_response":{"state":"scheduled"}}"""));
+        using var client = new HttpClient(handler);
+        using var transport = new HomeAssistantHttpTransport(BaseUri, Token, client);
+        const string body = """{"plan_id":"plan-1"}""";
+
+        var response = await transport.SendAsync(
+            new HomeAssistantRequest(
+                "POST",
+                new Uri(BaseUri, "/api/services/hisingen_home_charging/preview_plan?return_response"),
+                Headers("application/json"), body),
+            CancellationToken.None);
+
+        Assert.AreEqual(200, response.StatusCode);
+        Assert.AreEqual(1, handler.Calls.Count);
+        Assert.AreEqual("/api/services/hisingen_home_charging/preview_plan", handler.Calls[0].Uri.AbsolutePath);
+        Assert.AreEqual("?return_response", handler.Calls[0].Uri.Query);
+        Assert.AreEqual(body, handler.Calls[0].Body);
+        Assert.IsFalse(handler.Calls[0].Body!.Contains("return_response", StringComparison.Ordinal));
+        StringAssert.Contains(response.Body!, "service_response");
+    }
+
+    [TestMethod]
+    public async Task TheClientAsksForServiceResponseOnTheQueryAndTheTransportAllowsIt()
+    {
+        var handler = new FakeHandler(call => Json(call.Uri.AbsolutePath switch
+        {
+            "/api/" => "{}",
+            "/api/config" => """{"location_name":"Home","time_zone":"UTC","version":"2026.11.0","components":[]}""",
+            _ => """{"changed_states":[],"service_response":{"state":"scheduled"}}"""
+        }));
+        using var http = new HttpClient(handler);
+        using var transport = new HomeAssistantHttpTransport(BaseUri, Token, http);
+        var subject = new HomeAssistantClient(new InMemoryCredentialStore(), transport);
+        await subject.SetUpAsync(BaseUri, Token, "plan-account");
+
+        var answer = await subject.CallServiceForResponseAsync(
+            "hisingen_home_charging", "preview_plan", """{"plan_id":"plan-1"}""", CancellationToken.None);
+
+        var call = handler.Calls.Single(item =>
+            item.Uri.AbsolutePath == "/api/services/hisingen_home_charging/preview_plan");
+        Assert.AreEqual("?return_response", call.Uri.Query);
+        Assert.AreEqual("""{"plan_id":"plan-1"}""", call.Body);
+        Assert.IsFalse(call.Body!.Contains("return_response", StringComparison.Ordinal));
+        StringAssert.Contains(answer, "service_response");
+    }
+
+    [TestMethod]
     public async Task RequestsOutsideTheApiAreRefusedWithoutOpeningTheNetwork()
     {
         var handler = new FakeHandler(_ => Json("{}"));
@@ -82,7 +162,12 @@ public sealed class HomeAssistantHttpTransportTests
             ("GET", new Uri("http://ha.example.invalid/api/config")),
             ("GET", new Uri("https://ha.example.invalid/other")),
             ("GET", new Uri("https://ha.example.invalid/api/config?probe=1")),
-            ("PUT", new Uri(BaseUri, "/api/config"))
+            ("PUT", new Uri(BaseUri, "/api/config")),
+            ("POST", new Uri(BaseUri, "/api/services/switch/turn_on?probe=1")),
+            ("POST", new Uri(BaseUri, "/api/services/switch/turn_on?return_response=true")),
+            ("POST", new Uri(BaseUri, "/api/services/switch/turn_on?return_response&probe=1")),
+            ("GET", new Uri(BaseUri, "/api/services/switch/turn_on?return_response")),
+            ("POST", new Uri(BaseUri, "/api/config?return_response"))
         };
 
         foreach (var (method, uri) in refused)

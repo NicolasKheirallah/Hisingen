@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Hisingen.Domain;
+using Hisingen.Persistence.Commands;
 
 namespace Hisingen.App.Views.Car;
 
@@ -18,7 +19,7 @@ public static class CarInfoBuilder
         FactoryBuild? build,
         CarInfoDetails? details,
         bool signedIn,
-        bool featuresEnabled,
+        IReadOnlySet<AppFeature> enabledFeatures,
         bool capabilitySupported,
         IReadOnlySet<SpecificationCategory>? supportedCategories,
         bool vehicleSleeping,
@@ -29,14 +30,17 @@ public static class CarInfoBuilder
         Func<DateTimeOffset, DateTimeOffset, string> age,
         Func<string, string, string> text)
     {
+        ArgumentNullException.ThrowIfNull(enabledFeatures);
         var sections = new List<CarInfoSection>();
         var number = CultureInfo.CurrentCulture;
         string Format(string key, string fallback, params object?[] arguments) =>
             string.Format(number, text(key, fallback), arguments);
 
-        // The provider's capability set is presented on its own card. A category that merely
-        // arrived in the reading is not a capability claim, so it never gates another section.
-        _ = supportedCategories;
+        // Every section carries its own data-feature switch. A category with no mapped feature
+        // is reference material and only follows the sign-in, capability and content gates.
+        bool FeatureEnabled(AppFeature feature) => enabledFeatures.Contains(feature);
+        bool CategoryFeatureEnabled(SpecificationCategory category) =>
+            FeatureFor(category) is not { } feature || FeatureEnabled(feature);
 
         bool BuildOrCardReports(SpecificationCategory category) => category switch
         {
@@ -70,12 +74,12 @@ public static class CarInfoBuilder
             var cached = specifications?.IsCached ?? false;
             return FunctionalUxPresentation.EvaluateCarSpecification(
                 category,
-                featuresEnabled,
+                CategoryFeatureEnabled(category),
                 observed,
                 cached,
                 signedIn,
                 capabilitySupported,
-                null);
+                supportedCategories);
         }
 
         CarInfoProvenance Provenance(SpecificationCategory category)
@@ -107,37 +111,67 @@ public static class CarInfoBuilder
                 reportedOverride ?? provenance.ReportedAt, reason, isPrivate);
         }
 
-        CarInfoSection AddCategory(
+        CarInfoSection? AddCategory(
             SpecificationCategory category,
             string group,
             Func<List<CarInfoReading>> values,
             string missingReason)
         {
-            var section = SpecificationCatalog.For(category);
-            var verdict = Verdict(category);
-            if (category == SpecificationCategory.Identity && !verdict.IsRenderable)
+            if (!CategoryFeatureEnabled(category))
             {
-                return new CarInfoSection(
-                    section?.AnchorId ?? category.ToString().ToLowerInvariant(),
-                    section?.Title ?? category.ToString(), group, []);
+                return null;
             }
 
-            var rows = FunctionalUxPresentation.AdmitCarIdentityRows(
+            var section = SpecificationCatalog.For(category);
+            var verdict = Verdict(category);
+            var anchor = section?.AnchorId ?? category.ToString().ToLowerInvariant();
+            var title = section?.Title ?? category.ToString();
+
+            // A switched-off feature is omitted, not relabelled as missing data. Sign-in and
+            // capability refusals stay on the page with their own explanation, because the
+            // reader cannot fix those by changing the reading.
+            if (!verdict.IsRenderable)
+            {
+                if (verdict.Code is SpecificationAvailabilityCode.NotReported
+                    or SpecificationAvailabilityCode.SwitchedOff)
+                {
+                    return null;
+                }
+
+                var gate = new CarInfoSection(anchor, title, group,
+                    new CarInfoReading[]
+                    {
+                        Reading(title, null, category, UnavailableReason(verdict.Code, text))
+                    });
+                sections.Add(gate);
+                return gate;
+            }
+
+            var supplied = values();
+            var admitted = FunctionalUxPresentation.AdmitCarIdentityRows(
                     verdict,
-                    verdict.IsRenderable ? values() : new List<CarInfoReading>(),
+                    supplied,
                     row => row.IsPrivate,
                     category == SpecificationCategory.Identity && redact)
                 .ToList();
-            if (rows.Count == 0)
+
+            // A section draws only when at least one row carries a reported value. Redaction
+            // that removed every identity row keeps its explicit withheld explanation.
+            if (!admitted.Any(row => row.HasValue))
             {
-                var reason = verdict.IsRenderable
-                    ? missingReason
-                    : UnavailableReason(verdict.Code, text);
-                rows.Add(Reading(section?.Title ?? category.ToString(), null, category, reason));
+                if (category == SpecificationCategory.Identity && redact
+                    && supplied.Any(row => row.IsPrivate))
+                {
+                    admitted.Add(Reading(title, null, category,
+                        text("Car.Info.RedactionWithheld", "Withheld - privacy redaction is on")));
+                }
+                else
+                {
+                    return null;
+                }
             }
 
-            var added = new CarInfoSection(section?.AnchorId ?? category.ToString().ToLowerInvariant(),
-                section?.Title ?? category.ToString(), group, rows);
+            var added = new CarInfoSection(anchor, title, group, admitted);
             sections.Add(added);
             return added;
         }
@@ -155,8 +189,19 @@ public static class CarInfoBuilder
                 row.Reason, row.IsPrivate, key: row.Key)));
         }
 
-        void AddCard(string id, string anchor, string title, string group, string missingReason)
+        void AddCard(
+            string id,
+            string anchor,
+            string title,
+            string group,
+            string missingReason,
+            bool showWhenMissing = false)
         {
+            if (FeatureForCard(id) is { } required && !FeatureEnabled(required))
+            {
+                return;
+            }
+
             var card = details?.Card(id);
             var state = string.Equals(id, "activity", StringComparison.Ordinal) && details is not null
                 ? details.ActivityState
@@ -170,11 +215,19 @@ public static class CarInfoBuilder
                         row.ReportedAt ?? card.Provenance.ReportedAt,
                         row.Reason, row.IsPrivate, key: row.Key))
                     .ToArray();
-                sections.Add(new CarInfoSection(anchor, card.Title, card.Group,
-                    rows.Length > 0 ? rows : new CarInfoReading[]
-                    {
-                        new(title, null, reason: missingReason, valueMissingMeansNotReported: false)
-                    }));
+                if (rows.Length > 0)
+                {
+                    sections.Add(new CarInfoSection(anchor, card.Title, card.Group, rows));
+                }
+
+                return;
+            }
+
+            // A card with no provider answer is simply absent: the Car page does not invent a
+            // weather, climate, brake, air or saved-location section to say "not reported".
+            // Loading, unreadable and empty answers are different: those are explicit states.
+            if (card is null && !showWhenMissing)
+            {
                 return;
             }
 
@@ -264,16 +317,24 @@ public static class CarInfoBuilder
             factoryCandidates,
             row => row.IsPrivate,
             redact);
-        if (identityVerdict.IsRenderable)
+        if (identityVerdict.IsRenderable && factoryRows.Any(row => row.HasValue))
         {
             sections.Add(new CarInfoSection(
                 FunctionalUxSectionIds.FactoryPassport,
                 text("Car.Info.FactoryPassport", "Factory Passport"), "Specifications",
-                factoryRows.Count > 0 ? factoryRows :
+                factoryRows));
+        }
+        else if (identityVerdict.IsRenderable && redact
+                 && factoryCandidates.Any(row => row.IsPrivate))
+        {
+            sections.Add(new CarInfoSection(
+                FunctionalUxSectionIds.FactoryPassport,
+                text("Car.Info.FactoryPassport", "Factory Passport"), "Specifications",
                 new CarInfoReading[]
                 {
                     new(text("Car.Info.FactoryPassport", "Factory Passport"), null,
-                        reason: text("Car.Info.FactoryPassportMissing", "No factory build record was supplied"), valueMissingMeansNotReported: false)
+                        reason: text("Car.Info.RedactionWithheld", "Withheld - privacy redaction is on"),
+                        valueMissingMeansNotReported: false)
                 }));
         }
 
@@ -340,31 +401,32 @@ public static class CarInfoBuilder
             return rows;
         }, text("Car.Info.InteriorMissing", "No upholstery, seat count or thermal matrix was reported."));
 
-        var tripRows = new List<CarInfoReading>();
-        if (details?.Warranty?.OdometerKm is { } odometer)
+        if (FeatureEnabled(AppFeature.TripMeters))
         {
-            tripRows.Add(new CarInfoReading(text("Car.Info.Odometer", "Odometer"),
-                format.FormatDistance(odometer, decimals: 0),
-                details.Provenance.Source, details.Provenance.ReportedAt));
-        }
-
-        var tripCard = details?.Card("trip-computer");
-        if (tripCard is not null)
-        {
-            tripRows.AddRange(tripCard.Rows.Select(row => new CarInfoReading(row.Label, row.Value,
-                row.Source ?? tripCard.Provenance.Source, row.ReportedAt ?? tripCard.Provenance.ReportedAt,
-                row.Reason, row.IsPrivate)));
-        }
-
-        sections.Add(new CarInfoSection("trip-computer",
-            text("Car.Info.TripComputer", "Trip Computer & Odometer"), "Specifications",
-            tripRows.Count > 0 ? tripRows :
-            new CarInfoReading[]
+            var tripRows = new List<CarInfoReading>();
+            if (details?.Warranty?.OdometerKm is { } odometer)
             {
-                new(text("Car.Info.TripComputer", "Trip Computer & Odometer"), null,
-                    reason: text("Car.Info.TripMissing",
-                        "No odometer, regen or precise-distance reading was supplied"))
-            }));
+                tripRows.Add(new CarInfoReading(text("Car.Info.Odometer", "Odometer"),
+                    format.FormatDistance(odometer, decimals: 0),
+                    details.Provenance.Source, details.Provenance.ReportedAt));
+            }
+
+            var tripCard = details?.Card("trip-computer");
+            if (tripCard is not null)
+            {
+                tripRows.AddRange(tripCard.Rows.Select(row => new CarInfoReading(row.Label, row.Value,
+                    row.Source ?? tripCard.Provenance.Source,
+                    row.ReportedAt ?? tripCard.Provenance.ReportedAt,
+                    row.Reason, row.IsPrivate)));
+            }
+
+            if (tripRows.Any(row => row.HasValue))
+            {
+                sections.Add(new CarInfoSection("trip-computer",
+                    text("Car.Info.TripComputer", "Trip Computer & Odometer"), "Specifications",
+                    tripRows));
+            }
+        }
 
         AddCategory(SpecificationCategory.Fluids, "Specifications", () =>
             details?.Card("fluids")?.Rows.Select(row => new CarInfoReading(row.Label, row.Value,
@@ -387,7 +449,7 @@ public static class CarInfoBuilder
                 row.ReportedAt ?? details.Card("tyres")!.Provenance.ReportedAt,
                 row.Reason, row.IsPrivate, key: row.Key)).ToList() ?? new List<CarInfoReading>(),
             text("Car.Info.TyresMissing", "No tyre pressure or wear reading was supplied."));
-        if (tyreSection.Rows.Any(row => row.HasValue))
+        if (tyreSection is not null && tyreSection.Rows.Any(row => row.HasValue))
         {
             tyreSection.SummaryText = TyreSummary(tyreSection.Rows);
         }
@@ -419,31 +481,22 @@ public static class CarInfoBuilder
                 row.Source ?? card.Provenance.Source, row.ReportedAt ?? card.Provenance.ReportedAt,
                 row.Reason, row.IsPrivate, key: row.Key)).ToList() ?? new List<CarInfoReading>();
         }, text("Car.Info.OpeningsMissing", "The provider did not report door, window or tailgate state."));
-        if (openingsSection.Rows.Any(row => row.HasValue))
+        if (openingsSection is not null && openingsSection.Rows.Any(row => row.HasValue))
         {
             openingsSection.SummaryText = OpeningsSummary(openingsSection.Rows);
         }
 
-        if (details?.Card("climate") is not null)
-        {
-            AddCard("climate", "climate",
-                text("Car.Info.CabinClimate", "Cabin Climate"), "Specifications",
-                text("Car.Info.ClimateMissing", "The provider did not report cabin climate state."));
-        }
+        AddCard("climate", "climate",
+            text("Car.Info.CabinClimate", "Cabin Climate"), "Specifications",
+            text("Car.Info.ClimateMissing", "The provider did not report cabin climate state."));
 
-        if (details?.Card("weather") is not null)
-        {
-            AddCard("weather", "weather",
-                text("Car.Info.AmbientConditions", "Ambient Conditions"), "Access",
-                text("Car.Info.WeatherMissing", "The provider did not report ambient conditions for the vehicle."));
-        }
+        AddCard("weather", "weather",
+            text("Car.Info.AmbientConditions", "Ambient Conditions"), "Access",
+            text("Car.Info.WeatherMissing", "The provider did not report ambient conditions for the vehicle."));
 
-        if (details?.Card("brakes") is not null)
-        {
-            AddCard("brakes", "brakes",
-                text("Car.Info.BrakePads", "Brake Pads"), "Specifications",
-                text("Car.Info.BrakesMissing", "The provider did not report brake-pad wear."));
-        }
+        AddCard("brakes", "brakes",
+            text("Car.Info.BrakePads", "Brake Pads"), "Specifications",
+            text("Car.Info.BrakesMissing", "The provider did not report brake-pad wear."));
 
         AddCard("saved-charge-locations", "saved-charge-locations",
             text("Car.Info.SavedLocations", "Saved Charge Locations"), "Access",
@@ -639,78 +692,79 @@ public static class CarInfoBuilder
 
         AddCard("activity", "activity-history",
             text("Car.Info.Activity", "Activity History"), "Service",
-            text("Car.Info.ActivityMissing", "No activity history was supplied by the host"));
+            text("Car.Info.ActivityMissing", "No activity history was supplied by the host"),
+            showWhenMissing: true);
 
         // Battery ----------------------------------------------------------------------
-        var batteryRows = new List<CarInfoReading>();
-        if (details?.BatteryHealth is { } health)
+        if (FeatureEnabled(AppFeature.BatteryDiagnostics)
+            && (details?.BatteryHealth is not null || details?.HealthState is not null))
         {
-            var source = details.Provenance.Source;
-            var reported = details.Provenance.ReportedAt ?? health.RecordedAt;
-            void Add(string label, string? value, string? reason = null, string? sourceNote = null) =>
-                batteryRows.Add(new CarInfoReading(label, value, sourceNote ?? source, reported, reason));
-
-            Add(text("Car.Info.StateOfHealth", "State of health"),
-                health.StateOfHealthPercent.ToString("0.#", number) + " %");
-            Add(text("Car.Info.Degradation", "Degradation"),
-                health.DegradationPercent.ToString("0.#", number) + " %");
-            Add(text("Car.Info.UsableCapacity", "Estimated usable capacity"),
-                Format("Car.Info.UsableCapacityValue", "{0} kWh of {1} kWh reference",
-                    health.EstimatedUsableCapacityKwh.ToString("0.#", number),
-                    health.ReferenceUsableCapacityKwh.ToString("0.#", number)));
-            Add(text("Car.Info.RawStateOfHealth", "Raw estimate"),
-                health.RawStateOfHealthPercent.ToString("0.#", number) + " %",
-                sourceNote: text("Car.Info.BatteryHealthSource",
-                    "Diagnostic figure behind the capped display value"));
-            Add(text("Car.Info.Method", "Method"), health.Method);
-            Add(text("Car.Info.Methodology", "Methodology"),
-                text("Car.Info.MethodologySummary", BatteryHealthEstimate.MethodologySummary),
-                sourceNote: text("Car.Info.BatteryMethodSource",
-                    "Estimate definition, not a vehicle reading"));
-            Add(text("Car.Info.FullChargeRange", "Full-charge range"),
-                health.FullChargeRangeKm is { } range ? format.FormatDistance(range, decimals: 0) : null);
-            Add(text("Car.Info.Remembered", "Remembered estimate"),
-                health.IsRemembered
-                    ? text("Car.Info.BatteryRememberedStored", "Stored from an earlier full charge")
-                    : text("Car.Info.BatteryRememberedComputed", "Computed from the current reading"));
-
-            if (details.BatteryHistory is { Count: > 0 })
+            var batteryRows = new List<CarInfoReading>();
+            if (details?.BatteryHealth is { } health)
             {
-                foreach (var milestone in details.BatteryHistory.Take(3))
+                var source = details.Provenance.Source;
+                var reported = details.Provenance.ReportedAt ?? health.RecordedAt;
+                void Add(string label, string? value, string? reason = null, string? sourceNote = null) =>
+                    batteryRows.Add(new CarInfoReading(label, value, sourceNote ?? source, reported, reason));
+
+                Add(text("Car.Info.StateOfHealth", "State of health"),
+                    health.StateOfHealthPercent.ToString("0.#", number) + " %");
+                Add(text("Car.Info.Degradation", "Degradation"),
+                    health.DegradationPercent.ToString("0.#", number) + " %");
+                Add(text("Car.Info.UsableCapacity", "Estimated usable capacity"),
+                    Format("Car.Info.UsableCapacityValue", "{0} kWh of {1} kWh reference",
+                        health.EstimatedUsableCapacityKwh.ToString("0.#", number),
+                        health.ReferenceUsableCapacityKwh.ToString("0.#", number)));
+                Add(text("Car.Info.RawStateOfHealth", "Raw estimate"),
+                    health.RawStateOfHealthPercent.ToString("0.#", number) + " %",
+                    sourceNote: text("Car.Info.BatteryHealthSource",
+                        "Diagnostic figure behind the capped display value"));
+                Add(text("Car.Info.Method", "Method"), health.Method);
+                Add(text("Car.Info.Methodology", "Methodology"),
+                    text("Car.Info.MethodologySummary", BatteryHealthEstimate.MethodologySummary),
+                    sourceNote: text("Car.Info.BatteryMethodSource",
+                        "Estimate definition, not a vehicle reading"));
+                Add(text("Car.Info.FullChargeRange", "Full-charge range"),
+                    health.FullChargeRangeKm is { } range ? format.FormatDistance(range, decimals: 0) : null);
+                Add(text("Car.Info.Remembered", "Remembered estimate"),
+                    health.IsRemembered
+                        ? text("Car.Info.BatteryRememberedStored", "Stored from an earlier full charge")
+                        : text("Car.Info.BatteryRememberedComputed", "Computed from the current reading"));
+
+                if (details.BatteryHistory is { Count: > 0 })
                 {
-                    Add(milestone.Timestamp.ToString("d", number),
-                        milestone.StateOfHealthPct.ToString("0.#", number) + " %",
-                        sourceNote: milestone.MeasurementSource
-                            ?? text("Car.Info.BatteryMilestoneSource", "Stored health milestone"));
+                    foreach (var milestone in details.BatteryHistory.Take(3))
+                    {
+                        Add(milestone.Timestamp.ToString("d", number),
+                            milestone.StateOfHealthPct.ToString("0.#", number) + " %",
+                            sourceNote: milestone.MeasurementSource
+                                ?? text("Car.Info.BatteryMilestoneSource", "Stored health milestone"));
+                    }
                 }
             }
-        }
-        else if (details?.HealthState is { } state)
-        {
-            batteryRows.Add(new CarInfoReading(text("Car.Info.StateOfHealth", "State of health"), null,
-                details.Provenance.Source, details.Provenance.ReportedAt,
-                text("Car.Info.BatteryHealthMissing",
-                    "A full-charge range or a high-confidence charging session with a pack reference is required")));
-            batteryRows.Add(new CarInfoReading(text("Car.Info.ReportedCapacity", "Reported capacity"),
-                state.ReportedBatteryCapacityKwh is { } reportedCapacity
-                    ? reportedCapacity.ToString("0.#", number) + " kWh"
-                    : null,
-                details.Provenance.Source, details.Provenance.ReportedAt,
-                state.ReportedBatteryCapacityKwh is null
-                    ? text("Car.Info.BatteryCapacityMissing", "The car did not report a usable capacity")
-                    : null));
-        }
-
-        sections.Add(new CarInfoSection("battery-health",
-            text("Car.Info.BatteryHealth", "Battery Health"), "Battery",
-            batteryRows.Count > 0 ? batteryRows :
-            new CarInfoReading[]
+            else if (details?.HealthState is { } state)
             {
-                new(text("Car.Info.BatteryHealth", "Battery Health"), null,
-                    reason: text("Car.Info.BatteryHealthUnavailable",
-                        "No battery-health estimate was supplied by the provider"),
-                    valueMissingMeansNotReported: false)
-            }));
+                batteryRows.Add(new CarInfoReading(text("Car.Info.StateOfHealth", "State of health"), null,
+                    details.Provenance.Source, details.Provenance.ReportedAt,
+                    text("Car.Info.BatteryHealthMissing",
+                        "A full-charge range or a high-confidence charging session with a pack reference is required")));
+                batteryRows.Add(new CarInfoReading(text("Car.Info.ReportedCapacity", "Reported capacity"),
+                    state.ReportedBatteryCapacityKwh is { } reportedCapacity
+                        ? reportedCapacity.ToString("0.#", number) + " kWh"
+                        : null,
+                    details.Provenance.Source, details.Provenance.ReportedAt,
+                    state.ReportedBatteryCapacityKwh is null
+                        ? text("Car.Info.BatteryCapacityMissing", "The car did not report a usable capacity")
+                        : null));
+            }
+
+            if (batteryRows.Any(row => row.HasValue))
+            {
+                sections.Add(new CarInfoSection("battery-health",
+                    text("Car.Info.BatteryHealth", "Battery Health"), "Battery",
+                    batteryRows));
+            }
+        }
 
         AddCard("battery-diagnostics", "battery-diagnostics",
             text("Car.Info.BatteryDiagnostics", "Battery Diagnostics"), "Battery",
@@ -830,17 +884,274 @@ public static class CarInfoBuilder
             }
         }
 
-        sections.Add(new CarInfoSection("timestamp-details",
-            text("Car.Info.ReadingFreshness", "Reading Freshness"), "Service",
-            freshnessRows.Count > 0 ? freshnessRows :
-            new CarInfoReading[]
-            {
-                new(text("Car.Info.ReadingFreshness", "Reading Freshness"), null,
-                    reason: text("Car.Info.TimestampsMissing",
-                        "The provider did not report any timestamps"))
-            }));
+        if (freshnessRows.Count > 0)
+        {
+            sections.Add(new CarInfoSection("timestamp-details",
+                text("Car.Info.ReadingFreshness", "Reading Freshness"), "Service",
+                freshnessRows));
+        }
 
         return sections;
+    }
+
+    /// <summary>
+    /// The one data-feature switch each specification category follows, matching the catalogue
+    /// the reader sees in Settings. Null means reference material with no switch of its own.
+    /// </summary>
+    public static AppFeature? FeatureFor(SpecificationCategory category) => category switch
+    {
+        SpecificationCategory.Identity or SpecificationCategory.Powertrain
+            or SpecificationCategory.Exterior or SpecificationCategory.Interior
+            => AppFeature.VehicleIdentity,
+        SpecificationCategory.Parking => AppFeature.VehicleLocation,
+        SpecificationCategory.Openings => AppFeature.ExteriorStatus,
+        SpecificationCategory.Tyres => AppFeature.TyreAndWarnings,
+        SpecificationCategory.Fluids or SpecificationCategory.Lighting
+            or SpecificationCategory.Service => AppFeature.VehicleHealth,
+        SpecificationCategory.Connectivity => AppFeature.ConnectivityDiagnostics,
+        SpecificationCategory.Ota => AppFeature.SoftwareUpdates,
+        _ => null
+    };
+
+    /// <summary>The feature switch for a detail card that is outside a catalogue category.</summary>
+    private static AppFeature? FeatureForCard(string id) => id switch
+    {
+        "awards" => AppFeature.VehicleIdentity,
+        "climate" => AppFeature.ClimateStatus,
+        "weather" => AppFeature.VehicleWeather,
+        "brakes" => AppFeature.VehicleHealth,
+        "saved-charge-locations" => AppFeature.ChargeLocations,
+        "air-quality" => AppFeature.AirQuality,
+        "battery-diagnostics" => AppFeature.BatteryDiagnostics,
+        "software" => AppFeature.SoftwareUpdates,
+        _ => null
+    };
+
+    /// <summary>
+    /// Builds the Car control cards from the shared authority's answers. A command is offered only
+    /// when its provider capability is admitted; a feature switch, sign-in state, missing host or
+    /// authority block turns it into a disabled button with the reason to read, never a bypass.
+    /// </summary>
+    public static IReadOnlyList<CarCommandCard> BuildCommands(
+        CarCommandContext? context,
+        Func<string, string, string> text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (context is null)
+        {
+            return [];
+        }
+
+        var cards = new List<CarCommandCard>();
+        var empty = new Dictionary<string, string>(StringComparer.Ordinal);
+        bool Feature(AppFeature feature) => context.EnabledFeatures.Contains(feature);
+
+        bool Supported(CommandCase command) =>
+            context.Commands.TryGetValue(command, out var availability)
+            && availability.CapabilitySupported;
+
+        CarCommandAction? Action(CommandCase command, string label, int? scheduleMinutes = null)
+        {
+            if (!Supported(command) || context.Commands[command] is not { } availability)
+            {
+                return null;
+            }
+
+            var feature = CommandFeature.For(command);
+            var featureEnabled = feature is not { } required || Feature(required);
+            var enabled = featureEnabled && context.SignedIn && context.HostAvailable
+                && availability.Available;
+            var reason = !featureEnabled
+                ? text("Car.Command.FeatureOff", "Switched off in Settings")
+                : !context.SignedIn
+                    ? text("Car.Command.SignedOut", "Sign in to send this command")
+                    : !context.HostAvailable
+                        ? text("Car.Command.HostMissing",
+                            "Remote commands aren't connected in this session. Nothing was sent.")
+                        : availability.Available
+                            ? null
+                            : availability.Reason ?? text("Car.Command.Unavailable",
+                                "This command is not available right now");
+            var parameters = scheduleMinutes is { } minutes
+                ? new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["minutes"] = minutes.ToString(CultureInfo.InvariantCulture)
+                }
+                : empty;
+            return new CarCommandAction(command, label, enabled, reason, parameters);
+        }
+
+        string? Note(IReadOnlyList<CarCommandAction> actions)
+        {
+            if (!context.HostAvailable)
+            {
+                return text("Car.Command.HostMissing",
+                    "Remote commands aren't connected in this session. Nothing was sent.");
+            }
+
+            if (!context.SignedIn)
+            {
+                return text("Car.Command.SignedOut", "Sign in to send this command");
+            }
+
+            var reasons = actions
+                .Where(action => !action.IsEnabled && !string.IsNullOrWhiteSpace(action.Reason))
+                .Select(action => action.Reason!)
+                .Distinct(StringComparer.CurrentCulture)
+                .ToArray();
+            return reasons.Length == 0 ? null : string.Join(" ", reasons);
+        }
+
+        string? NoActionNote(AppFeature feature) =>
+            Feature(feature)
+                ? text("Car.Command.NotSupported",
+                    "This vehicle does not report remote commands for this section.")
+                : null;
+
+        // Locks, security and the tailgate -----------------------------------------------
+        if (Feature(AppFeature.RemoteLocks))
+        {
+            var actions = new List<CarCommandAction>();
+            void Add(CommandCase command, string label)
+            {
+                if (Action(command, label) is { } action)
+                {
+                    actions.Add(action);
+                }
+            }
+
+            Add(CommandCase.Lock, text("Command.Lock", "Lock"));
+            Add(CommandCase.Unlock, text("Command.Unlock", "Unlock"));
+            if (context.VehicleIsVolvo)
+            {
+                Add(CommandCase.LockReducedGuard, text("Command.ReducedGuard", "Reduced guard"));
+            }
+
+            Add(CommandCase.UnlockTrunk, text("Command.UnlockTrunk", "Unlock trunk"));
+            if (context.TailgateOpen == true)
+            {
+                Add(CommandCase.CloseTailgate, text("Command.CloseTailgate", "Close tailgate"));
+            }
+            else
+            {
+                Add(CommandCase.OpenTailgate, text("Command.OpenTailgate", "Open tailgate"));
+            }
+
+            var status = context.IsLocked switch
+            {
+                true => text("Car.Controls.Locked", "Locked"),
+                false => text("Car.Controls.Unlocked", "Unlocked"),
+                _ => text("Car.Controls.LockStateMissing", "Lock state not reported")
+            };
+            if (context.TailgateOpen is { } tailgate)
+            {
+                status += " · " + (tailgate
+                    ? text("Car.Controls.TailgateOpen", "tailgate open")
+                    : text("Car.Controls.TailgateClosed", "tailgate closed"));
+            }
+
+            if (actions.Count > 0 || context.IsLocked is not null || context.TailgateOpen is not null)
+            {
+                cards.Add(new CarCommandCard(
+                    "controls-access",
+                    text("Car.Controls.LocksTitle", "Locks & Security"),
+                    status,
+                    actions.Count == 0 ? NoActionNote(AppFeature.RemoteLocks) : Note(actions),
+                    actions));
+            }
+        }
+
+        // Windows and locate --------------------------------------------------------------
+        var showWindows = Feature(AppFeature.RemoteWindows);
+        var showLocate = Feature(AppFeature.RemoteHonkFlash);
+        if (showWindows || showLocate)
+        {
+            var actions = new List<CarCommandAction>();
+            void Add(CommandCase command, string label)
+            {
+                if (Action(command, label) is { } action)
+                {
+                    actions.Add(action);
+                }
+            }
+
+            if (showWindows)
+            {
+                Add(CommandCase.CloseWindows, text("Command.CloseWindows", "Close windows"));
+                Add(CommandCase.OpenWindows, text("Command.OpenWindows", "Vent windows"));
+            }
+
+            if (showLocate)
+            {
+                Add(CommandCase.FlashLights, text("Command.FlashLights", "Flash lights"));
+                Add(CommandCase.HonkAndFlash, text("Command.HonkAndFlash", "Honk & flash"));
+                Add(CommandCase.HonkHorn, text("Command.HonkHorn", "Honk horn"));
+            }
+
+            var title = showWindows && showLocate
+                ? text("Car.Controls.WindowsLocateTitle", "Windows & Locate Vehicle")
+                : showWindows
+                    ? text("Car.Controls.WindowsTitle", "Windows Control")
+                    : text("Car.Controls.LocateTitle", "Locate Vehicle");
+            var status = showWindows
+                ? context.WindowsOpen switch
+                {
+                    true => text("Car.Controls.WindowsOpen", "Windows open"),
+                    false => text("Car.Controls.WindowsClosed", "Windows closed"),
+                    _ => text("Car.Controls.WindowStateMissing", "Window state not reported")
+                }
+                : text("Car.Controls.LocateReady", "Flash the lights or sound the horn to find the car");
+            var note = actions.Count > 0
+                ? Note(actions)
+                : NoActionNote(showWindows ? AppFeature.RemoteWindows : AppFeature.RemoteHonkFlash);
+            if (actions.Count > 0 || context.WindowsOpen is not null || showLocate)
+            {
+                cards.Add(new CarCommandCard(
+                    "controls-windows-locate", title, status, note, actions));
+            }
+        }
+
+        // Vehicle software ----------------------------------------------------------------
+        if (Feature(AppFeature.RemoteOta))
+        {
+            var actions = new List<CarCommandAction>();
+            void Add(CommandCase command, string label, int? minutes = null)
+            {
+                if (Action(command, label, minutes) is { } action)
+                {
+                    actions.Add(action);
+                }
+            }
+
+            Add(CommandCase.InstallOtaNow, text("Command.InstallOtaNow", "Install update now"));
+            Add(CommandCase.CancelOta, text("Command.CancelOta", "Cancel scheduled install"));
+            Add(CommandCase.ScheduleOta,
+                string.Format(CultureInfo.CurrentCulture,
+                    text("Car.Controls.ScheduleIn", "Schedule in {0} h"), 2), 120);
+            Add(CommandCase.ScheduleOta,
+                string.Format(CultureInfo.CurrentCulture,
+                    text("Car.Controls.ScheduleIn", "Schedule in {0} h"), 8), 480);
+            Add(CommandCase.ScheduleOta,
+                string.Format(CultureInfo.CurrentCulture,
+                    text("Car.Controls.ScheduleIn", "Schedule in {0} h"), 12), 720);
+
+            var status = context.SoftwareState is { Length: > 0 } state
+                ? string.IsNullOrWhiteSpace(context.SoftwareVersion)
+                    ? state
+                    : $"{state} · {context.SoftwareVersion}"
+                : text("Car.Controls.SoftwareMissing", "Software status not reported");
+            if (actions.Count > 0 || context.SoftwareState is not null)
+            {
+                cards.Add(new CarCommandCard(
+                    "controls-ota",
+                    text("Car.Controls.SoftwareTitle", "Vehicle Software & OTA"),
+                    status,
+                    actions.Count == 0 ? NoActionNote(AppFeature.RemoteOta) : Note(actions),
+                    actions));
+            }
+        }
+
+        return cards;
     }
 
     /// <summary>The localized sentence for a category the gate withheld.</summary>

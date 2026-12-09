@@ -1,4 +1,6 @@
 using Hisingen.App.Platform;
+using Hisingen.App.Views;
+using System.Globalization;
 using System.Text.Json;
 using Hisingen.App.Views.Settings;
 using Hisingen.Persistence.Automation;
@@ -246,16 +248,30 @@ public sealed partial class App
 
                     var json = await File.ReadAllTextAsync(args.Path);
                     var imported = await Task.Run(() => LocalDataBackup.ImportMacHistory(
-                        json, scope.Provider, scope.AccountId, historyStore, tripStore, scope.Vin));
-                    if (!imported.Imported)
+                        json, scope.Provider, scope.AccountId, historyStore, tripStore, scope.Vin,
+                        preferences));
+                    await Task.Run(RefreshHistoryAndPresent);
+                    if (imported.Error is { Length: > 0 } error)
                     {
                         return SettingsActionResult.Fail(
-                            imported.Error ?? "The macOS backup contained no history rows for this vehicle.");
+                            error + " " + ImportedHistorySummary(imported)
+                            + (imported.Note is { Length: > 0 } failureNote
+                                ? " " + failureNote : string.Empty));
                     }
 
-                    await Task.Run(RefreshHistoryAndPresent);
+                    if (imported.Total == 0)
+                    {
+                        return SettingsActionResult.Ok(imported.Note
+                            ?? SettingsPage.Text("Settings.LocalData.ImportMacUpToDate",
+                                "This backup is already up to date for this vehicle."));
+                    }
+
                     return SettingsActionResult.Ok(
-                        $"Imported {imported.Sessions} sessions, {imported.Telemetry} telemetry readings and {imported.ChargingSamples} charging samples.");
+                        string.Format(CultureInfo.CurrentCulture,
+                            SettingsPage.Text("Settings.LocalData.ImportMacDone",
+                                "macOS history imported: {0}."),
+                            ImportedHistorySummary(imported))
+                        + (imported.Note is { Length: > 0 } note ? " " + note : string.Empty));
 
                 default:
                     return SettingsActionResult.Fail("That backup action is not supported.");
@@ -270,6 +286,35 @@ public sealed partial class App
                     ? "The backup could not be written."
                     : "The selected file is not a valid Hisingen backup. Nothing was changed.");
         }
+    }
+
+    /// <summary>One line naming every dataset the import changed, so a partial or re-imported
+    /// backup cannot look like a complete one.</summary>
+    private static string ImportedHistorySummary(MacHistoryImportResult imported)
+    {
+        var parts = new List<string>();
+        void Add(int count, string label)
+        {
+            if (count > 0)
+            {
+                parts.Add($"{count} {label}");
+            }
+        }
+
+        Add(imported.Sessions, "sessions");
+        Add(imported.Telemetry, "telemetry");
+        Add(imported.ChargingSamples, "samples");
+        Add(imported.BatteryHealth, "health");
+        Add(imported.AirQuality, "air");
+        Add(imported.TyrePressure, "tyres");
+        Add(imported.Warnings, "warnings");
+        Add(imported.Connectivity, "connectivity");
+        Add(imported.CabinClimate, "cabin");
+        Add(imported.Fuel, "fuel");
+        Add(imported.Maintenance, "maintenance");
+        Add(imported.RemoteCommands, "commands");
+        Add(imported.Ownership, "ownership");
+        return parts.Count == 0 ? "0" : string.Join(", ", parts);
     }
 
     /// <summary>Stores the transient grid API key in per-user protected storage; never logs it.</summary>

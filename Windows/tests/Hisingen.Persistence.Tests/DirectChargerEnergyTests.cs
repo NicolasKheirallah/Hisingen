@@ -1,5 +1,7 @@
+using System.Text.Json;
 using Hisingen.Domain;
 using Hisingen.Persistence.Energy;
+using Hisingen.Persistence.Security;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Hisingen.Persistence.Tests;
@@ -245,6 +247,227 @@ public sealed class DirectChargerEnergyTests
     }
 
     [TestMethod]
+    public async Task NexBlueCommandAcceptsAnIntegerZeroOrTheSuccessString()
+    {
+        var answers = new Queue<string>(["""{"result":0}""", """{"result":"success"}"""]);
+        var transport = new FakeTransport(request =>
+            request.Uri.AbsolutePath.EndsWith("/account/refresh_token", StringComparison.Ordinal)
+                ? RefreshGrant("refresh-next")
+                : new PriceResponse(200, answers.Dequeue()));
+        var provider = new NexBlueProvider(transport, "refresh-1", now: () => Now);
+
+        await provider.SendAsync(
+            HomeChargerCommandKind.Start, "NB1", new HomeChargerTelemetry(), default);
+        await provider.SendAsync(
+            HomeChargerCommandKind.Pause, "NB1", new HomeChargerTelemetry(), default);
+
+        Assert.AreEqual(0, answers.Count);
+        Assert.AreEqual(2, transport.Requests.Count(request =>
+            request.Uri.AbsolutePath.Contains("/cmd/", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public async Task NexBlueCommandMapsTheVendorRejectionResults()
+    {
+        var cases = new (string Body, DirectChargerFailure Failure, int Status, string? Message)[]
+        {
+            ("""{"result":2}""", DirectChargerFailure.Forbidden, 0, null),
+            ("""{"result":3}""", DirectChargerFailure.Rejected, 200,
+                "The charger's safety self-test failed."),
+            ("""{"result":4}""", DirectChargerFailure.Rejected, 200,
+                "Charging is disabled on this charger."),
+            ("""{"result":5}""", DirectChargerFailure.Rejected, 200,
+                "Another user is using this charger.")
+        };
+
+        foreach (var item in cases)
+        {
+            var transport = new FakeTransport(request =>
+                request.Uri.AbsolutePath.EndsWith("/account/refresh_token", StringComparison.Ordinal)
+                    ? RefreshGrant("refresh-next")
+                    : new PriceResponse(200, item.Body));
+            var provider = new NexBlueProvider(transport, "refresh-1", now: () => Now);
+
+            var failure = await Assert.ThrowsExactlyAsync<DirectChargerException>(
+                () => provider.SendAsync(
+                    HomeChargerCommandKind.Start, "NB1", new HomeChargerTelemetry(), default));
+
+            Assert.AreEqual(item.Failure, failure.Failure, item.Body);
+            Assert.AreEqual(item.Status, failure.StatusCode, item.Body);
+            if (item.Message is not null)
+            {
+                Assert.AreEqual(item.Message, failure.Message, item.Body);
+            }
+        }
+    }
+
+    [TestMethod]
+    public async Task NexBlueCommandRejectsAnAnswerWithoutAUsableResult()
+    {
+        var bodies = new[]
+        {
+            "{}",
+            """{"result":"ok"}""",
+            """{"result":true}""",
+            """{"result":null}""",
+            """{"code":0}""",
+            "not-json"
+        };
+
+        foreach (var body in bodies)
+        {
+            var transport = new FakeTransport(request =>
+                request.Uri.AbsolutePath.EndsWith("/account/refresh_token", StringComparison.Ordinal)
+                    ? RefreshGrant("refresh-next")
+                    : new PriceResponse(200, body));
+            var provider = new NexBlueProvider(transport, "refresh-1", now: () => Now);
+
+            var failure = await Assert.ThrowsExactlyAsync<DirectChargerException>(
+                () => provider.SendAsync(
+                    HomeChargerCommandKind.Pause, "NB1", new HomeChargerTelemetry(), default));
+
+            Assert.AreEqual(DirectChargerFailure.MalformedResponse, failure.Failure, body);
+        }
+    }
+
+    [TestMethod]
+    public void CredentialCompareAndSwapDoesNotResurrectADeletedGrant()
+    {
+        var store = new InMemoryCredentialStore();
+        var scope = new CredentialScope("nexblue", "owner", CredentialGrant.ApiKey);
+        store.Write(scope, "refresh-1");
+
+        Assert.IsTrue(store.TryWriteIfUnchanged(scope, "refresh-1", "refresh-2"));
+        Assert.AreEqual("refresh-2", store.Read(scope));
+        Assert.IsFalse(store.TryWriteIfUnchanged(scope, "refresh-1", "stale"),
+            "A stale provider cannot overwrite the newer token.");
+        Assert.AreEqual("refresh-2", store.Read(scope));
+
+        store.Delete(scope);
+        Assert.IsFalse(store.TryWriteIfUnchanged(scope, "refresh-2", "resurrected"));
+        Assert.IsNull(store.Read(scope), "A deleted grant stays deleted.");
+    }
+
+    [TestMethod]
+    public async Task NexBlueSignInListsChargersWithTheLoginBearerAndKeepsTheTokenUnrotated()
+    {
+        var bearer = new List<string?>();
+        var transport = new FakeTransport(request =>
+        {
+            if (request.Uri.AbsolutePath.EndsWith("/account/login", StringComparison.Ordinal))
+            {
+                return RefreshGrant("refresh-login");
+            }
+
+            if (request.Uri.AbsolutePath.EndsWith("/chargers", StringComparison.Ordinal))
+            {
+                bearer.Add(request.Headers.GetValueOrDefault("Authorization"));
+                return new PriceResponse(200, """{"data":[{"serial_number":"NB1"}]}""");
+            }
+
+            throw new InvalidOperationException("Unexpected NexBlue request " + request.Uri);
+        });
+
+        var setup = await NexBlueProvider.SignInAsync(
+            new DirectChargerCredentials("owner", "secret"), transport);
+
+        Assert.AreEqual("refresh-login", setup.RefreshToken,
+            "The login refresh token is returned untouched.");
+        Assert.AreEqual(1, setup.Chargers.Count);
+        CollectionAssert.AreEqual(new[] { "Bearer fixture-access-token" }, bearer,
+            "Chargers are listed with the just-issued login bearer.");
+        Assert.IsFalse(transport.Requests.Any(request =>
+                request.Uri.AbsolutePath.EndsWith("/account/refresh_token", StringComparison.Ordinal)),
+            "Signing in must not rotate the refresh token before it is persisted.");
+    }
+
+    [TestMethod]
+    public async Task NexBluePersistFailureStopsTheGrantBeforeABearerIsUsed()
+    {
+        var transport = new FakeTransport(request =>
+            request.Uri.AbsolutePath.EndsWith("/account/refresh_token", StringComparison.Ordinal)
+                ? RefreshGrant("refresh-next")
+                : new PriceResponse(200, """{"data":[{"serial_number":"NB1"}]}"""));
+        var provider = new NexBlueProvider(
+            transport, "refresh-1", now: () => Now,
+            persistRefreshToken: _ => throw new IOException("credential storage is unavailable"));
+
+        var failure = await Assert.ThrowsExactlyAsync<DirectChargerException>(
+            () => provider.ChargersAsync());
+
+        Assert.AreEqual(DirectChargerFailure.Unreachable, failure.Failure);
+        Assert.IsFalse(transport.Requests.Any(request =>
+                request.Uri.AbsolutePath.EndsWith("/chargers", StringComparison.Ordinal)),
+            "No request carries a bearer built from a token that could not be persisted.");
+    }
+
+    [TestMethod]
+    public async Task NexBlueRotatedRefreshTokenIsPersistedForTheNextProvider()
+    {
+        var presented = new List<string?>();
+        var rotated = new Queue<string>(["refresh-2", "refresh-3"]);
+        var transport = new FakeTransport(request =>
+        {
+            if (request.Uri.AbsolutePath.EndsWith("/account/refresh_token", StringComparison.Ordinal))
+            {
+                presented.Add(RefreshTokenIn(request.Body));
+                return RefreshGrant(rotated.Dequeue());
+            }
+
+            if (request.Uri.AbsolutePath.EndsWith("/chargers", StringComparison.Ordinal))
+            {
+                return new PriceResponse(200, """{"data":[{"serial_number":"NB1"}]}""");
+            }
+
+            throw new InvalidOperationException("Unexpected NexBlue request " + request.Uri);
+        });
+        var store = new InMemoryCredentialStore();
+        var scope = new CredentialScope("nexblue", "owner", CredentialGrant.ApiKey);
+        store.Write(scope, "refresh-1");
+
+        var first = new NexBlueProvider(
+            transport, store.Read(scope), now: () => Now,
+            persistRefreshToken: token => store.Write(scope, token));
+        var firstChargers = await first.ChargersAsync();
+
+        Assert.AreEqual(1, firstChargers.Count);
+        Assert.AreEqual("refresh-2", store.Read(scope),
+            "The rotated token is durable before the command path returns.");
+
+        var second = new NexBlueProvider(
+            transport, store.Read(scope), now: () => Now,
+            persistRefreshToken: token => store.Write(scope, token));
+        await second.ChargersAsync();
+
+        CollectionAssert.AreEqual(new[] { "refresh-1", "refresh-2" }, presented,
+            "A restarted provider presents the token the previous grant persisted.");
+        Assert.AreEqual("refresh-3", store.Read(scope));
+    }
+
+    [TestMethod]
+    public async Task NexBlueTokensStayOutOfTextAndFailures()
+    {
+        const string secret = "fixture-refresh-token-secret";
+        var token = new DirectChargerToken(secret, TimeSpan.FromHours(1));
+        Assert.IsFalse(token.ToString().Contains(secret, StringComparison.Ordinal),
+            "A token's own text names only its lifetime.");
+
+        var setup = new NexBlueSetup(token, secret, []);
+        Assert.IsFalse(setup.ToString().Contains(secret, StringComparison.Ordinal));
+
+        var transport = new FakeTransport(_ =>
+            new PriceResponse(401, $$"""{"message":"{{secret}}"}"""));
+        var provider = new NexBlueProvider(transport, secret, now: () => Now);
+
+        var failure = await Assert.ThrowsExactlyAsync<DirectChargerException>(
+            () => provider.ChargersAsync());
+
+        Assert.AreEqual(DirectChargerFailure.Unauthorized, failure.Failure);
+        Assert.IsFalse(failure.Message.Contains(secret, StringComparison.Ordinal),
+            "A vendor refusal cannot echo the token.");
+    }
+
+    [TestMethod]
     public void SessionImportDeduplicatesOverlappingReportsFromOneCharger()
     {
         var start = new DateTimeOffset(2026, 11, 16, 0, 0, 0, TimeSpan.Zero);
@@ -313,6 +536,25 @@ public sealed class DirectChargerEnergyTests
             Candidate("k", start, start, 6), ChargerKind.NexBlue));
     }
 
+    private static PriceResponse RefreshGrant(string rotatedRefreshToken) =>
+        new(200, $$"""
+            {"access_token":"fixture-access-token","expires_in":3600,
+             "refresh_token":"{{rotatedRefreshToken}}"}
+            """);
+
+    private static string? RefreshTokenIn(string? body)
+    {
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return null;
+        }
+
+        using var document = JsonDocument.Parse(body);
+        return document.RootElement.TryGetProperty("refresh_token", out var value)
+            ? value.GetString()
+            : null;
+    }
+
     private static HomeChargingSessionCandidate Candidate(
         string key, DateTimeOffset start, DateTimeOffset end, double kwh) => new()
         {
@@ -325,6 +567,18 @@ public sealed class DirectChargerEnergyTests
             EnergySource = "fixture",
             MeasuredAt = end
         };
+
+    private sealed class FakeTransport(Func<PriceRequest, PriceResponse> respond) : IPriceTransport
+    {
+        public List<PriceRequest> Requests { get; } = [];
+
+        public Task<PriceResponse> SendAsync(PriceRequest request, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Requests.Add(request);
+            return Task.FromResult(respond(request));
+        }
+    }
 
     private sealed class CollectingSink : IChargingSessionSink
     {

@@ -68,6 +68,26 @@ public sealed class EnergyPricingTests
     }
 
     [TestMethod]
+    public void ResolveCostPrefersTheTimeWeightedSpotTotalOverTheCapturedRate()
+    {
+        var cost = EnergyPricing.ResolveCost(
+            SwedishPolicy, wallboxCost: null, hasWallbox: false, spotCost: 8.0,
+            energyKwh: 10.0, storedCost: null, tariffPricePerKwh: null, fallbackPricePerKwh: 1.9,
+            spotEstimatedCost: 25.0);
+
+        // A raw Swedish spot total still receives the reader's adders and VAT once.
+        Assert.AreEqual(36.875, cost.Amount, 1e-9);
+        Assert.IsFalse(cost.UsedFallback);
+
+        var allIn = EnergyPricing.ResolveCost(
+            SwedishPolicy, wallboxCost: null, hasWallbox: false, spotCost: 8.0,
+            energyKwh: 10.0, storedCost: null, tariffPricePerKwh: null, fallbackPricePerKwh: 1.9,
+            spotEstimatedCost: 25.0, pricingBasis: "tibber-all-in");
+        Assert.AreEqual(25.0, allIn.Amount, 1e-9,
+            "Tibber's series already includes supplier fees and tax.");
+    }
+
+    [TestMethod]
     public void ResolveCostPrefersStoredCostOverTariff()
     {
         var fixedPolicy = new ElectricityRatePolicy(ElectricityRateMode.Fixed, 0, 0, true);

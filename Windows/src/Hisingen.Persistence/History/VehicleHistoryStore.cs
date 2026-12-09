@@ -207,7 +207,7 @@ public sealed partial class VehicleHistoryStore
             """;
         BindScope(command, scope);
         command.Parameters.AddWithValue("$kind", (int)kind);
-        command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 10_000));
+        command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, int.MaxValue));
         if (since is { } lower)
         {
             command.Parameters.AddWithValue("$since", lower.UtcTicks);
@@ -230,9 +230,10 @@ public sealed partial class VehicleHistoryStore
     }
 
     /// <summary>
-    /// Offers one direct-charger session to history. The stored charging sessions are replayed
-    /// through the domain import set, so an overlapping report for the same charger is the same
-    /// session and is not stored twice. Returns true only when a row was added.
+    /// Offers one direct-charger session to history. An exact source key names the row it already
+    /// wrote, and a report that covers most of a stored window is the same charge. A direct row and
+    /// an overlapping vehicle row for one charge are folded into the vehicle row; neither the
+    /// import nor a later report leaves two rows behind. Returns true only when a row was added.
     /// </summary>
     public bool ImportChargingSession(TripHistoryScope scope, NormalizedChargingSession session)
     {
@@ -271,22 +272,52 @@ public sealed partial class VehicleHistoryStore
             }
         }
 
-        // One physical charge is one row: an exact key updates that row, an overlapping report
-        // from this charger enriches the vehicle's row, and only a genuinely new charge inserts.
-        var match = stored.FirstOrDefault(row => row.Overlaps(session));
-        if (match.RecordId != 0)
+        // One physical charge is one row: an exact key is the strongest match, then a report that
+        // covers at least half of the shorter window. Every matched row collapses into one
+        // canonical row, so an exact-key direct row and a vehicle row cannot both survive.
+        var exact = stored.Where(row => row.MatchesKey(session)).ToArray();
+        var matched = new List<StoredChargingRow>();
+        var matchedIds = new HashSet<long>();
+        foreach (var row in exact.Concat(stored.Where(row => row.Overlaps(session))))
         {
-            if (match.HasSameFigures(session))
+            if (matchedIds.Add(row.RecordId))
             {
-                transaction.Commit();
-                return false;
+                matched.Add(row);
+            }
+        }
+
+        if (matched.Count > 0)
+        {
+            var canonical = ChooseCanonical(matched, exact);
+            var payload = canonical.Payload;
+            foreach (var other in matched.Where(row => row.RecordId != canonical.RecordId))
+            {
+                payload = StoredChargingRow.MergeMissing(payload, other.Payload);
             }
 
-            command.Parameters.Clear();
-            command.CommandText = "UPDATE history_records SET payload = $payload WHERE id = $id";
-            command.Parameters.AddWithValue("$id", match.RecordId);
-            command.Parameters.AddWithValue("$payload", match.MergedWith(session));
-            command.ExecuteNonQuery();
+            payload = canonical.EnrichedWith(payload, session);
+            var unchanged = matched.Count == 1 && canonical.HasSameFigures(session);
+            if (!unchanged)
+            {
+                command.Parameters.Clear();
+                command.CommandText = "UPDATE history_records SET payload = $payload WHERE id = $id";
+                command.Parameters.AddWithValue("$id", canonical.RecordId);
+                command.Parameters.AddWithValue("$payload", payload);
+                command.ExecuteNonQuery();
+            }
+
+            if (matched.Count > 1)
+            {
+                command.Parameters.Clear();
+                command.CommandText = "DELETE FROM history_records WHERE id = $id";
+                var id = command.Parameters.Add("$id", SqliteType.Integer);
+                foreach (var duplicate in matched.Where(row => row.RecordId != canonical.RecordId))
+                {
+                    id.Value = duplicate.RecordId;
+                    command.ExecuteNonQuery();
+                }
+            }
+
             transaction.Commit();
             return false;
         }
@@ -299,25 +330,25 @@ public sealed partial class VehicleHistoryStore
             """;
         command.Parameters.AddWithValue("$kind", (int)HistoryKind.ChargingSession);
         command.Parameters.AddWithValue("$ticks", session.StartedAt.UtcTicks);
-        command.Parameters.AddWithValue("$payload", JsonSerializer.Serialize(new
-        {
-            id = Guid.NewGuid().ToString("N"),
-            startedAt = session.StartedAt,
-            endedAt = session.EndedAt,
-            energyKwh = session.EnergyKwh,
-            energyKwhKnown = true,
-            wallboxEnergyKwh = session.EnergyKwh,
-            hasWallbox = true,
-            place = "home",
-            costManuallyEdited = false,
-            wallboxEndedAt = session.EndedAt,
-            wallboxChargerID = session.ChargerId,
-            lifecycleState = "completed",
-            source = "directCharger"
-        }));
+        command.Parameters.AddWithValue("$payload", StoredChargingRow.NewPayload(session));
         command.ExecuteNonQuery();
         transaction.Commit();
         return true;
+    }
+
+    /// <summary>A vehicle row keeps the battery-side figures a direct row cannot supply; the
+    /// exact-key row wins when no vehicle row took part.</summary>
+    private static StoredChargingRow ChooseCanonical(
+        IReadOnlyList<StoredChargingRow> matched, IReadOnlyList<StoredChargingRow> exact)
+    {
+        var vehicle = matched.FirstOrDefault(row => !row.IsDirectCharger);
+        if (vehicle.RecordId != 0)
+        {
+            return vehicle;
+        }
+
+        var keyed = exact.FirstOrDefault();
+        return keyed.RecordId != 0 ? keyed : matched[0];
     }
 
     private readonly record struct StoredChargingRow(
@@ -325,9 +356,21 @@ public sealed partial class VehicleHistoryStore
         string Payload,
         DateTimeOffset StartedAt,
         DateTimeOffset EndedAt,
+        DateTimeOffset? WallboxStartedAt,
+        DateTimeOffset? WallboxEndedAt,
         string? ChargerId,
-        double? WallboxEnergyKwh)
+        double? WallboxEnergyKwh,
+        string? SessionKey,
+        string? Source,
+        double? WallboxCost,
+        string? Currency,
+        DateTimeOffset? WallboxMeasuredAt,
+        string? EnergySource,
+        int IntervalCount)
     {
+        public bool IsDirectCharger =>
+            string.Equals(Source, "directCharger", StringComparison.Ordinal);
+
         public static StoredChargingRow? TryRead(long recordId, string payload)
         {
             try
@@ -335,68 +378,429 @@ public sealed partial class VehicleHistoryStore
                 using var document = JsonDocument.Parse(payload);
                 var root = document.RootElement;
                 if (root.ValueKind != JsonValueKind.Object
-                    || !root.TryGetProperty("startedAt", out var startedHolder)
-                    || startedHolder.ValueKind != JsonValueKind.String
-                    || !DateTimeOffset.TryParse(startedHolder.GetString(), CultureInfo.InvariantCulture,
-                        DateTimeStyles.RoundtripKind, out var started)
-                    || !root.TryGetProperty("endedAt", out var endedHolder)
-                    || endedHolder.ValueKind != JsonValueKind.String
-                    || !DateTimeOffset.TryParse(endedHolder.GetString(), CultureInfo.InvariantCulture,
-                        DateTimeStyles.RoundtripKind, out var ended)
+                    || Time(root, "startedAt") is not { } started
+                    || Time(root, "endedAt") is not { } ended
                     || ended <= started)
                 {
                     return null;
                 }
 
-                var charger = root.TryGetProperty("wallboxChargerID", out var chargerHolder)
-                    && chargerHolder.ValueKind == JsonValueKind.String
-                    && chargerHolder.GetString() is { Length: > 0 } id
-                        ? id : null;
-                var wallboxEnergy = root.TryGetProperty("wallboxEnergyKwh", out var energyHolder)
-                    && energyHolder.ValueKind == JsonValueKind.Number
-                    && energyHolder.TryGetDouble(out var kwh)
-                    && double.IsFinite(kwh) && kwh > 0
-                        ? kwh : null;
-                return new StoredChargingRow(recordId, payload, started, ended, charger, wallboxEnergy);
+                return new StoredChargingRow(
+                    recordId,
+                    payload,
+                    started,
+                    ended,
+                    Time(root, "wallboxStartedAt"),
+                    Time(root, "wallboxEndedAt", "pluggedUntil", "chargerSessionEndedAt"),
+                    Text(root, "wallboxChargerID", "wallboxChargerId", "chargerId", "chargerID"),
+                    Number(root, "wallboxEnergyKwh", "chargerEnergyKwh", "measuredEnergyKwh"),
+                    Text(root, "sessionKey", "key", "wallboxSessionKey"),
+                    Text(root, "source"),
+                    Number(root, "wallboxCost", "chargerCost"),
+                    Text(root, "currencySymbol", "currency"),
+                    Time(root, "wallboxMeasuredAt", "measuredAt"),
+                    Text(root, "wallboxEnergySource", "energySource"),
+                    Count(root, "wallboxIntervals", "intervals"));
             }
-            catch (JsonException)
+            catch (Exception exception) when (exception is JsonException
+                or InvalidOperationException or FormatException)
             {
                 return null;
             }
         }
 
+        public bool MatchesKey(NormalizedChargingSession session) =>
+            session.Key.Length > 0
+            && SessionKey is { Length: > 0 } storedKey
+            && string.Equals(storedKey, session.Key, StringComparison.Ordinal);
+
         /// <summary>A vehicle row has no charger id and accepts the report from this plug-in;
-        /// two different non-null charger ids are different physical chargers.</summary>
-        public bool Overlaps(NormalizedChargingSession session) =>
-            (ChargerId is null || string.Equals(ChargerId, session.ChargerId, StringComparison.Ordinal))
-            && StartedAt < session.EndedAt && session.StartedAt < EndedAt;
-
-        public bool HasSameFigures(NormalizedChargingSession session) =>
-            string.Equals(ChargerId, session.ChargerId, StringComparison.Ordinal)
-            && WallboxEnergyKwh is { } energy
-            && Math.Abs(energy - session.EnergyKwh) < 0.0005;
-
-        public string MergedWith(NormalizedChargingSession session)
+        /// two different non-null charger ids are different physical chargers. The report must
+        /// cover at least half of the shorter window, checked against the vehicle window and the
+        /// charger's own window when its end extends past the vehicle's.</summary>
+        public bool Overlaps(NormalizedChargingSession session)
         {
-            var root = JsonNode.Parse(Payload) as JsonObject
-                ?? throw new InvalidDataException("The charging session payload is not an object.");
+            if (ChargerId is not null
+                && !string.Equals(ChargerId, session.ChargerId, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            if (OverlapFraction(StartedAt, EndedAt, session) >= 0.5)
+            {
+                return true;
+            }
+
+            if (WallboxEndedAt is not { } wallboxEnd)
+            {
+                return false;
+            }
+
+            var wallboxStart = WallboxStartedAt is { } started && started < wallboxEnd
+                ? started
+                : StartedAt;
+            return wallboxEnd > wallboxStart
+                && OverlapFraction(wallboxStart, wallboxEnd, session) >= 0.5;
+        }
+
+        private static double OverlapFraction(
+            DateTimeOffset startedAt, DateTimeOffset endedAt, NormalizedChargingSession session)
+        {
+            var overlap = (Earlier(endedAt, session.EndedAt) - Later(startedAt, session.StartedAt))
+                .TotalSeconds;
+            if (overlap <= 0)
+            {
+                return 0;
+            }
+
+            var shorter = Math.Max(60, Math.Min(
+                (endedAt - startedAt).TotalSeconds,
+                (session.EndedAt - session.StartedAt).TotalSeconds));
+            return overlap / shorter;
+        }
+
+        public bool HasSameFigures(NormalizedChargingSession session)
+        {
+            if (!string.Equals(ChargerId, session.ChargerId, StringComparison.Ordinal)
+                || (session.Key.Length > 0
+                    && !string.Equals(SessionKey, session.Key, StringComparison.Ordinal))
+                || WallboxEnergyKwh is not { } energy
+                || Math.Abs(energy - session.EnergyKwh) >= 0.0005
+                || WallboxStartedAt != session.StartedAt
+                || WallboxEndedAt != session.EndedAt)
+            {
+                return false;
+            }
+
+            if (session.Cost is { } cost
+                && (WallboxCost is not { } storedCost
+                    || Math.Abs(storedCost - cost) >= 0.0005))
+            {
+                return false;
+            }
+
+            if (session.Currency is { Length: > 0 } currency
+                && !string.Equals(Currency, currency, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            if (session.MeasuredAt is { } measuredAt && WallboxMeasuredAt != measuredAt)
+            {
+                return false;
+            }
+
+            if (session.EnergySource is { Length: > 0 } energySource
+                && !string.Equals(EnergySource, energySource, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            return session.Intervals.Count == 0 || IntervalCount == session.Intervals.Count;
+        }
+
+        public string EnrichedWith(string payload, NormalizedChargingSession session)
+        {
+            if (JsonNode.Parse(payload) is not JsonObject root)
+            {
+                throw new InvalidDataException("The charging session payload is not an object.");
+            }
+
+            var direct = string.Equals(Text(root["source"]), "directCharger",
+                StringComparison.Ordinal);
+            if (session.Key.Length > 0)
+            {
+                root["sessionKey"] = session.Key;
+            }
+
+            if (session.KeyKind is { Length: > 0 } keyKind)
+            {
+                root["sessionKeyKind"] = keyKind;
+            }
+
             root["wallboxEnergyKwh"] = session.EnergyKwh;
             root["wallboxChargerID"] = session.ChargerId;
+            root["wallboxStartedAt"] = session.StartedAt;
             root["wallboxEndedAt"] = session.EndedAt;
             root["hasWallbox"] = true;
-            var direct = string.Equals(root["source"]?.GetValue<string>(), "directCharger",
-                StringComparison.Ordinal);
-            var hasEnergy = root["energyKwh"] is JsonValue energy
-                && energy.TryGetValue<double>(out var current) && current > 0;
+            if (session.Cost is { } cost)
+            {
+                root["wallboxCost"] = cost;
+            }
+
+            if (session.Currency is { Length: > 0 } currency)
+            {
+                root["currencySymbol"] = currency;
+                root["currency"] = currency;
+            }
+
+            if (session.MeasuredAt is { } measuredAt)
+            {
+                root["wallboxMeasuredAt"] = measuredAt;
+            }
+
+            if (session.EnergySource is { Length: > 0 } energySource)
+            {
+                root["wallboxEnergySource"] = energySource;
+            }
+
+            if (session.Intervals.Count > 0)
+            {
+                root["wallboxIntervals"] = IntervalsNode(session.Intervals);
+            }
+
+            var hasEnergy = Number(root["energyKwh"]) is { } current && current > 0;
             if (!hasEnergy || direct)
             {
                 root["energyKwh"] = session.EnergyKwh;
                 root["energyKwhKnown"] = true;
+                if (session.EnergySource is { Length: > 0 } reportSource)
+                {
+                    root["energySource"] = reportSource;
+                }
+
+                if (session.Confidence is { Length: > 0 } confidence)
+                {
+                    root["confidence"] = confidence;
+                }
+
+                if (session.SampleCoverage is { } coverage)
+                {
+                    root["sampleCoverage"] = coverage;
+                }
+
+                if (session.MeasuredAt is { } reportMeasuredAt)
+                {
+                    root["measuredAt"] = reportMeasuredAt;
+                }
+            }
+
+            if (direct)
+            {
+                root["startedAt"] = session.StartedAt;
+                root["endedAt"] = session.EndedAt;
             }
 
             root["place"] ??= "home";
             return root.ToJsonString();
         }
+
+        private static readonly string[] MergeableFields =
+        [
+            "sessionKey", "sessionKeyKind", "wallboxEnergyKwh", "wallboxEnergySource",
+            "wallboxMeasuredAt", "wallboxStartedAt", "wallboxEndedAt", "wallboxChargerID",
+            "wallboxCost", "currencySymbol", "currency", "wallboxIntervals"
+        ];
+
+        /// <summary>Copies fields the canonical row does not have from a row being retired, so
+        /// collapsing a duplicate never loses the charger's measurement.</summary>
+        public static string MergeMissing(string canonicalPayload, string otherPayload)
+        {
+            JsonObject canonical;
+            JsonObject other;
+            try
+            {
+                if (JsonNode.Parse(canonicalPayload) is not JsonObject first
+                    || JsonNode.Parse(otherPayload) is not JsonObject second)
+                {
+                    return canonicalPayload;
+                }
+
+                canonical = first;
+                other = second;
+            }
+            catch (JsonException)
+            {
+                return canonicalPayload;
+            }
+
+            foreach (var field in MergeableFields)
+            {
+                if (IsMissing(canonical[field]) && other[field] is { } value)
+                {
+                    canonical[field] = value.DeepClone();
+                }
+            }
+
+            return canonical.ToJsonString();
+        }
+
+        public static string NewPayload(NormalizedChargingSession session) =>
+            JsonSerializer.Serialize(new
+            {
+                id = Guid.NewGuid().ToString("N"),
+                sessionKey = session.Key,
+                sessionKeyKind = session.KeyKind,
+                startedAt = session.StartedAt,
+                endedAt = session.EndedAt,
+                energyKwh = session.EnergyKwh,
+                energyKwhKnown = true,
+                energySource = session.EnergySource,
+                confidence = session.Confidence,
+                sampleCoverage = session.SampleCoverage,
+                measuredAt = session.MeasuredAt,
+                wallboxEnergyKwh = session.EnergyKwh,
+                wallboxEnergySource = session.EnergySource,
+                wallboxMeasuredAt = session.MeasuredAt,
+                wallboxStartedAt = session.StartedAt,
+                wallboxEndedAt = session.EndedAt,
+                wallboxChargerID = session.ChargerId,
+                wallboxCost = session.Cost,
+                currencySymbol = session.Currency,
+                currency = session.Currency,
+                wallboxIntervals = session.Intervals.Select(interval => new
+                {
+                    start = interval.Start,
+                    end = interval.End,
+                    kwh = interval.Kwh
+                }),
+                hasWallbox = true,
+                place = "home",
+                costManuallyEdited = false,
+                lifecycleState = "completed",
+                source = "directCharger"
+            });
+
+        private static JsonArray IntervalsNode(IReadOnlyList<ChargingEnergyInterval> intervals)
+        {
+            var array = new JsonArray();
+            foreach (var interval in intervals)
+            {
+                array.Add(new JsonObject
+                {
+                    ["start"] = interval.Start,
+                    ["end"] = interval.End,
+                    ["kwh"] = interval.Kwh
+                });
+            }
+
+            return array;
+        }
+
+        private static string? Text(JsonElement root, params string[] names)
+        {
+            foreach (var name in names)
+            {
+                if (root.TryGetProperty(name, out var value)
+                    && value.ValueKind == JsonValueKind.String
+                    && value.GetString() is { Length: > 0 } text)
+                {
+                    return text;
+                }
+            }
+
+            return null;
+        }
+
+        private static double? Number(JsonElement root, params string[] names)
+        {
+            foreach (var name in names)
+            {
+                if (root.TryGetProperty(name, out var value)
+                    && value.ValueKind == JsonValueKind.Number
+                    && value.TryGetDouble(out var number)
+                    && double.IsFinite(number))
+                {
+                    return number;
+                }
+            }
+
+            return null;
+        }
+
+        private static DateTimeOffset? Time(JsonElement root, params string[] names)
+        {
+            foreach (var name in names)
+            {
+                if (root.TryGetProperty(name, out var value)
+                    && value.ValueKind == JsonValueKind.String
+                    && DateTimeOffset.TryParse(value.GetString(), CultureInfo.InvariantCulture,
+                        DateTimeStyles.RoundtripKind, out var at))
+                {
+                    return at;
+                }
+            }
+
+            return null;
+        }
+
+        private static int Count(JsonElement root, params string[] names)
+        {
+            foreach (var name in names)
+            {
+                if (root.TryGetProperty(name, out var value)
+                    && value.ValueKind == JsonValueKind.Array)
+                {
+                    return value.GetArrayLength();
+                }
+            }
+
+            return 0;
+        }
+
+        private static string? Text(JsonNode? node)
+        {
+            if (node is not JsonValue value)
+            {
+                return null;
+            }
+
+            try
+            {
+                return value.TryGetValue<string>(out var text) ? text : null;
+            }
+            catch (InvalidOperationException)
+            {
+                return null;
+            }
+        }
+
+        private static double? Number(JsonNode? node)
+        {
+            if (node is not JsonValue value)
+            {
+                return null;
+            }
+
+            try
+            {
+                return value.TryGetValue<double>(out var number) && double.IsFinite(number)
+                    ? number
+                    : null;
+            }
+            catch (InvalidOperationException)
+            {
+                return null;
+            }
+        }
+
+        private static bool IsMissing(JsonNode? node)
+        {
+            if (node is null)
+            {
+                return true;
+            }
+
+            if (node is not JsonValue value)
+            {
+                return false;
+            }
+
+            try
+            {
+                return value.TryGetValue<string>(out var text) && string.IsNullOrEmpty(text);
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
+            }
+        }
+
+        private static DateTimeOffset Earlier(DateTimeOffset first, DateTimeOffset second) =>
+            first < second ? first : second;
+
+        private static DateTimeOffset Later(DateTimeOffset first, DateTimeOffset second) =>
+            first > second ? first : second;
     }
 
     public long Count(TripHistoryScope scope, HistoryKind? kind = null)

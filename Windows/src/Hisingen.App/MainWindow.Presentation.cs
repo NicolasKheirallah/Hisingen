@@ -6,6 +6,7 @@ using Hisingen.Persistence.History;
 using Hisingen.Persistence.Lifecycle;
 using Hisingen.App.Platform;
 using Hisingen.App.Views;
+using Hisingen.App.Views.Car;
 using Hisingen.App.Views.History;
 using Hisingen.App.Views.Settings;
 using Hisingen.Domain;
@@ -35,6 +36,8 @@ namespace Hisingen.App;
 
 public sealed partial class MainWindow
 {
+    private bool carCommandPathWired;
+
     /// <summary>
     /// Applies the host's one projection to every read surface. No page derives a value from the
     /// reading here: a missing field stays null and draws as Unavailable.
@@ -79,9 +82,19 @@ public sealed partial class MainWindow
 
             if (FindPage<CarPage>() is { } car)
             {
+                if (!carCommandPathWired)
+                {
+                    car.CommandRequested += OnCarCommandRequested;
+                    carCommandPathWired = true;
+                }
+
+                var carFeatures = CarFeatures(snapshot.EnabledFeatures);
+                car.ApplyFeatures(carFeatures);
+                car.ApplyCommandHost(
+                    commandRouter is not null && ownerVerifier is not null && commandSink is not null);
                 car.ApplyContext(
                     snapshot.SignedIn,
-                    snapshot.EnabledFeatures.Contains(AppFeatures.Id(AppFeature.VehicleIdentity)),
+                    carFeatures.Count > 0,
                     snapshot.Supported.Count > 0,
                     snapshot.Supported);
                 car.ApplySpecifications(snapshot.Specifications, snapshot.Build);
@@ -150,7 +163,14 @@ public sealed partial class MainWindow
                 }
 
                 log.ApplyFormatPolicy(AppDisplayPreferences.CreateFormatPolicy(preferences));
-                log.ApplyCostPolicy(RatePolicy(), preferences?.Get(PreferenceKeys.ElectricityPricePerKwh) ?? 0);
+                log.ApplyCostPolicy(
+                    RatePolicy(),
+                    preferences?.Get(PreferenceKeys.ElectricityPricePerKwh) ?? 0,
+                    preferences?.Get(PreferenceKeys.ElectricityCurrencySymbol) ?? "SEK");
+                var application = Application.Current as App;
+                log.ApplyPriceSlots(
+                    application?.PlannerMarketSlots() ?? [],
+                    application?.PriceSlotsAreAllIn ?? false);
                 log.HistoryRetentionDays = preferences?.Get(PreferenceKeys.HistorySampleRetentionDays);
                 log.ApplyHistoryContext(new LogHistoryContext
                 {
@@ -325,5 +345,118 @@ public sealed partial class MainWindow
         }
 
         FindPage<NowPage>()?.SetControlSending(control, sending);
+    }
+
+    /// <summary>The stored feature identifiers as the domain enum the Car controls read.</summary>
+    private static IReadOnlySet<AppFeature> CarFeatures(IReadOnlySet<string> enabled)
+    {
+        var features = new HashSet<AppFeature>();
+        foreach (var id in enabled)
+        {
+            if (AppFeatures.Resolve(id) is { } feature)
+            {
+                features.Add(feature);
+            }
+        }
+
+        return features;
+    }
+
+    /// <summary>
+    /// Routes a Car control through the same router, owner verifier, provider sink and one-at-a-time
+    /// gate as Now and Plan. The page drew the action only after the authority admitted it; this
+    /// method re-checks the host and command before dispatch, so a stale card cannot bypass either.
+    /// </summary>
+    private async void OnCarCommandRequested(object? sender, CarCommandAction action)
+    {
+        var car = sender as CarPage ?? FindPage<CarPage>();
+        if (car is null)
+        {
+            return;
+        }
+
+        if (commandRouter is null || ownerVerifier is null || commandSink is null || session is null)
+        {
+            RefuseCarCommand(car, action, "QuickControlUnavailable",
+                "Remote commands aren't connected in this session. Nothing was sent.");
+            return;
+        }
+
+        if (!car.IsCommandAllowed(action))
+        {
+            RefuseCarCommand(car, action, "QuickControlCapability",
+                "This car or account does not allow this command. Nothing was sent.");
+            return;
+        }
+
+        if (CommandFeature.For(action.Command) is not { } feature
+            || car.EnabledFeatures is not { } enabled
+            || !enabled.Contains(feature))
+        {
+            RefuseCarCommand(car, action, "Car.Command.FeatureOff",
+                "This command is switched off in Settings.");
+            return;
+        }
+
+        var scope = session.SelectedScope();
+        if (scope is null)
+        {
+            RefuseCarCommand(car, action, "QuickControlNoCar",
+                "Select a car first. Nothing was sent.");
+            return;
+        }
+
+        if (!commandDispatchGate.Wait(0))
+        {
+            RefuseCarCommand(car, action, "QuickControlAlreadyPending",
+                "Another vehicle command is still pending. Check its status before trying again.");
+            return;
+        }
+
+        var request = new CommandRequest(
+            action.Command,
+            scope,
+            new Dictionary<string, string>(action.Parameters, StringComparer.Ordinal),
+            AppFeatures.Id(feature),
+            action.Command.ToString(),
+            RequiresConfirmation: false);
+        var sink = new DeliveryRecordingSink(commandSink);
+        car.ApplyCommandFeedback(action, Localized("Car.Command.Sending", "Sending..."));
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            var result = await commandRouter.DispatchAsync(
+                request, ownerVerifier, sink, cancellationToken: timeout.Token);
+            CommandCompleted?.Invoke(scope, result, request);
+            StartupLog.Write("car-command", new InvalidOperationException(
+                $"command {request.Case} -> {result.Status}"));
+            if (session?.SelectedScope() == scope)
+            {
+                var message = MessageFor(action.Command, result, sink.LastError, sink.LastStage);
+                car.ApplyCommandFeedback(action, message.Text);
+                ShowCommandNotice(message);
+            }
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("car-command", exception);
+            if (session?.SelectedScope() == scope)
+            {
+                car.ApplyCommandFeedback(action, Localized("QuickControlFailed",
+                    "Hisingen could not send this. Nothing is confirmed."));
+            }
+        }
+        finally
+        {
+            commandDispatchGate.Release();
+        }
+    }
+
+    private void RefuseCarCommand(
+        CarPage car, CarCommandAction action, string key, string fallback)
+    {
+        var message = Localized(key, fallback);
+        car.ApplyCommandFeedback(action, message);
+        ShowCommandNotice(new CommandMessage(message));
     }
 }

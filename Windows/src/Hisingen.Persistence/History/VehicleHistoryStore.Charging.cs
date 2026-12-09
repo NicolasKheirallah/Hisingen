@@ -20,7 +20,9 @@ internal readonly record struct ChargingObservation(
     string? CurrencySymbol = null,
     string? Note = null,
     double? OverstayFee = null,
-    double? UsableBatteryCapacityKwh = null);
+    double? UsableBatteryCapacityKwh = null,
+    bool? CostManuallyEdited = null,
+    string? PricingBasis = null);
 
 /// <summary>
 /// Optional facts a host knows about one charging session beyond the car's own telemetry. A null
@@ -41,7 +43,8 @@ public readonly record struct ChargingSessionMetadata(
     bool? CostManuallyEdited = null,
     DateTimeOffset? WallboxEndedAt = null,
     string? ChargerId = null,
-    ChargingSessionLifecycleState? LifecycleState = null)
+    ChargingSessionLifecycleState? LifecycleState = null,
+    string? PricingBasis = null)
 {
     public bool IsEmpty => string.IsNullOrWhiteSpace(LocationName)
         && WallboxEnergyKwh is null && WallboxCost is null && SpotCost is null
@@ -49,7 +52,8 @@ public readonly record struct ChargingSessionMetadata(
         && string.IsNullOrWhiteSpace(CurrencySymbol)
         && Note is null && OverstayFee is null && Place is null
         && CostManuallyEdited is null && WallboxEndedAt is null
-        && string.IsNullOrWhiteSpace(ChargerId) && LifecycleState is null;
+        && string.IsNullOrWhiteSpace(ChargerId) && LifecycleState is null
+        && string.IsNullOrWhiteSpace(PricingBasis);
 }
 
 /// <summary>The in-flight charging session a store holds between refreshes.</summary>
@@ -79,18 +83,21 @@ public sealed partial class VehicleHistoryStore
         ChargingSessionPlace Place = ChargingSessionPlace.Home,
         bool CostManuallyEdited = false,
         DateTimeOffset? WallboxEndedAt = null,
-        string? ChargerId = null)
+        string? ChargerId = null,
+        string? PricingBasis = null)
     {
         public ChargingSessionMetadata Metadata => new(
             LocationName, WallboxEnergyKwh, WallboxCost, SpotCost, StoredCost,
             TariffPricePerKwh, CurrencySymbol, Note, OverstayFee, Place, CostManuallyEdited,
-            WallboxEndedAt, ChargerId);
+            WallboxEndedAt, ChargerId, PricingBasis: PricingBasis);
 
         public double? StartBatteryPercent { get; init; }
         public double? LastBatteryPercent { get; init; }
         public double? UsableBatteryCapacityKwh { get; init; }
         public double CoveredSeconds { get; init; }
         public double? PeakPowerWatts { get; init; }
+        public int SamplesObserved { get; init; }
+        public double? IntegratedCost { get; init; }
     }
 
     /// <summary>
@@ -134,7 +141,7 @@ public sealed partial class VehicleHistoryStore
                     active.Id,
                     active.StartedAt,
                     new DateTimeOffset(reader.GetInt64(0), TimeSpan.Zero),
-                    active.EnergyKwh is > 0 ? active.EnergyKwh : null,
+                    active.EnergyKwh,
                     active.LastPowerWatts,
                     active.IdleReports,
                     active.Metadata);
@@ -192,10 +199,9 @@ public sealed partial class VehicleHistoryStore
         string? finishingSession = null;
         if (active is { } previous && (completed || !continuous))
         {
-            var endedAt = !continuous ? previous.LastActiveAt : idle ? lastAt : observation.At;
-            var endEstimate = continuous
-                ? EstimateEnergy(previous, observation, lastAt, endedAt)
-                : previous.EnergyKwh;
+            var endedAt = !continuous ? lastAt : observation.At;
+            var estimate = EstimateEnergy(previous, observation, lastAt, endedAt,
+                includeObservation: continuous);
             command.CommandText = """
                 INSERT INTO history_records (provider, account_id, vin, kind, recorded_ticks, payload)
                 VALUES ($provider, $account, $vin, $kind, $start, $payload)
@@ -209,13 +215,20 @@ public sealed partial class VehicleHistoryStore
                 id = previous.Id,
                 startedAt = previous.StartedAt,
                 endedAt,
-                energyKwh = endEstimate,
-                energyKwhKnown = endEstimate is not null,
+                energyKwh = estimate.EnergyKwh,
+                energyKwhKnown = estimate.EnergyKwh is not null,
+                energySource = estimate.Source,
+                confidence = estimate.Confidence,
+                sampleCoverage = estimate.SampleCoverage,
+                estimatedCost = estimate.EstimatedCost,
+                peakPowerKw = estimate.PeakPowerWatts is { } peak ? peak / 1000 : (double?)null,
+                usableCapacityKwh = estimate.UsableCapacityKwh,
                 locationName = metadata.LocationName,
                 wallboxEnergyKwh = metadata.WallboxEnergyKwh,
                 wallboxCost = metadata.WallboxCost,
                 hasWallbox,
                 spotCost = metadata.SpotCost,
+                spotCostIsRate = true,
                 storedCost = metadata.StoredCost,
                 tariffPricePerKwh = metadata.TariffPricePerKwh,
                 currencySymbol = metadata.CurrencySymbol,
@@ -223,6 +236,7 @@ public sealed partial class VehicleHistoryStore
                 overstayFee = metadata.OverstayFee,
                 place = metadata.Place?.ToStorageValue() ?? "home",
                 costManuallyEdited = metadata.CostManuallyEdited ?? false,
+                pricingBasis = metadata.PricingBasis,
                 wallboxEndedAt = metadata.WallboxEndedAt,
                 wallboxChargerID = metadata.ChargerId,
                 lifecycleState = "completed",
@@ -246,12 +260,16 @@ public sealed partial class VehicleHistoryStore
                     StartBatteryPercent = observation.BatteryPercent,
                     LastBatteryPercent = observation.BatteryPercent,
                     UsableBatteryCapacityKwh = observation.UsableBatteryCapacityKwh,
-                    PeakPowerWatts = observation.PowerWatts
+                    PeakPowerWatts = observation.PowerWatts,
+                    SamplesObserved = 1,
+                    IntegratedCost = observation.TariffPricePerKwh is not null ? 0 : null,
+                    CostManuallyEdited = observation.CostManuallyEdited ?? false,
+                    PricingBasis = observation.PricingBasis
                 };
             }
             else
             {
-                var (energy, covered) = AddInterval(active, observation, lastAt);
+                var (energy, covered, integratedCost) = AddInterval(active, observation, lastAt);
                 active = active with
                 {
                     LastActiveAt = observation.At,
@@ -260,11 +278,13 @@ public sealed partial class VehicleHistoryStore
                     IdleReports = 0,
                     EnergyKwh = energy,
                     CoveredSeconds = covered,
+                    IntegratedCost = integratedCost,
                     StartBatteryPercent = active.StartBatteryPercent ?? observation.BatteryPercent,
-                    LastBatteryPercent = observation.BatteryPercent ?? active.LastBatteryPercent,
+                    LastBatteryPercent = Max(active.LastBatteryPercent, observation.BatteryPercent),
                     UsableBatteryCapacityKwh = active.UsableBatteryCapacityKwh
                         ?? observation.UsableBatteryCapacityKwh,
                     PeakPowerWatts = Max(active.PeakPowerWatts, observation.PowerWatts),
+                    SamplesObserved = active.SamplesObserved + 1,
                     LocationName = observation.LocationName ?? active.LocationName,
                     WallboxEnergyKwh = observation.WallboxEnergyKwh ?? active.WallboxEnergyKwh,
                     WallboxCost = observation.WallboxCost ?? active.WallboxCost,
@@ -273,26 +293,31 @@ public sealed partial class VehicleHistoryStore
                     TariffPricePerKwh = observation.TariffPricePerKwh ?? active.TariffPricePerKwh,
                     CurrencySymbol = observation.CurrencySymbol ?? active.CurrencySymbol,
                     Note = observation.Note ?? active.Note,
-                    OverstayFee = observation.OverstayFee ?? active.OverstayFee
+                    OverstayFee = observation.OverstayFee ?? active.OverstayFee,
+                    CostManuallyEdited = observation.CostManuallyEdited ?? active.CostManuallyEdited,
+                    PricingBasis = observation.PricingBasis ?? active.PricingBasis
                 };
             }
         }
         else if (active is not null)
         {
-            var (energy, covered) = active.WasActive
+            var (energy, covered, integratedCost) = active.WasActive
                 ? AddInterval(active, observation, lastAt)
-                : (active.EnergyKwh, active.CoveredSeconds);
+                : (active.EnergyKwh, active.CoveredSeconds, active.IntegratedCost);
             active = active with
             {
                 WasActive = false,
+                LastPowerWatts = observation.PowerWatts,
                 IdleReports = idle ? active.IdleReports + 1 : 0,
                 EnergyKwh = energy,
                 CoveredSeconds = covered,
+                IntegratedCost = integratedCost,
                 StartBatteryPercent = active.StartBatteryPercent ?? observation.BatteryPercent,
-                LastBatteryPercent = observation.BatteryPercent ?? active.LastBatteryPercent,
+                LastBatteryPercent = Max(active.LastBatteryPercent, observation.BatteryPercent),
                 UsableBatteryCapacityKwh = active.UsableBatteryCapacityKwh
                     ?? observation.UsableBatteryCapacityKwh,
                 PeakPowerWatts = Max(active.PeakPowerWatts, observation.PowerWatts),
+                SamplesObserved = active.SamplesObserved + 1,
                 LocationName = observation.LocationName ?? active.LocationName,
                 WallboxEnergyKwh = observation.WallboxEnergyKwh ?? active.WallboxEnergyKwh,
                 WallboxCost = observation.WallboxCost ?? active.WallboxCost,
@@ -301,7 +326,8 @@ public sealed partial class VehicleHistoryStore
                 TariffPricePerKwh = observation.TariffPricePerKwh ?? active.TariffPricePerKwh,
                 CurrencySymbol = observation.CurrencySymbol ?? active.CurrencySymbol,
                 Note = observation.Note ?? active.Note,
-                OverstayFee = observation.OverstayFee ?? active.OverstayFee
+                OverstayFee = observation.OverstayFee ?? active.OverstayFee,
+                PricingBasis = observation.PricingBasis ?? active.PricingBasis
             };
         }
 
@@ -320,6 +346,8 @@ public sealed partial class VehicleHistoryStore
                 sessionId,
                 batteryPercent = observation.BatteryPercent,
                 powerWatts = observation.PowerWatts,
+                chargingType = observation.PowerWatts is > 50_000 ? "dc"
+                    : observation.PowerWatts is > 0 ? "ac" : null,
                 currentAmps = observation.CurrentAmps,
                 voltageVolts = observation.VoltageVolts,
                 paused = observation.State is DomainChargingState.Paused or DomainChargingState.Scheduled
@@ -412,6 +440,7 @@ public sealed partial class VehicleHistoryStore
             OverstayFee = metadata.OverstayFee ?? active.OverstayFee,
             Place = metadata.Place ?? active.Place,
             CostManuallyEdited = metadata.CostManuallyEdited ?? active.CostManuallyEdited,
+            PricingBasis = metadata.PricingBasis ?? active.PricingBasis,
             WallboxEndedAt = metadata.WallboxEndedAt ?? active.WallboxEndedAt,
             ChargerId = metadata.ChargerId ?? active.ChargerId
         };
@@ -545,6 +574,11 @@ public sealed partial class VehicleHistoryStore
                 root["costManuallyEdited"] = manuallyEdited;
             }
 
+            if (metadata.PricingBasis is { Length: > 0 } basis)
+            {
+                root["pricingBasis"] = basis;
+            }
+
             if (metadata.WallboxEndedAt is { } wallboxEndedAt)
             {
                 root["wallboxEndedAt"] = wallboxEndedAt;
@@ -570,9 +604,9 @@ public sealed partial class VehicleHistoryStore
         }
     }
 
-    private static readonly TimeSpan MaximumIntegratableGap = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan MaximumIntegratableGap = HistoryInsights.ChargingCurveGapThreshold;
 
-    private static (double? EnergyKwh, double CoveredSeconds) AddInterval(
+    private static (double? EnergyKwh, double CoveredSeconds, double? Cost) AddInterval(
         ActiveCharge active, ChargingObservation observation, DateTimeOffset lastAt)
     {
         var elapsed = observation.At - lastAt;
@@ -583,47 +617,83 @@ public sealed partial class VehicleHistoryStore
         {
             // A gap or a missing power sample is uncovered time, not zero energy. Keep what was
             // already integrated and let the SoC fallback cover the remainder.
-            return (active.EnergyKwh, active.CoveredSeconds);
+            return (active.EnergyKwh, active.CoveredSeconds, active.IntegratedCost);
         }
 
         var energy = (active.EnergyKwh ?? 0)
             + (Math.Max(0, previousWatts) + Math.Max(0, watts)) / 2_000 * elapsed.TotalHours;
-        return (energy, active.CoveredSeconds + elapsed.TotalSeconds);
+        var added = (Math.Max(0, previousWatts) + Math.Max(0, watts)) / 2_000 * elapsed.TotalHours;
+        double? cost = active.IntegratedCost;
+        if (active.Metadata.TariffPricePerKwh is { } previousRate
+            && observation.TariffPricePerKwh is { } currentRate
+            && double.IsFinite(previousRate) && double.IsFinite(currentRate))
+        {
+            // Each observation carries the retail rate that applied when it was read, so a
+            // session crossing a night-tariff boundary is costed from its own samples.
+            cost = (cost ?? 0) + (previousRate + currentRate) / 2 * added;
+        }
+
+        return (energy, active.CoveredSeconds + elapsed.TotalSeconds, cost);
     }
 
     /// <summary>
-    /// The completed session energy. Observed power integration wins only when it covers enough
-    /// of the session and does not undercount the charge-level change; otherwise the SoC gain is
-    /// used, matching <c>ChargingSessionSummaryCalculator</c> on macOS. A known total is never
-    /// replaced by null.
+    /// The completed session energy and the provenance that explains it. Observed power
+    /// integration wins only when it covers enough of the session and does not undercount the
+    /// charge-level change; otherwise the SoC gain is used, matching
+    /// <c>ChargingSessionSummaryCalculator</c> on macOS. A known total is never replaced by null.
+    /// A stale session is closed at its last observation, so the state that arrived after the gap
+    /// cannot contribute energy it never saw.
     /// </summary>
-    private static double? EstimateEnergy(
-        ActiveCharge active, ChargingObservation observation, DateTimeOffset lastAt, DateTimeOffset endedAt)
+    private static EnergyEstimate EstimateEnergy(
+        ActiveCharge active, ChargingObservation observation, DateTimeOffset lastAt,
+        DateTimeOffset endedAt, bool includeObservation)
     {
-        var (integrated, coveredSeconds) = active.WasActive
-            ? AddInterval(active, observation, lastAt)
-            : (active.EnergyKwh, active.CoveredSeconds);
+        var integrated = active.EnergyKwh;
+        var coveredSeconds = active.CoveredSeconds;
+        var integratedCost = active.IntegratedCost;
+        if (active.WasActive && includeObservation)
+        {
+            (integrated, coveredSeconds, integratedCost) = AddInterval(active, observation, lastAt);
+        }
+
         var duration = Math.Max(0, (endedAt - active.StartedAt).TotalSeconds);
         var coverage = duration > 0 ? Math.Min(1, coveredSeconds / duration) : 0;
         var capacity = active.UsableBatteryCapacityKwh ?? observation.UsableBatteryCapacityKwh;
         var startSoc = active.StartBatteryPercent;
-        var endSoc = Max(
-            Max(active.LastBatteryPercent, observation.BatteryPercent),
-            active.StartBatteryPercent);
+        var endSoc = includeObservation
+            ? Max(Max(active.LastBatteryPercent, observation.BatteryPercent),
+                active.StartBatteryPercent)
+            : Max(active.LastBatteryPercent, active.StartBatteryPercent);
         double? socEnergy = startSoc is { } start && endSoc is { } end
             && capacity is > 0 and { } usable && double.IsFinite(usable)
                 ? Math.Max(0, end - start) / 100 * usable
                 : null;
+        var peak = includeObservation
+            ? Max(active.PeakPowerWatts, observation.PowerWatts)
+            : active.PeakPowerWatts;
 
         var undercounts = coverage < 0.90 && socEnergy is { } estimate
             && integrated < estimate * 0.85;
         if (integrated is > 0 && coverage >= 0.70 && !undercounts)
         {
-            return integrated;
+            return new EnergyEstimate(integrated, coverage, "observedPowerIntegration",
+                coverage >= 0.90 ? "high" : "medium", peak, capacity, integratedCost);
         }
 
-        return socEnergy ?? integrated;
+        var gain = startSoc is { } from && endSoc is { } to ? to - from : 0;
+        var confidence = active.SamplesObserved >= 3 && gain >= 1 ? "medium" : "low";
+        var fallbackEnergy = socEnergy ?? integrated;
+        var fallbackCost = integratedCost is { } total && integrated is > 0 and { } observed
+            && fallbackEnergy is { } fallback
+                ? total * fallback / observed
+                : (double?)null;
+        return new EnergyEstimate(fallbackEnergy, coverage, "socCapacityEstimate",
+            confidence, peak, capacity, fallbackCost);
     }
+
+    private readonly record struct EnergyEstimate(
+        double? EnergyKwh, double SampleCoverage, string Source, string Confidence,
+        double? PeakPowerWatts, double? UsableCapacityKwh, double? EstimatedCost);
 
     private static double? Max(double? first, double? second) => (first, second) switch
     {

@@ -1,0 +1,21 @@
+<Project Sdk="MSTest.Sdk/4.5.3">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.22000.0</SupportedOSPlatformVersion>
+    <Platforms>x64</Platforms>
+    <Platform Condition="'$(Platform)' == '' Or '$(Platform)' == 'AnyCPU'">x64</Platform>
+    <RuntimeIdentifier Condition="'$(Platform)' == 'x64'">win-x64</RuntimeIdentifier>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <UseWinUI>true</UseWinUI>
+    <!-- The referenced app assembly carries its own WinRT initializer; a second generated copy
+         in the test assembly collides with it. -->
+    <WindowsAppSdkUndockedRegFreeWinRTInitialize>false</WindowsAppSdkUndockedRegFreeWinRTInitialize>
+    <WindowsAppSdkAutoInitialize>false</WindowsAppSdkAutoInitialize>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Hisingen.App/Hisingen.App.csproj" />
+    <ProjectReference Include="../../src/Hisingen.Domain/Hisingen.Domain.csproj" />
+    <ProjectReference Include="../../src/Hisingen.Persistence/Hisingen.Persistence.csproj" />
+  </ItemGroup>
+</Project>

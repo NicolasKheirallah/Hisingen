@@ -110,6 +110,7 @@ public sealed class SettingsPanelBuilder
             "privacy" => Privacy(),
             "localData" => LocalDataPanel(),
             "garage" => GaragePanel(),
+            "remoteAuthorization" => RemoteAuthorizationPanel(),
             "vehicleReferences" => ReferencesPanel(),
             "homeCharging" => HomeChargingPanel(),
             "diagnostics" => new DiagnosticsSection(
@@ -778,6 +779,17 @@ public sealed class SettingsPanelBuilder
         activeSections.Add(section);
         section.SwitchRequested += (_, vehicle) => VehicleSwitchRequested?.Invoke(this, vehicle);
         section.ReconnectRequested += (_, vehicle) => VehicleReconnectRequested?.Invoke(this, vehicle);
+        return section.Content;
+    }
+
+    /// <summary>
+    /// The authorization summary is the same section the Remote Controls card embeds. Both
+    /// entries build it here so the context wiring and disposal stay in one place.
+    /// </summary>
+    private UIElement RemoteAuthorizationPanel()
+    {
+        var section = new RemoteAuthorizationSection(context, preferences);
+        activeSections.Add(section);
         return section.Content;
     }
 

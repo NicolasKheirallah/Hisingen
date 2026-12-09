@@ -228,10 +228,18 @@ public sealed partial class App
 
             carImageCache = new VehicleImageCache(Path.Combine(DataDirectory, "Images"));
             carImages = new PolestarImageClient(ApiHttpClients, BuiltinImageKey());
-            recorder = new TelemetryRecorder(trips, history, preferences);
+            recorder = new TelemetryRecorder(trips, history, preferences,
+                chargingPrice: ChargingPriceAt,
+                usableCapacity: scope =>
+                    VehiclePreferenceStore.Specification(preferences, scope.Vin).Capacity
+                    ?? providers.Fleet.Vehicles
+                        .Where(vehicle => vehicle.Scope.Equals(scope))
+                        .Select(vehicle => vehicle.ReportedBatteryCapacityKwh)
+                        .FirstOrDefault());
             session = new VehicleSessionHost(
                 providers, recorder, history, trips, preferences, retention, receipts,
-                () => DateTimeOffset.UtcNow, credentials, null);
+                () => DateTimeOffset.UtcNow, credentials, null,
+                priceSlots: _ => PlannerMarketSlots());
 
             lifecycle = new AppLifecycleCoordinator(
                 new VehicleRefreshLifecycleAdapter(refresh),

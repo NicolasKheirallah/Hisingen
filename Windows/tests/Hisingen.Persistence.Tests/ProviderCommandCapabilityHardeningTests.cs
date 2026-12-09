@@ -92,6 +92,29 @@ public sealed class ProviderCommandCapabilityHardeningTests
     }
 
     [TestMethod]
+    public async Task AReadGrantReachesPolestarChargingWithTheReadToken()
+    {
+        var handler = new AcceptedPolestarHandler();
+        var tokenRequests = new List<bool>();
+        var sink = new PolestarLiveCommandSink(
+            new PolestarCommandClient(new HttpClient(handler)), (_, needsCommandClient, _) =>
+            {
+                tokenRequests.Add(needsCommandClient);
+                return Task.FromResult(new PolestarCommandTokens("read", null));
+            });
+
+        var delivery = await sink.SendAsync(
+            CommandCase.SetChargeTarget, Polestar,
+            new Dictionary<string, string> { ["percent"] = "80" },
+            CredentialGrant.Read, CancellationToken.None);
+
+        Assert.IsTrue(delivery.Accepted);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(delivery.RemoteReceipt));
+        CollectionAssert.AreEqual(new[] { false }, tokenRequests);
+        Assert.IsTrue(handler.Requests.Any(uri => uri.AbsolutePath.Contains("TargetSoc", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
     public async Task ADefaultSinkContractCannotTurnScheduleOtaIntoAnAttemptedDelivery()
     {
         var scope = new TripHistoryScope("volvo", "account", "YV1TEST0000000001");

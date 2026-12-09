@@ -259,6 +259,74 @@ public sealed class TelemetryRecorderTests
         Assert.AreEqual(1L, history.Count(Vehicle, HistoryKind.ChargingSession));
     }
 
+    [TestMethod]
+    public void ChargingObservationsCarryThePriceContextTheRecorderWasGiven()
+    {
+        var preferences = new PreferencesStore(preferencesPath);
+        preferences.Set(PreferenceKeys.StoreChargingHistory, true);
+        var trips = new TripHistoryStore(tripPath);
+        var history = new VehicleHistoryStore(historyPath);
+        var recorder = new TelemetryRecorder(
+            trips, history, preferences,
+            now: () => Epoch,
+            chargingPrice: _ => new ChargingPriceContext(1.5, 2.0, "SEK", "spot"));
+
+        Assert.IsTrue(recorder.Record(recorder.BeginRefresh(Vehicle)!,
+            Charging(Epoch, DomainChargingState.Charging, 6_000)));
+        Assert.IsTrue(recorder.Record(recorder.BeginRefresh(Vehicle)!,
+            Charging(Epoch.AddMinutes(5), DomainChargingState.Complete, 0)));
+
+        using var document = JsonDocument.Parse(
+            history.Read(Vehicle, HistoryKind.ChargingSession).Single().Payload);
+        var root = document.RootElement;
+        Assert.AreEqual(1.5, root.GetProperty("spotCost").GetDouble(), 0.001);
+        Assert.IsTrue(root.GetProperty("spotCostIsRate").GetBoolean(),
+            "The recorder stores a per-kWh rate, not a session total.");
+        Assert.AreEqual(2.0, root.GetProperty("tariffPricePerKwh").GetDouble(), 0.001);
+        Assert.AreEqual("SEK", root.GetProperty("currencySymbol").GetString());
+        Assert.AreEqual("spot", root.GetProperty("pricingBasis").GetString());
+    }
+
+    [TestMethod]
+    public void ChargingObservationsUseTheCapacityFromTheSnapshotOrTheRecorderFallback()
+    {
+        var preferences = new PreferencesStore(preferencesPath);
+        preferences.Set(PreferenceKeys.StoreChargingHistory, true);
+        var trips = new TripHistoryStore(tripPath);
+        var history = new VehicleHistoryStore(historyPath);
+        var recorder = new TelemetryRecorder(
+            trips, history, preferences,
+            now: () => Epoch,
+            usableCapacity: scope => 80);
+
+        Assert.IsTrue(recorder.Record(recorder.BeginRefresh(Vehicle)!,
+            ChargingWithBattery(Epoch, DomainChargingState.Charging, null, 40)));
+        Assert.IsTrue(recorder.Record(recorder.BeginRefresh(Vehicle)!,
+            ChargingWithBattery(Epoch.AddMinutes(10), DomainChargingState.Charging, null, 42)));
+        Assert.IsTrue(recorder.Record(recorder.BeginRefresh(Vehicle)!,
+            ChargingWithBattery(Epoch.AddMinutes(20), DomainChargingState.Complete, null, 50)));
+
+        using var document = JsonDocument.Parse(
+            history.Read(Vehicle, HistoryKind.ChargingSession).Single().Payload);
+        var root = document.RootElement;
+        Assert.AreEqual(80, root.GetProperty("usableCapacityKwh").GetDouble(), 0.001,
+            "Without a provider capacity the configured usable capacity supplies the SoC fallback.");
+        Assert.AreEqual(8, root.GetProperty("energyKwh").GetDouble(), 0.001);
+        Assert.AreEqual("socCapacityEstimate", root.GetProperty("energySource").GetString());
+    }
+
+    private static ReadingSnapshot ChargingWithBattery(
+        DateTimeOffset at, DomainChargingState state, double? watts, double percent) =>
+        new(at, new Dictionary<string, double?>(StringComparer.Ordinal)
+        {
+            [VehicleReadouts.ChargingStateKey] = (int)state,
+            ["chargingPowerWatts"] = watts,
+            ["batteryChargeLevelPercent"] = percent,
+            ["reportedAtUnixSeconds"] = at.ToUnixTimeSeconds(),
+            [NowTelemetry.ChargingReportedAt] = at.ToUnixTimeSeconds(),
+            [NowTelemetry.ChargingPowerReportedAt] = at.ToUnixTimeSeconds()
+        }, []);
+
     private static ReadingSnapshot Charging(
         DateTimeOffset at, DomainChargingState state, double watts) =>
         new(at, new Dictionary<string, double?>(StringComparer.Ordinal)

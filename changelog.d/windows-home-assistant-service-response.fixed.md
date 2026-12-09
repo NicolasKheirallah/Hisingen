@@ -1,0 +1,1 @@
+- **Send Home Assistant service calls with `return_response` as a query flag, and keep the component-missing message so the plan editor can offer installation.** Covered by the focused regression tests and review.

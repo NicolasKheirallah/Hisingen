@@ -29,6 +29,7 @@
     <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" />
     <ProjectReference Include="../Hisingen.Domain/Hisingen.Domain.csproj" />
     <ProjectReference Include="../Hisingen.Persistence/Hisingen.Persistence.csproj" />
+    <InternalsVisibleTo Include="Hisingen.App.Tests" />
   </ItemGroup>
   <!--
     The Polestar render-service key, embedded at build time from the POLESTAR_IMAGE_API_KEY

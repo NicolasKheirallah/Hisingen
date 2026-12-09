@@ -87,6 +87,36 @@ public sealed class ProviderCommandSinkTests
     }
 
     [TestMethod]
+    public async Task PolestarChargingAcceptsTheReadGrantWhileAnInvocationStillNeedsWrite()
+    {
+        var calls = 0;
+        var endpoints = new Dictionary<CommandCase, PolestarCommandEndpoint>
+        {
+            [CommandCase.SetChargeTarget] = new("fixture/polestar/target"),
+            [CommandCase.Lock] = new("fixture/polestar/lock")
+        };
+        var sink = new PolestarCommandSink(endpoints, (_, _, _, _) =>
+        {
+            calls++;
+            return Task.FromResult(new ProviderDelivery(true, "remote-receipt", null));
+        });
+        var values = new Dictionary<string, string> { ["percent"] = "80" };
+
+        var charging = await sink.SendAsync(
+            CommandCase.SetChargeTarget, Polestar, values, CredentialGrant.Read, CancellationToken.None);
+        Assert.IsTrue(charging.Accepted);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(charging.RemoteReceipt));
+        Assert.AreEqual(1, calls);
+
+        var invocation = await sink.SendAsync(
+            CommandCase.Lock, Polestar, NoParameters, CredentialGrant.Read, CancellationToken.None);
+        Assert.IsFalse(invocation.Accepted);
+        Assert.IsNull(invocation.RemoteReceipt);
+        Assert.AreEqual("write_grant_required", invocation.Error);
+        Assert.AreEqual(1, calls);
+    }
+
+    [TestMethod]
     public async Task RouterKeepsTheWriteGrantGateAndFilesNoReceiptFromAnUnsupportedSink()
     {
         var credentials = new InMemoryCredentialStore();

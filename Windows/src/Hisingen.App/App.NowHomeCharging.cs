@@ -405,9 +405,25 @@ public sealed partial class App
         {
             if (source == "nexblue")
             {
-                if (store.Read(new CredentialScope(source, accountId, CredentialGrant.ApiKey)) is { Length: > 0 } token)
+                var grant = new CredentialScope(source, accountId, CredentialGrant.ApiKey);
+                if (store.Read(grant) is { Length: > 0 } token)
                 {
-                    directChargerProviders[source] = new NexBlueProvider(EnergyTransport, token);
+                    var current = token;
+                    directChargerProviders[source] = new NexBlueProvider(
+                        EnergyTransport, token,
+                        persistRefreshToken: rotated =>
+                        {
+                            // Atomic compare-and-swap: a late rotation from an old provider must
+                            // not overwrite a newer token or resurrect a deleted grant. A losing
+                            // rotation aborts the grant before its bearer is used.
+                            if (!store.TryWriteIfUnchanged(grant, current, rotated))
+                            {
+                                throw new IOException(
+                                    "The NexBlue refresh token changed while it was being rotated.");
+                            }
+
+                            current = rotated;
+                        });
                 }
 
                 return;

@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Hisingen.App.Views.Car;
 using Hisingen.Domain;
+using Hisingen.Persistence.Commands;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -34,10 +35,13 @@ public sealed partial class CarPage : Page
 
     private readonly ObservableCollection<CarSpecificationRow> rows = [];
     private readonly ObservableCollection<CarInfoSection> sectionItems = [];
+    private readonly ObservableCollection<CarCommandCard> commandCards = [];
     private TabComposition composition = TabComposition.Default;
     private readonly ObservableCollection<CarSpecFigure> specFigures = [];
     private IReadOnlyList<CarInfoSection> allSections = [];
     private CarInfoDetails? details;
+    private bool commandHostAvailable;
+    private string commandFeedbackText = string.Empty;
     private CarInfoSegment segment = CarInfoSegment.All;
     private string heroView = "exterior";
     private bool isLoading;
@@ -154,6 +158,9 @@ public sealed partial class CarPage : Page
         "timestamp-details" => TabItemId.InfoFreshness,
         "capabilities" => TabItemId.InfoCapabilities,
         "factory-passport" => TabItemId.InfoFactoryBuild,
+        "controls-access" => TabItemId.ControlsAccess,
+        "controls-windows-locate" => TabItemId.ControlsWindowsLocate,
+        "controls-ota" => TabItemId.ControlsOta,
         _ => TabCatalog.Resolve("info-" + anchorId)
     };
 
@@ -184,6 +191,10 @@ public sealed partial class CarPage : Page
     public static readonly DependencyProperty FeaturesEnabledProperty = DependencyProperty.Register(
         nameof(FeaturesEnabled), typeof(bool), typeof(CarPage), new PropertyMetadata(false, OnContextChanged));
 
+    public static readonly DependencyProperty EnabledFeaturesProperty = DependencyProperty.Register(
+        nameof(EnabledFeatures), typeof(IReadOnlySet<AppFeature>), typeof(CarPage),
+        new PropertyMetadata(null, OnContextChanged));
+
     public static readonly DependencyProperty CapabilitySupportedProperty = DependencyProperty.Register(
         nameof(CapabilitySupported), typeof(bool), typeof(CarPage), new PropertyMetadata(false, OnContextChanged));
 
@@ -211,6 +222,16 @@ public sealed partial class CarPage : Page
     {
         get => (bool)GetValue(FeaturesEnabledProperty);
         set => SetValue(FeaturesEnabledProperty, value);
+    }
+
+    /// <summary>
+    /// The per-category data switches. The host supplies the whole set so one switched-off
+    /// feature cannot hide another section; a null set keeps the older identity-only fallback.
+    /// </summary>
+    public IReadOnlySet<AppFeature>? EnabledFeatures
+    {
+        get => (IReadOnlySet<AppFeature>?)GetValue(EnabledFeaturesProperty);
+        set => SetValue(EnabledFeaturesProperty, value);
     }
 
     /// <summary>Fallback capability answer used when the host supplies no per-category set.</summary>
@@ -303,6 +324,65 @@ public sealed partial class CarPage : Page
         VehicleSleeping = vehicleSleeping;
         QueueRebuild();
     }
+
+    /// <summary>Applies the per-feature permission set for this car.</summary>
+    public void ApplyFeatures(IReadOnlySet<AppFeature>? enabled)
+    {
+        EnabledFeatures = enabled;
+        QueueRebuild();
+    }
+
+    /// <summary>
+    /// The shell says whether its router, verifier and provider sink are attached. Until they
+    /// are, no control card can claim a command can be sent.
+    /// </summary>
+    public void ApplyCommandHost(bool available)
+    {
+        if (commandHostAvailable == available)
+        {
+            return;
+        }
+
+        commandHostAvailable = available;
+        QueueRebuild();
+    }
+
+    /// <summary>The rendered control cards, in the page's order.</summary>
+    public ObservableCollection<CarCommandCard> CommandCards => commandCards;
+
+    public Visibility CommandCardsVisibility =>
+        VisibleWhen(HasContent && commandCards.Count > 0);
+
+    public string CommandFeedbackText => commandFeedbackText;
+
+    public Visibility CommandFeedbackVisibility =>
+        VisibleWhen(commandFeedbackText.Length > 0);
+
+    /// <summary>The shell owns dispatch; a card only raises the command it drew as available.</summary>
+    public event EventHandler<CarCommandAction>? CommandRequested;
+
+    /// <summary>Shows the host's outcome under the control cards without claiming a delivery.</summary>
+    public void ApplyCommandFeedback(CarCommandAction action, string message)
+    {
+        commandFeedbackText = string.IsNullOrWhiteSpace(message)
+            ? string.Empty
+            : $"{action.Label}: {message}";
+        Refresh();
+    }
+
+    /// <summary>
+    /// Re-checks a request against the exact actions the page drew. The shell calls this before
+    /// dispatch, so a stale card cannot send a command the authority no longer admits.
+    /// </summary>
+    internal bool IsCommandAllowed(CarCommandAction action) =>
+        commandHostAvailable
+        && commandCards
+            .SelectMany(card => card.Actions)
+            .Any(candidate => candidate.IsEnabled
+                && candidate.Command == action.Command
+                && candidate.Parameters.Count == action.Parameters.Count
+                && action.Parameters.All(pair =>
+                    candidate.Parameters.GetValueOrDefault(pair.Key) == pair.Value));
 
     /// <summary>
     /// Supplies the detail cards, warranty/service/battery records and release notes a host already
@@ -693,9 +773,10 @@ public sealed partial class CarPage : Page
     {
         RebuildRows();
         // OrderBy is stable, so sections keep their builder order inside a presentation rank.
+        var features = EffectiveFeatures();
         allSections = CarInfoBuilder.Build(
             Specifications, Build, details,
-            SignedIn, FeaturesEnabled, CapabilitySupported, SupportedCategories,
+            SignedIn, features, CapabilitySupported, SupportedCategories,
             VehicleSleeping, LocationConsentEnabled, PrivacyRedactionEnabled,
             Now, format, AgeWithTime, (key, fallback) => Text(key, fallback))
             .OrderBy(PresentationRank)
@@ -740,12 +821,39 @@ public sealed partial class CarPage : Page
             }
         }
 
+        RebuildCommandCards();
         RebuildSpecFigures();
         ApplyFigureWidths();
         RebuildSections();
         RebuildMenu();
         ShowHeroImage();
         Refresh();
+    }
+
+    /// <summary>
+    /// Builds the control cards from the host's command context. The composition decides whether
+    /// a card is placed here; the command authority decides whether each action can act.
+    /// </summary>
+    private void RebuildCommandCards()
+    {
+        commandCards.Clear();
+        var context = details?.Commands;
+        if (context is not null)
+        {
+            context = context with { HostAvailable = commandHostAvailable };
+        }
+
+        foreach (var card in CarInfoBuilder.BuildCommands(
+                     context, (key, fallback) => Text(key, fallback))
+                 .Where(card => Composed(card.Id)))
+        {
+            commandCards.Add(card);
+        }
+
+        if (commandCards.Count == 0)
+        {
+            commandFeedbackText = string.Empty;
+        }
     }
 
     /// <summary>
@@ -814,6 +922,7 @@ public sealed partial class CarPage : Page
             ? string.Format(CultureInfo.CurrentCulture, "{0:0.#} kWh", capacity)
             : unavailable;
 
+        var batteryFigureEnabled = FeatureEnabled(AppFeature.BatteryDiagnostics);
         var odometer = details?.Warranty?.OdometerKm is { } km
             ? format.FormatDistance(km, decimals: 0)
             : details?.Card("trip-computer")?.Rows
@@ -825,11 +934,14 @@ public sealed partial class CarPage : Page
             : unavailable;
 
         specFigures.Add(new CarSpecFigure(registration, Text("CarFigureRegistration.Text", "Registration")));
-        if (batteryUsable != unavailable)
-            specFigures.Add(new CarSpecFigure(batteryUsable, Text("CarFigureBattery.Text", "Battery, usable")));
-        else if (details?.RatedBatteryCapacityKwh is { } rated)
-            specFigures.Add(new CarSpecFigure(string.Format(CultureInfo.CurrentCulture, "{0:0.#} kWh", rated),
-                Text("CarFigureRatedBattery", "Battery capacity")));
+        if (batteryFigureEnabled)
+        {
+            if (batteryUsable != unavailable)
+                specFigures.Add(new CarSpecFigure(batteryUsable, Text("CarFigureBattery.Text", "Battery, usable")));
+            else if (details?.RatedBatteryCapacityKwh is { } rated)
+                specFigures.Add(new CarSpecFigure(string.Format(CultureInfo.CurrentCulture, "{0:0.#} kWh", rated),
+                    Text("CarFigureRatedBattery", "Battery capacity")));
+        }
         specFigures.Add(new CarSpecFigure(power, Text("CarFigurePower.Text", "Power")));
         specFigures.Add(new CarSpecFigure(odometer, Text("CarFigureOdometer.Text", "Odometer")));
         specFigures.Add(new CarSpecFigure(FigureValue(build?.ExteriorColour), Text("CarFigureExterior.Text", "Exterior")));
@@ -987,12 +1099,42 @@ public sealed partial class CarPage : Page
         var cached = Specifications?.IsCached ?? false;
         return FunctionalUxPresentation.EvaluateCarSpecification(
             category,
-            FeaturesEnabled,
+            FeatureEnabled(category),
             observed,
             cached,
             SignedIn,
             CapabilitySupported,
             SupportedCategories);
+    }
+
+    /// <summary>
+    /// The category's own switch. A host that supplied the full feature set is authoritative;
+    /// the older identity-only bool remains the fallback for callers that still set it.
+    /// </summary>
+    private bool FeatureEnabled(SpecificationCategory category) =>
+        CarInfoBuilder.FeatureFor(category) is { } feature
+            ? FeatureEnabled(feature)
+            : true;
+
+    private bool FeatureEnabled(AppFeature feature) =>
+        EnabledFeatures is { } enabled
+            ? enabled.Contains(feature)
+            : feature != AppFeature.VehicleIdentity || FeaturesEnabled;
+
+    private IReadOnlySet<AppFeature> EffectiveFeatures()
+    {
+        if (EnabledFeatures is { } supplied)
+        {
+            return supplied;
+        }
+
+        var fallback = new HashSet<AppFeature>(AppFeatures.All);
+        if (!FeaturesEnabled)
+        {
+            fallback.Remove(AppFeature.VehicleIdentity);
+        }
+
+        return fallback;
     }
 
     private bool HasSuppliedEvidence(SpecificationCategory category) => category switch
@@ -1384,6 +1526,17 @@ public sealed partial class CarPage : Page
         }
 
         _ = Launch(uri);
+    }
+
+    /// <summary>A card raises the action it drew; the shell performs the authority check.</summary>
+    private void CommandActionClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not CarCommandAction action || !action.IsEnabled)
+        {
+            return;
+        }
+
+        CommandRequested?.Invoke(this, action);
     }
 
     private void OpenSectionNavigationClick(object sender, RoutedEventArgs e)

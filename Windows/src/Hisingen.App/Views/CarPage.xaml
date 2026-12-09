@@ -377,6 +377,72 @@
             </StackPanel>
             </local:AdaptiveColumns>
 
+            <!-- Locks, windows/locate and software controls. Each action is drawn only when the
+                 shared authority admits the capability; a missing host or feature is a disabled
+                 button with its reason, never a command path of its own. -->
+            <StackPanel
+                x:Name="CommandCardsPanel"
+                Spacing="12"
+                Visibility="{x:Bind CommandCardsVisibility, Mode=OneTime}">
+                <ItemsControl
+                    x:Name="CommandCardsList"
+                    IsTabStop="False"
+                    ItemsSource="{x:Bind CommandCards, Mode=OneTime}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <local:AdaptiveColumns MaxColumns="2" MinColumnWidth="440" ColumnSpacing="48" RowSpacing="32" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="car:CarCommandCard">
+                            <StackPanel Spacing="8">
+                                <TextBlock
+                                    Style="{StaticResource HisSectionHeadingTextStyle}"
+                                    Text="{x:Bind Title}"
+                                    TextWrapping="Wrap"
+                                    AutomationProperties.Name="{x:Bind AutomationName}"
+                                    AutomationProperties.HeadingLevel="Level2" />
+                                <TextBlock
+                                    Style="{StaticResource CarMutedBodyStyle}"
+                                    Text="{x:Bind Status}"
+                                    TextWrapping="Wrap" />
+                                <TextBlock
+                                    Style="{StaticResource CarDetailStyle}"
+                                    Text="{x:Bind Note}"
+                                    TextWrapping="Wrap"
+                                    Visibility="{x:Bind NoteVisibility}" />
+                                <ItemsControl IsTabStop="False" ItemsSource="{x:Bind Actions}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <local:NowWrapPanel HorizontalSpacing="8" VerticalSpacing="8" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="car:CarCommandAction">
+                                            <Button
+                                                Click="CommandActionClick"
+                                                Content="{x:Bind Label}"
+                                                IsEnabled="{x:Bind IsEnabled}"
+                                                Style="{StaticResource HisOutlinedButtonStyle}"
+                                                Tag="{Binding}"
+                                                ToolTipService.ToolTip="{x:Bind HelpText}"
+                                                AutomationProperties.Name="{x:Bind Label}"
+                                                AutomationProperties.HelpText="{x:Bind HelpText}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock
+                    x:Name="CommandFeedback"
+                    Style="{StaticResource CarDetailStyle}"
+                    Text="{x:Bind CommandFeedbackText, Mode=OneTime}"
+                    TextWrapping="Wrap"
+                    Visibility="{x:Bind CommandFeedbackVisibility, Mode=OneTime}" />
+            </StackPanel>
+
             <!-- Sections in the order the car page reads: parking and access, tyres, service with software,
                  battery, the remaining specifications, then reading times. -->
             <ItemsControl

@@ -168,22 +168,26 @@ public sealed partial class App
             cards.Add(fluids);
         }
 
-        if (WeatherCardOf(reading, source, format) is { } weather)
+        if (enabled.Contains(AppFeatures.Id(AppFeature.VehicleWeather))
+            && WeatherCardOf(reading, source, format) is { } weather)
         {
             cards.Add(weather);
         }
 
-        if (ClimateCardOf(reading, source, format) is { } climate)
+        if (enabled.Contains(AppFeatures.Id(AppFeature.ClimateStatus))
+            && ClimateCardOf(reading, source, format) is { } climate)
         {
             cards.Add(climate);
         }
 
-        if (BatteryDiagnosticsCardOf(reading, source) is { } diagnostics)
+        if (enabled.Contains(AppFeatures.Id(AppFeature.BatteryDiagnostics))
+            && BatteryDiagnosticsCardOf(reading, source) is { } diagnostics)
         {
             cards.Add(diagnostics);
         }
 
-        if (BrakesCardOf(reading, source) is { } brakes)
+        if (enabled.Contains(AppFeatures.Id(AppFeature.VehicleHealth))
+            && BrakesCardOf(reading, source) is { } brakes)
         {
             cards.Add(brakes);
         }
@@ -228,6 +232,7 @@ public sealed partial class App
             AdvertisedCapabilities = advertised,
             ReleaseNotes = carData?.Software?.ReleaseNotes,
             Cards = cards,
+            Commands = CarCommandContextOf(scope, reading, carData, enabled),
             Provenance = provenance,
             StudioImages = image is null ? null : new Dictionary<string, Uri> { ["exterior"] = image },
             HandoverSessions = sessions,
@@ -236,6 +241,77 @@ public sealed partial class App
             LastReadingAt = reportedAt
         };
     }
+
+    /// <summary>
+    /// Projects the shared command authority for the three Car control cards. Capability answers
+    /// and block reasons come from the authority; the reported lock, window and software state
+    /// comes from this reading. No command is assumed because a reading happens to exist.
+    /// </summary>
+    private Views.Car.CarCommandContext? CarCommandContextOf(
+        TripHistoryScope scope, ReadingSnapshot? reading, PolestarCarData? carData,
+        IReadOnlySet<string> enabled)
+    {
+        if (commands is not { } authority)
+        {
+            return null;
+        }
+
+        var availability = new Dictionary<CommandCase, Views.Car.CarCommandAvailability>();
+        var descriptions = commandRouter?.DescribeAll() ?? authority.DescribeAll();
+        foreach (var item in descriptions)
+        {
+            // The authority clears its capability set when the global remote opt-in is off, so a
+            // DeniedOptIn answer still describes a real entry point and must stay visible,
+            // disabled, with its reason. A genuine capability refusal is not offered.
+            var supported = item.CapabilityEnabled
+                || item.BlockingStatus == CommandStatus.DeniedOptIn;
+            availability[item.Case] = new Views.Car.CarCommandAvailability(
+                item.Case, supported, !item.Blocked, item.Blocked ? item.Reason : null);
+        }
+
+        var features = new HashSet<AppFeature>();
+        foreach (var id in enabled)
+        {
+            if (AppFeatures.Resolve(id) is { } feature)
+            {
+                features.Add(feature);
+            }
+        }
+
+        var windows = NowTelemetry.Openings
+            .Where(key => key.EndsWith("Window", StringComparison.Ordinal))
+            .Select(key => NowTelemetry.Opening(reading, key))
+            .ToArray();
+        bool? windowsOpen = windows.Length == 0
+            ? null
+            : windows.Any(IsOpenState) ? true
+            : windows.All(state => state == DomainOpeningState.Closed) ? false
+            : null;
+        var tailgate = NowTelemetry.Opening(reading, "tailgate");
+        return new Views.Car.CarCommandContext
+        {
+            SignedIn = IsSignedIn(),
+            HostAvailable = false,
+            RemoteControlsOptedIn = authority.IsOptedIn(),
+            VehicleIsVolvo = scope.Provider == ProviderRegistry.VolvoProviderName,
+            EnabledFeatures = features,
+            Commands = availability,
+            IsLocked = NowTelemetry.Flag(reading, NowTelemetry.Locked),
+            TailgateOpen = tailgate switch
+            {
+                DomainOpeningState.Open or DomainOpeningState.Ajar => true,
+                DomainOpeningState.Closed => false,
+                _ => null
+            },
+            WindowsOpen = windowsOpen,
+            SoftwareState = carData?.Software?.State,
+            SoftwareVersion = carData?.Software?.Version,
+            SoftwareScheduledAt = carData?.Software?.ScheduledAt
+        };
+    }
+
+    private static bool IsOpenState(DomainOpeningState state) =>
+        state is DomainOpeningState.Open or DomainOpeningState.Ajar;
 
     /// <summary>The side-profile card: one keyed row per reported opening, with the central lock on the doors.</summary>
     private Views.Car.CarInfoCard? OpeningsCardOf(ReadingSnapshot? reading, string source)

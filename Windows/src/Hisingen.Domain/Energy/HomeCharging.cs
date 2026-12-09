@@ -220,6 +220,10 @@ public readonly record struct ActionReceipt
 /// <summary>The stable identity of a charger session across repeated imports.</summary>
 public readonly record struct SessionKey(string ChargerId, DateTimeOffset Start, DateTimeOffset End);
 
+/// <summary>One stretch of energy the charger measured inside a session.</summary>
+public readonly record struct ChargingEnergyInterval(
+    DateTimeOffset Start, DateTimeOffset End, double Kwh);
+
 /// <summary>
 /// A charger session reduced to what history needs: energy, the phases that carried it, where the
 /// number came from, and whether an action receipt confirmed it.
@@ -250,6 +254,7 @@ public sealed record NormalizedChargingSession
                 double.IsFinite(phase.Amps) ? phase.Amps : 0))
             .ToArray();
         Confirmation = confirmation;
+        Key = WindowKey;
     }
 
     public ChargerKind Kind { get; init; }
@@ -268,9 +273,44 @@ public sealed record NormalizedChargingSession
 
     public SessionConfirmation Confirmation { get; init; }
 
+    /// <summary>
+    /// The source's stable key for this session. A vendor id stays the same when a fresher report
+    /// extends the end time, so a repeated import can find the row it already wrote. When the
+    /// source publishes no key, the start/end window names the session.
+    /// </summary>
+    public string Key { get; init; }
+
+    /// <summary>How the source derived <see cref="Key"/>, when it names the kind.</summary>
+    public string? KeyKind { get; init; }
+
+    /// <summary>Which source reading produced <see cref="EnergyKwh"/>, when the source says.</summary>
+    public string? EnergySource { get; init; }
+
+    /// <summary>When the source last measured the energy behind this report.</summary>
+    public DateTimeOffset? MeasuredAt { get; init; }
+
+    /// <summary>The stretches the source measured, when it publishes a profile.</summary>
+    public IReadOnlyList<ChargingEnergyInterval> Intervals { get; init; }
+        = Array.Empty<ChargingEnergyInterval>();
+
+    /// <summary>The source's own cost for the session, when it reports one.</summary>
+    public double? Cost { get; init; }
+
+    /// <summary>The currency of <see cref="Cost"/>.</summary>
+    public string? Currency { get; init; }
+
+    /// <summary>How strongly the source's figures are trusted, when it says.</summary>
+    public string? Confidence { get; init; }
+
+    /// <summary>The share of the session the source's readings cover, when it says.</summary>
+    public double? SampleCoverage { get; init; }
+
     public bool IsConfirmed => Confirmation == SessionConfirmation.Confirmed;
 
-    public SessionKey Key => new(ChargerId, StartedAt, EndedAt);
+    /// <summary>The start/end window that names the same charge within one charger.</summary>
+    public SessionKey Window => new(ChargerId, StartedAt, EndedAt);
+
+    private string WindowKey => "window:" + ChargerId + ":" + StartedAt.UtcTicks + ":" + EndedAt.UtcTicks;
 
     /// <summary>Only the phases with voltage on them; a single-phase charger shows one.</summary>
     public IReadOnlyList<PhaseReading> EnergisedPhases => Phases.Where(phase => phase.IsEnergised).ToArray();
@@ -317,10 +357,11 @@ public sealed class ChargingSessionImportSet
     public double TotalEnergyKwh => _sessions.Values.Sum(session => session.EnergyKwh);
 
     /// <summary>Whether two sessions describe the same charging event: same charger and overlapping
-    /// time ranges, or the identical key.</summary>
+    /// time ranges, or the identical source key.</summary>
     public static bool Overlaps(NormalizedChargingSession a, NormalizedChargingSession b) =>
         string.Equals(a.ChargerId, b.ChargerId, StringComparison.Ordinal)
-        && (a.Key == b.Key || (a.StartedAt < b.EndedAt && b.StartedAt < a.EndedAt));
+        && ((a.Key.Length > 0 && string.Equals(a.Key, b.Key, StringComparison.Ordinal))
+            || (a.StartedAt < b.EndedAt && b.StartedAt < a.EndedAt));
 
     /// <summary>Returns true only when this import added a session. Overlapping reports from one
     /// charger are alternate accounts of the same event: the preferred one is kept and their energy
@@ -335,7 +376,7 @@ public sealed class ChargingSessionImportSet
         var overlapping = _sessions.Values.Where(existing => Overlaps(existing, session)).ToArray();
         if (overlapping.Length == 0)
         {
-            _sessions.Add(session.Key, session);
+            _sessions.Add(session.Window, session);
             return true;
         }
 
@@ -345,10 +386,10 @@ public sealed class ChargingSessionImportSet
         {
             foreach (var existing in overlapping)
             {
-                _sessions.Remove(existing.Key);
+                _sessions.Remove(existing.Window);
             }
 
-            _sessions[session.Key] = session;
+            _sessions[session.Window] = session;
         }
 
         return false;

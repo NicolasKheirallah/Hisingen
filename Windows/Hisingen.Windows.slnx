@@ -12,6 +12,9 @@
     <Project Path="src/Hisingen.Persistence/Hisingen.Persistence.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Hisingen.App.Tests/Hisingen.App.Tests.csproj">
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
     <Project Path="tests/Hisingen.Domain.Tests/Hisingen.Domain.Tests.csproj" />
     <Project Path="tests/Hisingen.Persistence.Tests/Hisingen.Persistence.Tests.csproj" />
   </Folder>

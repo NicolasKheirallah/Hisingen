@@ -52,6 +52,19 @@ public sealed class SettingsSearchBridgeTests
     }
 
     [TestMethod]
+    public void RemoteCommandPermissionsIsAnAccountsDestinationFoundByItsSearchLabel()
+    {
+        var destination = SettingsCatalog.Find("remoteAuthorization");
+        Assert.IsNotNull(destination);
+        Assert.AreEqual("accounts", destination!.Section);
+        Assert.IsTrue(destination.RequiresSignIn);
+
+        CollectionAssert.AreEqual(
+            new[] { "remoteAuthorization" },
+            Ids(SettingsSearch.Search("Remote Command Permissions", SettingsCatalog.All)));
+    }
+
+    [TestMethod]
     public void SearchFoldsCaseDiacriticsAndEveryQueryTermForKeyboardEntry()
     {
         CollectionAssert.AreEqual(new[] { "garage" }, Ids(SettingsSearch.Search("GARAGE & FLEET", SettingsCatalog.All)));

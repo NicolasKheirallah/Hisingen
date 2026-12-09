@@ -52,6 +52,22 @@ public interface IProtectedCredentialStore
     string? Read(CredentialScope scope);
     bool Delete(CredentialScope scope);
     int DeleteAccount(string provider, string accountId);
+
+    /// <summary>
+    /// Writes <paramref name="secret"/> only when the slot still holds <paramref name="expected"/>.
+    /// A rotated token from a stale provider must not resurrect a deleted grant or overwrite a
+    /// newer rotation. Returns false without writing when the slot changed.
+    /// </summary>
+    bool TryWriteIfUnchanged(CredentialScope scope, string? expected, string secret)
+    {
+        if (!string.Equals(Read(scope), expected, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        Write(scope, secret);
+        return true;
+    }
 }
 
 /// <summary>
@@ -126,7 +142,6 @@ public sealed class DpapiCredentialStore(string directory, byte[]? entropy = nul
                 return null;
             }
         }
-
         try
         {
             return Encoding.UTF8.GetString(Unprotect(blob));
@@ -136,6 +151,21 @@ public sealed class DpapiCredentialStore(string directory, byte[]? entropy = nul
             // Unreadable here, perhaps only for now. Report it absent so the caller can sign in
             // again, and leave the file: a new grant replaces it and sign-out removes it.
             return null;
+        }
+    }
+
+    public bool TryWriteIfUnchanged(CredentialScope scope, string? expected, string secret)
+    {
+        ArgumentNullException.ThrowIfNull(secret);
+        lock (FileGate)
+        {
+            if (!string.Equals(Read(scope), expected, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            Write(scope, secret);
+            return true;
         }
     }
 
@@ -333,6 +363,21 @@ public sealed class InMemoryCredentialStore : IProtectedCredentialStore
         lock (gate)
         {
             return secrets.GetValueOrDefault(scope);
+        }
+    }
+
+    public bool TryWriteIfUnchanged(CredentialScope scope, string? expected, string secret)
+    {
+        ArgumentNullException.ThrowIfNull(secret);
+        lock (gate)
+        {
+            if (!string.Equals(secrets.GetValueOrDefault(scope), expected, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            secrets[scope] = secret;
+            return true;
         }
     }
 

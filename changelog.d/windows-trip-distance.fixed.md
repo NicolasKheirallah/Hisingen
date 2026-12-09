@@ -1,0 +1,1 @@
+- **Correct trip segmentation so a whole-kilometre odometer and a finer trip meter no longer double-count distance, and long movement gaps are reconciled.** Covered by the focused regression tests and review.

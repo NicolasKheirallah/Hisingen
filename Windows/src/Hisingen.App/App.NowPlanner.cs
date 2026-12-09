@@ -8,6 +8,7 @@ using Hisingen.Persistence.Energy;
 using Hisingen.Persistence.Http;
 using Hisingen.Persistence.Preferences;
 using Hisingen.Persistence.Refresh;
+using Hisingen.Persistence.Trips;
 
 namespace Hisingen.App;
 
@@ -412,5 +413,100 @@ public sealed partial class App
         }
 
         return power;
+    }
+
+    /// <summary>The automatic market series currently held for the selected home/zone. Empty
+    /// means no market price is available; callers must not substitute a zero.</summary>
+    internal IReadOnlyList<PlannerPriceSlot> PlannerMarketSlots()
+    {
+        if (preferences is null
+            || !string.Equals(TryGetPreference(SettingsPreferences.RateMode, "fixed"),
+                "automatic", StringComparison.OrdinalIgnoreCase))
+        {
+            return [];
+        }
+
+        if (string.Equals(TryGetPreference(SettingsPreferences.ElectricityProvider, "other"),
+                "tibber", StringComparison.OrdinalIgnoreCase))
+        {
+            var home = TryGetPreference(TibberHomeId, string.Empty);
+            return tibberPrices is { } prices && prices.HomeId == home
+                ? prices.Slots.Select(slot => slot.ToPlannerSlot()).ToArray()
+                : [];
+        }
+
+        if (string.Equals(TryGetPreference(SettingsPreferences.MarketCountry, "sweden"),
+                "sweden", StringComparison.OrdinalIgnoreCase))
+        {
+            var zone = TryGetPreference(SettingsPreferences.PriceZone, "SE3");
+            return spotPrices is { } prices && prices.Zone == zone ? prices.Slots : [];
+        }
+
+        return EuropeanSpotZoneFromPreference() is { } selected
+            && europeanSpotPrices is { } european && european.Zone == selected.RawValue()
+                ? european.Slots
+                : [];
+    }
+
+    /// <summary>True when the cached series already contains supplier fees and tax, so the report
+    /// must not add the Swedish retail policy a second time.</summary>
+    internal bool PriceSlotsAreAllIn =>
+        string.Equals(TryGetPreference(SettingsPreferences.RateMode, "fixed"),
+            "automatic", StringComparison.OrdinalIgnoreCase)
+        && string.Equals(TryGetPreference(SettingsPreferences.ElectricityProvider, "other"),
+            "tibber", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The price the recorder should stamp onto a charging observation. A missing current
+    /// slot stays absent rather than inventing a zero; the basis travels with the session.</summary>
+    internal ChargingPriceContext? ChargingPriceAt(DateTimeOffset at)
+    {
+        if (preferences is not { } store)
+        {
+            return null;
+        }
+
+        var automatic = string.Equals(
+            TryGetPreference(SettingsPreferences.RateMode, "fixed"),
+            "automatic", StringComparison.OrdinalIgnoreCase);
+        var currency = CurrencyCode.Normalize(
+            TryGetPreference(PreferenceKeys.ElectricityCurrencySymbol, "SEK"), "SEK");
+        if (!automatic)
+        {
+            var day = TryGetPreference(PreferenceKeys.ElectricityPricePerKwh, 0d);
+            if (!double.IsFinite(day) || day < 0)
+            {
+                return null;
+            }
+
+            var nightEnabled = TryGetPreference(SettingsPreferences.NightTariff, false);
+            var night = TryGetPreference(SettingsPreferences.NightPrice, 0d);
+            var localHour = TimeZoneInfo.ConvertTime(at, AppHomeTimeZone().Zone).Hour;
+            var start = TryGetPreference(SettingsPreferences.NightStart, 22);
+            var end = TryGetPreference(SettingsPreferences.NightEnd, 6);
+            var inNight = nightEnabled && night > 0
+                && (start <= end ? localHour >= start && localHour < end
+                    : localHour >= start || localHour < end);
+            var retail = inNight ? night : day;
+            return new ChargingPriceContext(retail, retail, currency,
+                inNight ? "fixed-night" : "fixed");
+        }
+
+        IReadOnlyList<PlannerPriceSlot> slots = PlannerMarketSlots();
+
+        var slot = ChargingPlanner.CurrentPrice(slots, at);
+        if (slot is not { } price || !double.IsFinite(price))
+        {
+            return null;
+        }
+
+        var policy = CurrentRatePolicy();
+        var allIn = string.Equals(
+            TryGetPreference(SettingsPreferences.ElectricityProvider, "other"),
+            "tibber", StringComparison.OrdinalIgnoreCase);
+        var retailPrice = allIn || !CurrencyCode.Same(currency, "SEK")
+            ? price
+            : policy.RetailPrice(price);
+        return new ChargingPriceContext(price, retailPrice, currency,
+            allIn ? "tibber-all-in" : "spot");
     }
 }

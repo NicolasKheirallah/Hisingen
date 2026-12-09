@@ -1,0 +1,1 @@
+- **Check remote-command grants per provider and command so Polestar charging, timers and software controls work with the ordinary read grant, while Polestar locks/climate/windows still require command authorization and Volvo climate keeps the standard read grant.** Covered by the focused regression tests and review.

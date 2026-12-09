@@ -1,0 +1,1 @@
+- **Respect each Car data feature's own switch and show lock, window and software controls only when the command authority admits them.** Every section now has an explicit feature/content gate, and Car command cards route through the same authority, owner challenge and provider sink as Now and Plan.

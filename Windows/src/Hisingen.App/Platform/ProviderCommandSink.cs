@@ -27,12 +27,13 @@ public sealed class ProviderCommandSink : IProviderCommandSink
     {
         this.volvo = volvo ?? new VolvoCommandSink();
         this.polestar = polestar ?? new PolestarCommandSink();
-        // The default gates are explicit rather than assumed: a missing account, a read-only
-        // grant or an uncatalogued command still refuses before any provider is called. The
-        // router and authority remain the source of truth for per-vehicle capabilities.
+        // The default gates are explicit rather than assumed: a missing account or an uncatalogued
+        // command still refuses before any provider is called. The router passes the exact grant
+        // the provider-aware catalog selected; a read grant is admitted here for Polestar charging,
+        // timers and OTA, while each sink still refuses a read grant for a write-only invocation.
         this.policy = policy ?? new ProviderCommandSinkPolicy(
             (scope, _) => !string.IsNullOrWhiteSpace(scope.AccountId),
-            (_, grant) => grant == CredentialGrant.Write,
+            (_, grant) => grant is CredentialGrant.Read or CredentialGrant.Write,
             (_, command) => ProviderCommandCatalog.Binding(command) is not null,
             LegacyAsync);
     }

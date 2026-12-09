@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+using Hisingen.Domain;
 using Hisingen.Persistence.Export;
 using Hisingen.Persistence.History;
 using Hisingen.Persistence.Preferences;
@@ -10,6 +12,8 @@ namespace Hisingen.Persistence.Tests;
 public sealed class LocalDataBackupTests
 {
     private static readonly TripHistoryScope Scope = new("volvo", "account-1", "BACKUP-VIN");
+    private static readonly PreferenceDescriptor<string> Ownership = new(
+        VehicleOwnership.PreferenceKey, string.Empty, value => value);
     private string root = null!;
     private string historyPath = null!;
     private string preferencesPath = null!;
@@ -176,5 +180,355 @@ public sealed class LocalDataBackupTests
         Assert.IsTrue(tyre.Contains("\"position\":\"frontLeft\"", StringComparison.Ordinal));
         Assert.IsFalse(tyre.Contains("BACKUP-VIN", StringComparison.Ordinal),
             "The scope owns the VIN; a payload must not repeat it.");
+    }
+
+    [TestMethod]
+    public void AMacSessionKeepsCurrencyPlaceChargeSummaryAndTariffFields()
+    {
+        var history = new VehicleHistoryStore(historyPath);
+        var trips = new TripHistoryStore(Path.Combine(root, "trips.sqlite3"));
+        var started = new DateTimeOffset(2026, 5, 1, 8, 0, 0, TimeSpan.Zero);
+        var backup = MacBackup(includesCoordinates: true);
+        backup["chargingSessions"]!.AsArray().Add(new JsonObject
+        {
+            ["vin"] = "BACKUP-VIN",
+            ["startedAt"] = started.ToString("O"),
+            ["endedAt"] = started.AddHours(1).ToString("O"),
+            ["startSoc"] = 18,
+            ["endSoc"] = 82,
+            ["energyKwh"] = 45.5,
+            ["peakKw"] = 151.2,
+            ["averageKw"] = 61.4,
+            ["locationName"] = "Home",
+            ["lifecycle"] = "completed",
+            ["completionReason"] = "target_reached",
+            ["energySource"] = "observed_power_integration",
+            ["confidence"] = "high",
+            ["sampleCoverage"] = 0.92,
+            ["usableCapacityKwh"] = 78,
+            ["tariffPricePerKwh"] = 1.25,
+            ["nightTariffEnabled"] = true,
+            ["nightTariffPricePerKwh"] = 0.85,
+            ["nightTariffStartHour"] = 22,
+            ["nightTariffEndHour"] = 6,
+            ["estimatedCost"] = 56.9,
+            ["currency"] = "SEK",
+            ["targetSoc"] = 80,
+            ["summaryVersion"] = 2,
+            ["wallboxChargerID"] = "wb-1",
+            ["wallboxEnergyKwh"] = 46.2,
+            ["wallboxEnergySource"] = "metered",
+            ["wallboxMeasuredAt"] = started.AddHours(1).ToString("O"),
+            ["wallboxCost"] = 58.3,
+            ["wallboxCostMethod"] = "metered",
+            ["wallboxPriceSource"] = "spot",
+            ["place"] = "public"
+        });
+        backup["telemetry"]!.AsArray().Add(new JsonObject
+        {
+            ["vin"] = "BACKUP-VIN",
+            ["timestamp"] = started.ToString("O"),
+            ["odometerKm"] = 12000,
+            ["averageConsumption"] = 18.5,
+            ["unit"] = "kWh"
+        });
+        backup["chargingSamples"]!.AsArray().Add(new JsonObject
+        {
+            ["vin"] = "BACKUP-VIN",
+            ["sessionId"] = "mac-database-session",
+            ["timestamp"] = started.AddMinutes(10).ToString("O"),
+            ["soc"] = 40,
+            ["powerKw"] = 11,
+            ["voltageVolts"] = 230,
+            ["currentAmps"] = 16,
+            ["chargingType"] = "AC"
+        });
+
+        var imported = LocalDataBackup.ImportMacHistory(
+            backup.ToJsonString(), "volvo", "account-1", history, trips);
+
+        Assert.IsTrue(imported.Imported);
+        Assert.AreEqual(1, imported.Sessions);
+        var session = JsonNode.Parse(
+            history.Read(Scope, HistoryKind.ChargingSession).Single().Payload)!.AsObject();
+        Assert.AreEqual("SEK", session["currencySymbol"]!.GetValue<string>());
+        Assert.AreEqual("SEK", session["currency"]!.GetValue<string>());
+        Assert.AreEqual("public", session["place"]!.GetValue<string>());
+        Assert.AreEqual("Home", session["locationName"]!.GetValue<string>());
+        Assert.AreEqual(18d, session["startSoc"]!.GetValue<double>(), 1e-9);
+        Assert.AreEqual(82d, session["endSoc"]!.GetValue<double>(), 1e-9);
+        Assert.AreEqual(151.2d, session["peakKw"]!.GetValue<double>(), 1e-9);
+        Assert.AreEqual(61.4d, session["averageKw"]!.GetValue<double>(), 1e-9);
+        Assert.AreEqual("high", session["confidence"]!.GetValue<string>());
+        Assert.AreEqual(0.92d, session["sampleCoverage"]!.GetValue<double>(), 1e-9);
+        Assert.AreEqual(80d, session["targetSoc"]!.GetValue<double>(), 1e-9);
+        Assert.AreEqual(1.25d, session["tariffPricePerKwh"]!.GetValue<double>(), 1e-9);
+        Assert.IsTrue(session["nightTariffEnabled"]!.GetValue<bool>());
+        Assert.AreEqual(0.85d, session["nightTariffPricePerKwh"]!.GetValue<double>(), 1e-9);
+        Assert.AreEqual(22, session["nightTariffStartHour"]!.GetValue<int>());
+        Assert.AreEqual(6, session["nightTariffEndHour"]!.GetValue<int>());
+        Assert.AreEqual(56.9d, session["storedCost"]!.GetValue<double>(), 1e-9);
+        Assert.AreEqual(78d, session["usableCapacityKwh"]!.GetValue<double>(), 1e-9);
+        Assert.AreEqual("observed_power_integration", session["energySource"]!.GetValue<string>());
+        Assert.AreEqual("target_reached", session["completionReason"]!.GetValue<string>());
+        Assert.AreEqual("completed", session["lifecycleState"]!.GetValue<string>());
+        Assert.AreEqual(2, session["summaryVersion"]!.GetValue<int>());
+        Assert.AreEqual("wb-1", session["wallboxChargerID"]!.GetValue<string>());
+        Assert.AreEqual(46.2d, session["wallboxEnergyKwh"]!.GetValue<double>(), 1e-9);
+        Assert.AreEqual(58.3d, session["wallboxCost"]!.GetValue<double>(), 1e-9);
+        Assert.AreEqual("metered", session["wallboxCostMethod"]!.GetValue<string>());
+        Assert.AreEqual("spot", session["wallboxPriceSource"]!.GetValue<string>());
+
+        var telemetry = JsonNode.Parse(
+            history.Read(Scope, HistoryKind.ConsumptionUnit).Single().Payload)!.AsObject();
+        Assert.AreEqual("kWh", telemetry["averageConsumptionUnit"]!.GetValue<string>());
+
+        var sample = JsonNode.Parse(
+            history.Read(Scope, HistoryKind.ChargingSample).Single().Payload)!.AsObject();
+        Assert.AreEqual(session["id"]!.GetValue<string>(), sample["sessionId"]!.GetValue<string>());
+        Assert.AreEqual(11000d, sample["powerWatts"]!.GetValue<double>(), 1e-9);
+        Assert.AreEqual("AC", sample["chargingType"]!.GetValue<string>());
+    }
+
+    [TestMethod]
+    public void OpenWarningsAmbientTemperatureStoredCostAndInvalidOwnershipKeepTheirState()
+    {
+        var history = new VehicleHistoryStore(historyPath);
+        var trips = new TripHistoryStore(Path.Combine(root, "trips.sqlite3"));
+        var at = new DateTimeOffset(2026, 5, 1, 8, 0, 0, TimeSpan.Zero);
+        var json = $$"""
+            {
+              "schema": "hisingen-backup-v1",
+              "warningEvents": [{"vin":"BACKUP-VIN","warning":"washerFluid",
+                "firstSeen":"{{at:O}}"}],
+              "telemetry": [{"vin":"BACKUP-VIN","timestamp":"{{at:O}}",
+                "odometerKm":12000,"ambientTempC":-3.5}],
+              "chargingSessions": [{"vin":"BACKUP-VIN","startedAt":"{{at:O}}",
+                "endedAt":"{{at.AddHours(1):O}}","energyKwh":10,
+                "estimatedCost":99,"storedCost":42,"currency":"SEK"}],
+              "ownership": [{"vin":"BACKUP-VIN","purchasePrice":300000}]
+            }
+            """;
+
+        var imported = LocalDataBackup.ImportMacHistory(
+            json, "volvo", "account-1", history, trips, fallbackVin: null);
+
+        var warning = JsonNode.Parse(
+            history.Read(Scope, HistoryKind.Warning).Single().Payload)!.AsObject();
+        Assert.IsTrue(warning["isOpen"]!.GetValue<bool>(),
+            "macOS omits clearedAt for an open warning.");
+        var telemetry = history.Read(Scope, HistoryKind.ConsumptionUnit).Single().Payload;
+        StringAssert.Contains(telemetry, "\"ambientTemperatureCelsius\":-3.5");
+        var session = JsonNode.Parse(
+            history.Read(Scope, HistoryKind.ChargingSession).Single().Payload)!.AsObject();
+        Assert.AreEqual(42d, session["storedCost"]!.GetValue<double>(), 1e-9,
+            "An explicit stored cost is not replaced by the estimate.");
+        Assert.AreEqual(99d, session["estimatedCost"]!.GetValue<double>(), 1e-9);
+        StringAssert.Contains(imported.Note ?? string.Empty, "ownership",
+            "A rejected ownership row is named, not silently dropped.");
+    }
+
+    [TestMethod]
+    public void ImportingTheSameMacBackupTwiceAddsNoDuplicateRows()
+    {
+        var history = new VehicleHistoryStore(historyPath);
+        var trips = new TripHistoryStore(Path.Combine(root, "trips.sqlite3"));
+        var preferences = new PreferencesStore(preferencesPath);
+        var at = new DateTimeOffset(2026, 5, 1, 8, 0, 0, TimeSpan.Zero);
+        var backup = MacBackup();
+        backup["chargingSessions"]!.AsArray().Add(new JsonObject
+        {
+            ["vin"] = "BACKUP-VIN",
+            ["startedAt"] = at.ToString("O"),
+            ["endedAt"] = at.AddHours(1).ToString("O"),
+            ["startSoc"] = 30,
+            ["endSoc"] = 70,
+            ["energyKwh"] = 30,
+            ["currency"] = "SEK",
+            ["place"] = "home"
+        });
+        backup["telemetry"]!.AsArray().Add(new JsonObject
+        {
+            ["vin"] = "BACKUP-VIN",
+            ["timestamp"] = at.ToString("O"),
+            ["odometerKm"] = 12000
+        });
+        backup["chargingSamples"]!.AsArray().Add(new JsonObject
+        {
+            ["vin"] = "BACKUP-VIN",
+            ["sessionId"] = "mac-database-session",
+            ["timestamp"] = at.AddMinutes(10).ToString("O"),
+            ["soc"] = 45,
+            ["powerKw"] = 11
+        });
+        backup["batteryHealth"]!.AsArray().Add(new JsonObject
+        {
+            ["vin"] = "BACKUP-VIN",
+            ["timestamp"] = at.ToString("O"),
+            ["odometerKm"] = 12000,
+            ["stateOfHealthPct"] = 94.5,
+            ["degradationPct"] = 5.5,
+            ["effectiveUsableKwh"] = 74,
+            ["measurementSource"] = "calculated-v2"
+        });
+        backup["airQuality"]!.AsArray().Add(new JsonObject
+        {
+            ["vin"] = "BACKUP-VIN",
+            ["timestamp"] = at.ToString("O"),
+            ["aqi"] = 32,
+            ["pm25"] = 6.5,
+            ["pm10"] = 11,
+            ["filterPercent"] = 80
+        });
+        backup["tyrePressure"]!.AsArray().Add(new JsonObject
+        {
+            ["vin"] = "BACKUP-VIN",
+            ["timestamp"] = at.ToString("O"),
+            ["position"] = "frontLeft",
+            ["kilopascals"] = 240,
+            ["referenceKilopascals"] = 250
+        });
+        backup["warningEvents"]!.AsArray().Add(new JsonObject
+        {
+            ["vin"] = "BACKUP-VIN",
+            ["warning"] = "washerFluid",
+            ["firstSeen"] = at.ToString("O"),
+            ["clearedAt"] = at.AddMinutes(5).ToString("O"),
+            ["detail"] = "Top up washer fluid"
+        });
+        backup["remoteCommands"]!.AsArray().Add(new JsonObject
+        {
+            ["vin"] = "BACKUP-VIN",
+            ["command"] = "lock",
+            ["status"] = "completed",
+            ["executedAt"] = at.ToString("O"),
+            ["durationMs"] = 180,
+            ["errorMessage"] = null
+        });
+        backup["connectivity"]!.AsArray().Add(new JsonObject
+        {
+            ["vin"] = "BACKUP-VIN",
+            ["timestamp"] = at.ToString("O"),
+            ["networkType"] = "LTE",
+            ["signalBars"] = 4,
+            ["wakeReason"] = "charging"
+        });
+        backup["cabinClimate"]!.AsArray().Add(new JsonObject
+        {
+            ["vin"] = "BACKUP-VIN",
+            ["timestamp"] = at.ToString("O"),
+            ["interiorCelsius"] = 21.5,
+            ["requestedCelsius"] = 22
+        });
+        backup["fuelEntries"]!.AsArray().Add(new JsonObject
+        {
+            ["vin"] = "BACKUP-VIN",
+            ["date"] = at.ToString("O"),
+            ["liters"] = 42.5,
+            ["pricePerLiter"] = 19.9,
+            ["odometerKm"] = 12010
+        });
+        backup["maintenanceEntries"]!.AsArray().Add(new JsonObject
+        {
+            ["vin"] = "BACKUP-VIN",
+            ["date"] = at.ToString("O"),
+            ["odometerKm"] = 12000,
+            ["kind"] = "service",
+            ["title"] = "Oil service",
+            ["notes"] = "Done",
+            ["cost"] = 1200
+        });
+        backup["ownership"]!.AsArray().Add(new JsonObject
+        {
+            ["vin"] = "BACKUP-VIN",
+            ["purchasePrice"] = 480000,
+            ["purchaseDate"] = "2024-03-01",
+            ["annualDeclinePercent"] = 12
+        });
+        var json = backup.ToJsonString();
+
+        var first = LocalDataBackup.ImportMacHistory(
+            json, "volvo", "account-1", history, trips, preferences: preferences);
+
+        Assert.IsTrue(first.Imported);
+        Assert.AreEqual(1, first.Sessions);
+        Assert.AreEqual(1, first.Telemetry);
+        Assert.AreEqual(1, first.ChargingSamples);
+        Assert.AreEqual(1, first.BatteryHealth);
+        Assert.AreEqual(1, first.AirQuality);
+        Assert.AreEqual(1, first.TyrePressure);
+        Assert.AreEqual(1, first.Warnings);
+        Assert.AreEqual(1, first.Connectivity);
+        Assert.AreEqual(1, first.CabinClimate);
+        Assert.AreEqual(1, first.Fuel);
+        Assert.AreEqual(1, first.Maintenance);
+        Assert.AreEqual(1, first.RemoteCommands);
+        Assert.AreEqual(1, first.Ownership);
+        Assert.AreEqual(13, first.Total);
+        Assert.AreEqual(1L, history.Count(Scope, HistoryKind.ChargingSession));
+        Assert.AreEqual(1L, history.Count(Scope, HistoryKind.ChargingSample));
+        Assert.AreEqual(1L, history.Count(Scope, HistoryKind.ConsumptionUnit));
+        Assert.AreEqual(1L, history.Count(Scope, HistoryKind.Health));
+        Assert.AreEqual(1L, history.Count(Scope, HistoryKind.AirQuality));
+        Assert.AreEqual(1L, history.Count(Scope, HistoryKind.TyrePressure));
+        Assert.AreEqual(1L, history.Count(Scope, HistoryKind.Warning));
+        Assert.AreEqual(1L, history.Count(Scope, HistoryKind.Activity));
+        Assert.AreEqual(1L, history.Count(Scope, HistoryKind.Connectivity));
+        Assert.AreEqual(1L, history.Count(Scope, HistoryKind.CabinClimate));
+        Assert.AreEqual(1L, history.Count(Scope, HistoryKind.Fuel));
+        Assert.AreEqual(1L, history.Count(Scope, HistoryKind.Maintenance));
+        var storedOwnership = preferences.Get(Ownership, PreferenceScope.Vehicle("BACKUP-VIN"));
+        StringAssert.Contains(storedOwnership, "\"PurchasePrice\":480000");
+        StringAssert.Contains(storedOwnership, "\"PurchaseDate\":\"2024-03-01\"");
+        StringAssert.Contains(storedOwnership, "\"AnnualDeclinePercent\":12");
+
+        var warning = JsonNode.Parse(
+            history.Read(Scope, HistoryKind.Warning).Single().Payload)!.AsObject();
+        Assert.IsFalse(warning["isOpen"]!.GetValue<bool>());
+        Assert.AreEqual("cleared", warning["status"]!.GetValue<string>());
+        Assert.AreEqual(at.AddMinutes(5).ToString("O"),
+            warning["clearedAt"]!.GetValue<string>());
+        Assert.AreEqual("Top up washer fluid", warning["detail"]!.GetValue<string>());
+        var air = JsonNode.Parse(
+            history.Read(Scope, HistoryKind.AirQuality).Single().Payload)!.AsObject();
+        Assert.AreEqual(80d, air["filterPercent"]!.GetValue<double>(), 1e-9);
+        Assert.AreEqual(80d, air["filterRemainingPercent"]!.GetValue<double>(), 1e-9);
+
+        var second = LocalDataBackup.ImportMacHistory(
+            json, "volvo", "account-1", history, trips, preferences: preferences);
+
+        Assert.IsNull(second.Error);
+        Assert.AreEqual(0, second.Total);
+        Assert.AreEqual(0, second.RemoteCommands);
+        Assert.AreEqual(0, second.Ownership);
+        Assert.AreEqual(1L, history.Count(Scope, HistoryKind.ChargingSession));
+        Assert.AreEqual(1L, history.Count(Scope, HistoryKind.ChargingSample));
+        Assert.AreEqual(1L, history.Count(Scope, HistoryKind.ConsumptionUnit));
+        Assert.AreEqual(1L, history.Count(Scope, HistoryKind.Health));
+        Assert.AreEqual(1L, history.Count(Scope, HistoryKind.AirQuality));
+        Assert.AreEqual(1L, history.Count(Scope, HistoryKind.TyrePressure));
+        Assert.AreEqual(1L, history.Count(Scope, HistoryKind.Warning));
+        Assert.AreEqual(1L, history.Count(Scope, HistoryKind.Activity));
+        Assert.AreEqual(1L, history.Count(Scope, HistoryKind.Connectivity));
+        Assert.AreEqual(1L, history.Count(Scope, HistoryKind.CabinClimate));
+        Assert.AreEqual(1L, history.Count(Scope, HistoryKind.Fuel));
+        Assert.AreEqual(1L, history.Count(Scope, HistoryKind.Maintenance));
+    }
+
+    private static JsonObject MacBackup(bool includesCoordinates = false)
+    {
+        var root = new JsonObject
+        {
+            ["schema"] = HistoryBackupValidator.Schema,
+            ["exportedAt"] = "2026-05-02T00:00:00Z",
+            ["includesCoordinates"] = includesCoordinates,
+            ["provenance"] = HistoryBackupValidator.MacOsProvenance
+        };
+        foreach (var collection in HistoryBackupValidator.Collections)
+        {
+            root[collection] = new JsonArray();
+        }
+
+        return root;
     }
 }

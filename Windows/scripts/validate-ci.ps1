@@ -74,6 +74,7 @@ try {
     )
 
     $assemblies = @(
+        'tests/Hisingen.App.Tests/bin/x64/Release/net10.0-windows10.0.26100.0/win-x64/Hisingen.App.Tests.dll',
         'tests/Hisingen.Domain.Tests/bin/Release/net10.0/Hisingen.Domain.Tests.dll',
         'tests/Hisingen.Persistence.Tests/bin/Release/net10.0/Hisingen.Persistence.Tests.dll'
     )
@@ -85,10 +86,16 @@ try {
         "source_sha=$sourceSha"
         'selection=deterministic Windows contract tests'
         "assemblies=$($assemblies -join ',')"
-        'filters=FullyQualifiedName~Hisingen.Domain.Tests,FullyQualifiedName~Hisingen.Persistence.Tests'
+        'filters=FullyQualifiedName~Hisingen.App.Tests,FullyQualifiedName~Hisingen.Domain.Tests,FullyQualifiedName~Hisingen.Persistence.Tests'
         'minimum_expected_tests=1 per assembly'
     ) | Set-Content -LiteralPath (Join-Path $artifacts 'windows-contract-test-selection.txt') `
         -Encoding ascii
+    Invoke-WindowsLane @(
+        'test', '--project', 'tests/Hisingen.App.Tests', '-c', 'Release', '-p:Platform=x64',
+        '--no-build',
+        '--', '--filter', 'FullyQualifiedName~Hisingen.App.Tests',
+        '--minimum-expected-tests', '1'
+    )
     Invoke-WindowsLane @(
         'test', '--project', 'tests/Hisingen.Domain.Tests', '-c', 'Release', '--no-build',
         '--', '--filter', 'FullyQualifiedName~Hisingen.Domain.Tests',

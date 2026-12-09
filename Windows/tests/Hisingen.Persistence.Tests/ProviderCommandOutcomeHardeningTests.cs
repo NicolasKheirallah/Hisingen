@@ -172,6 +172,9 @@ public sealed class ProviderCommandOutcomeHardeningTests
             new CredentialScope("volvo", VolvoScope.AccountId, CredentialGrant.Identity),
             "subject");
         store.Write(
+            new CredentialScope("volvo", VolvoScope.AccountId, CredentialGrant.Read),
+            "read-refresh");
+        store.Write(
             new CredentialScope("volvo", VolvoScope.AccountId, CredentialGrant.Write),
             JsonSerializer.Serialize(new
             {

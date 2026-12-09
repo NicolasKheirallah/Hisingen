@@ -1790,14 +1790,13 @@ public sealed class VolvoProvider
         VolvoRequestScope scope, CancellationToken cancellationToken = default)
     {
         var grantedScopes = StoredCommandScopes(scope.AccountId);
-        if (grantedScopes.Count == 0)
-        {
-            return new HashSet<CommandCase>();
-        }
-
         var advertised = await DiscoverCommandsAsync(scope, cancellationToken).ConfigureAwait(false);
-        return advertised.Where(command => CommandScope(command) is { } required
-            && grantedScopes.Contains(required, StringComparer.Ordinal)).ToHashSet();
+        // Cabin climate rides on the standard read scope, which every Volvo sign-in carries.
+        // A restricted scope still needs its separately approved command grant.
+        return advertised.Where(command =>
+            command is CommandCase.StartClimate or CommandCase.StopClimate
+            || (CommandScope(command) is { } required
+                && grantedScopes.Contains(required, StringComparer.Ordinal))).ToHashSet();
     }
 
     public IReadOnlyList<string> StoredCommandScopes(string accountId)
@@ -1867,8 +1866,13 @@ public sealed class VolvoProvider
             var advertised = await DiscoverCommandsAsync(new VolvoRequestScope(scope.AccountId, scope.Vin),
                 cancellationToken).ConfigureAwait(false);
             if (!advertised.Contains(match.Key)) return new ProviderDelivery(false, null, "unsupported");
-            var token = await CommandAccessTokenAsync(scope.AccountId, required, cancellationToken).ConfigureAwait(false);
-            if (token is null) return new ProviderDelivery(false, null, "write_grant_required");
+            var requiresWrite = match.Key is not (CommandCase.StartClimate or CommandCase.StopClimate);
+            var token = requiresWrite
+                ? await CommandAccessTokenAsync(scope.AccountId, required, cancellationToken).ConfigureAwait(false)
+                : await AccessTokenAsync(scope.AccountId, null, cancellationToken).ConfigureAwait(false);
+            if (token is null)
+                return new ProviderDelivery(false, null,
+                    requiresWrite ? "write_grant_required" : "read_grant_required");
             long capturedEpoch;
             lock (gate) { capturedEpoch = epoch; }
             await commandSendGate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -1883,7 +1887,7 @@ public sealed class VolvoProvider
                 lock (gate)
                 {
                     if (epoch != capturedEpoch || credentials.Read(new CredentialScope(options.ProviderName,
-                            scope.AccountId, CredentialGrant.Write)) is null)
+                            scope.AccountId, requiresWrite ? CredentialGrant.Write : CredentialGrant.Read)) is null)
                         return new ProviderDelivery(false, null, "session_changed");
                 }
                 cancellationToken.ThrowIfCancellationRequested();

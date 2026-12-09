@@ -502,11 +502,11 @@ public sealed class TibberPriceClient
         var body = JsonSerializer.Serialize(new
         {
             start = TimeZoneInfo.ConvertTime(from, zone).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-            end = TimeZoneInfo.ConvertTime(to, zone).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-            return_response = true
+            end = TimeZoneInfo.ConvertTime(to, zone).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)
         });
         var json = await RequestAsync(
-            homeAssistantBase!, "POST", HomeAssistantPricesPath, body, CurrentToken(), cancellationToken)
+            homeAssistantBase!, "POST", HomeAssistantPricesPath + "?return_response", body,
+            CurrentToken(), cancellationToken)
             .ConfigureAwait(false);
         return ParseHomeAssistantResponse(json, home);
     }

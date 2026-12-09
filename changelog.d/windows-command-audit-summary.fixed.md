@@ -1,0 +1,1 @@
+- **Count confirmed, completed and successful command receipts as successes, and show failures, latency and per-command totals in Log.** Covered by the focused regression tests and review.

@@ -57,6 +57,25 @@ public sealed class PolestarProviderTests
     }
 
     [TestMethod]
+    public async Task AReadOnlySignInCanUseChargeCommandsButNotInvocationCommands()
+    {
+        var store = new InMemoryCredentialStore();
+        var transport = new FakeTransport((uri, body) => CommandIdentityResponse(uri) ?? TokenResponse(uri, body));
+        var provider = Create(transport, store, new TokenLifecycle(Policy));
+        var readRequest = provider.BeginSignIn(PolestarMode.Consumer, Account, ReadRedirect, CredentialGrant.Read);
+        Assert.IsTrue((await provider.CompleteSignIn(readRequest, Callback(readRequest, "code-read"))).Accepted);
+        Assert.IsNull(store.Read(WriteScope));
+
+        var tokens = await provider.CommandTokensAsync(Account, needsCommandClient: false);
+
+        Assert.IsFalse(string.IsNullOrWhiteSpace(tokens.AccessToken));
+        Assert.IsNull(tokens.CommandToken,
+            "Charging, timers and OTA use the ordinary session token.");
+        await Assert.ThrowsExactlyAsync<PolestarProviderException>(
+            () => provider.CommandTokensAsync(Account, needsCommandClient: true));
+    }
+
+    [TestMethod]
     public async Task ACommandSignInForAnotherAccountDoesNotReplaceTheExistingGrant()
     {
         var store = new InMemoryCredentialStore();
@@ -485,7 +504,7 @@ public sealed class PolestarProviderTests
         var transport = new FakeTransport((uri, _) =>
         {
             if (uri.AbsolutePath.EndsWith("/telemetry/location", StringComparison.Ordinal)
-                || uri.AbsolutePath.EndsWith("/telemetry/charge-locations", StringComparison.Ordinal))
+                || uri.AbsolutePath.EndsWith("/charging/charge-locations", StringComparison.Ordinal))
             {
                 return PolestarHttpResponse.Json(200, "{\"data\":{\"vin\":\"YSMVSEDE6PL147228\"}}");
             }
@@ -500,7 +519,7 @@ public sealed class PolestarProviderTests
         // A location read also serves the saved charge locations, matching the macOS bundle.
         Assert.AreEqual(2, transport.Calls.Count);
         Assert.IsTrue(transport.Calls.Any(uri => uri.AbsolutePath.EndsWith("/telemetry/location", StringComparison.Ordinal)));
-        Assert.IsTrue(transport.Calls.Any(uri => uri.AbsolutePath.EndsWith("/telemetry/charge-locations", StringComparison.Ordinal)));
+        Assert.IsTrue(transport.Calls.Any(uri => uri.AbsolutePath.EndsWith("/charging/charge-locations", StringComparison.Ordinal)));
     }
 
     [TestMethod]

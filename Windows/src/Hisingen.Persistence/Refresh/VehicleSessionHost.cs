@@ -102,6 +102,7 @@ public sealed class VehicleSessionHost
     private readonly Func<DateTimeOffset> now;
     private readonly IProtectedCredentialStore? credentials;
     private readonly Func<string, string, bool>? restoreGate;
+    private readonly Func<TripHistoryScope, IReadOnlyList<PlannerPriceSlot>>? priceSlots;
 
     public VehicleSessionHost(
         ProviderRegistry providers,
@@ -113,7 +114,8 @@ public sealed class VehicleSessionHost
         CommandReceiptStore receipts,
         Func<DateTimeOffset>? now = null,
         IProtectedCredentialStore? credentials = null,
-        Func<string, string, bool>? restoreGate = null)
+        Func<string, string, bool>? restoreGate = null,
+        Func<TripHistoryScope, IReadOnlyList<PlannerPriceSlot>>? priceSlots = null)
     {
         this.providers = providers ?? throw new ArgumentNullException(nameof(providers));
         this.recorder = recorder ?? throw new ArgumentNullException(nameof(recorder));
@@ -125,6 +127,7 @@ public sealed class VehicleSessionHost
         this.now = now ?? (() => DateTimeOffset.UtcNow);
         this.credentials = credentials;
         this.restoreGate = restoreGate;
+        this.priceSlots = priceSlots;
         ResumeInterruptedErases(history.ResumePendingErases);
         ResumeInterruptedErases(trips.ResumePendingErases);
     }
@@ -183,6 +186,11 @@ public sealed class VehicleSessionHost
         if (usable && refresh is not null)
         {
             recorded = recorder.Record(refresh, snapshot!.Value);
+            if (recorded && preferences.Get(PreferenceKeys.StoreChargingHistory)
+                && priceSlots?.Invoke(scope) is { Count: > 0 } prices)
+            {
+                history.BackfillSpotCosts(scope, prices);
+            }
         }
 
         return new SessionRefreshResult(

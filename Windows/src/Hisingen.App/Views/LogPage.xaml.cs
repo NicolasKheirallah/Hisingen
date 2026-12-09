@@ -18,7 +18,6 @@ namespace Hisingen.App.Views;
 /// </summary>
 public sealed partial class LogPage : Page
 {
-    private const int MaxRows = LogPeriodViewState.MaxRows;
     private static string NotReported => Text("LogNotReported", "Not reported by this vehicle");
 
     private static readonly ElectricityRatePolicy NeutralPolicy =
@@ -103,6 +102,9 @@ public sealed partial class LogPage : Page
     private TabComposition composition = TabComposition.Default;
     private ElectricityRatePolicy ratePolicy = NeutralPolicy;
     private double fallbackPricePerKwh;
+    private string costCurrency = "SEK";
+    private bool priceSlotsAreAllIn;
+    private IReadOnlyList<PlannerPriceSlot> priceSlots = [];
 
     /// <summary>Totals for one set of records. Unknown values stay null; the average uses only priced energy.</summary>
     private sealed record PeriodTotals(
@@ -111,7 +113,8 @@ public sealed partial class LogPage : Page
         double? Cost,
         double DistanceKm,
         bool HasKnownEnergy,
-        double? DrivingKwhPer100Km)
+        double? DrivingKwhPer100Km,
+        string? Currency)
     {
         public double? AverageRate => Cost is { } total && PricedKwh > 0 ? total / PricedKwh : null;
     }
@@ -243,11 +246,35 @@ public sealed partial class LogPage : Page
     /// policy as the planner: a metered charger total wins, then the session's own spot/stored
     /// price, then the fixed tariff.
     /// </summary>
-    public void ApplyCostPolicy(ElectricityRatePolicy policy, double fixedPricePerKwh)
+    /// <summary>
+    /// Money in the currency the total was actually priced in. When it differs from the configured
+    /// display currency the ISO code is shown instead of the configured symbol, so a EUR total is
+    /// never labelled as kronor.
+    /// </summary>
+    private string Money(double amount, string? currency)
+    {
+        var configured = CurrencyCode.Normalize(format.CurrencySymbol, "SEK");
+        var resolved = CurrencyCode.Normalize(currency, configured);
+        return CurrencyCode.Same(configured, resolved)
+            ? format.FormatCurrency(amount)
+            : (format with { CurrencySymbol = resolved }).FormatCurrency(amount);
+    }
+
+    public void ApplyCostPolicy(
+        ElectricityRatePolicy policy, double fixedPricePerKwh, string? currency = null)
     {
         ratePolicy = policy;
         fallbackPricePerKwh = double.IsFinite(fixedPricePerKwh) && fixedPricePerKwh >= 0
             ? fixedPricePerKwh : 0;
+        costCurrency = CurrencyCode.Normalize(currency, format.CurrencySymbol);
+        Recompute();
+        Refresh();
+    }
+
+    public void ApplyPriceSlots(IReadOnlyList<PlannerPriceSlot>? slots, bool allIn = false)
+    {
+        priceSlots = slots ?? [];
+        priceSlotsAreAllIn = allIn || !CurrencyCode.Same(costCurrency, "SEK");
         Recompute();
         Refresh();
     }

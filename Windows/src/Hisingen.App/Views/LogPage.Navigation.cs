@@ -391,7 +391,7 @@ public sealed partial class LogPage
             _ => HistoryInsights.SessionPriceSelection.All
         };
         var priced = HistoryInsights.FilterSessionsByPrice(
-            source, ratePolicy, fallbackPricePerKwh, format.CurrencySymbol, selection);
+            source, ratePolicy, fallbackPricePerKwh, costCurrency, selection);
         return priced.Where(session =>
         {
             if (sessionSearch.Length > 0)

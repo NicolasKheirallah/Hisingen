@@ -1,0 +1,1 @@
+- **Add `routines`, `chargers`, `vehicles` and `export sessions` to the command line.** Covered by the focused regression tests and review.

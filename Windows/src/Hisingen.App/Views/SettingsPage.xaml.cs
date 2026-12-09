@@ -387,12 +387,9 @@ public sealed partial class SettingsPage : UserControl
         return section.Content;
     }
 
-    private UIElement RemoteControlsPanel()
-    {
-        var section = new RemoteAuthorizationSection(serviceContext, preferences);
-        localSections.Add(section);
-        return Panel(RemoteFeaturesPanel(), section.Content);
-    }
+    private UIElement RemoteControlsPanel() => Panel(
+        RemoteFeaturesPanel(),
+        panelBuilder.Build("remoteAuthorization")!);
 
     internal void RefreshRemoteStatus()
     {

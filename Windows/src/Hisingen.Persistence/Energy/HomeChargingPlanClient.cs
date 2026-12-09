@@ -110,7 +110,7 @@ public sealed class HomeChargingPlanClient
         string json;
         try
         {
-            json = await client.CallServiceAsync(
+            json = await client.CallServiceForResponseAsync(
                 ComponentDomain, ServiceName(service), body, cancellationToken).ConfigureAwait(false);
         }
         catch (HomeAssistantException error)
@@ -175,7 +175,8 @@ public sealed class HomeChargingPlanClient
 
     /// <summary>
     /// The service body. Only the two plan-creating services carry a plan; the control services
-    /// name the charger alone, so they cannot rewrite a stored plan by accident.
+    /// name the charger alone, so they cannot rewrite a stored plan by accident. The response flag
+    /// travels on the request URI, not in this body.
     /// </summary>
     public static string BuildBody(
         HomeChargingPlanService service, HomeChargingPlanRequest request, HomeChargerEntityMap? entities)
@@ -185,7 +186,6 @@ public sealed class HomeChargingPlanClient
         using (var writer = new Utf8JsonWriter(stream))
         {
             writer.WriteStartObject();
-            writer.WriteBoolean("return_response", true);
             if (service is HomeChargingPlanService.PreviewPlan or HomeChargingPlanService.SubmitPlan)
             {
                 if (entities is null)

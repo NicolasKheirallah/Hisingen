@@ -17,6 +17,7 @@ internal sealed class RemoteAuthorizationSection : IDisposable
         this.context = context;
         this.preferences = preferences;
         context.RemoteStatusChanged += Refresh;
+        context.Changed += Refresh;
 
         var restricted = SettingsUi.Toggle(
             SettingsUi.Loc(
@@ -50,7 +51,11 @@ internal sealed class RemoteAuthorizationSection : IDisposable
 
     public UIElement Content { get; }
 
-    public void Dispose() => context.RemoteStatusChanged -= Refresh;
+    public void Dispose()
+    {
+        context.RemoteStatusChanged -= Refresh;
+        context.Changed -= Refresh;
+    }
 
     private void Refresh()
     {

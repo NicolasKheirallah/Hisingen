@@ -1,0 +1,1 @@
+- **Run deterministic App-level tests for Car projection, Car command availability and Settings navigation.** The new WinUI test project is part of the solution and the Windows CI selection, so page wiring and search destinations can fail a build instead of relying on a manual check alone.

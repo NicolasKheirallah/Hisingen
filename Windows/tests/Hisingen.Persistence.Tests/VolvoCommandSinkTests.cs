@@ -75,6 +75,38 @@ public sealed class VolvoCommandSinkTests
     }
 
     [TestMethod]
+    public async Task ClimateAcceptsTheReadGrantWhileALockStillNeedsWrite()
+    {
+        var calls = 0;
+        var sink = new VolvoCommandSink(new Dictionary<CommandCase, VolvoCommandEndpoint>
+        {
+            [CommandCase.StartClimate] = new("climatization-start"),
+            [CommandCase.Lock] = new("lock")
+        }, (_, _, _, _) =>
+        {
+            calls++;
+            return Task.FromResult(new ProviderDelivery(true, "receipt", null));
+        });
+
+        var climate = await sink.SendAsync(CommandCase.StartClimate, Scope,
+            new Dictionary<string, string>(), CredentialGrant.Read, CancellationToken.None);
+        Assert.IsTrue(climate.Accepted);
+        Assert.AreEqual(1, calls);
+
+        var lockWithRead = await sink.SendAsync(CommandCase.Lock, Scope,
+            new Dictionary<string, string>(), CredentialGrant.Read, CancellationToken.None);
+        Assert.IsFalse(lockWithRead.Accepted);
+        Assert.IsNull(lockWithRead.RemoteReceipt);
+        Assert.AreEqual("write_grant_required", lockWithRead.Error);
+        Assert.AreEqual(1, calls);
+
+        var lockWithWrite = await sink.SendAsync(CommandCase.Lock, Scope,
+            new Dictionary<string, string>(), CredentialGrant.Write, CancellationToken.None);
+        Assert.IsTrue(lockWithWrite.Accepted);
+        Assert.AreEqual(2, calls);
+    }
+
+    [TestMethod]
     public async Task UnknownTransportOutcomeIsNotReportedAsARefusal()
     {
         var sink = new VolvoCommandSink(new Dictionary<CommandCase, VolvoCommandEndpoint>

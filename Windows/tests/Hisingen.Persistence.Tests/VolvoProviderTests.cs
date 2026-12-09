@@ -793,6 +793,38 @@ public sealed class VolvoProviderTests
     }
 
     [TestMethod]
+    public async Task AReadOnlyVolvoSignInDiscoversAndSendsClimateWithoutACommandGrant()
+    {
+        var provider = NewProvider(out var transport, out var store, out _);
+        await SignInAsync(provider, transport);
+        Assert.IsNull(store.Read(new CredentialScope("volvo", Account, CredentialGrant.Write)));
+
+        transport.Set("/command-list", Ok("""
+            {"data":[{"command":"climatization-start"},{"command":"lock"}]}
+            """));
+        var commands = await provider.DiscoverAuthorizedCommandsAsync(
+            new VolvoRequestScope(Account, FixtureVin));
+        CollectionAssert.AreEquivalent(
+            new[] { CommandCase.StartClimate },
+            commands.ToArray(),
+            "Climate rides the standard read scope; lock needs its restricted grant.");
+
+        transport.Set("/command/climatization-start", Ok("""{"data":{"invokeStatus":"COMPLETED"}}"""));
+        transport.Set("/command/lock", Ok("""{"data":{"invokeStatus":"COMPLETED"}}"""));
+        var sink = provider.CreateCommandSink();
+        var scope = new TripHistoryScope("volvo", Account, FixtureVin);
+        var climate = await sink.SendAsync(CommandCase.StartClimate, scope,
+            new Dictionary<string, string>(), CredentialGrant.Read, CancellationToken.None);
+        var locked = await sink.SendAsync(CommandCase.Lock, scope,
+            new Dictionary<string, string>(), CredentialGrant.Read, CancellationToken.None);
+
+        Assert.IsTrue(climate.Accepted);
+        Assert.IsFalse(locked.Accepted,
+            "A restricted lock scope still needs the command grant.");
+        StringAssert.Contains(locked.Error!, "write_grant_required");
+    }
+
+    [TestMethod]
     public async Task CommandEnrollmentRequiresTheSameAuthenticatedSubjectAndReturnedScopes()
     {
         var provider = NewProvider(out var transport, out var store, out _);
@@ -891,7 +923,7 @@ public sealed class VolvoProviderTests
             $"{Redirect}?code=write-code&state={commandSignIn.State}", commandSignIn.Verifier);
         Assert.IsTrue(provider.StoredCommandScopes(Account).Count > 0);
 
-        Assert.AreEqual(1, provider.SignOut(Account));
+        Assert.AreEqual(3, provider.SignOut(Account));
 
         Assert.IsNull(store.Read(new CredentialScope("volvo", Account, CredentialGrant.Read)));
         Assert.IsNull(store.Read(new CredentialScope("volvo", Account, CredentialGrant.Write)));

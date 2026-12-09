@@ -1217,9 +1217,13 @@ public sealed class PolestarLiveCommandSink : IProviderCommandSink
             return new ProviderDelivery(false, null, "wrong_provider");
         }
 
-        if (grant != Security.CredentialGrant.Write)
+        var requiredGrant = ProviderCommandCatalog.Binding(
+            PolestarProvider.ProviderName, command)?.Grant ?? Security.CredentialGrant.Write;
+        if (!ProviderCommandCatalog.SatisfiesGrant(grant, requiredGrant))
         {
-            return new ProviderDelivery(false, null, "write_grant_required");
+            return new ProviderDelivery(false, null, requiredGrant == Security.CredentialGrant.Write
+                ? "write_grant_required"
+                : "read_grant_required");
         }
 
         if (!Supports(command, scope))

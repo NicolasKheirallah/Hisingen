@@ -362,6 +362,23 @@ public sealed class ChargingCostSplitTests
         new(id, place, energy, wallboxCost, hasWallbox, spot, cost, tariff, currency);
 
     [TestMethod]
+    public void CurrencySymbolsAndCodesNormalizeBeforeComparison()
+    {
+        Assert.AreEqual("SEK", CurrencyCode.Normalize(" kr "));
+        Assert.AreEqual("SEK", CurrencyCode.Normalize("SEK"));
+        Assert.AreEqual("EUR", CurrencyCode.Normalize("€"));
+        Assert.AreNotEqual(CurrencyCode.Normalize("SEK"), CurrencyCode.Normalize("EUR"));
+
+        var split = ChargingCostSplit.Resolve(
+        [
+            Costed("home", ChargingSessionPlace.Home, 10, cost: 20, currency: "kr"),
+            Costed("public", ChargingSessionPlace.PublicCharging, 10, cost: 30, currency: "SEK")
+        ], FixedPolicy, fallbackPricePerKwh: 2, defaultCurrency: "kr");
+        Assert.IsNotNull(split);
+        Assert.AreEqual(50, split.TotalAmount, 1e-9);
+    }
+
+    [TestMethod]
     public void HomeAndPublicBucketsAddUpToTheTotal()
     {
         var split = ChargingCostSplit.Resolve(
@@ -373,7 +390,7 @@ public sealed class ChargingCostSplitTests
         ], FixedPolicy, fallbackPricePerKwh: 2, defaultCurrency: "kr");
 
         Assert.IsNotNull(split);
-        Assert.AreEqual("kr", split.Currency);
+        Assert.AreEqual("SEK", split.Currency);
         Assert.AreEqual(50.0, split.Home.Amount, 1e-9);
         Assert.AreEqual(30.0, split.Home.EnergyKwh, 1e-9);
         Assert.AreEqual(2, split.Home.SessionCount);
@@ -431,7 +448,7 @@ public sealed class ChargingCostSplitTests
         ], FixedPolicy, fallbackPricePerKwh: 2, defaultCurrency: "kr");
 
         Assert.IsNotNull(split);
-        Assert.AreEqual("kr", split.Currency);
+        Assert.AreEqual("SEK", split.Currency);
         Assert.AreEqual(60.0, split.TotalAmount, 1e-9);
     }
 
@@ -444,12 +461,13 @@ public sealed class ChargingCostSplitTests
             Costed("public", ChargingSessionPlace.PublicCharging, 10, cost: 3, currency: "€")
         ], FixedPolicy, fallbackPricePerKwh: 2, defaultCurrency: "kr"));
 
-        Assert.IsNull(ChargingCostSplit.Resolve(
+        var normalized = ChargingCostSplit.Resolve(
         [
             Costed("home", ChargingSessionPlace.Home, 10, cost: 20, currency: "kr"),
             Costed("public", ChargingSessionPlace.PublicCharging, 10, cost: 20, currency: "KR")
-        ], FixedPolicy, fallbackPricePerKwh: 2, defaultCurrency: "kr"),
-        "Currency symbols are matched exactly, as in the source.");
+        ], FixedPolicy, fallbackPricePerKwh: 2, defaultCurrency: "kr");
+        Assert.IsNotNull(normalized, "A symbol and its code are the same currency.");
+        Assert.AreEqual("SEK", normalized.Currency);
     }
 
     [TestMethod]
@@ -459,7 +477,7 @@ public sealed class ChargingCostSplitTests
             Array.Empty<PricedChargingSession>(), FixedPolicy, 2, "kr");
 
         Assert.IsNotNull(split);
-        Assert.AreEqual("kr", split.Currency);
+        Assert.AreEqual("SEK", split.Currency);
         Assert.AreEqual(0.0, split.TotalAmount, 1e-9);
         Assert.AreEqual(0.0, split.TotalEnergyKwh, 1e-9);
         Assert.AreEqual(0, split.TotalSessionCount);

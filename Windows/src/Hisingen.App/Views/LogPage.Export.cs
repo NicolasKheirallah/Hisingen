@@ -162,8 +162,8 @@ public sealed partial class LogPage
                     session.LocationName ?? string.Empty,
                     Number(HistoryInsights.SessionEnergy(session).Kwh),
                     HistoryInsights.SessionEnergy(session).Label,
-                    Number(ResolvedCost(session, format.CurrencySymbol)?.Amount),
-                    session.CurrencySymbol ?? format.CurrencySymbol,
+                    Number(ResolvedCost(session, costCurrency)?.Amount),
+                    ResolvedCost(session, costCurrency)?.Currency ?? costCurrency,
                     session.Note ?? string.Empty,
                     Number(session.OverstayFee),
                     session.IsActive ? "Active" : "Completed"

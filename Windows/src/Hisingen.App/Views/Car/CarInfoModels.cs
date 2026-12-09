@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Linq;
 using Hisingen.Domain;
 using Hisingen.Domain.Trips;
+using Hisingen.Persistence.Commands;
 
 namespace Hisingen.App.Views.Car;
 
@@ -246,6 +247,12 @@ public sealed record CarInfoDetails
     public IReadOnlyList<CarInfoCard>? Cards { get; init; }
 
     /// <summary>
+    /// The shared command authority's answer for the commands the Car surface offers. The host
+    /// supplies the authority report; the page never guesses that a car can be locked or updated.
+    /// </summary>
+    public CarCommandContext? Commands { get; init; }
+
+    /// <summary>
     /// What the provider says the vehicle can do. This is the provider's own advertised answer,
     /// not a list of categories that happened to arrive in the last reading.
     /// </summary>
@@ -459,6 +466,117 @@ public sealed class CarInfoSection
 
     public Microsoft.UI.Xaml.Visibility ReadingRowsVisibility =>
         TyreSchematicVisibility == Microsoft.UI.Xaml.Visibility.Visible
+            ? Microsoft.UI.Xaml.Visibility.Collapsed
+            : Microsoft.UI.Xaml.Visibility.Visible;
+}
+
+/// <summary>
+/// One command's answer from the shared authority. <see cref="CapabilitySupported"/> is the
+/// provider capability claim; <see cref="Available"/> additionally accounts for the remote
+/// opt-in, account scope, cooldown and any other authority block. Nothing here is inferred from
+/// the presence of a reading.
+/// </summary>
+public sealed record CarCommandAvailability(
+    CommandCase Command,
+    bool CapabilitySupported,
+    bool Available,
+    string? Reason);
+
+/// <summary>
+/// Everything the Car control cards need from the host: the authority's per-command answers,
+/// the reading that names the current lock/window/software state, and the feature switches.
+/// A null command context means no command path, never a permissive default.
+/// </summary>
+public sealed record CarCommandContext
+{
+    public bool SignedIn { get; init; }
+
+    /// <summary>True only when the shell attached its router, verifier and provider sink.</summary>
+    public bool HostAvailable { get; init; }
+
+    /// <summary>The authority's global remote-control opt-in, not one of the per-section switches.</summary>
+    public bool RemoteControlsOptedIn { get; init; }
+
+    /// <summary>Volvo reports the reduced-guard lock; other providers do not.</summary>
+    public bool VehicleIsVolvo { get; init; }
+
+    public IReadOnlySet<AppFeature> EnabledFeatures { get; init; } = new HashSet<AppFeature>();
+
+    public IReadOnlyDictionary<CommandCase, CarCommandAvailability> Commands { get; init; } =
+        new Dictionary<CommandCase, CarCommandAvailability>();
+
+    public bool? IsLocked { get; init; }
+
+    public bool? TailgateOpen { get; init; }
+
+    /// <summary>True when a side window is open or ajar, false when every side window is closed.</summary>
+    public bool? WindowsOpen { get; init; }
+
+    public string? SoftwareState { get; init; }
+
+    public string? SoftwareVersion { get; init; }
+
+    public DateTimeOffset? SoftwareScheduledAt { get; init; }
+}
+
+/// <summary>One button in a Car control card. Disabled actions always carry a readable reason.</summary>
+public sealed record CarCommandAction
+{
+    public CarCommandAction(
+        CommandCase command,
+        string label,
+        bool isEnabled,
+        string? reason,
+        IReadOnlyDictionary<string, string> parameters)
+    {
+        Command = command;
+        Label = label;
+        IsEnabled = isEnabled;
+        Reason = reason;
+        Parameters = parameters;
+    }
+
+    public CommandCase Command { get; }
+    public string Label { get; }
+    public bool IsEnabled { get; }
+    public string? Reason { get; }
+    public IReadOnlyDictionary<string, string> Parameters { get; }
+
+    public string HelpText => string.IsNullOrWhiteSpace(Reason) ? Label : Reason!;
+
+    public Microsoft.UI.Xaml.Visibility ReasonVisibility =>
+        string.IsNullOrWhiteSpace(Reason)
+            ? Microsoft.UI.Xaml.Visibility.Collapsed
+            : Microsoft.UI.Xaml.Visibility.Visible;
+}
+
+/// <summary>A grouped control card on Car: a lock/security, windows/locate or software card.</summary>
+public sealed record CarCommandCard
+{
+    public CarCommandCard(
+        string id,
+        string title,
+        string status,
+        string? note,
+        IReadOnlyList<CarCommandAction> actions)
+    {
+        Id = id;
+        Title = title;
+        Status = status;
+        Note = note;
+        Actions = actions;
+    }
+
+    public string Id { get; }
+    public string Title { get; }
+    public string Status { get; }
+    public string? Note { get; }
+    public IReadOnlyList<CarCommandAction> Actions { get; }
+
+    public string AutomationName => $"{Title}, {Status}";
+
+    public Microsoft.UI.Xaml.Visibility NoteVisibility =>
+        string.IsNullOrWhiteSpace(Note)
             ? Microsoft.UI.Xaml.Visibility.Collapsed
             : Microsoft.UI.Xaml.Visibility.Visible;
 }

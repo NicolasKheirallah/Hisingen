@@ -443,7 +443,7 @@ public sealed partial class App
 
             try
             {
-                var sourceSamples = history.Read(scope, HistoryKind.ConsumptionUnit, limit: 10_000);
+                var sourceSamples = history.Read(scope, HistoryKind.ConsumptionUnit, limit: int.MaxValue);
                 var samples = sourceSamples
                     .Select(ParseSample)
                     .Where(sample => sample is not null)
@@ -459,7 +459,7 @@ public sealed partial class App
                     .Where(sample => sample is not null)
                     .Select(sample => sample!)
                     .ToArray();
-                var sessions = history.Read(scope, HistoryKind.ChargingSession, limit: 10_000)
+                var sessions = history.Read(scope, HistoryKind.ChargingSession, limit: int.MaxValue)
                     .Select(ParseSession)
                     .Where(session => session is not null)
                     .Select(session => session!)
@@ -495,7 +495,7 @@ public sealed partial class App
                         Samples: readings);
                 }
 
-                var withSamples = history.Read(scope, HistoryKind.ChargingSample, limit: 10_000)
+                var withSamples = history.Read(scope, HistoryKind.ChargingSample, limit: int.MaxValue)
                     .Select(ParseChargingSample)
                     .Where(sample => sample.HasValue)
                     .Select(sample => sample.GetValueOrDefault())
@@ -711,7 +711,11 @@ public sealed partial class App
                     ChargerId: chargerId,
                     WallboxEndedAt: wallboxEndedAt is { } plugged && endedAt is { } stop && plugged > stop
                         ? plugged
-                        : null);
+                        : null,
+                    SpotEstimatedCost: Number(root, "spotEstimatedCost"),
+                    PricingBasis: String(root, "pricingBasis"),
+                    SpotCostIsRate: Bool(root, "spotCostIsRate", false),
+                    EstimatedCost: Number(root, "estimatedCost"));
             }
             catch (JsonException)
             {

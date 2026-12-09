@@ -1,6 +1,10 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Hisingen.Domain;
 using Hisingen.Persistence.Commands;
+using Hisingen.Persistence.History;
 using Hisingen.Persistence.Trips;
 
 namespace Hisingen.Persistence.CLI;
@@ -47,27 +51,91 @@ public sealed record CliHostRefresh(
     string? Note = null);
 
 /// <summary>
+/// One saved command routine as the CLI lists it. It deliberately carries no target, account or
+/// VIN: the source surface's routine payload is only the id, the name and the step count.
+/// </summary>
+public sealed record CliRoutineReport(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonIgnore] int StepCount)
+{
+    // The source surface encodes the step count as a string, so a script sees the same value.
+    [JsonPropertyName("steps")]
+    public string Steps => StepCount.ToString(CultureInfo.InvariantCulture);
+}
+
+/// <summary>
+/// One paired home charger. <c>Vin</c> is the vehicle the pairing belongs to; no credential,
+/// token or endpoint is part of the listing.
+/// </summary>
+public sealed record CliChargerReport(
+    [property: JsonPropertyName("chargerId")] string ChargerId,
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("source")] string Source,
+    [property: JsonPropertyName("vin")] string Vin);
+
+/// <summary>The format an explicit charging-session export produces.</summary>
+public enum CliExportFormat
+{
+    Csv,
+    Json
+}
+
+/// <summary>What the host should export. A null VIN means the selected vehicle.</summary>
+public sealed record CliSessionExportRequest(string? Vin, CliExportFormat Format);
+
+/// <summary>
+/// One charging session in the export shape. Location names, account ids and credentials are not
+/// part of it; the export asks for a VIN explicitly instead of widening the listing.
+/// </summary>
+public sealed record CliChargingSession(
+    string Id,
+    DateTimeOffset StartedAt,
+    DateTimeOffset? EndedAt,
+    double EnergyKwh,
+    double? WallboxEnergyKwh = null,
+    double? Cost = null,
+    string? Currency = null,
+    double? TariffPricePerKwh = null,
+    bool EnergyKnown = true,
+    double? SpotCost = null,
+    string? ChargerId = null);
+
+/// <summary>
+/// The read-only data the host injects beyond the vehicle list. Each member is a query the
+/// dispatcher may run; none of them can reach the command authority or a transport.
+/// </summary>
+public sealed record CliReadSources(
+    Func<IReadOnlyList<CliRoutineReport>>? Routines = null,
+    Func<IReadOnlyList<CliChargerReport>>? Chargers = null,
+    Func<CliSessionExportRequest, string>? ExportSessions = null);
+
+/// <summary>
 /// The read-only state the host injects. Read verbs never touch the command authority, the owner
 /// verifier or a transport; a host with no selected car can still answer list/status/help.
 /// </summary>
 public sealed record CliHostState(
     IReadOnlyList<CliVehicleReport>? Vehicles = null,
     TripHistoryScope? Selected = null,
-    Func<CancellationToken, Task<CliHostRefresh>>? Refresh = null)
+    Func<CancellationToken, Task<CliHostRefresh>>? Refresh = null,
+    CliReadSources? ReadSources = null)
 {
     public static CliHostState Empty { get; } = new(Array.Empty<CliVehicleReport>());
 }
 
 /// <summary>
 /// The stable result of one invocation: a code, an optional receipt, a diagnostic sentence and
-/// structured vehicle data for read-only listings. Write results carry no vehicle data.
+/// structured vehicle data for read-only listings. Write results carry no vehicle data. A
+/// read-only result that is already a complete document (routines, chargers, an export) also
+/// supplies <c>Output</c>, which the process-facing entry point prints verbatim.
 /// </summary>
 public readonly record struct CliDispatchResult(
     CliDispatchStatus Status,
     string ReceiptId,
     string Message,
     IReadOnlyList<CliVehicleReport>? Vehicles = null,
-    string? Outcome = null);
+    string? Outcome = null,
+    string? Output = null);
 
 /// <summary>
 /// Connects the parse-only CLI table to the single command authority and to host-supplied read
@@ -81,6 +149,12 @@ public sealed class CliDispatcher
     private const string RemoteCommandsFeature = "remoteCommands";
 
     private static readonly IReadOnlyDictionary<string, CommandCase> WriteCases = BuildWriteCases();
+
+    private static readonly JsonSerializerOptions ReadJsonOptions = new()
+    {
+        WriteIndented = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+    };
 
     private readonly object gate = new();
     private readonly HashSet<string> inFlight = new(StringComparer.Ordinal);
@@ -223,8 +297,12 @@ public sealed class CliDispatcher
     {
         var lines = new List<string>
         {
-            "Usage: hisingen cli list [--json] [--refresh]",
+            "Usage: hisingen cli vehicles [--json] [--refresh]",
+            "       hisingen cli list [--json] [--refresh]",
             "       hisingen cli status",
+            "       hisingen cli routines [--json]",
+            "       hisingen cli chargers [--json]",
+            "       hisingen cli export sessions [--vin <vin>] [--format csv|json]",
             "       hisingen cli send <command> [value] [--vin <vehicle>] [--confirm] [--json]",
             "       hisingen cli help"
         };
@@ -247,6 +325,12 @@ public sealed class CliDispatcher
                     return Outcome(CliDispatchStatus.ReadOnly, StatusText());
                 case "refresh":
                     return Outcome(CliDispatchStatus.ReadOnly, await RefreshAsync(cancellationToken).ConfigureAwait(false));
+                case "routines":
+                    return Routines(request);
+                case "chargers":
+                    return Chargers(request);
+                case "export":
+                    return ExportSessions(request);
                 default:
                     var vehicles = request.Refresh
                         ? await RefreshedVehiclesAsync(cancellationToken).ConfigureAwait(false)
@@ -264,6 +348,64 @@ public sealed class CliDispatcher
             // Exception text can hold a token, a path or a VIN: only a fixed sentence is printed.
             return Outcome(CliDispatchStatus.ReadOnly, "Read-only information is unavailable.");
         }
+    }
+
+    private CliDispatchResult Routines(CliRequest request)
+    {
+        var routines = hostState.ReadSources?.Routines?.Invoke()
+            ?? Array.Empty<CliRoutineReport>();
+        if (request.Json)
+        {
+            var json = JsonSerializer.Serialize(routines, ReadJsonOptions);
+            return new CliDispatchResult(
+                CliDispatchStatus.ReadOnly, string.Empty, json, Output: json);
+        }
+
+        var text = routines.Count == 0
+            ? "No saved routines."
+            : string.Join("\n", routines.Select(routine =>
+                $"{routine.Name} ({routine.StepCount} steps)"));
+        return Outcome(CliDispatchStatus.ReadOnly, text);
+    }
+
+    private CliDispatchResult Chargers(CliRequest request)
+    {
+        var chargers = hostState.ReadSources?.Chargers?.Invoke()
+            ?? Array.Empty<CliChargerReport>();
+        if (request.Json)
+        {
+            var json = JsonSerializer.Serialize(chargers, ReadJsonOptions);
+            return new CliDispatchResult(
+                CliDispatchStatus.ReadOnly, string.Empty, json, Output: json);
+        }
+
+        var text = chargers.Count == 0
+            ? "No paired home chargers."
+            : string.Join("\n", chargers.Select(charger =>
+                $"{charger.Name} [{charger.Source}] -> {charger.Vin}"));
+        return Outcome(CliDispatchStatus.ReadOnly, text);
+    }
+
+    private CliDispatchResult ExportSessions(CliRequest request)
+    {
+        var vin = string.IsNullOrWhiteSpace(request.Vehicle) ? scope?.Vin : request.Vehicle.Trim();
+        if (string.IsNullOrWhiteSpace(vin))
+        {
+            return Outcome(CliDispatchStatus.Rejected, "No vehicle selected. Pass --vin <vin>.");
+        }
+
+        var format = string.Equals(request.Format, "json", StringComparison.OrdinalIgnoreCase)
+            ? CliExportFormat.Json
+            : CliExportFormat.Csv;
+        var export = hostState.ReadSources?.ExportSessions;
+        if (export is null)
+        {
+            return Outcome(CliDispatchStatus.ReadOnly, "Session export is unavailable in this session.");
+        }
+
+        var content = export(new CliSessionExportRequest(vin, format));
+        return new CliDispatchResult(
+            CliDispatchStatus.ReadOnly, string.Empty, content, Output: content);
     }
 
     private string StatusText()
@@ -643,4 +785,218 @@ public sealed class CliDispatcher
 
         return values;
     }
+}
+
+/// <summary>
+/// Renders and reads the explicit charging-session export. CSV and JSON carry the same fields;
+/// neither includes a location name, an account id or a credential. The store's order is kept.
+/// </summary>
+public static class CliSessionExport
+{
+    public const string CsvHeader =
+        "Date,Ended At,Duration (min),kWh Delivered,Charger Energy (kWh),Estimated Cost,Currency,"
+        + "Energy Known,Spot Cost,Tariff Price (per kWh),Charger ID";
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+    };
+
+    public static string Render(IEnumerable<CliChargingSession> sessions, CliExportFormat format)
+    {
+        ArgumentNullException.ThrowIfNull(sessions);
+        return format == CliExportFormat.Json
+            ? JsonSerializer.Serialize(sessions.Select(Document).ToArray(), JsonOptions)
+            : Csv(sessions);
+    }
+
+    public static IReadOnlyList<CliChargingSession> Parse(IEnumerable<HistoryRecord> records)
+    {
+        ArgumentNullException.ThrowIfNull(records);
+        var sessions = new List<CliChargingSession>();
+        foreach (var record in records)
+        {
+            if (TryParse(record) is { } session)
+            {
+                sessions.Add(session);
+            }
+        }
+
+        return sessions;
+    }
+
+    private static string Csv(IEnumerable<CliChargingSession> sessions)
+    {
+        var builder = new StringBuilder(CsvHeader).Append('\n');
+        foreach (var session in sessions)
+        {
+            var endedAt = session.EndedAt;
+            var duration = endedAt is { } ended && ended > session.StartedAt
+                ? (ended - session.StartedAt).TotalMinutes.ToString(
+                    "0.0", CultureInfo.InvariantCulture)
+                : string.Empty;
+            var fields = new[]
+            {
+                Instant(session.StartedAt),
+                endedAt is { } value ? Instant(value) : string.Empty,
+                duration,
+                Number(session.EnergyKwh, "0.###"),
+                Number(session.WallboxEnergyKwh, "0.###"),
+                Number(session.Cost, "0.00"),
+                session.Currency ?? string.Empty,
+                session.EnergyKnown ? "true" : "false",
+                Number(session.SpotCost, "0.00"),
+                Number(session.TariffPricePerKwh, "0.###"),
+                session.ChargerId ?? string.Empty
+            };
+            builder.Append(string.Join(",", fields.Select(Field))).Append('\n');
+        }
+
+        return builder.ToString();
+    }
+
+    private static SessionDocument Document(CliChargingSession session) => new(
+        session.Id,
+        session.StartedAt,
+        session.EndedAt,
+        session.EnergyKwh,
+        session.EnergyKnown,
+        session.WallboxEnergyKwh,
+        session.Cost,
+        session.SpotCost,
+        session.Currency,
+        session.TariffPricePerKwh,
+        session.ChargerId);
+
+    private static CliChargingSession? TryParse(HistoryRecord record)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(record.Payload);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || InstantAt(root, "startedAt", "startDate") is not { } startedAt)
+            {
+                return null;
+            }
+
+            var energy = NumberAt(root, "energyKwh", "energyKWh", "kwhDelivered", "energy");
+            if (energy is null
+                && !string.Equals(Text(root, "source"), "vehicleTelemetry", StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            return new CliChargingSession(
+                Text(root, "id") ?? record.Id.ToString(CultureInfo.InvariantCulture),
+                startedAt,
+                InstantAt(root, "endedAt", "endDate"),
+                energy ?? 0,
+                WallboxEnergyKwh: NumberAt(
+                    root, "wallboxEnergyKwh", "chargerEnergyKwh", "measuredEnergyKwh"),
+                Cost: NumberAt(root, "wallboxCost", "chargerCost")
+                    ?? NumberAt(root, "storedCost", "cost"),
+                Currency: Text(root, "currencySymbol", "currency"),
+                TariffPricePerKwh: NumberAt(root, "tariffPricePerKwh"),
+                EnergyKnown: BoolAt(root, "energyKwhKnown") ?? energy is not null,
+                SpotCost: NumberAt(root, "spotCost"),
+                ChargerId: Text(
+                    root, "wallboxChargerID", "wallboxChargerId", "chargerId", "chargerID"));
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string Instant(DateTimeOffset value) =>
+        value.ToUniversalTime().ToString(
+            "yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+
+    private static string Number(double value, string format) =>
+        value.ToString(format, CultureInfo.InvariantCulture);
+
+    private static string Number(double? value, string format) =>
+        value is { } number ? Number(number, format) : string.Empty;
+
+    private static string Field(string value) =>
+        value.IndexOfAny([',', '"', '\n', '\r']) >= 0
+            ? "\"" + value.Replace("\"", "\"\"", StringComparison.Ordinal) + "\""
+            : value;
+
+    private static string? Text(JsonElement root, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (root.TryGetProperty(name, out var value)
+                && value.ValueKind == JsonValueKind.String
+                && value.GetString() is { Length: > 0 } text)
+            {
+                return text;
+            }
+        }
+
+        return null;
+    }
+
+    private static double? NumberAt(JsonElement root, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (root.TryGetProperty(name, out var value)
+                && value.ValueKind == JsonValueKind.Number
+                && value.TryGetDouble(out var number)
+                && double.IsFinite(number))
+            {
+                return number;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool? BoolAt(JsonElement root, string name)
+    {
+        if (!root.TryGetProperty(name, out var value))
+        {
+            return null;
+        }
+
+        return value.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => null
+        };
+    }
+
+    private static DateTimeOffset? InstantAt(JsonElement root, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (root.TryGetProperty(name, out var value)
+                && value.ValueKind == JsonValueKind.String
+                && DateTimeOffset.TryParse(value.GetString(), CultureInfo.InvariantCulture,
+                    DateTimeStyles.RoundtripKind, out var at))
+            {
+                return at;
+            }
+        }
+
+        return null;
+    }
+
+    private sealed record SessionDocument(
+        [property: JsonPropertyName("id")] string Id,
+        [property: JsonPropertyName("startDate")] DateTimeOffset StartDate,
+        [property: JsonPropertyName("endDate")] DateTimeOffset? EndDate,
+        [property: JsonPropertyName("energyKwh")] double EnergyKwh,
+        [property: JsonPropertyName("energyKnown")] bool EnergyKnown,
+        [property: JsonPropertyName("wallboxEnergyKwh")] double? WallboxEnergyKwh,
+        [property: JsonPropertyName("cost")] double? Cost,
+        [property: JsonPropertyName("spotCost")] double? SpotCost,
+        [property: JsonPropertyName("currencySymbol")] string? CurrencySymbol,
+        [property: JsonPropertyName("tariffPricePerKwh")] double? TariffPricePerKwh,
+        [property: JsonPropertyName("chargerId")] string? ChargerId);
 }

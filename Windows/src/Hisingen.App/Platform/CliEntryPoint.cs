@@ -129,9 +129,20 @@ public static class CliEntryPoint
             var message = string.IsNullOrWhiteSpace(result.Message)
                 ? MessageFor(result.Status)
                 : result.Message;
-            await WriteAsync(
-                json, status, message, command, dispatcher, output, error,
-                result.Vehicles, result.Outcome).ConfigureAwait(false);
+            if (result.Output is { Length: > 0 } rawOutput)
+            {
+                // Routines, chargers and an explicit export are already complete documents. The
+                // source surface prints these verbatim, including an export JSON document that
+                // was requested with --format rather than --json.
+                await WriteRawAsync(rawOutput, output).ConfigureAwait(false);
+            }
+            else
+            {
+                await WriteAsync(
+                    json, status, message, command, dispatcher, output, error,
+                    result.Vehicles, result.Outcome).ConfigureAwait(false);
+            }
+
             if (status == ReportStatus.Usage)
             {
                 // The parser refused the line before anything was dispatched; repeat the usage
@@ -181,6 +192,15 @@ public static class CliEntryPoint
             token.Any(char.IsWhiteSpace) ? "\"" + token + "\"" : token));
     }
 
+    private static async Task WriteRawAsync(string text, TextWriter output)
+    {
+        await output.WriteAsync(text).ConfigureAwait(false);
+        if (!text.EndsWith('\n'))
+        {
+            await output.WriteLineAsync().ConfigureAwait(false);
+        }
+    }
+
     private static async Task WriteAsync(
         bool json,
         ReportStatus status,
@@ -195,7 +215,8 @@ public static class CliEntryPoint
         if (json)
         {
             // A read-only answer carries vehicle data, never a top-level VIN in its diagnostics.
-            var readOnly = command is "help" or "status" or "list" or "refresh";
+            var readOnly = command is "help" or "status" or "list" or "refresh"
+                or "vehicles" or "routines" or "chargers" or "export";
             var vin = readOnly ? null : dispatcher.Scope?.Vin;
             await output.WriteLineAsync(CliReport.Json(
                 StatusText(status),
