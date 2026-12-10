@@ -202,7 +202,7 @@ public sealed partial class LogPage
     private static string WarningValueText(string? value) => value switch
     {
         "Active" => AppStrings.Get("Parity.Active", "Active"),
-        "Clear" => AppStrings.Get("Parity.Clear", "Clear"),
+        "Clear" => AppStrings.Get("Parity.Clear", "Cleared"),
         _ => value ?? string.Empty
     };
 

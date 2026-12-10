@@ -79,7 +79,30 @@ def has_fixed_tokens(value):
     return any(token in value for token in FIXED_TOKENS)
 
 
+# A few shared English words have a different sense in this app than the macOS string of the
+# same spelling. "Cleared" here means a warning was resolved, not clear weather.
+TRANSLATION_OVERRIDES = {
+    "sv": {"Cleared": "Åtgärdad"},
+    "da": {"Cleared": "Afhjulpet"},
+    "nb": {"Cleared": "Løst"},
+    "nn": {"Cleared": "Løyst"},
+    "de": {"Cleared": "Behoben"},
+    "fr": {"Cleared": "Résolu"},
+    "es": {"Cleared": "Resuelto"},
+    "it": {"Cleared": "Risolto"},
+    "pl": {"Cleared": "Wyczyszczone"},
+    "pt": {"Cleared": "Resolvido"},
+    "fi": {"Cleared": "Poistunut"},
+    "ko": {"Cleared": "해제됨"},
+    "nl": {"Cleared": "Opgelost"},
+    "zh-Hans": {"Cleared": "已解除"},
+}
+
+
 def localized_value(locale, source, fallback):
+    override = TRANSLATION_OVERRIDES.get(locale, {}).get(fallback)
+    if override is not None:
+        return override
     stats = TRANSLATION_STATS.setdefault(locale, {"translated": 0, "english": 0, "fallback": []})
     if has_fixed_tokens(fallback):
         stats["fallback"].append(fallback)
