@@ -30,7 +30,9 @@ public sealed partial class LogPage
             var rows = PageRows(
                 observations.Where(item => item.Kind == kind)
                     .Select(item => new LogValueRow(
-                        item.Value ?? string.Empty,
+                        item.Kind == LogObservationKind.Warning
+                            ? WarningValueText(item.Value)
+                            : item.Value ?? string.Empty,
                         When(item.Timestamp) + " · " + item.Title,
                         item.Note ?? string.Empty))
                     .ToList(),
@@ -195,6 +197,14 @@ public sealed partial class LogPage
             ? Array.Empty<LogValueRow>()
             : new LogValueRow[] { new(context.DataConfidenceNote!, Text("LogConfidenceNote", "Note")) });
     }
+
+    /// <summary>The stored warning state stays raw for comparisons; only the row text is localized.</summary>
+    private static string WarningValueText(string? value) => value switch
+    {
+        "Active" => AppStrings.Get("Parity.Active", "Active"),
+        "Clear" => AppStrings.Get("Parity.Clear", "Clear"),
+        _ => value ?? string.Empty
+    };
 
     /// <summary>
     /// An open episode belongs on the timeline even when it began before the selected period.
