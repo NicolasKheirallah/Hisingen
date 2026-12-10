@@ -132,33 +132,6 @@ extension HisingenTheme {
     }
 }
 
-// MARK: - Liquid Glass (the functional layer)
-
-extension View {
-
-    /// The app's one glass treatment for a control: the 2026 functional layer.
-    ///
-    /// Glass marks what the reader *operates* — the selected tab, a command control, a pressed
-    /// target — and it is drawn nowhere else but through this modifier, so the language cannot
-    /// drift into glass-as-decoration: a second `glassEffect` call site is a design regression,
-    /// not a styling choice. On macOS 26 the system supplies the lensing, the hover and press
-    /// responses and the Reduce Transparency / Increase Contrast adaptations; on macOS 15 the
-    /// same shape draws `fallback`, a tinted fill from the palette, so the hierarchy survives
-    /// without the material.
-    ///
-    /// The fallback is a parameter, not a hidden default, because what a control falls back to
-    /// depends on what sits behind it: a selected tab needs the palette's selected fill, a command
-    /// chip needs its own tint.
-    @ViewBuilder
-    func hisControlGlass<S: Shape>(in shape: S, fallback: Color) -> some View {
-        if #available(macOS 26.0, *) {
-            glassEffect(.regular.interactive(), in: shape)
-        } else {
-            background(fallback, in: shape)
-        }
-    }
-}
-
 // MARK: - Notice surface
 
 /// A notice: the studio fill with a 2pt edge in the notice's colour, its text in ink. The edge

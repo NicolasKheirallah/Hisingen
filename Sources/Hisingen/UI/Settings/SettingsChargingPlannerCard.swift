@@ -94,6 +94,7 @@ struct PlannerAutoStartControl: View {
                         }
                     }
                 ))
+                    .accessibilityLabel(L10n.text("Auto-Start Charging in the Window"))
                     .toggleStyle(.switch)
                     .controlSize(.small)
             }

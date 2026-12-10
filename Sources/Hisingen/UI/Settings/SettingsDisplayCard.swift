@@ -76,6 +76,7 @@ struct SettingsDisplayCard: View {
             Spacer()
             Toggle("", isOn: binder.toggle(\.launchAtLogin, .launchAtLogin))
                 .labelsHidden()
+                .accessibilityLabel(L10n.text("Launch at login"))
                 .toggleStyle(.switch)
                 .controlSize(.small)
         }

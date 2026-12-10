@@ -4511,3 +4511,8 @@
 "%@, key" = "%@, klawisz";
 "%@ %@/kW · top %d" = "%@ %@/kW · %d najwyższych";
 "Priced from day-ahead spot prices, so this is an estimate." = "Wyceniono według cen spot z rynku dnia następnego, więc to szacunek.";
+"Accessibility permission granted" = "Przyznano uprawnienie dostępności";
+"Accessibility permission not granted" = "Nie przyznano uprawnienia dostępności";
+"Global shortcuts work in other apps." = "Globalne skróty działają w innych aplikacjach.";
+"Global shortcuts only work while Hisingen is active until macOS grants Accessibility permission in System Settings." = "Globalne skróty działają tylko, gdy Hisingen jest aktywne, dopóki macOS nie przyzna uprawnienia dostępności w Ustawieniach systemu.";
+"Open Accessibility Settings" = "Otwórz ustawienia dostępności";

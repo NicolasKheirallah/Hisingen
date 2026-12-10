@@ -13,7 +13,7 @@ struct SpinningFanView: View {
 
     var body: some View {
         Image(systemName: "fan")
-            .font(.system(size: size))
+            .hisSymbolSize(size)
             .foregroundStyle(color)
             .rotationEffect(.degrees(angle))
             .task(id: shouldSpin) {

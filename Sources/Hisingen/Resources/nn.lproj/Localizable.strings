@@ -4511,3 +4511,8 @@
 "%@, key" = "%@, tast";
 "%@ %@/kW · top %d" = "%@ %@/kW · topp %d";
 "Priced from day-ahead spot prices, so this is an estimate." = "Prisa ut frå day-ahead-spotprisar, så dette er eit overslag.";
+"Accessibility permission granted" = "Tilgang til tilgjengeligheit gitt";
+"Accessibility permission not granted" = "Tilgang til tilgjengeligheit ikke gitt";
+"Global shortcuts work in other apps." = "Globale snarvegar fungerer i andre appar.";
+"Global shortcuts only work while Hisingen is active until macOS grants Accessibility permission in System Settings." = "Globale snarvegar fungerer berre medan Hisingen er aktivt til macOS gjev tilgang til tilgjengeligheit i Systeminnstillingar.";
+"Open Accessibility Settings" = "Opne innstillingar for tilgjengeligheit";

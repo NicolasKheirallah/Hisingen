@@ -4511,3 +4511,8 @@
 "%@, key" = "%@，按键";
 "%@ %@/kW · top %d" = "%@ %@/kW · 最高 %d 个";
 "Priced from day-ahead spot prices, so this is an estimate." = "按日前现货价格计算，因此为估算值。";
+"Accessibility permission granted" = "已授予辅助功能权限";
+"Accessibility permission not granted" = "未授予辅助功能权限";
+"Global shortcuts work in other apps." = "全局快捷键在其他应用中也有效。";
+"Global shortcuts only work while Hisingen is active until macOS grants Accessibility permission in System Settings." = "在 macOS 于系统设置中授予辅助功能权限之前，全局快捷键仅在 Hisingen 处于活动状态时有效。";
+"Open Accessibility Settings" = "打开辅助功能设置";
