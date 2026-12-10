@@ -495,6 +495,9 @@ public sealed partial class App
             SoftwareVersion = software?.Version,
             Service = service,
             ServiceWasDue = serviceWasDue,
+            DistanceUnit = preferences is { } distancePreferences
+                ? AppDisplayPreferences.CreateFormatPolicy(distancePreferences).DistanceUnit
+                : DistanceUnit.Kilometers,
             WeatherCode = weather?.Code,
             PreviousWeatherCode = previousWeatherCode,
             LocalHour = localHour,

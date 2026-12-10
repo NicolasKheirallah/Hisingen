@@ -1084,14 +1084,16 @@ public sealed partial class LogPage
                 && HistoryInsights.BatteryHealthTrendSlope(trendPoints) is { } slope)
             {
                 caption += " " + string.Format(CultureInfo.CurrentCulture,
-                    Text("LogBatteryHealthTrend", "Trend {0} % / 10,000 km."),
-                    slope.ToString("+0.00;-0.00;0.00", CultureInfo.CurrentCulture));
+                    Text("LogBatteryHealthTrend", "Trend {0} % / 10,000 {1}."),
+                    (slope * PerDistanceFactor).ToString("+0.00;-0.00;0.00", CultureInfo.CurrentCulture),
+                    format.DistanceUnit.Suffix());
                 if (HistoryInsights.ProjectedStateOfHealth(
-                        trendPoints, withOdometer[^1].OdometerKm + 10_000) is { } projected)
+                        trendPoints, withOdometer[^1].OdometerKm + 10_000 * PerDistanceFactor) is { } projected)
                 {
                     caption += " " + string.Format(CultureInfo.CurrentCulture,
                         Text("LogBatteryHealthProjection",
-                            "Projected in +10,000 km {0}."),
+                            "Projected in +10,000 {0}: {1}."),
+                        format.DistanceUnit.Suffix(),
                         projected.ToString("0.#", CultureInfo.CurrentCulture) + " %");
                 }
             }

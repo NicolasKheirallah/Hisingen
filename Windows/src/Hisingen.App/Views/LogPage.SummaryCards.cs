@@ -13,6 +13,13 @@ public sealed partial class LogPage
 {
     private StackPanel? summaryCardsHost;
 
+    /// <summary>Multiplier from a per-kilometre figure to the reader's distance unit.</summary>
+    private double PerDistanceFactor =>
+        format.DistanceUnit == DistanceUnit.Miles ? VolvoTelemetry.KilometersPerMile : 1d;
+
+    private string CostPer100KmLabel => string.Format(CultureInfo.CurrentCulture,
+        Text("LogCostPer100Km", "Cost per 100 {0}"), format.DistanceUnit.Suffix());
+
     /// <summary>
     /// Builds the compact summary cards the overview owns. Each card is present only when its
     /// composed history section is enabled and the stored data proves at least one row; the card
@@ -305,8 +312,9 @@ public sealed partial class LogPage
         {
             card.AddRow(Text("LogColdPenalty", "Cold-weather effect"),
                 string.Format(CultureInfo.CurrentCulture,
-                    Text("LogSummaryColdPenalty", "{0} % / 10 °C colder"),
-                    slope.PercentPer10DegreesColder.ToString("0.0", CultureInfo.CurrentCulture)),
+                    Text("LogSummaryColdPenalty", "{0} % / {1} colder"),
+                    slope.PercentPer10DegreesColder.ToString("0.0", CultureInfo.CurrentCulture),
+                    format.FormatTemperatureDelta(10)),
                 string.Format(CultureInfo.CurrentCulture, Text("LogSummaryTrips", "{0} trips"),
                     slope.ObservationCount.ToString(CultureInfo.CurrentCulture)));
         }
@@ -375,15 +383,15 @@ public sealed partial class LogPage
                 sessions, ratePolicy, fallbackPricePerKwh, costCurrency, odometer,
                 context.FuelFills.Sum(fill => fill.Liters * fill.PricePerLiter)) is { } perKm)
         {
-            card.AddRow(Text("LogLifetimeCostKm", "Lifetime cost per km"),
-                Money(perKm, costCurrency));
+            card.AddRow(string.Format(CultureInfo.CurrentCulture,
+                    Text("LogLifetimeCostKm", "Lifetime cost per {0}"), format.DistanceUnit.Suffix()),
+                Money(perKm * PerDistanceFactor, costCurrency));
         }
 
         if (HistoryInsights.CostPer100KmFromSessions(
                 sessions, ratePolicy, fallbackPricePerKwh, costCurrency, rangeTrips) is { } perHundred)
         {
-            card.AddRow(Text("LogCostPer100Km", "Cost per 100 km"),
-                Money(perHundred, costCurrency));
+            card.AddRow(CostPer100KmLabel, Money(perHundred * PerDistanceFactor, costCurrency));
         }
 
         var seasonal = HistoryInsights.SeasonalEfficiencyFrom(samples);
@@ -538,7 +546,7 @@ public sealed partial class LogPage
         if (!isCombustion && HistoryInsights.CostPer100KmFromSessions(
                 rangeSessions, ratePolicy, fallbackPricePerKwh, costCurrency, rangeTrips) is { } cost)
         {
-            card.AddRow(Text("LogCostPer100Km", "Cost per 100 km"), Money(cost, costCurrency));
+            card.AddRow(CostPer100KmLabel, Money(cost * PerDistanceFactor, costCurrency));
         }
 
         return card;
@@ -639,8 +647,9 @@ public sealed partial class LogPage
         {
             card.AddRow(Text("LogBatteryHealthSlope", "Trend"),
                 string.Format(CultureInfo.CurrentCulture,
-                    Text("LogSummaryPerTenThousandKm", "{0} % / 10,000 km"),
-                    slope.ToString("+0.00;-0.00;0.00", CultureInfo.CurrentCulture)));
+                    Text("LogSummaryPerTenThousandKm", "{0} % / 10,000 {1}"),
+                    (slope * PerDistanceFactor).ToString("+0.00;-0.00;0.00", CultureInfo.CurrentCulture),
+                    format.DistanceUnit.Suffix()));
         }
 
         return card;

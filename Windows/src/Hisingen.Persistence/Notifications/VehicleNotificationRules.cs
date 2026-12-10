@@ -36,6 +36,9 @@ public sealed record VehicleNotificationContext
     public Service? Service { get; init; }
     public bool ServiceWasDue { get; init; }
 
+    /// <summary>The reader's distance unit for service-distance copy.</summary>
+    public DistanceUnit DistanceUnit { get; init; } = DistanceUnit.Kilometers;
+
     /// <summary>Weather code from the same reading window, when weather sharing is allowed.</summary>
     public int? WeatherCode { get; init; }
     public int? PreviousWeatherCode { get; init; }
@@ -561,7 +564,11 @@ public static class VehicleNotificationRules
 
         if (context.Service?.DistanceToServiceKm is { } distance)
         {
-            details.Add(Format(copy, "Notification.ServiceDistance", "{0} km", distance));
+            var format = new FormatPolicy(
+                LocaleCatalog.Resolve(CultureInfo.CurrentUICulture.Name),
+                DistanceUnit: context.DistanceUnit);
+            details.Add(Format(copy, "Notification.ServiceDistance", "{0}",
+                format.FormatDistance(distance, 0)));
         }
 
         var body = context.PrivateDetails || details.Count == 0

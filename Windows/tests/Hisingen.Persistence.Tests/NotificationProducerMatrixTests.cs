@@ -234,6 +234,23 @@ public sealed class NotificationProducerMatrixTests
             .Any(threshold => string.IsNullOrWhiteSpace(threshold.PreferenceKey)));
     }
 
+    [TestMethod]
+    public void ServiceDueDistanceUsesTheSavedDistanceUnit()
+    {
+        var drafts = Evaluate(
+            Snapshot(50, 0),
+            Snapshot(50, 0),
+            new VehicleNotificationContext
+            {
+                Service = new Service(DaysToService: 20, DistanceToServiceKm: 1609),
+                DistanceUnit = DistanceUnit.Miles,
+                PrivateDetails = false
+            });
+
+        var service = drafts.Single(draft => draft.Kind == NotificationKind.ServiceDue);
+        StringAssert.Contains(service.Body, "1000 mi");
+    }
+
     private static IReadOnlyList<NotificationDraft> Evaluate(
         ReadingSnapshot previous,
         ReadingSnapshot current,

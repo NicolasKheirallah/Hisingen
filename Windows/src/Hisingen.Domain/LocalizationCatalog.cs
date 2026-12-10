@@ -485,6 +485,12 @@ public sealed record FormatPolicy(
     public string FormatTemperatureFromDisplay(double value, int decimals = 1) =>
         $"{Number(value, decimals)} {TemperatureUnit.Suffix()}";
 
+    /// <summary>Formats a temperature difference, which has no 32-degree offset.</summary>
+    public string FormatTemperatureDelta(double celsiusDelta, int decimals = 0) =>
+        $"{Number(
+            TemperatureUnit == TemperatureUnitKind.Fahrenheit ? celsiusDelta * 9d / 5d : celsiusDelta,
+            decimals)} {TemperatureUnit.Suffix()}";
+
     /// <summary>Formats a low–high span with one unit, such as <c>5–15 °C</c>.</summary>
     public string FormatTemperatureRange(double lowCelsius, double highCelsius, int decimals = 0) =>
         $"{Number(TemperatureUnit.ToDisplay(lowCelsius), decimals)}–" +

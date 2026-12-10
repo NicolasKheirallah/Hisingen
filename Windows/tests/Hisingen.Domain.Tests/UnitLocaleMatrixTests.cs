@@ -54,7 +54,9 @@ public sealed class UnitLocaleMatrixTests
         var fahrenheit = new FormatPolicy(English, TemperatureUnit: TemperatureUnitKind.Fahrenheit);
         Assert.AreEqual("212.0 °F", fahrenheit.FormatTemperature(100));
         Assert.AreEqual("41–59 °F", fahrenheit.FormatTemperatureRange(5, 15));
+        Assert.AreEqual("18 °F", fahrenheit.FormatTemperatureDelta(10));
         Assert.AreEqual("5–15 °C", metric.FormatTemperatureRange(5, 15));
+        Assert.AreEqual("10 °C", metric.FormatTemperatureDelta(10));
         Assert.AreEqual("20,00 kr/L", metric.FormatFuelPrice(20));
         Assert.AreEqual("1.0 MWh", new FormatPolicy(
             English, EnergyUnit: EnergyUnitKind.MegawattHours).FormatEnergy(1000));
@@ -106,6 +108,25 @@ public sealed class UnitLocaleMatrixTests
         Assert.AreEqual("12:05", new FormatPolicy(
             English, Clock: ClockCycle.TwentyFourHour, ClockOverride: true,
             HomeTimeZone: utc).FormatTime(noon));
+    }
+
+    [TestMethod]
+    public void ReportPeriodTitlesUseTheReaderCulture()
+    {
+        var weekly = new ReportPeriod(
+            ReportCadence.Weekly,
+            new DateTimeOffset(2026, 11, 23, 0, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 11, 30, 0, 0, 0, TimeSpan.Zero));
+        Assert.AreEqual("23.11.2026 – 29.11.2026",
+            weekly.TitleTextFor(new CultureInfo("de-DE")));
+        Assert.AreEqual("Nov 23 2026 – Nov 29 2026", weekly.TitleText);
+
+        var monthly = new ReportPeriod(
+            ReportCadence.Monthly,
+            new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero));
+        Assert.AreEqual("novembre 2026", monthly.TitleTextFor(new CultureInfo("fr-FR")));
+        Assert.AreEqual("November 2026", monthly.TitleText);
     }
 
     [TestMethod]

@@ -49,7 +49,7 @@
   "Notification.PriceThresholdBody": "The current price is {0} {1} per kWh.",
   "Notification.RainWithWindowsBody": "Rain was detected near the vehicle while a window is open.",
   "Notification.ServiceDays": "{0} days",
-  "Notification.ServiceDistance": "{0} km",
+  "Notification.ServiceDistance": "{0}",
   "Notification.ServiceDueBody": "Service is due soon.",
   "Notification.SlowChargingBody": "Charging power is {0} kW.",
   "Notification.SlowChargingBodyPrivate": "Charging power is unusually low.",
