@@ -18,6 +18,7 @@ public sealed class UnitLocaleMatrixTests
         Assert.AreEqual("100 km/h", metric.FormatSpeed(100));
         Assert.AreEqual("240,0 kPa", metric.FormatPressure(240));
         Assert.AreEqual("5,0 L/100 km", metric.FormatFuelEconomy(5));
+        Assert.AreEqual("5,0 kWh/100 km", metric.FormatConsumption(5));
 
         var imperial = new FormatPolicy(
             English,
@@ -131,6 +132,7 @@ public sealed class UnitLocaleMatrixTests
             Culture: new CultureInfo("de-DE"));
 
         var text = VehiclePeriodReport.Text(input);
+        StringAssert.Contains(text, "23.11.2026 – 29.11.2026");
         StringAssert.Contains(text, "26,4 mi");
         StringAssert.Contains(text, "30,0 kWh");
         StringAssert.Contains(text, "16,80 kr");

@@ -95,6 +95,7 @@ public sealed class RecurringReportNoticeTests
 
             var draft = RecurringReportNotice.Evaluate(occurrence, report);
             Assert.IsNotNull(draft);
+            StringAssert.Contains(draft.Value.Body, "2026-05-25 – 2026-05-31");
             StringAssert.Contains(draft.Value.Body, "10,0 mi driven");
             StringAssert.Contains(draft.Value.Body, "1,0 MWh charged");
             StringAssert.Contains(draft.Value.Body, "12,50 € estimated cost");

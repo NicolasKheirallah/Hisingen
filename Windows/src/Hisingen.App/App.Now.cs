@@ -614,14 +614,14 @@ public sealed partial class App
         return Localized("NowChargingPlanNext", "Charge plan · next {0}", format.FormatTime(next));
     }
 
-    private string? ChargingEnergyBreakdown(ReadingSnapshot? reading)
+    private string? ChargingEnergyBreakdown(ReadingSnapshot? reading, FormatPolicy format)
     {
         var parts = new List<string>();
         void Add(string key, string label)
         {
             if (NowTelemetry.Number(reading, key) is > 0 and { } wattHours)
             {
-                parts.Add(label + " " + FormattableString.Invariant($"{wattHours / 1000d:0.#} kWh"));
+                parts.Add(label + " " + format.FormatEnergy(wattHours / 1000d));
             }
         }
 
@@ -986,7 +986,7 @@ public sealed partial class App
             : NowTelemetry.Number(reading, "minutesToTarget");
         var timeToFull = NowTelemetry.Number(reading, "minutesToFull")
             ?? NowTelemetry.Number(reading, "estimatedChargingTimeToFullMinutes");
-        var energyBreakdown = ChargingEnergyBreakdown(reading);
+        var energyBreakdown = ChargingEnergyBreakdown(reading, format);
         var bottleneck = NowChargingText.Bottleneck(
             power, NowTelemetry.Number(reading, NowTelemetry.ChargingCurrent),
             NowTelemetry.Number(reading, VolvoProvider.ChargingCurrentLimitKey),
@@ -1135,7 +1135,7 @@ public sealed partial class App
                     {
                         location.Address,
                         FormattableString.Invariant($"{latitude:0.00000}, {longitude:0.00000}"),
-                        LocationSpeed(reading),
+                        LocationSpeed(reading, format),
                         ReadingTime(reading, NowTelemetry.LocationReportedAt) is { } reported
                             ? Localized("NowWeatherObserved", "Observed {0}", AgePhrase(reported, at)) : null
                     }, link: NowMapsLink(latitude, longitude), locationData: location);
@@ -1157,10 +1157,9 @@ public sealed partial class App
         $"https://www.openstreetmap.org/?mlat={latitude:0.00000}&mlon={longitude:0.00000}#map=18/{latitude:0.00000}/{longitude:0.00000}"));
 
     /// <summary>Speed when the car reported motion; a parked car keeps the row quiet.</summary>
-    private string? LocationSpeed(ReadingSnapshot? reading) =>
+    private string? LocationSpeed(ReadingSnapshot? reading, FormatPolicy format) =>
         Number(reading, VolvoProvider.SpeedKey, "speedKmh", "speed") is { } speed && speed > 0
-            ? Localized("NowLocationSpeed", "Speed {0} km/h",
-                speed.ToString("0", CultureInfo.CurrentCulture))
+            ? Localized("Car.Info.Speed", "Speed") + " " + format.FormatSpeed(speed)
             : null;
 
     private string? TyreLine(ReadingSnapshot? reading, string wheel) =>

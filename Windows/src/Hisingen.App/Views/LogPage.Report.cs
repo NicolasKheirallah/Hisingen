@@ -42,12 +42,12 @@ public sealed partial class LogPage
         }
 
         var period = CurrentReportPeriod;
-        ReportPeriodTitle.Text = period.TitleText;
+        ReportPeriodTitle.Text = period.TitleTextFor(CultureInfo.CurrentCulture);
         ReportLaterButton.IsEnabled = reportPeriodsBack > 0;
         LoadReportOwnership();
         var input = BuildReportInput(period);
         ReportPreview.Text = VehiclePeriodReport.Text(input, ReportLabels());
-        AutomationProperties.SetName(ReportPreview, Text("LogReportHeading", "Period report") + ": " + period.TitleText);
+        AutomationProperties.SetName(ReportPreview, Text("LogReportHeading", "Period report") + ": " + period.TitleTextFor(CultureInfo.CurrentCulture));
     }
 
     private void OnReportCadenceChanged(object sender, SelectionChangedEventArgs e)

@@ -122,11 +122,14 @@ public readonly record struct ReportPeriod(ReportCadence Cadence, DateTimeOffset
     public string Key =>
         FormattableString.Invariant($"{Cadence.ToString().ToLowerInvariant()}|{Start.ToUnixTimeSeconds()}");
 
-    public string TitleText => Cadence switch
+    public string TitleText => TitleTextFor(null);
+
+    /// <summary>The same title in the reader's calendar culture; null keeps the invariant form.</summary>
+    public string TitleTextFor(CultureInfo? culture) => Cadence switch
     {
         ReportCadence.Weekly =>
-            $"{ReportFormatting.ShortDate(Start)} – {ReportFormatting.ShortDate(End.AddDays(-1))}",
-        ReportCadence.Monthly => Start.ToString("MMMM yyyy", CultureInfo.InvariantCulture),
+            $"{ReportFormatting.ShortDate(Start, culture)} – {ReportFormatting.ShortDate(End.AddDays(-1), culture)}",
+        ReportCadence.Monthly => Start.ToString("MMMM yyyy", culture ?? CultureInfo.InvariantCulture),
         _ => throw new ArgumentOutOfRangeException(nameof(Cadence))
     };
 }
@@ -1442,7 +1445,7 @@ public static class VehiclePeriodReport
         lines.Add(new string('=', 44));
         Row(labels.Vehicle, input.VehicleName);
         Row(labels.Vin, input.Redacted ? MaskedVin(input.Vin) : input.Vin);
-        Row(labels.Period, $"{input.Period.TitleText} ({input.Period.Cadence.Title()})");
+        Row(labels.Period, $"{input.Period.TitleTextFor(input.Culture)} ({input.Period.Cadence.Title()})");
         Row(labels.Generated, ReportFormatting.Iso(input.GeneratedAt));
 
         Heading(labels.Totals);

@@ -62,7 +62,7 @@ public static class RecurringReportNotice
             cadence);
 
         var format = new FormatPolicy(
-            LocaleCatalog.Resolve(CultureInfo.CurrentUICulture.Name),
+            LocaleCatalog.Resolve(report.Culture?.Name ?? CultureInfo.CurrentUICulture.Name),
             DistanceUnit: report.DistanceUnit,
             EnergyUnit: report.EnergyUnit,
             CurrencySymbol: report.CurrencySymbol);
@@ -110,7 +110,7 @@ public static class RecurringReportNotice
         var body = string.Format(
             CultureInfo.CurrentCulture,
             copy("Notification.RecurringReportBody", "{0} · {1}: {2}."),
-            report.Period.TitleText,
+            report.Period.TitleTextFor(report.Culture ?? CultureInfo.CurrentCulture),
             report.VehicleName,
             string.Join(" · ", parts));
         return new NotificationDraft(
