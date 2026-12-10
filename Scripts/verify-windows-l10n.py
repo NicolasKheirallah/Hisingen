@@ -159,6 +159,7 @@ NON_COPY_FRAGMENTS = frozenset({
     "SQLite format 3", "True", "Deferred", "Downloaded", "Scheduled",
     "Poor", "Good", "Strong", "Unknown", "Open", "Ajar", "Door",
     "(0x{hresult:X8})", "Tibber (", "Driving", "Other", "Failed", "Aborted",
+    "Active", "Cable connected", "Cable disconnected", "Availability", "Notifications",
 })
 UPPER_IDENTIFIER_RE = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_?\Z")
 KEBAB_IDENTIFIER_RE = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)+\Z")

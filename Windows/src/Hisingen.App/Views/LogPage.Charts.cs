@@ -1171,7 +1171,7 @@ public sealed partial class LogPage
         }
 
         var trimmed = note.Trim();
-        if (trimmed.StartsWith(AppStrings.Get("Parity.CableConnected", "Cable connected"), StringComparison.OrdinalIgnoreCase))
+        if (trimmed.StartsWith("Cable connected", StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
