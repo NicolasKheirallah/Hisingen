@@ -3,7 +3,7 @@ import OSLog
 import SwiftUI
 
 extension PreferencesStore {
-    func migrateLegacyPassword() { guard let legacy = d.string(forKey: "polestar_password"), !legacy.isEmpty else { return }; do { if try Keychain.readPassword() == nil { try Keychain.savePassword(legacy) }; d.removeObject(forKey: "polestar_password") } catch { logger.error("Legacy Polestar password migration to Keychain failed: \(String(describing: error), privacy: .public)") } }
+    func migrateLegacyPassword() { guard let legacy = d.string(forKey: "polestar_password"), !legacy.isEmpty else { return }; do { if try keychain.readPassword() == nil { try keychain.savePassword(legacy) }; d.removeObject(forKey: "polestar_password") } catch { logger.error("Legacy Polestar password migration to Keychain failed: \(String(describing: error), privacy: .public)") } }
 
     /// One-time carry-over of stored preferences from a previous bundle identifier.
     /// `UserDefaults.standard` is keyed on `CFBundleIdentifier`, so without this the feature

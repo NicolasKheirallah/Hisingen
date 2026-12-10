@@ -677,7 +677,7 @@ struct KeychainStore: Sendable {
             return
         }
         let data = try JSONEncoder().encode(bundle)
-        guard let str = String(data: data, encoding: .utf8) else { return }
+        let str = String(decoding: data, as: UTF8.self)
         try save(str, account: Self.volvoBundleAccount)
         Self.updateVolvoPresenceFlags(bundle)
     }
@@ -721,7 +721,7 @@ struct KeychainStore: Sendable {
             return
         }
         let data = try JSONEncoder().encode(bundle)
-        guard let str = String(data: data, encoding: .utf8) else { return }
+        let str = String(decoding: data, as: UTF8.self)
         try save(str, account: Self.polestarDataPortalBundleAccount)
         Self.updatePolestarDataPortalPresenceFlags(bundle)
     }
@@ -737,7 +737,6 @@ struct KeychainStore: Sendable {
     private var isTestService: Bool {
         service.hasPrefix("io.kheirallah.hisingen.tests.")
             || service.hasPrefix("io.kheirallah.hisingen.live-")
-            || service.hasPrefix("io.kheirallah.hisingen.diagnostic-")
     }
 
     private static let testStore = TestSecretStore()

@@ -147,4 +147,29 @@ struct KeychainMigrationTests {
         try keychain.saveSessionToken("token-b")
         #expect(security.writes == 2)
     }
+
+    @MainActor
+    @Test func legacyPasswordMigratesIntoTheInjectedKeychain() throws {
+        let scoped = ScopedPreferences(label: "legacy-password")
+        scoped.defaults.set("legacy-secret", forKey: "polestar_password")
+
+        scoped.store.migrateLegacyPassword()
+
+        // The migration must land in the store this PreferencesStore was built with, never the
+        // static app store: under test the static store is the real login Keychain seam.
+        #expect(try scoped.keychain.readPassword() == "legacy-secret")
+        #expect(scoped.defaults.string(forKey: "polestar_password") == nil)
+    }
+
+    @MainActor
+    @Test func legacyPasswordMigrationKeepsAnExistingPassword() throws {
+        let scoped = ScopedPreferences(label: "legacy-password-existing")
+        try scoped.keychain.savePassword("existing-secret")
+        scoped.defaults.set("legacy-secret", forKey: "polestar_password")
+
+        scoped.store.migrateLegacyPassword()
+
+        #expect(try scoped.keychain.readPassword() == "existing-secret")
+        #expect(scoped.defaults.string(forKey: "polestar_password") == nil)
+    }
 }
