@@ -807,7 +807,8 @@ public sealed partial class App
                 if (settings.TemperatureMinimum is { } minimum && settings.TemperatureMaximum is { } maximum)
                 {
                     Add("Car.Info.TemperatureRange", "Climate temperature range",
-                        string.Format(CultureInfo.CurrentCulture, "{0:0}–{1:0} °C", minimum, maximum));
+                        AppDisplayPreferences.CreateFormatPolicy(preferences)
+                            .FormatTemperatureRange(minimum, maximum));
                 }
             }
 

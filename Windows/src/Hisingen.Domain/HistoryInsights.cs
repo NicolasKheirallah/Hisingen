@@ -1295,20 +1295,25 @@ public static class DistanceUnitExtensions
 
 internal static class ReportFormatting
 {
-    public static string Number(double value, int decimals, bool grouped = false) =>
+    public static string Number(double value, int decimals, bool grouped = false, CultureInfo? culture = null) =>
         value.ToString(grouped ? "N" + decimals.ToString(CultureInfo.InvariantCulture)
-            : "F" + decimals.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+            : "F" + decimals.ToString(CultureInfo.InvariantCulture),
+            culture ?? CultureInfo.InvariantCulture);
 
-    public static string Distance(double km, DistanceUnit unit, int decimals, bool grouped = false) =>
-        $"{Number(unit.ConvertedKm(km), decimals, grouped)} {unit.Suffix()}";
+    public static string Distance(
+        double km, DistanceUnit unit, int decimals, bool grouped = false, CultureInfo? culture = null) =>
+        $"{Number(unit.ConvertedKm(km), decimals, grouped, culture)} {unit.Suffix()}";
 
-    public static string Energy(double kwh) => $"{Number(kwh, 1)} kWh";
+    public static string Energy(
+        double kwh, EnergyUnitKind unit = EnergyUnitKind.KilowattHours, CultureInfo? culture = null) =>
+        $"{Number(unit.ToDisplay(kwh), 1, culture: culture)} {unit.Suffix()}";
 
-    public static string Currency(double amount, string symbol, int decimals = 2) =>
-        $"{Number(amount, decimals)} {symbol}";
+    public static string Currency(
+        double amount, string symbol, int decimals = 2, CultureInfo? culture = null) =>
+        $"{Number(amount, decimals, culture: culture)} {symbol}";
 
-    public static string ShortDate(DateTimeOffset value) =>
-        value.ToString("MMM d yyyy", CultureInfo.InvariantCulture);
+    public static string ShortDate(DateTimeOffset value, CultureInfo? culture = null) =>
+        value.ToString(culture is null ? "MMM d yyyy" : "d", culture ?? CultureInfo.InvariantCulture);
 
     /// <summary>Stable UTC ISO-8601 stamp for report exports and file names.</summary>
     public static string Iso(DateTimeOffset value) =>
@@ -1344,7 +1349,9 @@ public sealed record PeriodReportInput(
     string CurrencySymbol,
     DistanceUnit DistanceUnit,
     DateTimeOffset GeneratedAt,
-    bool Redacted)
+    bool Redacted,
+    CultureInfo? Culture = null,
+    EnergyUnitKind EnergyUnit = EnergyUnitKind.KilowattHours)
 {
     public double DistanceKm => Trips.Sum(trip => trip.DistanceKm);
 
@@ -1412,6 +1419,8 @@ public static class VehiclePeriodReport
     public static string Text(PeriodReportInput input, PeriodReportLabels? labels = null)
     {
         labels ??= PeriodReportLabels.English;
+        var culture = input.Culture;
+        var energyUnit = input.EnergyUnit;
         var lines = new List<string>();
 
         void Row(string key, string? value)
@@ -1437,35 +1446,36 @@ public static class VehiclePeriodReport
         Row(labels.Generated, ReportFormatting.Iso(input.GeneratedAt));
 
         Heading(labels.Totals);
-        Row(labels.Distance, ReportFormatting.Distance(input.DistanceKm, input.DistanceUnit, 1));
+        Row(labels.Distance,
+            ReportFormatting.Distance(input.DistanceKm, input.DistanceUnit, 1, culture: culture));
         if (input.OdometerKm is { } odometer)
         {
             Row(labels.OdometerCovered,
-                ReportFormatting.Distance(odometer, input.DistanceUnit, 0, grouped: true));
+                ReportFormatting.Distance(odometer, input.DistanceUnit, 0, grouped: true, culture: culture));
         }
 
-        Row(labels.EnergyUsed, ReportFormatting.Energy(input.ChargingEnergyKwh));
-        Row(labels.Trips, input.Trips.Count.ToString(CultureInfo.InvariantCulture));
-        Row(labels.Charges, input.Charges.Count.ToString(CultureInfo.InvariantCulture));
+        Row(labels.EnergyUsed, ReportFormatting.Energy(input.ChargingEnergyKwh, energyUnit, culture));
+        Row(labels.Trips, input.Trips.Count.ToString(culture ?? CultureInfo.InvariantCulture));
+        Row(labels.Charges, input.Charges.Count.ToString(culture ?? CultureInfo.InvariantCulture));
         Row(labels.EstimatedTripCost, input.TripCostCoverage > 0
-            ? ReportFormatting.Currency(input.TripCost, input.CurrencySymbol)
+            ? ReportFormatting.Currency(input.TripCost, input.CurrencySymbol, culture: culture)
             : null);
         Row(labels.ChargingCost, input.ChargingCostCoverage > 0
-            ? ReportFormatting.Currency(input.ChargingCost, input.CurrencySymbol)
+            ? ReportFormatting.Currency(input.ChargingCost, input.CurrencySymbol, culture: culture)
             : null);
         Row(labels.Maintenance, input.Maintenance.Count == 0
             ? null
-            : ReportFormatting.Currency(input.MaintenanceCost, input.CurrencySymbol));
+            : ReportFormatting.Currency(input.MaintenanceCost, input.CurrencySymbol, culture: culture));
 
         if (input.Depreciation is { } depreciation)
         {
             Heading(labels.Depreciation);
             Row(labels.ValueAtStart,
-                ReportFormatting.Currency(depreciation.ValueAtStart, input.CurrencySymbol, 0));
+                ReportFormatting.Currency(depreciation.ValueAtStart, input.CurrencySymbol, 0, culture));
             Row(labels.ValueAtEnd,
-                ReportFormatting.Currency(depreciation.ValueAtEnd, input.CurrencySymbol, 0));
+                ReportFormatting.Currency(depreciation.ValueAtEnd, input.CurrencySymbol, 0, culture));
             Row(labels.LossInPeriod,
-                ReportFormatting.Currency(depreciation.PeriodLoss, input.CurrencySymbol, 0));
+                ReportFormatting.Currency(depreciation.PeriodLoss, input.CurrencySymbol, 0, culture));
             if (!string.IsNullOrEmpty(input.DepreciationBasis))
             {
                 lines.Add(input.DepreciationBasis!);
@@ -1586,9 +1596,9 @@ public static class VehiclePeriodReport
     }
 
     public static string SummaryText(PeriodReportInput input) =>
-        $"{ReportFormatting.Distance(input.DistanceKm, input.DistanceUnit, 0)} driven · " +
-        $"{ReportFormatting.Energy(input.ChargingEnergyKwh)} energy used · " +
-        $"{ReportFormatting.Currency(input.TripCost + input.ChargingCost, input.CurrencySymbol)} estimated cost";
+        $"{ReportFormatting.Distance(input.DistanceKm, input.DistanceUnit, 0, culture: input.Culture)} driven · " +
+        $"{ReportFormatting.Energy(input.ChargingEnergyKwh, input.EnergyUnit, input.Culture)} energy used · " +
+        $"{ReportFormatting.Currency(input.TripCost + input.ChargingCost, input.CurrencySymbol, culture: input.Culture)} estimated cost";
 
     public static string FileName(PeriodReportInput input) =>
         $"hisingen-report-{ReportFormatting.Iso(input.Period.Start).Replace(":", "-")}.txt";
@@ -1609,17 +1619,18 @@ public static class VehiclePeriodReport
     {
         var parts = new List<string>
         {
-            ReportFormatting.ShortDate(trip.EndedAt),
-            ReportFormatting.Distance(trip.DistanceKm, input.DistanceUnit, 1)
+            ReportFormatting.ShortDate(trip.EndedAt, input.Culture),
+            ReportFormatting.Distance(trip.DistanceKm, input.DistanceUnit, 1, culture: input.Culture)
         };
         if (trip.EnergyKwh is { } energy)
         {
-            parts.Add(ReportFormatting.Energy(energy));
+            parts.Add(ReportFormatting.Energy(energy, input.EnergyUnit, input.Culture));
         }
 
         if (trip.Cost is { } cost)
         {
-            parts.Add(ReportFormatting.Currency(cost, trip.Currency ?? input.CurrencySymbol));
+            parts.Add(ReportFormatting.Currency(cost, trip.Currency ?? input.CurrencySymbol,
+                culture: input.Culture));
         }
 
         return "• " + string.Join(" · ", parts);
@@ -1629,12 +1640,13 @@ public static class VehiclePeriodReport
     {
         var parts = new List<string>
         {
-            ReportFormatting.ShortDate(charge.StartedAt),
-            ReportFormatting.Energy(charge.EnergyKwh)
+            ReportFormatting.ShortDate(charge.StartedAt, input.Culture),
+            ReportFormatting.Energy(charge.EnergyKwh, input.EnergyUnit, input.Culture)
         };
         if (charge.Cost is { } cost)
         {
-            parts.Add(ReportFormatting.Currency(cost, charge.Currency ?? input.CurrencySymbol));
+            parts.Add(ReportFormatting.Currency(cost, charge.Currency ?? input.CurrencySymbol,
+                culture: input.Culture));
         }
 
         return "• " + string.Join(" · ", parts);
@@ -1644,18 +1656,19 @@ public static class VehiclePeriodReport
     {
         var parts = new List<string>
         {
-            ReportFormatting.ShortDate(entry.Date),
+            ReportFormatting.ShortDate(entry.Date, input.Culture),
             entry.Kind.Title(),
             entry.Title
         };
         if (entry.OdometerKm is { } odometer)
         {
-            parts.Add(ReportFormatting.Distance(odometer, input.DistanceUnit, 0, grouped: true));
+            parts.Add(ReportFormatting.Distance(odometer, input.DistanceUnit, 0, grouped: true,
+                culture: input.Culture));
         }
 
         if (entry.Cost is { } cost)
         {
-            parts.Add(ReportFormatting.Currency(cost, input.CurrencySymbol));
+            parts.Add(ReportFormatting.Currency(cost, input.CurrencySymbol, culture: input.Culture));
         }
 
         return "• " + string.Join(" · ", parts);

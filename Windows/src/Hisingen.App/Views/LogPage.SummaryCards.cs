@@ -392,9 +392,12 @@ public sealed partial class LogPage
             card.AddRow(Text("LogSeasonalEfficiency", "Consumption by season"),
                 string.Join(" · ", new[]
                 {
-                    seasonal.ColdAverage is { } cold ? "<5 °C " + format.FormatConsumption(cold) : null,
-                    seasonal.MildAverage is { } mild ? "5–15 °C " + format.FormatConsumption(mild) : null,
-                    seasonal.WarmAverage is { } warm ? ">15 °C " + format.FormatConsumption(warm) : null
+                    seasonal.ColdAverage is { } cold
+                        ? "<" + format.FormatTemperature(5, 0) + " " + format.FormatConsumption(cold) : null,
+                    seasonal.MildAverage is { } mild
+                        ? format.FormatTemperatureRange(5, 15) + " " + format.FormatConsumption(mild) : null,
+                    seasonal.WarmAverage is { } warm
+                        ? ">" + format.FormatTemperature(15, 0) + " " + format.FormatConsumption(warm) : null
                 }.Where(part => part is not null)));
         }
 

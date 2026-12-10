@@ -9,7 +9,11 @@ public static class AppDisplayPreferences
     public static ResolvedHomeTimeZone ResolveHomeTimeZone(PreferencesStore? preferences) =>
         ResolvedHomeTimeZone.From(CreateFormatPolicy(preferences).HomeZone);
 
-    public static FormatPolicy CreateFormatPolicy(PreferencesStore? preferences)
+    public static FormatPolicy CreateFormatPolicy(PreferencesStore? preferences) =>
+        CreateFormatPolicy(preferences, LocaleCatalog.Resolve(AppLanguage.EffectiveLanguageTag));
+
+    /// <summary>The same mapping with an explicit locale, for tests and callers without WinRT.</summary>
+    public static FormatPolicy CreateFormatPolicy(PreferencesStore? preferences, LocaleInfo locale)
     {
         var distance = preferences?.Get(PreferenceKeys.DistanceUnit) == "miles"
             ? global::Hisingen.Domain.DistanceUnit.Miles
@@ -22,7 +26,7 @@ public static class AppDisplayPreferences
             : TemperatureUnitKind.Celsius;
 
         return new FormatPolicy(
-            LocaleCatalog.Resolve(AppLanguage.EffectiveLanguageTag),
+            locale,
             DistanceUnit: distance,
             TemperatureUnit: temperature,
             Clock: clock,

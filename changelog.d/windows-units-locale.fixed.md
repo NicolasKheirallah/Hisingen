@@ -1,0 +1,1 @@
+- **Show every Windows reading in the chosen units.** Weather wind, trip speed, tyre pressure, fuel price, range, chart axes, seasonal temperatures and period reports now follow the saved distance, pressure, fuel and temperature preferences, and notification and report figures use the reader's locale while CSV stays invariant.

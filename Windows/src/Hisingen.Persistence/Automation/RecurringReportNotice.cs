@@ -61,10 +61,13 @@ public static class RecurringReportNotice
             copy("Notification.RecurringReportTitle", "{0} report"),
             cadence);
 
-        var distance = report.DistanceUnit == DistanceUnit.Miles
-            ? (report.DistanceKm / 1.609344).ToString("0.#", CultureInfo.CurrentCulture) + " mi"
-            : report.DistanceKm.ToString("0.#", CultureInfo.CurrentCulture) + " km";
-        var energy = report.ChargingEnergyKwh.ToString("0.#", CultureInfo.CurrentCulture) + " kWh";
+        var format = new FormatPolicy(
+            LocaleCatalog.Resolve(CultureInfo.CurrentUICulture.Name),
+            DistanceUnit: report.DistanceUnit,
+            EnergyUnit: report.EnergyUnit,
+            CurrencySymbol: report.CurrencySymbol);
+        var distance = format.FormatDistance(report.DistanceKm, 1);
+        var energy = format.FormatEnergy(report.ChargingEnergyKwh);
         var parts = new List<string>
         {
             string.Format(
@@ -81,8 +84,7 @@ public static class RecurringReportNotice
             parts.Add(string.Format(
                 CultureInfo.CurrentCulture,
                 copy("Notification.RecurringReportCost", "{0} estimated cost"),
-                report.ChargingCost.ToString("0.##", CultureInfo.CurrentCulture)
-                    + " " + report.CurrencySymbol));
+                format.FormatCurrency(report.ChargingCost)));
         }
 
         if (report.Trips.Count > 0)

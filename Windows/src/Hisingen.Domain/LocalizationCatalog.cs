@@ -485,6 +485,11 @@ public sealed record FormatPolicy(
     public string FormatTemperatureFromDisplay(double value, int decimals = 1) =>
         $"{Number(value, decimals)} {TemperatureUnit.Suffix()}";
 
+    /// <summary>Formats a low–high span with one unit, such as <c>5–15 °C</c>.</summary>
+    public string FormatTemperatureRange(double lowCelsius, double highCelsius, int decimals = 0) =>
+        $"{Number(TemperatureUnit.ToDisplay(lowCelsius), decimals)}–" +
+        $"{Number(TemperatureUnit.ToDisplay(highCelsius), decimals)} {TemperatureUnit.Suffix()}";
+
     /// <summary>The stored kilopascal reading converted into the reader's pressure unit.</summary>
     public string FormatPressure(double kilopascals) =>
         double.IsFinite(kilopascals) && kilopascals >= 0

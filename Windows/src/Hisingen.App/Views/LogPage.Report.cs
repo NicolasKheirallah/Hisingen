@@ -236,7 +236,9 @@ public sealed partial class LogPage
             CurrencySymbol: costCurrency,
             DistanceUnit: format.DistanceUnit,
             GeneratedAt: DateTimeOffset.Now,
-            Redacted: (Application.Current as App)?.PrivacyRedactionEnabled ?? true);
+            Redacted: (Application.Current as App)?.PrivacyRedactionEnabled ?? true,
+            Culture: CultureInfo.CurrentCulture,
+            EnergyUnit: format.EnergyUnit);
         return VehicleOwnership.Apply(input, CurrentReportAssumption());
     }
 

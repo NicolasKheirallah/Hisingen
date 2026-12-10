@@ -142,6 +142,11 @@ public sealed class CompactReadoutProjectionTests
 
         Assert.AreEqual("312 km", readouts.Range.DisplayText);
         Assert.AreEqual("07:05", readouts.Departure.DisplayText);
+
+        var imperial = CompactReadoutProjection.Project(new CompactVehicleReading(
+            50d, DomainChargingState.Idle, 80d, null, RangeKm: 312.4,
+            DistanceUnit: DistanceUnit.Miles));
+        Assert.AreEqual("194 mi", imperial.Range.DisplayText);
     }
 
     [TestMethod]

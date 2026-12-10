@@ -49,7 +49,7 @@ public sealed class RecurringReportNoticeTests
         StringAssert.Contains(notice.Body,
             (12.5).ToString("0.#", CultureInfo.CurrentCulture) + " kWh charged");
         StringAssert.Contains(notice.Body,
-            (25).ToString("0.##", CultureInfo.CurrentCulture) + " SEK estimated cost");
+            (25).ToString("F2", CultureInfo.CurrentCulture) + " SEK estimated cost");
         Assert.AreEqual("VIN-1", notice.VehicleId);
         Assert.IsFalse(notice.Body.Contains("VIN-1", StringComparison.Ordinal),
             "The banner names the car, not its VIN.");
@@ -59,6 +59,51 @@ public sealed class RecurringReportNoticeTests
             new PublishIntent(notice, string.Empty, Confirmed: false), policy, Now);
         Assert.AreEqual(ActivationStatus.Allowed, decision.Status,
             "A report draft passes the same notification gate as every other banner.");
+    }
+
+    [TestMethod]
+    public void TheBannerUsesTheReaderUnitsAndCulture()
+    {
+        var previousCulture = CultureInfo.CurrentCulture;
+        var previousUiCulture = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("sv-SE");
+            CultureInfo.CurrentUICulture = new CultureInfo("sv-SE");
+            var occurrence = new RecurringReportOccurrence(
+                "weekly", AutomationTarget.Empty, PersistenceReportCadence.Weekly,
+                new DateOnly(2026, 5, 25), new DateOnly(2026, 6, 1), "weekly|2026-05-25");
+            var report = new PeriodReportInput(
+                "Family car",
+                "VIN-1",
+                new ReportPeriod(
+                    Hisingen.Domain.ReportCadence.Weekly,
+                    new DateTimeOffset(2026, 5, 25, 0, 0, 0, TimeSpan.Zero),
+                    new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero)),
+                [new PeriodReportTrip(Now.AddDays(-1), 16.09344, 8.1)],
+                [new PeriodReportCharge(Now.AddDays(-2), 1000, 12.5, "EUR")],
+                [],
+                null,
+                null,
+                null,
+                null,
+                "€",
+                DistanceUnit.Miles,
+                Now,
+                Redacted: true,
+                EnergyUnit: EnergyUnitKind.MegawattHours);
+
+            var draft = RecurringReportNotice.Evaluate(occurrence, report);
+            Assert.IsNotNull(draft);
+            StringAssert.Contains(draft.Value.Body, "10,0 mi driven");
+            StringAssert.Contains(draft.Value.Body, "1,0 MWh charged");
+            StringAssert.Contains(draft.Value.Body, "12,50 € estimated cost");
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previousCulture;
+            CultureInfo.CurrentUICulture = previousUiCulture;
+        }
     }
 
     [TestMethod]

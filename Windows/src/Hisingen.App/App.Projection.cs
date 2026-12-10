@@ -222,7 +222,8 @@ public sealed partial class App
                 ClimateActive: CompactVehicleReading.Flag(reading?.Values, TraySignals.ClimateActiveKey, "isClimateActive"),
                 NextDeparture: departureAt,
                 MinutesToTarget: minutesToTarget,
-                Clock: clock)
+                Clock: clock,
+                DistanceUnit: displayFormat.DistanceUnit)
             : null);
         var tray = result.Selected ? (result.Tray.ToTrayStatusInputs() with
         {

@@ -37,7 +37,8 @@ public readonly record struct CompactVehicleReading(
     DateTimeOffset? NextDeparture = null,
     double? MinutesToTarget = null,
     ClockCycle Clock = ClockCycle.TwentyFourHour,
-    TimeZoneInfo? Zone = null)
+    TimeZoneInfo? Zone = null,
+    DistanceUnit DistanceUnit = DistanceUnit.Kilometers)
 {
     /// <summary>
     /// Reads a 0/1 flag from a provider value map. Absent, null and non-finite values stay null,
@@ -172,7 +173,9 @@ public static class CompactReadoutProjection
             : Unavailable(value.PowerWatts is { } watts && IsFinite(watts) ? "not-charging" : "not-reported");
 
         var range = value.RangeKm is { } km && IsFinite(km) && km >= 0d
-            ? SurfaceReadouts.Ready(Math.Round(km).ToString("0", CultureInfo.InvariantCulture) + " km")
+            ? SurfaceReadouts.Ready(
+                Math.Round(value.DistanceUnit.ConvertedKm(km)).ToString("0", CultureInfo.CurrentCulture)
+                + " " + value.DistanceUnit.Suffix())
             : Unavailable("not-reported");
 
         var departure = value.NextDeparture is { } leaves

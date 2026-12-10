@@ -541,7 +541,11 @@ public sealed partial class App
                 ? AppDisplayPreferences.CreateFormatPolicy(current).DistanceUnit
                 : DistanceUnit.Kilometers,
             at,
-            PrivacyRedactionEnabled);
+            PrivacyRedactionEnabled,
+            CultureInfo.CurrentCulture,
+            preferences is { } formatPreference
+                ? AppDisplayPreferences.CreateFormatPolicy(formatPreference).EnergyUnit
+                : EnergyUnitKind.KilowattHours);
     }
 
     /// <summary>Completed-session energy in the summary window, with its provenance.</summary>
