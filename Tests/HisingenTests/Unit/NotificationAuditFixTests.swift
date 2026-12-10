@@ -42,14 +42,14 @@ struct NotificationAuditFixTests {
             let priorID = "\(id)-prior-\(index)"
             let start = Date(timeIntervalSinceNow: -Double(4 - index) * 86_400)
             ledger.startChargingSession(id: priorID, vin: vin, startSoc: 20, location: "Home", startedAt: start)
-            ledger.completeChargingSession(id: priorID, endSoc: 80, energyDeliveredKwh: 30,
+            ledger.completeChargingSession(ChargingSessionCompletion(id: priorID, endSoc: 80, energyDeliveredKwh: 30,
                                            peakPowerKw: 50, averagePowerKw: 40,
-                                           endedAt: start.addingTimeInterval(3600))
+                                           endedAt: start.addingTimeInterval(3600)))
         }
         ledger.startChargingSession(id: id, vin: vin, startSoc: 20, location: "Home",
                                     startedAt: Date(timeIntervalSinceNow: -300))
-        ledger.completeChargingSession(id: id, endSoc: 80, energyDeliveredKwh: 30,
-                                       peakPowerKw: 10, averagePowerKw: 8)
+        ledger.completeChargingSession(ChargingSessionCompletion(id: id, endSoc: 80, energyDeliveredKwh: 30,
+                                       peakPowerKw: 10, averagePowerKw: 8))
     }
 
     @Test func anomaliesRespectMuteQuietHoursAndPerVehicleDeduplication() async throws {

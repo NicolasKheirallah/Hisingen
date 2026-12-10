@@ -176,10 +176,10 @@ struct SQLiteDatabaseTests {
             powerKw: 11.0, voltage: 230.0, current: 16.0
         )
 
-        vdb.charging.completeChargingSession(
+        vdb.charging.completeChargingSession(ChargingSessionCompletion(
             id: sessionId, endSoc: 80.0, energyDeliveredKwh: 45.2,
             peakPowerKw: 11.2, averagePowerKw: 10.8
-        )
+        ))
 
         let sessions = vdb.charging.recentChargingSessions(for: vin, limit: 5)
         #expect(sessions.count == 1)
@@ -447,7 +447,7 @@ let raw = try SQLiteDatabase.inMemory()
         #expect(domainSession?.samples.first?.batteryPercentage == 15.0)
         #expect(domainSession?.startBatteryPercentage == 15.0)
 
-        vdb.charging.completeChargingSession(id: sessionId, endSoc: 80.0, energyDeliveredKwh: 52.0, peakPowerKw: 145.0, averagePowerKw: 95.0)
+        vdb.charging.completeChargingSession(ChargingSessionCompletion(id: sessionId, endSoc: 80.0, energyDeliveredKwh: 52.0, peakPowerKw: 145.0, averagePowerKw: 95.0))
         #expect(vdb.charging.activeChargingSession(for: vin) == nil)
     }
 
@@ -457,7 +457,7 @@ let raw = try SQLiteDatabase.inMemory()
         let vin = "CSV_VIN_006"
 
         let sessionId = vdb.charging.startChargingSession(vin: vin, startSoc: 20.0, location: "Gothenburg Supercharger")
-        vdb.charging.completeChargingSession(id: sessionId, endSoc: 80.0, energyDeliveredKwh: 46.8, peakPowerKw: 150.0, averagePowerKw: 85.0)
+        vdb.charging.completeChargingSession(ChargingSessionCompletion(id: sessionId, endSoc: 80.0, energyDeliveredKwh: 46.8, peakPowerKw: 150.0, averagePowerKw: 85.0))
 
         vdb.history.recordBatteryHealthMilestone(vin: vin, odometerKm: 25000, sohPct: 97.2, degPct: 2.8, usableKwh: 75.8)
 

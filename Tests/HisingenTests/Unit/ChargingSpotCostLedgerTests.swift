@@ -117,9 +117,9 @@ struct ChargingSpotCostLedgerTests {
         // 2. Home AC session recorded and then manually edited with a receipt stays excluded.
         let homeID = ledger.startChargingSession(vin: vin, startSoc: 20, place: .home,
                                                  startedAt: base.addingTimeInterval(7_200))
-        ledger.completeChargingSession(id: homeID, endSoc: 50, energyDeliveredKwh: 20,
+        ledger.completeChargingSession(ChargingSessionCompletion(id: homeID, endSoc: 50, energyDeliveredKwh: 20,
                                        peakPowerKw: 11, averagePowerKw: 11,
-                                       endedAt: base.addingTimeInterval(10_800))
+                                       endedAt: base.addingTimeInterval(10_800)))
         let originalHome = try #require(ledger.sessionsMissingSpotCost(vin: vin).first)
         #expect(ledger.updateSpotEstimatedCost(for: originalHome, cost: 18))
         ledger.updateChargingSessionDetails(
@@ -144,10 +144,10 @@ struct ChargingSpotCostLedgerTests {
         let ledger = database.charging
         let end = start.addingTimeInterval(3_600)
         let id = ledger.startChargingSession(vin: vin, startSoc: 20, startedAt: start)
-        ledger.completeChargingSession(
+        ledger.completeChargingSession(ChargingSessionCompletion(
             id: id, endSoc: 50, energyDeliveredKwh: 20, peakPowerKw: 11, averagePowerKw: 11,
             endedAt: end, tariffPricePerKwh: 2, estimatedCost: 40
-        )
+        ))
         let original = try #require(ledger.sessionsMissingSpotCost(vin: vin).first)
         #expect(ledger.updateSpotEstimatedCost(for: original, cost: 18))
 

@@ -176,7 +176,7 @@ extension ChargingSessionLedger {
             }
             return tariff.map { $0 * summary.energyKwh }
         }()
-        completeChargingSession(
+        completeChargingSession(ChargingSessionCompletion(
             id: active.id, endSoc: summary.endSoc,
             energyDeliveredKwh: summary.energyKwh,
             peakPowerKw: summary.peakPowerKw, averagePowerKw: summary.averagePowerKw,
@@ -192,7 +192,7 @@ extension ChargingSessionLedger {
             targetSoc: observation.targetSoc ?? active.targetSoc,
             sampleCoverage: summary.sampleCoverage,
             estimatedCost: estimatedCost
-        )
+        ))
     }
 
     private func appendSample(_ observation: ChargingSessionObservation, to sessionId: String) {

@@ -56,10 +56,10 @@ struct PanelInspectionTests {
         for (day, start, end) in [(4, 22.0, 78.0), (12, 44.0, 86.0), (16, 35.0, 71.0), (21, 19.0, 90.0)] {
             let began = now.addingTimeInterval(Double(-day) * 86_400)
             let id = database.charging.startChargingSession(vin: vin, startSoc: start, startedAt: began)
-            database.charging.completeChargingSession(
+            database.charging.completeChargingSession(ChargingSessionCompletion(
                 id: id, endSoc: end, energyDeliveredKwh: (end - start) * 0.78,
                 peakPowerKw: 11, averagePowerKw: 9, endedAt: began.addingTimeInterval(4 * 3_600)
-            )
+            ))
         }
 
         let shared = PreferencesStore.shared

@@ -158,10 +158,10 @@ struct VehicleHistoryLedgerTests {
         handle.database.charging.recordChargingSample(
             sessionId: sessionID, vin: vin, soc: 60, powerKw: 11,
             voltage: 230, current: 16, timestamp: start.addingTimeInterval(1_800))
-        handle.database.charging.completeChargingSession(
+        handle.database.charging.completeChargingSession(ChargingSessionCompletion(
             id: sessionID, endSoc: 60, energyDeliveredKwh: 15.8,
             peakPowerKw: 11, averagePowerKw: 11,
-            endedAt: start.addingTimeInterval(1_800), completionReason: .targetReached)
+            endedAt: start.addingTimeInterval(1_800), completionReason: .targetReached))
         handle.database.history.recordCommandAudit(vin: vin, command: "lock", status: "confirmed")
 
         let snapshot = handle.database.history.dashboard(
