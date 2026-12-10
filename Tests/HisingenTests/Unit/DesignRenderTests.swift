@@ -181,7 +181,7 @@ struct DesignRenderTests {
             .background {
                 if selected {
                     Color.clear
-                        .hisControlGlass(in: Capsule(), fallback: HisingenTheme.fill(.selected))
+                        .background(HisingenTheme.fill(.selected), in: Capsule())
                 }
             }
         }

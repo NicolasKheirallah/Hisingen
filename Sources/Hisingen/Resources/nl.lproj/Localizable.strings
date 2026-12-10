@@ -4519,3 +4519,8 @@
 "%@, key" = "%@, toets";
 "%@ %@/kW · top %d" = "%@ %@/kW · %d hoogste pieken";
 "Priced from day-ahead spot prices, so this is an estimate." = "Berekend met day-ahead-spotprijzen, dus dit is een schatting.";
+"Accessibility permission granted" = "Toegankelijkheidstoestemming verleend";
+"Accessibility permission not granted" = "Toegankelijkheidstoestemming niet verleend";
+"Global shortcuts work in other apps." = "Globale sneltoetsen werken in andere apps.";
+"Global shortcuts only work while Hisingen is active until macOS grants Accessibility permission in System Settings." = "Globale sneltoetsen werken alleen zolang Hisingen actief is, totdat macOS toegankelijkheidstoestemming verleent in Systeeminstellingen.";
+"Open Accessibility Settings" = "Open toegankelijkheidsinstellingen";

@@ -4521,3 +4521,8 @@
 "%@, key" = "%@, Taste";
 "%@ %@/kW · top %d" = "%@ %@/kW · Top %d";
 "Priced from day-ahead spot prices, so this is an estimate." = "Aus Day-Ahead-Spotpreisen berechnet, daher eine Schätzung.";
+"Accessibility permission granted" = "Zugriff auf Bedienungshilfen gewährt";
+"Accessibility permission not granted" = "Zugriff auf Bedienungshilfen nicht gewährt";
+"Global shortcuts work in other apps." = "Globale Tastaturkurzbefehle funktionieren in anderen Apps.";
+"Global shortcuts only work while Hisingen is active until macOS grants Accessibility permission in System Settings." = "Globale Tastaturkurzbefehle funktionieren nur, solange Hisingen aktiv ist, bis macOS die Zugriffsrechte für Bedienungshilfen in den Systemeinstellungen gewährt.";
+"Open Accessibility Settings" = "Einstellungen für Bedienungshilfen öffnen";

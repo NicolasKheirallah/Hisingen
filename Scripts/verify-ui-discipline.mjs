@@ -60,7 +60,9 @@ function checkFonts() {
   for (const { rel, lines } of files) {
     const allowed = FONT_FILE_ALLOWLIST.some((a) => rel.endsWith(a));
     lines.forEach((line, i) => {
-      const frozen = /\.font\(\.system\(size:\s*[\d.]+/.exec(line) ?? /Font\.system\(size:\s*[\d.]+/.exec(line);
+      // A variable size freezes just as much as a literal one: the symbol would stay put
+      // while the ramp beside it grows. Size variables belong to the ramp's own file.
+      const frozen = /\.font\(\.system\(size:\s*(?:[\d.]+|[A-Za-z_])/.exec(line) ?? /Font\.system\(size:\s*(?:[\d.]+|[A-Za-z_])/.exec(line);
       if (frozen && !allowed) fail('fonts', `${rel}:${i + 1} frozen point size`);
       const sysStyle = /\.font\(\.(headline|headline2|caption|caption2|footnote|subheadline|callout|body|title|title2|title3|largeTitle)\b/.exec(line);
       if (sysStyle && !allowed) fail('fonts', `${rel}:${i + 1} system text style ${sysStyle[1]}`);
@@ -311,6 +313,22 @@ function checkPickers() {
   }
 }
 
+// --- toggles: an empty-title Toggle still needs a spoken name ------------------
+// `Toggle("", ...)` announces as an unnamed switch in VoiceOver. The fix is an
+// `.accessibilityLabel` on the modifier chain naming the row the switch belongs
+// to, the same rule the pickers section enforces for `Picker("")`.
+function checkToggles() {
+  for (const { rel, lines } of files) {
+    lines.forEach((line, i) => {
+      if (!/\bToggle\(""/.test(line)) return;
+      const window = windowJoin(lines, i, 0, 30);
+      if (!window.includes('accessibilityLabel')) {
+        fail('toggles', `${rel}:${i + 1} Toggle("") has no .accessibilityLabel`);
+      }
+    });
+  }
+}
+
 const sections = {
   format: checkFormat,
   fonts: checkFonts,
@@ -328,6 +346,7 @@ const sections = {
   reduce: checkReduce,
   copy: checkCopy,
   pickers: checkPickers,
+  toggles: checkToggles,
 };
 
 const arg = process.argv[2];

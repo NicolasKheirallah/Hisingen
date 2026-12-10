@@ -4511,3 +4511,8 @@
 "%@, key" = "%@, 키";
 "%@ %@/kW · top %d" = "%@ %@/kW · 상위 %d개";
 "Priced from day-ahead spot prices, so this is an estimate." = "하루 전 현물 가격으로 계산한 추정치입니다.";
+"Accessibility permission granted" = "접근성 권한이 부여되었습니다";
+"Accessibility permission not granted" = "접근성 권한이 부여되지 않았습니다";
+"Global shortcuts work in other apps." = "전역 단축키는 다른 앱에서도 작동합니다.";
+"Global shortcuts only work while Hisingen is active until macOS grants Accessibility permission in System Settings." = "macOS가 시스템 설정에서 접근성 권한을 부여할 때까지 전역 단축키는 Hisingen이 활성화되어 있을 때만 작동합니다.";
+"Open Accessibility Settings" = "접근성 설정 열기";

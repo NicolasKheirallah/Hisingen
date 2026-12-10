@@ -370,6 +370,7 @@ struct SettingsAppearanceCard: View {
             Spacer()
             Toggle("", isOn: binder.toggle(\.showDockIcon, .dockIcon))
                 .labelsHidden()
+                .accessibilityLabel(L10n.text("Dock icon"))
                 .toggleStyle(.switch)
                 .controlSize(.small)
         }
@@ -441,6 +442,7 @@ struct SettingsAppearanceCard: View {
             Spacer()
             Toggle("", isOn: binder.toggle(\.tintMenuBarIcon, .presentation))
                 .labelsHidden()
+                .accessibilityLabel(L10n.text("Dynamic status bar tinting"))
                 .toggleStyle(.switch)
                 .controlSize(.small)
         }

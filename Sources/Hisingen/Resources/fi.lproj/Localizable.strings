@@ -4511,3 +4511,8 @@
 "%@, key" = "%@, näppäin";
 "%@ %@/kW · top %d" = "%@ %@/kW · %d suurinta";
 "Priced from day-ahead spot prices, so this is an estimate." = "Hinnoiteltu seuraavan päivän spot-hinnoilla, joten tämä on arvio.";
+"Accessibility permission granted" = "Saavutettavuuskäyttöoikeus myönnetty";
+"Accessibility permission not granted" = "Saavutettavuuskäyttöoikeutta ei myönnetty";
+"Global shortcuts work in other apps." = "Yleiset pikavalinnat toimivat muissa sovelluksissa.";
+"Global shortcuts only work while Hisingen is active until macOS grants Accessibility permission in System Settings." = "Yleiset pikavalinnat toimivat vain, kun Hisingen on aktiivinen, kunnes macOS myöntää saavutettavuuskäyttöoikeuden Järjestelmäasetuksissa.";
+"Open Accessibility Settings" = "Avaa saavutettavuusasetukset";
