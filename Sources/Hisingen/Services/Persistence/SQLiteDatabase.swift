@@ -347,8 +347,10 @@ final class SQLiteStatement: @unchecked Sendable {
 
     func executeUpdate() throws {
         let status = sqlite3_step(stmt)
-        guard status == SQLITE_DONE || status == SQLITE_ROW else {
-            throw SQLiteError.stepExecution(errorMessage)
+        switch status {
+        case SQLITE_DONE, SQLITE_ROW: return
+        case SQLITE_BUSY, SQLITE_LOCKED: throw SQLiteError.busy
+        default: throw SQLiteError.stepExecution(errorMessage)
         }
     }
 

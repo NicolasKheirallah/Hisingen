@@ -148,6 +148,7 @@ final class HomeChargingModel: ObservableObject {
     private var eventTask: Task<Void, Never>?
     private var clockTask: Task<Void, Never>?
     private var pollSleeper: Task<Void, Never>?
+    private var syncTask: Task<Void, Never>?
     /// Reads the chargers that are not the live connection, so a second charger keeps its own
     /// state visible. It never opens a socket and never commands anything.
     private var secondaryPollTask: Task<Void, Never>?
@@ -265,6 +266,7 @@ final class HomeChargingModel: ObservableObject {
         eventTask?.cancel(); eventTask = nil
         clockTask?.cancel(); clockTask = nil
         pollSleeper?.cancel(); pollSleeper = nil
+        syncTask?.cancel(); syncTask = nil
         if let socket { Task { await socket.close() } }
         socket = nil
         client = nil
@@ -376,7 +378,7 @@ final class HomeChargingModel: ObservableObject {
 
     private func poll(generation current: Int, read: () async throws -> Void) async throws {
         while !Task.isCancelled, current == generation {
-            if shouldSyncSessions() { Task { await syncAndReprice() } }
+            if shouldSyncSessions() { syncTask = Task { await syncAndReprice() } }
             let interval = command.isPending ? Self.pendingPollInterval : Self.pollInterval
             await sleepForPoll(interval)
             guard !Task.isCancelled, current == generation else { return }
@@ -1540,6 +1542,7 @@ final class HomeChargingModel: ObservableObject {
         let direct = pairing.source.isDirect ? (directProvider ?? makeDirectProvider(for: pairing)) : nil
         guard client != nil || direct != nil else { return }
         let revision = pairingRevision
+        let syncGeneration = generation
         syncInFlight = true
         syncState = .running
         defer { syncInFlight = false }
@@ -1551,13 +1554,13 @@ final class HomeChargingModel: ObservableObject {
             fallback: HomeSessionPricer.Fallback(fixedPricePerKwh: preferences.electricityPricePerKwh, policy: policy,
                                                  spotPrices: spot, currency: preferences.currencySymbol),
             now: now, direct: direct, backfill: backfill,
-            canWrite: { self.pairingRevision == revision && self.preferences.storeChargingHistory },
+            canWrite: { self.pairingRevision == revision && self.generation == syncGeneration && self.preferences.storeChargingHistory },
             tibberPrices: tibberPriceSource(),
             entsoePrices: entsoePriceSource(),
             defaultGridTariff: gridTariff)
         do {
             let summary = try await HomeSessionSync.run(environment)
-            guard pairingRevision == revision else { return }
+            guard pairingRevision == revision, generation == syncGeneration else { return }
             tibberProblem = summary.tibberProblem
             let importedAt = dependencies.now()
             if backfill == nil { lastSyncAt = importedAt }
@@ -1572,17 +1575,17 @@ final class HomeChargingModel: ObservableObject {
             syncState = .finished(summary)
             if summary.changedRows > 0 { historyRevision += 1 }
         } catch is CancellationError {
-            if pairingRevision == revision { syncState = .idle }
+            if pairingRevision == revision, generation == syncGeneration { syncState = .idle }
         } catch let error as HomeAssistantError {
-            guard pairingRevision == revision else { return }
+            guard pairingRevision == revision, generation == syncGeneration else { return }
             syncState = .failed(Self.reasonText(error))
             logger.notice("Charger session sync failed: \(String(describing: error), privacy: .private)")
         } catch let error as DirectChargerError {
-            guard pairingRevision == revision else { return }
+            guard pairingRevision == revision, generation == syncGeneration else { return }
             syncState = .failed(error.errorDescription ?? "")
             logger.notice("Charger session sync failed: \(String(describing: error), privacy: .private)")
         } catch {
-            guard pairingRevision == revision else { return }
+            guard pairingRevision == revision, generation == syncGeneration else { return }
             syncState = .failed(error.localizedDescription)
         }
     }
