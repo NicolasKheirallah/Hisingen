@@ -85,6 +85,9 @@ final class VehicleHistoryRecorder {
         /// Backlog size that gets logged. Nothing is dropped at this point; the warning only
         /// flags a writer that is falling behind the observations queued behind it.
         private static let pendingHighWaterMark = 1000
+        /// Hard backlog cap for derived-only observations (see `enqueue`); far above the
+        /// logged high-water mark, so it fires only when the writer is wedged for days.
+        private static let pendingHardLimit = 10_000
 
         private let lock = NSLock()
         private let queue = DispatchQueue(label: "com.hisingen.history-writer", qos: .utility)
@@ -101,6 +104,15 @@ final class VehicleHistoryRecorder {
 
         func enqueue(_ request: RecordingRequest) {
             lock.lock()
+            // Last-resort circuit breaker: a derived-only observation beyond the hard
+            // limit is shed (and logged) instead of retained without bound. Requests
+            // carrying the authoritative snapshot are never shed: their completion
+            // must fire, and the snapshot is the correctness half of the write.
+            if pending.count >= Self.pendingHardLimit, request.authoritative == nil {
+                lock.unlock()
+                logger.error("History writer shed one derived observation at the hard backlog limit")
+                return
+            }
             pending.append(request)
             if pending.count > Self.pendingHighWaterMark && !backlogReported {
                 backlogReported = true

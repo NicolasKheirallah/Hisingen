@@ -242,9 +242,10 @@ extension VehicleHistoryLedger {
         }
     }
 
-    func setTripPurpose(_ purpose: TripPurpose?, tripID: String, vin: String) {
+    @discardableResult
+    func setTripPurpose(_ purpose: TripPurpose?, tripID: String, vin: String) -> Bool {
         let cleanVIN = vin.normalizedVIN
-        guard !tripID.isEmpty, !cleanVIN.isEmpty else { return }
+        guard !tripID.isEmpty, !cleanVIN.isEmpty else { return false }
         if let purpose {
             let sql = """
             INSERT INTO trip_tags (trip_id, vin, purpose, updated_at)
@@ -252,30 +253,31 @@ extension VehicleHistoryLedger {
             ON CONFLICT(trip_id, vin) DO UPDATE SET
                 purpose=excluded.purpose, updated_at=excluded.updated_at;
             """
-            try? self.sql.query(sql: sql) { stmt in
+            return (try? self.sql.query(sql: sql) { stmt in
                 try stmt.bindText(tripID, at: 1)
                 try stmt.bindText(cleanVIN, at: 2)
                 try stmt.bindText(purpose.rawValue, at: 3)
                 try stmt.bindDate(Date(), at: 4)
                 try stmt.executeUpdate()
-            } process: { _ in }
+            } process: { _ in }) != nil
         } else {
-            try? self.sql.query(sql: "DELETE FROM trip_tags WHERE trip_id = ? AND vin = ?;") { stmt in
+            return (try? self.sql.query(sql: "DELETE FROM trip_tags WHERE trip_id = ? AND vin = ?;") { stmt in
                 try stmt.bindText(tripID, at: 1)
                 try stmt.bindText(cleanVIN, at: 2)
                 try stmt.executeUpdate()
-            } process: { _ in }
+            } process: { _ in }) != nil
         }
     }
 
+    @discardableResult
     func recordCommandAudit(id: String = UUID().uuidString, vin: String,
                             command: String, status: String, durationMs: Int? = nil, error: String? = nil,
-                            timestamp: Date = Date()) {
+                            timestamp: Date = Date()) -> Bool {
         let sql = """
         INSERT INTO remote_commands_log (id, vin, command_name, status, executed_at, duration_ms, error_message)
         VALUES (?, ?, ?, ?, ?, ?, ?);
         """
-        try? self.sql.query(sql: sql) { stmt in
+        return (try? self.sql.query(sql: sql) { stmt in
             try stmt.bindText(id, at: 1)
             try stmt.bindText(vin, at: 2)
             try stmt.bindText(command, at: 3)
@@ -284,21 +286,22 @@ extension VehicleHistoryLedger {
             try stmt.bindInt64(durationMs.map(Int64.init), at: 6)
             try stmt.bindText(error, at: 7)
             try stmt.executeUpdate()
-        } process: { _ in }
+        } process: { _ in }) != nil
     }
 
-    func updateCommandAudit(id: String, status: String, error: String? = nil) {
+    @discardableResult
+    func updateCommandAudit(id: String, status: String, error: String? = nil) -> Bool {
         let sql = """
         UPDATE remote_commands_log
         SET status = ?, error_message = COALESCE(?, error_message)
         WHERE id = ?;
         """
-        try? self.sql.query(sql: sql) { stmt in
+        return (try? self.sql.query(sql: sql) { stmt in
             try stmt.bindText(status, at: 1)
             try stmt.bindText(error, at: 2)
             try stmt.bindText(id, at: 3)
             try stmt.executeUpdate()
-        } process: { _ in }
+        } process: { _ in }) != nil
     }
 
     @discardableResult

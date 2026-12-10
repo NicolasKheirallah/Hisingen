@@ -17,6 +17,14 @@ final class HistoryWorkspace {
         self.preferences = preferences
     }
 
+    /// Off-main hop that honours the caller's cancellation: the detached task is
+    /// cancelled with the caller, and multi-stage loads check between stages so a
+    /// stale load stops instead of queueing behind its replacement on the reader lock.
+    private func detached<T: Sendable>(_ work: @Sendable @escaping () async -> T) async -> T {
+        let task = Task.detached(priority: .userInitiated, operation: work)
+        return await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+    }
+
     // Records the views render, re-exported here so UI code never names the database.
     typealias FuelEntry = VehicleDatabase.FuelEntry
     typealias CabinClimateRecord = VehicleDatabase.CabinClimateRecord
@@ -48,12 +56,12 @@ final class HistoryWorkspace {
     func dashboard(matching query: DashboardQuery, loadLifetime: Bool,
                    keeping existing: VehicleHistoryLedger.LifetimeSnapshot) async -> HistoryDashboardLoadResult {
         let database = database
-        return await Task.detached(priority: .userInitiated) {
+        return await detached {
             let dashboard = database.history.dashboard(
                 vin: query.vin, range: query.range, rowCap: query.rowCap,
                 tripLimit: query.tripCap, chargingCapacity: query.capacityKwh
             )
-            let lifetime = loadLifetime
+            let lifetime = loadLifetime && !Task.isCancelled
                 ? database.history.lifetime(vin: query.vin, hasCombustionEngine: query.hasCombustionEngine)
                 : existing
             return HistoryDashboardLoadResult(
@@ -65,43 +73,43 @@ final class HistoryWorkspace {
                     hasCombustionEngine: query.hasCombustionEngine
                 )
             )
-        }.value
+        }
     }
 
     /// The Info tab's recent-records bundle.
     func recentRecords(vin: String) async -> VehicleHistoryLedger.RecentRecords {
         let database = database
-        return await Task.detached(priority: .userInitiated) {
+        return await detached {
             database.history.recent(vin: vin)
-        }.value
+        }
     }
 
     /// Completed, reconciled charging sessions for the vehicle-level charging history card.
     func persistentChargingSessions(vin: String, state: VehicleState) async -> [ChargingSession] {
         let database = database
         let capacity = usableCapacityKwh(vin: vin, state: state)
-        return await Task.detached(priority: .userInitiated) {
+        return await detached {
             database.charging.recentChargingSessions(for: vin)
                 .map { database.charging.domainSession(from: $0, usableCapacityKwh: capacity) }
                 .filter { ($0.percentageAdded > 0 && $0.kwhDelivered > 0) || ($0.wallbox?.energyKwh ?? 0) > 0 }
-        }.value
+        }
     }
 
     /// Recorded odometer/telemetry samples, newest first, for the since-charge estimate.
     func recentTelemetry(for vin: String) async -> [HistoricalTelemetryRecord] {
         let database = database
-        return await Task.detached(priority: .userInitiated) {
+        return await detached {
             database.history.recentTelemetry(for: vin, limit: 500)
-        }.value
+        }
     }
 
     /// Trips derived from recorded telemetry, for the handover pack. Entries carry coordinates;
     /// the caller decides what leaves the Mac.
     func tripHistory(vin: String) async -> [TripHistoryEntry] {
         let database = database
-        return await Task.detached(priority: .userInitiated) {
+        return await detached {
             database.history.derivedTrips(for: vin, limit: 5_000)
-        }.value
+        }
     }
 
     struct SessionCurves: Sendable {
@@ -117,18 +125,19 @@ final class HistoryWorkspace {
     func sessionCurves(for session: HistoricalChargingSession,
                        overlaying previous: HistoricalChargingSession?) async -> SessionCurves {
         let database = database
-        return await Task.detached(priority: .userInitiated) {
+        return await detached {
             let samples = database.charging.reconciledSamples(for: session)
             let current = HistoryInsights.chargingCurve(from: samples)
-            let previousCurve = previous.map {
-                HistoryInsights.chargingCurve(from: database.charging.reconciledSamples(for: $0))
-            } ?? []
+            var previousCurve: [HistoryInsights.ChargingCurvePoint] = []
+            if !Task.isCancelled, let previous {
+                previousCurve = HistoryInsights.chargingCurve(from: database.charging.reconciledSamples(for: previous))
+            }
             let end = (session.endedAt ?? Date()).addingTimeInterval(120)
             let chargerPower = database.history
                 .metrics(for: session.vin, metric: .chargerPower, since: session.startedAt.addingTimeInterval(-120))
                 .filter { $0.timestamp <= end }
             return SessionCurves(samples: samples, current: current, previous: previousCurve, chargerPower: chargerPower)
-        }.value
+        }
     }
 
     // MARK: - Edits
@@ -175,7 +184,8 @@ final class HistoryWorkspace {
         database.history.deleteFuelEntry(id: id)
     }
 
-    func setTripPurpose(_ purpose: TripPurpose?, tripID: String, vin: String) {
+    @discardableResult
+    func setTripPurpose(_ purpose: TripPurpose?, tripID: String, vin: String) -> Bool {
         database.history.setTripPurpose(purpose, tripID: tripID, vin: vin)
     }
 
@@ -217,7 +227,7 @@ final class HistoryWorkspace {
         case .fullHistory:
             break
         }
-        return await Task.detached(priority: .userInitiated) {
+        return await detached {
             switch kind {
             case .trips: return database.history.exportTripsCSV(for: vin)
             case .chargingSessions: return database.charging.exportChargingSessionsCSV(for: vin)
@@ -231,7 +241,7 @@ final class HistoryWorkspace {
             case .fuelEntries: return database.history.exportFuelEntriesCSV(for: vin)
             case .cabinClimate: return database.history.exportCabinClimateCSV(for: vin)
             }
-        }.value
+        }
     }
 
     /// The CSV entry's workbook: the same rows, typed, plus a summary sheet. Built from the CSV
@@ -251,10 +261,10 @@ final class HistoryWorkspace {
             // The samples export is one session even though it is built by the full-history path.
             scopeLabel = kind == .sessionSamples ? L10n.text("Selected session") : L10n.text("Full history")
         }
-        return await Task.detached(priority: .userInitiated) {
+        return await detached {
             HistoryWorkbook.workbook(csv: csv, title: title, vehicle: vehicle,
                                      scope: scopeLabel)?.data()
-        }.value
+        }
     }
 
     /// GPX 1.1 for the trips in scope. A trip with no recorded position contributes no track.
@@ -277,7 +287,7 @@ final class HistoryWorkspace {
     func backfillSpotEstimatedCosts(vin: String, zone: ElspotZone, contract: ElectricityPriceContract = .quarterHour) async -> Int {
         let database = database
         let calendar = ElectricityPriceService.stockholmCalendar
-        return await Task.detached(priority: .userInitiated) { () -> Int in
+        return await detached { () -> Int in
             var prices = await ElectricityPriceService.shared.prices(for: zone)
             let uncovered = database.charging.sessionsMissingSpotCost(vin: vin, limit: 400)
             let covered = Set(prices.map { calendar.startOfDay(for: $0.startDate) })
@@ -288,19 +298,20 @@ final class HistoryWorkspace {
             })
             for day in days.sorted(by: >).prefix(7)
             where Date().timeIntervalSince(day) < 8 * 86_400 {
+                guard !Task.isCancelled else { break }
                 prices = await ElectricityPriceService.shared.historicalPrices(zone: zone, day: day)
             }
             guard !prices.isEmpty else { return 0 }
             return database.charging.backfillSpotEstimatedCosts(vin: vin, prices: contract.settle(prices))
-        }.value
+        }
     }
 
     /// The full-database JSON backup. Returns nil when the backup could not be created.
     func exportBackupJSON(includeCoordinates: Bool) async -> Data? {
         let database = database
-        return await Task.detached(priority: .userInitiated) {
+        return await detached {
             try? database.exportBackupJSON(includeCoordinates: includeCoordinates)
-        }.value
+        }
     }
 }
 
@@ -363,7 +374,7 @@ extension HistoryWorkspace {
         let upperBound = max(period.start, period.end.addingTimeInterval(-1))
         let range = ClosedRange(uncheckedBounds: (lower: period.start, upper: upperBound))
 
-        return await Task.detached(priority: .userInitiated) {
+        return await detached {
             let snapshot = database.history.dashboard(
                 vin: vin, range: range, rowCap: 4_000, tripLimit: 4_000, chargingCapacity: 0)
             let price = ReportPricing.retailPricePerKwh(
@@ -410,6 +421,6 @@ extension HistoryWorkspace {
                 distanceUnit: distanceUnit,
                 generatedAt: now,
                 redacted: redacted)
-        }.value
+        }
     }
 }
