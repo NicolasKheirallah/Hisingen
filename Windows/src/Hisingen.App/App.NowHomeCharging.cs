@@ -419,7 +419,7 @@ public sealed partial class App
                             if (!store.TryWriteIfUnchanged(grant, current, rotated))
                             {
                                 throw new IOException(
-                                    "The NexBlue refresh token changed while it was being rotated.");
+                                    AppStrings.Get("Parity.TheNexblueRefreshTokenChangedWhileItWasBeingRota", "The NexBlue refresh token changed while it was being rotated."));
                             }
 
                             current = rotated;
@@ -1342,14 +1342,14 @@ public sealed partial class App
     private static string PlanFailureText(HomeChargingPlanException exception) => exception.Failure switch
     {
         HomeChargingPlanFailure.NeedsHomeAssistant =>
-            "Only a Home Assistant charger can run a Home Assistant plan.",
+            AppStrings.Get("Parity.OnlyAHomeAssistantChargerCanRunAHomeAssistantPla", "Only a Home Assistant charger can run a Home Assistant plan."),
         HomeChargingPlanFailure.NotPaired =>
-            "The plan belongs to a different vehicle or charger than the one paired.",
+            AppStrings.Get("Parity.ThePlanBelongsToADifferentVehicleOrChargerThanTh", "The plan belongs to a different vehicle or charger than the one paired."),
         HomeChargingPlanFailure.ComponentNotInstalled =>
-            "The Hisingen Home Charging component is not installed in Home Assistant.",
-        HomeChargingPlanFailure.Unreachable => "Home Assistant could not be reached.",
+            AppStrings.Get("Parity.TheHisingenHomeChargingComponentIsNotInstalledIn", "The Hisingen Home Charging component is not installed in Home Assistant."),
+        HomeChargingPlanFailure.Unreachable => AppStrings.Get("Parity.HomeAssistantCouldNotBeReached", "Home Assistant could not be reached."),
         HomeChargingPlanFailure.MalformedResponse =>
-            "Home Assistant answered, but not with a plan status this app can read.",
+            AppStrings.Get("Parity.HomeAssistantAnsweredButNotWithAPlanStatusThisAp", "Home Assistant answered, but not with a plan status this app can read."),
         _ => exception.Message
     };
 
@@ -1401,19 +1401,19 @@ public sealed partial class App
         if (request.Deadline <= DateTimeOffset.UtcNow)
         {
             throw new HomeChargingPlanException(HomeChargingPlanFailure.Rejected,
-                "The plan deadline has already passed.");
+                AppStrings.Get("Parity.ThePlanDeadlineHasAlreadyPassed", "The plan deadline has already passed."));
         }
 
         if (string.IsNullOrWhiteSpace(request.PlanId) || !request.Target.IsUsable)
         {
             throw new HomeChargingPlanException(HomeChargingPlanFailure.Rejected,
-                "The plan needs an id and a target that can be met.");
+                AppStrings.Get("Parity.ThePlanNeedsAnIdAndATargetThatCanBeMet", "The plan needs an id and a target that can be met."));
         }
 
         if (EnterPlanAction() is false)
         {
             throw new HomeChargingPlanException(HomeChargingPlanFailure.Rejected,
-                "A plan action is still pending.");
+                AppStrings.Get("Parity.APlanActionIsStillPending", "A plan action is still pending."));
         }
 
         try
@@ -1454,7 +1454,7 @@ public sealed partial class App
         if (EnterPlanAction() is false)
         {
             throw new HomeChargingPlanException(HomeChargingPlanFailure.Rejected,
-                "A plan action is still pending.");
+                AppStrings.Get("Parity.APlanActionIsStillPending", "A plan action is still pending."));
         }
 
         try
@@ -1536,7 +1536,7 @@ public sealed partial class App
         if (EnterPlanAction() is false)
         {
             throw new HomeChargingPlanException(HomeChargingPlanFailure.Rejected,
-                "A plan action is still pending.");
+                AppStrings.Get("Parity.APlanActionIsStillPending", "A plan action is still pending."));
         }
 
         try

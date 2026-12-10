@@ -1,3 +1,5 @@
+using Hisingen.App.Platform;
+
 namespace Hisingen.App.Views.Car;
 
 /// <summary>
@@ -69,7 +71,7 @@ public static class CarJumpMenu
                     card.AutomationName,
                     card.Note ?? card.Status,
                     IsCommand: true),
-                _ => throw new InvalidOperationException("The jump menu only merges Car cards.")
+                _ => throw new InvalidOperationException(AppStrings.Get("Parity.TheJumpMenuOnlyMergesCarCards", AppStrings.Get("Parity.TheJumpMenuOnlyMergesCarCards", "The jump menu only merges Car cards.")))
             })
             .ToArray();
     }

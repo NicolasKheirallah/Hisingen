@@ -126,7 +126,7 @@
                                         <TextBlock
                                             x:Name="WeatherSourceNote"
                                             Style="{StaticResource HisLabelTextStyle}"
-                                            Text="Observations, not a forecast."
+                                            Text="Observations, not a forecast." x:Uid="ParityXaml.ObservationsNotAForecast"
                                             TextWrapping="Wrap" />
                                     </StackPanel>
                                 </Flyout>

@@ -408,14 +408,14 @@ public sealed partial class MainWindow
         if (commandRouter is null || ownerVerifier is null || commandSink is null || session is null)
         {
             RefuseCarCommand(car, action, "QuickControlUnavailable",
-                "Remote commands aren't connected in this session. Nothing was sent.");
+                AppStrings.Get("Parity.RemoteCommandsArenTConnectedInThisSessionNothing", "Remote commands aren't connected in this session. Nothing was sent."));
             return;
         }
 
         if (!car.IsCommandAllowed(action))
         {
             RefuseCarCommand(car, action, "QuickControlCapability",
-                "This car or account does not allow this command. Nothing was sent.");
+                AppStrings.Get("Parity.ThisCarOrAccountDoesNotAllowThisCommandNothingWa", "This car or account does not allow this command. Nothing was sent."));
             return;
         }
 
@@ -424,7 +424,7 @@ public sealed partial class MainWindow
             || !enabled.Contains(feature))
         {
             RefuseCarCommand(car, action, "Car.Command.FeatureOff",
-                "This command is switched off in Settings.");
+                AppStrings.Get("Parity.ThisCommandIsSwitchedOffInSettings", "This command is switched off in Settings."));
             return;
         }
 
@@ -432,14 +432,14 @@ public sealed partial class MainWindow
         if (scope is null)
         {
             RefuseCarCommand(car, action, "QuickControlNoCar",
-                "Select a car first. Nothing was sent.");
+                AppStrings.Get("Parity.SelectACarFirstNothingWasSent", "Select a car first. Nothing was sent."));
             return;
         }
 
         if (!commandDispatchGate.Wait(0))
         {
             RefuseCarCommand(car, action, "QuickControlAlreadyPending",
-                "Another vehicle command is still pending. Check its status before trying again.");
+                AppStrings.Get("Parity.AnotherVehicleCommandIsStillPendingCheckItsStatu", "Another vehicle command is still pending. Check its status before trying again."));
             return;
         }
 

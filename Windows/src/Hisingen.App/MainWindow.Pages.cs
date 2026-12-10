@@ -414,7 +414,7 @@ public sealed partial class MainWindow
                 PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
                 CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
                 Title = "Hisingen",
-                Content = "Hisingen for Windows\n"
+                Content = Localized("Parity.AboutProduct", "Hisingen for Windows") + "\n"
                     + Localized("AboutVersion", "Version") + " " + version + "\n\n"
                     + Localized("AboutDescription",
                         "A native Windows companion for Polestar and Volvo."),

@@ -166,7 +166,7 @@ public sealed partial class App
                 return null;
             }
 
-            var columns = new List<string> { "Recorded At", "Record ID" };
+            var columns = new List<string> { AppStrings.Get("Parity.RecordedAt", AppStrings.Get("Parity.RecordedAt", "Recorded At")), AppStrings.Get("Parity.RecordId", AppStrings.Get("Parity.RecordId", "Record ID")) };
             columns.AddRange(keys);
             var rows = new List<IReadOnlyList<string>>(decoded.Count);
             foreach (var (record, document) in decoded)
@@ -360,12 +360,13 @@ public sealed partial class App
                         .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
                     if (existing.Count == 0)
                     {
-                        return SettingsActionResult.Fail(AppStrings.Get("Parity.ThereIsNoLocalDatabaseToBackUpYet", "There is no local database to back up yet."));
+                        return SettingsActionResult.Fail(AppStrings.Get("Parity.ThereIsNoLocalDatabaseToBackUpYet", AppStrings.Get("Parity.ThereIsNoLocalDatabaseToBackUpYet2", "There is no local database to back up yet.")));
                     }
 
                     var manifest = await Task.Run(() => LocalDataBackup.Export(args.Path, existing));
-                    return SettingsActionResult.Ok(
-                        $"Backed up {manifest.Files.Count} local databases.");
+                    return SettingsActionResult.Ok(string.Format(CultureInfo.CurrentCulture,
+                        Localized("Parity.BackedUp", "Backed up {0} local databases."),
+                        manifest.Files.Count));
 
                 case SettingsBackupAction.RestoreLocalBackup:
                     if (!signature.StartsWith("PK", StringComparison.Ordinal))
@@ -386,7 +387,8 @@ public sealed partial class App
                     refresh?.InvalidateAll();
                     await Task.Run(RefreshHistoryAndPresent);
                     OnRefreshRequested();
-                    return SettingsActionResult.Ok($"Restored {restored} local databases.");
+                    return SettingsActionResult.Ok(string.Format(CultureInfo.CurrentCulture,
+                        Localized("Parity.Restored", "Restored {0} local databases."), restored));
 
                 case SettingsBackupAction.ImportMacHistory:
                     if (signature.StartsWith("SQLite format 3", StringComparison.Ordinal))
@@ -406,7 +408,7 @@ public sealed partial class App
                     if (history is not { } historyStore || trips is not { } tripStore
                         || session?.SelectedScope() is not { } scope)
                     {
-                        return SettingsActionResult.Fail(AppStrings.Get("Parity.SelectAVehicleBeforeImportingHistory", "Select a vehicle before importing history."));
+                        return SettingsActionResult.Fail(AppStrings.Get("Parity.SelectAVehicleBeforeImportingHistory", AppStrings.Get("Parity.SelectAVehicleBeforeImportingHistory2", "Select a vehicle before importing history.")));
                     }
 
                     var json = await File.ReadAllTextAsync(args.Path);
@@ -445,7 +447,7 @@ public sealed partial class App
                     return MaintenanceResult(checkpoints, SettingsBackupAction.Checkpoint);
 
                 default:
-                    return SettingsActionResult.Fail(AppStrings.Get("Parity.ThatBackupActionIsNotSupported", "That backup action is not supported."));
+                    return SettingsActionResult.Fail(AppStrings.Get("Parity.ThatBackupActionIsNotSupported", AppStrings.Get("Parity.ThatBackupActionIsNotSupported2", "That backup action is not supported.")));
             }
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException
@@ -456,10 +458,10 @@ public sealed partial class App
             return SettingsActionResult.Fail(
                 args.Action switch
                 {
-                    SettingsBackupAction.ExportLocalBackup => "The backup could not be written.",
+                    SettingsBackupAction.ExportLocalBackup => AppStrings.Get("Parity.TheBackupCouldNotBeWritten", "The backup could not be written."),
                     SettingsBackupAction.Vacuum or SettingsBackupAction.Checkpoint =>
-                        "Database maintenance could not be completed.",
-                    _ => "The selected file is not a valid Hisingen backup. Nothing was changed."
+                        AppStrings.Get("Parity.DatabaseMaintenanceCouldNotBeCompleted", "Database maintenance could not be completed."),
+                    _ => AppStrings.Get("Parity.TheSelectedFileIsNotAValidHisingenBackupNothingW", "The selected file is not a valid Hisingen backup. Nothing was changed.")
                 });
         }
     }
@@ -565,14 +567,16 @@ public sealed partial class App
     {
         var succeeded = results.Count(result => result.Error is null);
         var failed = results.Where(result => result.Error is not null).ToArray();
-        var verb = action == SettingsBackupAction.Vacuum ? "Compacted" : "Checkpointed";
+        var verb = action == SettingsBackupAction.Vacuum ? AppStrings.Get("Parity.Compacted", "Compacted") : AppStrings.Get("Parity.Checkpointed", "Checkpointed");
         if (failed.Length == 0)
         {
-            return SettingsActionResult.Ok($"{verb} {succeeded} local databases.");
+            return SettingsActionResult.Ok(string.Format(CultureInfo.CurrentCulture,
+                Localized("Parity.MaintenanceDone", "{0} {1} local databases."), verb, succeeded));
         }
 
-        return SettingsActionResult.Fail(
-            $"{verb} {succeeded} of {results.Count} local databases. "
+        return SettingsActionResult.Fail(string.Format(CultureInfo.CurrentCulture,
+                Localized("Parity.MaintenancePartial", "{0} {1} of {2} local databases. "),
+                verb, succeeded, results.Count)
             + string.Join(" ", failed.Select(result => result.Name + ": " + result.Error)));
     }
 
@@ -684,10 +688,12 @@ public sealed partial class App
             ? 100d * statistics.FreeBytes / statistics.PageBytes
             : 0;
         var journal = statistics.JournalBytes > 0
-            ? " · journal " + FormatBytes(statistics.JournalBytes)
+            ? string.Format(CultureInfo.CurrentCulture,
+                AppStrings.Get("Parity.JournalSuffix", " · journal {0}"),
+                FormatBytes(statistics.JournalBytes))
             : string.Empty;
         return string.Format(CultureInfo.CurrentCulture,
-            "{0}: {1} · {2:N0} rows · {3:0}% free{4}",
+            AppStrings.Get("Parity.DatabaseStats", "{0}: {1} · {2:N0} rows · {3:0}% free{4}"),
             name, size, statistics.TotalRows, free, journal);
     }
 
@@ -777,12 +783,12 @@ public sealed partial class App
             .FirstOrDefault(rule => string.Equals(rule.Id, args.Rule.Id, StringComparison.Ordinal));
         if (saved is null)
         {
-            return SettingsActionResult.Fail(AppStrings.Get("Parity.ThisRuleIsNoLongerSaved", "This rule is no longer saved."));
+            return SettingsActionResult.Fail(AppStrings.Get("Parity.ThisRuleIsNoLongerSaved", AppStrings.Get("Parity.ThisRuleIsNoLongerSaved2", "This rule is no longer saved.")));
         }
 
         if (!saved.Enabled)
         {
-            return SettingsActionResult.Fail(AppStrings.Get("Parity.ThisRuleIsTurnedOff", "This rule is turned off."));
+            return SettingsActionResult.Fail(AppStrings.Get("Parity.ThisRuleIsTurnedOff", AppStrings.Get("Parity.ThisRuleIsTurnedOff2", "This rule is turned off.")));
         }
 
         try
@@ -792,7 +798,7 @@ public sealed partial class App
             if (!snapshot.Authorized)
             {
                 return SettingsActionResult.Fail(
-                    "Allow automations and remote consent must be on, with a current vehicle snapshot.");
+                    AppStrings.Get("Parity.AllowAutomationsAndRemoteConsentMustBeOnWithACur", "Allow automations and remote consent must be on, with a current vehicle snapshot."));
             }
 
             if (saved.Kind is AutomationRuleKind.Broadcast or AutomationRuleKind.RecurringReport)
@@ -805,7 +811,7 @@ public sealed partial class App
             if (!SelectedAutomationSession.TargetsSelected(saved, scope))
             {
                 return SettingsActionResult.Fail(
-                    "Select this rule's vehicle before running it.");
+                    AppStrings.Get("Parity.SelectThisRuleSVehicleBeforeRunningIt", "Select this rule's vehicle before running it."));
             }
 
             // Run now is a genuine forced dispatch: it ignores only the trigger. Capability,
@@ -814,7 +820,7 @@ public sealed partial class App
             var result = await automation.RunNowAsync(saved, context, at);
             if (result.Sent)
             {
-                return SettingsActionResult.Ok(AppStrings.Get("Parity.TheRuleRanNow", "The rule ran now."));
+                return SettingsActionResult.Ok(AppStrings.Get("Parity.TheRuleRanNow", AppStrings.Get("Parity.TheRuleRanNow2", "The rule ran now.")));
             }
 
             var reason = string.IsNullOrWhiteSpace(result.Reason)
@@ -840,12 +846,12 @@ public sealed partial class App
             .ToArray() ?? [];
         if (targets.Length == 0)
         {
-            return SettingsActionResult.Fail(AppStrings.Get("Parity.NoConnectedVehiclesAreAvailableForABroadcast", "No connected vehicles are available for a broadcast."));
+            return SettingsActionResult.Fail(AppStrings.Get("Parity.NoConnectedVehiclesAreAvailableForABroadcast", AppStrings.Get("Parity.NoConnectedVehiclesAreAvailableForABroadcast2", "No connected vehicles are available for a broadcast.")));
         }
 
         if (automation is null)
         {
-            return SettingsActionResult.Fail(AppStrings.Get("Parity.BroadcastIsNotAvailableInThisBuild", "Broadcast is not available in this build."));
+            return SettingsActionResult.Fail(AppStrings.Get("Parity.BroadcastIsNotAvailableInThisBuild", AppStrings.Get("Parity.BroadcastIsNotAvailableInThisBuild2", "Broadcast is not available in this build.")));
         }
 
         var report = await automation.BroadcastAsync(rule, targets, context, at);
@@ -855,9 +861,13 @@ public sealed partial class App
         if (report.SentCount > 0)
         {
             return SettingsActionResult.Ok(
-                $"Broadcast sent to {report.SentCount} of {targets.Length} vehicles."
+                string.Format(CultureInfo.CurrentCulture,
+                    Localized("Parity.BroadcastSent", "Broadcast sent to {0} of {1} vehicles."),
+                    report.SentCount, targets.Length)
                 + (skipped.Length > 0
-                    ? " Skipped: " + string.Join("; ", skipped)
+                    ? string.Format(CultureInfo.CurrentCulture,
+                        Localized("Parity.BroadcastSkipped", " Skipped: {0}"),
+                        string.Join("; ", skipped))
                     : string.Empty));
         }
 
@@ -871,7 +881,7 @@ public sealed partial class App
         }
 
         return SettingsActionResult.Fail(
-            "The broadcast was not sent."
+            AppStrings.Get("Parity.TheBroadcastWasNotSent", "The broadcast was not sent.")
             + (reason is { Length: > 0 } ? " " + reason : string.Empty));
     }
 
@@ -882,21 +892,20 @@ public sealed partial class App
             && !string.Equals(rule.Target.Vin, scope.Vin, StringComparison.OrdinalIgnoreCase))
         {
             return SettingsActionResult.Fail(
-                "Select this rule's vehicle before checking its recurring report.");
+                AppStrings.Get("Parity.SelectThisRuleSVehicleBeforeCheckingItsRecurring", "Select this rule's vehicle before checking its recurring report."));
         }
 
         if (!rule.AllowsVehicle(scope.Vin))
         {
             return SettingsActionResult.Fail(
-                "This vehicle is not opted in to this recurring report.");
+                AppStrings.Get("Parity.ThisVehicleIsNotOptedInToThisRecurringReport", "This vehicle is not opted in to this recurring report."));
         }
 
         if (!PreferenceFlag(SettingsPreferences.MasterNotifications)
             || !PreferenceFlag(SettingsPreferences.NotifyDailySummary))
         {
-            return SettingsActionResult.Fail(
-                "Report banners use the Daily summary notification switch. Turn on notifications "
-                + "and the daily summary before checking this report.");
+            return SettingsActionResult.Fail(Localized("Parity.ReportNeedsNotifications",
+                "Report banners use the Daily summary notification switch. Turn on notifications and the daily summary before checking this report."));
         }
 
         var due = RecurringReports.Due((AutomationRule[])[rule], context, at);
@@ -905,14 +914,16 @@ public sealed partial class App
             var today = DateOnly.FromDateTime(
                 TimeZoneInfo.ConvertTime(at, context.HomeTimeZone ?? TimeZoneInfo.Local).DateTime);
             var end = RecurringReports.Window(today, rule.ReportCadence).End;
-            return SettingsActionResult.Ok(
-                $"The report is not due yet. The current {rule.ReportCadence.ToString().ToLowerInvariant()} "
-                + $"window ends {end:yyyy-MM-dd}.");
+            return SettingsActionResult.Ok(string.Format(CultureInfo.CurrentCulture,
+                Localized("Parity.ReportNotDue",
+                    "The report is not due yet. The current {0} window ends {1}."),
+                rule.ReportCadence.ToString().ToLowerInvariant(),
+                end.ToString("yyyy-MM-dd", CultureInfo.CurrentCulture)));
         }
 
         if (notifications is null)
         {
-            return SettingsActionResult.Fail(AppStrings.Get("Parity.NotificationsAreNotAvailableInThisBuild", "Notifications are not available in this build."));
+            return SettingsActionResult.Fail(AppStrings.Get("Parity.NotificationsAreNotAvailableInThisBuild", AppStrings.Get("Parity.NotificationsAreNotAvailableInThisBuild2", "Notifications are not available in this build.")));
         }
 
         var occurrence = due[0];
@@ -920,10 +931,12 @@ public sealed partial class App
         var draft = RecurringReportNotice.Evaluate(occurrence, report, AppStrings.Get);
         if (draft is not { } notice)
         {
-            return SettingsActionResult.Fail(
-                $"The {occurrence.Cadence.ToString().ToLowerInvariant()} report for "
-                + $"{occurrence.WindowStart:yyyy-MM-dd} to {occurrence.WindowEnd:yyyy-MM-dd} "
-                + "has no trips or charging sessions.");
+            return SettingsActionResult.Fail(string.Format(CultureInfo.CurrentCulture,
+                Localized("Parity.ReportEmpty",
+                    "The {0} report for {1} to {2} has no trips or charging sessions."),
+                occurrence.Cadence.ToString().ToLowerInvariant(),
+                occurrence.WindowStart.ToString("yyyy-MM-dd", CultureInfo.CurrentCulture),
+                occurrence.WindowEnd.ToString("yyyy-MM-dd", CultureInfo.CurrentCulture)));
         }
 
         var decision = notifications.Publish(notice);
@@ -932,21 +945,25 @@ public sealed partial class App
             case RecurringReportDisposition.Queued:
                 // The publisher retries a quiet-hours banner on its own timer. The period is not
                 // fired and this result must not claim the report was sent.
-                return SettingsActionResult.Ok(
-                    $"Quiet hours are active. The {occurrence.Cadence.ToString().ToLowerInvariant()} report for "
-                    + $"{occurrence.WindowStart:yyyy-MM-dd} to {occurrence.WindowEnd:yyyy-MM-dd} is queued "
-                    + "and is not marked as sent yet.");
+                return SettingsActionResult.Ok(string.Format(CultureInfo.CurrentCulture,
+                    Localized("Parity.ReportQueued",
+                        "Quiet hours are active. The {0} report for {1} to {2} is queued and is not marked as sent yet."),
+                    occurrence.Cadence.ToString().ToLowerInvariant(),
+                    occurrence.WindowStart.ToString("yyyy-MM-dd", CultureInfo.CurrentCulture),
+                    occurrence.WindowEnd.ToString("yyyy-MM-dd", CultureInfo.CurrentCulture)));
             case RecurringReportDisposition.Suppressed:
                 return SettingsActionResult.Fail(
-                    "The report was suppressed by the notification settings for this vehicle.");
+                    AppStrings.Get("Parity.TheReportWasSuppressedByTheNotificationSettingsF", "The report was suppressed by the notification settings for this vehicle."));
         }
 
         automationRules?.MarkFired(rule.Id, DateOnly.FromDateTime(
             TimeZoneInfo.ConvertTime(at, context.HomeTimeZone ?? TimeZoneInfo.Local).DateTime));
         lastDailySummaryAttemptDay = DateOnly.FromDateTime(
             TimeZoneInfo.ConvertTime(at, context.HomeTimeZone ?? TimeZoneInfo.Local).DateTime);
-        return SettingsActionResult.Ok(
-            $"The {occurrence.Cadence.ToString().ToLowerInvariant()} report for "
-            + $"{occurrence.WindowStart:yyyy-MM-dd} to {occurrence.WindowEnd:yyyy-MM-dd} was sent.");
+        return SettingsActionResult.Ok(string.Format(CultureInfo.CurrentCulture,
+            Localized("Parity.ReportSent", "The {0} report for {1} to {2} was sent."),
+            occurrence.Cadence.ToString().ToLowerInvariant(),
+            occurrence.WindowStart.ToString("yyyy-MM-dd", CultureInfo.CurrentCulture),
+            occurrence.WindowEnd.ToString("yyyy-MM-dd", CultureInfo.CurrentCulture)));
     }
 }

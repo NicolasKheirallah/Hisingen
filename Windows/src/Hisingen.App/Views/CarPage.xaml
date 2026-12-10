@@ -93,7 +93,7 @@
                                 Visibility="{x:Bind SignalChartVisibility}">
                                 <TextBlock
                                     Style="{StaticResource CarDetailStyle}"
-                                    Text="Signal history"
+                                    Text="Signal history" x:Uid="ParityXaml.SignalHistory"
                                     TextWrapping="Wrap" />
                                 <ItemsControl IsTabStop="False" ItemsSource="{x:Bind ConnectivitySamples}">
                                     <ItemsControl.ItemsPanel>
@@ -705,13 +705,14 @@
                             <MenuFlyout>
                                 <MenuFlyoutItem
                                     Click="HeroCopyImageClick"
-                                    Text="Copy image" />
+                                    Text="Copy image" x:Uid="ParityXaml.CopyImage" />
                                 <MenuFlyoutItem
                                     Click="HeroSaveImageClick"
-                                    Text="Save image…" />
+                                    Text="Save image…"
+                                    x:Uid="ParityXaml.SaveImage" />
                                 <MenuFlyoutItem
                                     Click="HeroOpenImageClick"
-                                    Text="View full size" />
+                                    Text="View full size" x:Uid="ParityXaml.ViewFullSize" />
                             </MenuFlyout>
                         </Grid.ContextFlyout>
                         <artwork:CarArtwork x:Name="CarPicture" Height="260" />

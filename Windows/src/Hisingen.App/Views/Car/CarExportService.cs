@@ -38,7 +38,7 @@ internal static class CarExportService
     {
         if (windowHandle == 0)
         {
-            return CarExportResult.Failed("A window is needed before a file can be chosen.");
+            return CarExportResult.Failed(AppStrings.Get("Parity.CarExportWindowFile", "A window is needed before a file can be chosen."));
         }
 
         var (file, pickerError) = await PickSaveFileAsync(
@@ -60,7 +60,7 @@ internal static class CarExportService
         }
         catch (Exception)
         {
-            return CarExportResult.Failed("The file could not be written.");
+            return CarExportResult.Failed(AppStrings.Get("Parity.CarExportWriteFailed", "The file could not be written."));
         }
     }
 
@@ -73,7 +73,7 @@ internal static class CarExportService
     {
         if (windowHandle == 0)
         {
-            return CarExportResult.Failed("A window is needed before a file can be chosen.");
+            return CarExportResult.Failed(AppStrings.Get("Parity.CarExportWindowFile", "A window is needed before a file can be chosen."));
         }
 
         var (file, pickerError) = await PickSaveFileAsync(
@@ -95,7 +95,7 @@ internal static class CarExportService
         }
         catch (Exception)
         {
-            return CarExportResult.Failed("The file could not be written.");
+            return CarExportResult.Failed(AppStrings.Get("Parity.CarExportWriteFailed", "The file could not be written."));
         }
     }
 
@@ -107,7 +107,7 @@ internal static class CarExportService
         ArgumentNullException.ThrowIfNull(pack);
         if (windowHandle == 0)
         {
-            return CarExportResult.Failed("A window is needed before a folder can be chosen.");
+            return CarExportResult.Failed(AppStrings.Get("Parity.CarExportWindowFolder", "A window is needed before a folder can be chosen."));
         }
 
         try
@@ -151,7 +151,7 @@ internal static class CarExportService
         }
         catch (Exception)
         {
-            return CarExportResult.Failed("The handover folder could not be written.");
+            return CarExportResult.Failed(AppStrings.Get("Parity.CarExportHandoverFailed", "The handover folder could not be written."));
         }
     }
 
@@ -169,7 +169,7 @@ internal static class CarExportService
     {
         if (windowHandle == 0)
         {
-            return (null, "A window is needed before a file can be chosen.");
+            return (null, AppStrings.Get("Parity.CarExportWindowFile", "A window is needed before a file can be chosen."));
         }
 
         try
@@ -181,7 +181,7 @@ internal static class CarExportService
         }
         catch (Exception)
         {
-            return (null, "The file picker could not be opened.");
+            return (null, AppStrings.Get("Parity.CarExportPickerFailed", "The file picker could not be opened."));
         }
     }
 }

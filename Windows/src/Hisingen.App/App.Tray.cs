@@ -205,28 +205,28 @@ public sealed partial class App
                 TrayLayoutChoices(
                     panel,
                     value => SetLayoutPreference(PreferenceKeys.PanelSize, value),
-                    ("compact", "Settings.Panel.SizeCompact", "Compact"),
-                    ("standard", "Settings.Panel.SizeStandard", "Standard"),
-                    ("large", "Settings.Panel.SizeLarge", "Large (tall)"),
-                    ("wide", "Settings.Panel.SizeWide", "Wide"),
-                    ("grand", "Settings.Panel.SizeGrand", "Grand (wide and tall)"))),
+                    ("compact", "Settings.Panel.SizeCompact", Localized("Settings.Panel.SizeCompact", "Compact")),
+                    ("standard", "Settings.Panel.SizeStandard", Localized("Settings.Panel.SizeStandard", "Standard")),
+                    ("large", "Settings.Panel.SizeLarge", Localized("Settings.Panel.SizeLarge", "Large (tall)")),
+                    ("wide", "Settings.Panel.SizeWide", Localized("Settings.Panel.SizeWide", "Wide")),
+                    ("grand", "Settings.Panel.SizeGrand", Localized("Settings.Panel.SizeGrand", "Grand (wide and tall)")))),
             new TrayCommandGroup(
                 Localized("Settings.Panel.Density", "Content density"),
                 TrayLayoutChoices(
                     density,
                     value => SetLayoutPreference(PreferenceKeys.ContentDensity, value),
-                    ("compact", "Settings.Panel.DensityCompact", "Compact"),
-                    ("standard", "Settings.Panel.DensityStandard", "Standard"),
-                    ("relaxed", "Settings.Panel.DensityRelaxed", "Relaxed"))),
+                    ("compact", "Settings.Panel.DensityCompact", Localized("Settings.Panel.DensityCompact", "Compact")),
+                    ("standard", "Settings.Panel.DensityStandard", Localized("Settings.Panel.DensityStandard", "Standard")),
+                    ("relaxed", "Settings.Panel.DensityRelaxed", Localized("Settings.Panel.DensityRelaxed", "Relaxed")))),
             new TrayCommandGroup(
                 Localized("Settings.Tray.Display", "Tray label"),
                 TrayLayoutChoices(
                     display,
                     value => SetLayoutPreference(SettingsPreferences.StatusbarDisplayOption, value),
-                    ("battery", "Settings.Tray.DisplayBattery", "Battery percentage"),
-                    ("battery-and-range", "Settings.Tray.DisplayBatteryRange", "Battery and range"),
-                    ("range", "Settings.Tray.DisplayRange", "Range"),
-                    ("icon-only", "Settings.Tray.DisplayIconOnly", "Icon only"))),
+                    ("battery", "Settings.Tray.DisplayBattery", Localized("Settings.Tray.DisplayBattery", "Battery percentage")),
+                    ("battery-and-range", "Settings.Tray.DisplayBatteryRange", Localized("Settings.Tray.DisplayBatteryRange", "Battery and range")),
+                    ("range", "Settings.Tray.DisplayRange", Localized("Settings.Tray.DisplayRange", "Range")),
+                    ("icon-only", "Settings.Tray.DisplayIconOnly", Localized("Settings.Tray.DisplayIconOnly", "Icon only")))),
             new TrayCommandGroup(
                 Localized("Settings.Tray.Animations", "Animate the tray icon"),
                 new TrayCommandRequest[]

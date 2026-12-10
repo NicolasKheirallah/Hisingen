@@ -247,7 +247,7 @@ public sealed partial class MainWindow
         settingsPage.BackupActionRequested += async (_, args) =>
         {
             var result = await InvokeOrDefault(
-                () => settingsServices?.OnBackupAction?.Invoke(args), Unavailable("Local data backup"));
+                () => settingsServices?.OnBackupAction?.Invoke(args), Unavailable(AppStrings.Get("Parity.LocalDataBackup", "Local data backup")));
             args.Completion?.TrySetResult(result);
         };
         settingsPage.HistoryExportRequested += async (_, args) =>

@@ -673,7 +673,8 @@ public sealed record CarConnectivitySample(
 
     public string AutomationName => SignalBars is { } bars
         ? $"{At.ToLocalTime():g}: {bars}/4"
-        : $"{At.ToLocalTime():g}: no signal";
+        : string.Format(CultureInfo.CurrentCulture,
+            CarPage.Text("Parity.NoSignalAt", "{0:g}: no signal"), At.ToLocalTime());
 }
 
 /// <summary>One stored air-quality observation used for the filter-life estimate.</summary>

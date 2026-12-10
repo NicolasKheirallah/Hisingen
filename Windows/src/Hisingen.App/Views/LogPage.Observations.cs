@@ -202,7 +202,7 @@ public sealed partial class LogPage
     /// </summary>
     private static bool IsOpenWarning(LogObservation item) =>
         item.Kind == LogObservationKind.Warning
-        && string.Equals(item.Value, "Active", StringComparison.OrdinalIgnoreCase);
+        && string.Equals(item.Value, AppStrings.Get("Parity.Active", "Active"), StringComparison.OrdinalIgnoreCase);
 
     private bool IsOpenWarningInPeriod(LogObservation item) =>
         IsOpenWarning(item) && item.Timestamp < currentRange.End;

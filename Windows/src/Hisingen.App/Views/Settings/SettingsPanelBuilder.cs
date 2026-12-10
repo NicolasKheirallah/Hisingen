@@ -958,10 +958,10 @@ public sealed class SettingsPanelBuilder
             });
         static string PreviewText(string style) => style switch
         {
-            "battery-and-range" => "Hisingen · 82% · 312 km",
-            "range" => "Hisingen · 312 km",
+            "battery-and-range" => AppStrings.Get("Parity.Hisingen82312Km", "Hisingen · 82% · 312 km"),
+            "range" => AppStrings.Get("Parity.Hisingen312Km", "Hisingen · 312 km"),
             "icon-only" => "Hisingen",
-            _ => "Hisingen · 82%"
+            _ => AppStrings.Get("Parity.Hisingen82", "Hisingen · 82%")
         };
         var preview = SettingsUi.Label(
             PreviewText(preferences.Get(SettingsPreferences.StatusbarDisplayOption)),

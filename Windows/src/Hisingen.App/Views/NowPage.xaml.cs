@@ -1009,10 +1009,10 @@ public sealed partial class NowPage : Page
             schematic.Children.Add(chip);
         }
 
-        Place(detail.Readings.FirstOrDefault(item => item.Key == "rearLeftWindow"), "RL window", 0, 0);
-        Place(detail.Readings.FirstOrDefault(item => item.Key == "frontLeftWindow"), "FL window", 0, 2);
-        Place(detail.Readings.FirstOrDefault(item => item.Key == "rearLeftDoor"), "RL door", 2, 0);
-        Place(detail.Readings.FirstOrDefault(item => item.Key == "frontLeftDoor"), "FL door", 2, 2);
+        Place(detail.Readings.FirstOrDefault(item => item.Key == "rearLeftWindow"), AppStrings.Get("Parity.RlWindow", "RL window"), 0, 0);
+        Place(detail.Readings.FirstOrDefault(item => item.Key == "frontLeftWindow"), AppStrings.Get("Parity.FlWindow", "FL window"), 0, 2);
+        Place(detail.Readings.FirstOrDefault(item => item.Key == "rearLeftDoor"), AppStrings.Get("Parity.RlDoor", "RL door"), 2, 0);
+        Place(detail.Readings.FirstOrDefault(item => item.Key == "frontLeftDoor"), AppStrings.Get("Parity.FlDoor", "FL door"), 2, 2);
         panel.Children.Add(schematic);
 
         var chips = new StackPanel { Spacing = 4 };
@@ -1326,7 +1326,9 @@ public sealed partial class NowPage : Page
         coordinateRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var coordinates = new TextBlock
         {
-            Text = FormattableString.Invariant($"GPS: {detail.Latitude:0.00000}, {detail.Longitude:0.00000}"),
+            Text = string.Format(CultureInfo.InvariantCulture,
+                Text("Parity.NowGps", "GPS: {0:0.00000}, {1:0.00000}"),
+                detail.Latitude, detail.Longitude),
             Style = NowStyle("HisLabelTextStyle"),
             TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Center

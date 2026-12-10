@@ -53,7 +53,7 @@ public sealed partial class PlanPage
     private string? lastPlanCalendarSignature;
     private bool planCalendarWriteBackEnabled;
     private string? planCalendarVehicleKey;
-    private string planCalendarVehicleName = "My car";
+    private string planCalendarVehicleName = AppStrings.Get("Parity.MyCar", AppStrings.Get("Parity.MyCar", "My car"));
     private bool applyingPlanCalendarToggle;
     private bool refreshingPlanParity;
     private string planCalendarStatus = string.Empty;
@@ -233,7 +233,7 @@ public sealed partial class PlanPage
         planCalendarWriteBackEnabled = enabled;
         planCalendarVehicleKey = vehicleKey;
         planCalendarVehicleName = string.IsNullOrWhiteSpace(vehicleName)
-            ? Localized("PlanCalendarVehicleFallback", "My car")
+            ? Localized("PlanCalendarVehicleFallback", AppStrings.Get("Parity.MyCar", "My car"))
             : vehicleName.Trim();
         applyingPlanCalendarToggle = true;
         try

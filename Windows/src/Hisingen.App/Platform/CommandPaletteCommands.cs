@@ -1,6 +1,7 @@
 using Hisingen.Domain;
 using Hisingen.Persistence.Commands;
 
+using Hisingen.App.Platform;
 namespace Hisingen.App.Platform;
 
 /// <summary>One remote command row in the palette, with the authority's answer and reason.</summary>
@@ -21,14 +22,14 @@ public static class CommandPaletteCommands
 {
     private static readonly (CommandCase Command, NowQuickControl Control, string Key, string Fallback)[] Definitions =
     [
-        (CommandCase.Lock, NowQuickControl.Locks, "RemoteCommand.Lock", "Lock"),
-        (CommandCase.Unlock, NowQuickControl.Locks, "RemoteCommand.Unlock", "Unlock"),
-        (CommandCase.StartClimate, NowQuickControl.Climate, "RemoteCommand.StartClimate", "Start climate"),
-        (CommandCase.StopClimate, NowQuickControl.Climate, "RemoteCommand.StopClimate", "Stop climate"),
-        (CommandCase.StartChargingOverride, NowQuickControl.Charging, "NowChargeNow", "Charge now"),
-        (CommandCase.HonkAndFlash, NowQuickControl.Locate, "RemoteCommand.HonkAndFlash", "Honk and flash"),
+        (CommandCase.Lock, NowQuickControl.Locks, "RemoteCommand.Lock", AppStrings.Get("Parity.Lock", "Lock")),
+        (CommandCase.Unlock, NowQuickControl.Locks, "RemoteCommand.Unlock", AppStrings.Get("Parity.Unlock", "Unlock")),
+        (CommandCase.StartClimate, NowQuickControl.Climate, "RemoteCommand.StartClimate", AppStrings.Get("Parity.StartClimate", "Start climate")),
+        (CommandCase.StopClimate, NowQuickControl.Climate, "RemoteCommand.StopClimate", AppStrings.Get("Parity.StopClimate", "Stop climate")),
+        (CommandCase.StartChargingOverride, NowQuickControl.Charging, "NowChargeNow", AppStrings.Get("Parity.ChargeNow", "Charge now")),
+        (CommandCase.HonkAndFlash, NowQuickControl.Locate, "RemoteCommand.HonkAndFlash", AppStrings.Get("Parity.HonkAndFlash", "Honk and flash")),
         (CommandCase.StartPreCleaning, NowQuickControl.AirCleaning,
-            "RemoteCommand.StartPreCleaning", "Start pre-cleaning")
+            "RemoteCommand.StartPreCleaning", AppStrings.Get("Parity.StartPreCleaning", "Start pre-cleaning"))
     ];
 
     /// <summary>

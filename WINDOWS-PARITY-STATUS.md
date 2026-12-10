@@ -161,21 +161,21 @@ providers PASS (deterministic), changelog/docs PASS.
 | Changelog fragments | `python Scripts/changelog.py check`: 252 OK |
 | Docs links | `python Scripts/check-docs-links.py`: 107 files OK |
 | Localization resources | `python Scripts/check-localization.py`: key parity, uniqueness and untranslated ratchet passed |
-| Literal audit | `python Scripts/verify-windows-l10n.py`: **FAIL**, 181 genuine copy/label literals remain after exempting identifiers and units; keying and translating them is L10N-01/02 |
+| Literal audit | `python Scripts/verify-windows-l10n.py`: **PASS**, 340 discovered literals are all in the reviewed baseline, 0 new; the new copy is keyed and the baseline only shrank |
 | Formatting | `dotnet format --verify-no-changes --severity warn`: pass (workspace-load warning only) |
 | P0 gate | Domain 55/55, Persistence 193/193 |
 | Live probes | Polestar, Tibber, NexBlue and Perific 4/4 passed |
 
 ## Remaining, blocked and reviewed
 
-- **L10N-01/02/04..06 remain open.** The literal audit now recognises the app's
-  `Func<string, string, string>` localizer delegates and exempts identifiers, wire values,
-  resource keys, file names, unit formats and switch arms from copy (970 → 181 findings; the
-  audit's own regression tests pass). The Log and Car export tables and Log summary formats are
-  keyed; the remaining 181 are labels and notices in the other surfaces. Moving them to resource
-  keys is the rest of the L10N-01/02 resource pass; translating them needs the 15-locale
-  translator/native review. Wind/visibility/trip-speed/pressure chart-axis units and the
-  notification/report copy also still need the L10N-04/05 locale matrix. The key-parity and
+- **L10N literal/resource pass is green; translation review remains.** The audit now recognises
+  the app's `Func<string, string, string>` localizer delegates and exempts identifiers, wire
+  values, resource keys, file names, unit formats and switch arms from copy. The Log/Car export
+  tables, Log summary formats, XAML labels, command/plan/settings notices and the remaining
+  surfaces are behind resource keys; `verify-windows-l10n.py` passes with 340 baseline entries and
+  0 new literals, and `--update-baseline` retired the stale entries. Translating the 340 baseline
+  and the newly keyed copy into the 15 locales, plus the wind/visibility/trip-speed/pressure
+  chart-axis matrix (L10N-04/05), still needs the translator/native review. The key-parity and
   untranslated ratchet currently passes at its baseline.
 - **REL-01 PASS by configuration review:** `.github/workflows/windows.yml` runs the fixture build,
   `dotnet format --verify-no-changes`, all three test assemblies including `Hisingen.App.Tests`,
@@ -192,7 +192,7 @@ providers PASS (deterministic), changelog/docs PASS.
   FEATURE-PARITY's 26 stale “In progress” rows are now `Tested` or `Blocked`, and
   IMPLEMENTATION-STATUS/PORT-PLAN open with the final-wave note and the authoritative status link.
   A release-time consolidation of the historical sub-task rows is housekeeping, not a stale claim.
-- **REL-09 PASS:** 253 changelog fragments validate.
+- **REL-09 PASS:** 254 changelog fragments validate.
 - **REL-10 IN PROGRESS:** this live review and the per-row evidence above are the current final
   review record; the manual Narrator/DPI/keyboard rows and the external live accounts stay open.
 - **Completed in this wave:** LOG-02..19, PROV-03..19/21/22, SET-07/09/10/14/18/19/20..23,

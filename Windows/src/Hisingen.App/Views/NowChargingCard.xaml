@@ -199,7 +199,7 @@
                         x:Name="CurveCanvas"
                         Height="72"
                         SizeChanged="CurveCanvasSizeChanged"
-                        AutomationProperties.Name="Charging curve" />
+                        AutomationProperties.Name="Charging curve" x:Uid="ParityXaml.ChargingCurve" />
                 </StackPanel>
 
                 <StackPanel x:Name="HistoryBlock" Spacing="4" Visibility="Collapsed">

@@ -1171,7 +1171,7 @@ public sealed partial class LogPage
         }
 
         var trimmed = note.Trim();
-        if (trimmed.StartsWith("Cable connected", StringComparison.OrdinalIgnoreCase))
+        if (trimmed.StartsWith(AppStrings.Get("Parity.CableConnected", "Cable connected"), StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
@@ -1365,7 +1365,7 @@ public sealed partial class LogPage
                 days => first.AddDays(days).ToString("d MMM", CultureInfo.CurrentCulture),
                 value => value.ToString("0.#", CultureInfo.CurrentCulture),
                 string.Join("\n", aqiPoints.Select(point =>
-                    When(point.Timestamp) + " · AQI "
+                    When(point.Timestamp) + AppStrings.Get("Parity.Aqi", " · AQI ")
                     + point.Value.ToString("0.#", CultureInfo.CurrentCulture))),
                 MaxGapX: 14,
                 XAxisLabel: Text("LogChartAxisDate", "Date"),

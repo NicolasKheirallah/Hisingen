@@ -703,8 +703,8 @@ public sealed partial class SettingsPage : UserControl
         (AppFeature.VehicleImage, "Image",
             Text("Settings.VehicleData.Image", "Car picture"),
             Text("Settings.VehicleData.ImageNote", "Studio images of this car.")),
-        (AppFeature.VehicleAvailability, "Availability",
-            Text("Settings.VehicleData.Availability", "Availability"),
+        (AppFeature.VehicleAvailability, Text("Parity.Availability", "Availability"),
+            Text("Settings.VehicleData.Availability", Text("Parity.Availability", "Availability")),
             Text("Settings.VehicleData.AvailabilityNote", "Online state and command availability.")),
         (AppFeature.ChargingDetails, "Charging",
             Text("Settings.VehicleData.Charging", "Charging"),
@@ -755,8 +755,8 @@ public sealed partial class SettingsPage : UserControl
             Text("Settings.VehicleData.Weather", "Weather"),
             Text("Settings.VehicleData.WeatherNote",
                 "Weather reported for the car. Uses the same rounded vehicle-location consent as parking; nothing is fetched silently.")),
-        (AppFeature.Notifications, "Notifications",
-            Text("Settings.VehicleData.Notifications", "Notifications"),
+        (AppFeature.Notifications, AppStrings.Get("Parity.Notifications", "Notifications"),
+            Text("Settings.VehicleData.Notifications", AppStrings.Get("Parity.Notifications", "Notifications")),
             Text("Settings.VehicleData.NotificationsNote", "Allow notification banners and the daily summary.")),
         (AppFeature.UpdateChecks, "UpdateChecks",
             Text("Settings.VehicleData.UpdateChecks", "Update checks"),
@@ -769,23 +769,23 @@ public sealed partial class SettingsPage : UserControl
     /// <summary>One row per remote-command family, with the capability and Volvo scope it needs.</summary>
     private static RemoteCommandInfo? RemoteCommandChoice(AppFeature feature) => feature switch
     {
-        AppFeature.RemoteClimate => new("Climate", "Remote climate",
-            "Start and stop cabin preconditioning.", [VehicleCapability.ClimateStartStop], []),
-        AppFeature.RemoteLocks => new("Locks", "Remote locks",
-            "Central lock and unlock.", [VehicleCapability.Locks], ["conve:lock", "conve:unlock"]),
-        AppFeature.RemoteCharging => new("Charging", "Remote charging",
-            "Set the charge target, current limit and charge now.", [VehicleCapability.ChargeTarget], []),
-        AppFeature.RemoteSchedules => new("Schedules", "Charging and climate timers",
-            "Create and edit charge windows and departure timers.",
+        AppFeature.RemoteClimate => new("Climate", Text("Parity.RemoteClimateTitle", "Remote climate"),
+            Text("Parity.RemoteClimateDetail", "Start and stop cabin preconditioning."), [VehicleCapability.ClimateStartStop], []),
+        AppFeature.RemoteLocks => new("Locks", Text("Parity.RemoteLocksTitle", "Remote locks"),
+            Text("Parity.RemoteLocksDetail", "Central lock and unlock."), [VehicleCapability.Locks], ["conve:lock", "conve:unlock"]),
+        AppFeature.RemoteCharging => new("Charging", Text("Parity.RemoteChargingTitle", "Remote charging"),
+            Text("Parity.RemoteChargingDetail", "Set the charge target, current limit and charge now."), [VehicleCapability.ChargeTarget], []),
+        AppFeature.RemoteSchedules => new("Schedules", Text("Parity.RemoteSchedulesTitle", "Charging and climate timers"),
+            Text("Parity.RemoteSchedulesDetail", "Create and edit charge windows and departure timers."),
             [VehicleCapability.ChargingSchedule, VehicleCapability.ClimateTimers], []),
-        AppFeature.RemoteWindows => new("Windows", "Window controls",
-            "Vent or close the windows.", [VehicleCapability.Windows], []),
-        AppFeature.RemoteHonkFlash => new("HonkFlash", "Locate vehicle",
-            "Flash the headlights and sound the horn.", [VehicleCapability.HonkAndFlash], ["conve:honk_flash"]),
-        AppFeature.RemotePreCleaning => new("PreCleaning", "Cabin air cleaning",
-            "Run PM2.5 pre-cleaning filtration.", [VehicleCapability.PreCleaning], []),
-        AppFeature.RemoteOta => new("Software", "Vehicle software controls",
-            "Install or cancel a pending software update.", [VehicleCapability.SoftwareInstallControl], []),
+        AppFeature.RemoteWindows => new("Windows", Text("Parity.RemoteWindowsTitle", "Window controls"),
+            Text("Parity.RemoteWindowsDetail", "Vent or close the windows."), [VehicleCapability.Windows], []),
+        AppFeature.RemoteHonkFlash => new("HonkFlash", Text("Parity.RemoteHonkTitle", "Locate vehicle"),
+            Text("Parity.RemoteHonkDetail", "Flash the headlights and sound the horn."), [VehicleCapability.HonkAndFlash], ["conve:honk_flash"]),
+        AppFeature.RemotePreCleaning => new("PreCleaning", Text("Parity.RemoteCleaningTitle", "Cabin air cleaning"),
+            Text("Parity.RemoteCleaningDetail", "Run PM2.5 pre-cleaning filtration."), [VehicleCapability.PreCleaning], []),
+        AppFeature.RemoteOta => new("Software", Text("Parity.RemoteOtaTitle", "Vehicle software controls"),
+            Text("Parity.RemoteOtaDetail", "Install or cancel a pending software update."), [VehicleCapability.SoftwareInstallControl], []),
         _ => null
     };
 
@@ -991,8 +991,9 @@ public sealed partial class SettingsPage : UserControl
         var display = version is null
             ? "development"
             : $"{version.Major}.{version.Minor}.{Math.Max(0, version.Build)}";
-        return $"Hisingen {display} \u00B7 Nicolas Kheirallah \u00B7 Windows \u00B7 "
-            + WindowsUpdateChannel.InstalledChannelLabel;
+        return string.Format(CultureInfo.CurrentCulture,
+            Text("Parity.VersionLine", "Hisingen {0} · Nicolas Kheirallah · Windows · {1}"),
+            display, WindowsUpdateChannel.InstalledChannelLabel);
     }
 
     /// <summary>

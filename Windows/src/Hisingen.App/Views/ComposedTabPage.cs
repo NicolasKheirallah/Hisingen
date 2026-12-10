@@ -490,7 +490,7 @@ namespace Hisingen.App.Views
             var cars = current?.Now.Cars;
             if (cars is not { Count: > 1 })
             {
-                return Header(TabCatalog.Entry(TabItemId.VehicleSwitcher)?.Title ?? "Vehicles");
+                return Header(TabCatalog.Entry(TabItemId.VehicleSwitcher)?.Title ?? AppStrings.Get("Parity.Vehicles", AppStrings.Get("Parity.Vehicles", "Vehicles")));
             }
 
             var panel = new NowWrapPanel { HorizontalSpacing = 24, VerticalSpacing = 8 };

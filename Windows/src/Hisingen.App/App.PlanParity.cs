@@ -627,7 +627,7 @@ public sealed partial class App
             return false;
         }
 
-        var copyName = routine.Name + " copy";
+        var copyName = routine.Name + AppStrings.Get("Parity.Copy", " copy");
         if (copyName.Length > 80)
         {
             copyName = copyName[..80];

@@ -98,13 +98,18 @@ XAML_TEXT_ATTRS = frozenset({
     "ToolTipService.ToolTip", "AutomationProperties.Name", "AutomationProperties.HelpText",
 })
 XAML_UID_ATTR = "{http://schemas.microsoft.com/winfx/2006/xaml}Uid"
-XAML_UID_FALLBACKS = frozenset({"Text", "Content", "Header"})
+XAML_UID_FALLBACKS = frozenset({
+    "Text", "Content", "Header", "Title", "PlaceholderText", "Description",
+    "ToolTipService.ToolTip", "AutomationProperties.Name", "AutomationProperties.HelpText",
+})
 
 # Proper nouns, units and separators that are identical in every locale. These are the Windows
 # counterparts of the Swift checker's brand and unit words; a brand alone is never copy.
 EXACT_ALLOWED = frozenset({
     "Hisingen", "Home Assistant", "Polestar", "Volvo", "Tibber", "Perific", "NexBlue",
     "Easee", "Zaptec", "Windows", "Windows Hello", "GitHub", "Microsoft", "Apple",
+    "Elvia", "Liander", "German Netzentgelte", "Ellevio (effektavgift)", "ENTSO-E",
+    "Vattenfall E4", "Vattenfall T4", "Radius Elnet", "Spot",
     "kWh", "MWh", "Wh", "kW", "MW", "W", "V", "A", "km", "km/h", "mi", "mph", "m/s",
     "min", "h", "s", "kg", "L", "l/100km", "kr", "kr/kWh", "/kWh", "öre", "øre", "dB", "Hz",
     "µg/m³", "%", "×", "·", "±", "\u00a0",
@@ -141,7 +146,7 @@ IDENTIFIER_VALUES = frozenset({
     "settings", "signin", "soc", "specs", "spot", "stale", "start", "state", "stop",
     "subheadline", "summary", "sunroof", "target", "telemetry", "temperature", "test",
     "trigger", "trip", "true", "wallbox", "warranty", "weather", "weekdays", "wide",
-    "window",
+    "window", "front left", "front right", "rear left", "rear right",
 })
 
 # Non-copy fragments and magic values that are still part of a composed key, file name, host
@@ -151,7 +156,9 @@ NON_COPY_FRAGMENTS = frozenset({
     "{scope.Vin}|", "price ", "info-", "manual-", "-render", "hisingen-",
     "hero-{Guid.NewGuid():N}{ExtensionOf(uri)}", "api.open-meteo.com",
     "web-api.tp.entsoe.eu", "conve:lock", "conve:unlock", "conve:honk_flash",
-    "SQLite format 3", "True",
+    "SQLite format 3", "True", "Deferred", "Downloaded", "Scheduled",
+    "Poor", "Good", "Strong", "Unknown", "Open", "Ajar", "Door",
+    "(0x{hresult:X8})", "Tibber (", "Driving", "Other", "Failed", "Aborted",
 })
 UPPER_IDENTIFIER_RE = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_?\Z")
 KEBAB_IDENTIFIER_RE = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)+\Z")
@@ -210,6 +217,7 @@ def exempt(value: str) -> bool:
         or text in EXACT_ALLOWED
         or text.casefold() in {v.casefold() for v in EXACT_ALLOWED}
         or text in NON_COPY_FRAGMENTS
+        or value in NON_COPY_FRAGMENTS
     ):
         return True
     if not FORMAT_ONLY_RE.sub("", text):

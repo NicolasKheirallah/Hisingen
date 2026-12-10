@@ -26,18 +26,18 @@ public sealed partial class LogPage
 
         var columns = new List<string>
         {
-            "Trip", "Started", "Ended", "Distance (km)", "Average consumption",
-            "Ambient temperature (C)"
+            Text("Parity.LogDocTrip", "Trip"), Text("Parity.LogDocStarted", "Started"), Text("Parity.LogDocEnded", "Ended"), Text("Parity.LogDocDistanceKm", "Distance (km)"), Text("Parity.LogDocAverageConsumption", "Average consumption"),
+            Text("Parity.LogDocAmbientTemperatureC", "Ambient temperature (C)")
         };
         if (context.LocationConsent)
         {
             columns.AddRange(new[]
             {
-                "Start latitude", "Start longitude", "End latitude", "End longitude"
+                Text("Parity.LogDocStartLatitude", "Start latitude"), Text("Parity.LogDocStartLongitude", "Start longitude"), Text("Parity.LogDocEndLatitude", "End latitude"), Text("Parity.LogDocEndLongitude", "End longitude")
             });
         }
 
-        columns.AddRange(new[] { "Provenance", "Measurement" });
+        columns.AddRange(new[] { Text("Parity.LogDocProvenance", "Provenance"), Text("Parity.LogDocMeasurement", "Measurement") });
         var rows = source.Select(row =>
         {
             var values = new List<string>

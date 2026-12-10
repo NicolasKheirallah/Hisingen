@@ -1865,7 +1865,7 @@ public sealed partial class CarPage : Page
         response.EnsureSuccessStatusCode();
         if (response.Content.Headers.ContentLength is > CarHeroImageCache.MaxBytes)
         {
-            throw new InvalidDataException("The vehicle image is larger than the supported limit.");
+            throw new InvalidDataException(AppStrings.Get("Parity.TheVehicleImageIsLargerThanTheSupportedLimit", AppStrings.Get("Parity.TheVehicleImageIsLargerThanTheSupportedLimit", "The vehicle image is larger than the supported limit.")));
         }
 
         await using var source = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
@@ -1876,7 +1876,7 @@ public sealed partial class CarPage : Page
         {
             if (buffer.Length + read > CarHeroImageCache.MaxBytes)
             {
-                throw new InvalidDataException("The vehicle image is larger than the supported limit.");
+                throw new InvalidDataException(AppStrings.Get("Parity.TheVehicleImageIsLargerThanTheSupportedLimit", AppStrings.Get("Parity.TheVehicleImageIsLargerThanTheSupportedLimit", "The vehicle image is larger than the supported limit.")));
             }
 
             buffer.Write(chunk, 0, read);
@@ -2183,7 +2183,8 @@ public sealed partial class CarPage : Page
                     supplied.Service.Trigger ?? "Service due",
                     PerformedAt: null,
                     OdometerKm: null,
-                    Source: $"in {days} days"));
+                    Source: string.Format(CultureInfo.CurrentCulture,
+                        Text("Parity.InDays", "in {0} days"), days)));
             }
 
             if (service.PreferredWorkshopName is { } workshop)
@@ -2201,7 +2202,7 @@ public sealed partial class CarPage : Page
 
             if (warranty.PlanName is { } plan)
             {
-                rows.Add(new CarHandoverMaintenance("Warranty plan", Source: plan));
+                rows.Add(new CarHandoverMaintenance(AppStrings.Get("Parity.WarrantyPlan", AppStrings.Get("Parity.WarrantyPlan", "Warranty plan")), Source: plan));
             }
         }
 

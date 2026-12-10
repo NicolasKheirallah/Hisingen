@@ -382,14 +382,14 @@
                 <TextBlock
                     x:Name="RoutinesHeading"
                     Style="{StaticResource HisSectionHeadingTextStyle}"
-                    Text="Routines"
+                    Text="Routines" x:Uid="ParityXaml.Routines"
                     AutomationProperties.HeadingLevel="Level2" />
                 <Rectangle Style="{StaticResource HisHairline}" />
                 <local:NowWrapPanel HorizontalSpacing="8" VerticalSpacing="8">
                     <Button
                         x:Name="NewRoutineButton"
                         Style="{StaticResource HisOutlinedButtonStyle}"
-                        Content="New routine"
+                        Content="New routine" x:Uid="ParityXaml.NewRoutine"
                         Click="NewRoutineClick" />
                 </local:NowWrapPanel>
                 <TextBlock
@@ -696,7 +696,7 @@
                 <TextBlock
                     x:Name="ChargerScheduleHeading"
                     Style="{StaticResource HisSectionHeadingTextStyle}"
-                    Text="Charger timers"
+                    Text="Charger timers" x:Uid="ParityXaml.ChargerTimers"
                     AutomationProperties.HeadingLevel="Level2" />
                 <TextBlock
                     x:Name="ChargerScheduleCaption"
@@ -732,7 +732,7 @@
                 <Button
                     x:Name="ChargerTimerAddButton"
                     Style="{StaticResource HisOutlinedButtonStyle}"
-                    Content="Add timer"
+                    Content="Add timer" x:Uid="ParityXaml.AddTimer"
                     HorizontalAlignment="Left"
                     Visibility="Collapsed"
                     Click="ChargerTimerAddClick" />
@@ -768,7 +768,7 @@
                     <ToggleSwitch
                         x:Name="ChargerTimerEnabledSwitch"
                         IsOn="True"
-                        Header="Timer on" />
+                        Header="Timer on" x:Uid="ParityXaml.TimerOn" />
                     <TextBlock
                         x:Name="ChargerTimerPreview"
                         Style="{StaticResource HisLabelTextStyle}"
@@ -777,7 +777,7 @@
                         <Button
                             x:Name="ChargerTimerSaveButton"
                             Style="{StaticResource HisOutlinedButtonStyle}"
-                            Content="Save timer"
+                            Content="Save timer" x:Uid="ParityXaml.SaveTimer"
                             Click="ChargerTimerSaveClick" />
                         <Button
                             x:Name="ChargerTimerCancelButton"
@@ -990,27 +990,27 @@
                     <Button
                         x:Name="MaxHeatButton"
                         Style="{StaticResource HisOutlinedButtonStyle}"
-                        Content="Max Heat"
+                        Content="Max Heat" x:Uid="ParityXaml.MaxHeat"
                         Click="MaxHeatClick" />
                     <Button
                         x:Name="StartClimateButton"
                         Style="{StaticResource HisOutlinedButtonStyle}"
-                        Content="Start climate"
+                        Content="Start climate" x:Uid="ParityXaml.StartClimate"
                         Click="StartClimateClick" />
                     <Button
                         x:Name="StopClimateButton"
                         Style="{StaticResource HisTextButtonStyle}"
-                        Content="Stop climate"
+                        Content="Stop climate" x:Uid="ParityXaml.StopClimate"
                         Click="StopClimateClick" />
                     <Button
                         x:Name="PreCleaningButton"
                         Style="{StaticResource HisOutlinedButtonStyle}"
-                        Content="Clean cabin air"
+                        Content="Clean cabin air" x:Uid="ParityXaml.CleanCabinAir"
                         Click="PreCleaningClick" />
                     <Button
                         x:Name="ClimateScheduleButton"
                         Style="{StaticResource HisTextButtonStyle}"
-                        Content="Schedule departure preconditioning…"
+                        Content="Schedule departure preconditioning…" x:Uid="ParityXaml.ScheduleDeparturePreconditioning"
                         Click="ClimateScheduleClick" />
                 </local:NowWrapPanel>
             </StackPanel>
@@ -1095,19 +1095,19 @@
                     Visibility="Collapsed" />
                 <TextBlock
                     Style="{StaticResource HisLabelTextStyle}"
-                    Text="Lock, unlock and tailgate controls the car reports as available."
+                    Text="Lock, unlock and tailgate controls the car reports as available." x:Uid="ParityXaml.LockUnlockAndTailgateControlsTheCarReportsAsAvai"
                     TextWrapping="Wrap" />
                 <local:NowWrapPanel HorizontalSpacing="8" VerticalSpacing="8">
                     <Button
                         x:Name="AccessLockButton"
                         Style="{StaticResource HisOutlinedButtonStyle}"
-                        Content="Lock"
+                        Content="Lock" x:Uid="ParityXaml.Lock"
                         Visibility="Collapsed"
                         Click="AccessLockClick" />
                     <Button
                         x:Name="AccessUnlockButton"
                         Style="{StaticResource HisOutlinedButtonStyle}"
-                        Content="Unlock"
+                        Content="Unlock" x:Uid="ParityXaml.Unlock"
                         Visibility="Collapsed"
                         Click="AccessUnlockClick" />
                     <Button
@@ -1119,7 +1119,7 @@
                     <Button
                         x:Name="AccessUnlockTrunkButton"
                         Style="{StaticResource HisOutlinedButtonStyle}"
-                        Content="Unlock trunk"
+                        Content="Unlock trunk" x:Uid="ParityXaml.UnlockTrunk"
                         Visibility="Collapsed"
                         Click="AccessUnlockTrunkClick" />
                     <Button
@@ -1141,6 +1141,7 @@
             <!-- Windows and locate: commands the car reports, with the same authority gate as Access. -->
             <StackPanel x:Name="WindowsLocateSection" Spacing="8" Visibility="Collapsed">
                 <TextBlock
+                    x:Uid="ParityXaml.WindowsHonkFlash"
                     Style="{StaticResource HisSectionHeadingTextStyle}"
                     Text="Windows, honk &amp; flash"
                     AutomationProperties.HeadingLevel="Level2" />
@@ -1153,25 +1154,25 @@
                     <Button
                         x:Name="CloseWindowsButton"
                         Style="{StaticResource HisOutlinedButtonStyle}"
-                        Content="Close windows"
+                        Content="Close windows" x:Uid="ParityXaml.CloseWindows"
                         Visibility="Collapsed"
                         Click="CloseWindowsClick" />
                     <Button
                         x:Name="FlashLightsButton"
                         Style="{StaticResource HisOutlinedButtonStyle}"
-                        Content="Flash lights"
+                        Content="Flash lights" x:Uid="ParityXaml.FlashLights"
                         Visibility="Collapsed"
                         Click="FlashLightsClick" />
                     <Button
                         x:Name="HonkFlashButton"
                         Style="{StaticResource HisOutlinedButtonStyle}"
-                        Content="Honk and flash"
+                        Content="Honk and flash" x:Uid="ParityXaml.HonkAndFlash"
                         Visibility="Collapsed"
                         Click="HonkFlashClick" />
                     <Button
                         x:Name="HonkHornButton"
                         Style="{StaticResource HisOutlinedButtonStyle}"
-                        Content="Honk"
+                        Content="Honk" x:Uid="ParityXaml.Honk"
                         Visibility="Collapsed"
                         Click="HonkHornClick" />
                 </local:NowWrapPanel>
@@ -1203,9 +1204,9 @@
                         x:Name="OtaDelayPicker"
                         x:Uid="PlanOtaDelayPicker"
                         SelectedIndex="0">
-                        <ComboBoxItem Content="In 2 h" Tag="120" />
-                        <ComboBoxItem Content="In 8 h" Tag="480" />
-                        <ComboBoxItem Content="In 12 h" Tag="720" />
+                        <ComboBoxItem Content="In 2 h" Tag="120" x:Uid="ParityXaml.In2h" />
+                        <ComboBoxItem Content="In 8 h" Tag="480" x:Uid="ParityXaml.In8h" />
+                        <ComboBoxItem Content="In 12 h" Tag="720" x:Uid="ParityXaml.In12h" />
                     </ComboBox>
                     <Button
                         x:Name="OtaScheduleButton"

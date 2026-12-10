@@ -4269,35 +4269,476 @@
   <data name="SignInConnectButton.AutomationProperties.HelpText" xml:space="preserve">
     <value>Open the browser to sign in with the chosen account.</value>
   </data>
+  <data name="Parity.APlanActionIsStillPending" xml:space="preserve">
+    <value>A plan action is still pending.</value>
+  </data>
+  <data name="Parity.AboutProduct" xml:space="preserve">
+    <value>Hisingen for Windows</value>
+  </data>
+  <data name="Parity.Active" xml:space="preserve">
+    <value>生效中</value>
+  </data>
+  <data name="Parity.AllowAutomationsAndRemoteConsentMustBeOnWithACur" xml:space="preserve">
+    <value>Allow automations and remote consent must be on, with a current vehicle snapshot.</value>
+  </data>
+  <data name="Parity.AnotherVehicleCommandIsStillPendingCheckItsStatu" xml:space="preserve">
+    <value>Another vehicle command is still pending. Check its status before trying again.</value>
+  </data>
+  <data name="Parity.Aqi" xml:space="preserve">
+    <value> · AQI </value>
+  </data>
+  <data name="Parity.Availability" xml:space="preserve">
+    <value>可用性</value>
+  </data>
+  <data name="Parity.BackedUp" xml:space="preserve">
+    <value>Backed up {0} local databases.</value>
+  </data>
   <data name="Parity.BroadcastIsNotAvailableInThisBuild" xml:space="preserve">
     <value>Broadcast is not available in this build.</value>
+  </data>
+  <data name="Parity.BroadcastIsNotAvailableInThisBuild2" xml:space="preserve">
+    <value>Broadcast is not available in this build.</value>
+  </data>
+  <data name="Parity.BroadcastSent" xml:space="preserve">
+    <value>Broadcast sent to {0} of {1} vehicles.</value>
+  </data>
+  <data name="Parity.BroadcastSkipped" xml:space="preserve">
+    <value> Skipped: {0}</value>
+  </data>
+  <data name="Parity.CableConnected" xml:space="preserve">
+    <value>充电枪已连接</value>
+  </data>
+  <data name="Parity.CarExportHandoverFailed" xml:space="preserve">
+    <value>The handover folder could not be written.</value>
+  </data>
+  <data name="Parity.CarExportPickerFailed" xml:space="preserve">
+    <value>The file picker could not be opened.</value>
+  </data>
+  <data name="Parity.CarExportWindowFile" xml:space="preserve">
+    <value>A window is needed before a file can be chosen.</value>
+  </data>
+  <data name="Parity.CarExportWindowFolder" xml:space="preserve">
+    <value>A window is needed before a folder can be chosen.</value>
+  </data>
+  <data name="Parity.CarExportWriteFailed" xml:space="preserve">
+    <value>The file could not be written.</value>
+  </data>
+  <data name="Parity.ChargeNow" xml:space="preserve">
+    <value>Charge now</value>
+  </data>
+  <data name="Parity.Checkpointed" xml:space="preserve">
+    <value>Checkpointed</value>
+  </data>
+  <data name="Parity.Compacted" xml:space="preserve">
+    <value>Compacted</value>
+  </data>
+  <data name="Parity.Copy" xml:space="preserve">
+    <value> copy</value>
+  </data>
+  <data name="Parity.DatabaseMaintenanceCouldNotBeCompleted" xml:space="preserve">
+    <value>Database maintenance could not be completed.</value>
+  </data>
+  <data name="Parity.DatabaseStats" xml:space="preserve">
+    <value>{0}: {1} · {2:N0} rows · {3:0}% free{4}</value>
+  </data>
+  <data name="Parity.FactoryBuild" xml:space="preserve">
+    <value>Factory build</value>
+  </data>
+  <data name="Parity.FlDoor" xml:space="preserve">
+    <value>FL door</value>
+  </data>
+  <data name="Parity.FlWindow" xml:space="preserve">
+    <value>FL window</value>
+  </data>
+  <data name="Parity.Hisingen312Km" xml:space="preserve">
+    <value>Hisingen · 312 km</value>
+  </data>
+  <data name="Parity.Hisingen82" xml:space="preserve">
+    <value>Hisingen · 82%</value>
+  </data>
+  <data name="Parity.Hisingen82312Km" xml:space="preserve">
+    <value>Hisingen · 82% · 312 km</value>
+  </data>
+  <data name="Parity.HomeAssistantAnsweredButNotWithAPlanStatusThisAp" xml:space="preserve">
+    <value>Home Assistant answered, but not with a plan status this app can read.</value>
+  </data>
+  <data name="Parity.HomeAssistantCouldNotBeReached" xml:space="preserve">
+    <value>无法连接到 Home Assistant。</value>
+  </data>
+  <data name="Parity.HonkAndFlash" xml:space="preserve">
+    <value>鸣笛与闪灯</value>
+  </data>
+  <data name="Parity.InDays" xml:space="preserve">
+    <value>in {0} days</value>
+  </data>
+  <data name="Parity.JournalSuffix" xml:space="preserve">
+    <value> · journal {0}</value>
+  </data>
+  <data name="Parity.LocalDataBackup" xml:space="preserve">
+    <value>Local data backup</value>
+  </data>
+  <data name="Parity.Lock" xml:space="preserve">
+    <value>锁止</value>
+  </data>
+  <data name="Parity.LogDocAmbientTemperatureC" xml:space="preserve">
+    <value>Ambient temperature (C)</value>
+  </data>
+  <data name="Parity.LogDocAverageConsumption" xml:space="preserve">
+    <value>平均能耗</value>
+  </data>
+  <data name="Parity.LogDocDistanceKm" xml:space="preserve">
+    <value>Distance (km)</value>
+  </data>
+  <data name="Parity.LogDocEndLatitude" xml:space="preserve">
+    <value>End latitude</value>
+  </data>
+  <data name="Parity.LogDocEndLongitude" xml:space="preserve">
+    <value>End longitude</value>
+  </data>
+  <data name="Parity.LogDocEnded" xml:space="preserve">
+    <value>已结束</value>
+  </data>
+  <data name="Parity.LogDocMeasurement" xml:space="preserve">
+    <value>Measurement</value>
+  </data>
+  <data name="Parity.LogDocProvenance" xml:space="preserve">
+    <value>Provenance</value>
+  </data>
+  <data name="Parity.LogDocStartLatitude" xml:space="preserve">
+    <value>Start latitude</value>
+  </data>
+  <data name="Parity.LogDocStartLongitude" xml:space="preserve">
+    <value>Start longitude</value>
+  </data>
+  <data name="Parity.LogDocStarted" xml:space="preserve">
+    <value>已开始</value>
+  </data>
+  <data name="Parity.LogDocTrip" xml:space="preserve">
+    <value>Trip</value>
+  </data>
+  <data name="Parity.MaintenanceDone" xml:space="preserve">
+    <value>{0} {1} local databases.</value>
+  </data>
+  <data name="Parity.MaintenancePartial" xml:space="preserve">
+    <value>{0} {1} of {2} local databases. </value>
+  </data>
+  <data name="Parity.MyCar" xml:space="preserve">
+    <value>My car</value>
   </data>
   <data name="Parity.NoConnectedVehiclesAreAvailableForABroadcast" xml:space="preserve">
     <value>No connected vehicles are available for a broadcast.</value>
   </data>
+  <data name="Parity.NoConnectedVehiclesAreAvailableForABroadcast2" xml:space="preserve">
+    <value>No connected vehicles are available for a broadcast.</value>
+  </data>
+  <data name="Parity.NoSignalAt" xml:space="preserve">
+    <value>{0:g}: no signal</value>
+  </data>
+  <data name="Parity.Notifications" xml:space="preserve">
+    <value>通知</value>
+  </data>
   <data name="Parity.NotificationsAreNotAvailableInThisBuild" xml:space="preserve">
     <value>Notifications are not available in this build.</value>
+  </data>
+  <data name="Parity.NotificationsAreNotAvailableInThisBuild2" xml:space="preserve">
+    <value>Notifications are not available in this build.</value>
+  </data>
+  <data name="Parity.NowGps" xml:space="preserve">
+    <value>GPS: {0:0.00000}, {1:0.00000}</value>
+  </data>
+  <data name="Parity.OnlyAHomeAssistantChargerCanRunAHomeAssistantPla" xml:space="preserve">
+    <value>Only a Home Assistant charger can run a Home Assistant plan.</value>
+  </data>
+  <data name="Parity.RecordId" xml:space="preserve">
+    <value>Record ID</value>
+  </data>
+  <data name="Parity.RecordedAt" xml:space="preserve">
+    <value>Recorded At</value>
+  </data>
+  <data name="Parity.RemoteChargingDetail" xml:space="preserve">
+    <value>Set the charge target, current limit and charge now.</value>
+  </data>
+  <data name="Parity.RemoteChargingTitle" xml:space="preserve">
+    <value>Remote charging</value>
+  </data>
+  <data name="Parity.RemoteCleaningDetail" xml:space="preserve">
+    <value>Run PM2.5 pre-cleaning filtration.</value>
+  </data>
+  <data name="Parity.RemoteCleaningTitle" xml:space="preserve">
+    <value>Cabin air cleaning</value>
+  </data>
+  <data name="Parity.RemoteClimateDetail" xml:space="preserve">
+    <value>Start and stop cabin preconditioning.</value>
+  </data>
+  <data name="Parity.RemoteClimateTitle" xml:space="preserve">
+    <value>Remote climate</value>
+  </data>
+  <data name="Parity.RemoteCommandsArenTConnectedInThisSessionNothing" xml:space="preserve">
+    <value>Remote commands aren't connected in this session. Nothing was sent.</value>
+  </data>
+  <data name="Parity.RemoteHonkDetail" xml:space="preserve">
+    <value>Flash the headlights and sound the horn.</value>
+  </data>
+  <data name="Parity.RemoteHonkTitle" xml:space="preserve">
+    <value>Locate vehicle</value>
+  </data>
+  <data name="Parity.RemoteLocksDetail" xml:space="preserve">
+    <value>Central lock and unlock.</value>
+  </data>
+  <data name="Parity.RemoteLocksTitle" xml:space="preserve">
+    <value>Remote locks</value>
+  </data>
+  <data name="Parity.RemoteOtaDetail" xml:space="preserve">
+    <value>Install or cancel a pending software update.</value>
+  </data>
+  <data name="Parity.RemoteOtaTitle" xml:space="preserve">
+    <value>车辆软件控制</value>
+  </data>
+  <data name="Parity.RemoteSchedulesDetail" xml:space="preserve">
+    <value>Create and edit charge windows and departure timers.</value>
+  </data>
+  <data name="Parity.RemoteSchedulesTitle" xml:space="preserve">
+    <value>Charging and climate timers</value>
+  </data>
+  <data name="Parity.RemoteWindowsDetail" xml:space="preserve">
+    <value>Vent or close the windows.</value>
+  </data>
+  <data name="Parity.RemoteWindowsTitle" xml:space="preserve">
+    <value>车窗控制</value>
+  </data>
+  <data name="Parity.ReportEmpty" xml:space="preserve">
+    <value>The {0} report for {1} to {2} has no trips or charging sessions.</value>
+  </data>
+  <data name="Parity.ReportNeedsNotifications" xml:space="preserve">
+    <value>Report banners use the Daily summary notification switch. Turn on notifications and the daily summary before checking this report.</value>
+  </data>
+  <data name="Parity.ReportNotDue" xml:space="preserve">
+    <value>The report is not due yet. The current {0} window ends {1}.</value>
+  </data>
+  <data name="Parity.ReportQueued" xml:space="preserve">
+    <value>Quiet hours are active. The {0} report for {1} to {2} is queued and is not marked as sent yet.</value>
+  </data>
+  <data name="Parity.ReportSent" xml:space="preserve">
+    <value>The {0} report for {1} to {2} was sent.</value>
+  </data>
+  <data name="Parity.Restored" xml:space="preserve">
+    <value>Restored {0} local databases.</value>
+  </data>
+  <data name="Parity.RlDoor" xml:space="preserve">
+    <value>RL door</value>
+  </data>
+  <data name="Parity.RlWindow" xml:space="preserve">
+    <value>RL window</value>
+  </data>
+  <data name="Parity.SelectACarFirstNothingWasSent" xml:space="preserve">
+    <value>Select a car first. Nothing was sent.</value>
   </data>
   <data name="Parity.SelectAVehicleBeforeImportingHistory" xml:space="preserve">
     <value>Select a vehicle before importing history.</value>
   </data>
+  <data name="Parity.SelectAVehicleBeforeImportingHistory2" xml:space="preserve">
+    <value>Select a vehicle before importing history.</value>
+  </data>
+  <data name="Parity.SelectThisRuleSVehicleBeforeCheckingItsRecurring" xml:space="preserve">
+    <value>Select this rule's vehicle before checking its recurring report.</value>
+  </data>
+  <data name="Parity.SelectThisRuleSVehicleBeforeRunningIt" xml:space="preserve">
+    <value>Select this rule's vehicle before running it.</value>
+  </data>
+  <data name="Parity.StartClimate" xml:space="preserve">
+    <value>启动空调</value>
+  </data>
+  <data name="Parity.StartPreCleaning" xml:space="preserve">
+    <value>Start pre-cleaning</value>
+  </data>
+  <data name="Parity.StopClimate" xml:space="preserve">
+    <value>关闭空调</value>
+  </data>
   <data name="Parity.ThatBackupActionIsNotSupported" xml:space="preserve">
     <value>That backup action is not supported.</value>
   </data>
+  <data name="Parity.ThatBackupActionIsNotSupported2" xml:space="preserve">
+    <value>That backup action is not supported.</value>
+  </data>
+  <data name="Parity.TheBackupCouldNotBeWritten" xml:space="preserve">
+    <value>The backup could not be written.</value>
+  </data>
+  <data name="Parity.TheBroadcastWasNotSent" xml:space="preserve">
+    <value>The broadcast was not sent.</value>
+  </data>
+  <data name="Parity.TheHisingenHomeChargingComponentIsNotInstalledIn" xml:space="preserve">
+    <value>The Hisingen Home Charging component is not installed in Home Assistant.</value>
+  </data>
+  <data name="Parity.TheJumpMenuOnlyMergesCarCards" xml:space="preserve">
+    <value>The jump menu only merges Car cards.</value>
+  </data>
+  <data name="Parity.TheNexblueRefreshTokenChangedWhileItWasBeingRota" xml:space="preserve">
+    <value>The NexBlue refresh token changed while it was being rotated.</value>
+  </data>
+  <data name="Parity.ThePlanBelongsToADifferentVehicleOrChargerThanTh" xml:space="preserve">
+    <value>The plan belongs to a different vehicle or charger than the one paired.</value>
+  </data>
+  <data name="Parity.ThePlanDeadlineHasAlreadyPassed" xml:space="preserve">
+    <value>The plan deadline has already passed.</value>
+  </data>
+  <data name="Parity.ThePlanNeedsAnIdAndATargetThatCanBeMet" xml:space="preserve">
+    <value>The plan needs an id and a target that can be met.</value>
+  </data>
+  <data name="Parity.TheReportWasSuppressedByTheNotificationSettingsF" xml:space="preserve">
+    <value>The report was suppressed by the notification settings for this vehicle.</value>
+  </data>
   <data name="Parity.TheRuleRanNow" xml:space="preserve">
+    <value>The rule ran now.</value>
+  </data>
+  <data name="Parity.TheRuleRanNow2" xml:space="preserve">
     <value>The rule ran now.</value>
   </data>
   <data name="Parity.TheRuleWasNotSent" xml:space="preserve">
     <value>The rule was not sent: </value>
   </data>
+  <data name="Parity.TheSelectedFileIsNotAValidHisingenBackupNothingW" xml:space="preserve">
+    <value>The selected file is not a valid Hisingen backup. Nothing was changed.</value>
+  </data>
+  <data name="Parity.TheVehicleImageIsLargerThanTheSupportedLimit" xml:space="preserve">
+    <value>The vehicle image is larger than the supported limit.</value>
+  </data>
+  <data name="Parity.TheWindowsAppointmentStoreIsUnavailable" xml:space="preserve">
+    <value>The Windows appointment store is unavailable.</value>
+  </data>
   <data name="Parity.ThereIsNoLocalDatabaseToBackUpYet" xml:space="preserve">
     <value>There is no local database to back up yet.</value>
+  </data>
+  <data name="Parity.ThereIsNoLocalDatabaseToBackUpYet2" xml:space="preserve">
+    <value>There is no local database to back up yet.</value>
+  </data>
+  <data name="Parity.ThisCarOrAccountDoesNotAllowThisCommandNothingWa" xml:space="preserve">
+    <value>This car or account does not allow this command. Nothing was sent.</value>
+  </data>
+  <data name="Parity.ThisCommandIsSwitchedOffInSettings" xml:space="preserve">
+    <value>This command is switched off in Settings.</value>
   </data>
   <data name="Parity.ThisRuleIsNoLongerSaved" xml:space="preserve">
     <value>This rule is no longer saved.</value>
   </data>
+  <data name="Parity.ThisRuleIsNoLongerSaved2" xml:space="preserve">
+    <value>This rule is no longer saved.</value>
+  </data>
   <data name="Parity.ThisRuleIsTurnedOff" xml:space="preserve">
     <value>This rule is turned off.</value>
+  </data>
+  <data name="Parity.ThisRuleIsTurnedOff2" xml:space="preserve">
+    <value>This rule is turned off.</value>
+  </data>
+  <data name="Parity.ThisVehicleIsNotOptedInToThisRecurringReport" xml:space="preserve">
+    <value>This vehicle is not opted in to this recurring report.</value>
+  </data>
+  <data name="Parity.Unlock" xml:space="preserve">
+    <value>解锁</value>
+  </data>
+  <data name="Parity.Vehicles" xml:space="preserve">
+    <value>Vehicles</value>
+  </data>
+  <data name="Parity.VersionLine" xml:space="preserve">
+    <value>Hisingen {0} · Nicolas Kheirallah · Windows · {1}</value>
+  </data>
+  <data name="Parity.WarrantyPlan" xml:space="preserve">
+    <value>Warranty plan</value>
+  </data>
+  <data name="Parity.WindowsIsDownloadingTheSignedPackage" xml:space="preserve">
+    <value>Windows is downloading the signed package.</value>
+  </data>
+  <data name="Parity.WindowsRefusedTheUpdatePackage" xml:space="preserve">
+    <value>Windows refused the update package.</value>
+  </data>
+  <data name="ParityXaml.AddTimer.Content" xml:space="preserve">
+    <value>Add timer</value>
+  </data>
+  <data name="ParityXaml.ChargerTimers.Text" xml:space="preserve">
+    <value>Charger timers</value>
+  </data>
+  <data name="ParityXaml.ChargingCurve.AutomationProperties.Name" xml:space="preserve">
+    <value>Charging curve</value>
+  </data>
+  <data name="ParityXaml.CleanCabinAir.Content" xml:space="preserve">
+    <value>Clean cabin air</value>
+  </data>
+  <data name="ParityXaml.CloseWindows.Content" xml:space="preserve">
+    <value>Close windows</value>
+  </data>
+  <data name="ParityXaml.CopyImage.Text" xml:space="preserve">
+    <value>Copy image</value>
+  </data>
+  <data name="ParityXaml.FlashLights.Content" xml:space="preserve">
+    <value>闪灯</value>
+  </data>
+  <data name="ParityXaml.HisingenMenu.AutomationProperties.Name" xml:space="preserve">
+    <value>Hisingen menu</value>
+  </data>
+  <data name="ParityXaml.Honk.Content" xml:space="preserve">
+    <value>Honk</value>
+  </data>
+  <data name="ParityXaml.HonkAndFlash.Content" xml:space="preserve">
+    <value>鸣笛与闪灯</value>
+  </data>
+  <data name="ParityXaml.In12h.Content" xml:space="preserve">
+    <value>In 12 h</value>
+  </data>
+  <data name="ParityXaml.In2h.Content" xml:space="preserve">
+    <value>In 2 h</value>
+  </data>
+  <data name="ParityXaml.In8h.Content" xml:space="preserve">
+    <value>In 8 h</value>
+  </data>
+  <data name="ParityXaml.Lock.Content" xml:space="preserve">
+    <value>锁止</value>
+  </data>
+  <data name="ParityXaml.LockUnlockAndTailgateControlsTheCarReportsAsAvai.Text" xml:space="preserve">
+    <value>Lock, unlock and tailgate controls the car reports as available.</value>
+  </data>
+  <data name="ParityXaml.MaxHeat.Content" xml:space="preserve">
+    <value>最大暖风</value>
+  </data>
+  <data name="ParityXaml.NewRoutine.Content" xml:space="preserve">
+    <value>New routine</value>
+  </data>
+  <data name="ParityXaml.ObservationsNotAForecast.Text" xml:space="preserve">
+    <value>Observations, not a forecast.</value>
+  </data>
+  <data name="ParityXaml.Routines.Text" xml:space="preserve">
+    <value>例程</value>
+  </data>
+  <data name="ParityXaml.SaveImage.Text" xml:space="preserve">
+    <value>Save image…</value>
+  </data>
+  <data name="ParityXaml.SaveTimer.Content" xml:space="preserve">
+    <value>保存定时设置</value>
+  </data>
+  <data name="ParityXaml.ScheduleDeparturePreconditioning.Content" xml:space="preserve">
+    <value>安排出发前预调节…</value>
+  </data>
+  <data name="ParityXaml.SignalHistory.Text" xml:space="preserve">
+    <value>Signal history</value>
+  </data>
+  <data name="ParityXaml.StartClimate.Content" xml:space="preserve">
+    <value>启动空调</value>
+  </data>
+  <data name="ParityXaml.StopClimate.Content" xml:space="preserve">
+    <value>关闭空调</value>
+  </data>
+  <data name="ParityXaml.TimerOn.Header" xml:space="preserve">
+    <value>Timer on</value>
+  </data>
+  <data name="ParityXaml.Unlock.Content" xml:space="preserve">
+    <value>解锁</value>
+  </data>
+  <data name="ParityXaml.UnlockTrunk.Content" xml:space="preserve">
+    <value>解锁后备箱</value>
+  </data>
+  <data name="ParityXaml.ViewFullSize.Text" xml:space="preserve">
+    <value>View full size</value>
+  </data>
+  <data name="ParityXaml.WindowsHonkFlash.Text" xml:space="preserve">
+    <value>车窗、鸣笛与闪灯</value>
   </data>
   <data name="CommandNotice.Name" xml:space="preserve">
     <value>Command result</value>

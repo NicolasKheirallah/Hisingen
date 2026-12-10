@@ -81,7 +81,7 @@
                 VerticalAlignment="Center"
                 Style="{StaticResource HisTextButtonStyle}"
                 Click="OnAppMenuClick"
-                AutomationProperties.Name="Hisingen menu">
+                AutomationProperties.Name="Hisingen menu" x:Uid="ParityXaml.HisingenMenu">
                 <FontIcon
                     FontFamily="{ThemeResource SymbolThemeFontFamily}"
                     FontSize="18"
