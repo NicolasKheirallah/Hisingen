@@ -16,6 +16,11 @@ package struct VehicleWidgetSnapshot: Codable, Equatable, Sendable {
     package static let fileName = "vehicle-widget-snapshot.json"
 
     package var schemaVersion: Int
+    /// The car's VIN, retained verbatim for routing only: the widget resolves its
+    /// configured car by this value and its buttons pass it to the app's intents.
+    /// It is never rendered (every display string is app-resolved), the App Group
+    /// container is readable only by this app's own binaries, and privacy mode
+    /// redacts `name`, not this routing key.
     package var vin: String
     /// The vehicle title exactly as the app resolves it, honouring the reader's label
     /// format and privacy redaction.

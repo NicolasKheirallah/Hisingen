@@ -166,7 +166,7 @@ private final class MyCarsOTATransport: URLProtocol {
         // car reports no update status" is expressed as an envelope with an empty Software
         // message instead of a zero-length frame.
         let body = discovery
-            ? Data(#"{"c3":{"grpcHost":"grpc.example","grpcPort":443}}"#.utf8)
+            ? Data(#"{"c3":{"grpcHost":"c3.example.volvocars.com","grpcPort":443}}"#.utf8)
             : Protobuf.grpcFrame(Protobuf.messageField(1, Data()))
         let response = HTTPURLResponse(url: request.url!, statusCode: failure ? 503 : 200, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

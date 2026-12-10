@@ -85,6 +85,21 @@ struct APIDiagnosticLogTests {
     }
 
     @Test
+    func volvoGeometryCoordinatesAreRedactedFromPayloads() async throws {
+        let store = APIDiagnosticLogStore()
+        await store.clearAll()
+        await store.record(
+            provider: .volvo, request: nil, operation: "Volvo location request",
+            statusCode: 200, responseBytes: 90,
+            responseData: Data(#"{"data":{"geometry":{"coordinates":[11.9746,57.7089,42.5]},"heading":"180"}}"#.utf8),
+            startedAt: Date())
+        let payload = try #require(await store.snapshot().first?.responsePayloadJSON)
+        #expect(!payload.contains("11.9746"))
+        #expect(!payload.contains("57.7089"))
+        #expect(payload.contains("heading"))
+    }
+
+    @Test
     func tokenResponsesAreNeverRetainedAndTokenKeysAreRedacted() async throws {
         let store = APIDiagnosticLogStore()
         let request = URLRequest(url: URL(string: "https://identity.example.test/as/token.oauth2")!)

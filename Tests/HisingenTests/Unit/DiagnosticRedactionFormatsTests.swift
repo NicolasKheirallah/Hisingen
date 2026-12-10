@@ -50,4 +50,29 @@ struct DiagnosticRedactionFormatsTests {
 
         #expect(DiagnosticRedaction.redactSecrets(once) == once)
     }
+
+    @Test
+    func camelCaseAndOAuthCodeSecretsAreRedacted() {
+        let output = DiagnosticRedaction.redactSecrets(#"{"clientSecret":"shh-77","code_verifier":"verifier-77"} code=auth-code-77"#)
+
+        #expect(!output.contains("shh-77"))
+        #expect(!output.contains("verifier-77"))
+        #expect(!output.contains("auth-code-77"))
+    }
+
+    @Test
+    func emailAddressesAreRedacted() {
+        let output = DiagnosticRedaction.redactSecrets("sign-in failed for driver@example.test while retrying")
+
+        #expect(!output.contains("driver@example.test"))
+        #expect(output.contains("<redacted>"))
+    }
+
+    @Test
+    func jsonCoordinateArraysAreRedacted() {
+        let output = DiagnosticRedaction.redactSecrets(#"{"coordinates": [11.9746, 57.7089, 42.5]}"#)
+
+        #expect(!output.contains("11.9746"))
+        #expect(output.contains(#""coordinates": [<redacted>]"#))
+    }
 }

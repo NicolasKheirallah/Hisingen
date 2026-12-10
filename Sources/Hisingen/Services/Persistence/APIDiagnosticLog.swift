@@ -564,8 +564,12 @@ actor APIDiagnosticLogStore {
     private func flushToDisk() {
         saveScheduled = false
         guard persistsToDisk, let url = archiveURL else { return }
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+        let directory = url.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: directory,
                                                  withIntermediateDirectories: true)
+        // Same tree as the 0600 history database: the archive carries account and
+        // vehicle payload metadata, so it gets the directory and file modes too.
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
         let archive = StoredArchive(
             version: 2,
             partitions: entriesByPartition.reduce(into: [:]) { result, item in
@@ -575,6 +579,7 @@ actor APIDiagnosticLogStore {
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(archive) else { return }
         try? data.write(to: url, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 
     // MARK: - Sanitization
@@ -803,7 +808,7 @@ actor APIDiagnosticLogStore {
     private static let sensitiveKeys: Set<String> = [
         "access_token", "account_id", "address", "authorization", "authorization_endpoint", "base_url",
         "client_id", "client_secret", "id_token",
-        "email", "image_url", "internal_vehicle_identifier", "latitude", "license_plate",
+        "coordinates", "email", "geometry", "image_url", "internal_vehicle_identifier", "latitude", "license_plate",
         "id", "identifier", "endpoint", "location", "longitude", "path", "phone", "pno34", "refresh_token", "registration",
         "registration_no",
         "registration_number", "revocation_endpoint", "token", "token_endpoint", "uri", "url",

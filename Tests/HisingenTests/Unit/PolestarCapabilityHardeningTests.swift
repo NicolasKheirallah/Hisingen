@@ -110,7 +110,7 @@ private final class GRPCResetProtocol: URLProtocol {
         if url.host == "cnepmob.volvocars.com" {
             let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: Data(#"{"c3":{"grpcHost":"grpc.example","grpcPort":443}}"#.utf8))
+            client?.urlProtocol(self, didLoad: Data(#"{"c3":{"grpcHost":"c3.example.volvocars.com","grpcPort":443}}"#.utf8))
             client?.urlProtocolDidFinishLoading(self)
             return
         }

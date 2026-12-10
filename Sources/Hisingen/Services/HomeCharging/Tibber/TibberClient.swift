@@ -463,8 +463,17 @@ struct TibberClient: Sendable {
         let object = try await run(Self.liveStreamQuery, variables: ["homeId": homeID])
         let viewer = object["viewer"] as? [String: Any]
         let enabled = LooseJSON.bool(((viewer?["home"] as? [String: Any])?["features"] as? [String: Any])?["realTimeConsumptionEnabled"]) ?? false
-        let url = (viewer?["websocketSubscriptionUrl"] as? String).flatMap(URL.init(string:))
+        let url = (viewer?["websocketSubscriptionUrl"] as? String).flatMap(Self.validatedLiveStreamURL)
         return TibberLiveStream(realTimeEnabled: enabled, url: url)
+    }
+
+    /// The subscription URL arrives from the API and then receives the account token in
+    /// `connection_init`, so it is accepted only as a wss URL on a Tibber host. Anything
+    /// else (cleartext, another host) drops the live stream instead of leaking the token.
+    static func validatedLiveStreamURL(_ text: String) -> URL? {
+        guard let url = URL(string: text), url.scheme == "wss", let host = url.host?.lowercased(),
+              host == "tibber.com" || host.hasSuffix(".tibber.com") else { return nil }
+        return url
     }
 
     // MARK: GraphQL

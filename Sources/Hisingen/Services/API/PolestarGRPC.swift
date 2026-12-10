@@ -500,13 +500,22 @@ actor PolestarGRPC {
         guard let endpoint = (try? JSONDecoder().decode(Discovery.self, from: data))?.c3,
               (1...65_535).contains(endpoint.grpcPort),
               !endpoint.grpcHost.isEmpty,
-              endpoint.grpcHost.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") })
+              endpoint.grpcHost.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }),
+              isAllowedC3Host(endpoint.grpcHost)
         else { return nil }
         var components = URLComponents()
         components.scheme = "https"
         components.host = endpoint.grpcHost
         components.port = endpoint.grpcPort
         return components.url
+    }
+
+    /// Discovery is fetched over https from a fixed Polestar URL, but the host it names
+    /// then receives the bearer token, so only Polestar/Volvo domains are accepted.
+    static func isAllowedC3Host(_ host: String) -> Bool {
+        let name = host.lowercased()
+        return name == "polestar.com" || name.hasSuffix(".polestar.com")
+            || name == "volvocars.com" || name.hasSuffix(".volvocars.com")
     }
 
     private func c3Host(accessToken: String) async throws -> URL {
