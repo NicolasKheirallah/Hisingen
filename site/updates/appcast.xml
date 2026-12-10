@@ -4,17 +4,17 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Hisingen</title>
         <item>
-            <title>2.0.10</title>
-            <pubDate>Mon, 19 Oct 2026 15:26:04 +0000</pubDate>
+            <title>3.1.1</title>
+            <pubDate>Fri, 04 Dec 2026 21:57:54 +0000</pubDate>
             <sparkle:fullReleaseNotesLink>https://github.com/NicolasKheirallah/Hisingen/blob/main/CHANGELOG.md</sparkle:fullReleaseNotesLink>
-            <sparkle:version>28</sparkle:version>
-            <sparkle:shortVersionString>2.0.10</sparkle:shortVersionString>
+            <sparkle:version>39</sparkle:version>
+            <sparkle:shortVersionString>3.1.1</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:releaseNotesLink sparkle:edSignature="xyKVQA3qLALPtxUtvnxnvj/yu5CX2/8sL4Egqy8rL4gz814CKdogmNTAyeQ7m1JeC+TCJzpZHd0kRIMFdH2cAQ==" sparkle:length="348">https://github.com/NicolasKheirallah/Hisingen/releases/download/v2.0.10/Hisingen.app.md</sparkle:releaseNotesLink>
-            <enclosure url="https://github.com/NicolasKheirallah/Hisingen/releases/download/v2.0.10/Hisingen.app.zip" length="23152810" type="application/octet-stream" sparkle:edSignature="xMTvPMRwGn7OZbgYdg+a2lWcXShxvTBqI34B9QFY3No1C+gtze52Ju5vXmjbMx/GGlSxGOe3x7clYAWnrcRTAA=="></enclosure>
+            <sparkle:releaseNotesLink sparkle:edSignature="0ehdg0rmU8val2SyqWQOrs1ua58BMf4JPcCmkbdyAZ++NquUA/hNQvlRGCAiXJuA6AXt+/OyPLC6hBU0ynzzCw==" sparkle:length="464">https://nicolaskheirallah.github.io/Hisingen/updates/Hisingen.app.md</sparkle:releaseNotesLink>
+            <enclosure url="https://github.com/NicolasKheirallah/Hisingen/releases/download/v3.1.1/Hisingen.app.zip" length="55733839" type="application/octet-stream" sparkle:edSignature="tQPayQOdl64+n4+xTV8jskQ4/Rh3odm9m3aJZqC/U1Jm5ymdDkD5DkBoIXVvcVKcyJSKFjT/TDWYSw4tekP7AA=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: ORvJOPTIYWVoDS/1MPg/8kahpyJ/04hU+3OrNcKzx3qHRbeQQMZKAXfgU+2mgyNY7eejeqEQAh9XFwEPcwUYBA==
-length: 1480
+edSignature: Ab3vdUQeK1gS0Iq6oKxvTdaQXDSzkjsHG00vrm+HEog9NaEyt0GQDgMr4nThzKdTF4DTo745JZ8UPziLipQ/Ag==
+length: 1458
 -->

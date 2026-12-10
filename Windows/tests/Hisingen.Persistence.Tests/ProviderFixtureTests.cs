@@ -37,7 +37,7 @@ public sealed class ProviderFixtureTests
     private const string TibberPrices = "home-assistant-tibber-prices.json";
 
     private const string Account = "fixture-account";
-    private const string Vin = "YSMVSEDE6PL147228";
+    private const string Vin = "YSMTEST0000000001";
     private const string ConsumerVin = "LP5SVSEDEKML000001";
     private const string PortalOnlyVin = "YSMTEST0000000001";
     private static readonly DateTimeOffset Now = new(2026, 8, 15, 10, 0, 0, TimeSpan.Zero);

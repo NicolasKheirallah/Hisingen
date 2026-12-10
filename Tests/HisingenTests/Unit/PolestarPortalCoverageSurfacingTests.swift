@@ -23,7 +23,7 @@ struct PolestarPortalCoverageSurfacingTests {
         """
     }
 
-    private let vin = "YSMVSEDE6PL147228"
+    private let vin = "YSMTEST0000000001"
 
     private func endpointPayloads(
         targetSocSource: String = "RCS",

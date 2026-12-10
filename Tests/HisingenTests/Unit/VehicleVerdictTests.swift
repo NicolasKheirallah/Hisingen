@@ -22,7 +22,7 @@ struct VehicleActiveVerdictTests {
             chargingPowerWatts: powerWatts, chargingCurrentAmps: nil, chargingVoltageVolts: nil,
             chargingType: .unknown, chargerConnection: powerWatts == nil ? .disconnected : .connected,
             availability: .available, modelName: "Polestar 2", modelYear: "2024",
-            registrationNo: nil, vin: "YSMVSEDE6PL147228", ownerFirstName: nil,
+            registrationNo: nil, vin: "YSMTEST0000000001", ownerFirstName: nil,
             odometerKm: 12000, climateStatus: climate,
             imageData: nil, fetchedAt: Date(), vehicleReportedAt: reportedAt, dataWarnings: []
         )

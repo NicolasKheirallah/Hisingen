@@ -13,8 +13,9 @@ RESOURCE_BUNDLE = Hisingen_Hisingen.bundle
 # Sparkle is a binary SwiftPM target. It is copied beside a normal build product, but a
 # universal build uses separate scratch paths, so resolve it from whichever build produced it.
 # Keep this recursively expanded: a clean `make app` resolves SwiftPM artifacts only after
-# the `build` prerequisite has completed.
-SPARKLE_FRAMEWORK = $(shell find .build .build-arm64 .build-x86_64 -type d -name Sparkle.framework -print 2>/dev/null | head -n 1)
+# the `build` prerequisite has completed. Prefer the framework SwiftPM placed beside the
+# binary just built; fall back to the first found across scratch trees (universal packaging).
+SPARKLE_FRAMEWORK = $(shell b=$$(swift build -c release --show-bin-path 2>/dev/null); if [ -n "$$b" ] && [ -d "$$b/Sparkle.framework" ]; then echo "$$b/Sparkle.framework"; else find .build .build-arm64 .build-x86_64 -type d -name Sparkle.framework -print 2>/dev/null | head -n 1; fi)
 # The SwiftPM binary artifact carries Sparkle's full LICENSE, which its bundled components require
 # redistributed with the framework.
 SPARKLE_LICENSE = $(shell find .build .build-arm64 .build-x86_64 -path '*artifacts/sparkle/Sparkle/LICENSE' -print 2>/dev/null | head -n 1)
@@ -25,6 +26,7 @@ SPARKLE_LICENSE = $(shell find .build .build-arm64 .build-x86_64 -path '*artifac
 AUTODETECTED_IDENTITY := $(shell sh Scripts/signing-identity.sh)
 IDENTITY ?= $(if $(AUTODETECTED_IDENTITY),$(AUTODETECTED_IDENTITY),Hisingen Development)
 SWIFT_FLAGS ?=
+ARGS ?=
 
 # SwiftUI's @State macros need the plugin shipped with full Xcode. CI uses the pinned
 # version in .github/ci-toolchain.json; local builds use the selected Xcode or the newest
@@ -75,13 +77,13 @@ hooks:
 
 ## Build the release binary
 build: doctor inject-secrets
-	swift build -c release $(SWIFT_FLAGS)
+	swift build -c release --force-resolved-versions $(SWIFT_FLAGS)
 
 ## Build one architecture into its own scratch directory, so SwiftPM never reuses artifacts
 ## from the other one. CI runs each architecture on its own runner and merges them afterwards.
 build-arch: doctor inject-secrets
 	@case "$(ARCH)" in arm64|x86_64) ;; *) echo "Set ARCH=arm64 or ARCH=x86_64" >&2; exit 2 ;; esac
-	swift build -c release --arch $(ARCH) --scratch-path .build-$(ARCH) $(SWIFT_FLAGS)
+	swift build -c release --force-resolved-versions --arch $(ARCH) --scratch-path .build-$(ARCH) $(SWIFT_FLAGS)
 	@bin="$$(swift build -c release --arch $(ARCH) --scratch-path .build-$(ARCH) --show-bin-path)"; \
 	case "$$bin" in \
 		*/.build-$(ARCH)/$(ARCH)-apple-macosx/release) ;; \
@@ -127,6 +129,7 @@ app: $(if $(SKIP_BUILD),,build)
 	cp Resources/Hisingen.icns $(APP)/Contents/Resources/Hisingen.icns
 	cp Resources/Hisingen.sdef $(APP)/Contents/Resources/Hisingen.sdef
 	cp LICENSE THIRD_PARTY_NOTICES.md $(APP)/Contents/Resources/
+	@case "$(IDENTITY)" in *"Developer ID"*) test -f "$(SPARKLE_LICENSE)" || { echo "error: Sparkle LICENSE not found for a Developer ID build" >&2; exit 1; } ;; esac
 	@if [ -n "$(SPARKLE_LICENSE)" ] && [ -f "$(SPARKLE_LICENSE)" ]; then \
 		cp "$(SPARKLE_LICENSE)" "$(APP)/Contents/Resources/Sparkle-LICENSE.txt"; \
 	else \
@@ -275,7 +278,7 @@ run:
 test: export HISINGEN_BUILD_CONFIGURATION := $(or $(HISINGEN_BUILD_CONFIGURATION),fixture)
 test: doctor inject-secrets
 	# --no-parallel matches every other gate that runs this suite; see the comment in ci.yml.
-	sh Scripts/test.sh --skip Live --no-parallel
+	sh Scripts/test.sh --skip Live --no-parallel $(ARGS)
 
 clean:
 	rm -rf .build .build-arm64 .build-x86_64 $(APP) $(DMG) $(ZIP) $(DMG_STAGING) SHA256SUMS notarize-app.zip

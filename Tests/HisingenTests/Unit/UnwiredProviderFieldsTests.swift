@@ -5,7 +5,7 @@ import Testing
 @testable import HisingenSupport
 
 struct UnwiredProviderFieldsTests {
-    private let vin = "YSMVSEDE6PL147228"
+    private let vin = "YSMTEST0000000001"
 
     @Test("Polestar Data Portal maps metaEventId into SnapshotFreshness and preserves it across merges")
     func portalMapsAndMergesMetaEventIDs() throws {

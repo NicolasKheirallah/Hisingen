@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-WATCHED = ("Sources", "Tests", "Scripts", "Resources", ".github")
+WATCHED = ("Sources", "Tests", "Scripts", "Resources", ".github", "Windows", "home-assistant", "Shared", "site")
 
 
 def untracked_files() -> list[str]:
@@ -28,7 +28,8 @@ def untracked_files() -> list[str]:
 def main() -> int:
     pending = untracked_files()
     if not pending:
-        print("No untracked files under Sources/Tests/Scripts/Resources/.github — a sync cannot lose a build input.")
+        watched = "/".join(WATCHED)
+        print(f"No untracked files under {watched} — a sync cannot lose a build input.")
         return 0
     print("Untracked files exist under watched paths; a sync to GitHub will NOT include them:", file=sys.stderr)
     for path in pending:

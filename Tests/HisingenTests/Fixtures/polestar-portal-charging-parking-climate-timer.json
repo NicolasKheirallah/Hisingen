@@ -1,6 +1,6 @@
 {
   "data": {
-    "vin": "YSMVSEDE6PL147228",
+    "vin": "YSMTEST0000000001",
     "id": "parking-climate-timer-01",
     "updatedAt": "2024-05-21T13:58:20Z",
     "updatedAtTimestamp": {
@@ -52,7 +52,7 @@
     "metaEventId": "evt-pct-334455"
   },
   "meta": {
-    "vin": "YSMVSEDE6PL147228",
+    "vin": "YSMTEST0000000001",
     "domain": "parking-climate-timer"
   }
 }

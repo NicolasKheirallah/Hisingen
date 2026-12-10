@@ -433,7 +433,7 @@ struct RemoteCommandTests {
             modelName: "Polestar 2 Long Range Dual Motor",
             modelYear: "2023",
             registrationNo: "PLS789",
-            vin: "YSMVSEDE6PL147228",
+            vin: "YSMTEST0000000001",
             ownerFirstName: "Nico",
             odometerKm: 42000,
             daysToService: 340,
@@ -537,7 +537,7 @@ struct RemoteCommandTests {
         // SetAmpLimit returns status = 1 at field 3 (varint)
         var setAmpBody = Data()
         setAmpBody.append(Protobuf.stringField(1, "56e88e65-e8ab-469d-aa34-5881caac61a5"))
-        setAmpBody.append(Protobuf.stringField(2, "YSMVSEDE6PL147228"))
+        setAmpBody.append(Protobuf.stringField(2, "YSMTEST0000000001"))
         setAmpBody.append(Protobuf.intField(3, 1))
         let setAmpResult = try PolestarGRPC.chronosResult(setAmpBody, statusField: 3)
         #expect(setAmpResult.outcome == .accepted)
@@ -589,7 +589,7 @@ struct RemoteCommandTests {
             modelName: "Polestar 2",
             modelYear: "2023",
             registrationNo: "ZCJ06G",
-            vin: "YSMVSEDE6PL147228",
+            vin: "YSMTEST0000000001",
             ownerFirstName: "Nico",
             odometerKm: 30000,
             daysToService: 100,
@@ -626,7 +626,7 @@ struct RemoteCommandTests {
             modelName: "Polestar 2",
             modelYear: "2023",
             registrationNo: "ZCJ06G",
-            vin: "YSMVSEDE6PL147228",
+            vin: "YSMTEST0000000001",
             ownerFirstName: "Nico",
             odometerKm: 30000,
             daysToService: 100,
@@ -680,7 +680,7 @@ struct RemoteCommandTests {
             modelName: "Polestar 2",
             modelYear: "2023",
             registrationNo: "ZCJ06G",
-            vin: "YSMVSEDE6PL147228",
+            vin: "YSMTEST0000000001",
             ownerFirstName: "Nico",
             odometerKm: 30000,
             daysToService: nil,
@@ -717,7 +717,7 @@ struct RemoteCommandTests {
                 modelName: "Polestar 2",
                 modelYear: "2023",
                 registrationNo: "ZCJ06G",
-                vin: "YSMVSEDE6PL147228",
+                vin: "YSMTEST0000000001",
                 ownerFirstName: "Nico",
                 odometerKm: 30000,
                 daysToService: nil,

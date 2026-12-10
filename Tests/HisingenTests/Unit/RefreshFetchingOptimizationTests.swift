@@ -25,7 +25,7 @@ struct RefreshFetchingOptimizationTests {
 
     @Test("PortalFallbackProvider does not re-probe entitlement while portal fetches succeed")
     func portalFallbackSkipsPeriodicProbeWhileHealthy() async throws {
-        let vin = "YSMVSEDE6PL147228"
+        let vin = "YSMTEST0000000001"
         let clock = OptClock(Date(timeIntervalSince1970: 1_750_000_000))
         let probeCounter = OptCallCounter()
         let portal = OptStubProvider(vin: vin, battery: 72)
@@ -53,7 +53,7 @@ struct RefreshFetchingOptimizationTests {
 
     @Test("PolestarAugmentedProvider narrows battery fallback to charging/battery features")
     func augmentedBatteryFallbackNarrowsFeatureSelection() async throws {
-        let vin = "YSMVSEDE6PL147228"
+        let vin = "YSMTEST0000000001"
         let portal = OptStubProvider(vin: vin, battery: nil)
         let consumer = OptStubProvider(vin: vin, battery: 81)
         let provider = PolestarAugmentedProvider(telemetryProvider: portal, commandProvider: consumer)

@@ -15,7 +15,7 @@ public sealed class ProviderAdapterTests
     private const string Account = "account-1";
     private const string VolvoVin = "YV1FIXTURE0000001";
     private const string VolvoVin2 = "YV1FIXTURE0000002";
-    private const string PolestarVin = "YSMVSEDE6PL147228";
+    private const string PolestarVin = "YSMTEST0000000001";
     private const string PolestarVin2 = "YSMTEST0000000001";
 
     private static readonly DateTimeOffset Now = new(2026, 8, 15, 10, 0, 0, TimeSpan.Zero);
@@ -216,18 +216,18 @@ public sealed class ProviderAdapterTests
 
     private const string ConsumerCarsJson = """
         {"data":{"getConsumerCarsV2":[
-          {"vin":"YSMVSEDE6PL147228","modelName":"Polestar 2 Consumer"},
+          {"vin":"YSMTEST0000000001","modelName":"Polestar 2 Consumer"},
           {"vin":"YSMTEST0000000001","modelName":"Polestar 3 Consumer"}
         ]}}
         """;
 
     private const string PortalBatteryJson = """
-        {"data":{"vin":"YSMVSEDE6PL147228","batteryChargeLevelPercentage":78.5,
+        {"data":{"vin":"YSMTEST0000000001","batteryChargeLevelPercentage":78.5,
                  "estimatedDistanceToEmptyKm":340,"chargingPowerWatts":48500}}
         """;
 
     private const string PortalOdometerJson = """
-        {"data":{"vin":"YSMVSEDE6PL147228","odometerMeters":42150800}}
+        {"data":{"vin":"YSMTEST0000000001","odometerMeters":42150800}}
         """;
 
     private sealed class VolvoFakeTransport(bool failing = false) : IVolvoTransport
