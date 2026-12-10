@@ -1,5 +1,4 @@
 import Foundation
-import Network
 @testable import HisingenSupport
 
 /// The explicit link between one Home Assistant charger and one Hisingen vehicle.
@@ -109,7 +108,7 @@ enum HomeAssistantAddress {
             guard let host = URLComponents(string: "https://" + trimmed)?.host else {
                 return .failure(.malformed)
             }
-            trimmed = (isLocalHost(host) ? "http://" : "https://") + trimmed
+            trimmed = (HostAddress.isLocalHost(host) ? "http://" : "https://") + trimmed
         }
         guard var components = URLComponents(string: trimmed), let host = components.host, !host.isEmpty else {
             return .failure(.malformed)
@@ -138,24 +137,7 @@ enum HomeAssistantAddress {
 
     static func usesPublicHTTP(_ text: String) -> Bool {
         guard case .success(let url) = normalise(text), let host = url.host else { return false }
-        return url.scheme == "http" && !isLocalHost(host)
+        return url.scheme == "http" && !HostAddress.isLocalHost(host)
     }
 
-    private static func isLocalHost(_ host: String) -> Bool {
-        let name = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]."))
-        if name == "localhost" || name.hasSuffix(".local") { return true }
-        if let ipv4 = IPv4Address(name) {
-            let bytes = Array(ipv4.rawValue)
-            return bytes[0] == 10 || bytes[0] == 127
-                || (bytes[0] == 172 && (16...31).contains(bytes[1]))
-                || (bytes[0] == 192 && bytes[1] == 168)
-                || (bytes[0] == 169 && bytes[1] == 254)
-        }
-        if let ipv6 = IPv6Address(name) {
-            let bytes = Array(ipv6.rawValue)
-            return name == "::1" || bytes[0] & 0xFE == 0xFC
-                || (bytes[0] == 0xFE && bytes[1] & 0xC0 == 0x80)
-        }
-        return false
-    }
 }

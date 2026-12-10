@@ -87,6 +87,11 @@ let package = Package(
             path: "Sources/Hisingen/Domain",
             swiftSettings: layerSwiftSettings
         ),
+        // Services and UI share this executable target on purpose: notifiers, presenters and
+        // the command authorizer are coupled to AppKit/SwiftUI types, so a compiler boundary
+        // here would first need protocols around those types. The Domain/Support boundary
+        // above IS compiler-enforced; Services/UI separation is convention, held by the
+        // verify-ui-discipline and verify-surface-discipline checks.
         .executableTarget(
             name: "Hisingen",
             dependencies: [
