@@ -176,7 +176,9 @@ providers PASS (deterministic), changelog/docs PASS.
   0 new literals, and `--update-baseline` retired the stale entries. Translating the 339 baseline
   and the newly keyed copy into the 15 locales, plus the wind/visibility/trip-speed/pressure
   chart-axis matrix (L10N-04/05), still needs the translator/native review. The key-parity and
-  untranslated ratchet currently passes at its baseline.
+  untranslated ratchet currently passes at its baseline. The final review also verified the
+  warning-state display mapping (`Active`/`Cleared`) uses the resolved-warning sense in all 14
+  non-English locales while the persisted comparison stays raw English.
 - **REL-01 PASS by configuration review:** `.github/workflows/windows.yml` runs the fixture build,
   `dotnet format --verify-no-changes`, all three test assemblies including `Hisingen.App.Tests`,
   the P0 gate and the ARM64 compile, and exposes the required `windows-required` job.
@@ -193,11 +195,15 @@ providers PASS (deterministic), changelog/docs PASS.
   IMPLEMENTATION-STATUS/PORT-PLAN open with the final-wave note and the authoritative status link.
   A release-time consolidation of the historical sub-task rows is housekeeping, not a stale claim.
 - **REL-09 PASS:** 255 changelog fragments validate.
-- **REL-10 IN PROGRESS:** this live review and the per-row evidence above are the current final
-  review record; the manual Narrator/DPI/keyboard rows and the external live accounts stay open.
+- **REL-10 PASS for the deterministic scope:** every audited row has a PASS/FAIL/BLOCKED entry
+  with evidence, and the final read-only review of `04ceac91` returned PASS with no blocking
+  findings. The manual Narrator/DPI/keyboard rows and the external live accounts remain blocked,
+  as listed below.
 - **Completed in this wave:** LOG-02..19, PROV-03..19/21/22, SET-07/09/10/14/18/19/20..23,
-  SHELL-01/02/03/04/05/06/07/08/09/10/11/12/13, CAR-01..25 and PLAN-01..18 as recorded above;
-  SET-18 is closed by the deferred-report claim test; the remaining deterministic UI rows are the L10N work below.
+  SHELL-01/02/03/04/05/06/07/08/09/10/11/12/13, CAR-01..25, PLAN-01..18, the literal/resource
+  audit pass (339 baseline, 0 new) and the REL-07 documentation reconciliation. SET-18 is closed
+  by the deferred-report claim test; the remaining deterministic UI rows are the native
+  translation review below.
 - **Live accounts:** interactive Volvo OAuth and a live Home Assistant endpoint/token are still
   required; Polestar, Tibber, NexBlue and Perific pass.
 
