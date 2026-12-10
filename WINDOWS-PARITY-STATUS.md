@@ -1,7 +1,7 @@
 # Hisingen Windows parity — implementation status
 
-Updated: 2026-12-09 (main, P1 wave 1 checkpoint `0a465169`, wave 2 checkpoint `36f6290c`, final
-P1/P2 working-tree wave)
+Updated: 2026-12-10 (main, P1 wave 1 checkpoint `0a465169`, wave 2 checkpoint `36f6290c`,
+unit/locale checkpoint `2bce1815`, review fixes `cb44c910`)
 
 Plan: `WINDOWS-PARITY-IMPLEMENTATION-PLAN.md`
 Audit evidence: `C:\Users\Nicol\AppData\Local\Temp\opencode\hisingen-windows-parity-audit-2026-12-09.md`
@@ -11,7 +11,7 @@ working checkpoint, not a release claim.
 
 ## Baseline
 
-- Branch `main`; P0 checkpoint `2819e084`; P1 wave 1 `0a465169` (`feat(windows): complete first P1 parity wave`); wave 2 `36f6290c` (`feat(windows): complete second P1 parity wave and live account fixes`).
+- Branch `main`; P0 checkpoint `2819e084`; P1 wave 1 `0a465169` (`feat(windows): complete first P1 parity wave`); wave 2 `36f6290c` (`feat(windows): complete second P1 parity wave and live account fixes`); unit/locale checkpoint `2bce1815`; L10N-04/05 review fixes `cb44c910`.
 - P1 wave 2 is committed at `36f6290c`; review fixes and live-account probes are included.
 - Build lane: `Windows/scripts/build-lane.ps1 -WaitSeconds 1800 -Command dotnet -CommandArguments @(...)`.
 - Local SDK note: the system `dotnet` currently resolves an incomplete 11.0.100 while `Windows/global.json` pins it. Use `C:\Users\Nicol\.dotnet\dotnet.exe` (10.0.404) from a directory outside the repository, or temporarily point `global.json` at 10.0.404 with `"test": {"runner": "Microsoft.Testing.Platform"}`, then restore it. Do not commit the temporary pin.
@@ -84,6 +84,7 @@ pass's English literals; L10N-01 remains open.
 | CAR-16..25 | Report/handover/passport/activity/export/freshness/diagram/accessibility wave. App 104/104 includes `CarParityWaveTests`; focused Car tests green. Manual Narrator/DPI row remains in L10N-06. |
 | SHELL-01/06/10/13 | Quick actions and multi-car daily summary; tray quick switches/animation; notification localization/12–24h; jump-list/shortcut/accessibility checks. SHELL-01/06/13 PASS; SHELL-10 passes at the resource/clock layer and the remaining full translation is L10N-02. |
 | SET-18/19 | Automation editor and local-data maintenance. SET-19 PASS (notification claims, `user_version` restore check); SET-18 PASS: only an allowed publish claims a recurring-report period, and `RecurringReportNoticeTests.OnlyAnAllowedPublishClosesTheReportPeriod` asserts that a deferred quiet-hours banner leaves the period unfired. |
+| L10N-04/05 units and locale matrix | Weather wind/gusts and trip, car and composed-tab location speed use the distance preference; pressure readouts and the pressure chart axis use kPa/psi/bar; fuel price suffixes and fuel-economy/consumption axes use L/100 km, mpg US/UK, km/L, kWh/100 km, kWh/100 mi or mi/kWh; distance, energy and temperature axes and seasonal ranges use `FormatPolicy`; compact range converts; period-report text, period titles and recurring-report notices use the reader culture and energy unit, while CSV stays invariant. Evidence: `UnitLocaleMatrixTests` (default and imperial unit cells plus all 15 locale separators/clocks and de-DE report period), `AppDisplayPreferencesTests`, `RecurringReportNoticeTests.TheBannerUsesTheReaderUnitsAndCulture` (Swedish period and units), `PriceParsingLocaleTests`, `CompactReadoutProjectionTests.RangeAndDepartureAreFormatted`; build 0/0, App 105/105, Domain 968/968, Persistence 1515 passed + 4 live skipped, P0 gate 55/55 + 193/193. Independent review FAILed `2bce1815` on invariant period dates and a hardcoded composed-tab `km/h`; both are fixed in `cb44c910` and the re-review PASSes. Remaining non-blocking labels are listed under L10N below. |
 
 ## Live account verification (2026-12-09)
 
@@ -155,10 +156,10 @@ providers PASS (deterministic), changelog/docs PASS.
 | Check | Result |
 | --- | --- |
 | Release x64 build (SDK 10.0.404, `EnableWinUIDesignTimeGeneratedXamlCompileItems=false`) | 0 warnings, 0 errors |
-| App tests | 104/104 passed |
-| Domain tests | 964/964 passed |
-| Persistence tests | 1513 passed, 4 live probes skipped, 0 failed |
-| Changelog fragments | `python Scripts/changelog.py check`: 252 OK |
+| App tests | 105/105 passed |
+| Domain tests | 968/968 passed |
+| Persistence tests | 1515 passed, 4 live probes skipped, 0 failed |
+| Changelog fragments | `python Scripts/changelog.py check`: 256 OK |
 | Docs links | `python Scripts/check-docs-links.py`: 107 files OK |
 | Localization resources | `python Scripts/check-localization.py`: key parity, uniqueness and untranslated ratchet passed |
 | Literal audit | `python Scripts/verify-windows-l10n.py`: **PASS**, 339 discovered literals are all in the reviewed baseline, 0 new; the new copy is keyed and the baseline only shrank |
@@ -173,12 +174,19 @@ providers PASS (deterministic), changelog/docs PASS.
   values, resource keys, file names, unit formats and switch arms from copy. The Log/Car export
   tables, Log summary formats, XAML labels, command/plan/settings notices and the remaining
   surfaces are behind resource keys; `verify-windows-l10n.py` passes with 339 baseline entries and
-  0 new literals, and `--update-baseline` retired the stale entries. Translating the 339 baseline
-  and the newly keyed copy into the 15 locales, plus the wind/visibility/trip-speed/pressure
-  chart-axis matrix (L10N-04/05), still needs the translator/native review. The key-parity and
-  untranslated ratchet currently passes at its baseline. The final review also verified the
-  warning-state display mapping (`Active`/`Cleared`) uses the resolved-warning sense in all 14
-  non-English locales while the persisted comparison stays raw English.
+  0 new literals, and `--update-baseline` retired the stale entries. The unit/locale matrix is now
+  implemented and reviewed (`2bce1815`, review fixes `cb44c910`): weather wind/gusts, trip and car
+  speed, compact range, tyre pressure readouts and chart axes, fuel price suffixes,
+  distance/energy/consumption/temperature chart axes, seasonal temperature ranges, period-report
+  text and recurring-report notifications follow the saved unit policy and reader culture; CSV
+  stays invariant as an interchange format. Remaining non-blocking labels outside that matrix are
+  the 10,000 km battery-trend captions, per-km cost captions, the 10 °C cold-penalty denominator
+  and the service-due notification's km; weather visibility is absent from the Windows weather
+  contract. Translating the 339 baseline and the newly keyed copy into the 15 locales still needs
+  the translator/native review. The key-parity and untranslated ratchet currently passes at its
+  baseline. The final review also verified the warning-state display mapping (`Active`/`Cleared`)
+  uses the resolved warning sense in all 14 non-English locales while the persisted comparison
+  stays raw English.
 - **REL-01 PASS by configuration review:** `.github/workflows/windows.yml` runs the fixture build,
   `dotnet format --verify-no-changes`, all three test assemblies including `Hisingen.App.Tests`,
   the P0 gate and the ARM64 compile, and exposes the required `windows-required` job.
