@@ -3,8 +3,12 @@ description: Select the pinned Xcode, confirm the runner architecture, route dia
 
 inputs:
   expected-arch:
-    description: Runner architecture the job must run on, arm64 or x86_64.
+    description: Target architecture the job builds or tests for, arm64 or x86_64.
     required: true
+  runner-arch:
+    description: Runner architecture when it differs from the target (cross-arch legs). Empty means the same as expected-arch.
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -19,9 +23,10 @@ runs:
       shell: bash
       env:
         EXPECTED_ARCH: ${{ inputs.expected-arch }}
+        RUNNER_ARCH: ${{ inputs.runner-arch }}
       run: |
         set -euo pipefail
-        test "$(uname -m)" = "$EXPECTED_ARCH"
+        test "$(uname -m)" = "${RUNNER_ARCH:-$EXPECTED_ARCH}"
         xcodebuild -version
         swift --version
     - name: Cache dependency repositories and binary artifacts

@@ -23,8 +23,16 @@ macos_prepare() {
 }
 
 macos_test() {
-    sh Scripts/test.sh --force-resolved-versions --enable-code-coverage -Xswiftc -warnings-as-errors --skip Live --no-parallel 2>&1 | tee "$output/build-and-test.log"
-    coverage_path=$(swift test --show-codecov-path)
+    # Cross-arch legs (x86_64 on an arm64 runner) build for the target arch and run the
+    # test binary under Rosetta. Native legs pass no --arch.
+    ci_target_arch_args=""
+    case "${HISINGEN_CI_TARGET_ARCH:-}" in
+        arm64|x86_64) ci_target_arch_args="--arch $HISINGEN_CI_TARGET_ARCH" ;;
+    esac
+    # shellcheck disable=SC2086 # arch args are zero or two fixed words
+    sh Scripts/test.sh $ci_target_arch_args --force-resolved-versions --enable-code-coverage -Xswiftc -warnings-as-errors --skip Live --no-parallel 2>&1 | tee "$output/build-and-test.log"
+    # shellcheck disable=SC2086 # same fixed arch words as above
+    coverage_path=$(swift test $ci_target_arch_args --show-codecov-path)
     python3 Scripts/ci-summary.py coverage "$coverage_path" "$output"
     sh Scripts/validate-release.sh --source
     node Scripts/verify-updater.mjs configuration
@@ -79,7 +87,9 @@ case "$phase" in
         python3 Scripts/verify-windows-l10n.py
         python3 Scripts/test-repository-checks.py
         python3 Scripts/changelog.py check
+        python3 Scripts/check-release-version.py
         python3 Scripts/test-changelog.py
+        python3 Scripts/test-release-version.py
         python3 Scripts/test-release-pipeline.py
         python3 Scripts/test-release-validation.py
         python3 Scripts/test-build-lane.py

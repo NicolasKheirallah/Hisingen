@@ -10,7 +10,7 @@ import Testing
 /// the "Showing last-known values" banner pin permanently after a consumer-to-portal switch.
 @Suite("VehicleRetentionHorizon")
 struct VehicleRetentionHorizonTests {
-    private let vin = "YSMVSEDE6PL147228"
+    private let vin = "YSMTEST0000000001"
 
     /// Consumer-era snapshot: software and connectivity were read an hour ago (or older).
     private func consumerState(readingAge: TimeInterval) -> VehicleState {

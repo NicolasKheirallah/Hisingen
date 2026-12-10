@@ -1,6 +1,6 @@
 {
   "data": {
-    "vin": "YSMVSEDE6PL147228",
+    "vin": "YSMTEST0000000001",
     "timestamp": {
       "seconds": "1716300000",
       "nanos": 0
@@ -12,7 +12,7 @@
     "metaEventId": "evt-avail-987654"
   },
   "meta": {
-    "vin": "YSMVSEDE6PL147228",
+    "vin": "YSMTEST0000000001",
     "domain": "availability"
   }
 }

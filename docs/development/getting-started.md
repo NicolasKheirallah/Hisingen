@@ -33,7 +33,7 @@ Runs unbundled: no `.app` wrapper and no launch-at-login registration. `Scripts/
 swift test --disable-xctest --enable-swift-testing --filter VehicleCapabilityTests
 ```
 
-`Scripts/test.sh` forwards any extra arguments transparently, including `--filter`, so run it directly for filtered runs (`make test` wraps it with the fixed deterministic selection). It additionally handles a Command-Line-Tools-only toolchain quirk (Swift Testing ships outside the normal SDK search path under standalone CLT, so the script adds an extra `-F` framework search path in that case, mirrored by equivalent logic in `Package.swift`'s `testSwiftSettings`). See [testing/strategy.md](../testing/strategy.md).
+`Scripts/test.sh` forwards any extra arguments transparently, including `--filter`, so run it directly for filtered runs, or forward through `make test ARGS="--filter <Suite>"` (`make test` wraps it with the fixed deterministic selection). It additionally handles a Command-Line-Tools-only toolchain quirk (Swift Testing ships outside the normal SDK search path under standalone CLT, so the script adds an extra `-F` framework search path in that case, mirrored by equivalent logic in `Package.swift`'s `testSwiftSettings`). See [testing/strategy.md](../testing/strategy.md).
 
 ## Signing into a real account for manual testing
 

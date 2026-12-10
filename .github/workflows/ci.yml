@@ -86,12 +86,16 @@ jobs:
         include:
           - os: macos-15
             arch: arm64
-          - os: macos-26-intel
+          # Hosted Intel runners retire in Dec 2026: the x86_64 leg builds and tests
+          # cross-arch on an arm64 runner (the test binary runs under Rosetta).
+          - os: macos-26
             arch: x86_64
+            host-arch: arm64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
       HISINGEN_BUILD_CONFIGURATION: fixture
+      HISINGEN_CI_TARGET_ARCH: ${{ matrix.arch }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.2
@@ -110,6 +114,7 @@ jobs:
         uses: ./.github/actions/setup-macos
         with:
           expected-arch: ${{ matrix.arch }}
+          runner-arch: ${{ matrix.host-arch }}
       - name: Build, test and validate the native runtime
         run: sh Scripts/ci-checks.sh macos-test
       - name: Write execution summary
@@ -124,8 +129,9 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  # Each architecture builds natively on its own runner. Pull requests already compile and
-  # test both architectures, so release packaging is reserved for integration and main.
+  # Each architecture builds on its own runner (the x86_64 leg cross-builds on arm64 after
+  # the Intel retirement). Pull requests already compile and test both architectures, so
+  # release packaging is reserved for integration and main.
   package-arch:
     needs: [portable-checks, changes]
     if: needs.changes.outputs.package == 'true'
@@ -136,8 +142,10 @@ jobs:
         include:
           - os: macos-15
             arch: arm64
-          - os: macos-26-intel
+          # Cross-builds on arm64 after the Intel retirement; see build-and-test.
+          - os: macos-26
             arch: x86_64
+            host-arch: arm64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
@@ -159,6 +167,7 @@ jobs:
         uses: ./.github/actions/setup-macos
         with:
           expected-arch: ${{ matrix.arch }}
+          runner-arch: ${{ matrix.host-arch }}
       - name: Build the ${{ matrix.arch }} release binary
         run: sh Scripts/ci-checks.sh build-arch ${{ matrix.arch }}
       - name: Preserve the ${{ matrix.arch }} build for packaging

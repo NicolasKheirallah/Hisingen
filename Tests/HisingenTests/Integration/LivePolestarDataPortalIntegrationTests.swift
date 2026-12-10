@@ -75,7 +75,7 @@ struct LivePolestarDataPortalIntegrationTests {
             #expect(resolved != nil)
         }
 
-        let targetVIN = preferredVIN ?? "YSMVSEDE6PL147228"
+        let targetVIN = preferredVIN ?? "YSMTEST0000000001"
         do {
             let state = try await api.fetchVehicleState(vin: targetVIN, features: .default)
             // The M2M surface carries no model metadata; assembly deliberately leaves the

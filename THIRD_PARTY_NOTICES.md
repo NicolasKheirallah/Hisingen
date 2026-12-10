@@ -155,11 +155,11 @@ under the Apache License 2.0 (checked against each package's `LICENSE` file on 2
 | Package | Pinned version |
 |---|---|
 | [grpc/grpc-swift-2](https://github.com/grpc/grpc-swift-2) | 2.4.4 |
-| [grpc/grpc-swift-nio-transport](https://github.com/grpc/grpc-swift-nio-transport) | 2.13.1 |
-| [apple/swift-nio](https://github.com/apple/swift-nio) | 2.105.0 |
+| [grpc/grpc-swift-nio-transport](https://github.com/grpc/grpc-swift-nio-transport) | 2.13.3 |
+| [apple/swift-nio](https://github.com/apple/swift-nio) | 2.105.2 |
 | [apple/swift-nio-extras](https://github.com/apple/swift-nio-extras) | 1.35.2 |
-| [apple/swift-nio-http2](https://github.com/apple/swift-nio-http2) | 1.46.0 |
-| [apple/swift-nio-ssl](https://github.com/apple/swift-nio-ssl) | 2.37.6 |
+| [apple/swift-nio-http2](https://github.com/apple/swift-nio-http2) | 1.46.1 |
+| [apple/swift-nio-ssl](https://github.com/apple/swift-nio-ssl) | 2.37.8 |
 | [apple/swift-nio-transport-services](https://github.com/apple/swift-nio-transport-services) | 1.28.0 |
 | [apple/swift-certificates](https://github.com/apple/swift-certificates) | 1.21.1 |
 | [apple/swift-crypto](https://github.com/apple/swift-crypto) | 5.0.3 |
@@ -1566,7 +1566,7 @@ This product uses derivations of SwiftNIOHTTP2's implementation of case
 insensitive comparison of strings, found in 'HPACKHeader.swift'.
 
     * LICENSE (Apache License 2.0):
-      * https://github.com/apple/swift-nio-http2/blob/main/LICENSE.txt
+      * https://github.com/apple/swift-nio-http2/blob/1.46.1/LICENSE.txt
     * HOMEPAGE:
       * https://github.com/apple/swift-nio-http2
 
@@ -2117,7 +2117,7 @@ This product contains a fuzz testing harness derived from Swift Protobuf.
 This product contains a graceful shutdown connection manager derived from gRPC Swift NIO Transport.
 
   * LICENSE (Apache License 2.0):
-    * https://github.com/grpc/grpc-swift-nio-transport/blob/main/LICENSE
+    * https://github.com/grpc/grpc-swift-nio-transport/blob/2.13.3/LICENSE
   * HOMEPAGE:
     * https://github.com/gRPC/gRPC-swift-nio-transport
 ```

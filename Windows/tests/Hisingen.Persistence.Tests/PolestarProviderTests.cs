@@ -14,7 +14,7 @@ namespace Hisingen.Persistence.Tests;
 public sealed class PolestarProviderTests
 {
     private const string Account = "account-1";
-    private const string Vin = "YSMVSEDE6PL147228";
+    private const string Vin = "YSMTEST0000000001";
     private const string ReadRedirect = "https://www.polestar.com/sign-in-callback";
     private const string CommandRedirect = "https://www.polestar.com/command-callback";
     private static readonly DateTimeOffset Now = new(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
@@ -487,7 +487,7 @@ public sealed class PolestarProviderTests
             if (uri.AbsolutePath.EndsWith("/telemetry/location", StringComparison.Ordinal)
                 || uri.AbsolutePath.EndsWith("/telemetry/charge-locations", StringComparison.Ordinal))
             {
-                return PolestarHttpResponse.Json(200, "{\"data\":{\"vin\":\"YSMVSEDE6PL147228\"}}");
+                return PolestarHttpResponse.Json(200, "{\"data\":{\"vin\":\"YSMTEST0000000001\"}}");
             }
 
             throw new InvalidOperationException("The feature plan should skip this domain.");
@@ -889,12 +889,12 @@ public sealed class PolestarProviderTests
     // Only the portal-owned VIN is listed here; the second VIN exists solely in the consumer
     // discovery response so the augmented merge has a genuinely cached-only car to assert.
     private const string PortalVehiclesJson = """
-        {"data":["YSMVSEDE6PL147228"],"meta":{"count":1}}
+        {"data":["YSMTEST0000000001"],"meta":{"count":1}}
         """;
 
     private const string ConsumerCarsJson = """
         {"data":{"getConsumerCarsV2":[
-          {"vin":"YSMVSEDE6PL147228","internalVehicleIdentifier":"internal-1",
+          {"vin":"YSMTEST0000000001","internalVehicleIdentifier":"internal-1",
            "modelName":"Polestar 2 Portal","modelYear":2024,"registrationNo":"ABC123",
            "pno34":"pno-1","structureWeek":"202418"},
           {"vin":"YSMTEST0000000001","internalVehicleIdentifier":"internal-2",
@@ -904,24 +904,24 @@ public sealed class PolestarProviderTests
         """;
 
     private const string ConsumerTelemetryJson = """
-        {"data":{"carTelematicsV2":[{"vin":"YSMVSEDE6PL147228",
-          "battery":[{"vin":"YSMVSEDE6PL147228","batteryChargeLevelPercentage":78.5,
+        {"data":{"carTelematicsV2":[{"vin":"YSMTEST0000000001",
+          "battery":[{"vin":"YSMTEST0000000001","batteryChargeLevelPercentage":78.5,
                       "estimatedDistanceToEmptyKm":340,"chargingPowerWatts":9000}],
-          "odometer":[{"vin":"YSMVSEDE6PL147228","odometerMeters":42150800}]}]}}
+          "odometer":[{"vin":"YSMTEST0000000001","odometerMeters":42150800}]}]}}
         """;
 
     private const string ConsumerOverlayTelemetryJson = """
-        {"data":{"carTelematicsV2":[{"vin":"YSMVSEDE6PL147228",
-          "battery":[{"vin":"YSMVSEDE6PL147228","batteryChargeLevelPercentage":10,
+        {"data":{"carTelematicsV2":[{"vin":"YSMTEST0000000001",
+          "battery":[{"vin":"YSMTEST0000000001","batteryChargeLevelPercentage":10,
                       "estimatedDistanceToEmptyKm":50,"chargingPowerWatts":9000}],
-          "odometer":[{"vin":"YSMVSEDE6PL147228","odometerMeters":1000}]}]}}
+          "odometer":[{"vin":"YSMTEST0000000001","odometerMeters":1000}]}]}}
         """;
 
     private const string ConsumerTelemetryPartialJson = """
-        {"data":{"carTelematicsV2":[{"vin":"YSMVSEDE6PL147228",
-          "battery":[{"vin":"YSMVSEDE6PL147228","batteryChargeLevelPercentage":78.5,
+        {"data":{"carTelematicsV2":[{"vin":"YSMTEST0000000001",
+          "battery":[{"vin":"YSMTEST0000000001","batteryChargeLevelPercentage":78.5,
                       "estimatedDistanceToEmptyKm":340,"chargingPowerWatts":9000}],
-          "odometer":[{"vin":"YSMVSEDE6PL147228","odometerMeters":42150800}]}]},
+          "odometer":[{"vin":"YSMTEST0000000001","odometerMeters":42150800}]}]},
          "errors":[{"message":"field restricted","path":["battery"],"code":"FORBIDDEN"}]}
         """;
 
@@ -936,15 +936,15 @@ public sealed class PolestarProviderTests
         """;
 
     private const string PortalBatteryJson = """
-        {"data":{"vin":"YSMVSEDE6PL147228","batteryChargeLevelPercentage":78.5,
+        {"data":{"vin":"YSMTEST0000000001","batteryChargeLevelPercentage":78.5,
                  "estimatedDistanceToEmptyKm":340,"chargingPowerWatts":48500,
                  "chargingStatusV2":"FAST_CHARGING"},
-         "meta":{"vin":"YSMVSEDE6PL147228","domain":"battery"}}
+         "meta":{"vin":"YSMTEST0000000001","domain":"battery"}}
         """;
 
     private const string PortalOdometerJson = """
-        {"data":{"vin":"YSMVSEDE6PL147228","odometerMeters":42150800},
-         "meta":{"vin":"YSMVSEDE6PL147228","domain":"odometer"}}
+        {"data":{"vin":"YSMTEST0000000001","odometerMeters":42150800},
+         "meta":{"vin":"YSMTEST0000000001","domain":"odometer"}}
         """;
 
     private sealed class FakeTransport : IPolestarTransport

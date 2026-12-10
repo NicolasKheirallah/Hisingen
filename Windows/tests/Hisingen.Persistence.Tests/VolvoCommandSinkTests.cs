@@ -9,7 +9,7 @@ namespace Hisingen.Persistence.Tests;
 [TestClass]
 public sealed class VolvoCommandSinkTests
 {
-    private static readonly TripHistoryScope Scope = new("volvo", "default", "YSMVSEDE6PL147228");
+    private static readonly TripHistoryScope Scope = new("volvo", "default", "YSMTEST0000000001");
 
     [TestMethod]
     public void OnlyPathsInTheGivenTableAreAllowed()
