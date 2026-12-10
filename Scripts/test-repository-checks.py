@@ -52,8 +52,17 @@ class WindowsLiteralAuditTests(unittest.TestCase):
             "No signal",
             "Compact",
             "Battery health",
+            "Select a car first. Nothing was sent.",
+            "Create and edit charge windows and departure timers.",
         ):
             self.assertTrue(windows_l10n.candidate(value), value)
+
+    def test_only_a_real_sql_shape_is_exempt(self):
+        self.assertTrue(windows_l10n.SQL_STATEMENT_RE.search("SELECT COUNT(*) FROM history"))
+        self.assertIsNone(windows_l10n.SQL_STATEMENT_RE.search("Select a car first. Nothing was sent."))
+        self.assertIsNone(windows_l10n.SQL_STATEMENT_RE.search("Create and edit charge windows."))
+        for value in ("_account", "direct_charger_", "conve:lock", "SQLite format 3", "True"):
+            self.assertFalse(windows_l10n.candidate(value), value)
 
 
 class ThirdPartyNoticeFixTests(unittest.TestCase):

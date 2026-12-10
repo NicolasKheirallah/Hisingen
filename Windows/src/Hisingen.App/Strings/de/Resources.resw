@@ -4269,6 +4269,36 @@
   <data name="SignInConnectButton.AutomationProperties.HelpText" xml:space="preserve">
     <value>Open the browser to sign in with the chosen account.</value>
   </data>
+  <data name="Parity.BroadcastIsNotAvailableInThisBuild" xml:space="preserve">
+    <value>Broadcast is not available in this build.</value>
+  </data>
+  <data name="Parity.NoConnectedVehiclesAreAvailableForABroadcast" xml:space="preserve">
+    <value>No connected vehicles are available for a broadcast.</value>
+  </data>
+  <data name="Parity.NotificationsAreNotAvailableInThisBuild" xml:space="preserve">
+    <value>Notifications are not available in this build.</value>
+  </data>
+  <data name="Parity.SelectAVehicleBeforeImportingHistory" xml:space="preserve">
+    <value>Select a vehicle before importing history.</value>
+  </data>
+  <data name="Parity.ThatBackupActionIsNotSupported" xml:space="preserve">
+    <value>That backup action is not supported.</value>
+  </data>
+  <data name="Parity.TheRuleRanNow" xml:space="preserve">
+    <value>The rule ran now.</value>
+  </data>
+  <data name="Parity.TheRuleWasNotSent" xml:space="preserve">
+    <value>The rule was not sent: </value>
+  </data>
+  <data name="Parity.ThereIsNoLocalDatabaseToBackUpYet" xml:space="preserve">
+    <value>There is no local database to back up yet.</value>
+  </data>
+  <data name="Parity.ThisRuleIsNoLongerSaved" xml:space="preserve">
+    <value>This rule is no longer saved.</value>
+  </data>
+  <data name="Parity.ThisRuleIsTurnedOff" xml:space="preserve">
+    <value>This rule is turned off.</value>
+  </data>
   <data name="CommandNotice.Name" xml:space="preserve">
     <value>Command result</value>
   </data>
@@ -5034,6 +5064,258 @@
   <data name="LogEstimatedCost" xml:space="preserve">
     <value>Geschätzte Kosten</value>
   </data>
+  <data name="LogExport.AllCommands" xml:space="preserve">
+    <value>All commands</value>
+  </data>
+  <data name="LogExport.AmbientTemperatureC" xml:space="preserve">
+    <value>Ambient temperature (C)</value>
+  </data>
+  <data name="LogExport.Attribution" xml:space="preserve">
+    <value>Attribution</value>
+  </data>
+  <data name="LogExport.AverageConsumption" xml:space="preserve">
+    <value>Durchschnittsverbrauch</value>
+  </data>
+  <data name="LogExport.BatteryHealth" xml:space="preserve">
+    <value>Batteriezustand</value>
+  </data>
+  <data name="LogExport.ChargerAveragePricePerKwh" xml:space="preserve">
+    <value>Charger Average Price (per kWh)</value>
+  </data>
+  <data name="LogExport.ChargerCost" xml:space="preserve">
+    <value>Charger Cost</value>
+  </data>
+  <data name="LogExport.ChargerEnergyKwh" xml:space="preserve">
+    <value>Charger Energy (kWh)</value>
+  </data>
+  <data name="LogExport.ChargerEnergySource" xml:space="preserve">
+    <value>Charger Energy Source</value>
+  </data>
+  <data name="LogExport.ChargerId" xml:space="preserve">
+    <value>Charger ID</value>
+  </data>
+  <data name="LogExport.ChargerMeasuredAt" xml:space="preserve">
+    <value>Charger Measured At</value>
+  </data>
+  <data name="LogExport.ChargerSessionKey" xml:space="preserve">
+    <value>Charger Session Key</value>
+  </data>
+  <data name="LogExport.ChargingSessions" xml:space="preserve">
+    <value>Charging sessions</value>
+  </data>
+  <data name="LogExport.Command" xml:space="preserve">
+    <value>Command</value>
+  </data>
+  <data name="LogExport.CompletionReason" xml:space="preserve">
+    <value>Completion Reason</value>
+  </data>
+  <data name="LogExport.Confidence" xml:space="preserve">
+    <value>Konfidenz</value>
+  </data>
+  <data name="LogExport.Cost" xml:space="preserve">
+    <value>Kosten</value>
+  </data>
+  <data name="LogExport.CostAssumptions" xml:space="preserve">
+    <value>Cost Assumptions</value>
+  </data>
+  <data name="LogExport.CostMethod" xml:space="preserve">
+    <value>Cost Method</value>
+  </data>
+  <data name="LogExport.CsvDocument" xml:space="preserve">
+    <value>CSV document</value>
+  </data>
+  <data name="LogExport.Currency" xml:space="preserve">
+    <value>Währung</value>
+  </data>
+  <data name="LogExport.CurrentA" xml:space="preserve">
+    <value>Strom (A)</value>
+  </data>
+  <data name="LogExport.Date" xml:space="preserve">
+    <value>Datum</value>
+  </data>
+  <data name="LogExport.DayTariff" xml:space="preserve">
+    <value>Day Tariff</value>
+  </data>
+  <data name="LogExport.DistanceKm" xml:space="preserve">
+    <value>Distance (km)</value>
+  </data>
+  <data name="LogExport.EndSoc" xml:space="preserve">
+    <value>End SoC (%)</value>
+  </data>
+  <data name="LogExport.Ended" xml:space="preserve">
+    <value>Beendet</value>
+  </data>
+  <data name="LogExport.EndedAt" xml:space="preserve">
+    <value>Ended At</value>
+  </data>
+  <data name="LogExport.EnergyKwh" xml:space="preserve">
+    <value>Energie (kWh)</value>
+  </data>
+  <data name="LogExport.EnergySource" xml:space="preserve">
+    <value>Energy Source</value>
+  </data>
+  <data name="LogExport.EstimatedCost" xml:space="preserve">
+    <value>Geschätzte Kosten</value>
+  </data>
+  <data name="LogExport.EstimatedEnergyAddedKwh" xml:space="preserve">
+    <value>Estimated Energy Added (kWh)</value>
+  </data>
+  <data name="LogExport.Failure" xml:space="preserve">
+    <value>Failure</value>
+  </data>
+  <data name="LogExport.Family" xml:space="preserve">
+    <value>Family</value>
+  </data>
+  <data name="LogExport.FuelFillUps" xml:space="preserve">
+    <value>Fuel fill-ups</value>
+  </data>
+  <data name="LogExport.Kind" xml:space="preserve">
+    <value>Art</value>
+  </data>
+  <data name="LogExport.LatencyMs" xml:space="preserve">
+    <value>Latency (ms)</value>
+  </data>
+  <data name="LogExport.Lifecycle" xml:space="preserve">
+    <value>Lifecycle</value>
+  </data>
+  <data name="LogExport.Liters" xml:space="preserve">
+    <value>Liters</value>
+  </data>
+  <data name="LogExport.Location" xml:space="preserve">
+    <value>Ort</value>
+  </data>
+  <data name="LogExport.MissingPriceEnergyKwh" xml:space="preserve">
+    <value>Missing Price Energy (kWh)</value>
+  </data>
+  <data name="LogExport.NightEndHour" xml:space="preserve">
+    <value>Night End Hour</value>
+  </data>
+  <data name="LogExport.NightStartHour" xml:space="preserve">
+    <value>Night Start Hour</value>
+  </data>
+  <data name="LogExport.NightTariff" xml:space="preserve">
+    <value>Nachttarif</value>
+  </data>
+  <data name="LogExport.NightTariffEnabled" xml:space="preserve">
+    <value>Night Tariff Enabled</value>
+  </data>
+  <data name="LogExport.No" xml:space="preserve">
+    <value>No</value>
+  </data>
+  <data name="LogExport.Note" xml:space="preserve">
+    <value>Note</value>
+  </data>
+  <data name="LogExport.ObservationsAndMaintenance" xml:space="preserve">
+    <value>Observations and maintenance</value>
+  </data>
+  <data name="LogExport.ObservedPeakPowerKw" xml:space="preserve">
+    <value>Observed Peak Power (kW)</value>
+  </data>
+  <data name="LogExport.OdometerKm" xml:space="preserve">
+    <value>Odometer (km)</value>
+  </data>
+  <data name="LogExport.Outcome" xml:space="preserve">
+    <value>Ergebnis</value>
+  </data>
+  <data name="LogExport.Paused" xml:space="preserve">
+    <value>Pausiert</value>
+  </data>
+  <data name="LogExport.PeriodReport" xml:space="preserve">
+    <value>Period report</value>
+  </data>
+  <data name="LogExport.Place" xml:space="preserve">
+    <value>Place</value>
+  </data>
+  <data name="LogExport.PowerKw" xml:space="preserve">
+    <value>Power (kW)</value>
+  </data>
+  <data name="LogExport.PricePerKwh" xml:space="preserve">
+    <value>Preis pro kWh</value>
+  </data>
+  <data name="LogExport.PricePerLiter" xml:space="preserve">
+    <value>Price per liter</value>
+  </data>
+  <data name="LogExport.PriceSource" xml:space="preserve">
+    <value>Price Source</value>
+  </data>
+  <data name="LogExport.RecentChargingSessions" xml:space="preserve">
+    <value>Recent charging sessions</value>
+  </data>
+  <data name="LogExport.RemoteCommands" xml:space="preserve">
+    <value>Fernbefehle</value>
+  </data>
+  <data name="LogExport.SampleAveragePowerKw" xml:space="preserve">
+    <value>Sample Average Power (kW)</value>
+  </data>
+  <data name="LogExport.SampleCoverage" xml:space="preserve">
+    <value>Sample Coverage</value>
+  </data>
+  <data name="LogExport.Session" xml:space="preserve">
+    <value>Sitzung</value>
+  </data>
+  <data name="LogExport.SessionId" xml:space="preserve">
+    <value>Session ID</value>
+  </data>
+  <data name="LogExport.SessionSamples" xml:space="preserve">
+    <value>Session samples · {0}</value>
+  </data>
+  <data name="LogExport.Source" xml:space="preserve">
+    <value>Quelle</value>
+  </data>
+  <data name="LogExport.StartSoc" xml:space="preserve">
+    <value>Start SoC (%)</value>
+  </data>
+  <data name="LogExport.Started" xml:space="preserve">
+    <value>Gestartet</value>
+  </data>
+  <data name="LogExport.StartedAt" xml:space="preserve">
+    <value>Started At</value>
+  </data>
+  <data name="LogExport.StateOfCharge" xml:space="preserve">
+    <value>State of charge (%)</value>
+  </data>
+  <data name="LogExport.Station" xml:space="preserve">
+    <value>Station</value>
+  </data>
+  <data name="LogExport.Success" xml:space="preserve">
+    <value> % success</value>
+  </data>
+  <data name="LogExport.SuccessRateUnavailable" xml:space="preserve">
+    <value>success rate unavailable</value>
+  </data>
+  <data name="LogExport.SummaryVersion" xml:space="preserve">
+    <value>Summary Version</value>
+  </data>
+  <data name="LogExport.TargetSoc" xml:space="preserve">
+    <value>Target SoC</value>
+  </data>
+  <data name="LogExport.Telemetry" xml:space="preserve">
+    <value>Telemetrie</value>
+  </data>
+  <data name="LogExport.Timestamp" xml:space="preserve">
+    <value>Timestamp</value>
+  </data>
+  <data name="LogExport.Title" xml:space="preserve">
+    <value>Title</value>
+  </data>
+  <data name="LogExport.Type" xml:space="preserve">
+    <value>Type</value>
+  </data>
+  <data name="LogExport.Unit" xml:space="preserve">
+    <value>Unit</value>
+  </data>
+  <data name="LogExport.UsableCapacityKwh" xml:space="preserve">
+    <value>Usable Capacity (kWh)</value>
+  </data>
+  <data name="LogExport.Value" xml:space="preserve">
+    <value>Wert</value>
+  </data>
+  <data name="LogExport.VoltageV" xml:space="preserve">
+    <value>Voltage (V)</value>
+  </data>
+  <data name="LogExport.Yes" xml:space="preserve">
+    <value>Ja</value>
+  </data>
   <data name="LogFooterExport.Content" xml:space="preserve">
     <value>Export history</value>
   </data>
@@ -5199,11 +5481,47 @@
   <data name="LogSummaryAverageDailyDistance" xml:space="preserve">
     <value>Average daily distance</value>
   </data>
+  <data name="LogSummaryColdPenalty" xml:space="preserve">
+    <value>{0} % / 10 °C colder</value>
+  </data>
+  <data name="LogSummaryCoverage" xml:space="preserve">
+    <value>{0} / {1} days</value>
+  </data>
+  <data name="LogSummaryDays" xml:space="preserve">
+    <value>{0} days</value>
+  </data>
+  <data name="LogSummaryEnergySplit" xml:space="preserve">
+    <value>{0} driving · {1} climate · {2} battery · {3} other</value>
+  </data>
+  <data name="LogSummaryHoursObserved" xml:space="preserve">
+    <value>{0} h observed</value>
+  </data>
+  <data name="LogSummaryHoursPerDay" xml:space="preserve">
+    <value>{0} h / day</value>
+  </data>
+  <data name="LogSummaryLeft" xml:space="preserve">
+    <value>{0} left</value>
+  </data>
+  <data name="LogSummaryPerDay" xml:space="preserve">
+    <value>{0} / day</value>
+  </data>
+  <data name="LogSummaryPerTenThousandKm" xml:space="preserve">
+    <value>{0} % / 10,000 km</value>
+  </data>
+  <data name="LogSummaryPercentPerDay" xml:space="preserve">
+    <value>{0} % / day</value>
+  </data>
+  <data name="LogSummaryPressureOverDays" xml:space="preserve">
+    <value>{0} over {1} days</value>
+  </data>
   <data name="LogSummarySoh" xml:space="preserve">
     <value>Berechneter Batteriezustand (SoH)</value>
   </data>
   <data name="LogSummaryTitle" xml:space="preserve">
     <value>Hisingen · Verlaufszusammenfassung</value>
+  </data>
+  <data name="LogSummaryTrips" xml:space="preserve">
+    <value>{0} trips</value>
   </data>
   <data name="LogTripCountMany" xml:space="preserve">
     <value>{0} trips</value>
@@ -5223,161 +5541,11 @@
   <data name="LogWeeklyEnergyName.Text" xml:space="preserve">
     <value>Energy charged per week</value>
   </data>
-  <data name="CarSectionParking.Text" xml:space="preserve">
-    <value>Parking and access</value>
-  </data>
-  <data name="CarSectionIdentity.Text" xml:space="preserve">
-    <value>Factory build &amp; identity</value>
-  </data>
-  <data name="CarSectionTyres.Text" xml:space="preserve">
-    <value>Reifen</value>
-  </data>
-  <data name="CarSectionFluids.Text" xml:space="preserve">
-    <value>Fluids</value>
-  </data>
-  <data name="CarSectionLighting.Text" xml:space="preserve">
-    <value>Lighting</value>
-  </data>
-  <data name="CarSectionPowertrain.Text" xml:space="preserve">
-    <value>Powertrain and specs</value>
-  </data>
-  <data name="CarSectionExterior.Text" xml:space="preserve">
-    <value>Exterior and styling</value>
-  </data>
-  <data name="CarSectionInterior.Text" xml:space="preserve">
-    <value>Interior and cabin</value>
-  </data>
-  <data name="CarSectionConnectivity.Text" xml:space="preserve">
-    <value>Connectivity and wake</value>
-  </data>
-  <data name="CarSectionWarranty.Text" xml:space="preserve">
-    <value>Warranty and protection</value>
-  </data>
-  <data name="CarSectionCapabilities.Text" xml:space="preserve">
-    <value>Vehicle capabilities</value>
-  </data>
-  <data name="CarSectionService.Text" xml:space="preserve">
-    <value>Service</value>
-  </data>
-  <data name="CarSectionSoftware.Text" xml:space="preserve">
-    <value>Software</value>
-  </data>
-  <data name="CarSectionReadingTimes.Text" xml:space="preserve">
-    <value>Reading times</value>
-  </data>
-  <data name="CarReadingTimesNote.Text" xml:space="preserve">
-    <value>Readings come from the car service. A missing reading is shown as not reported, never as zero.</value>
-  </data>
-  <data name="CarFigureRegistration.Text" xml:space="preserve">
-    <value>Zulassung</value>
-  </data>
-  <data name="CarFigurePower.Text" xml:space="preserve">
-    <value>Leistung</value>
-  </data>
-  <data name="CarFigureDrive.Text" xml:space="preserve">
-    <value>Drive</value>
-  </data>
-  <data name="CarFigureGearbox.Text" xml:space="preserve">
-    <value>Gearbox</value>
-  </data>
-  <data name="CarFigureExterior.Text" xml:space="preserve">
-    <value>Exterieur</value>
-  </data>
-  <data name="CarFigureUpholstery.Text" xml:space="preserve">
-    <value>Upholstery</value>
-  </data>
-  <data name="CarFigureBattery.Text" xml:space="preserve">
-    <value>Battery, usable</value>
-  </data>
-  <data name="CarFigureOdometer.Text" xml:space="preserve">
-    <value>Kilometerstand</value>
-  </data>
-  <data name="Car.Info.JumpTo" xml:space="preserve">
-    <value>Jump to</value>
-  </data>
-  <data name="CarTyreLow.Text" xml:space="preserve">
-    <value>low</value>
-  </data>
-  <data name="Car.Info.Report" xml:space="preserve">
-    <value>Report</value>
-  </data>
-  <data name="Car.Info.VinLabel" xml:space="preserve">
-    <value>FIN</value>
-  </data>
-  <data name="Car.Info.Withheld" xml:space="preserve">
-    <value>Withheld</value>
-  </data>
-  <data name="Car.Info.Parked" xml:space="preserve">
-    <value>Geparkt</value>
-  </data>
-  <data name="Car.Info.Doors" xml:space="preserve">
-    <value>Türen</value>
-  </data>
-  <data name="Car.Info.Windows" xml:space="preserve">
-    <value>Fenster</value>
-  </data>
-  <data name="Car.Info.Tailgate" xml:space="preserve">
-    <value>Heckklappe</value>
-  </data>
-  <data name="Car.Info.NextService" xml:space="preserve">
-    <value>Next service</value>
-  </data>
-  <data name="Car.Info.OrBy" xml:space="preserve">
-    <value>Or by</value>
-  </data>
-  <data name="Car.Info.WasherFluid" xml:space="preserve">
-    <value>Waschwasser</value>
-  </data>
-  <data name="QuickControlAccepted" xml:space="preserve">
-    <value>The car service accepted this. Hisingen cannot confirm it from the car.</value>
-  </data>
-  <data name="QuickControlNotConfirmed" xml:space="preserve">
-    <value>The car did not confirm this. Check the car before sending it again.</value>
-  </data>
-  <data name="Car.Info.Fluids" xml:space="preserve">
-    <value>Fluids</value>
-  </data>
-  <data name="Car.Info.BrakeFluid" xml:space="preserve">
-    <value>Bremsflüssigkeit</value>
-  </data>
-  <data name="Car.Info.Coolant" xml:space="preserve">
-    <value>Kühlmittel</value>
-  </data>
-  <data name="Car.Info.EngineOil" xml:space="preserve">
-    <value>Engine oil</value>
-  </data>
-  <data name="Car.Info.FluidWarning" xml:space="preserve">
-    <value>Erfordert Aufmerksamkeit</value>
-  </data>
-  <data name="Car.Info.FluidOk" xml:space="preserve">
-    <value>Keine Warnung</value>
-  </data>
-  <data name="NowDepartureToday" xml:space="preserve">
-    <value>Departure {0} today</value>
-  </data>
-  <data name="NowDepartureTomorrow" xml:space="preserve">
-    <value>Departure {0} tomorrow</value>
-  </data>
-  <data name="NowDepartureDate" xml:space="preserve">
-    <value>Departure {0}, {1}</value>
-  </data>
-  <data name="Car.Info.Version" xml:space="preserve">
-    <value>Version</value>
-  </data>
-  <data name="Car.Info.Update" xml:space="preserve">
-    <value>Update</value>
-  </data>
-  <data name="Car.Info.LastChecked" xml:space="preserve">
-    <value>Last checked</value>
-  </data>
-  <data name="Car.Filter.All" xml:space="preserve">
-    <value>Alle</value>
-  </data>
   <data name="Car.Filter.Access" xml:space="preserve">
     <value>Access</value>
   </data>
-  <data name="Car.Filter.Tyres" xml:space="preserve">
-    <value>Reifen</value>
+  <data name="Car.Filter.All" xml:space="preserve">
+    <value>Alle</value>
   </data>
   <data name="Car.Filter.Battery" xml:space="preserve">
     <value>Batterie</value>
@@ -5385,617 +5553,20 @@
   <data name="Car.Filter.Software" xml:space="preserve">
     <value>Software</value>
   </data>
-  <data name="Car.Info.Segment.Access" xml:space="preserve">
-    <value>Access</value>
-  </data>
-  <data name="Car.Info.Segment.Tyres" xml:space="preserve">
+  <data name="Car.Filter.Tyres" xml:space="preserve">
     <value>Reifen</value>
-  </data>
-  <data name="Car.Info.Segment.Software" xml:space="preserve">
-    <value>Software</value>
-  </data>
-  <data name="Car.Info.Hero.Name" xml:space="preserve">
-    <value>Vehicle presentation</value>
-  </data>
-  <data name="Car.Info.CopyVinButton" xml:space="preserve">
-    <value>FIN kopieren</value>
-  </data>
-  <data name="Car.Info.CopyVinHelp" xml:space="preserve">
-    <value>Copies the VIN unless privacy redaction withholds it</value>
-  </data>
-  <data name="Car.Info.CopyReport" xml:space="preserve">
-    <value>Copy vehicle report</value>
-  </data>
-  <data name="Car.Info.ShareReport" xml:space="preserve">
-    <value>Share vehicle report</value>
-  </data>
-  <data name="Car.Info.SaveReport" xml:space="preserve">
-    <value>Save vehicle report as PDF</value>
-  </data>
-  <data name="Car.Info.HandoverPack" xml:space="preserve">
-    <value>Copy handover pack</value>
-  </data>
-  <data name="Car.Info.ExportHandover" xml:space="preserve">
-    <value>Export handover folder</value>
-  </data>
-  <data name="Car.Info.ExportPassport" xml:space="preserve">
-    <value>Copy factory passport CSV</value>
-  </data>
-  <data name="Car.Info.SavePassport" xml:space="preserve">
-    <value>Save factory passport CSV</value>
-  </data>
-  <data name="Car.Info.ExportAward" xml:space="preserve">
-    <value>Copy award passport CSV</value>
-  </data>
-  <data name="Car.Info.Segment.All" xml:space="preserve">
-    <value>All sections</value>
-  </data>
-  <data name="Car.Info.Segment.Battery" xml:space="preserve">
-    <value>Batterie</value>
-  </data>
-  <data name="Car.Info.View.Exterior" xml:space="preserve">
-    <value>Exterior view</value>
-  </data>
-  <data name="Car.Info.View.Interior" xml:space="preserve">
-    <value>Interior view</value>
-  </data>
-  <data name="Car.Info.InteriorPlaceholder.Name" xml:space="preserve">
-    <value>Interior view placeholder</value>
-  </data>
-  <data name="CarSectionJump.HelpText" xml:space="preserve">
-    <value>Choose a section to jump to</value>
-  </data>
-  <data name="Car.Info.HeroIdle" xml:space="preserve">
-    <value>Vehicle presentation</value>
-  </data>
-  <data name="Car.Info.NoBuild" xml:space="preserve">
-    <value>No factory build reported</value>
-  </data>
-  <data name="Car.Info.NoColour" xml:space="preserve">
-    <value>No colour or upholstery reported</value>
-  </data>
-  <data name="Car.Info.RedactionNote" xml:space="preserve">
-    <value>Privacy redaction is on. VIN, registration and precise location are withheld.</value>
-  </data>
-  <data name="Car.Info.ConsentNote" xml:space="preserve">
-    <value>Location consent is off. Maps links are withheld.</value>
-  </data>
-  <data name="Car.Info.OpenMaps" xml:space="preserve">
-    <value>In Karten öffnen</value>
-  </data>
-  <data name="Car.Info.EditVehicleReferences" xml:space="preserve">
-    <value>Edit vehicle references</value>
-  </data>
-  <data name="CarSectionOpenings.Text" xml:space="preserve">
-    <value>Doors &amp; openings</value>
-  </data>
-  <data name="CarSectionClimate.Text" xml:space="preserve">
-    <value>Cabin climate</value>
-  </data>
-  <data name="CarSectionWeather.Text" xml:space="preserve">
-    <value>Ambient conditions</value>
-  </data>
-  <data name="CarSectionBrakes.Text" xml:space="preserve">
-    <value>Brake pads</value>
-  </data>
-  <data name="CarFigureRatedBattery" xml:space="preserve">
-    <value>Battery capacity</value>
-  </data>
-  <data name="Car.Info.CopyVin.NoticeRedacted" xml:space="preserve">
-    <value>The VIN was withheld — privacy redaction is on</value>
-  </data>
-  <data name="Car.Info.CopyVin.Notice" xml:space="preserve">
-    <value>VIN copied to clipboard</value>
-  </data>
-  <data name="Car.Info.ReportCopied" xml:space="preserve">
-    <value>Vehicle report copied to clipboard</value>
-  </data>
-  <data name="Car.Info.ReportTitle" xml:space="preserve">
-    <value>Hisingen vehicle report</value>
-  </data>
-  <data name="Car.Info.ReportShared" xml:space="preserve">
-    <value>Vehicle report sent to the share sheet</value>
-  </data>
-  <data name="Car.Info.PdfLabel" xml:space="preserve">
-    <value>PDF document</value>
-  </data>
-  <data name="Car.Info.ReportSaved" xml:space="preserve">
-    <value>Vehicle report saved as PDF</value>
-  </data>
-  <data name="Car.Info.Handover.Copied" xml:space="preserve">
-    <value>Handover pack copied to clipboard</value>
-  </data>
-  <data name="Car.Info.Handover.Exported" xml:space="preserve">
-    <value>Handover folder written</value>
-  </data>
-  <data name="Car.Info.Passport.None" xml:space="preserve">
-    <value>No factory passport was reported</value>
-  </data>
-  <data name="Car.Info.Passport.Copied" xml:space="preserve">
-    <value>Factory passport CSV copied to clipboard</value>
-  </data>
-  <data name="Car.Info.CsvLabel" xml:space="preserve">
-    <value>CSV document</value>
-  </data>
-  <data name="Car.Info.Passport.Saved" xml:space="preserve">
-    <value>Factory passport CSV saved</value>
-  </data>
-  <data name="Car.Info.Award.None" xml:space="preserve">
-    <value>No award passport was reported</value>
-  </data>
-  <data name="Car.Info.Award.Copied" xml:space="preserve">
-    <value>Award passport CSV copied to clipboard</value>
-  </data>
-  <data name="Car.Info.Maps.Opened" xml:space="preserve">
-    <value>Maps link opened</value>
-  </data>
-  <data name="Car.Info.Maps.Rejected" xml:space="preserve">
-    <value>The operating system did not open the maps link</value>
-  </data>
-  <data name="Car.Info.Maps.Failed" xml:space="preserve">
-    <value>The maps link could not be opened</value>
-  </data>
-  <data name="Car.Info.Copy.Failed" xml:space="preserve">
-    <value>Copy failed — nothing was changed</value>
-  </data>
-  <data name="Car.Info.NoInteriorImage" xml:space="preserve">
-    <value>The car service did not supply an interior picture for this car</value>
-  </data>
-  <data name="Car.Info.IdentityMissing" xml:space="preserve">
-    <value>The factory build record did not report identity fields for this category.</value>
-  </data>
-  <data name="Car.Info.FactoryModel" xml:space="preserve">
-    <value>Modell</value>
-  </data>
-  <data name="Car.Info.Vin" xml:space="preserve">
-    <value>FIN</value>
-  </data>
-  <data name="Car.Info.AgeDays" xml:space="preserve">
-    <value>Age since build</value>
-  </data>
-  <data name="Car.Info.BuildDateSource" xml:space="preserve">
-    <value>Derived from the reported build date</value>
-  </data>
-  <data name="Car.Info.FactoryPassport" xml:space="preserve">
-    <value>Factory Passport</value>
-  </data>
-  <data name="Car.Info.FactoryPassportMissing" xml:space="preserve">
-    <value>No factory build record was supplied</value>
-  </data>
-  <data name="Car.Info.AwardPassport" xml:space="preserve">
-    <value>Award Passport</value>
-  </data>
-  <data name="Car.Info.AwardMissing" xml:space="preserve">
-    <value>No award or recognition record was supplied by the provider.</value>
-  </data>
-  <data name="Car.Info.CapacityReference" xml:space="preserve">
-    <value>Capacity reference</value>
-  </data>
-  <data name="Car.Info.WltpReference" xml:space="preserve">
-    <value>WLTP note</value>
-  </data>
-  <data name="Car.Info.PowertrainMissing" xml:space="preserve">
-    <value>The factory build did not report powertrain fields for this category.</value>
-  </data>
-  <data name="Car.Info.ExteriorMissing" xml:space="preserve">
-    <value>No exterior colour or styling was reported.</value>
-  </data>
-  <data name="Car.Info.InteriorMissing" xml:space="preserve">
-    <value>No upholstery, seat count or thermal matrix was reported.</value>
-  </data>
-  <data name="Car.Info.Odometer" xml:space="preserve">
-    <value>Kilometerstand</value>
-  </data>
-  <data name="Car.Info.TripComputer" xml:space="preserve">
-    <value>Trip Computer &amp; Odometer</value>
-  </data>
-  <data name="Car.Info.TripMissing" xml:space="preserve">
-    <value>No odometer, regen or precise-distance reading was supplied</value>
-  </data>
-  <data name="Car.Info.FluidsMissing" xml:space="preserve">
-    <value>No fuel, coolant, brake or washer-fluid reading was supplied.</value>
-  </data>
-  <data name="Car.Info.LightingMissing" xml:space="preserve">
-    <value>No lighting diagnosis was supplied by the provider.</value>
-  </data>
-  <data name="Car.Info.TyresMissing" xml:space="preserve">
-    <value>No tyre pressure or wear reading was supplied.</value>
-  </data>
-  <data name="Car.Info.CabinClimate" xml:space="preserve">
-    <value>Innenraumklima</value>
-  </data>
-  <data name="Car.Info.ClimateMissing" xml:space="preserve">
-    <value>The provider did not report cabin climate state.</value>
-  </data>
-  <data name="Car.Info.AmbientConditions" xml:space="preserve">
-    <value>Umgebungsbedingungen</value>
-  </data>
-  <data name="Car.Info.WeatherMissing" xml:space="preserve">
-    <value>The provider did not report ambient conditions for the vehicle.</value>
-  </data>
-  <data name="Car.Info.BrakePads" xml:space="preserve">
-    <value>Brake Pads</value>
-  </data>
-  <data name="Car.Info.BrakesMissing" xml:space="preserve">
-    <value>The provider did not report brake-pad wear.</value>
-  </data>
-  <data name="Car.Info.SavedLocations" xml:space="preserve">
-    <value>Gespeicherte Ladeorte</value>
-  </data>
-  <data name="Car.Info.SavedLocationsMissing" xml:space="preserve">
-    <value>No saved charge locations were supplied by the provider.</value>
-  </data>
-  <data name="Car.Info.ConnectivityMissing" xml:space="preserve">
-    <value>No signal, wake reason or connectivity history was supplied.</value>
-  </data>
-  <data name="Car.Info.AirQuality" xml:space="preserve">
-    <value>CleanZone Air Quality</value>
-  </data>
-  <data name="Car.Info.AirQualityMissing" xml:space="preserve">
-    <value>No AQI, particulate or HEPA-life reading was supplied.</value>
-  </data>
-  <data name="Car.Info.ServiceDistanceMissing" xml:space="preserve">
-    <value>The vehicle did not report a distance to service</value>
-  </data>
-  <data name="Car.Info.ServiceDateMissing" xml:space="preserve">
-    <value>The vehicle did not report a day countdown</value>
-  </data>
-  <data name="Car.Info.WasherMissing" xml:space="preserve">
-    <value>The car did not report washer fluid</value>
-  </data>
-  <data name="Car.Info.DaysToService" xml:space="preserve">
-    <value>Tage bis zum Service</value>
-  </data>
-  <data name="Car.Info.EngineHoursToService" xml:space="preserve">
-    <value>Engine hours to service</value>
-  </data>
-  <data name="Car.Info.Workshop" xml:space="preserve">
-    <value>Preferred workshop</value>
-  </data>
-  <data name="Car.Info.ServiceTrigger" xml:space="preserve">
-    <value>Service trigger</value>
-  </data>
-  <data name="Car.Info.ServiceForecast" xml:space="preserve">
-    <value>Service forecast</value>
-  </data>
-  <data name="Car.Info.ServiceForecastMissing" xml:space="preserve">
-    <value>A forecast needs a positive distance remaining and at least two odometer samples seven days apart</value>
-  </data>
-  <data name="Car.Info.ForecastBasis" xml:space="preserve">
-    <value>Forecast basis</value>
-  </data>
-  <data name="Car.Info.ForecastBasisSource" xml:space="preserve">
-    <value>Derived from reported odometer samples</value>
-  </data>
-  <data name="Car.Info.ServiceMissing" xml:space="preserve">
-    <value>No service countdown or workshop was reported.</value>
-  </data>
-  <data name="Car.Info.WarrantyPlan" xml:space="preserve">
-    <value>Planung</value>
-  </data>
-  <data name="Car.Info.WarrantyStatus" xml:space="preserve">
-    <value>Status</value>
-  </data>
-  <data name="Car.Info.InServiceDate" xml:space="preserve">
-    <value>In-service date</value>
-  </data>
-  <data name="Car.Info.InServiceSource" xml:space="preserve">
-    <value>Entered by the reader; the vehicle API does not report this date</value>
-  </data>
-  <data name="Car.Info.FactoryCover" xml:space="preserve">
-    <value>Factory cover</value>
-  </data>
-  <data name="Car.Info.BatteryCover" xml:space="preserve">
-    <value>Battery cover</value>
-  </data>
-  <data name="Car.Info.RoadsideCover" xml:space="preserve">
-    <value>Roadside cover</value>
-  </data>
-  <data name="Car.Info.CorrosionCover" xml:space="preserve">
-    <value>Corrosion cover</value>
-  </data>
-  <data name="Car.Info.DigitalServicesCover" xml:space="preserve">
-    <value>Digital services</value>
-  </data>
-  <data name="Car.Info.BatteryLimit" xml:space="preserve">
-    <value>Battery distance limit</value>
-  </data>
-  <data name="Car.Info.BatteryRemaining" xml:space="preserve">
-    <value>Battery cover remaining</value>
-  </data>
-  <data name="Car.Info.WarrantyRemainingMissing" xml:space="preserve">
-    <value>Both the distance limit and an odometer reading are needed</value>
-  </data>
-  <data name="Car.Info.Maintenance" xml:space="preserve">
-    <value>Maintenance included</value>
-  </data>
-  <data name="Car.Info.WarrantyIncluded" xml:space="preserve">
-    <value>Included</value>
-  </data>
-  <data name="Car.Info.WarrantyNotIncluded" xml:space="preserve">
-    <value>Not included</value>
-  </data>
-  <data name="Car.Info.Assistance" xml:space="preserve">
-    <value>Assistance contact</value>
-  </data>
-  <data name="Car.Info.WarrantyMissing" xml:space="preserve">
-    <value>No warranty or protection record was reported.</value>
-  </data>
-  <data name="Car.Info.SoftwareVersionMissing" xml:space="preserve">
-    <value>The factory build did not report a software version</value>
-  </data>
-  <data name="Car.Info.UpdateMissing" xml:space="preserve">
-    <value>The provider did not report an update state</value>
-  </data>
-  <data name="Car.Info.LastCheckedMissing" xml:space="preserve">
-    <value>The provider did not report when software was last checked</value>
-  </data>
-  <data name="Car.Info.ReleaseNotes" xml:space="preserve">
-    <value>Versionshinweise</value>
-  </data>
-  <data name="Car.Info.ReleaseNotesMissing" xml:space="preserve">
-    <value>Release notes are not available for this build</value>
-  </data>
-  <data name="Car.Info.SoftwareMissing" xml:space="preserve">
-    <value>No software build or update state was reported.</value>
-  </data>
-  <data name="Car.Info.Activity" xml:space="preserve">
-    <value>Aktivitätsverlauf</value>
-  </data>
-  <data name="Car.Info.ActivityMissing" xml:space="preserve">
-    <value>No activity history was supplied by the host</value>
-  </data>
-  <data name="Car.Info.StateOfHealth" xml:space="preserve">
-    <value>State of health</value>
-  </data>
-  <data name="Car.Info.Degradation" xml:space="preserve">
-    <value>Alterung</value>
-  </data>
-  <data name="Car.Info.UsableCapacity" xml:space="preserve">
-    <value>Geschätzte nutzbare Kapazität</value>
-  </data>
-  <data name="Car.Info.RawStateOfHealth" xml:space="preserve">
-    <value>Raw estimate</value>
-  </data>
-  <data name="Car.Info.BatteryHealthSource" xml:space="preserve">
-    <value>Diagnostic figure behind the capped display value</value>
-  </data>
-  <data name="Car.Info.Method" xml:space="preserve">
-    <value>Method</value>
-  </data>
-  <data name="Car.Info.Methodology" xml:space="preserve">
-    <value>Methodology</value>
-  </data>
-  <data name="Car.Info.BatteryMethodSource" xml:space="preserve">
-    <value>Estimate definition, not a vehicle reading</value>
-  </data>
-  <data name="Car.Info.FullChargeRange" xml:space="preserve">
-    <value>Full-charge range</value>
-  </data>
-  <data name="Car.Info.Remembered" xml:space="preserve">
-    <value>Remembered estimate</value>
-  </data>
-  <data name="Car.Info.BatteryRememberedStored" xml:space="preserve">
-    <value>Stored from an earlier full charge</value>
-  </data>
-  <data name="Car.Info.BatteryRememberedComputed" xml:space="preserve">
-    <value>Computed from the current reading</value>
-  </data>
-  <data name="Car.Info.BatteryMilestoneSource" xml:space="preserve">
-    <value>Stored health milestone</value>
-  </data>
-  <data name="Car.Info.BatteryHealthMissing" xml:space="preserve">
-    <value>A full-charge range or a high-confidence charging session with a pack reference is required</value>
-  </data>
-  <data name="Car.Info.ReportedCapacity" xml:space="preserve">
-    <value>Reported capacity</value>
-  </data>
-  <data name="Car.Info.BatteryCapacityMissing" xml:space="preserve">
-    <value>The car did not report a usable capacity</value>
-  </data>
-  <data name="Car.Info.BatteryHealth" xml:space="preserve">
-    <value>Batteriegesundheit</value>
-  </data>
-  <data name="Car.Info.BatteryHealthUnavailable" xml:space="preserve">
-    <value>No battery-health estimate was supplied by the provider</value>
-  </data>
-  <data name="Car.Info.BatteryDiagnostics" xml:space="preserve">
-    <value>Batteriediagnose</value>
-  </data>
-  <data name="Car.Info.BatteryDiagnosticsMissing" xml:space="preserve">
-    <value>No cell voltages, temperatures or battery-management fields were supplied.</value>
-  </data>
-  <data name="Car.Info.CapabilityNotReported" xml:space="preserve">
-    <value>Nicht gemeldet</value>
-  </data>
-  <data name="Car.Info.Capabilities" xml:space="preserve">
-    <value>Fahrzeugfähigkeiten</value>
-  </data>
-  <data name="Car.Info.CapabilityFlagsMissing" xml:space="preserve">
-    <value>The provider did not advertise capability flags for this vehicle</value>
-  </data>
-  <data name="Car.Info.ProviderScope" xml:space="preserve">
-    <value>Provider Access &amp; Scope</value>
-  </data>
-  <data name="Car.Info.DataWarning" xml:space="preserve">
-    <value>Data warning</value>
-  </data>
-  <data name="Car.Info.DataWarningSource" xml:space="preserve">
-    <value>Provider data warning</value>
-  </data>
-  <data name="Car.Info.ReadingFreshness" xml:space="preserve">
-    <value>Aktualität der Messwerte</value>
-  </data>
-  <data name="Car.Info.TimestampsMissing" xml:space="preserve">
-    <value>The provider did not report any timestamps</value>
-  </data>
-  <data name="Car.Info.NotSignedInReason" xml:space="preserve">
-    <value>Sign in to read this category</value>
-  </data>
-  <data name="Car.Info.SwitchedOffReason" xml:space="preserve">
-    <value>This category is switched off</value>
-  </data>
-  <data name="Car.Info.NotSupportedReason" xml:space="preserve">
-    <value>This vehicle does not support this category</value>
-  </data>
-  <data name="Car.Info.NotReportedReason" xml:space="preserve">
-    <value>The provider did not report this category</value>
-  </data>
-  <data name="Car.Info.TyreWarning" xml:space="preserve">
-    <value>Pressure warning</value>
-  </data>
-  <data name="Car.Info.TyreGood" xml:space="preserve">
-    <value>Alles in Ordnung</value>
-  </data>
-  <data name="Car.Info.TyreNoWarnings" xml:space="preserve">
-    <value>Keine Warnungen gemeldet</value>
-  </data>
-  <data name="Car.Info.OpeningsOpen" xml:space="preserve">
-    <value>{0} open</value>
-  </data>
-  <data name="Car.Info.OpeningsClosedUnlocked" xml:space="preserve">
-    <value>All closed · Unlocked</value>
-  </data>
-  <data name="Car.Info.OpeningsClosedLocked" xml:space="preserve">
-    <value>All closed &amp; locked</value>
-  </data>
-  <data name="Car.Info.OpeningsClosed" xml:space="preserve">
-    <value>All closed</value>
-  </data>
-  <data name="Car.Info.AgeDaysValue" xml:space="preserve">
-    <value>{0:N0} d</value>
-  </data>
-  <data name="Car.Info.ForecastBasisValue" xml:space="preserve">
-    <value>{0} per day over the last 30 days</value>
-  </data>
-  <data name="Car.Info.IngestLag" xml:space="preserve">
-    <value>Portal ingest lag {0} min</value>
-  </data>
-  <data name="Car.Info.ServiceIn" xml:space="preserve">
-    <value>in {0}</value>
-  </data>
-  <data name="Car.Info.UsableCapacityValue" xml:space="preserve">
-    <value>{0} kWh of {1} kWh reference</value>
-  </data>
-  <data name="Car.Info.WarrantyCoveredUntil" xml:space="preserve">
-    <value>Covered until {0:d}</value>
-  </data>
-  <data name="Car.Info.WarrantyExpiredOn" xml:space="preserve">
-    <value>Expired on {0:d}</value>
-  </data>
-  <data name="Car.Info.WltpReferenceValue" xml:space="preserve">
-    <value>{0} electric WLTP reference</value>
-  </data>
-  <data name="Car.Info.GpsCoordinates" xml:space="preserve">
-    <value>GPS coordinates</value>
-  </data>
-  <data name="Car.Info.Observed" xml:space="preserve">
-    <value>Beobachtet</value>
-  </data>
-  <data name="Car.Info.Speed" xml:space="preserve">
-    <value>Geschwindigkeit</value>
-  </data>
-  <data name="Car.Info.Altitude" xml:space="preserve">
-    <value>Höhe</value>
-  </data>
-  <data name="Car.Info.Meters" xml:space="preserve">
-    <value>{0:0} m</value>
-  </data>
-  <data name="Car.Info.GpsAccuracy" xml:space="preserve">
-    <value>GPS accuracy</value>
   </data>
   <data name="Car.Info.AccuracyMeters" xml:space="preserve">
     <value>±{0:0} m</value>
   </data>
-  <data name="Car.Info.VehicleHeading" xml:space="preserve">
-    <value>Vehicle heading</value>
-  </data>
-  <data name="Car.Info.Heading" xml:space="preserve">
-    <value>{0} ({1:0}°)</value>
-  </data>
-  <data name="Car.Info.Locked" xml:space="preserve">
-    <value>Verriegelt</value>
-  </data>
-  <data name="Car.Info.Unlocked" xml:space="preserve">
-    <value>Entriegelt</value>
-  </data>
-  <data name="Car.Info.OutsideTemperature" xml:space="preserve">
-    <value>Outside temperature</value>
-  </data>
-  <data name="Car.Info.ClimateRunning" xml:space="preserve">
-    <value>Läuft</value>
-  </data>
-  <data name="Car.Info.ClimateOff" xml:space="preserve">
-    <value>Aus</value>
-  </data>
-  <data name="Car.Info.ClimateRemaining" xml:space="preserve">
-    <value>Climate time remaining</value>
-  </data>
-  <data name="Car.Info.Minutes" xml:space="preserve">
-    <value>{0:0} min</value>
-  </data>
-  <data name="Car.Info.RequestedTemperature" xml:space="preserve">
-    <value>Requested temperature</value>
-  </data>
-  <data name="Car.Info.DriverSeatHeating" xml:space="preserve">
-    <value>Driver seat heating</value>
-  </data>
-  <data name="Car.Info.SteeringWheelHeating" xml:space="preserve">
-    <value>Steering wheel heating</value>
-  </data>
-  <data name="Car.Info.Level" xml:space="preserve">
-    <value>Level {0:0}</value>
-  </data>
-  <data name="Car.Info.StateOfCharge" xml:space="preserve">
-    <value>State of charge</value>
-  </data>
-  <data name="Car.Info.ChargeTarget" xml:space="preserve">
-    <value>Ladeziel</value>
-  </data>
-  <data name="Car.Info.ChargingPower" xml:space="preserve">
-    <value>Ladeleistung</value>
-  </data>
-  <data name="Car.Info.ChargingCurrent" xml:space="preserve">
-    <value>Charging current</value>
-  </data>
-  <data name="Car.Info.ChargingVoltage" xml:space="preserve">
-    <value>Charging voltage</value>
-  </data>
-  <data name="Car.Info.TimeToFull" xml:space="preserve">
-    <value>Time to full</value>
-  </data>
-  <data name="Car.Info.BrakePadRemaining" xml:space="preserve">
-    <value>{0:0} % remaining</value>
-  </data>
-  <data name="Car.Info.BrakePadNormal" xml:space="preserve">
-    <value>Normal</value>
-  </data>
-  <data name="Car.Info.BrakePadLow" xml:space="preserve">
-    <value>Niedrig</value>
-  </data>
-  <data name="Car.Info.FrontBrakePads" xml:space="preserve">
-    <value>Front brake pads</value>
-  </data>
-  <data name="Car.Info.RearBrakePads" xml:space="preserve">
-    <value>Rear brake pads</value>
-  </data>
-  <data name="Car.Info.Provider" xml:space="preserve">
-    <value>Anbieter</value>
-  </data>
-  <data name="Car.Info.DataSource" xml:space="preserve">
-    <value>Data source</value>
-  </data>
-  <data name="Car.Info.AdvertisedCapabilities" xml:space="preserve">
-    <value>Advertised capabilities</value>
-  </data>
-  <data name="Car.Info.CapabilityCount" xml:space="preserve">
-    <value>{0} supported · {1} not reported</value>
-  </data>
-  <data name="Car.Info.VolvoCapabilities" xml:space="preserve">
-    <value>Volvo capability flags</value>
+  <data name="Car.Info.Activity" xml:space="preserve">
+    <value>Aktivitätsverlauf</value>
   </data>
   <data name="Car.Info.ActivityCharging" xml:space="preserve">
     <value>Charging session</value>
+  </data>
+  <data name="Car.Info.ActivityMissing" xml:space="preserve">
+    <value>No activity history was supplied by the host</value>
   </data>
   <data name="Car.Info.ActivityTrip" xml:space="preserve">
     <value>Trip</value>
@@ -6003,11 +5574,809 @@
   <data name="Car.Info.Address" xml:space="preserve">
     <value>Adresse</value>
   </data>
-  <data name="Car.Info.OpenStreetMap" xml:space="preserve">
-    <value>OpenStreetMap</value>
+  <data name="Car.Info.AdvertisedCapabilities" xml:space="preserve">
+    <value>Advertised capabilities</value>
+  </data>
+  <data name="Car.Info.AgeDays" xml:space="preserve">
+    <value>Age since build</value>
+  </data>
+  <data name="Car.Info.AgeDaysValue" xml:space="preserve">
+    <value>{0:N0} d</value>
+  </data>
+  <data name="Car.Info.AirQuality" xml:space="preserve">
+    <value>CleanZone Air Quality</value>
+  </data>
+  <data name="Car.Info.AirQualityMissing" xml:space="preserve">
+    <value>No AQI, particulate or HEPA-life reading was supplied.</value>
+  </data>
+  <data name="Car.Info.Altitude" xml:space="preserve">
+    <value>Höhe</value>
+  </data>
+  <data name="Car.Info.AmbientConditions" xml:space="preserve">
+    <value>Umgebungsbedingungen</value>
+  </data>
+  <data name="Car.Info.Assistance" xml:space="preserve">
+    <value>Assistance contact</value>
+  </data>
+  <data name="Car.Info.Award.Copied" xml:space="preserve">
+    <value>Award passport CSV copied to clipboard</value>
+  </data>
+  <data name="Car.Info.Award.None" xml:space="preserve">
+    <value>No award passport was reported</value>
+  </data>
+  <data name="Car.Info.AwardMissing" xml:space="preserve">
+    <value>No award or recognition record was supplied by the provider.</value>
+  </data>
+  <data name="Car.Info.AwardPassport" xml:space="preserve">
+    <value>Award Passport</value>
+  </data>
+  <data name="Car.Info.BatteryCapacityMissing" xml:space="preserve">
+    <value>The car did not report a usable capacity</value>
+  </data>
+  <data name="Car.Info.BatteryCover" xml:space="preserve">
+    <value>Battery cover</value>
+  </data>
+  <data name="Car.Info.BatteryDiagnostics" xml:space="preserve">
+    <value>Batteriediagnose</value>
+  </data>
+  <data name="Car.Info.BatteryDiagnosticsMissing" xml:space="preserve">
+    <value>No cell voltages, temperatures or battery-management fields were supplied.</value>
+  </data>
+  <data name="Car.Info.BatteryHealth" xml:space="preserve">
+    <value>Batteriegesundheit</value>
+  </data>
+  <data name="Car.Info.BatteryHealthMissing" xml:space="preserve">
+    <value>A full-charge range or a high-confidence charging session with a pack reference is required</value>
+  </data>
+  <data name="Car.Info.BatteryHealthSource" xml:space="preserve">
+    <value>Diagnostic figure behind the capped display value</value>
+  </data>
+  <data name="Car.Info.BatteryHealthUnavailable" xml:space="preserve">
+    <value>No battery-health estimate was supplied by the provider</value>
+  </data>
+  <data name="Car.Info.BatteryLimit" xml:space="preserve">
+    <value>Battery distance limit</value>
+  </data>
+  <data name="Car.Info.BatteryMethodSource" xml:space="preserve">
+    <value>Estimate definition, not a vehicle reading</value>
+  </data>
+  <data name="Car.Info.BatteryMilestoneSource" xml:space="preserve">
+    <value>Stored health milestone</value>
+  </data>
+  <data name="Car.Info.BatteryRemaining" xml:space="preserve">
+    <value>Battery cover remaining</value>
+  </data>
+  <data name="Car.Info.BatteryRememberedComputed" xml:space="preserve">
+    <value>Computed from the current reading</value>
+  </data>
+  <data name="Car.Info.BatteryRememberedStored" xml:space="preserve">
+    <value>Stored from an earlier full charge</value>
+  </data>
+  <data name="Car.Info.BrakeFluid" xml:space="preserve">
+    <value>Bremsflüssigkeit</value>
+  </data>
+  <data name="Car.Info.BrakePadLow" xml:space="preserve">
+    <value>Niedrig</value>
+  </data>
+  <data name="Car.Info.BrakePadNormal" xml:space="preserve">
+    <value>Normal</value>
+  </data>
+  <data name="Car.Info.BrakePadRemaining" xml:space="preserve">
+    <value>{0:0} % remaining</value>
+  </data>
+  <data name="Car.Info.BrakePads" xml:space="preserve">
+    <value>Brake Pads</value>
+  </data>
+  <data name="Car.Info.BrakesMissing" xml:space="preserve">
+    <value>The provider did not report brake-pad wear.</value>
+  </data>
+  <data name="Car.Info.BuildDateSource" xml:space="preserve">
+    <value>Derived from the reported build date</value>
+  </data>
+  <data name="Car.Info.CabinClimate" xml:space="preserve">
+    <value>Innenraumklima</value>
+  </data>
+  <data name="Car.Info.Capabilities" xml:space="preserve">
+    <value>Fahrzeugfähigkeiten</value>
+  </data>
+  <data name="Car.Info.CapabilityCount" xml:space="preserve">
+    <value>{0} supported · {1} not reported</value>
+  </data>
+  <data name="Car.Info.CapabilityFlagsMissing" xml:space="preserve">
+    <value>The provider did not advertise capability flags for this vehicle</value>
+  </data>
+  <data name="Car.Info.CapabilityNotReported" xml:space="preserve">
+    <value>Nicht gemeldet</value>
+  </data>
+  <data name="Car.Info.CapacityReference" xml:space="preserve">
+    <value>Capacity reference</value>
+  </data>
+  <data name="Car.Info.ChargeTarget" xml:space="preserve">
+    <value>Ladeziel</value>
+  </data>
+  <data name="Car.Info.ChargingCurrent" xml:space="preserve">
+    <value>Charging current</value>
+  </data>
+  <data name="Car.Info.ChargingPower" xml:space="preserve">
+    <value>Ladeleistung</value>
+  </data>
+  <data name="Car.Info.ChargingVoltage" xml:space="preserve">
+    <value>Charging voltage</value>
+  </data>
+  <data name="Car.Info.ClimateMissing" xml:space="preserve">
+    <value>The provider did not report cabin climate state.</value>
+  </data>
+  <data name="Car.Info.ClimateOff" xml:space="preserve">
+    <value>Aus</value>
+  </data>
+  <data name="Car.Info.ClimateRemaining" xml:space="preserve">
+    <value>Climate time remaining</value>
+  </data>
+  <data name="Car.Info.ClimateRunning" xml:space="preserve">
+    <value>Läuft</value>
+  </data>
+  <data name="Car.Info.ConnectivityMissing" xml:space="preserve">
+    <value>No signal, wake reason or connectivity history was supplied.</value>
+  </data>
+  <data name="Car.Info.ConsentNote" xml:space="preserve">
+    <value>Location consent is off. Maps links are withheld.</value>
+  </data>
+  <data name="Car.Info.Coolant" xml:space="preserve">
+    <value>Kühlmittel</value>
+  </data>
+  <data name="Car.Info.Copy.Failed" xml:space="preserve">
+    <value>Copy failed — nothing was changed</value>
+  </data>
+  <data name="Car.Info.CopyReport" xml:space="preserve">
+    <value>Copy vehicle report</value>
+  </data>
+  <data name="Car.Info.CopyVin.Notice" xml:space="preserve">
+    <value>VIN copied to clipboard</value>
+  </data>
+  <data name="Car.Info.CopyVin.NoticeRedacted" xml:space="preserve">
+    <value>The VIN was withheld — privacy redaction is on</value>
+  </data>
+  <data name="Car.Info.CopyVinButton" xml:space="preserve">
+    <value>FIN kopieren</value>
+  </data>
+  <data name="Car.Info.CopyVinHelp" xml:space="preserve">
+    <value>Copies the VIN unless privacy redaction withholds it</value>
+  </data>
+  <data name="Car.Info.CorrosionCover" xml:space="preserve">
+    <value>Corrosion cover</value>
+  </data>
+  <data name="Car.Info.CsvLabel" xml:space="preserve">
+    <value>CSV document</value>
+  </data>
+  <data name="Car.Info.DataSource" xml:space="preserve">
+    <value>Data source</value>
+  </data>
+  <data name="Car.Info.DataWarning" xml:space="preserve">
+    <value>Data warning</value>
+  </data>
+  <data name="Car.Info.DataWarningSource" xml:space="preserve">
+    <value>Provider data warning</value>
+  </data>
+  <data name="Car.Info.DaysToService" xml:space="preserve">
+    <value>Tage bis zum Service</value>
+  </data>
+  <data name="Car.Info.Degradation" xml:space="preserve">
+    <value>Alterung</value>
+  </data>
+  <data name="Car.Info.DigitalServicesCover" xml:space="preserve">
+    <value>Digital services</value>
+  </data>
+  <data name="Car.Info.Doors" xml:space="preserve">
+    <value>Türen</value>
+  </data>
+  <data name="Car.Info.DriverSeatHeating" xml:space="preserve">
+    <value>Driver seat heating</value>
+  </data>
+  <data name="Car.Info.EditVehicleReferences" xml:space="preserve">
+    <value>Edit vehicle references</value>
+  </data>
+  <data name="Car.Info.EngineHoursToService" xml:space="preserve">
+    <value>Engine hours to service</value>
+  </data>
+  <data name="Car.Info.EngineOil" xml:space="preserve">
+    <value>Engine oil</value>
+  </data>
+  <data name="Car.Info.ExportAward" xml:space="preserve">
+    <value>Copy award passport CSV</value>
+  </data>
+  <data name="Car.Info.ExportHandover" xml:space="preserve">
+    <value>Export handover folder</value>
+  </data>
+  <data name="Car.Info.ExportPassport" xml:space="preserve">
+    <value>Copy factory passport CSV</value>
+  </data>
+  <data name="Car.Info.ExteriorMissing" xml:space="preserve">
+    <value>No exterior colour or styling was reported.</value>
+  </data>
+  <data name="Car.Info.FactoryCover" xml:space="preserve">
+    <value>Factory cover</value>
+  </data>
+  <data name="Car.Info.FactoryModel" xml:space="preserve">
+    <value>Modell</value>
+  </data>
+  <data name="Car.Info.FactoryPassport" xml:space="preserve">
+    <value>Factory Passport</value>
+  </data>
+  <data name="Car.Info.FactoryPassportMissing" xml:space="preserve">
+    <value>No factory build record was supplied</value>
+  </data>
+  <data name="Car.Info.FluidOk" xml:space="preserve">
+    <value>Keine Warnung</value>
+  </data>
+  <data name="Car.Info.FluidWarning" xml:space="preserve">
+    <value>Erfordert Aufmerksamkeit</value>
+  </data>
+  <data name="Car.Info.Fluids" xml:space="preserve">
+    <value>Fluids</value>
+  </data>
+  <data name="Car.Info.FluidsMissing" xml:space="preserve">
+    <value>No fuel, coolant, brake or washer-fluid reading was supplied.</value>
+  </data>
+  <data name="Car.Info.ForecastBasis" xml:space="preserve">
+    <value>Forecast basis</value>
+  </data>
+  <data name="Car.Info.ForecastBasisSource" xml:space="preserve">
+    <value>Derived from reported odometer samples</value>
+  </data>
+  <data name="Car.Info.ForecastBasisValue" xml:space="preserve">
+    <value>{0} per day over the last 30 days</value>
+  </data>
+  <data name="Car.Info.FrontBrakePads" xml:space="preserve">
+    <value>Front brake pads</value>
+  </data>
+  <data name="Car.Info.FullChargeRange" xml:space="preserve">
+    <value>Full-charge range</value>
+  </data>
+  <data name="Car.Info.GpsAccuracy" xml:space="preserve">
+    <value>GPS accuracy</value>
+  </data>
+  <data name="Car.Info.GpsCoordinates" xml:space="preserve">
+    <value>GPS coordinates</value>
+  </data>
+  <data name="Car.Info.Handover.Copied" xml:space="preserve">
+    <value>Handover pack copied to clipboard</value>
+  </data>
+  <data name="Car.Info.Handover.Exported" xml:space="preserve">
+    <value>Handover folder written</value>
+  </data>
+  <data name="Car.Info.HandoverPack" xml:space="preserve">
+    <value>Copy handover pack</value>
+  </data>
+  <data name="Car.Info.Heading" xml:space="preserve">
+    <value>{0} ({1:0}°)</value>
+  </data>
+  <data name="Car.Info.Hero.Name" xml:space="preserve">
+    <value>Vehicle presentation</value>
+  </data>
+  <data name="Car.Info.HeroIdle" xml:space="preserve">
+    <value>Vehicle presentation</value>
+  </data>
+  <data name="Car.Info.IdentityMissing" xml:space="preserve">
+    <value>The factory build record did not report identity fields for this category.</value>
+  </data>
+  <data name="Car.Info.InServiceDate" xml:space="preserve">
+    <value>In-service date</value>
+  </data>
+  <data name="Car.Info.InServiceSource" xml:space="preserve">
+    <value>Entered by the reader; the vehicle API does not report this date</value>
+  </data>
+  <data name="Car.Info.IngestLag" xml:space="preserve">
+    <value>Portal ingest lag {0} min</value>
+  </data>
+  <data name="Car.Info.InteriorMissing" xml:space="preserve">
+    <value>No upholstery, seat count or thermal matrix was reported.</value>
+  </data>
+  <data name="Car.Info.InteriorPlaceholder.Name" xml:space="preserve">
+    <value>Interior view placeholder</value>
+  </data>
+  <data name="Car.Info.JumpTo" xml:space="preserve">
+    <value>Jump to</value>
+  </data>
+  <data name="Car.Info.LastChecked" xml:space="preserve">
+    <value>Last checked</value>
+  </data>
+  <data name="Car.Info.LastCheckedMissing" xml:space="preserve">
+    <value>The provider did not report when software was last checked</value>
+  </data>
+  <data name="Car.Info.Level" xml:space="preserve">
+    <value>Level {0:0}</value>
+  </data>
+  <data name="Car.Info.LightingMissing" xml:space="preserve">
+    <value>No lighting diagnosis was supplied by the provider.</value>
+  </data>
+  <data name="Car.Info.Locked" xml:space="preserve">
+    <value>Verriegelt</value>
+  </data>
+  <data name="Car.Info.Maintenance" xml:space="preserve">
+    <value>Maintenance included</value>
+  </data>
+  <data name="Car.Info.Maps.Failed" xml:space="preserve">
+    <value>The maps link could not be opened</value>
+  </data>
+  <data name="Car.Info.Maps.Opened" xml:space="preserve">
+    <value>Maps link opened</value>
+  </data>
+  <data name="Car.Info.Maps.Rejected" xml:space="preserve">
+    <value>The operating system did not open the maps link</value>
+  </data>
+  <data name="Car.Info.Meters" xml:space="preserve">
+    <value>{0:0} m</value>
+  </data>
+  <data name="Car.Info.Method" xml:space="preserve">
+    <value>Method</value>
+  </data>
+  <data name="Car.Info.Methodology" xml:space="preserve">
+    <value>Methodology</value>
   </data>
   <data name="Car.Info.MethodologySummary" xml:space="preserve">
     <value>Hisingen estimates this value at 100% charge from vehicle-reported range divided by the configured WLTP range, and from high-confidence charging sessions when available. It is a range and energy estimate, not a battery-management-system measurement.</value>
+  </data>
+  <data name="Car.Info.Minutes" xml:space="preserve">
+    <value>{0:0} min</value>
+  </data>
+  <data name="Car.Info.NextService" xml:space="preserve">
+    <value>Next service</value>
+  </data>
+  <data name="Car.Info.NoBuild" xml:space="preserve">
+    <value>No factory build reported</value>
+  </data>
+  <data name="Car.Info.NoColour" xml:space="preserve">
+    <value>No colour or upholstery reported</value>
+  </data>
+  <data name="Car.Info.NoInteriorImage" xml:space="preserve">
+    <value>The car service did not supply an interior picture for this car</value>
+  </data>
+  <data name="Car.Info.NotReportedReason" xml:space="preserve">
+    <value>The provider did not report this category</value>
+  </data>
+  <data name="Car.Info.NotSignedInReason" xml:space="preserve">
+    <value>Sign in to read this category</value>
+  </data>
+  <data name="Car.Info.NotSupportedReason" xml:space="preserve">
+    <value>This vehicle does not support this category</value>
+  </data>
+  <data name="Car.Info.Observed" xml:space="preserve">
+    <value>Beobachtet</value>
+  </data>
+  <data name="Car.Info.Odometer" xml:space="preserve">
+    <value>Kilometerstand</value>
+  </data>
+  <data name="Car.Info.OpenMaps" xml:space="preserve">
+    <value>In Karten öffnen</value>
+  </data>
+  <data name="Car.Info.OpenStreetMap" xml:space="preserve">
+    <value>OpenStreetMap</value>
+  </data>
+  <data name="Car.Info.OpeningsClosed" xml:space="preserve">
+    <value>All closed</value>
+  </data>
+  <data name="Car.Info.OpeningsClosedLocked" xml:space="preserve">
+    <value>All closed &amp; locked</value>
+  </data>
+  <data name="Car.Info.OpeningsClosedUnlocked" xml:space="preserve">
+    <value>All closed · Unlocked</value>
+  </data>
+  <data name="Car.Info.OpeningsOpen" xml:space="preserve">
+    <value>{0} open</value>
+  </data>
+  <data name="Car.Info.OrBy" xml:space="preserve">
+    <value>Or by</value>
+  </data>
+  <data name="Car.Info.OutsideTemperature" xml:space="preserve">
+    <value>Outside temperature</value>
+  </data>
+  <data name="Car.Info.Parked" xml:space="preserve">
+    <value>Geparkt</value>
+  </data>
+  <data name="Car.Info.Passport.Copied" xml:space="preserve">
+    <value>Factory passport CSV copied to clipboard</value>
+  </data>
+  <data name="Car.Info.Passport.None" xml:space="preserve">
+    <value>No factory passport was reported</value>
+  </data>
+  <data name="Car.Info.Passport.Saved" xml:space="preserve">
+    <value>Factory passport CSV saved</value>
+  </data>
+  <data name="Car.Info.PdfLabel" xml:space="preserve">
+    <value>PDF document</value>
+  </data>
+  <data name="Car.Info.PowertrainMissing" xml:space="preserve">
+    <value>The factory build did not report powertrain fields for this category.</value>
+  </data>
+  <data name="Car.Info.Provider" xml:space="preserve">
+    <value>Anbieter</value>
+  </data>
+  <data name="Car.Info.ProviderScope" xml:space="preserve">
+    <value>Provider Access &amp; Scope</value>
+  </data>
+  <data name="Car.Info.RawStateOfHealth" xml:space="preserve">
+    <value>Raw estimate</value>
+  </data>
+  <data name="Car.Info.ReadingFreshness" xml:space="preserve">
+    <value>Aktualität der Messwerte</value>
+  </data>
+  <data name="Car.Info.RearBrakePads" xml:space="preserve">
+    <value>Rear brake pads</value>
+  </data>
+  <data name="Car.Info.RedactionNote" xml:space="preserve">
+    <value>Privacy redaction is on. VIN, registration and precise location are withheld.</value>
+  </data>
+  <data name="Car.Info.ReleaseNotes" xml:space="preserve">
+    <value>Versionshinweise</value>
+  </data>
+  <data name="Car.Info.ReleaseNotesMissing" xml:space="preserve">
+    <value>Release notes are not available for this build</value>
+  </data>
+  <data name="Car.Info.Remembered" xml:space="preserve">
+    <value>Remembered estimate</value>
+  </data>
+  <data name="Car.Info.Report" xml:space="preserve">
+    <value>Report</value>
+  </data>
+  <data name="Car.Info.ReportCopied" xml:space="preserve">
+    <value>Vehicle report copied to clipboard</value>
+  </data>
+  <data name="Car.Info.ReportSaved" xml:space="preserve">
+    <value>Vehicle report saved as PDF</value>
+  </data>
+  <data name="Car.Info.ReportShared" xml:space="preserve">
+    <value>Vehicle report sent to the share sheet</value>
+  </data>
+  <data name="Car.Info.ReportTitle" xml:space="preserve">
+    <value>Hisingen vehicle report</value>
+  </data>
+  <data name="Car.Info.ReportedCapacity" xml:space="preserve">
+    <value>Reported capacity</value>
+  </data>
+  <data name="Car.Info.RequestedTemperature" xml:space="preserve">
+    <value>Requested temperature</value>
+  </data>
+  <data name="Car.Info.RoadsideCover" xml:space="preserve">
+    <value>Roadside cover</value>
+  </data>
+  <data name="Car.Info.SavePassport" xml:space="preserve">
+    <value>Save factory passport CSV</value>
+  </data>
+  <data name="Car.Info.SaveReport" xml:space="preserve">
+    <value>Save vehicle report as PDF</value>
+  </data>
+  <data name="Car.Info.SavedLocations" xml:space="preserve">
+    <value>Gespeicherte Ladeorte</value>
+  </data>
+  <data name="Car.Info.SavedLocationsMissing" xml:space="preserve">
+    <value>No saved charge locations were supplied by the provider.</value>
+  </data>
+  <data name="Car.Info.Segment.Access" xml:space="preserve">
+    <value>Access</value>
+  </data>
+  <data name="Car.Info.Segment.All" xml:space="preserve">
+    <value>All sections</value>
+  </data>
+  <data name="Car.Info.Segment.Battery" xml:space="preserve">
+    <value>Batterie</value>
+  </data>
+  <data name="Car.Info.Segment.Software" xml:space="preserve">
+    <value>Software</value>
+  </data>
+  <data name="Car.Info.Segment.Tyres" xml:space="preserve">
+    <value>Reifen</value>
+  </data>
+  <data name="Car.Info.ServiceDateMissing" xml:space="preserve">
+    <value>The vehicle did not report a day countdown</value>
+  </data>
+  <data name="Car.Info.ServiceDistanceMissing" xml:space="preserve">
+    <value>The vehicle did not report a distance to service</value>
+  </data>
+  <data name="Car.Info.ServiceForecast" xml:space="preserve">
+    <value>Service forecast</value>
+  </data>
+  <data name="Car.Info.ServiceForecastMissing" xml:space="preserve">
+    <value>A forecast needs a positive distance remaining and at least two odometer samples seven days apart</value>
+  </data>
+  <data name="Car.Info.ServiceIn" xml:space="preserve">
+    <value>in {0}</value>
+  </data>
+  <data name="Car.Info.ServiceMissing" xml:space="preserve">
+    <value>No service countdown or workshop was reported.</value>
+  </data>
+  <data name="Car.Info.ServiceTrigger" xml:space="preserve">
+    <value>Service trigger</value>
+  </data>
+  <data name="Car.Info.ShareReport" xml:space="preserve">
+    <value>Share vehicle report</value>
+  </data>
+  <data name="Car.Info.SoftwareMissing" xml:space="preserve">
+    <value>No software build or update state was reported.</value>
+  </data>
+  <data name="Car.Info.SoftwareVersionMissing" xml:space="preserve">
+    <value>The factory build did not report a software version</value>
+  </data>
+  <data name="Car.Info.Speed" xml:space="preserve">
+    <value>Geschwindigkeit</value>
+  </data>
+  <data name="Car.Info.StateOfCharge" xml:space="preserve">
+    <value>State of charge</value>
+  </data>
+  <data name="Car.Info.StateOfHealth" xml:space="preserve">
+    <value>State of health</value>
+  </data>
+  <data name="Car.Info.SteeringWheelHeating" xml:space="preserve">
+    <value>Steering wheel heating</value>
+  </data>
+  <data name="Car.Info.SwitchedOffReason" xml:space="preserve">
+    <value>This category is switched off</value>
+  </data>
+  <data name="Car.Info.Tailgate" xml:space="preserve">
+    <value>Heckklappe</value>
+  </data>
+  <data name="Car.Info.TimeToFull" xml:space="preserve">
+    <value>Time to full</value>
+  </data>
+  <data name="Car.Info.TimestampsMissing" xml:space="preserve">
+    <value>The provider did not report any timestamps</value>
+  </data>
+  <data name="Car.Info.TripComputer" xml:space="preserve">
+    <value>Trip Computer &amp; Odometer</value>
+  </data>
+  <data name="Car.Info.TripMissing" xml:space="preserve">
+    <value>No odometer, regen or precise-distance reading was supplied</value>
+  </data>
+  <data name="Car.Info.TyreGood" xml:space="preserve">
+    <value>Alles in Ordnung</value>
+  </data>
+  <data name="Car.Info.TyreNoWarnings" xml:space="preserve">
+    <value>Keine Warnungen gemeldet</value>
+  </data>
+  <data name="Car.Info.TyreWarning" xml:space="preserve">
+    <value>Pressure warning</value>
+  </data>
+  <data name="Car.Info.TyresMissing" xml:space="preserve">
+    <value>No tyre pressure or wear reading was supplied.</value>
+  </data>
+  <data name="Car.Info.Unlocked" xml:space="preserve">
+    <value>Entriegelt</value>
+  </data>
+  <data name="Car.Info.Update" xml:space="preserve">
+    <value>Update</value>
+  </data>
+  <data name="Car.Info.UpdateMissing" xml:space="preserve">
+    <value>The provider did not report an update state</value>
+  </data>
+  <data name="Car.Info.UsableCapacity" xml:space="preserve">
+    <value>Geschätzte nutzbare Kapazität</value>
+  </data>
+  <data name="Car.Info.UsableCapacityValue" xml:space="preserve">
+    <value>{0} kWh of {1} kWh reference</value>
+  </data>
+  <data name="Car.Info.VehicleHeading" xml:space="preserve">
+    <value>Vehicle heading</value>
+  </data>
+  <data name="Car.Info.Version" xml:space="preserve">
+    <value>Version</value>
+  </data>
+  <data name="Car.Info.View.Exterior" xml:space="preserve">
+    <value>Exterior view</value>
+  </data>
+  <data name="Car.Info.View.Interior" xml:space="preserve">
+    <value>Interior view</value>
+  </data>
+  <data name="Car.Info.Vin" xml:space="preserve">
+    <value>FIN</value>
+  </data>
+  <data name="Car.Info.VinLabel" xml:space="preserve">
+    <value>FIN</value>
+  </data>
+  <data name="Car.Info.VolvoCapabilities" xml:space="preserve">
+    <value>Volvo capability flags</value>
+  </data>
+  <data name="Car.Info.WarrantyCoveredUntil" xml:space="preserve">
+    <value>Covered until {0:d}</value>
+  </data>
+  <data name="Car.Info.WarrantyExpiredOn" xml:space="preserve">
+    <value>Expired on {0:d}</value>
+  </data>
+  <data name="Car.Info.WarrantyIncluded" xml:space="preserve">
+    <value>Included</value>
+  </data>
+  <data name="Car.Info.WarrantyMissing" xml:space="preserve">
+    <value>No warranty or protection record was reported.</value>
+  </data>
+  <data name="Car.Info.WarrantyNotIncluded" xml:space="preserve">
+    <value>Not included</value>
+  </data>
+  <data name="Car.Info.WarrantyPlan" xml:space="preserve">
+    <value>Planung</value>
+  </data>
+  <data name="Car.Info.WarrantyRemainingMissing" xml:space="preserve">
+    <value>Both the distance limit and an odometer reading are needed</value>
+  </data>
+  <data name="Car.Info.WarrantyStatus" xml:space="preserve">
+    <value>Status</value>
+  </data>
+  <data name="Car.Info.WasherFluid" xml:space="preserve">
+    <value>Waschwasser</value>
+  </data>
+  <data name="Car.Info.WasherMissing" xml:space="preserve">
+    <value>The car did not report washer fluid</value>
+  </data>
+  <data name="Car.Info.WeatherMissing" xml:space="preserve">
+    <value>The provider did not report ambient conditions for the vehicle.</value>
+  </data>
+  <data name="Car.Info.Windows" xml:space="preserve">
+    <value>Fenster</value>
+  </data>
+  <data name="Car.Info.Withheld" xml:space="preserve">
+    <value>Withheld</value>
+  </data>
+  <data name="Car.Info.WltpReference" xml:space="preserve">
+    <value>WLTP note</value>
+  </data>
+  <data name="Car.Info.WltpReferenceValue" xml:space="preserve">
+    <value>{0} electric WLTP reference</value>
+  </data>
+  <data name="Car.Info.Workshop" xml:space="preserve">
+    <value>Preferred workshop</value>
+  </data>
+  <data name="CarExport.BatteryPackSerial" xml:space="preserve">
+    <value>Seriennummer des Batteriepakets</value>
+  </data>
+  <data name="CarExport.DriveType" xml:space="preserve">
+    <value>Antriebsart</value>
+  </data>
+  <data name="CarExport.EnginePower" xml:space="preserve">
+    <value>Motorleistung</value>
+  </data>
+  <data name="CarExport.ExteriorPaint" xml:space="preserve">
+    <value>Außenlackierung</value>
+  </data>
+  <data name="CarExport.FactoryBuild" xml:space="preserve">
+    <value>Factory build</value>
+  </data>
+  <data name="CarExport.FactoryBuildDate" xml:space="preserve">
+    <value>Factory Build Date</value>
+  </data>
+  <data name="CarExport.FactoryBuildWeek" xml:space="preserve">
+    <value>Produktionswoche</value>
+  </data>
+  <data name="CarExport.FactoryContentCodes" xml:space="preserve">
+    <value>Werkseitige Ausstattungscodes</value>
+  </data>
+  <data name="CarExport.FactorySpecPno34" xml:space="preserve">
+    <value>Werksspezifikation (PNO34)</value>
+  </data>
+  <data name="CarExport.FuelType" xml:space="preserve">
+    <value>Kraftstoffart</value>
+  </data>
+  <data name="CarExport.GrossWeight" xml:space="preserve">
+    <value>Gesamtgewicht</value>
+  </data>
+  <data name="CarExport.InstalledSoftware" xml:space="preserve">
+    <value>Installierte Software</value>
+  </data>
+  <data name="CarExport.InternalVehicleId" xml:space="preserve">
+    <value>Internal Vehicle ID</value>
+  </data>
+  <data name="CarExport.Nickname" xml:space="preserve">
+    <value>Spitzname</value>
+  </data>
+  <data name="CarExport.Reader" xml:space="preserve">
+    <value>Reader</value>
+  </data>
+  <data name="CarExport.RegistrationNo" xml:space="preserve">
+    <value>Registration No</value>
+  </data>
+  <data name="CarExport.Transmission" xml:space="preserve">
+    <value>Getriebe</value>
+  </data>
+  <data name="CarFigureBattery.Text" xml:space="preserve">
+    <value>Battery, usable</value>
+  </data>
+  <data name="CarFigureDrive.Text" xml:space="preserve">
+    <value>Drive</value>
+  </data>
+  <data name="CarFigureExterior.Text" xml:space="preserve">
+    <value>Exterieur</value>
+  </data>
+  <data name="CarFigureGearbox.Text" xml:space="preserve">
+    <value>Gearbox</value>
+  </data>
+  <data name="CarFigureOdometer.Text" xml:space="preserve">
+    <value>Kilometerstand</value>
+  </data>
+  <data name="CarFigurePower.Text" xml:space="preserve">
+    <value>Leistung</value>
+  </data>
+  <data name="CarFigureRatedBattery" xml:space="preserve">
+    <value>Battery capacity</value>
+  </data>
+  <data name="CarFigureRegistration.Text" xml:space="preserve">
+    <value>Zulassung</value>
+  </data>
+  <data name="CarFigureUpholstery.Text" xml:space="preserve">
+    <value>Upholstery</value>
+  </data>
+  <data name="CarReadingTimesNote.Text" xml:space="preserve">
+    <value>Readings come from the car service. A missing reading is shown as not reported, never as zero.</value>
+  </data>
+  <data name="CarSectionBrakes.Text" xml:space="preserve">
+    <value>Brake pads</value>
+  </data>
+  <data name="CarSectionCapabilities.Text" xml:space="preserve">
+    <value>Vehicle capabilities</value>
+  </data>
+  <data name="CarSectionClimate.Text" xml:space="preserve">
+    <value>Cabin climate</value>
+  </data>
+  <data name="CarSectionConnectivity.Text" xml:space="preserve">
+    <value>Connectivity and wake</value>
+  </data>
+  <data name="CarSectionExterior.Text" xml:space="preserve">
+    <value>Exterior and styling</value>
+  </data>
+  <data name="CarSectionFluids.Text" xml:space="preserve">
+    <value>Fluids</value>
+  </data>
+  <data name="CarSectionIdentity.Text" xml:space="preserve">
+    <value>Factory build &amp; identity</value>
+  </data>
+  <data name="CarSectionInterior.Text" xml:space="preserve">
+    <value>Interior and cabin</value>
+  </data>
+  <data name="CarSectionJump.HelpText" xml:space="preserve">
+    <value>Choose a section to jump to</value>
+  </data>
+  <data name="CarSectionLighting.Text" xml:space="preserve">
+    <value>Lighting</value>
+  </data>
+  <data name="CarSectionOpenings.Text" xml:space="preserve">
+    <value>Doors &amp; openings</value>
+  </data>
+  <data name="CarSectionParking.Text" xml:space="preserve">
+    <value>Parking and access</value>
+  </data>
+  <data name="CarSectionPowertrain.Text" xml:space="preserve">
+    <value>Powertrain and specs</value>
+  </data>
+  <data name="CarSectionReadingTimes.Text" xml:space="preserve">
+    <value>Reading times</value>
+  </data>
+  <data name="CarSectionService.Text" xml:space="preserve">
+    <value>Service</value>
+  </data>
+  <data name="CarSectionSoftware.Text" xml:space="preserve">
+    <value>Software</value>
+  </data>
+  <data name="CarSectionTyres.Text" xml:space="preserve">
+    <value>Reifen</value>
+  </data>
+  <data name="CarSectionWarranty.Text" xml:space="preserve">
+    <value>Warranty and protection</value>
+  </data>
+  <data name="CarSectionWeather.Text" xml:space="preserve">
+    <value>Ambient conditions</value>
+  </data>
+  <data name="CarTyreLow.Text" xml:space="preserve">
+    <value>low</value>
+  </data>
+  <data name="NowDepartureDate" xml:space="preserve">
+    <value>Departure {0}, {1}</value>
+  </data>
+  <data name="NowDepartureToday" xml:space="preserve">
+    <value>Departure {0} today</value>
+  </data>
+  <data name="NowDepartureTomorrow" xml:space="preserve">
+    <value>Departure {0} tomorrow</value>
+  </data>
+  <data name="QuickControlAccepted" xml:space="preserve">
+    <value>The car service accepted this. Hisingen cannot confirm it from the car.</value>
+  </data>
+  <data name="QuickControlNotConfirmed" xml:space="preserve">
+    <value>The car did not confirm this. Check the car before sending it again.</value>
   </data>
   <data name="Settings.Updates.NoChannel" xml:space="preserve">
     <value>Install Hisingen through its App Installer update channel to check for updates here.</value>

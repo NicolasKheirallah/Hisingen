@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text;
 using Hisingen.Domain;
 
+using Hisingen.App.Platform;
 namespace Hisingen.App.Views.Car;
 
 /// <summary>
@@ -126,35 +127,35 @@ public static class CarInfoExporter
         ArgumentNullException.ThrowIfNull(input);
         var rows = new List<(string Field, string Value, string Source)>
         {
-            ("Model", Join(input.ModelName, input.ModelYear), "Factory build"),
-            ("Nickname", input.Nickname ?? string.Empty, "Reader"),
-            ("VIN", input.Redact ? string.Empty : input.Vin, "Factory build"),
-            ("Registration No", input.Redact ? string.Empty : input.RegistrationNumber ?? string.Empty,
-                "Factory build"),
-            ("Internal Vehicle ID",
+            ("Model", Join(input.ModelName, input.ModelYear), AppStrings.Get("CarExport.FactoryBuild", "Factory build")),
+            (AppStrings.Get("CarExport.Nickname", "Nickname"), input.Nickname ?? string.Empty, AppStrings.Get("CarExport.Reader", "Reader")),
+            ("VIN", input.Redact ? string.Empty : input.Vin, AppStrings.Get("CarExport.FactoryBuild", "Factory build")),
+            (AppStrings.Get("CarExport.RegistrationNo", "Registration No"), input.Redact ? string.Empty : input.RegistrationNumber ?? string.Empty,
+                AppStrings.Get("CarExport.FactoryBuild", "Factory build")),
+            (AppStrings.Get("CarExport.InternalVehicleId", "Internal Vehicle ID"),
                 input.Redact ? string.Empty : input.InternalVehicleIdentifier ?? string.Empty,
-                "Factory build"),
-            ("Factory Spec (PNO34)", input.FactorySpecificationCode ?? string.Empty, "Factory build"),
-            ("Factory Build Week", input.BuildWeek ?? string.Empty, "Factory build"),
-            ("Factory Build Date",
+                AppStrings.Get("CarExport.FactoryBuild", "Factory build")),
+            (AppStrings.Get("CarExport.FactorySpecPno34", "Factory Spec (PNO34)"), input.FactorySpecificationCode ?? string.Empty, AppStrings.Get("CarExport.FactoryBuild", "Factory build")),
+            (AppStrings.Get("CarExport.FactoryBuildWeek", "Factory Build Week"), input.BuildWeek ?? string.Empty, AppStrings.Get("CarExport.FactoryBuild", "Factory build")),
+            (AppStrings.Get("CarExport.FactoryBuildDate", "Factory Build Date"),
                 input.BuildDate?.ToString("d", CultureInfo.CurrentCulture) ?? string.Empty, "Factory build"),
             ("Market", input.Market ?? string.Empty, "Factory build"),
-            ("Exterior Paint", input.ExteriorColour ?? string.Empty, "Factory build"),
+            (AppStrings.Get("CarExport.ExteriorPaint", "Exterior Paint"), input.ExteriorColour ?? string.Empty, "Factory build"),
             ("Upholstery", input.Upholstery ?? string.Empty, "Factory build"),
-            ("Drive Type", input.DriveType ?? string.Empty, "Factory build"),
-            ("Engine Power",
+            (AppStrings.Get("CarExport.DriveType", "Drive Type"), input.DriveType ?? string.Empty, "Factory build"),
+            (AppStrings.Get("CarExport.EnginePower", "Engine Power"),
                 input.EnginePowerKw is { } power
                     ? power.ToString("0.#", CultureInfo.CurrentCulture) + " kW" : string.Empty,
                 "Factory build"),
-            ("Transmission", input.Gearbox ?? string.Empty, "Factory build"),
-            ("Gross Weight",
+            (AppStrings.Get("CarExport.Transmission", "Transmission"), input.Gearbox ?? string.Empty, "Factory build"),
+            (AppStrings.Get("CarExport.GrossWeight", "Gross Weight"),
                 input.GrossWeightKg is { } weight
                     ? weight.ToString("N0", CultureInfo.CurrentCulture) + " kg" : string.Empty,
                 "Factory build"),
-            ("Fuel Type", input.FuelType ?? string.Empty, "Factory build"),
-            ("Battery Pack Serial", input.BatterySerial ?? string.Empty, "GetMyCars"),
-            ("Installed Software", input.SoftwareVersion ?? string.Empty, "GetMyCars"),
-            ("Factory Content Codes", input.ContentCodes is { Count: > 0 } codes
+            (AppStrings.Get("CarExport.FuelType", "Fuel Type"), input.FuelType ?? string.Empty, "Factory build"),
+            (AppStrings.Get("CarExport.BatteryPackSerial", "Battery Pack Serial"), input.BatterySerial ?? string.Empty, "GetMyCars"),
+            (AppStrings.Get("CarExport.InstalledSoftware", "Installed Software"), input.SoftwareVersion ?? string.Empty, "GetMyCars"),
+            (AppStrings.Get("CarExport.FactoryContentCodes", "Factory Content Codes"), input.ContentCodes is { Count: > 0 } codes
                 ? string.Join(" · ", codes) : string.Empty, "GetMyCars")
         };
         foreach (var detail in input.Equipment ?? [])

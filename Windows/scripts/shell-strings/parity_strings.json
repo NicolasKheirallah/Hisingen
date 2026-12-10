@@ -1,0 +1,12 @@
+{
+  "Parity.BroadcastIsNotAvailableInThisBuild": "Broadcast is not available in this build.",
+  "Parity.NoConnectedVehiclesAreAvailableForABroadcast": "No connected vehicles are available for a broadcast.",
+  "Parity.NotificationsAreNotAvailableInThisBuild": "Notifications are not available in this build.",
+  "Parity.SelectAVehicleBeforeImportingHistory": "Select a vehicle before importing history.",
+  "Parity.ThatBackupActionIsNotSupported": "That backup action is not supported.",
+  "Parity.TheRuleRanNow": "The rule ran now.",
+  "Parity.TheRuleWasNotSent": "The rule was not sent: ",
+  "Parity.ThereIsNoLocalDatabaseToBackUpYet": "There is no local database to back up yet.",
+  "Parity.ThisRuleIsNoLongerSaved": "This rule is no longer saved.",
+  "Parity.ThisRuleIsTurnedOff": "This rule is turned off."
+}

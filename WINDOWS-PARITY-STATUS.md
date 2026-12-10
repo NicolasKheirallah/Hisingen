@@ -161,7 +161,7 @@ providers PASS (deterministic), changelog/docs PASS.
 | Changelog fragments | `python Scripts/changelog.py check`: 252 OK |
 | Docs links | `python Scripts/check-docs-links.py`: 107 files OK |
 | Localization resources | `python Scripts/check-localization.py`: key parity, uniqueness and untranslated ratchet passed |
-| Literal audit | `python Scripts/verify-windows-l10n.py`: **FAIL**, 322 genuine copy/label literals remain after exempting identifiers and units; keying and translating them is L10N-01/02 |
+| Literal audit | `python Scripts/verify-windows-l10n.py`: **FAIL**, 181 genuine copy/label literals remain after exempting identifiers and units; keying and translating them is L10N-01/02 |
 | Formatting | `dotnet format --verify-no-changes --severity warn`: pass (workspace-load warning only) |
 | P0 gate | Domain 55/55, Persistence 193/193 |
 | Live probes | Polestar, Tibber, NexBlue and Perific 4/4 passed |
@@ -170,9 +170,10 @@ providers PASS (deterministic), changelog/docs PASS.
 
 - **L10N-01/02/04..06 remain open.** The literal audit now recognises the app's
   `Func<string, string, string>` localizer delegates and exempts identifiers, wire values,
-  resource keys, file names, unit formats and SQL from copy (970 → 322 findings; the audit's own
-  regression tests pass). The remaining 322 are genuine export headers, labels and notices. Moving
-  them to resource keys is the L10N-01/02 resource pass; translating them needs the 15-locale
+  resource keys, file names, unit formats and switch arms from copy (970 → 181 findings; the
+  audit's own regression tests pass). The Log and Car export tables and Log summary formats are
+  keyed; the remaining 181 are labels and notices in the other surfaces. Moving them to resource
+  keys is the rest of the L10N-01/02 resource pass; translating them needs the 15-locale
   translator/native review. Wind/visibility/trip-speed/pressure chart-axis units and the
   notification/report copy also still need the L10N-04/05 locale matrix. The key-parity and
   untranslated ratchet currently passes at its baseline.

@@ -143,6 +143,16 @@ IDENTIFIER_VALUES = frozenset({
     "trigger", "trip", "true", "wallbox", "warranty", "weather", "weekdays", "wide",
     "window",
 })
+
+# Non-copy fragments and magic values that are still part of a composed key, file name, host
+# or protocol. Kept explicit so a new sentence cannot hide behind a prefix.
+NON_COPY_FRAGMENTS = frozenset({
+    "_account", "direct_charger_", "planner-autostart|{scope.Provider}|{scope.AccountId}|"
+    "{scope.Vin}|", "price ", "info-", "manual-", "-render", "hisingen-",
+    "hero-{Guid.NewGuid():N}{ExtensionOf(uri)}", "api.open-meteo.com",
+    "web-api.tp.entsoe.eu", "conve:lock", "conve:unlock", "conve:honk_flash",
+    "SQLite format 3", "True",
+})
 UPPER_IDENTIFIER_RE = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_?\Z")
 KEBAB_IDENTIFIER_RE = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)+\Z")
 CAMEL_IDENTIFIER_RE = re.compile(r"[a-z][a-z0-9]*(?:[A-Z][a-z0-9]*)+\Z")
@@ -156,7 +166,11 @@ FILE_EXTENSION_RE = re.compile(r"(?:\.[A-Za-z0-9]+)+\Z")
 NUMBER_UNIT_RE = re.compile(
     r"\d+(?:[.,]\d+)?\s*(?:min|h|s|km|mi|m|kg|kW|kWh|A|V|%|\u00b0C|\u00b0F|kPa|psi|bar|L)\Z"
 )
-SQL_STATEMENT_RE = re.compile(r"\b(?:SELECT|INSERT|UPDATE|DELETE|PRAGMA|CREATE|ALTER)\b", re.IGNORECASE)
+SQL_STATEMENT_RE = re.compile(
+    r"^\s*(?:SELECT\b.+?\bFROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|"
+    r"PRAGMA\s+\w+|CREATE\s+(?:TABLE|INDEX|VIEW)|ALTER\s+TABLE)\b",
+    re.IGNORECASE | re.DOTALL,
+)
 
 # A format string may contain only placeholders, numbers, punctuation and unit tokens.
 UNIT_TOKENS = frozenset({
@@ -191,7 +205,12 @@ def unescape(text: str) -> str:
 
 def exempt(value: str) -> bool:
     text = value.strip()
-    if not text or text in EXACT_ALLOWED or text.casefold() in {v.casefold() for v in EXACT_ALLOWED}:
+    if (
+        not text
+        or text in EXACT_ALLOWED
+        or text.casefold() in {v.casefold() for v in EXACT_ALLOWED}
+        or text in NON_COPY_FRAGMENTS
+    ):
         return True
     if not FORMAT_ONLY_RE.sub("", text):
         return True
@@ -264,7 +283,7 @@ def scan_csharp(text: str):
             value = raw[3:-3]
         else:
             value = unescape(raw[1:-1])
-        literals.append((value, text.count("\n", 0, start) + 1, start))
+        literals.append((value, text.count("\n", 0, start) + 1, start, end))
         blank(chars, start, end)
 
     while index < length:
@@ -384,8 +403,13 @@ def audit_csharp(path: Path, findings: dict[str, list[str]]) -> None:
     spans.extend(paren_spans(syntax, re.compile(r"\b(?:DllImport|LibraryImport)\s*\(")))
     spans.extend(call_spans(syntax, set(NON_COPY_IDENTIFIER_CALLS)))
     relative = path.relative_to(ROOT).as_posix()
-    for value, line, start in literals:
+    for value, line, start, end in literals:
         if not candidate(value):
+            continue
+        # A case label or switch-expression arm is a matched value, never displayed copy.
+        prefix = syntax[max(0, start - 8):start]
+        suffix = syntax[end:end + 4].lstrip()
+        if re.search(r"\bcase\s*$", prefix) or suffix.startswith("=>"):
             continue
         if any(opening <= start <= closing for opening, closing in spans):
             continue

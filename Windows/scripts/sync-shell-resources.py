@@ -38,6 +38,7 @@ LOG_PAGE_STRINGS = load_table("log_page_strings")
 CAR_PAGE_STRINGS = load_table("car_page_strings")
 SETTINGS_PAGE_STRINGS = load_table("settings_page_strings")
 ONBOARDING_AUTOMATION_STRINGS = load_table("onboarding_automation_strings")
+PARITY_STRINGS = load_table("parity_strings")
 CARD_NAME_SOURCES = load_table("card_name_sources")
 
 
@@ -203,6 +204,7 @@ def resources(locale, source):
         *((name, localized_value(locale, source, value)) for name, value in REDESIGN_STRINGS.items()),
         *((name, localized_value(locale, source, value)) for name, value in SETTINGS_AGENT_STRINGS.items()),
         *((name, localized_value(locale, source, value)) for name, value in ONBOARDING_AUTOMATION_STRINGS.items()),
+        *((name, localized_value(locale, source, value)) for name, value in PARITY_STRINGS.items()),
         *((name, localized_value(locale, source, value)) for name, value in SHELL_AGENT_STRINGS.items()),
         *((name, localized_value(locale, source, value)) for name, value in TRAY_MENU_STRINGS.items()),
         *((name, localized_value(locale, source, value)) for name, value in COMPACT_FLYOUT_STRINGS.items()),

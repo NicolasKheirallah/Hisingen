@@ -254,11 +254,15 @@ public sealed partial class LogPage
         if (split.WeekdayDayCount > 0 || split.WeekendDayCount > 0)
         {
             card.AddRow(Text("LogWeekdayDistance", "Weekday average"),
-                format.FormatDistance(split.WeekdayKmPerDay) + " / day",
-                split.WeekdayTripCount.ToString(CultureInfo.CurrentCulture) + " trips");
+                string.Format(CultureInfo.CurrentCulture, Text("LogSummaryPerDay", "{0} / day"),
+                    format.FormatDistance(split.WeekdayKmPerDay)),
+                string.Format(CultureInfo.CurrentCulture, Text("LogSummaryTrips", "{0} trips"),
+                    split.WeekdayTripCount.ToString(CultureInfo.CurrentCulture)));
             card.AddRow(Text("LogWeekendDistance", "Weekend average"),
-                format.FormatDistance(split.WeekendKmPerDay) + " / day",
-                split.WeekendTripCount.ToString(CultureInfo.CurrentCulture) + " trips");
+                string.Format(CultureInfo.CurrentCulture, Text("LogSummaryPerDay", "{0} / day"),
+                    format.FormatDistance(split.WeekendKmPerDay)),
+                string.Format(CultureInfo.CurrentCulture, Text("LogSummaryTrips", "{0} trips"),
+                    split.WeekendTripCount.ToString(CultureInfo.CurrentCulture)));
         }
 
         var busiest = HistoryInsights.TripsByHourOfDay(rangeTrips, format.HomeZone)
@@ -269,7 +273,8 @@ public sealed partial class LogPage
         {
             card.AddRow(Text("LogBusiestHour", "Busiest departure hour"),
                 busiest.Hour.ToString("00", CultureInfo.InvariantCulture) + ":00",
-                busiest.TripCount.ToString(CultureInfo.CurrentCulture) + " trips");
+                string.Format(CultureInfo.CurrentCulture, Text("LogSummaryTrips", "{0} trips"),
+                    busiest.TripCount.ToString(CultureInfo.CurrentCulture)));
         }
 
         if (HistoryInsights.LongestTrip(rangeTrips) is { } longest)
@@ -299,9 +304,11 @@ public sealed partial class LogPage
         if (HistoryInsights.TemperatureConsumptionSlope(rangeTrips) is { } slope)
         {
             card.AddRow(Text("LogColdPenalty", "Cold-weather effect"),
-                slope.PercentPer10DegreesColder.ToString("0.0", CultureInfo.CurrentCulture)
-                    + " % / 10 °C colder",
-                slope.ObservationCount.ToString(CultureInfo.CurrentCulture) + " trips");
+                string.Format(CultureInfo.CurrentCulture,
+                    Text("LogSummaryColdPenalty", "{0} % / 10 °C colder"),
+                    slope.PercentPer10DegreesColder.ToString("0.0", CultureInfo.CurrentCulture)),
+                string.Format(CultureInfo.CurrentCulture, Text("LogSummaryTrips", "{0} trips"),
+                    slope.ObservationCount.ToString(CultureInfo.CurrentCulture)));
         }
 
         return card;
@@ -354,8 +361,12 @@ public sealed partial class LogPage
             if (drain.PercentPerDay is { } perDay)
             {
                 card.AddRow(Text("LogParkedDrain", "Parked drain"),
-                    perDay.ToString("0.0", CultureInfo.CurrentCulture) + " % / day",
-                    drain.ObservedHours.ToString("0.#", CultureInfo.CurrentCulture) + " h observed");
+                    string.Format(CultureInfo.CurrentCulture,
+                        Text("LogSummaryPercentPerDay", "{0} % / day"),
+                        perDay.ToString("0.0", CultureInfo.CurrentCulture)),
+                    string.Format(CultureInfo.CurrentCulture,
+                        Text("LogSummaryHoursObserved", "{0} h observed"),
+                        drain.ObservedHours.ToString("0.#", CultureInfo.CurrentCulture)));
             }
         }
 
@@ -398,10 +409,12 @@ public sealed partial class LogPage
             var latestEnergy = energySplit[^1];
             card.AddRow(Text("LogMonthlyEnergySplit", "Energy use by month"),
                 latestEnergy.Month.ToString("MMM yyyy", CultureInfo.CurrentCulture),
-                format.FormatEnergy(latestEnergy.Driving) + " driving · "
-                    + format.FormatEnergy(latestEnergy.Climate) + " climate · "
-                    + format.FormatEnergy(latestEnergy.Battery) + " battery · "
-                    + format.FormatEnergy(latestEnergy.Other) + " other");
+                string.Format(CultureInfo.CurrentCulture,
+                    Text("LogSummaryEnergySplit", "{0} driving · {1} climate · {2} battery · {3} other"),
+                    format.FormatEnergy(latestEnergy.Driving),
+                    format.FormatEnergy(latestEnergy.Climate),
+                    format.FormatEnergy(latestEnergy.Battery),
+                    format.FormatEnergy(latestEnergy.Other)));
         }
 
         var normalised = HistoryInsights.MonthlyNormalisedConsumption(
@@ -418,7 +431,9 @@ public sealed partial class LogPage
         if (context.Coverage is { ExpectedDays: > 0 } coverage)
         {
             card.AddRow(Text("LogRecordingCoverage", "Recording coverage"),
-                coverage.SampledDays + " / " + coverage.ExpectedDays + " days",
+                string.Format(CultureInfo.CurrentCulture,
+                    Text("LogSummaryCoverage", "{0} / {1} days"),
+                    coverage.SampledDays, coverage.ExpectedDays),
                 coverage.ConfidenceNote);
         }
 
@@ -432,9 +447,11 @@ public sealed partial class LogPage
         if (coverageHours.Count > 0)
         {
             card.AddRow(Text("LogRecordingCoverageHours", "Recorded hours"),
-                (coverageHours.Average(day => day.Hours)).ToString("0.0", CultureInfo.CurrentCulture)
-                    + " h / day",
-                coverageHours.Count.ToString(CultureInfo.CurrentCulture) + " days");
+                string.Format(CultureInfo.CurrentCulture,
+                    Text("LogSummaryHoursPerDay", "{0} h / day"),
+                    coverageHours.Average(day => day.Hours).ToString("0.0", CultureInfo.CurrentCulture)),
+                string.Format(CultureInfo.CurrentCulture, Text("LogSummaryDays", "{0} days"),
+                    coverageHours.Count.ToString(CultureInfo.CurrentCulture)));
         }
 
         if (context.SoftwareChanges.Count > 0)
@@ -454,7 +471,8 @@ public sealed partial class LogPage
                 filterNow) is { } outlook)
         {
             card.AddRow(Text("LogBatteryWarranty", "Battery warranty distance"),
-                format.FormatDistance(outlook.KilometresLeft) + " left",
+                string.Format(CultureInfo.CurrentCulture, Text("LogSummaryLeft", "{0} left"),
+                    format.FormatDistance(outlook.KilometresLeft)),
                 outlook.ReachesLimitOn is { } reaches ? When(reaches) : null);
         }
 
@@ -538,8 +556,10 @@ public sealed partial class LogPage
         card.AddRow(
             Text("LogTyreLeakPosition", "Possible slow leak"),
             HistoryInsights.TyrePositionLabel(leak.Position),
-            format.FormatPressure(leak.DropKilopascals) + " over "
-                + leak.Span.TotalDays.ToString("0", CultureInfo.CurrentCulture) + " days");
+            string.Format(CultureInfo.CurrentCulture,
+                Text("LogSummaryPressureOverDays", "{0} over {1} days"),
+                format.FormatPressure(leak.DropKilopascals),
+                leak.Span.TotalDays.ToString("0", CultureInfo.CurrentCulture)));
         return card;
     }
 
@@ -582,8 +602,11 @@ public sealed partial class LogPage
         if (HistoryInsights.FilterLifeEstimate(readings) is { } filter)
         {
             card.AddRow(Text("LogFilterLife", "Cabin filter life"),
-                filter.DaysRemaining.ToString("0", CultureInfo.CurrentCulture) + " days",
-                filter.PercentPerDay.ToString("0.0#", CultureInfo.CurrentCulture) + " % / day");
+                string.Format(CultureInfo.CurrentCulture, Text("LogSummaryDays", "{0} days"),
+                    filter.DaysRemaining.ToString("0", CultureInfo.CurrentCulture)),
+                string.Format(CultureInfo.CurrentCulture,
+                    Text("LogSummaryPercentPerDay", "{0} % / day"),
+                    filter.PercentPerDay.ToString("0.0#", CultureInfo.CurrentCulture)));
         }
 
         return card;
@@ -612,7 +635,9 @@ public sealed partial class LogPage
         if (points.Count >= 3 && HistoryInsights.BatteryHealthTrendSlope(points) is { } slope)
         {
             card.AddRow(Text("LogBatteryHealthSlope", "Trend"),
-                slope.ToString("+0.00;-0.00;0.00", CultureInfo.CurrentCulture) + " % / 10,000 km");
+                string.Format(CultureInfo.CurrentCulture,
+                    Text("LogSummaryPerTenThousandKm", "{0} % / 10,000 km"),
+                    slope.ToString("+0.00;-0.00;0.00", CultureInfo.CurrentCulture)));
         }
 
         return card;
@@ -629,10 +654,10 @@ public sealed partial class LogPage
 
     private static string TimeOfDayLabel(TimeOfDayBucket bucket) => bucket switch
     {
-        TimeOfDayBucket.Night => "Night",
-        TimeOfDayBucket.Morning => "Morning",
-        TimeOfDayBucket.Afternoon => "Afternoon",
-        _ => "Evening"
+        TimeOfDayBucket.Night => Text("LogTimeNight", "Night"),
+        TimeOfDayBucket.Morning => Text("LogTimeMorning", "Morning"),
+        TimeOfDayBucket.Afternoon => Text("LogTimeAfternoon", "Afternoon"),
+        _ => Text("LogTimeEvening", "Evening")
     };
 
     private string Power(double value) =>

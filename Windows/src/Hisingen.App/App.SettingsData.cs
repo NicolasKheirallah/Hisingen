@@ -360,7 +360,7 @@ public sealed partial class App
                         .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
                     if (existing.Count == 0)
                     {
-                        return SettingsActionResult.Fail("There is no local database to back up yet.");
+                        return SettingsActionResult.Fail(AppStrings.Get("Parity.ThereIsNoLocalDatabaseToBackUpYet", "There is no local database to back up yet."));
                     }
 
                     var manifest = await Task.Run(() => LocalDataBackup.Export(args.Path, existing));
@@ -406,7 +406,7 @@ public sealed partial class App
                     if (history is not { } historyStore || trips is not { } tripStore
                         || session?.SelectedScope() is not { } scope)
                     {
-                        return SettingsActionResult.Fail("Select a vehicle before importing history.");
+                        return SettingsActionResult.Fail(AppStrings.Get("Parity.SelectAVehicleBeforeImportingHistory", "Select a vehicle before importing history."));
                     }
 
                     var json = await File.ReadAllTextAsync(args.Path);
@@ -445,7 +445,7 @@ public sealed partial class App
                     return MaintenanceResult(checkpoints, SettingsBackupAction.Checkpoint);
 
                 default:
-                    return SettingsActionResult.Fail("That backup action is not supported.");
+                    return SettingsActionResult.Fail(AppStrings.Get("Parity.ThatBackupActionIsNotSupported", "That backup action is not supported."));
             }
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException
@@ -777,12 +777,12 @@ public sealed partial class App
             .FirstOrDefault(rule => string.Equals(rule.Id, args.Rule.Id, StringComparison.Ordinal));
         if (saved is null)
         {
-            return SettingsActionResult.Fail("This rule is no longer saved.");
+            return SettingsActionResult.Fail(AppStrings.Get("Parity.ThisRuleIsNoLongerSaved", "This rule is no longer saved."));
         }
 
         if (!saved.Enabled)
         {
-            return SettingsActionResult.Fail("This rule is turned off.");
+            return SettingsActionResult.Fail(AppStrings.Get("Parity.ThisRuleIsTurnedOff", "This rule is turned off."));
         }
 
         try
@@ -814,13 +814,13 @@ public sealed partial class App
             var result = await automation.RunNowAsync(saved, context, at);
             if (result.Sent)
             {
-                return SettingsActionResult.Ok("The rule ran now.");
+                return SettingsActionResult.Ok(AppStrings.Get("Parity.TheRuleRanNow", "The rule ran now."));
             }
 
             var reason = string.IsNullOrWhiteSpace(result.Reason)
                 ? AutomationHost.ReadinessReason(result.Readiness)
                 : result.Reason;
-            return SettingsActionResult.Fail("The rule was not sent: " + reason);
+            return SettingsActionResult.Fail(AppStrings.Get("Parity.TheRuleWasNotSent", "The rule was not sent: ") + reason);
         }
         catch (Exception exception)
         {
@@ -840,12 +840,12 @@ public sealed partial class App
             .ToArray() ?? [];
         if (targets.Length == 0)
         {
-            return SettingsActionResult.Fail("No connected vehicles are available for a broadcast.");
+            return SettingsActionResult.Fail(AppStrings.Get("Parity.NoConnectedVehiclesAreAvailableForABroadcast", "No connected vehicles are available for a broadcast."));
         }
 
         if (automation is null)
         {
-            return SettingsActionResult.Fail("Broadcast is not available in this build.");
+            return SettingsActionResult.Fail(AppStrings.Get("Parity.BroadcastIsNotAvailableInThisBuild", "Broadcast is not available in this build."));
         }
 
         var report = await automation.BroadcastAsync(rule, targets, context, at);
@@ -912,7 +912,7 @@ public sealed partial class App
 
         if (notifications is null)
         {
-            return SettingsActionResult.Fail("Notifications are not available in this build.");
+            return SettingsActionResult.Fail(AppStrings.Get("Parity.NotificationsAreNotAvailableInThisBuild", "Notifications are not available in this build."));
         }
 
         var occurrence = due[0];
