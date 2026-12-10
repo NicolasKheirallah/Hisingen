@@ -205,7 +205,7 @@ extension ChargingSessionLedger {
     }
 
     private func shouldThinPausedSample(sessionId: String, observation: ChargingSessionObservation) -> Bool {
-        let last: (Date, Double)? = (try? sql.query(sql: "SELECT timestamp, soc FROM charging_samples WHERE session_id = ? ORDER BY timestamp DESC LIMIT 1;") { stmt in
+        let last: (Date, Double)? = (try? sql.readQuery(sql: "SELECT timestamp, soc FROM charging_samples WHERE session_id = ? ORDER BY timestamp DESC LIMIT 1;") { stmt in
             try stmt.bindText(sessionId, at: 1)
         } process: { stmt -> (Date, Double)? in
             guard try stmt.stepOrThrow(), let ts = stmt.columnDate(at: 0), let soc = stmt.columnDouble(at: 1) else { return nil }
@@ -217,7 +217,7 @@ extension ChargingSessionLedger {
     }
 
     private func enforceSampleCap(sessionId: String) {
-        let count: Int = (try? sql.query(sql: "SELECT COUNT(*) FROM charging_samples WHERE session_id = ?;") { stmt in
+        let count: Int = (try? sql.readQuery(sql: "SELECT COUNT(*) FROM charging_samples WHERE session_id = ?;") { stmt in
             try stmt.bindText(sessionId, at: 1)
         } process: { stmt -> Int in
             guard try stmt.stepOrThrow() else { return 0 }

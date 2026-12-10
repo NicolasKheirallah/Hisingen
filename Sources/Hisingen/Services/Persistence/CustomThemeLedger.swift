@@ -14,7 +14,7 @@ final class CustomThemeLedger: @unchecked Sendable {
 
     func all() -> [CustomThemeDefinition] {
         do {
-            return try db.query(sql: "SELECT definition FROM custom_themes ORDER BY created_at, id;") { _ in } process: { stmt in
+            return try db.readQuery(sql: "SELECT definition FROM custom_themes ORDER BY created_at, id;") { _ in } process: { stmt in
                 var out: [CustomThemeDefinition] = []
                 let decoder = JSONDecoder()
                 while try stmt.stepOrThrow() {
