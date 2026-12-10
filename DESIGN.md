@@ -16,7 +16,7 @@ Three principles hold the rest together. Strip away anything that delays reading
 
 ## Surfaces and palette
 
-Monochrome Precision is the base palette: `#FFFFFF` and `#000000` canvases, a `#666666` secondary, a 12 % hairline, and a `#EFEFEF` studio fill (`#1A1A1A` in dark) for control cards and notices. Nothing inside the panel rounds, casts a shadow, or uses a gradient. The macOS window owns the corners.
+Monochrome Precision is the base palette: `#FFFFFF` and `#000000` canvases, a `#666666` secondary, a 12 % hairline, and a `#EFEFEF` studio fill (`#1A1A1A` in dark) for control cards and notices. Panel surfaces do not round, cast a shadow, or use a gradient, and the macOS window owns the corners. Three exceptions are deliberate and sit outside panel surfaces: floating overlays such as the command palette may round and cast a shadow; chart series and gauge fills may use area fills and glows to encode data; vehicle artwork may carry its render shadow and glow. Sections inside a tab are not surfaces: they sit directly on the canvas, divided by hairlines. The Now control cards are the deliberate exception, square cards on the studio fill. The panel draws no glass or material surface; translucency belongs to the system chrome around it.
 
 | Palette | Light canvas | Dark canvas | Accent, light | Accent, dark |
 |---|---|---|---|---|
@@ -81,16 +81,16 @@ Settings keeps account permissions and vehicle-specific references in Accounts, 
 
 Every control card on Now moves for a reason. The cards arrive in reading order with a short opacity stagger, capped so a long selection does not keep the last one waiting. A value that changes rolls instead of swapping, and a symbol that changes (lock to unlock) is replaced. While a command waits for the car the card's symbol pulses, which keeps control latency visible. Two states earn a continuous motion, and only while they last: the fan turns while climate runs, and the symbol breathes slowly while the car charges or the air is being cleaned. Continuous motion stops under Reduce Motion and while the panel is hidden.
 
-The keyboard reaches the whole panel. ⌘1 to ⌘9 select the first nine tabs, ⌘R refreshes telemetry, and ⌘, opens Settings. ⌃⌥P toggles the panel, and ⌃⌥[ and ⌃⌥] or ⌃⌥1 to ⌃⌥9 change car. The ⌃⌥ keys also work while another app is active once macOS has granted the permission.
+The keyboard reaches the whole panel. ⌘1 to ⌘9 select the first nine tabs, ⌘R refreshes telemetry, and ⌘, opens Settings. ⌘K opens the command palette (navigation, vehicle switching, and remote commands through the same gates as the cards). ⌃⌥P toggles the panel, ⌃⌥[ and ⌃⌥] or ⌃⌥1 to ⌃⌥9 change car, and ⌃⌥D opens the detached dashboard window. The ⌃⌥ keys also work while another app is active once macOS has granted the permission; the global bindings are editable in Settings, which shows whether Accessibility trust is granted.
 
-The reader chooses which of the nine control cards show on Now, and can hide and reorder tabs and the items inside them. Settings → Features controls which data Hisingen requests. Moving or hiding a card does not change that permission. The Now cards keep one fixed order: Locks, Climate, Charging, Charge Limit, Current Limit, Air Cleaning, Windows, Honk & Flash, Tailgate.
+The reader chooses which of the nine control cards show on Now, and can hide and reorder tabs and the items inside them. Settings → Features controls which data Hisingen requests. Moving or hiding a card does not change that permission. The Now cards draw in the order the reader chose: Locks, Climate, Charging, Charge Limit, Current Limit, Air Cleaning, Windows, Honk & Flash, Tailgate by default.
 
 ### Open candidates
 
-Neither of these is decided or built. Do not implement either without a decision from the owner.
+One open candidate remains. Do not implement it without a decision from the owner.
 
 - **Shortcuts for the three frequent actions.** Lock, climate, and charging are what readers do most, and none has a shortcut. A shortcut would send a command to the car from a keystroke. It needs the same capability gate the cards use today, and a decision on whether a keystroke should ask before it sends, since remote commands show no confirmation dialog now.
-- **Reorderable Now cards.** The tab composition screen already has reorder controls that work by drag and by button. Reusing them would let a card keep the place the reader gave it.
+Reorderable Now cards shipped: the reader's pick order in Tabs & Cards is the draw order on Now.
 
 ## Brand boundary
 

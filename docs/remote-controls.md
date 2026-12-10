@@ -103,6 +103,22 @@ or from the banner that appears if a command needs it. If authorization fails, t
 the step that failed. See which grant each command uses in the
 [Polestar command mappings](api/field-mappings.md#polestar-which-call-carries-each-command).
 
+## Confirmation by surface
+
+Every surface reaches the same capability check and the same authorizer in the app; what
+differs is when a person is asked:
+
+| Surface | Confirmation |
+| --- | --- |
+| In-app cards and controls | Security-sensitive commands (such as unlock, honk and engine start) ask with device-owner authentication. Routine commands (such as lock and climate) send on tap. |
+| Shortcuts intents | The same policy as in-app taps. A shortcut you authored is your standing instruction for routine commands; sensitive commands still ask. |
+| Widget buttons, Control Center controls, `hisingen://` links, AppleScript | Always ask in the app before sending, including routine commands. |
+| `hisingen cli send` | The same authorizer; `--confirm` replaces the alert, and device-owner authentication still runs where required. |
+| Schedules and automations | Routine commands only; anything that needs a person is refused unattended, as described above. A user-run routine asks once before a run containing a sensitive step and re-checks each step at dispatch. |
+
+Widgets and Control Center controls never contact a vehicle backend from the extension:
+the tap opens Hisingen, and the app sends only after confirmation.
+
 ## Command line
 
 `hisingen cli` sends a command from a terminal. It is not a second command path: it resolves a

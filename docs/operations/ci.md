@@ -1,7 +1,8 @@
 # Continuous integration
 
-Ten workflows live in `.github/workflows/`: CI, Security, Dependency Review,
-Deploy site, Live Account Integration, Auto Release, Retry Main CI, Prepare Release, and Release.
+Eleven workflows live in `.github/workflows/`: CI, Security, Dependency Review,
+Deploy site, Live Account Integration, Auto Release, Retry Main CI, Prepare Release,
+Release, Windows, and Close Inactive Issues.
 
 ## Required validation
 
@@ -87,7 +88,9 @@ and a run two or more points above it prints a reminder. Raise the floor in the 
 adds the tests; it only moves up. The same file lists per-layer floors under `layers`, keyed by
 a path prefix inside `Sources/Hisingen/`, so a layer such as the widget service cannot sit near
 zero behind a healthy total. A prefix that matches no sources fails the run instead of retiring
-its floor silently. The Windows port has no coverage gate yet.
+its floor silently. The Windows port has no coverage gate yet. `windows.yml` gates
+Windows changes separately, with `windows-required` aggregating its jobs the same way
+`ci-required` aggregates CI.
 
 ## Credential-free tests and packaging
 

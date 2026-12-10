@@ -2,7 +2,7 @@
 
 ## Shape of the app
 
-Hisingen is a single-process, single-target macOS app. There is no separate backend, no daemon, no XPC service. Everything below runs inside the one `Hisingen.app` process, coordinated from the main actor.
+Hisingen is a single-process macOS app built from layered SwiftPM targets (`HisingenSupport`, `HisingenDomain`, `HisingenIntents`, the app executable and the widget extension). There is no separate backend, no daemon, no XPC service. Everything below runs inside the one `Hisingen.app` process, coordinated from the main actor.
 
 ```
                      ┌────────────────────────────┐
