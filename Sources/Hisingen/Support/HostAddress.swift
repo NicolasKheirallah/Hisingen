@@ -28,4 +28,14 @@ enum HostAddress {
         }
         return false
     }
+
+    /// Whether a host is this machine only (loopback), as opposed to merely LAN-local.
+    static func isLoopbackHost(_ host: String) -> Bool {
+        let name = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]."))
+        if name == "localhost" || name == "::1" { return true }
+        if let ipv4 = IPv4Address(name) {
+            return Array(ipv4.rawValue)[0] == 127
+        }
+        return false
+    }
 }

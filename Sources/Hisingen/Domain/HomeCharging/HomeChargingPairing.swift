@@ -140,4 +140,12 @@ enum HomeAssistantAddress {
         return url.scheme == "http" && !HostAddress.isLocalHost(host)
     }
 
+    /// Any cleartext HTTP that leaves the Mac, including LAN and `.local` hosts: the
+    /// Home Assistant token rides in these requests, so mDNS spoofing on a shared
+    /// network is enough to harvest it. Loopback stays exempt (no wire involved).
+    static func usesCleartextHTTP(_ text: String) -> Bool {
+        guard case .success(let url) = normalise(text), let host = url.host else { return false }
+        return url.scheme == "http" && !HostAddress.isLoopbackHost(host)
+    }
+
 }

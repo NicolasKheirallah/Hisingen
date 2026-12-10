@@ -102,7 +102,7 @@ final class ConnectionTester {
             let elapsedMs = Int((Date().timeIntervalSince(start) * 1000).rounded())
             return ConnectionCheck(success: true, message: L10n.format("Connection active & verified (%d ms)", elapsedMs), failureKind: nil)
         } catch {
-            logger.error("Connection test for \(brand.rawValue, privacy: .public) failed: \(String(describing: error), privacy: .public)")
+            logger.error("Connection test for \(brand.rawValue, privacy: .public) failed: \(String(describing: error), privacy: .private)")
             let mapped = VehicleServiceError.map(error, provider: brand)
             return ConnectionCheck(success: false,
                                    message: mapped.errorDescription ?? error.localizedDescription,

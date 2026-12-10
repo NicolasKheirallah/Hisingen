@@ -276,7 +276,7 @@ actor VolvoAPI {
         try await throttleCommandDispatch()
 
         var request = URLRequest(url: try apiURL(
-            path: "/connected-vehicle/v2/vehicles/\(vin)/commands/\(commandName)"
+            path: "/connected-vehicle/v2/vehicles/\(Self.encodePathComponent(vin))/commands/\(commandName)"
         ))
         request.httpMethod = "POST"
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
@@ -383,11 +383,19 @@ actor VolvoAPI {
         }
     }
 
+    /// VINs arrive from the server and land in request paths; percent-encode the segment
+    /// (the DataPortal encodes the same way) so a crafted value cannot rewrite the path.
+    static func encodePathComponent(_ raw: String) -> String {
+        raw.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._"))) ?? raw
+    }
+
     /// The path embeds server-supplied data (the VIN), so a malformed value must fail the
-    /// request instead of trapping at a force-unwrap.
+    /// request instead of trapping at a force-unwrap. The resolved URL must stay on the
+    /// API host: a value that smuggles a scheme or host change fails here, not on the wire.
     private func apiURL(path: String) throws -> URL {
         let clean = path.hasPrefix("/") ? String(path.dropFirst()) : path
-        guard let url = URL(string: clean, relativeTo: apiBaseURL) else {
+        guard let url = URL(string: clean, relativeTo: apiBaseURL),
+              url.scheme == apiBaseURL.scheme, url.host == apiBaseURL.host else {
             throw VolvoError.invalidResponse(operation: path)
         }
         return url.absoluteURL
@@ -455,7 +463,7 @@ actor VolvoAPI {
 
     func vehicleDetails(vin: String) async throws -> VolvoVehicleDetailsDTO {
         if let cached = vehicleDetailsCache[vin] { return cached }
-        let details: VolvoVehicleDetailsDTO = try await get("/connected-vehicle/v2/vehicles/\(vin)",
+        let details: VolvoVehicleDetailsDTO = try await get("/connected-vehicle/v2/vehicles/\(Self.encodePathComponent(vin))",
                                                             scope: .vehicle(vin))
         vehicleDetailsCache[vin] = details
         return details

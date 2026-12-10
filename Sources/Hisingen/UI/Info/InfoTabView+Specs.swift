@@ -348,6 +348,7 @@ extension InfoTabView {
 
                     if let internalID = state.identity.internalVehicleIdentifier, !internalID.isEmpty {
                         KVRow(L10n.text("Vehicle ID"), internalID, symbol: "barcode")
+                            .privacySensitive()
                     }
                     if let week = state.formattedBuildWeek ?? state.identity.structureWeek, !week.isEmpty {
                         KVRow(L10n.text("Factory Build Week"), week, symbol: "calendar")
@@ -371,7 +372,7 @@ extension InfoTabView {
                     Button {
                         FileExport.save(Self.factoryPassportCSV(state: state, preferences: preferences),
                                         type: .commaSeparatedText,
-                                        filename: "Hisingen-Factory-Passport-\(state.identity.vin.suffix(6)).csv",
+                                        filename: "Hisingen-Factory-Passport-\(preferences.exportVINComponent(state.identity.vin)).csv",
                                         modal: true) { url, error in
                             if let error {
                                 reportError = L10n.format("Could not write %@: %@", url.lastPathComponent, error.localizedDescription)
@@ -399,13 +400,19 @@ extension InfoTabView {
         let interior = state.identity.upholstery
         let nickname = preferences.vehicleNickname(for: state.identity.vin)
         let market = state.otaCapabilities?.identity?.market ?? state.identity.accountMarket
+        // Screenshot-privacy mode redacts identity cells here too, as the handover export
+        // already does: a CSV carries the same identifiers a screenshot would.
+        let redacted = preferences.privacyRedactionEnabled
+        let vinCell = redacted ? "VIN •••·\(state.identity.vin.suffix(4))" : state.identity.vin
+        let registrationCell = redacted ? "<redacted>" : (state.identity.registrationNo ?? "")
+        let internalIDCell = redacted ? "<redacted>" : (state.identity.internalVehicleIdentifier ?? "")
         var rows: [[String]] = [
             ["Field", "Value"],
-            ["VIN", state.identity.vin],
+            ["VIN", vinCell],
             ["Nickname", nickname],
             ["Model", model],
-            ["Registration No", state.identity.registrationNo ?? ""],
-            ["Internal Vehicle ID", state.identity.internalVehicleIdentifier ?? ""],
+            ["Registration No", registrationCell],
+            ["Internal Vehicle ID", internalIDCell],
             ["Factory Spec (PNO34)", state.identity.pno34 ?? ""],
             ["Factory Build Week", state.formattedBuildWeek ?? state.identity.structureWeek ?? ""],
             ["Market", market ?? ""],
