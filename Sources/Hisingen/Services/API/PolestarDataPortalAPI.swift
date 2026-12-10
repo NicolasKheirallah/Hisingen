@@ -159,13 +159,13 @@ actor PolestarDataPortalAPI {
     private let portalTokens: TokenLifecycle
 
     @MainActor
-    init(keychain: KeychainStore = .app, imageCache: CarImageCache = CarImageCache()) {
+    init(keychain: KeychainStore = .app, imageCache: CarImageCache = CarImageCache.shared) {
         self.init(keychain: keychain, imageCache: imageCache, preferences: .shared)
     }
 
     init(
         keychain: KeychainStore = .app,
-        imageCache: CarImageCache = CarImageCache(),
+        imageCache: CarImageCache = CarImageCache.shared,
         preferences: PreferencesStore,
         diagnosticLog: APIDiagnosticLogStore = .shared,
         now: @escaping @Sendable () -> Date = { Date() },

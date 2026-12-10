@@ -108,7 +108,7 @@ final class StatusItemController: NSObject {
          onRemoteCommand: @escaping (RemoteCommand) -> Void = { _ in },
          database: VehicleDatabase = VehicleDatabase.shared,
          reverseGeocoder: ReverseGeocoder = ReverseGeocoder(),
-         imageCache: CarImageCache = CarImageCache(),
+         imageCache: CarImageCache = CarImageCache.shared,
          preferences: PreferencesStore, fleetStore: FleetStore) {
         self.onRefresh = onRefresh
         self.onSettings = onSettings

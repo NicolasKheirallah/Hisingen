@@ -164,14 +164,14 @@ actor PolestarAPI {
     let now: @Sendable () -> Date
 
     @MainActor
-    init(keychain: KeychainStore = .app, imageCache: CarImageCache = CarImageCache(),
+    init(keychain: KeychainStore = .app, imageCache: CarImageCache = CarImageCache.shared,
          diagnosticLog: APIDiagnosticLogStore = .shared, grpcSession: URLSession? = nil,
          now: @escaping @Sendable () -> Date = { Date() }) {
         self.init(keychain: keychain, imageCache: imageCache, preferences: .shared,
                   diagnosticLog: diagnosticLog, grpcSession: grpcSession, now: now)
     }
 
-    init(keychain: KeychainStore = .app, imageCache: CarImageCache = CarImageCache(),
+    init(keychain: KeychainStore = .app, imageCache: CarImageCache = CarImageCache.shared,
          preferences: PreferencesStore, diagnosticLog: APIDiagnosticLogStore = .shared,
          backoffs: ProviderBackoffStore = ProviderBackoffStore(),
          grpcSession: URLSession? = nil,

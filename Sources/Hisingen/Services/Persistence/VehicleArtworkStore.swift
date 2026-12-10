@@ -1,5 +1,6 @@
 import AppKit
 import ImageIO
+@testable import HisingenSupport
 
 /// Decoded, display-sized vehicle artwork.
 ///
@@ -43,6 +44,16 @@ final class VehicleArtworkStore {
     private var recency: [Key] = []
     private var pending: [Key: [(Artwork?) -> Void]] = [:]
     private let queue = DispatchQueue(label: "com.hisingen.artwork-decode", qos: .userInitiated)
+
+    /// Erase epochs, mirroring `CarImageCache`'s. A decode that started before its vehicle was
+    /// forgotten must not put the erased artwork back when it lands, so in-flight work captures
+    /// the epoch for its source and only inserts (and only answers with artwork) if it is unchanged.
+    private struct ForgetEpoch: Equatable {
+        let fleet: UInt64
+        let vehicle: UInt64
+    }
+    private var fleetForgetEpoch: UInt64 = 0
+    private var vehicleForgetEpochs: [String: UInt64] = [:]
 
     /// Rounds a required pixel size up to a coarse step, so a one-point layout
     /// change does not throw away a perfectly good decode.
@@ -97,11 +108,12 @@ final class VehicleArtworkStore {
             return
         }
         pending[key] = [completion]
+        let epoch = forgetEpoch(forSource: source)
         queue.async {
             let artwork = Self.decode(data: data, pixelBudget: pixelBudget,
                                       trimsTransparentMargins: trimsTransparentMargins)
             Task { @MainActor in
-                self.finish(key: key, artwork: artwork)
+                self.finish(key: key, artwork: artwork, epoch: epoch)
             }
         }
     }
@@ -118,18 +130,22 @@ final class VehicleArtworkStore {
     /// changing angle does not wait on a decode. Runs entirely off the main
     /// thread: `CarImageCache` is lock-guarded and safe to read from here.
     func warmExteriorAngles(vin: String, pixelBudget: Int) {
-        let known = Set(cache.keys.map(\.source))
+        // A decode at another pixel budget does not satisfy this one, so the known set has to
+        // match on budget as well as source or a resize re-decodes every angle for nothing.
+        let known = Set(cache.keys.filter { $0.pixelBudget == pixelBudget }.map(\.source))
         let sources = CarRenderAngle.allCases.map { (angle: $0.rawValue, source: Self.source(vin: vin, angle: $0.rawValue)) }
             .filter { !known.contains($0.source) }
         guard !sources.isEmpty else { return }
 
+        let epoch = forgetEpoch(forSource: Self.source(vin: vin, angle: 0))
         queue.async(qos: .utility) {
             for entry in sources {
                 guard let data = self.imageCache.image(for: vin, angle: entry.angle) else { continue }
                 let key = Key(source: entry.source, byteCount: data.count, pixelBudget: pixelBudget)
                 let artwork = Self.decode(data: data, pixelBudget: pixelBudget)
                 Task { @MainActor in
-                    guard let artwork, self.cache[key] == nil, self.pending[key] == nil else { return }
+                    guard let artwork, self.cache[key] == nil, self.pending[key] == nil,
+                          self.forgetEpoch(forSource: key.source) == epoch else { return }
                     self.insert(artwork, for: key)
                 }
             }
@@ -138,18 +154,60 @@ final class VehicleArtworkStore {
 
     /// Cache key for a picture of a car. Angle `-1` is the cabin photo.
     static func source(vin: String, angle: Int) -> String {
-        "\(vin.uppercased())#\(angle)"
+        "\(vin.normalizedVIN)#\(angle)"
+    }
+
+    /// Drops every decoded render filed under `vin`, and completes anyone still waiting on a
+    /// decode of that vehicle with `nil` so an awaited load cannot hang. Matching is normalized,
+    /// like the key producer, so a padded or lower-case VIN still finds its entries.
+    func forget(vin: String) {
+        let target = vin.normalizedVIN
+        guard !target.isEmpty else { return }
+        vehicleForgetEpochs[target, default: 0] += 1
+        removeEntries { Self.vinComponent(ofSource: $0.source) == target }
+    }
+
+    /// The fleet-wide counterpart of `forget(vin:)`.
+    func forgetAll() {
+        fleetForgetEpoch += 1
+        removeEntries { _ in true }
+    }
+
+    private static func vinComponent(ofSource source: String) -> String {
+        String(source.split(separator: "#", maxSplits: 1).first ?? "")
+    }
+
+    private func forgetEpoch(forSource source: String) -> ForgetEpoch {
+        ForgetEpoch(fleet: fleetForgetEpoch,
+                    vehicle: vehicleForgetEpochs[Self.vinComponent(ofSource: source)] ?? 0)
+    }
+
+    private func removeEntries(matching predicate: (Key) -> Bool) {
+        for key in cache.keys.filter(predicate) {
+            cache.removeValue(forKey: key)
+        }
+        recency.removeAll { predicate($0) }
+        for key in pending.keys.filter(predicate) {
+            guard let waiting = pending.removeValue(forKey: key) else { continue }
+            for completion in waiting { completion(nil) }
+        }
     }
 
     // MARK: - Private
 
-    private func finish(key: Key, artwork: Artwork?) {
+    private func finish(key: Key, artwork: Artwork?, epoch: ForgetEpoch) {
         let waiting = pending.removeValue(forKey: key) ?? []
-        if let artwork {
+        // A forget already completed these waiters with `nil` and removed the pending entry, so a
+        // decode landing afterwards neither inserts nor answers a second time. If the vehicle was
+        // forgotten and reloaded while this decode ran, the waiters are the new load's: answer
+        // `nil` rather than artwork decoded from data the erase meant to drop.
+        guard !waiting.isEmpty else { return }
+        let current = epoch == forgetEpoch(forSource: key.source)
+        if current, let artwork {
             insert(artwork, for: key)
         }
         for completion in waiting {
-            completion(artwork)
+            completion(current ? artwork : nil)
         }
     }
 

@@ -28,7 +28,7 @@ enum VehicleScope: Equatable {
 ///
 /// The individual `DELETE` and `PRAGMA` statements stay on `VehicleDatabase`; what lives here is
 /// the order they run in and the tiers SQL cannot reach – the `UserDefaults` mirrors, the image
-/// cache, the in-memory per-VIN caches, and the preference flags that describe what is still on
+/// cache and its decoded artwork tier, the in-memory per-VIN caches, and the preference flags that describe what is still on
 /// disk. Callers used to reassemble that sequence themselves, in two different orders, from two
 /// different files.
 @MainActor
@@ -63,6 +63,7 @@ final class LocalDataEraser {
     private let database: VehicleDatabase
     private let preferences: PreferencesStore
     private let imageCache: CarImageCache
+    private let artworkStore: VehicleArtworkStore
     private let memoryCaches: VehicleMemoryCacheRegistry
     private let beforeSQL: (@Sendable () -> Void)?
     /// Removes the desktop widget's App Group mirror. Injectable so a test can assert the erase
@@ -75,12 +76,14 @@ final class LocalDataEraser {
     private let clearAccounts: (() -> Void)?
 
     init(database: VehicleDatabase, preferences: PreferencesStore, imageCache: CarImageCache,
+         artworkStore: VehicleArtworkStore = .shared,
          memoryCaches: VehicleMemoryCacheRegistry = .shared, beforeSQL: (@Sendable () -> Void)? = nil,
          clearWidgetSnapshot: @escaping @Sendable () -> Void = { WidgetSnapshotWriter.remove() },
          clearAccounts: (() -> Void)? = nil) {
         self.database = database
         self.preferences = preferences
         self.imageCache = imageCache
+        self.artworkStore = artworkStore
         self.memoryCaches = memoryCaches
         self.beforeSQL = beforeSQL
         self.clearWidgetSnapshot = clearWidgetSnapshot
@@ -173,6 +176,7 @@ final class LocalDataEraser {
             clearSessionDefaults(vehicles)
             memoryCaches.drop(vehicles)
             dropImageTier(vehicles)
+            dropArtworkTier(vehicles)
         case .detach(let vehicles):
             clearVehicleDerivedDefaults(vehicles)
             memoryCaches.drop(vehicles)
@@ -180,6 +184,7 @@ final class LocalDataEraser {
             clearLocalDefaults(vehicles)
             memoryCaches.drop(vehicles)
             dropImageTier(vehicles)
+            dropArtworkTier(vehicles)
             eraseHomeCharging(vehicles)
             eraseDiagnosticLogs(vehicles)
         case .locations(let vehicles):
@@ -283,6 +288,17 @@ final class LocalDataEraser {
             imageCache.forget(vin: vin)
         case .all:
             imageCache.forgetAll()
+        }
+    }
+
+    /// The decoded tier above the raw bytes. It follows the image tier into exactly the scopes
+    /// that drop that tier: a detach keeps both, because Bring Back draws the same artwork again.
+    private func dropArtworkTier(_ vehicles: VehicleScope) {
+        switch vehicles {
+        case .vehicle(let vin):
+            artworkStore.forget(vin: vin)
+        case .all:
+            artworkStore.forgetAll()
         }
     }
 }
