@@ -48,7 +48,7 @@ extension PreferencesStore {
                 d.set(renamed, forKey: key)
             }
         }
-        if let perVehicle = d.dictionary(forKey: "vehicle_themes_v1") as? [String: String],
+        if let perVehicle = map("vehicle_themes_v1") as [String: String]?,
            perVehicle.values.contains(where: { renames[$0] != nil }) {
             d.set(perVehicle.mapValues { renames[$0] ?? $0 }, forKey: "vehicle_themes_v1")
         }
