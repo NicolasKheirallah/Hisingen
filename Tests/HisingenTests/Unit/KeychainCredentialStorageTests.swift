@@ -92,6 +92,68 @@ struct KeychainCredentialStorageTests {
         #expect(try appStore.readFreshVolvoSessionToken() == "vr2")
     }
 
+    // Characterization for the presence-bit refactor: these pin today's save/read/delete
+    // behaviour of the four single-value Polestar accounts, including which ones mirror into
+    // the standard defaults domain from a test service. The refactor must not change any of it.
+    @Test
+    func polestarPresenceBitsFollowSaveReadAndDelete() throws {
+        let keychain = KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID().uuidString)")
+        let standard = UserDefaults.standard
+        let bits = ["has_polestar_email", "has_polestar_password", "has_polestar_session"]
+        let previous = bits.map { standard.bool(forKey: $0) }
+        defer {
+            try? keychain.deleteEmail()
+            try? keychain.deletePassword()
+            try? keychain.deleteSessionToken()
+            for (bit, value) in zip(bits, previous) { standard.set(value, forKey: bit) }
+        }
+
+        #expect(!keychain.hasStoredPolestarEmail)
+        try keychain.saveEmail("driver@example.invalid")
+        #expect(keychain.hasStoredPolestarEmail)
+        #expect(try keychain.readEmail() == "driver@example.invalid")
+        try keychain.deleteEmail()
+        #expect(!keychain.hasStoredPolestarEmail)
+
+        try keychain.savePassword("secret")
+        #expect(keychain.hasStoredPolestarPassword)
+        #expect(try keychain.readPassword() == "secret")
+        try keychain.deletePassword()
+        #expect(!keychain.hasStoredPolestarPassword)
+        try keychain.savePassword("")
+        #expect(!keychain.hasStoredPolestarPassword)
+
+        #expect(!keychain.hasStoredPolestarSession)
+        try keychain.saveSessionToken("refresh-1")
+        #expect(keychain.hasStoredPolestarSession)
+        #expect(try keychain.readFreshSessionToken() == "refresh-1")
+        try keychain.deleteSessionToken()
+        #expect(!keychain.hasStoredPolestarSession)
+    }
+
+    @Test
+    func commandSessionPresenceSkipsTheDefaultsMirrorForTestServices() throws {
+        let keychain = KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID().uuidString)")
+        let standard = UserDefaults.standard
+        let previous = standard.bool(forKey: "has_polestar_cmd_session")
+        defer {
+            try? keychain.deleteCommandSessionToken()
+            standard.set(previous, forKey: "has_polestar_cmd_session")
+        }
+
+        standard.set(false, forKey: "has_polestar_cmd_session")
+        #expect(!keychain.hasStoredCommandSession)
+        try keychain.saveCommandSessionToken("cmd-refresh-1")
+        #expect(keychain.hasStoredCommandSession)
+        // The one account that must not mirror under a test service: its reader asks the
+        // test store, and a mirrored bit would leak one test's grant into another's.
+        #expect(!standard.bool(forKey: "has_polestar_cmd_session"))
+        #expect(try keychain.readCommandSessionToken() == "cmd-refresh-1")
+        #expect(!standard.bool(forKey: "has_polestar_cmd_session"))
+        try keychain.deleteCommandSessionToken()
+        #expect(!keychain.hasStoredCommandSession)
+    }
+
     @Test
     func unavailableFileLockDoesNotRunRefreshBody() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
