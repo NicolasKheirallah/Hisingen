@@ -29,7 +29,7 @@ def main() -> int:
     pending = untracked_files()
     if not pending:
         watched = "/".join(WATCHED)
-        print(f"No untracked files under {watched} — a sync cannot lose a build input.")
+        print(f"No untracked files under {watched}, a sync cannot lose a build input.")
         return 0
     print("Untracked files exist under watched paths; a sync to GitHub will NOT include them:", file=sys.stderr)
     for path in pending:
