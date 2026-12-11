@@ -88,11 +88,11 @@ try {
         "assemblies=$($assemblies -join ',')"
         'filters=FullyQualifiedName~Hisingen.App.Tests,FullyQualifiedName~Hisingen.Domain.Tests,FullyQualifiedName~Hisingen.Persistence.Tests'
         'p0_gate=executed after the three assemblies: Windows/scripts/parity-regression.ps1 -NoBuild'
-        'minimum_expected_tests=App 548, Domain 1015, Persistence 1667 succeeded tests per assembly (skipped tests do not count)'
+        'minimum_expected_tests=App 548, Domain 1015, Persistence 1673 succeeded tests per assembly (skipped tests do not count)'
     ) | Set-Content -LiteralPath (Join-Path $artifacts 'windows-contract-test-selection.txt') `
         -Encoding ascii
     # --minimum-expected-tests counts succeeded tests only; skipped/inconclusive
-    # tests do not count (Persistence: 1667 succeeded + 5 live-probe skipped = 1672 total).
+    # tests do not count (Persistence: 1673 succeeded + 5 live-probe skipped = 1678 total).
     # Floors are the succeeded-test counts at the 2026-12-11 hardening baseline: raise
     # them when adding tests, never lower them to make a run pass silently.
     Invoke-WindowsLane @(
@@ -109,7 +109,7 @@ try {
     Invoke-WindowsLane @(
         'test', '--project', 'tests/Hisingen.Persistence.Tests', '-c', 'Release', '--no-build',
         '--', '--filter', 'FullyQualifiedName~Hisingen.Persistence.Tests',
-        '--minimum-expected-tests', '1667'
+        '--minimum-expected-tests', '1673'
     )
 
     & (Join-Path $PSScriptRoot 'parity-regression.ps1') -Dotnet $Dotnet -NoBuild
