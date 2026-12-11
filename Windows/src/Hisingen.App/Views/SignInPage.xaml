@@ -162,6 +162,66 @@
                     TextWrapping="Wrap"
                     Visibility="{Binding PolestarVinHintVisibility}" />
 
+                <!-- Volvo registration entry: shown for both Volvo account types while no client
+                     registration is stored yet. Save rebuilds Volvo sign-in in place. -->
+                <StackPanel
+                    x:Name="VolvoCredentialsPanel"
+                    AutomationProperties.LabeledBy="{Binding ElementName=VolvoCredentialsTitleText}"
+                    Spacing="8"
+                    Visibility="{Binding VolvoCredentialsVisibility}">
+                    <TextBlock
+                        x:Name="VolvoCredentialsTitleText"
+                        AutomationProperties.HeadingLevel="Level2"
+                        Style="{StaticResource HisSectionHeadingTextStyle}"
+                        Text="{Binding VolvoCredentialsTitle}" />
+                    <TextBlock
+                        Foreground="{ThemeResource HisingenMutedBrush}"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        Text="{Binding VolvoCredentialsHint}"
+                        TextWrapping="Wrap" />
+                    <TextBox
+                        x:Name="VolvoClientIdBox"
+                        AutomationProperties.HelpText="The client ID of your Volvo Cars developer portal app."
+                        AutomationProperties.Name="Client ID"
+                        Header="Client ID"
+                        IsEnabled="{Binding IsNotWaiting}"
+                        IsSpellCheckEnabled="False"
+                        TabIndex="7"
+                        Text="{Binding VolvoClientId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <PasswordBox
+                        x:Name="VolvoClientSecretBox"
+                        AutomationProperties.HelpText="The client secret of your Volvo Cars developer portal app."
+                        AutomationProperties.Name="Client secret"
+                        Header="Client secret"
+                        IsEnabled="{Binding IsNotWaiting}"
+                        Password="{Binding VolvoClientSecret, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        TabIndex="8" />
+                    <PasswordBox
+                        x:Name="VolvoApiKeyBox"
+                        AutomationProperties.HelpText="The VCC API key of your Volvo Cars developer portal app."
+                        AutomationProperties.Name="VCC API key"
+                        Header="VCC API key"
+                        IsEnabled="{Binding IsNotWaiting}"
+                        Password="{Binding VolvoApiKey, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        TabIndex="9" />
+                    <TextBlock
+                        AutomationProperties.LiveSetting="Polite"
+                        Foreground="{ThemeResource HisingenCriticalBrush}"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        Text="{Binding VolvoCredentialsError}"
+                        TextWrapping="Wrap"
+                        Visibility="{Binding VolvoCredentialsErrorVisibility}" />
+                    <Button
+                        AutomationProperties.HelpText="Save these credentials on this PC, then choose Connect."
+                        AutomationProperties.Name="Save credentials"
+                        HorizontalAlignment="Left"
+                        Click="OnSaveVolvoCredentialsClick"
+                        Content="Save credentials"
+                        IsEnabled="{Binding CanSaveVolvoCredentials}"
+                        Style="{StaticResource HisPrimaryButtonStyle}"
+                        TabIndex="10" />
+                </StackPanel>
+
                 <!-- Waiting state: shown while a sign-in the shell started has not finished. -->
                 <StackPanel Spacing="8" Visibility="{Binding WaitingVisibility}">
                     <ProgressBar IsIndeterminate="True" />
@@ -189,7 +249,7 @@
                         AutomationProperties.Name="Callback URL"
                         Header="Callback URL"
                         PlaceholderText="Paste the redirect URL from your browser"
-                        TabIndex="7"
+                        TabIndex="11"
                         Text="{Binding PastedCallback, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                     <Button
                         x:Uid="SignInCompleteButton"
@@ -200,7 +260,7 @@
                         Content="Complete sign-in"
                         IsEnabled="{Binding CanComplete}"
                         Style="{StaticResource HisPrimaryButtonStyle}"
-                        TabIndex="8"
+                        TabIndex="12"
                         Visibility="{Binding CompleteVisibility}" />
                     <Button
                         x:Uid="SignInCancelButton"
@@ -210,7 +270,7 @@
                         Click="OnDisconnectClick"
                         Content="Cancel"
                         Style="{StaticResource HisOutlinedButtonStyle}"
-                        TabIndex="9" />
+                        TabIndex="13" />
                 </StackPanel>
 
                 <StackPanel Spacing="8">
@@ -231,7 +291,7 @@
                             Click="OnBackClick"
                             Content="Back"
                             Style="{StaticResource HisTextButtonStyle}"
-                            TabIndex="10" />
+                            TabIndex="14" />
                         <Button
                             x:Uid="SignInConnectButton"
                             AutomationProperties.HelpText="Open the browser to sign in with the chosen account."
@@ -242,7 +302,7 @@
                             Content="Connect"
                             IsEnabled="{Binding CanConnect}"
                             Style="{StaticResource HisPrimaryButtonStyle}"
-                            TabIndex="11"
+                            TabIndex="15"
                             Visibility="{Binding NotWaitingVisibility}" />
                     </Grid>
                 </StackPanel>

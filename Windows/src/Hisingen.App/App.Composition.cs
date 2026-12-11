@@ -194,36 +194,15 @@ public sealed partial class App
 
         TryRun("volvo", () =>
         {
-            if (credentials is null || oauthAuthority is null)
-            {
-                return;
-            }
-
-            var storedClient = ProviderClientCredentialsStore.Read(
-                credentials, ProviderRegistry.VolvoProviderName);
             // First-time users have no stored client registration yet: the build-time embedded
             // registration (see Hisingen.App.csproj) lets the first sign-in proceed, and the
             // process environment stays the last-resort developer fallback. No complete tier
-            // leaves volvoSignIn null, so the onboarding refusal path is unchanged.
-            var resolvedClient = ResolveVolvoClientCredentials(
-                storedClient, EmbeddedVolvoClientCredentials(), EnvironmentVolvoClientCredentials());
-            if (resolvedClient is null)
+            // leaves volvoSignIn null; the sign-in page then offers credential entry instead.
+            if (BuildVolvoRegistration() is { } built)
             {
-                return;
+                volvoProvider = built.Provider;
+                volvoSignIn = built.SignIn;
             }
-
-            var transport = new VolvoHttpTransport(
-                ApiHttpClients,
-                resolvedClient.ClientId, resolvedClient.ClientSecret, resolvedClient.ApiKey!);
-            var tokens = new TokenLifecycle(new TokenLifecycle.Policy(
-                lifetime => lifetime > 0 ? Math.Min(300, lifetime / 2) : 300, TimeSpan.FromSeconds(10)),
-                report: exception => StartupLog.Write("volvo-token-lifecycle", exception));
-            volvoProvider = new VolvoProvider(
-                transport, credentials, tokens, () => DateTimeOffset.UtcNow,
-                options: transport.CreateProviderOptions(), authority: oauthAuthority,
-                scopeStore: preferences is null ? null : new PreferencesVolvoScopeStore(preferences),
-                report: exception => StartupLog.Write("volvo-provider", exception));
-            volvoSignIn = new VolvoSignInHost(volvoProvider);
         });
 
         TryRun("refresh", () =>
@@ -379,6 +358,112 @@ public sealed partial class App
             ? null
             : new ProviderClientCredentials(clientId.Trim(), clientSecret.Trim(), apiKey.Trim());
 
+    /// <summary>Builds the Volvo provider and its sign-in host from the best complete
+    /// registration tier, or null when no tier is complete. The single construction site, so
+    /// startup and a credentials save rebuild exactly the same objects.</summary>
+    internal (VolvoProvider Provider, VolvoSignInHost SignIn)? BuildVolvoRegistration()
+    {
+        if (credentials is null || oauthAuthority is null)
+        {
+            return null;
+        }
+
+        var storedClient = ProviderClientCredentialsStore.Read(
+            credentials, ProviderRegistry.VolvoProviderName);
+        var resolvedClient = ResolveVolvoClientCredentials(
+            storedClient, EmbeddedVolvoClientCredentials(), EnvironmentVolvoClientCredentials());
+        if (resolvedClient is null)
+        {
+            return null;
+        }
+
+        var transport = new VolvoHttpTransport(
+            ApiHttpClients,
+            resolvedClient.ClientId, resolvedClient.ClientSecret, resolvedClient.ApiKey!);
+        var tokens = new TokenLifecycle(new TokenLifecycle.Policy(
+            lifetime => lifetime > 0 ? Math.Min(300, lifetime / 2) : 300, TimeSpan.FromSeconds(10)),
+            report: exception => StartupLog.Write("volvo-token-lifecycle", exception));
+        var provider = new VolvoProvider(
+            transport, credentials, tokens, () => DateTimeOffset.UtcNow,
+            options: transport.CreateProviderOptions(), authority: oauthAuthority,
+            scopeStore: preferences is null ? null : new PreferencesVolvoScopeStore(preferences),
+            report: exception => StartupLog.Write("volvo-provider", exception));
+        return (provider, new VolvoSignInHost(provider));
+    }
+
+    /// <summary>Rebuilds the Volvo registration from protected storage and swaps it into every
+    /// slot that captured the startup provider or host: the sign-in host, the provider
+    /// registry adapter (Register replaces by name), the command sink and the window's host.
+    /// Without the adapter and sink swaps a save would let sign-in start while reads still
+    /// went through the null startup provider. False leaves the previous registration.</summary>
+    internal bool RebuildVolvoRegistration()
+    {
+        try
+        {
+            if (BuildVolvoRegistration() is not { } built)
+            {
+                return false;
+            }
+
+            volvoSignIn?.Cancel();
+            volvoProvider = built.Provider;
+            volvoSignIn = built.SignIn;
+            providers?.Register(new VolvoProviderAdapter(
+                built.Provider, EnabledFeaturesOf,
+                report: exception => StartupLog.Write("volvo-read", exception)));
+            commandSink = ProviderCommandSink.Create(
+                volvo: built.Provider.CreateCommandSink(), polestar: PolestarCommands());
+            if (window is { } created && commandRouter is { } router && ownerVerifier is { } verifier
+                && commandSink is { } sink)
+            {
+                created.AttachCommandPath(router, verifier, sink);
+            }
+
+            window?.SetVolvoSignIn(built.SignIn);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("volvo-credentials-rebuild", exception);
+            return false;
+        }
+    }
+
+    /// <summary>Stores the Volvo registration entered on the sign-in page and applies it
+    /// without a restart. Errors are generic text for the page; credential values are never
+    /// returned or logged (the store's own exceptions carry no values).</summary>
+    internal (bool Saved, string? Error) SaveVolvoCredentials(
+        string clientId, string clientSecret, string apiKey)
+    {
+        if (credentials is null)
+        {
+            return (false, Localized("SignInVolvoCredentialsUnavailable",
+                "Protected credential storage is not available in this build."));
+        }
+
+        try
+        {
+            ProviderClientCredentialsStore.Write(
+                credentials, ProviderRegistry.VolvoProviderName, clientId, clientSecret, apiKey);
+        }
+        catch (ArgumentException)
+        {
+            return (false, Localized("SignInVolvoCredentialsIncomplete",
+                "Enter the client ID, client secret and VCC API key."));
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("volvo-credentials-save", exception);
+            return (false, Localized("SignInVolvoCredentialsFailed",
+                "The credentials could not be saved. Nothing changed."));
+        }
+
+        return RebuildVolvoRegistration()
+            ? (true, null)
+            : (false, Localized("SignInVolvoCredentialsApplyFailed",
+                "The credentials were saved but Volvo sign-in could not start. Restart Hisingen and try again."));
+    }
+
     private async Task<(bool Ok, string Message)> ConnectPolestarDataPortalAsync(
         string accountId, string vin)
     {
@@ -452,6 +537,7 @@ public sealed partial class App
                 remoteSignIn: polestarProvider is { } provider ? new InteractiveSignInHost(provider) : null);
             window = created;
             created.ConnectDataPortalAsync = ConnectPolestarDataPortalAsync;
+            created.SaveVolvoCredentialsHandler = SaveVolvoCredentials;
             var updater = WindowsPackageUpdater.FromInstalledPackage();
             packageUpdater = updater;
             if (updater is not null)

@@ -1111,10 +1111,23 @@ public sealed partial class App
             var state = NowTelemetry.Opening(reading, key);
             return new NowOpeningReading(key, PositionText(key), state, IsOpen(state));
         }).ToArray();
+        // The openings schematic picks its silhouette spec from the selected car's reported
+        // model (its factory build name, else its provider label), mirroring macOS
+        // spec(for:)'s Polestar 3/4 specs with the Polestar 2 fallback for anything else.
+        var fleetVehicle = providers?.Fleet.Selected;
+        var openingsModelName = fleetVehicle is { } selectedVehicle && selectedVehicle.Scope == scope
+            && !string.IsNullOrWhiteSpace(selectedVehicle.Build?.ModelName)
+                ? selectedVehicle.Build!.ModelName
+                : fleetVehicle is { } labelledVehicle && labelledVehicle.Scope == scope
+                    ? labelledVehicle.Label
+                    : null;
         var openingsDetail = new NowOpeningsDetail(
             openings,
             NowTelemetry.Flag(reading, NowTelemetry.Locked),
-            NowTelemetry.Flag(reading, "tailgateLocked"));
+            NowTelemetry.Flag(reading, "tailgateLocked"))
+        {
+            ModelName = openingsModelName
+        };
 
         void Add(NowCardKind kind, string title, IEnumerable<string?> lines, ViewSurface? destination = null,
             Uri? link = null, bool showUnavailable = false, NowChargingDetail? chargingDetail = null,

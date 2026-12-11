@@ -24,6 +24,12 @@ public sealed partial class SignInPage : Page
         string AccountLabel,
         string? PolestarVin = null);
 
+    /// <summary>What the Save button raises to the shell. Unlike <see cref="SignInRequest"/> this
+    /// carries secrets, so it goes to the shell handler only: never log it, and never persist it
+    /// in the page beyond the fields it came from.</summary>
+    public sealed record VolvoCredentialsRequest(
+        string ClientId, string ClientSecret, string ApiKey);
+
     public sealed class SignInViewModel : INotifyPropertyChanged
     {
         private readonly WelcomePage.WelcomeViewModel flow;
@@ -33,6 +39,15 @@ public sealed partial class SignInPage : Page
         private bool callbackExpired;
         private string pastedCallback = string.Empty;
         private string polestarVin = string.Empty;
+        private string volvoClientId = string.Empty;
+        private string volvoClientSecret = string.Empty;
+        private string volvoApiKey = string.Empty;
+        private bool volvoCredentialsNeeded;
+        private string volvoCredentialsError = string.Empty;
+
+        /// <summary>Raised when the reader asks to save the entered Volvo registration. Carries the
+        /// values to the shell handler only; the page never logs or persists them.</summary>
+        public event EventHandler<VolvoCredentialsRequest>? VolvoCredentialsSaveRequested;
 
         public SignInViewModel(WelcomePage.WelcomeViewModel flow)
         {
@@ -43,7 +58,9 @@ public sealed partial class SignInPage : Page
 
         public event PropertyChangedEventHandler? PropertyChanged;
 
-        public bool CanConnect => flow.Flow.CanConnect && (!RequiresPolestarVin || NormalizedPolestarVin is not null);
+        public bool CanConnect => flow.Flow.CanConnect
+            && (!RequiresPolestarVin || NormalizedPolestarVin is not null)
+            && !(VolvoSelected && VolvoCredentialsNeeded);
 
         /// <summary>The Developer Portal has no interactive garage discovery, so its VIN is
         /// required. A regular Polestar sign-in lists the account's cars first.</summary>
@@ -75,6 +92,127 @@ public sealed partial class SignInPage : Page
                 polestarVin = next;
                 RaiseAll();
             }
+        }
+
+        /// <summary>True while the shell has no Volvo client registration, so the reader must
+        /// enter one on this page before Connect can start. Set by the host; the variant does
+        /// not change it, because both Volvo account types use the same registration.</summary>
+        public bool VolvoCredentialsNeeded
+        {
+            get => volvoCredentialsNeeded;
+            set
+            {
+                if (volvoCredentialsNeeded == value)
+                {
+                    return;
+                }
+
+                volvoCredentialsNeeded = value;
+                RaiseAll();
+            }
+        }
+
+        public string VolvoClientId
+        {
+            get => volvoClientId;
+            set
+            {
+                var next = value ?? string.Empty;
+                if (string.Equals(volvoClientId, next, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                volvoClientId = next;
+                RaiseAll();
+            }
+        }
+
+        public string VolvoClientSecret
+        {
+            get => volvoClientSecret;
+            set
+            {
+                var next = value ?? string.Empty;
+                if (string.Equals(volvoClientSecret, next, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                volvoClientSecret = next;
+                RaiseAll();
+            }
+        }
+
+        public string VolvoApiKey
+        {
+            get => volvoApiKey;
+            set
+            {
+                var next = value ?? string.Empty;
+                if (string.Equals(volvoApiKey, next, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                volvoApiKey = next;
+                RaiseAll();
+            }
+        }
+
+        /// <summary>Save needs the complete registration; Volvo requires all three values.</summary>
+        public bool CanSaveVolvoCredentials =>
+            !string.IsNullOrWhiteSpace(volvoClientId)
+            && !string.IsNullOrWhiteSpace(volvoClientSecret)
+            && !string.IsNullOrWhiteSpace(volvoApiKey);
+
+        /// <summary>The panel shows for Volvo whenever the registration is missing, for the
+        /// regular and the developer account type alike.</summary>
+        public Visibility VolvoCredentialsVisibility =>
+            Visible(VolvoSelected && VolvoCredentialsNeeded);
+
+        public string VolvoCredentialsTitle => SettingsPage.Text("SignInVolvoCredentialsTitle",
+            "Volvo developer credentials");
+
+        public string VolvoCredentialsHint => SettingsPage.Text("SignInVolvoCredentialsHint",
+            "Register a free app at developer.volvocars.com to get a client ID, a client secret and a VCC API key, then enter them here. They are saved on this PC only.");
+
+        public string VolvoCredentialsError => volvoCredentialsError;
+
+        public Visibility VolvoCredentialsErrorVisibility =>
+            Visible(volvoCredentialsError.Length > 0);
+
+        /// <summary>Sends the entered registration, trimmed, to the shell handler. Nothing is
+        /// stored or logged here.</summary>
+        public void RequestSaveVolvoCredentials()
+        {
+            if (!CanSaveVolvoCredentials)
+            {
+                return;
+            }
+
+            VolvoCredentialsSaveRequested?.Invoke(this, new VolvoCredentialsRequest(
+                volvoClientId.Trim(), volvoClientSecret.Trim(), volvoApiKey.Trim()));
+        }
+
+        /// <summary>The host stored the registration and rebuilt Volvo sign-in: drop every
+        /// entered value and hide the panel so Connect can be chosen.</summary>
+        public void ReportVolvoCredentialsSaved()
+        {
+            volvoClientId = string.Empty;
+            volvoClientSecret = string.Empty;
+            volvoApiKey = string.Empty;
+            volvoCredentialsError = string.Empty;
+            volvoCredentialsNeeded = false;
+            RaiseAll();
+        }
+
+        /// <summary>Shows the host's generic save failure. Entered values stay in the fields
+        /// so the reader can correct and save again.</summary>
+        public void ReportVolvoCredentialsError(string message)
+        {
+            volvoCredentialsError = message ?? string.Empty;
+            RaiseAll();
         }
 
         public bool CanDisconnect => flow.Flow.ConnectRequested;
@@ -190,6 +328,12 @@ public sealed partial class SignInPage : Page
                     return SettingsPage.Text("SignInNeedAccountType", "Choose an account to continue.");
                 }
 
+                if (VolvoSelected && VolvoCredentialsNeeded)
+                {
+                    return SettingsPage.Text("SignInVolvoCredentialsNeeded",
+                        "Enter your Volvo developer credentials below to continue.");
+                }
+
                 return RequiresPolestarVin && NormalizedPolestarVin is null
                     ? SettingsPage.Text("SignInNeedPolestarVin",
                         "Enter your Polestar’s 17-character VIN for the Developer Portal.")
@@ -259,6 +403,10 @@ public sealed partial class SignInPage : Page
 
     public event EventHandler<SignInRequest>? ConnectRequested;
 
+    /// <summary>Raised when the reader clicks Save on the Volvo credentials panel. Carries the
+    /// entered registration to the shell handler only; the page writes and logs nothing.</summary>
+    public event EventHandler<VolvoCredentialsRequest>? VolvoCredentialsSaveRequested;
+
     /// <summary>
     /// Raised only when the reader clicks Complete sign-in. Carries the pasted redirect URL
     /// unchanged; the page neither completes the flow nor keeps or logs the value.
@@ -283,6 +431,8 @@ public sealed partial class SignInPage : Page
         this.flow = flow;
         viewModel = new SignInViewModel(flow) { PolestarVin = vin ?? string.Empty };
         DataContext = viewModel;
+        viewModel.VolvoCredentialsSaveRequested += (_, request) =>
+            VolvoCredentialsSaveRequested?.Invoke(this, request);
         lastFailure = flow.Flow.Failure;
 
         // Escape leaves the page the same way the Back button does.
@@ -347,6 +497,18 @@ public sealed partial class SignInPage : Page
 
     public void ReportFailure(WelcomePage.OnboardingFailure failure) => flow.ReportFailure(failure);
 
+    /// <summary>Tells the page whether Volvo sign-in has no registration yet, so the credential
+    /// fields show. The host sets this from the same availability Connect starts from.</summary>
+    public void SetVolvoCredentialsNeeded(bool needed) => viewModel.VolvoCredentialsNeeded = needed;
+
+    /// <summary>The host stored the registration and rebuilt Volvo sign-in: the panel hides and
+    /// the entered values are dropped. Connect is left for the reader to choose.</summary>
+    public void ReportVolvoCredentialsSaved() => viewModel.ReportVolvoCredentialsSaved();
+
+    /// <summary>Shows the host's generic save failure inside the credentials panel.</summary>
+    public void ReportVolvoCredentialsError(string message) =>
+        viewModel.ReportVolvoCredentialsError(message);
+
     public void MarkDisconnected()
     {
         flow.Disconnect();
@@ -376,6 +538,9 @@ public sealed partial class SignInPage : Page
 
     private void OnCompleteSignInClick(object sender, RoutedEventArgs e) =>
         CallbackPasteRequested?.Invoke(this, CallbackPasteBox.Text);
+
+    private void OnSaveVolvoCredentialsClick(object sender, RoutedEventArgs e) =>
+        viewModel.RequestSaveVolvoCredentials();
 
     private void OnWebLoopbackChecked(object sender, RoutedEventArgs e) =>
         flow.SelectVariant(WelcomePage.SignInVariantChoice.WebLoopback);

@@ -609,9 +609,16 @@ public static class CarInfoBuilder
                 row.Reason, row.IsPrivate, key: row.Key,
                 openingState: row.OpeningState, locked: row.LockedState)).ToList() ?? new List<CarInfoReading>();
         }, text("Car.Info.OpeningsMissing", "The provider did not report door, window or tailgate state."));
-        if (openingsSection is not null && openingsSection.Rows.Any(row => row.HasValue))
+        if (openingsSection is not null)
         {
-            openingsSection.SummaryText = OpeningsSummary(openingsSection.Rows);
+            // The schematic draws the model's own silhouette spec (macOS spec(for:)); the
+            // factory build record's model name is the identity this pipeline already has.
+            // Absent stays null and the section falls back to the Polestar 2 spec.
+            openingsSection.ModelName = build?.ModelName;
+            if (openingsSection.Rows.Any(row => row.HasValue))
+            {
+                openingsSection.SummaryText = OpeningsSummary(openingsSection.Rows);
+            }
         }
 
         AddCard("climate", "climate",

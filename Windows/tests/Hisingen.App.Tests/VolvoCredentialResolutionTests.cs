@@ -1,4 +1,6 @@
 using Hisingen.Persistence.Providers;
+using Hisingen.Persistence.Refresh;
+using Hisingen.Persistence.Security;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Hisingen.App.Tests;
@@ -74,6 +76,25 @@ public sealed class VolvoCredentialResolutionTests
             EnvironmentTier);
 
         Assert.AreEqual(EnvironmentTier, resolved);
+    }
+
+    [TestMethod]
+    public void ARegistrationSavedThroughTheStoreResolvesAgainWithoutRestart()
+    {
+        // The sign-in page save path: Write the entered values to protected storage, then the
+        // same resolution composition runs at startup must find the stored tier complete.
+        var store = new InMemoryCredentialStore();
+        ProviderClientCredentialsStore.Write(
+            store, ProviderRegistry.VolvoProviderName,
+            "  entered-client-id  ", "entered-client-secret", "entered-api-key");
+
+        var stored = ProviderClientCredentialsStore.Read(store, ProviderRegistry.VolvoProviderName);
+        var resolved = App.ResolveVolvoClientCredentials(stored, null, null);
+
+        Assert.IsNotNull(resolved);
+        Assert.AreEqual("entered-client-id", resolved.ClientId);
+        Assert.AreEqual("entered-client-secret", resolved.ClientSecret);
+        Assert.AreEqual("entered-api-key", resolved.ApiKey);
     }
 
     [TestMethod]

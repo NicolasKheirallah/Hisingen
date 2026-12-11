@@ -119,7 +119,8 @@ public sealed partial class MainWindow : Window
     /// Kept as a callback so the window never owns a provider or a client secret.</summary>
     internal Func<string, string, Task<(bool Ok, string Message)>>? ConnectDataPortalAsync;
 
-    private readonly VolvoSignInHost? volvoSignIn;
+    // Not readonly: saving a Volvo registration on the sign-in page rebuilds the host in place.
+    private VolvoSignInHost? volvoSignIn;
     private string pendingAccountId = AccountSessions.DefaultAccountId;
     private string? pendingPolestarVin;
 

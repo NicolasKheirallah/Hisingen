@@ -35,6 +35,14 @@ namespace Hisingen.App;
 
 public sealed partial class MainWindow
 {
+    /// <summary>Set by the host: stores the Volvo registration entered on the sign-in page and
+    /// rebuilds Volvo sign-in without a restart. Returns generic error text only, never values;
+    /// the shell swaps the rebuilt host in through <see cref="SetVolvoSignIn"/>.</summary>
+    internal Func<string, string, string, (bool Saved, string? Error)>? SaveVolvoCredentialsHandler;
+
+    /// <summary>Swaps in the Volvo sign-in host the host rebuilt after a credentials save.</summary>
+    internal void SetVolvoSignIn(VolvoSignInHost? host) => volvoSignIn = host;
+
     private void OnSignInRequested(object? sender, WelcomePage.VehicleBrandChoice brand) =>
         OnSignInRequested(sender, brand, null);
 
@@ -58,12 +66,17 @@ public sealed partial class MainWindow
             {
                 var page = new SignInPage(onboardingFlow, vin);
                 page.ConnectRequested += OnConnectRequested;
+                page.VolvoCredentialsSaveRequested += OnVolvoCredentialsSaveRequested;
                 page.CallbackPasteRequested += OnCallbackPasteRequested;
                 page.DisconnectRequested += OnDisconnectRequested;
                 page.RetryRequested += OnOnboardingRetry;
                 page.BackRequested += OnBackRequested;
                 signInPage = page;
             }
+
+            // The same availability Connect starts from: with no registration, the page offers
+            // the credential fields instead of letting Connect refuse after the click.
+            signInPage.SetVolvoCredentialsNeeded(volvoSignIn is null);
 
             HideOnboardingNotice();
             OnboardingHost.Content = signInPage;
@@ -82,14 +95,20 @@ public sealed partial class MainWindow
                 ? AccountSessions.DefaultAccountId : request.AccountLabel.Trim();
             pendingAccountId = account;
             AbandonSignIn();
-            if (request.Variant == WelcomePage.SignInVariantChoice.DataPortal)
+            if (request.Variant == WelcomePage.SignInVariantChoice.DataPortal
+                && request.Brand == WelcomePage.VehicleBrandChoice.None)
             {
-                if (request.Brand != WelcomePage.VehicleBrandChoice.Polestar)
-                {
-                    RefuseSignIn("OnboardingDeveloperUnsupported",
-                        "The Developer Portal feed is available for Polestar only.");
-                    return;
-                }
+                RefuseSignIn("OnboardingDeveloperUnsupported",
+                    "Choose your car brand to continue.");
+                return;
+            }
+
+            // The Developer Portal feed is Polestar-only. A Volvo developer account uses the
+            // same interactive flow as a regular Volvo account below, because the client
+            // registration is a developer-portal app either way and Begin takes no variant.
+            if (request.Variant == WelcomePage.SignInVariantChoice.DataPortal
+                && request.Brand == WelcomePage.VehicleBrandChoice.Polestar)
+            {
 
                 if (AccountSessions.NormalizePolestarVin(request.PolestarVin) is not { } portalVin)
                 {
@@ -158,10 +177,12 @@ public sealed partial class MainWindow
                 return;
             }
 
+            // Both Volvo account types reach this shared Begin; the variant changes only which
+            // account the reader signs in with on Volvo's page, not the flow or the registration.
             if (volvoSignIn is not { } volvo)
             {
                 RefuseSignIn("OnboardingVolvoUnavailable",
-                    "Volvo sign-in needs VOLVO_CLIENT_ID, VOLVO_CLIENT_SECRET and VOLVO_VCC_API_KEY.");
+                    "Enter your Volvo developer credentials on this page, then try Connect again.");
                 return;
             }
 
@@ -179,6 +200,40 @@ public sealed partial class MainWindow
         {
             StartupLog.Write("signin-begin", exception);
             signInPage?.ReportFailure(WelcomePage.OnboardingFailure.ConnectionUnavailable);
+        }
+    }
+
+    /// <summary>Stores the registration entered on the sign-in page through the host seam and,
+    /// on success, hides the panel. The rebuilt host arrives through SetVolvoSignIn; Connect is
+    /// left for the reader. Credential values are never logged here.</summary>
+    private void OnVolvoCredentialsSaveRequested(object? sender, SignInPage.VolvoCredentialsRequest request)
+    {
+        try
+        {
+            if (SaveVolvoCredentialsHandler is not { } save)
+            {
+                signInPage?.ReportVolvoCredentialsError(Localized("SignInVolvoCredentialsUnavailable",
+                    "Protected credential storage is not available in this build."));
+                return;
+            }
+
+            var (saved, error) = save(request.ClientId, request.ClientSecret, request.ApiKey);
+            if (saved)
+            {
+                signInPage?.ReportVolvoCredentialsSaved();
+            }
+            else
+            {
+                signInPage?.ReportVolvoCredentialsError(error ?? Localized(
+                    "SignInVolvoCredentialsFailed",
+                    "The credentials could not be saved. Nothing changed."));
+            }
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("volvo-credentials-save", exception);
+            signInPage?.ReportVolvoCredentialsError(Localized("SignInVolvoCredentialsFailed",
+                "The credentials could not be saved. Nothing changed."));
         }
     }
 

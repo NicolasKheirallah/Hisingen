@@ -109,8 +109,9 @@ public sealed partial class App
         }
     }
 
-    /// <summary>Stores a provider's client registration in protected storage. A stored set applies at
-    /// the next launch because live transports are built before the window exists.</summary>
+    /// <summary>Stores a provider's client registration in protected storage. A Volvo set applies
+    /// immediately through the sign-in-page rebuild; other providers apply at the next launch
+    /// because their live transports are built before the window exists.</summary>
     private SettingsActionResult SaveProviderCredentials(AccountActionArgs args)
     {
         if (credentials is null)
@@ -124,6 +125,14 @@ public sealed partial class App
         {
             ProviderClientCredentialsStore.Write(
                 credentials, args.Provider, args.ClientId, args.ClientSecret, args.ApiKey);
+            if (string.Equals(args.Provider, ProviderRegistry.VolvoProviderName,
+                    StringComparison.OrdinalIgnoreCase)
+                && RebuildVolvoRegistration())
+            {
+                return SettingsActionResult.Ok(Localized(
+                    "Settings.Account.CredentialsSavedLive", "Credentials saved."));
+            }
+
             return SettingsActionResult.Ok(Localized(
                 "Settings.Account.CredentialsSaved",
                 "Credentials saved. Restart Hisingen to apply them."));

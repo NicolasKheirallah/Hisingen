@@ -114,46 +114,119 @@
                                 </ItemsControl>
                             </StackPanel>
 
-                            <!-- The side profile highlights only the panels the car reports open. -->
+                            <!-- The side profile is the macOS silhouette for this model: Polestar
+                                 3/4 draw their own SVG body with their traced panel zones, every
+                                 other model the Polestar 2 fallback spec (macOS spec(for:)), all
+                                 fitted into the same 260x92 canvas the Now schematic builds in
+                                 code. The section's model name picks one drawing below. A zone
+                                 outline appears only when the car reported one of its panels, so
+                                 an older car never claims a flap it does not have, and the
+                                 warning fill only where a panel is open. -->
                             <Grid
                                 Visibility="{x:Bind DoorsSchematicVisibility}"
                                 AutomationProperties.Name="{x:Bind DoorsSchematicAutomationName}">
-                                <Canvas
-                                    Width="260"
-                                    Height="92"
-                                    HorizontalAlignment="Left"
-                                    AutomationProperties.AccessibilityView="Raw">
-                                    <Path
-                                        Data="M 18,64 L 18,40 Q 18,28 32,26 L 92,18 Q 118,10 150,10 L 196,10 Q 232,10 242,28 L 250,64 Z"
-                                        Stroke="{ThemeResource HisingenInkBrush}"
-                                        StrokeThickness="1.5"
-                                        Fill="{ThemeResource HisingenCanvasBrush}" />
-                                    <Line X1="104" Y1="12" X2="104" Y2="64" Stroke="{ThemeResource HisingenMutedBrush}" StrokeThickness="1" />
-                                    <Line X1="168" Y1="12" X2="168" Y2="64" Stroke="{ThemeResource HisingenMutedBrush}" StrokeThickness="1" />
-                                    <Rectangle Canvas.Left="30" Canvas.Top="34" Width="42" Height="28" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" />
-                                    <Rectangle Canvas.Left="30" Canvas.Top="34" Width="42" Height="28" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind FrontLeftDoorOpenVisibility}" />
-                                    <Rectangle Canvas.Left="76" Canvas.Top="34" Width="42" Height="28" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" />
-                                    <Rectangle Canvas.Left="76" Canvas.Top="34" Width="42" Height="28" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind RearLeftDoorOpenVisibility}" />
-                                    <Rectangle Canvas.Left="140" Canvas.Top="34" Width="42" Height="28" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" />
-                                    <Rectangle Canvas.Left="140" Canvas.Top="34" Width="42" Height="28" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind RearRightDoorOpenVisibility}" />
-                                    <Rectangle Canvas.Left="186" Canvas.Top="34" Width="42" Height="28" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" />
-                                    <Rectangle Canvas.Left="186" Canvas.Top="34" Width="42" Height="28" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind FrontRightDoorOpenVisibility}" />
-                                    <Rectangle Canvas.Left="22" Canvas.Top="20" Width="78" Height="8" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" />
-                                    <Rectangle Canvas.Left="22" Canvas.Top="20" Width="78" Height="8" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind HoodOpenVisibility}" />
-                                    <Rectangle Canvas.Left="204" Canvas.Top="20" Width="40" Height="8" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" />
-                                    <Rectangle Canvas.Left="204" Canvas.Top="20" Width="40" Height="8" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind TailgateOpenVisibility}" />
-                                    <!-- Sunroof, fuel flap and charge lid complete the silhouette. Each mark
-                                         appears only when the provider reported that panel, so an older car
-                                         never claims a flap it does not have. -->
-                                    <Rectangle Canvas.Left="96" Canvas.Top="12" Width="72" Height="6" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" />
-                                    <Rectangle Canvas.Left="96" Canvas.Top="12" Width="72" Height="6" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind SunroofOpenVisibility}" />
-                                    <Rectangle Canvas.Left="30" Canvas.Top="60" Width="16" Height="6" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" />
-                                    <Rectangle Canvas.Left="30" Canvas.Top="60" Width="16" Height="6" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind FuelFlapOpenVisibility}" />
-                                    <Rectangle Canvas.Left="214" Canvas.Top="60" Width="16" Height="6" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" />
-                                    <Rectangle Canvas.Left="214" Canvas.Top="60" Width="16" Height="6" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind ChargeLidOpenVisibility}" />
-                                    <Ellipse Canvas.Left="46" Canvas.Top="72" Width="22" Height="22" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1.5" />
-                                    <Ellipse Canvas.Left="188" Canvas.Top="72" Width="22" Height="22" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1.5" />
-                                </Canvas>
+                                <Grid Visibility="{x:Bind Polestar2SchematicVisibility}">
+                                    <Canvas
+                                        Width="260"
+                                        Height="92"
+                                        HorizontalAlignment="Left"
+                                        AutomationProperties.AccessibilityView="Raw">
+                                        <artwork:CarArtwork
+                                            ModelName="Polestar 2"
+                                            Width="196.8"
+                                            Height="92"
+                                            Canvas.Left="31.6"
+                                            Canvas.Top="0"
+                                            AutomationProperties.AccessibilityView="Raw"
+                                            AutomationProperties.Name="" />
+                                        <Path Data="M 167.58,33.26 Q 197.88,34.69 214.20,38.81 L 214.20,42.83 L 167.58,42.83 Z" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" Visibility="{x:Bind HoodReportedVisibility}" />
+                                        <Path Data="M 167.58,33.26 Q 197.88,34.69 214.20,38.81 L 214.20,42.83 L 167.58,42.83 Z" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind HoodOpenVisibility}" />
+                                        <Path Data="M 79.13,20.02 L 79.13,55.95 L 46.63,55.95 Q 38.51,48.77 38.51,39.78 Q 52.72,25.41 68.97,20.02 Z" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" Visibility="{x:Bind TailgateReportedVisibility}" />
+                                        <Path Data="M 79.13,20.02 L 79.13,55.95 L 46.63,55.95 Q 38.51,48.77 38.51,39.78 Q 52.72,25.41 68.97,20.02 Z" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind TailgateOpenVisibility}" />
+                                        <Path Data="M 124.85,35.53 L 167.82,35.53 L 167.82,60.69 Q 167.82,64.12 160.08,64.12 L 128.29,64.12 Q 124.85,64.12 124.85,61.26 Z" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" Visibility="{x:Bind FrontDoorReportedVisibility}" />
+                                        <Path Data="M 124.85,35.53 L 167.82,35.53 L 167.82,60.69 Q 167.82,64.12 160.08,64.12 L 128.29,64.12 Q 124.85,64.12 124.85,61.26 Z" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind FrontDoorOpenVisibility}" />
+                                        <Path Data="M 82.66,34.12 L 123.50,34.12 L 123.50,60.46 Q 123.50,63.38 119.41,63.38 L 91.64,63.38 Q 85.93,58.99 82.66,53.14 Z" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" Visibility="{x:Bind RearDoorReportedVisibility}" />
+                                        <Path Data="M 82.66,34.12 L 123.50,34.12 L 123.50,60.46 Q 123.50,63.38 119.41,63.38 L 91.64,63.38 Q 85.93,58.99 82.66,53.14 Z" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind RearDoorOpenVisibility}" />
+                                        <Path Data="M 118.93,19.15 L 146.34,18.31 Q 160.51,25.84 166.18,35.05 L 118.93,35.05 Z" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" Visibility="{x:Bind FrontWindowReportedVisibility}" />
+                                        <Path Data="M 118.93,19.15 L 146.34,18.31 Q 160.51,25.84 166.18,35.05 L 118.93,35.05 Z" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind FrontWindowOpenVisibility}" />
+                                        <Path Data="M 81.12,28.78 Q 86.08,22.30 95.57,18.77 L 122.39,18.18 L 122.39,32.89 L 81.12,32.89 Z" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" Visibility="{x:Bind RearWindowReportedVisibility}" />
+                                        <Path Data="M 81.12,28.78 Q 86.08,22.30 95.57,18.77 L 122.39,18.18 L 122.39,32.89 L 81.12,32.89 Z" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind RearWindowOpenVisibility}" />
+                                        <Path Data="M 86.04,14.26 L 144.28,14.26 Q 147.04,14.26 147.04,17.02 L 147.04,17.02 Q 147.04,19.78 144.28,19.78 L 86.04,19.78 Q 83.28,19.78 83.28,17.02 L 83.28,17.02 Q 83.28,14.26 86.04,14.26 Z" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" Visibility="{x:Bind SunroofReportedVisibility}" />
+                                        <Path Data="M 86.04,14.26 L 144.28,14.26 Q 147.04,14.26 147.04,17.02 L 147.04,17.02 Q 147.04,19.78 144.28,19.78 L 86.04,19.78 Q 83.28,19.78 83.28,17.02 L 83.28,17.02 Q 83.28,14.26 86.04,14.26 Z" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind SunroofOpenVisibility}" />
+                                        <Path Data="M 69.30,33.62 L 74.20,33.62 Q 77.19,33.62 77.19,36.61 L 77.19,36.61 Q 77.19,39.60 74.20,39.60 L 69.30,39.60 Q 66.31,39.60 66.31,36.61 L 66.31,36.61 Q 66.31,33.62 69.30,33.62 Z" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" Visibility="{x:Bind FuelFlapReportedVisibility}" />
+                                        <Path Data="M 69.30,33.62 L 74.20,33.62 Q 77.19,33.62 77.19,36.61 L 77.19,36.61 Q 77.19,39.60 74.20,39.60 L 69.30,39.60 Q 66.31,39.60 66.31,36.61 L 66.31,36.61 Q 66.31,33.62 69.30,33.62 Z" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind FuelFlapOpenVisibility}" />
+                                        <Ellipse Canvas.Left="177.66" Canvas.Top="49.65" Width="24.17" Height="24.17" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1.5" />
+                                        <Ellipse Canvas.Left="64.86" Canvas.Top="49.65" Width="24.17" Height="24.17" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1.5" />
+                                    </Canvas>
+                                </Grid>
+                                <Grid Visibility="{x:Bind Polestar3SchematicVisibility}">
+                                    <Canvas
+                                        Width="260"
+                                        Height="92"
+                                        HorizontalAlignment="Left"
+                                        AutomationProperties.AccessibilityView="Raw">
+                                        <artwork:CarArtwork
+                                            ModelName="Polestar 3"
+                                            Width="189.07"
+                                            Height="63.02"
+                                            Canvas.Left="35.47"
+                                            Canvas.Top="14.49"
+                                            AutomationProperties.AccessibilityView="Raw"
+                                            AutomationProperties.Name="" />
+                                        <Path Data="M 169.82,33.82 C 179.48,34.34 188.61,35.18 196.59,36.65 C 203.53,37.91 209.52,40.01 214.34,42.64 L 215.19,43.48 L 214.46,44.32 C 209.20,41.90 203.32,40.01 196.17,38.75 C 188.50,37.38 179.48,36.44 170.44,35.92 L 166.55,35.60 L 164.45,34.55 Z" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" Visibility="{x:Bind HoodReportedVisibility}" />
+                                        <Path Data="M 169.82,33.82 C 179.48,34.34 188.61,35.18 196.59,36.65 C 203.53,37.91 209.52,40.01 214.34,42.64 L 215.19,43.48 L 214.46,44.32 C 209.20,41.90 203.32,40.01 196.17,38.75 C 188.50,37.38 179.48,36.44 170.44,35.92 L 166.55,35.60 L 164.45,34.55 Z" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind HoodOpenVisibility}" />
+                                        <Path Data="M 48.59,22.47 Q 57.53,20.48 63.94,21.00 L 58.36,25.20 L 54.17,29.09 L 50.71,33.40 L 55.53,34.55 L 58.48,38.23 L 55.74,41.59 L 50.71,43.59 L 43.03,39.59 L 42.82,34.03 L 50.48,33.29 L 51.75,26.57 Q 51.12,24.47 48.59,22.47 Z" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" Visibility="{x:Bind TailgateReportedVisibility}" />
+                                        <Path Data="M 48.59,22.47 Q 57.53,20.48 63.94,21.00 L 58.36,25.20 L 54.17,29.09 L 50.71,33.40 L 55.53,34.55 L 58.48,38.23 L 55.74,41.59 L 50.71,43.59 L 43.03,39.59 L 42.82,34.03 L 50.48,33.29 L 51.75,26.57 Q 51.12,24.47 48.59,22.47 Z" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind TailgateOpenVisibility}" />
+                                        <Path Data="M 125.59,33.92 C 136.94,34.23 148.91,34.55 161.31,35.08 C 163.71,35.71 165.39,37.28 166.13,39.49 C 166.87,42.53 166.98,47.37 166.87,52.20 C 166.75,54.62 166.55,56.82 166.24,58.08 L 126.11,58.08 C 126.22,54.19 126.01,49.99 125.80,45.89 C 125.59,41.48 125.16,37.38 124.74,34.34 Z" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" Visibility="{x:Bind FrontDoorReportedVisibility}" />
+                                        <Path Data="M 125.59,33.92 C 136.94,34.23 148.91,34.55 161.31,35.08 C 163.71,35.71 165.39,37.28 166.13,39.49 C 166.87,42.53 166.98,47.37 166.87,52.20 C 166.75,54.62 166.55,56.82 166.24,58.08 L 126.11,58.08 C 126.22,54.19 126.01,49.99 125.80,45.89 C 125.59,41.48 125.16,37.38 124.74,34.34 Z" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind FrontDoorOpenVisibility}" />
+                                        <Path Data="M 83.57,33.92 C 94.70,32.77 107.94,32.87 121.49,33.60 C 122.23,37.81 122.97,42.74 123.38,47.89 C 123.70,51.67 123.91,55.14 123.80,58.08 L 93.66,58.08 C 93.13,54.72 92.19,51.25 90.71,48.41 C 89.24,45.58 87.25,43.69 84.74,42.64 C 83.68,40.01 83.26,37.38 83.36,35.29 C 83.36,34.55 83.47,34.23 83.57,33.92 Z" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" Visibility="{x:Bind RearDoorReportedVisibility}" />
+                                        <Path Data="M 83.57,33.92 C 94.70,32.77 107.94,32.87 121.49,33.60 C 122.23,37.81 122.97,42.74 123.38,47.89 C 123.70,51.67 123.91,55.14 123.80,58.08 L 93.66,58.08 C 93.13,54.72 92.19,51.25 90.71,48.41 C 89.24,45.58 87.25,43.69 84.74,42.64 C 83.68,40.01 83.26,37.38 83.36,35.29 C 83.36,34.55 83.47,34.23 83.57,33.92 Z" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind RearDoorOpenVisibility}" />
+                                        <Path Data="M 121.38,19.53 Q 130.83,19.64 138.92,20.79 L 154.47,28.78 L 152.90,33.19 L 125.80,32.97 Z" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" Visibility="{x:Bind FrontWindowReportedVisibility}" />
+                                        <Path Data="M 121.38,19.53 Q 130.83,19.64 138.92,20.79 L 154.47,28.78 L 152.90,33.19 L 125.80,32.97 Z" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind FrontWindowOpenVisibility}" />
+                                        <Path Data="M 72.75,22.89 L 92.19,19.11 L 88.73,30.04 L 81.79,31.30 Q 77.89,30.56 73.70,28.67 L 70.12,26.15 Z M 94.19,19.95 Q 105.63,19.22 117.18,19.42 L 118.98,32.97 L 95.76,32.14 Q 91.77,31.71 88.73,30.04 Z" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" Visibility="{x:Bind RearWindowReportedVisibility}" />
+                                        <Path Data="M 72.75,22.89 L 92.19,19.11 L 88.73,30.04 L 81.79,31.30 Q 77.89,30.56 73.70,28.67 L 70.12,26.15 Z M 94.19,19.95 Q 105.63,19.22 117.18,19.42 L 118.98,32.97 L 95.76,32.14 Q 91.77,31.71 88.73,30.04 Z" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind RearWindowOpenVisibility}" />
+                                        <Path Data="M 84.62,18.31 L 92.19,17.68 L 99.75,17.26 L 107.31,17.05 L 114.87,17.05 L 122.44,17.26 L 130.00,17.68 L 137.56,18.73 L 144.18,20.41 L 144.18,22.43 L 137.56,20.75 L 130.00,19.70 L 122.44,19.28 L 114.87,19.07 L 107.31,19.07 L 99.75,19.28 L 92.19,19.70 L 84.62,20.33 Z" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" Visibility="{x:Bind SunroofReportedVisibility}" />
+                                        <Path Data="M 84.62,18.31 L 92.19,17.68 L 99.75,17.26 L 107.31,17.05 L 114.87,17.05 L 122.44,17.26 L 130.00,17.68 L 137.56,18.73 L 144.18,20.41 L 144.18,22.43 L 137.56,20.75 L 130.00,19.70 L 122.44,19.28 L 114.87,19.07 L 107.31,19.07 L 99.75,19.28 L 92.19,19.70 L 84.62,20.33 Z" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind SunroofOpenVisibility}" />
+                                        <Path Data="M 66.94,34.88 L 71.72,34.88 Q 73.97,34.88 73.97,37.13 L 73.97,37.13 Q 73.97,39.39 71.72,39.39 L 66.94,39.39 Q 64.69,39.39 64.69,37.13 L 64.69,37.13 Q 64.69,34.88 66.94,34.88 Z" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" Visibility="{x:Bind FuelFlapReportedVisibility}" />
+                                        <Path Data="M 66.94,34.88 L 71.72,34.88 Q 73.97,34.88 73.97,37.13 L 73.97,37.13 Q 73.97,39.39 71.72,39.39 L 66.94,39.39 Q 64.69,39.39 64.69,37.13 L 64.69,37.13 Q 64.69,34.88 66.94,34.88 Z" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind FuelFlapOpenVisibility}" />
+                                        <Ellipse Canvas.Left="174.85" Canvas.Top="44.43" Width="30.46" Height="30.46" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1.5" />
+                                        <Ellipse Canvas.Left="59.73" Canvas.Top="44.43" Width="30.46" Height="30.46" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1.5" />
+                                    </Canvas>
+                                </Grid>
+                                <Grid Visibility="{x:Bind Polestar4SchematicVisibility}">
+                                    <Canvas
+                                        Width="260"
+                                        Height="92"
+                                        HorizontalAlignment="Left"
+                                        AutomationProperties.AccessibilityView="Raw">
+                                        <artwork:CarArtwork
+                                            ModelName="Polestar 4"
+                                            Width="211.25"
+                                            Height="75.14"
+                                            Canvas.Left="24.37"
+                                            Canvas.Top="8.43"
+                                            AutomationProperties.AccessibilityView="Raw"
+                                            AutomationProperties.Name="" />
+                                        <Path Data="M 175.95,32.07 Q 189.28,31.81 200.50,33.52 Q 210.80,35.10 219.51,39.06 L 215.03,39.99 Q 204.87,37.09 194.16,36.43 Q 185.58,35.90 178.59,36.43 Q 177.79,33.52 175.95,32.07 Z" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" Visibility="{x:Bind HoodReportedVisibility}" />
+                                        <Path Data="M 175.95,32.07 Q 189.28,31.81 200.50,33.52 Q 210.80,35.10 219.51,39.06 L 215.03,39.99 Q 204.87,37.09 194.16,36.43 Q 185.58,35.90 178.59,36.43 Q 177.79,33.52 175.95,32.07 Z" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind HoodOpenVisibility}" />
+                                        <Path Data="M 32.55,30.62 Q 40.87,31.01 49.85,32.73 L 45.10,37.09 L 52.24,44.75 L 42.98,47.52 Q 41.02,43.82 38.38,41.05 L 31.51,39.73 L 31.51,33.52 Q 31.89,31.93 32.55,30.62 Z" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" Visibility="{x:Bind TailgateReportedVisibility}" />
+                                        <Path Data="M 32.55,30.62 Q 40.87,31.01 49.85,32.73 L 45.10,37.09 L 52.24,44.75 L 42.98,47.52 Q 41.02,43.82 38.38,41.05 L 31.51,39.73 L 31.51,33.52 Q 31.89,31.93 32.55,30.62 Z" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind TailgateOpenVisibility}" />
+                                        <Path Data="M 127.49,32.73 L 172.53,32.20 Q 176.73,33.65 177.28,39.06 L 176.73,65.35 L 129.60,65.35 Q 129.75,55.44 129.47,47.25 Q 129.22,37.88 127.49,32.73 Z" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" Visibility="{x:Bind FrontDoorReportedVisibility}" />
+                                        <Path Data="M 127.49,32.73 L 172.53,32.20 Q 176.73,33.65 177.28,39.06 L 176.73,65.35 L 129.60,65.35 Q 129.75,55.44 129.47,47.25 Q 129.22,37.88 127.49,32.73 Z" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind FrontDoorOpenVisibility}" />
+                                        <Path Data="M 77.84,29.16 L 84.86,28.64 Q 103.72,31.01 121.95,31.81 L 126.43,32.47 Q 127.89,36.95 128.29,46.20 L 128.42,65.35 L 86.04,65.35 Q 86.04,60.99 85.24,57.82 Q 83.93,52.94 81.29,50.82 Q 79.83,49.63 77.84,48.71 Z" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" Visibility="{x:Bind RearDoorReportedVisibility}" />
+                                        <Path Data="M 77.84,29.16 L 84.86,28.64 Q 103.72,31.01 121.95,31.81 L 126.43,32.47 Q 127.89,36.95 128.29,46.20 L 128.42,65.35 L 86.04,65.35 Q 86.04,60.99 85.24,57.82 Q 83.93,52.94 81.29,50.82 Q 79.83,49.63 77.84,48.71 Z" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind RearDoorOpenVisibility}" />
+                                        <Path Data="M 127.76,17.01 Q 140.96,17.01 151.78,20.32 Q 161.94,23.49 172.12,31.15 L 131.46,31.15 L 128.16,17.01 Z" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" Visibility="{x:Bind FrontWindowReportedVisibility}" />
+                                        <Path Data="M 127.76,17.01 Q 140.96,17.01 151.78,20.32 Q 161.94,23.49 172.12,31.15 L 131.46,31.15 L 128.16,17.01 Z" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind FrontWindowOpenVisibility}" />
+                                        <Path Data="M 70.19,25.46 Q 73.76,21.63 81.29,19.13 Q 85.38,17.81 89.74,17.28 L 84.18,27.71 Q 77.31,26.79 70.19,25.46 Z M 90.79,17.28 Q 104.12,15.96 120.49,17.01 L 121.80,31.01 Q 102.94,30.35 85.24,27.97 Z" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" Visibility="{x:Bind RearWindowReportedVisibility}" />
+                                        <Path Data="M 70.19,25.46 Q 73.76,21.63 81.29,19.13 Q 85.38,17.81 89.74,17.28 L 84.18,27.71 Q 77.31,26.79 70.19,25.46 Z M 90.79,17.28 Q 104.12,15.96 120.49,17.01 L 121.80,31.01 Q 102.94,30.35 85.24,27.97 Z" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind RearWindowOpenVisibility}" />
+                                        <Path Data="M 77.19,18.53 L 87.75,16.89 L 98.31,15.95 L 108.87,15.25 L 119.44,15.02 L 130.00,15.25 L 140.56,16.42 L 151.13,19.23 L 151.13,21.93 L 140.56,19.12 L 130.00,17.96 L 119.44,17.73 L 108.87,17.96 L 98.31,18.66 L 87.75,19.60 L 77.19,21.23 Z" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" Visibility="{x:Bind SunroofReportedVisibility}" />
+                                        <Path Data="M 77.19,18.53 L 87.75,16.89 L 98.31,15.95 L 108.87,15.25 L 119.44,15.02 L 130.00,15.25 L 140.56,16.42 L 151.13,19.23 L 151.13,21.93 L 140.56,19.12 L 130.00,17.96 L 119.44,17.73 L 108.87,17.96 L 98.31,18.66 L 87.75,19.60 L 77.19,21.23 Z" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind SunroofOpenVisibility}" />
+                                        <Path Data="M 58.10,32.92 L 63.06,32.92 Q 66.06,32.92 66.06,35.92 L 66.06,36.09 Q 66.06,39.09 63.06,39.09 L 58.10,39.09 Q 55.10,39.09 55.10,36.09 L 55.10,35.92 Q 55.10,32.92 58.10,32.92 Z" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1" Visibility="{x:Bind FuelFlapReportedVisibility}" />
+                                        <Path Data="M 58.10,32.92 L 63.06,32.92 Q 66.06,32.92 66.06,35.92 L 66.06,36.09 Q 66.06,39.09 63.06,39.09 L 58.10,39.09 Q 55.10,39.09 55.10,36.09 L 55.10,35.92 Q 55.10,32.92 58.10,32.92 Z" Fill="{ThemeResource HisingenWarningBrush}" Visibility="{x:Bind FuelFlapOpenVisibility}" />
+                                        <Ellipse Canvas.Left="186.64" Canvas.Top="44.48" Width="30.37" Height="30.37" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1.5" />
+                                        <Ellipse Canvas.Left="51.84" Canvas.Top="44.48" Width="30.37" Height="30.37" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1.5" />
+                                    </Canvas>
+                                </Grid>
                             </Grid>
                             <TextBlock
                                 Style="{StaticResource CarDetailStyle}"

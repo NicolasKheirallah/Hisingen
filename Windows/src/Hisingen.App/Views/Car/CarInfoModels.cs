@@ -966,6 +966,12 @@ public sealed class CarInfoSection
         _ => false
     };
 
+    /// <summary>Whether any of the keys was reported; an unreported panel never draws as closed.</summary>
+    private bool ReportedAny(params string[] keys) => keys.Any(key => Opening(key) is not null);
+
+    /// <summary>Whether any of the keys is open or ajar.</summary>
+    private bool OpenAny(params string[] keys) => keys.Any(IsOpen);
+
     /// <summary>The accessible state for one reported panel, used by the silhouette.</summary>
     public string OpeningAutomationName(string key) => Opening(key) switch
     {
@@ -980,6 +986,38 @@ public sealed class CarInfoSection
     public Microsoft.UI.Xaml.Visibility DoorsSchematicVisibility =>
         string.Equals(AnchorId, "openings", StringComparison.Ordinal)
         && Rows.Any(row => row.Key is not null)
+            ? Microsoft.UI.Xaml.Visibility.Visible
+            : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    /// <summary>
+    /// The car's reported model name, set by the builder from the factory build record. The
+    /// doors schematic chooses its silhouette spec from it exactly as macOS
+    /// <c>VehicleOutlineSpec.spec(for:)</c> does: Polestar 3/4 own specs, everything else —
+    /// including an absent name — the Polestar 2 fallback.
+    /// </summary>
+    public string? ModelName { get; set; }
+
+    /// <summary>The silhouette spec this section's schematic draws for <see cref="ModelName"/>.</summary>
+    internal OpeningsSchematicSpec SchematicSpec => OpeningsSchematicSpecs.ForModel(ModelName);
+
+    /// <summary>Whether the Polestar 2 fallback drawing is this section's schematic.</summary>
+    public Microsoft.UI.Xaml.Visibility Polestar2SchematicVisibility =>
+        DoorsSchematicVisibility == Microsoft.UI.Xaml.Visibility.Visible
+        && SchematicSpec == OpeningsSchematicSpec.Polestar2
+            ? Microsoft.UI.Xaml.Visibility.Visible
+            : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    /// <summary>Whether the Polestar 3 drawing is this section's schematic.</summary>
+    public Microsoft.UI.Xaml.Visibility Polestar3SchematicVisibility =>
+        DoorsSchematicVisibility == Microsoft.UI.Xaml.Visibility.Visible
+        && SchematicSpec == OpeningsSchematicSpec.Polestar3
+            ? Microsoft.UI.Xaml.Visibility.Visible
+            : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    /// <summary>Whether the Polestar 4 drawing is this section's schematic.</summary>
+    public Microsoft.UI.Xaml.Visibility Polestar4SchematicVisibility =>
+        DoorsSchematicVisibility == Microsoft.UI.Xaml.Visibility.Visible
+        && SchematicSpec == OpeningsSchematicSpec.Polestar4
             ? Microsoft.UI.Xaml.Visibility.Visible
             : Microsoft.UI.Xaml.Visibility.Collapsed;
 
@@ -1000,6 +1038,43 @@ public sealed class CarInfoSection
     public Microsoft.UI.Xaml.Visibility FuelFlapOpenVisibility => VisibleWhen(IsOpen("tankLid"));
 
     public Microsoft.UI.Xaml.Visibility ChargeLidOpenVisibility => VisibleWhen(IsOpen("chargeLid"));
+
+    // Zone bindings for the side-profile drawing: one profile answers for both sides of the
+    // car (the macOS zone grouping), so a door or window zone draws when either side was
+    // reported and takes the warning fill when either side is open. The per-key bindings
+    // above stay for the rows and their tests. Windows reports no separate charge-lid key,
+    // so the flap zone answers to tankLid through the fuel-flap bindings.
+    public Microsoft.UI.Xaml.Visibility FrontDoorOpenVisibility =>
+        VisibleWhen(OpenAny("frontLeftDoor", "frontRightDoor"));
+
+    public Microsoft.UI.Xaml.Visibility FrontDoorReportedVisibility =>
+        VisibleWhen(ReportedAny("frontLeftDoor", "frontRightDoor"));
+
+    public Microsoft.UI.Xaml.Visibility RearDoorOpenVisibility =>
+        VisibleWhen(OpenAny("rearLeftDoor", "rearRightDoor"));
+
+    public Microsoft.UI.Xaml.Visibility RearDoorReportedVisibility =>
+        VisibleWhen(ReportedAny("rearLeftDoor", "rearRightDoor"));
+
+    public Microsoft.UI.Xaml.Visibility FrontWindowOpenVisibility =>
+        VisibleWhen(OpenAny("frontLeftWindow", "frontRightWindow"));
+
+    public Microsoft.UI.Xaml.Visibility FrontWindowReportedVisibility =>
+        VisibleWhen(ReportedAny("frontLeftWindow", "frontRightWindow"));
+
+    public Microsoft.UI.Xaml.Visibility RearWindowOpenVisibility =>
+        VisibleWhen(OpenAny("rearLeftWindow", "rearRightWindow"));
+
+    public Microsoft.UI.Xaml.Visibility RearWindowReportedVisibility =>
+        VisibleWhen(ReportedAny("rearLeftWindow", "rearRightWindow"));
+
+    public Microsoft.UI.Xaml.Visibility HoodReportedVisibility => VisibleWhen(ReportedAny("hood"));
+
+    public Microsoft.UI.Xaml.Visibility TailgateReportedVisibility => VisibleWhen(ReportedAny("tailgate"));
+
+    public Microsoft.UI.Xaml.Visibility SunroofReportedVisibility => VisibleWhen(ReportedAny("sunroof"));
+
+    public Microsoft.UI.Xaml.Visibility FuelFlapReportedVisibility => VisibleWhen(ReportedAny("tankLid"));
 
 
     private static Microsoft.UI.Xaml.Visibility VisibleWhen(bool visible) =>

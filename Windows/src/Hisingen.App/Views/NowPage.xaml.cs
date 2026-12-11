@@ -1,5 +1,6 @@
 using System.Globalization;
 using Hisingen.App.Platform;
+using Hisingen.App.Views.Controls;
 using Hisingen.Domain;
 using Hisingen.Persistence.Commands;
 using Hisingen.Persistence.Refresh;
@@ -91,11 +92,141 @@ public sealed record NowOpeningsDetail(
     bool? Locked,
     bool? TailgateLocked)
 {
+    /// <summary>
+    /// The selected car's reported model name, when the producer knows it. The openings
+    /// schematic chooses its silhouette spec from it exactly as macOS
+    /// <c>VehicleOutlineSpec.spec(for:)</c> does (Polestar 3/4 own specs, everything else
+    /// the Polestar 2 fallback); null or unrecognised stays on that fallback.
+    /// </summary>
+    public string? ModelName { get; init; }
+
     /// <summary>Panels the car reported with a known state, out of every panel the card carries.</summary>
     public int ReportedCount => Readings.Count(reading => reading.State != DomainOpeningState.Unknown);
 
     /// <summary>Every panel in the detail, reported or not. "All closed" needs all of them closed.</summary>
     public int TotalCount => Readings.Count;
+}
+
+/// <summary>
+/// Which per-model silhouette spec an openings schematic draws. Mirrors macOS
+/// <c>VehicleOutlineSpec.spec(for:)</c>: Polestar 3 and Polestar 4 have their own specs and
+/// everything else — Polestar 1, 2, 5, 6, every Volvo, and an unrecognised or absent model —
+/// keeps the Polestar 2 outline that shipped first.
+/// </summary>
+internal enum OpeningsSchematicSpec
+{
+    Polestar2,
+    Polestar3,
+    Polestar4
+}
+
+/// <summary>
+/// The Windows side of macOS <c>VehicleOutlineSpec</c> for the openings schematics: which
+/// model's outline a reported model name selects, the asset geometry each spec carries, and
+/// how that geometry contain-fits the fixed 260x92 canvas. The numbers are the macOS specs'
+/// own (asset natural sizes, content-box heights, wheel centres and radius fractions);
+/// <c>PolestarOutlines.AssetFor</c> is the existing Windows model-name rule, extended with
+/// the <c>ps3</c>/<c>ps4</c> and spelled-out forms macOS's <c>VehicleModelFamily</c> name
+/// heuristics also recognise. A Volvo name never falls through to a Polestar spec, matching
+/// macOS.
+/// </summary>
+internal static class OpeningsSchematicSpecs
+{
+    /// <summary>The Polestar 2 asset's ink height every other silhouette is matched against.</summary>
+    internal const double ReferenceContentHeight = 0.6738;
+
+    public static OpeningsSchematicSpec ForModel(string? modelName)
+    {
+        if (string.IsNullOrWhiteSpace(modelName))
+        {
+            return OpeningsSchematicSpec.Polestar2;
+        }
+
+        if (PolestarOutlines.AssetFor(modelName) is { } asset)
+        {
+            if (asset == "Polestar3silhouette.svg")
+            {
+                return OpeningsSchematicSpec.Polestar3;
+            }
+
+            if (asset == "Polestar4silhouette.svg")
+            {
+                return OpeningsSchematicSpec.Polestar4;
+            }
+
+            return OpeningsSchematicSpec.Polestar2;
+        }
+
+        var normalized = modelName.ToLowerInvariant().Replace('-', ' ').Replace('_', ' ');
+        if (normalized.Contains("volvo", StringComparison.Ordinal))
+        {
+            return OpeningsSchematicSpec.Polestar2;
+        }
+
+        var compact = normalized.Replace(" ", string.Empty, StringComparison.Ordinal);
+        if (compact.Contains("ps3", StringComparison.Ordinal)
+            || (compact.Contains("polestar", StringComparison.Ordinal)
+                && normalized.Contains("three", StringComparison.Ordinal)))
+        {
+            return OpeningsSchematicSpec.Polestar3;
+        }
+
+        if (compact.Contains("ps4", StringComparison.Ordinal)
+            || (compact.Contains("polestar", StringComparison.Ordinal)
+                && normalized.Contains("four", StringComparison.Ordinal)))
+        {
+            return OpeningsSchematicSpec.Polestar4;
+        }
+
+        return OpeningsSchematicSpec.Polestar2;
+    }
+
+    /// <summary>
+    /// One spec's asset geometry: its SVG viewBox size, the height of the slice of the asset
+    /// the vehicle's ink occupies (which drives <c>contentScale</c>), and the canonical model
+    /// name <c>CarArtwork</c> resolves to that spec's own SVG file. Unknown models never reach
+    /// here: <see cref="ForModel"/> already mapped them to the Polestar 2 spec, whose asset
+    /// macOS draws for every other model.
+    /// </summary>
+    internal static (double NaturalWidth, double NaturalHeight, double ContentHeight, string ArtworkModelName)
+        Geometry(OpeningsSchematicSpec spec) => spec switch
+        {
+            OpeningsSchematicSpec.Polestar3 => (2172, 724, 0.9266, "Polestar 3"),
+            OpeningsSchematicSpec.Polestar4 => (2103, 748, 0.8250, "Polestar 4"),
+            _ => (1645, 769, 0.6738, "Polestar 2")
+        };
+
+    /// <summary>
+    /// Where the spec's fitted image sits in the 260x92 canvas, mirroring macOS
+    /// <c>OutlineGeometry</c>: the asset contain-fits the canvas by its aspect ratio, then
+    /// shrinks by <c>contentScale</c> (never above 1) so every model's ink lands at the same
+    /// on-screen height as the Polestar 2's, centred on both axes.
+    /// </summary>
+    internal static (double ImageWidth, double ImageHeight, double OriginX, double OriginY)
+        Fit(OpeningsSchematicSpec spec)
+    {
+        var (naturalWidth, naturalHeight, contentHeight, _) = Geometry(spec);
+        var aspectRatio = naturalWidth / naturalHeight;
+        double fittedWidth;
+        double fittedHeight;
+        if (260d / 92d > aspectRatio)
+        {
+            fittedHeight = 92;
+            fittedWidth = 92 * aspectRatio;
+        }
+        else
+        {
+            fittedWidth = 260;
+            fittedHeight = 260 / aspectRatio;
+        }
+
+        var contentScale = contentHeight > 0
+            ? Math.Min(1, ReferenceContentHeight / contentHeight)
+            : 1;
+        var imageWidth = fittedWidth * contentScale;
+        var imageHeight = fittedHeight * contentScale;
+        return (imageWidth, imageHeight, (260d - imageWidth) / 2, (92d - imageHeight) / 2);
+    }
 }
 
 /// <summary>One tyre corner: a measured pressure, an iTPMS warning, or both.</summary>
@@ -1156,7 +1287,7 @@ public sealed partial class NowPage : Page
 
         if (reported.Length > 0)
         {
-            panel.Children.Add(OpeningsSchematic(reported));
+            panel.Children.Add(OpeningsSchematic(reported, detail.ModelName));
 
             if (!summary)
             {
@@ -1194,13 +1325,21 @@ public sealed partial class NowPage : Page
     }
 
     /// <summary>
-    /// The side-profile schematic, mirroring the Car page drawing: one silhouette, a panel
-    /// outline for every reported opening, and the warning fill only where the domain state is
-    /// open or ajar. Windows draw inside their doors; the chips below carry every panel's text.
-    /// The Viewbox scales the
-    /// fixed canvas to the card width instead of clipping it at narrow panel sizes.
+    /// The side-profile schematic: the macOS app's own silhouette and panel geometry, drawn
+    /// inside Windows' doors. The spec is the selected model's own outline, chosen exactly
+    /// as macOS <c>VehicleOutlineSpec.spec(for:)</c> chooses: Polestar 3 and 4 draw their own
+    /// traced zones over their own SVG assets, and every other model (including an unknown
+    /// or absent one) keeps the Polestar 2 outline that shipped first. Its body is the same
+    /// SVG asset rendered through <see cref="CarArtwork"/>. One profile answers for both
+    /// sides of the car (macOS <c>zoneOpenings</c>): a door or window zone draws when either
+    /// side's reading was reported and takes the warning fill when either side is open or
+    /// ajar. Windows reports one combined flap key, <c>tankLid</c>, where macOS has separate
+    /// charge-lid and fuel-flap readings, so the charge-lid zone answers to <c>tankLid</c>.
+    /// An opening the car did not report draws nothing; the chips below carry every panel's
+    /// text. The Viewbox scales the fixed canvas to the card width instead of clipping it
+    /// at narrow panel sizes.
     /// </summary>
-    private UIElement OpeningsSchematic(IReadOnlyList<NowOpeningReading> reported)
+    private UIElement OpeningsSchematic(IReadOnlyList<NowOpeningReading> reported, string? modelName)
     {
         var byKey = new Dictionary<string, NowOpeningReading>(StringComparer.Ordinal);
         foreach (var reading in reported)
@@ -1209,79 +1348,166 @@ public sealed partial class NowPage : Page
         }
 
         var ink = BrushFor("HisingenInkBrush", Colors.Black);
-        var muted = BrushFor("HisingenMutedBrush", Colors.Gray);
         var canvas = new Canvas
         {
             Width = 260,
             Height = 92
         };
         AutomationProperties.SetAccessibilityView(canvas, AccessibilityView.Raw);
-        canvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Path
-        {
-            Data = CarSilhouetteGeometry(),
-            Stroke = ink,
-            StrokeThickness = 1.5,
-            Fill = BrushFor("HisingenCanvasBrush", Colors.Transparent)
-        });
-        foreach (var separatorX in new[] { 104d, 168d })
-        {
-            canvas.Children.Add(new Line
-            {
-                X1 = separatorX,
-                X2 = separatorX,
-                Y1 = 12,
-                Y2 = 64,
-                Stroke = muted,
-                StrokeThickness = 1
-            });
-        }
 
-        void Panel(string key, double left, double top, double width, double height)
+        // Coordinate conversion, mirroring macOS OutlineGeometry in the 260x92 canvas: the
+        // model's asset contain-fits by its aspect ratio, then shrinks by the spec's
+        // contentScale so every model's ink lands at the Polestar 2's on-screen height,
+        // centred on both axes (OpeningsSchematicSpecs.Fit). Every macOS 0...1 silhouette
+        // point (u, v) then lands at (origin + u*imageWidth, origin + v*imageHeight),
+        // exactly as OutlineGeometry.point places it. For the Polestar 2 fallback that is
+        // the 1645x769 asset contain-fit by height: 92 tall, 196.80 wide, at x = 31.60.
+        var spec = OpeningsSchematicSpecs.ForModel(modelName);
+        var (_, _, _, artworkModelName) = OpeningsSchematicSpecs.Geometry(spec);
+        var (imageWidth, imageHeight, imageOriginX, imageOriginY) = OpeningsSchematicSpecs.Fit(spec);
+
+        (double X, double Y) Point(double u, double v) =>
+            (imageOriginX + u * imageWidth, imageOriginY + v * imageHeight);
+
+        (double Left, double Top, double Width, double Height) Frame(
+            double centerU, double centerV, double widthFraction, double heightFraction) =>
+            (imageOriginX + (centerU - widthFraction / 2) * imageWidth,
+                imageOriginY + (centerV - heightFraction / 2) * imageHeight,
+                widthFraction * imageWidth,
+                heightFraction * imageHeight);
+
+        // The model's own SVG body (facing right), the same outline the macOS app templates.
+        // CarArtwork names itself for the hero picture; this schematic is named as a whole
+        // below, so the body stays silent inside it and the panels remain the only drawing.
+        var body = new CarArtwork
         {
-            if (!byKey.TryGetValue(key, out var reading))
+            ModelName = artworkModelName,
+            Width = imageWidth,
+            Height = imageHeight
+        };
+        Canvas.SetLeft(body, imageOriginX);
+        Canvas.SetTop(body, imageOriginY);
+        AutomationProperties.SetName(body, string.Empty);
+        AutomationProperties.SetAccessibilityView(body, AccessibilityView.Raw);
+        canvas.Children.Add(body);
+
+        void Zone(string[] keys, PathGeometry geometry)
+        {
+            var anyReported = false;
+            var anyOpen = false;
+            foreach (var key in keys)
+            {
+                if (byKey.TryGetValue(key, out var reading))
+                {
+                    anyReported = true;
+                    anyOpen |= NowOpeningsPresentation.IsOpen(reading.State);
+                }
+            }
+
+            if (!anyReported)
             {
                 return;
             }
 
-            var panel = new Rectangle
+            canvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Path
             {
-                Width = width,
-                Height = height,
+                Data = geometry,
                 Stroke = ink,
                 StrokeThickness = 1,
-                Fill = NowOpeningsPresentation.IsOpen(reading.State)
-                    ? BrushFor("HisingenWarningBrush", Colors.DarkOrange) : null
-            };
-            Canvas.SetLeft(panel, left);
-            Canvas.SetTop(panel, top);
-            canvas.Children.Add(panel);
+                Fill = anyOpen ? BrushFor("HisingenWarningBrush", Colors.DarkOrange) : null
+            });
         }
 
-        Panel("hood", 22, 20, 78, 8);
-        Panel("tailgate", 204, 20, 40, 8);
-        Panel("sunroof", 96, 12, 72, 6);
-        Panel("frontLeftDoor", 30, 34, 42, 28);
-        Panel("rearLeftDoor", 76, 34, 42, 28);
-        Panel("rearRightDoor", 140, 34, 42, 28);
-        Panel("frontRightDoor", 186, 34, 42, 28);
-        // Windows sit in the upper part of their door, keyed by the real reading keys; the
-        // provider's flap is tankLid (fuel or charge flap), so there is no separate charge lid.
-        Panel("frontLeftWindow", 34, 36, 34, 10);
-        Panel("rearLeftWindow", 80, 36, 34, 10);
-        Panel("rearRightWindow", 144, 36, 34, 10);
-        Panel("frontRightWindow", 190, 36, 34, 10);
-        Panel("tankLid", 30, 60, 16, 6);
-        foreach (var wheelLeft in new[] { 46d, 188d })
+        // The Polestar 2 fallback spec: frame centre/size fractions are its spec's, and each
+        // contour is that zone's SwiftUI contour shape, both in VehicleOutline.swift. The
+        // provider's flap is tankLid (fuel or charge flap), so the charge-lid zone answers
+        // to that one key.
+        if (spec == OpeningsSchematicSpec.Polestar2)
         {
+            var hood = Frame(0.8094, 0.4135, 0.2369, 0.1040);
+            Zone(["hood"], HoodContourGeometry(hood.Left, hood.Top, hood.Width, hood.Height));
+            var tailgate = Frame(0.1383, 0.4129, 0.2064, 0.3906);
+            Zone(["tailgate"], TailgateContourGeometry(tailgate.Left, tailgate.Top, tailgate.Width, tailgate.Height));
+            var frontDoor = Frame(0.5830, 0.5416, 0.2183, 0.3108);
+            Zone(["frontLeftDoor", "frontRightDoor"],
+                FrontDoorContourGeometry(frontDoor.Left, frontDoor.Top, frontDoor.Width, frontDoor.Height));
+            var rearDoor = Frame(0.3632, 0.5299, 0.2075, 0.3181);
+            Zone(["rearLeftDoor", "rearRightDoor"],
+                RearDoorContourGeometry(rearDoor.Left, rearDoor.Top, rearDoor.Width, rearDoor.Height));
+            var frontWindow = Frame(0.5638, 0.2900, 0.2401, 0.1820);
+            Zone(["frontLeftWindow", "frontRightWindow"],
+                FrontWindowContourGeometry(frontWindow.Left, frontWindow.Top, frontWindow.Width, frontWindow.Height));
+            var rearWindow = Frame(0.3565, 0.2776, 0.2097, 0.1599);
+            Zone(["rearLeftWindow", "rearRightWindow"],
+                RearWindowContourGeometry(rearWindow.Left, rearWindow.Top, rearWindow.Width, rearWindow.Height));
+            var sunroof = Frame(0.4246, 0.1850, 0.3240, 0.0600);
+            Zone(["sunroof"], RoundedRectGeometry(sunroof.Left, sunroof.Top, sunroof.Width, sunroof.Height, 4));
+            var chargeLid = Frame(0.2040, 0.3979, 0.0553, 0.0650);
+            Zone(["tankLid"], RoundedRectGeometry(chargeLid.Left, chargeLid.Top, chargeLid.Width, chargeLid.Height, 3));
+        }
+        else if (spec == OpeningsSchematicSpec.Polestar3)
+        {
+            Zone(["hood"], TracedGeometry(imageOriginX, imageOriginY, imageWidth, imageHeight,
+                Mv(0.7106, 0.3067), Cv(0.8522, 0.3517, 0.7617, 0.315, 0.81, 0.3283), Cv(0.9461, 0.4467, 0.8889, 0.3717, 0.9206, 0.405), Ln(0.9506, 0.46), Ln(0.9467, 0.4733), Cv(0.85, 0.385, 0.9189, 0.435, 0.8878, 0.405), Cv(0.7139, 0.34, 0.8094, 0.3633, 0.7617, 0.3483), Ln(0.6933, 0.335), Ln(0.6822, 0.3183), Cl()));
+            Zone(["tailgate"], TracedGeometry(imageOriginX, imageOriginY, imageWidth, imageHeight,
+                Mv(0.0694, 0.1267), Qd(0.1506, 0.1033, 0.1167, 0.095), Ln(0.1211, 0.17), Ln(0.0989, 0.2317), Ln(0.0806, 0.3), Ln(0.1061, 0.3183), Ln(0.1217, 0.3767), Ln(0.1072, 0.43), Ln(0.0806, 0.4617), Ln(0.04, 0.3983), Ln(0.0389, 0.31), Ln(0.0794, 0.2983), Ln(0.0861, 0.1917), Qd(0.0694, 0.1267, 0.0828, 0.1583), Cl()));
+            Zone(["frontLeftDoor", "frontRightDoor"], TracedGeometry(imageOriginX, imageOriginY, imageWidth, imageHeight,
+                Mv(0.4767, 0.3083), Cv(0.6656, 0.3267, 0.5367, 0.3133, 0.6, 0.3183), Cv(0.6911, 0.3967, 0.6783, 0.3367, 0.6872, 0.3617), Cv(0.695, 0.5983, 0.695, 0.445, 0.6956, 0.5217), Cv(0.6917, 0.6917, 0.6944, 0.6367, 0.6933, 0.6717), Ln(0.4794, 0.6917), Cv(0.4778, 0.4983, 0.48, 0.63, 0.4789, 0.5633), Cv(0.4722, 0.315, 0.4767, 0.4283, 0.4744, 0.3633), Cl()));
+            Zone(["rearLeftDoor", "rearRightDoor"], TracedGeometry(imageOriginX, imageOriginY, imageWidth, imageHeight,
+                Mv(0.2544, 0.3083), Cv(0.455, 0.3033, 0.3133, 0.29, 0.3833, 0.2917), Cv(0.465, 0.53, 0.4589, 0.37, 0.4628, 0.4483), Cv(0.4672, 0.6917, 0.4667, 0.59, 0.4678, 0.645), Ln(0.3078, 0.6917), Cv(0.2922, 0.5383, 0.305, 0.6383, 0.3, 0.5833), Cv(0.2606, 0.4467, 0.2844, 0.4933, 0.2739, 0.4633), Cv(0.2533, 0.33, 0.255, 0.405, 0.2528, 0.3633), Cv(0.2544, 0.3083, 0.2533, 0.3183, 0.2539, 0.3133), Cl()));
+            Zone(["frontLeftWindow", "frontRightWindow"], TracedGeometry(imageOriginX, imageOriginY, imageWidth, imageHeight,
+                Mv(0.4544, 0.08), Qd(0.5472, 0.1, 0.5044, 0.0817), Ln(0.6294, 0.2267), Ln(0.6211, 0.2967), Ln(0.4778, 0.2933), Cl()));
+            Zone(["rearLeftWindow", "rearRightWindow"], TracedGeometry(imageOriginX, imageOriginY, imageWidth, imageHeight,
+                Mv(0.1972, 0.1333), Ln(0.3, 0.0733), Ln(0.2817, 0.2467), Ln(0.245, 0.2667), Qd(0.2022, 0.225, 0.2244, 0.255), Ln(0.1833, 0.185), Cl(), Mv(0.3106, 0.0867), Qd(0.4322, 0.0783, 0.3711, 0.075), Ln(0.4417, 0.2933), Ln(0.3189, 0.28), Qd(0.2817, 0.2467, 0.2978, 0.2733), Cl()));
+            Zone(["sunroof"], TracedGeometry(imageOriginX, imageOriginY, imageWidth, imageHeight,
+                Mv(0.26, 0.0607), Ln(0.3, 0.0507), Ln(0.34, 0.044), Ln(0.38, 0.0407), Ln(0.42, 0.0407), Ln(0.46, 0.044), Ln(0.5, 0.0507), Ln(0.54, 0.0673), Ln(0.575, 0.094), Ln(0.575, 0.126), Ln(0.54, 0.0993), Ln(0.5, 0.0827), Ln(0.46, 0.076), Ln(0.42, 0.0727), Ln(0.38, 0.0727), Ln(0.34, 0.076), Ln(0.3, 0.0827), Ln(0.26, 0.0927), Cl()));
+            var chargeLid = Frame(0.1791, 0.3593, 0.0491, 0.0715);
+            Zone(["tankLid"], RoundedRectGeometry(chargeLid.Left, chargeLid.Top, chargeLid.Width, chargeLid.Height, 3));
+        }
+        else
+        {
+            Zone(["hood"], TracedGeometry(imageOriginX, imageOriginY, imageWidth, imageHeight,
+                Mv(0.7175, 0.3146), Qd(0.8337, 0.3339, 0.7806, 0.3111), Qd(0.9237, 0.4077, 0.8825, 0.355), Ln(0.9025, 0.42), Qd(0.8037, 0.3726, 0.8544, 0.3814), Qd(0.73, 0.3726, 0.7631, 0.3656), Qd(0.7175, 0.3146, 0.7262, 0.3339), Cl()));
+            Zone(["tailgate"], TracedGeometry(imageOriginX, imageOriginY, imageWidth, imageHeight,
+                Mv(0.0387, 0.2953), Qd(0.1206, 0.3234, 0.0781, 0.3005), Ln(0.0981, 0.3814), Ln(0.1319, 0.4833), Ln(0.0881, 0.5202), Qd(0.0663, 0.4341, 0.0788, 0.471), Ln(0.0338, 0.4165), Ln(0.0338, 0.3339), Qd(0.0387, 0.2953, 0.0356, 0.3128), Cl()));
+            Zone(["frontLeftDoor", "frontRightDoor"], TracedGeometry(imageOriginX, imageOriginY, imageWidth, imageHeight,
+                Mv(0.4881, 0.3234), Ln(0.7013, 0.3163), Qd(0.7238, 0.4077, 0.7212, 0.3357), Ln(0.7212, 0.7575), Ln(0.4981, 0.7575), Qd(0.4975, 0.5167, 0.4988, 0.6257), Qd(0.4881, 0.3234, 0.4963, 0.3919), Cl()));
+            Zone(["rearLeftDoor", "rearRightDoor"], TracedGeometry(imageOriginX, imageOriginY, imageWidth, imageHeight,
+                Mv(0.2531, 0.2759), Ln(0.2863, 0.2689), Qd(0.4619, 0.3111, 0.3756, 0.3005), Ln(0.4831, 0.3199), Qd(0.4919, 0.5026, 0.49, 0.3796), Ln(0.4925, 0.7575), Ln(0.2919, 0.7575), Qd(0.2881, 0.6573, 0.2919, 0.6995), Qd(0.2694, 0.5641, 0.2819, 0.5923), Qd(0.2531, 0.536, 0.2625, 0.5483), Cl()));
+            Zone(["frontLeftWindow", "frontRightWindow"], TracedGeometry(imageOriginX, imageOriginY, imageWidth, imageHeight,
+                Mv(0.4894, 0.1142), Qd(0.6031, 0.1582, 0.5519, 0.1142), Qd(0.6994, 0.3023, 0.6512, 0.2004), Ln(0.5069, 0.3023), Ln(0.4913, 0.1142), Cl()));
+            Zone(["rearLeftWindow", "rearRightWindow"], TracedGeometry(imageOriginX, imageOriginY, imageWidth, imageHeight,
+                Mv(0.2169, 0.2267), Qd(0.2694, 0.1424, 0.2338, 0.1757), Qd(0.3094, 0.1178, 0.2888, 0.1248), Ln(0.2831, 0.2566), Qd(0.2169, 0.2267, 0.2506, 0.2443), Cl(), Mv(0.3144, 0.1178), Qd(0.455, 0.1142, 0.3775, 0.1002), Ln(0.4612, 0.3005), Qd(0.2881, 0.2601, 0.3719, 0.2917), Cl()));
+            Zone(["sunroof"], TracedGeometry(imageOriginX, imageOriginY, imageWidth, imageHeight,
+                Mv(0.25, 0.1344), Ln(0.3, 0.1126), Ln(0.35, 0.1001), Ln(0.4, 0.0908), Ln(0.45, 0.0877), Ln(0.5, 0.0908), Ln(0.55, 0.1063), Ln(0.6, 0.1437), Ln(0.6, 0.1797), Ln(0.55, 0.1423), Ln(0.5, 0.1268), Ln(0.45, 0.1237), Ln(0.4, 0.1268), Ln(0.35, 0.1361), Ln(0.3, 0.1486), Ln(0.25, 0.1704), Cl()));
+            var chargeLid = Frame(0.1714, 0.367, 0.0519, 0.0822);
+            Zone(["tankLid"], RoundedRectGeometry(chargeLid.Left, chargeLid.Top, chargeLid.Width, chargeLid.Height, 3));
+        }
+
+        // Wheels ring the tires the asset itself draws: centres and the radius fraction of
+        // the image height are the model's own spec wheel centres (Polestar 2: 0.8036/0.2304
+        // at 0.6710 with radius 0.13135, so each ring is 2*0.13135*92 = 24.17 across;
+        // Polestar 3: 0.8178/0.2089 at 0.7167, radius 0.24167; Polestar 4: 0.8400/0.2019 at
+        // 0.6819, radius 0.20211), and each ring stays circular at any canvas width.
+        var (frontWheelU, wheelV, rearWheelU, wheelRadiusFraction) = spec switch
+        {
+            OpeningsSchematicSpec.Polestar3 => (0.8178, 0.7167, 0.2089, 0.24167),
+            OpeningsSchematicSpec.Polestar4 => (0.8400, 0.6819, 0.2019, 0.20211),
+            _ => (0.8036, 0.6710, 0.2304, 0.13135)
+        };
+        var wheelRadius = wheelRadiusFraction * imageHeight;
+        foreach (var wheelU in new[] { frontWheelU, rearWheelU })
+        {
+            var center = Point(wheelU, wheelV);
             var wheel = new Ellipse
             {
-                Width = 22,
-                Height = 22,
+                Width = wheelRadius * 2,
+                Height = wheelRadius * 2,
                 Stroke = ink,
                 StrokeThickness = 1.5
             };
-            Canvas.SetLeft(wheel, wheelLeft);
-            Canvas.SetTop(wheel, 72);
+            Canvas.SetLeft(wheel, center.X - wheelRadius);
+            Canvas.SetTop(wheel, center.Y - wheelRadius);
             canvas.Children.Add(wheel);
         }
 
@@ -1298,25 +1524,246 @@ public sealed partial class NowPage : Page
         return view;
     }
 
-    /// <summary>The Car page silhouette path, built in code: front at the left, tailgate at the right.</summary>
-    private static PathGeometry CarSilhouetteGeometry()
-    {
-        static Windows.Foundation.Point Point(double x, double y) => new(x, y);
+    // The macOS Polestar 2 contour shapes (VehicleOutline.swift), ported as fractions of each
+    // zone's frame rectangle: the front of the car is at the right, as macOS draws it. The Car
+    // page XAML carries the same paths as literal data converted into the same 260x92 canvas.
+    // The Polestar 3/4 zones are absolute traced commands instead; see TracedGeometry below.
 
-        var figure = new PathFigure
-        {
-            StartPoint = Point(18, 64),
-            IsClosed = true
-        };
-        figure.Segments.Add(new LineSegment { Point = Point(18, 40) });
-        figure.Segments.Add(new QuadraticBezierSegment { Point1 = Point(18, 28), Point2 = Point(32, 26) });
-        figure.Segments.Add(new LineSegment { Point = Point(92, 18) });
-        figure.Segments.Add(new QuadraticBezierSegment { Point1 = Point(118, 10), Point2 = Point(150, 10) });
-        figure.Segments.Add(new LineSegment { Point = Point(196, 10) });
-        figure.Segments.Add(new QuadraticBezierSegment { Point1 = Point(232, 10), Point2 = Point(242, 28) });
-        figure.Segments.Add(new LineSegment { Point = Point(250, 64) });
+    private static Windows.Foundation.Point ContourPoint(
+        double left, double top, double width, double height, double fractionX, double fractionY) =>
+        new(left + fractionX * width, top + fractionY * height);
+
+    private static PathGeometry ClosedGeometry(PathFigure figure)
+    {
         var geometry = new PathGeometry();
         geometry.Figures.Add(figure);
+        return geometry;
+    }
+
+    private static PathGeometry HoodContourGeometry(double left, double top, double width, double height)
+    {
+        var figure = new PathFigure
+        {
+            StartPoint = ContourPoint(left, top, width, height, 0, 0),
+            IsClosed = true
+        };
+        figure.Segments.Add(new QuadraticBezierSegment
+        {
+            Point1 = ContourPoint(left, top, width, height, 0.65, 0.15),
+            Point2 = ContourPoint(left, top, width, height, 1, 0.58)
+        });
+        figure.Segments.Add(new LineSegment { Point = ContourPoint(left, top, width, height, 1, 1) });
+        figure.Segments.Add(new LineSegment { Point = ContourPoint(left, top, width, height, 0, 1) });
+        return ClosedGeometry(figure);
+    }
+
+    private static PathGeometry TailgateContourGeometry(double left, double top, double width, double height)
+    {
+        var figure = new PathFigure
+        {
+            StartPoint = ContourPoint(left, top, width, height, 1, 0),
+            IsClosed = true
+        };
+        figure.Segments.Add(new LineSegment { Point = ContourPoint(left, top, width, height, 1, 1) });
+        figure.Segments.Add(new LineSegment { Point = ContourPoint(left, top, width, height, 0.20, 1) });
+        figure.Segments.Add(new QuadraticBezierSegment
+        {
+            Point1 = ContourPoint(left, top, width, height, 0, 0.80),
+            Point2 = ContourPoint(left, top, width, height, 0, 0.55)
+        });
+        figure.Segments.Add(new QuadraticBezierSegment
+        {
+            Point1 = ContourPoint(left, top, width, height, 0.35, 0.15),
+            Point2 = ContourPoint(left, top, width, height, 0.75, 0)
+        });
+        return ClosedGeometry(figure);
+    }
+
+    private static PathGeometry FrontDoorContourGeometry(double left, double top, double width, double height)
+    {
+        var figure = new PathFigure
+        {
+            StartPoint = ContourPoint(left, top, width, height, 0, 0),
+            IsClosed = true
+        };
+        figure.Segments.Add(new LineSegment { Point = ContourPoint(left, top, width, height, 1, 0) });
+        figure.Segments.Add(new LineSegment { Point = ContourPoint(left, top, width, height, 1, 0.88) });
+        figure.Segments.Add(new QuadraticBezierSegment
+        {
+            Point1 = ContourPoint(left, top, width, height, 1, 1),
+            Point2 = ContourPoint(left, top, width, height, 0.82, 1)
+        });
+        figure.Segments.Add(new LineSegment { Point = ContourPoint(left, top, width, height, 0.08, 1) });
+        figure.Segments.Add(new QuadraticBezierSegment
+        {
+            Point1 = ContourPoint(left, top, width, height, 0, 1),
+            Point2 = ContourPoint(left, top, width, height, 0, 0.90)
+        });
+        return ClosedGeometry(figure);
+    }
+
+    private static PathGeometry RearDoorContourGeometry(double left, double top, double width, double height)
+    {
+        var figure = new PathFigure
+        {
+            StartPoint = ContourPoint(left, top, width, height, 0, 0),
+            IsClosed = true
+        };
+        figure.Segments.Add(new LineSegment { Point = ContourPoint(left, top, width, height, 1, 0) });
+        figure.Segments.Add(new LineSegment { Point = ContourPoint(left, top, width, height, 1, 0.90) });
+        figure.Segments.Add(new QuadraticBezierSegment
+        {
+            Point1 = ContourPoint(left, top, width, height, 1, 1),
+            Point2 = ContourPoint(left, top, width, height, 0.90, 1)
+        });
+        figure.Segments.Add(new LineSegment { Point = ContourPoint(left, top, width, height, 0.22, 1) });
+        figure.Segments.Add(new QuadraticBezierSegment
+        {
+            Point1 = ContourPoint(left, top, width, height, 0.08, 0.85),
+            Point2 = ContourPoint(left, top, width, height, 0, 0.65)
+        });
+        return ClosedGeometry(figure);
+    }
+
+    private static PathGeometry FrontWindowContourGeometry(double left, double top, double width, double height)
+    {
+        var figure = new PathFigure
+        {
+            StartPoint = ContourPoint(left, top, width, height, 0, 0.05),
+            IsClosed = true
+        };
+        figure.Segments.Add(new LineSegment { Point = ContourPoint(left, top, width, height, 0.58, 0) });
+        figure.Segments.Add(new QuadraticBezierSegment
+        {
+            Point1 = ContourPoint(left, top, width, height, 0.88, 0.45),
+            Point2 = ContourPoint(left, top, width, height, 1, 1)
+        });
+        figure.Segments.Add(new LineSegment { Point = ContourPoint(left, top, width, height, 0, 1) });
+        return ClosedGeometry(figure);
+    }
+
+    private static PathGeometry RearWindowContourGeometry(double left, double top, double width, double height)
+    {
+        var figure = new PathFigure
+        {
+            StartPoint = ContourPoint(left, top, width, height, 0, 0.72),
+            IsClosed = true
+        };
+        figure.Segments.Add(new QuadraticBezierSegment
+        {
+            Point1 = ContourPoint(left, top, width, height, 0.12, 0.28),
+            Point2 = ContourPoint(left, top, width, height, 0.35, 0.04)
+        });
+        figure.Segments.Add(new LineSegment { Point = ContourPoint(left, top, width, height, 1, 0) });
+        figure.Segments.Add(new LineSegment { Point = ContourPoint(left, top, width, height, 1, 1) });
+        figure.Segments.Add(new LineSegment { Point = ContourPoint(left, top, width, height, 0, 1) });
+        return ClosedGeometry(figure);
+    }
+
+    /// <summary>The sunroof and charge-lid contours: rounded rectangles of 4pt and 3pt corners.</summary>
+    private static PathGeometry RoundedRectGeometry(
+        double left, double top, double width, double height, double corner)
+    {
+        var radius = Math.Min(corner, Math.Min(width, height) / 2);
+        var figure = new PathFigure
+        {
+            StartPoint = new Windows.Foundation.Point(left + radius, top),
+            IsClosed = true
+        };
+        figure.Segments.Add(new LineSegment { Point = new Windows.Foundation.Point(left + width - radius, top) });
+        figure.Segments.Add(new QuadraticBezierSegment
+        {
+            Point1 = new Windows.Foundation.Point(left + width, top),
+            Point2 = new Windows.Foundation.Point(left + width, top + radius)
+        });
+        figure.Segments.Add(new LineSegment
+        {
+            Point = new Windows.Foundation.Point(left + width, top + height - radius)
+        });
+        figure.Segments.Add(new QuadraticBezierSegment
+        {
+            Point1 = new Windows.Foundation.Point(left + width, top + height),
+            Point2 = new Windows.Foundation.Point(left + width - radius, top + height)
+        });
+        figure.Segments.Add(new LineSegment { Point = new Windows.Foundation.Point(left + radius, top + height) });
+        figure.Segments.Add(new QuadraticBezierSegment
+        {
+            Point1 = new Windows.Foundation.Point(left, top + height),
+            Point2 = new Windows.Foundation.Point(left, top + height - radius)
+        });
+        figure.Segments.Add(new LineSegment { Point = new Windows.Foundation.Point(left, top + radius) });
+        figure.Segments.Add(new QuadraticBezierSegment
+        {
+            Point1 = new Windows.Foundation.Point(left, top),
+            Point2 = new Windows.Foundation.Point(left + radius, top)
+        });
+        return ClosedGeometry(figure);
+    }
+
+    // The Polestar 3/4 traced zones (VehicleOutline.swift OutlinePath commands), ported as
+    // absolute 0...1 silhouette fractions: Mv/Ln/Qd/Cv/Cl are the macOS .move/.line/.quad/
+    // .curve/.close commands, with the endpoint first and the controls after it, exactly as
+    // the Swift tables write them. TracedGeometry maps them into the canvas image frame the
+    // same way macOS OutlinePath.path(in:) does, one PathFigure per subpath. The Car page
+    // XAML carries the same conversions as literal path data in the same 260x92 canvas.
+
+    private readonly record struct TracedCommand(
+        char Op, double X, double Y, double C1X, double C1Y, double C2X, double C2Y);
+
+    private static TracedCommand Mv(double x, double y) => new('M', x, y, 0, 0, 0, 0);
+
+    private static TracedCommand Ln(double x, double y) => new('L', x, y, 0, 0, 0, 0);
+
+    private static TracedCommand Qd(double x, double y, double cx, double cy) =>
+        new('Q', x, y, cx, cy, 0, 0);
+
+    private static TracedCommand Cv(double x, double y, double c1x, double c1y, double c2x, double c2y) =>
+        new('C', x, y, c1x, c1y, c2x, c2y);
+
+    private static TracedCommand Cl() => new('Z', 0, 0, 0, 0, 0, 0);
+
+    private static PathGeometry TracedGeometry(
+        double originX, double originY, double imageWidth, double imageHeight,
+        params TracedCommand[] commands)
+    {
+        Windows.Foundation.Point Point(double u, double v) =>
+            new(originX + u * imageWidth, originY + v * imageHeight);
+
+        var geometry = new PathGeometry();
+        PathFigure? figure = null;
+        foreach (var command in commands)
+        {
+            switch (command.Op)
+            {
+                case 'M':
+                    figure = new PathFigure { StartPoint = Point(command.X, command.Y) };
+                    geometry.Figures.Add(figure);
+                    break;
+                case 'L' when figure is not null:
+                    figure.Segments.Add(new LineSegment { Point = Point(command.X, command.Y) });
+                    break;
+                case 'Q' when figure is not null:
+                    figure.Segments.Add(new QuadraticBezierSegment
+                    {
+                        Point1 = Point(command.C1X, command.C1Y),
+                        Point2 = Point(command.X, command.Y)
+                    });
+                    break;
+                case 'C' when figure is not null:
+                    figure.Segments.Add(new BezierSegment
+                    {
+                        Point1 = Point(command.C1X, command.C1Y),
+                        Point2 = Point(command.C2X, command.C2Y),
+                        Point3 = Point(command.X, command.Y)
+                    });
+                    break;
+                case 'Z' when figure is not null:
+                    figure.IsClosed = true;
+                    figure = null;
+                    break;
+            }
+        }
+
         return geometry;
     }
 
