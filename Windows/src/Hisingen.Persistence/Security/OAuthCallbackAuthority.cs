@@ -23,11 +23,14 @@ public sealed class OAuthCallbackAuthority
     private readonly Dictionary<string, Registration> registrations = new(StringComparer.Ordinal);
     private readonly Func<DateTimeOffset> now;
     private readonly TimeSpan lifetime;
+    private readonly Action<Exception>? report;
 
-    public OAuthCallbackAuthority(Func<DateTimeOffset>? now = null, TimeSpan? lifetime = null)
+    public OAuthCallbackAuthority(
+        Func<DateTimeOffset>? now = null, TimeSpan? lifetime = null, Action<Exception>? report = null)
     {
         this.now = now ?? (() => DateTimeOffset.UtcNow);
         this.lifetime = lifetime ?? TimeSpan.FromMinutes(10);
+        this.report = report;
     }
 
     /// <summary>
@@ -103,6 +106,7 @@ public sealed class OAuthCallbackAuthority
             registration.RedirectUri, grant, scopes ?? [], "S256");
         lock (gate)
         {
+            PruneExpiredLocked(now());
             if (!flows.TryAdd(state, new RegisteredFlow(request, verifier, now() + lifetime, false)))
             {
                 throw new InvalidOperationException("The callback state collided with an existing flow.");
@@ -159,6 +163,12 @@ public sealed class OAuthCallbackAuthority
         CredentialGrant grant = CredentialGrant.Read)
     {
         ArgumentNullException.ThrowIfNull(callback);
+        HashSet<string> prunedExpired;
+        lock (gate)
+        {
+            prunedExpired = PruneExpiredLocked(now());
+        }
+
         provider = NormalizeProvider(provider);
         accountBinding = NormalizeAccount(accountBinding);
         if (callback.UserInfo.Length > 0)
@@ -192,7 +202,10 @@ public sealed class OAuthCallbackAuthority
         {
             if (!flows.TryGetValue(state, out flow!) || flow.Claimed)
             {
-                return CallbackResult.Reject("unknown-or-replayed-state");
+                // A flow pruned as expired at Complete entry keeps its precise
+                // rejection reason instead of looking like an unknown state.
+                return CallbackResult.Reject(
+                    prunedExpired.Contains(state) ? "expired" : "unknown-or-replayed-state");
             }
 
             flow.Claimed = true;
@@ -254,8 +267,16 @@ public sealed class OAuthCallbackAuthority
             accepted = true;
             return CallbackResult.Succeed(code);
         }
-        catch
+        catch (Exception exception)
         {
+            try
+            {
+                report?.Invoke(exception);
+            }
+            catch (Exception)
+            {
+            }
+
             return CallbackResult.Reject("invalid-callback");
         }
         finally
@@ -264,17 +285,37 @@ public sealed class OAuthCallbackAuthority
             {
                 if (flows.TryGetValue(state, out var active) && ReferenceEquals(active, flow))
                 {
-                    if (accepted)
+                    if (accepted || now() > flow.ExpiresAt)
                     {
+                        // Accepted flows are consumed. A flow that expired by
+                        // rejection (including one expiring during validation)
+                        // is evicted with its verifier instead of being kept.
                         flows.Remove(state);
                     }
                     else
                     {
+                        // A live flow rejected for forgery/mismatch stays pending
+                        // for the genuine callback; that retry is intentional.
                         active.Claimed = false;
                     }
                 }
             }
         }
+    }
+
+    /// <summary>Removes every flow past its expiry (with its verifier). Caller holds the gate.</summary>
+    private HashSet<string> PruneExpiredLocked(DateTimeOffset at)
+    {
+        var expired = flows
+            .Where(pair => at > pair.Value.ExpiresAt)
+            .Select(pair => pair.Key)
+            .ToArray();
+        foreach (var state in expired)
+        {
+            flows.Remove(state);
+        }
+
+        return expired.ToHashSet(StringComparer.Ordinal);
     }
 
     public int PendingCount

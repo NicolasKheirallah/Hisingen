@@ -38,7 +38,7 @@ public enum ActivationStatus
 /// <summary>
 /// Per-alert switches and the quiet-hours window. The defaults mirror
 /// <c>PreferencesStore+Notifications.swift</c>: event alerts, sounds and private details start
-/// on; the convenience, summary, price, tomorrow-prices, quiet-hours and badge switches start off.
+/// on; the summary, price, tomorrow-prices, quiet-hours and badge switches start off.
 /// </summary>
 public sealed class NotificationPolicy
 {
@@ -67,7 +67,6 @@ public sealed class NotificationPolicy
 
     // Swift d.bool preferences: absent means off.
     public bool DailySummary { get; set; }
-    public bool UsageConvenience { get; set; }
     public bool PriceThreshold { get; set; }
     public bool QuietHours { get; set; }
     public bool ShowWarningBadge { get; set; }

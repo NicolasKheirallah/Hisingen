@@ -192,10 +192,12 @@ public static class HistoryFamilies
 
         foreach (var record in store.Read(scope, HistoryKind.SoftwareVersion, limit: limit))
         {
-            if (ParseObservation(record, HistoryObservationFamily.Software) is { } entry)
+            // One parse serves both the observation and the version field.
+            if (Root(record) is { } root
+                && ParseObservation(root, HistoryObservationFamily.Software, record) is { } entry)
             {
                 observations.Add(entry);
-                softwareVersions.Add((entry.At, VersionOf(record)));
+                softwareVersions.Add((entry.At, Text(root, "version")));
             }
         }
 
@@ -210,12 +212,18 @@ public static class HistoryFamilies
 
         foreach (var record in store.Read(scope, HistoryKind.EnergyBreakdown, limit: limit))
         {
-            if (ParseEnergyBreakdown(record) is { } sample)
+            // One parse serves both the structured sample and the observation.
+            if (Root(record) is not { } root)
+            {
+                continue;
+            }
+
+            if (ParseEnergyBreakdown(root, record) is { } sample)
             {
                 energyBreakdowns.Add(sample);
             }
 
-            if (ParseObservation(record, HistoryObservationFamily.EnergyBreakdown) is { } entry)
+            if (ParseObservation(root, HistoryObservationFamily.EnergyBreakdown, record) is { } entry)
             {
                 observations.Add(entry);
             }
@@ -308,16 +316,15 @@ public static class HistoryFamilies
     }
 
     private static HistoryFamilyObservation? ParseObservation(
-        HistoryRecord record, HistoryObservationFamily? forcedFamily)
-    {
-        if (Root(record) is not { } root)
-        {
-            return null;
-        }
+        HistoryRecord record, HistoryObservationFamily? forcedFamily) =>
+        Root(record) is { } root ? ParseObservation(root, forcedFamily, record) : null;
 
+    private static HistoryFamilyObservation? ParseObservation(
+        JsonElement root, HistoryObservationFamily? forcedFamily, HistoryRecord? record = null)
+    {
         var at = Time(root, "timestamp", "reportedAt", "firstSeen", "clearedAt", "at", "date",
             "executedAt")
-            ?? record.RecordedAt;
+            ?? record?.RecordedAt ?? DateTimeOffset.MinValue;
         var family = forcedFamily ?? FamilyOf(Text(root, "kind", "type", "category", "family"));
         var title = Text(root, "title", "message", "name", "code", "warning", "activity")
             ?? DefaultTitle(family);
@@ -360,18 +367,12 @@ public static class HistoryFamilies
             Number(root, "odometerKm", "odometer"));
     }
 
-    /// <summary>The explicit software version field, never the display title.</summary>
     /// <summary>
     /// Reads the structured energy buckets. The macOS importer may nest them under
     /// <c>energyBreakdown</c>; the recorder writes them at the top level.
     /// </summary>
-    private static EnergyBreakdownReading? ParseEnergyBreakdown(HistoryRecord record)
+    private static EnergyBreakdownReading? ParseEnergyBreakdown(JsonElement root, HistoryRecord record)
     {
-        if (Root(record) is not { } root)
-        {
-            return null;
-        }
-
         var at = Time(root, "reportedAt", "timestamp", "fetchedAt") ?? record.RecordedAt;
         var nested = root.TryGetProperty("energyBreakdown", out var inner)
             && inner.ValueKind == JsonValueKind.Object ? inner : root;
@@ -387,9 +388,6 @@ public static class HistoryFamilies
         return new EnergyBreakdownReading(
             at, driving ?? 0, climate ?? 0, battery ?? 0, other ?? 0);
     }
-
-    private static string? VersionOf(HistoryRecord record) =>
-        Root(record) is { } root ? Text(root, "version") : null;
 
     private static string? Join(params string?[] parts)
     {
@@ -414,11 +412,87 @@ public static class HistoryFamilies
             .ToArray();
         var episodes = new List<MutableWarningEpisode>();
         var open = new Dictionary<string, MutableWarningEpisode>(StringComparer.OrdinalIgnoreCase);
+        // Closed episodes are indexed per warning code in creation order. An episode's
+        // [FirstSeen, ClearedAt] interval is immutable once it closes (its only FirstSeen moves
+        // happen while it is still open and are tracked in firstSeenCounts), so the index is
+        // updated exactly at close time and a query returns the same first-created containing
+        // episode the former linear scan over every episode did.
+        var closedByCode = new Dictionary<string, ClosedEpisodeIndex>(StringComparer.OrdinalIgnoreCase);
+        var firstSeenCounts = new Dictionary<string, Dictionary<long, int>>(StringComparer.OrdinalIgnoreCase);
+        var nextOrdinalByCode = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        ClosedEpisodeIndex IndexFor(string code)
+        {
+            if (!closedByCode.TryGetValue(code, out var index))
+            {
+                index = new ClosedEpisodeIndex();
+                closedByCode[code] = index;
+            }
+
+            return index;
+        }
+
+        void RegisterFirstSeen(MutableWarningEpisode episode)
+        {
+            if (!firstSeenCounts.TryGetValue(episode.Code, out var counts))
+            {
+                counts = [];
+                firstSeenCounts[episode.Code] = counts;
+            }
+
+            var ticks = episode.FirstSeen.UtcTicks;
+            counts[ticks] = counts.TryGetValue(ticks, out var count) ? count + 1 : 1;
+        }
+
+        void UnregisterFirstSeen(MutableWarningEpisode episode)
+        {
+            var counts = firstSeenCounts[episode.Code];
+            var ticks = episode.FirstSeen.UtcTicks;
+            if (counts[ticks] == 1)
+            {
+                counts.Remove(ticks);
+            }
+            else
+            {
+                counts[ticks]--;
+            }
+        }
+
+        void ChangeFirstSeen(MutableWarningEpisode episode, DateTimeOffset value)
+        {
+            if (episode.FirstSeen == value)
+            {
+                return;
+            }
+
+            UnregisterFirstSeen(episode);
+            episode.FirstSeen = value;
+            RegisterFirstSeen(episode);
+        }
+
+        MutableWarningEpisode NewEpisode(WarningFact fact, DateTimeOffset firstSeen, DateTimeOffset lastSeen)
+        {
+            var episode = new MutableWarningEpisode(
+                fact.Key, fact.Title, firstSeen, lastSeen, fact.Detail);
+            var ordinal = nextOrdinalByCode.TryGetValue(fact.Key, out var next) ? next : 0;
+            nextOrdinalByCode[fact.Key] = ordinal + 1;
+            episode.CodeOrdinal = ordinal;
+            IndexFor(fact.Key).Register(episode);
+            RegisterFirstSeen(episode);
+            episodes.Add(episode);
+            return episode;
+        }
+
+        MutableWarningEpisode? ContainingClosed(string key, DateTimeOffset at) =>
+            closedByCode.TryGetValue(key, out var index) ? index.FirstContaining(at.UtcTicks) : null;
+
+        void RegisterClosed(MutableWarningEpisode episode) => IndexFor(episode.Code).Close(episode);
+
         foreach (var fact in facts)
         {
             // An imported closed interval can already describe this episode. A live open report
             // inside it is evidence of the same episode, not a second open row.
-            if (ClosedEpisodeContaining(episodes, fact.Key, fact.FirstSeen) is { } containing
+            if (ContainingClosed(fact.Key, fact.FirstSeen) is { } containing
                 && fact.IsOpen)
             {
                 containing.LastSeen = Later(containing.LastSeen, fact.EventAt);
@@ -431,17 +505,15 @@ public static class HistoryFamilies
             {
                 if (open.TryGetValue(fact.Key, out var current))
                 {
-                    current.FirstSeen = Earlier(current.FirstSeen, fact.FirstSeen);
+                    ChangeFirstSeen(current, Earlier(current.FirstSeen, fact.FirstSeen));
                     current.LastSeen = Later(current.LastSeen, fact.EventAt);
                     current.Title = fact.Title;
                     current.Detail = fact.Detail ?? current.Detail;
                     continue;
                 }
 
-                var episode = new MutableWarningEpisode(
-                    fact.Key, fact.Title, fact.FirstSeen, fact.EventAt, fact.Detail);
+                var episode = NewEpisode(fact, fact.FirstSeen, fact.EventAt);
                 open[fact.Key] = episode;
-                episodes.Add(episode);
                 continue;
             }
 
@@ -449,37 +521,36 @@ public static class HistoryFamilies
             {
                 closing.ClearedAt = fact.ClearedAt ?? fact.EventAt;
                 closing.LastSeen = Later(closing.LastSeen, closing.ClearedAt.Value);
-                closing.FirstSeen = fact.HasFirstSeen
-                    ? Earlier(closing.FirstSeen, fact.FirstSeen)
-                    : closing.FirstSeen;
+                if (fact.HasFirstSeen)
+                {
+                    ChangeFirstSeen(closing, Earlier(closing.FirstSeen, fact.FirstSeen));
+                }
+
                 closing.Title = fact.Title;
                 closing.Detail = fact.Detail ?? closing.Detail;
+                RegisterClosed(closing);
                 continue;
             }
 
             // A clear report with no matching open episode is only meaningful when the payload
             // carries the episode's own start. A repeated clear does not create a second episode.
             if (!fact.HasCompleteEvent
-                || ClosedEpisodeContaining(episodes, fact.Key, fact.FirstSeen) is not null)
+                || ContainingClosed(fact.Key, fact.FirstSeen) is not null)
             {
                 continue;
             }
 
             var firstSeen = fact.OpenedAt ?? fact.FirstSeen;
-            if (episodes.Any(existing => string.Equals(
-                    existing.Code, fact.Key, StringComparison.OrdinalIgnoreCase)
-                && existing.FirstSeen == firstSeen))
+            if (firstSeenCounts.TryGetValue(fact.Key, out var counts)
+                && counts.ContainsKey(firstSeen.UtcTicks))
             {
                 continue;
             }
 
-            var closed = new MutableWarningEpisode(
-                fact.Key, fact.Title, firstSeen, fact.EventAt, fact.Detail)
-            {
-                ClearedAt = fact.ClearedAt
-            };
+            var closed = NewEpisode(fact, firstSeen, fact.EventAt);
+            closed.ClearedAt = fact.ClearedAt;
             closed.LastSeen = Later(closed.LastSeen, fact.ClearedAt!.Value);
-            episodes.Add(closed);
+            RegisterClosed(closed);
         }
 
         return episodes
@@ -487,12 +558,6 @@ public static class HistoryFamilies
             .OrderByDescending(episode => episode.ClearedAt ?? episode.FirstSeen)
             .ToArray();
     }
-
-    private static MutableWarningEpisode? ClosedEpisodeContaining(
-        IEnumerable<MutableWarningEpisode> episodes, string key, DateTimeOffset at) =>
-        episodes.FirstOrDefault(episode => episode.ClearedAt is { } cleared
-            && string.Equals(episode.Code, key, StringComparison.OrdinalIgnoreCase)
-            && at >= episode.FirstSeen && at <= cleared);
 
     private static WarningFact? ParseWarningFact(HistoryRecord record)
     {
@@ -516,7 +581,7 @@ public static class HistoryFamilies
         var openedAt = Time(root, "openedAt");
         var firstSeen = Time(root, "firstSeen") ?? openedAt ?? eventAt;
         var clearedAt = Time(root, "clearedAt", "cleared_at");
-        var isOpen = IsWarningOpen(record.Payload);
+        var isOpen = IsWarningOpen(root);
         var title = Text(root, "message", "title", "name", "code", "warning", "activity")
             ?? DefaultTitle(HistoryObservationFamily.Warning);
         var detail = Text(root, "detail", "details", "description", "note");
@@ -578,6 +643,106 @@ public static class HistoryFamilies
     private static DateTimeOffset Later(DateTimeOffset left, DateTimeOffset right) =>
         left >= right ? left : right;
 
+    /// <summary>
+    /// Segment tree over one warning code's episodes in creation order, storing the minimum
+    /// FirstSeen and maximum ClearedAt of every segment. A point query for the first-created
+    /// episode containing an instant descends left-first and prunes any segment whose latest
+    /// clear is still before the instant or whose earliest seen is already after it, which
+    /// returns exactly the episode a creation-order linear scan would return (the leftmost
+    /// leaf whose interval contains the instant). Intervals enter the tree once, when the
+    /// episode closes, and never change afterwards.
+    /// </summary>
+    private sealed class ClosedEpisodeIndex
+    {
+        private readonly List<MutableWarningEpisode?> leaves = [];
+        private readonly List<long> leafFirstSeen = [];
+        private readonly List<long> leafClearedAt = [];
+        private readonly List<bool> leafClosed = [];
+        private long[] minFirstSeen = [];
+        private long[] maxClearedAt = [];
+        private int capacity;
+
+        public void Register(MutableWarningEpisode episode)
+        {
+            leaves.Add(episode);
+            leafFirstSeen.Add(0);
+            leafClearedAt.Add(0);
+            leafClosed.Add(false);
+            if (leaves.Count > capacity)
+            {
+                Rebuild(capacity == 0 ? 1 : capacity * 2);
+            }
+        }
+
+        public void Close(MutableWarningEpisode episode)
+        {
+            var ordinal = episode.CodeOrdinal;
+            leafFirstSeen[ordinal] = episode.FirstSeen.UtcTicks;
+            leafClearedAt[ordinal] = episode.ClearedAt!.Value.UtcTicks;
+            leafClosed[ordinal] = true;
+            var node = capacity + ordinal;
+            minFirstSeen[node] = leafFirstSeen[ordinal];
+            maxClearedAt[node] = leafClearedAt[ordinal];
+            for (node >>= 1; node >= 1; node >>= 1)
+            {
+                Pull(node);
+            }
+        }
+
+        public MutableWarningEpisode? FirstContaining(long atTicks) =>
+            capacity == 0 ? null : Search(1, 0, capacity, atTicks);
+
+        private MutableWarningEpisode? Search(int node, int left, int right, long atTicks)
+        {
+            if (maxClearedAt[node] < atTicks || minFirstSeen[node] > atTicks)
+            {
+                return null;
+            }
+
+            if (right - left == 1)
+            {
+                return left < leaves.Count && leafClosed[left]
+                    && leafFirstSeen[left] <= atTicks && atTicks <= leafClearedAt[left]
+                    ? leaves[left]
+                    : null;
+            }
+
+            var middle = (left + right) / 2;
+            return Search(node * 2, left, middle, atTicks)
+                ?? Search(node * 2 + 1, middle, right, atTicks);
+        }
+
+        private void Rebuild(int newCapacity)
+        {
+            capacity = newCapacity;
+            minFirstSeen = new long[2 * capacity];
+            maxClearedAt = new long[2 * capacity];
+            Array.Fill(minFirstSeen, long.MaxValue);
+            Array.Fill(maxClearedAt, long.MinValue);
+            for (var index = 0; index < leaves.Count; index++)
+            {
+                if (!leafClosed[index])
+                {
+                    continue;
+                }
+
+                minFirstSeen[capacity + index] = leafFirstSeen[index];
+                maxClearedAt[capacity + index] = leafClearedAt[index];
+            }
+
+            for (var node = capacity - 1; node >= 1; node--)
+            {
+                Pull(node);
+            }
+        }
+
+        private void Pull(int node)
+        {
+            minFirstSeen[node] = Math.Min(minFirstSeen[node * 2], minFirstSeen[node * 2 + 1]);
+            maxClearedAt[node] = Math.Max(maxClearedAt[node * 2], maxClearedAt[node * 2 + 1]);
+        }
+    }
+
     private sealed class MutableWarningEpisode(
         string code,
         string title,
@@ -596,6 +761,10 @@ public static class HistoryFamilies
         public DateTimeOffset? ClearedAt { get; set; }
 
         public string? Detail { get; set; } = detail;
+
+        /// <summary>Creation ordinal within this episode's warning code; assigned when the
+        /// episode is created and stable for its lifetime.</summary>
+        public int CodeOrdinal { get; set; } = -1;
 
         public WarningEpisode ToRecord() => new(
             Code, Title, FirstSeen, LastSeen, ClearedAt, Detail);
@@ -896,8 +1065,9 @@ public static class HistoryFamilies
             .Select(stamp => TimeZoneInfo.ConvertTime(stamp, home).Date)
             .Distinct()
             .Count();
-        var largestGap = stamps.OrderBy(stamp => stamp)
-            .Zip(stamps.OrderBy(stamp => stamp).Skip(1), (left, right) => right - left)
+        var orderedStamps = stamps.OrderBy(stamp => stamp).ToArray();
+        var largestGap = orderedStamps
+            .Zip(orderedStamps.Skip(1), (left, right) => right - left)
             .DefaultIfEmpty(TimeSpan.Zero)
             .Max();
         string? note = null;
@@ -946,36 +1116,116 @@ public static class HistoryFamilies
         try
         {
             using var document = JsonDocument.Parse(payload);
-            if (document.RootElement.ValueKind == JsonValueKind.Object)
-            {
-                foreach (var key in new[] { "clearedAt", "cleared_at" })
-                {
-                    if (!document.RootElement.TryGetProperty(key, out var value))
-                    {
-                        continue;
-                    }
-
-                    if (value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
-                    {
-                        continue;
-                    }
-
-                    if (value.ValueKind == JsonValueKind.String
-                        && string.IsNullOrWhiteSpace(value.GetString()))
-                    {
-                        continue;
-                    }
-
-                    return false;
-                }
-            }
+            return IsWarningOpen(document.RootElement);
         }
         catch (JsonException)
         {
             return true;
         }
+    }
 
-        return WarningRetention.IsOpen(payload);
+    /// <summary>The element form of <see cref="IsWarningOpen(string)"/>, so a caller that has
+    /// already parsed the payload does not pay a second parse (and the retention reparse) for
+    /// the same row. The fallback after the clearedAt check mirrors
+    /// <see cref="WarningRetention.IsOpen"/> step for step on the parsed element.</summary>
+    internal static bool IsWarningOpen(JsonElement root)
+    {
+        if (root.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var key in new[] { "clearedAt", "cleared_at" })
+            {
+                if (!root.TryGetProperty(key, out var value))
+                {
+                    continue;
+                }
+
+                if (value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+                {
+                    continue;
+                }
+
+                if (value.ValueKind == JsonValueKind.String
+                    && string.IsNullOrWhiteSpace(value.GetString()))
+                {
+                    continue;
+                }
+
+                return false;
+            }
+        }
+        else
+        {
+            return true;
+        }
+
+        return IsOpenElement(root);
+    }
+
+    private static bool IsOpenElement(JsonElement root)
+    {
+        if (TryBooleanElement(root, "isOpen", out var isOpen)
+            || TryBooleanElement(root, "open", out isOpen))
+        {
+            return isOpen;
+        }
+
+        if (TryBooleanElement(root, "closed", out var closed)
+            || TryBooleanElement(root, "resolved", out closed))
+        {
+            return !closed;
+        }
+
+        foreach (var key in new[] { "endedAt", "closedAt", "resolvedAt", "clearedAt", "cleared_at" })
+        {
+            if (!root.TryGetProperty(key, out var value))
+            {
+                continue;
+            }
+
+            return value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
+                || (value.ValueKind == JsonValueKind.String
+                    && string.IsNullOrWhiteSpace(value.GetString()));
+        }
+
+        foreach (var key in new[] { "status", "state" })
+        {
+            if (!root.TryGetProperty(key, out var value) || value.ValueKind != JsonValueKind.String)
+            {
+                continue;
+            }
+
+            var state = value.GetString() ?? string.Empty;
+            if (state.Equals("open", StringComparison.OrdinalIgnoreCase)
+                || state.Equals("active", StringComparison.OrdinalIgnoreCase)
+                || state.Equals("pending", StringComparison.OrdinalIgnoreCase)
+                || state.Equals("triggered", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (state.Equals("closed", StringComparison.OrdinalIgnoreCase)
+                || state.Equals("resolved", StringComparison.OrdinalIgnoreCase)
+                || state.Equals("cleared", StringComparison.OrdinalIgnoreCase)
+                || state.Equals("inactive", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool TryBooleanElement(JsonElement root, string name, out bool value)
+    {
+        if (root.TryGetProperty(name, out var element)
+            && element.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        {
+            value = element.GetBoolean();
+            return true;
+        }
+
+        value = default;
+        return false;
     }
 
     /// <summary>

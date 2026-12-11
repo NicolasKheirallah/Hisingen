@@ -142,19 +142,129 @@ public static class ExportAudit
         return result;
     }
 
+    /// <summary>
+    /// The streaming form of <see cref="Inspect"/>. Each element is one rendered line as it will
+    /// be written before its '\n' terminator; an element that itself contains '\n' is audited as
+    /// the physical lines the joined document would split into, exactly as <see cref="Lines"/>
+    /// splits a whole document. The VIN, coordinate and token rules already run per physical
+    /// line with no cross-line state, so auditing the same segments in the same order reproduces
+    /// the whole-document findings — first finding per rule, assembled VIN, location, token —
+    /// without ever holding the document or its line array. The JSON allowlist rule is the one
+    /// whole-document check: when an allowlist is supplied the segments are joined once for that
+    /// parse (history exports never set one, so their audit stays fully streaming).
+    /// </summary>
+    public static ExportAuditResult InspectLines(
+        string documentName,
+        IEnumerable<string> lines,
+        ExportAuditOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        options ??= new ExportAuditOptions();
+        var name = documentName ?? string.Empty;
+
+        ExportAuditFinding? vinFinding = null;
+        ExportAuditFinding? locationFinding = null;
+        ExportAuditFinding? tokenFinding = null;
+        List<string>? segmentsForAllowlist = options.AllowedFields.Count > 0 ? [] : null;
+        var lineNumber = 0;
+        var complete = false;
+        foreach (var chunk in lines)
+        {
+            if (complete)
+            {
+                break;
+            }
+
+            var text = chunk ?? string.Empty;
+            var start = 0;
+            while (!complete)
+            {
+                var newline = text.IndexOf('\n', start);
+                var end = newline < 0 ? text.Length : newline;
+                var line = text[start..end].TrimEnd('\r');
+                lineNumber++;
+                segmentsForAllowlist?.Add(line);
+                vinFinding ??= VinFinding(name, line, lineNumber);
+                if (!options.AllowPreciseLocation)
+                {
+                    locationFinding ??= LocationFinding(name, line, lineNumber);
+                }
+
+                tokenFinding ??= TokenFinding(name, line, lineNumber);
+                // Every applicable rule has reported; the remaining lines cannot change the result.
+                complete = segmentsForAllowlist is null
+                    && vinFinding is not null && tokenFinding is not null
+                    && (options.AllowPreciseLocation || locationFinding is not null);
+                if (newline < 0)
+                {
+                    break;
+                }
+
+                start = newline + 1;
+            }
+        }
+
+        var findings = new List<ExportAuditFinding>();
+        if (vinFinding is not null)
+        {
+            findings.Add(vinFinding);
+        }
+
+        if (locationFinding is not null)
+        {
+            findings.Add(locationFinding);
+        }
+
+        if (tokenFinding is not null)
+        {
+            findings.Add(tokenFinding);
+        }
+
+        if (segmentsForAllowlist is not null)
+        {
+            AuditJsonAllowlist(name, string.Join("\n", segmentsForAllowlist), options, findings);
+        }
+
+        return new ExportAuditResult(findings);
+    }
+
+    /// <summary>
+    /// The streaming production gate: audits rendered lines and refuses on any finding, with the
+    /// same rule-only message as <see cref="InspectOrThrow(string, string, bool, string)"/>.
+    /// </summary>
+    public static ExportAuditResult InspectLinesOrThrow(
+        string documentName,
+        IEnumerable<string> lines,
+        bool allowPreciseLocation = false,
+        string context = "data")
+    {
+        var result = InspectLines(documentName, lines, new ExportAuditOptions(allowPreciseLocation));
+        if (!result.IsClean)
+        {
+            throw new ExportAuditException(context, result.Findings);
+        }
+
+        return result;
+    }
+
     private static void AuditVins(string name, string content, List<ExportAuditFinding> findings)
     {
         var lines = Lines(content);
         for (var index = 0; index < lines.Length; index++)
         {
-            if (!string.Equals(DiagnosticRedactor.RedactVins(lines[index]), lines[index], StringComparison.Ordinal))
+            if (VinFinding(name, lines[index], index + 1) is { } finding)
             {
-                findings.Add(new ExportAuditFinding(
-                    name, VinRule, $"Line {index + 1} carries a VIN-shaped token outside {DiagnosticRedactor.VinMask}."));
+                findings.Add(finding);
                 return;
             }
         }
     }
+
+    private static ExportAuditFinding? VinFinding(string name, string line, int lineNumber) =>
+        string.Equals(DiagnosticRedactor.RedactVins(line), line, StringComparison.Ordinal)
+            ? null
+            : new ExportAuditFinding(
+                name, VinRule, $"Line {lineNumber} carries a VIN-shaped token outside {DiagnosticRedactor.VinMask}.");
 
     private static void AuditCoordinates(
         string name, string content, ExportAuditOptions options, List<ExportAuditFinding> findings)
@@ -167,34 +277,42 @@ public static class ExportAudit
         var lines = Lines(content);
         for (var index = 0; index < lines.Length; index++)
         {
-            var line = lines[index];
-            foreach (Match match in CoordinateField.Matches(line))
+            if (LocationFinding(name, lines[index], index + 1) is { } finding)
             {
-                var field = match.Groups["field"].Value;
-                if (string.IsNullOrWhiteSpace(match.Groups["value"].Value))
-                {
-                    continue;
-                }
-
-                findings.Add(new ExportAuditFinding(
-                    name, LocationRule, $"Line {index + 1} carries coordinate field '{field}' without location consent."));
+                findings.Add(finding);
                 return;
             }
+        }
+    }
 
-            foreach (Match match in CoordinatePair.Matches(line))
+    private static ExportAuditFinding? LocationFinding(string name, string line, int lineNumber)
+    {
+        foreach (Match match in CoordinateField.Matches(line))
+        {
+            var field = match.Groups["field"].Value;
+            if (string.IsNullOrWhiteSpace(match.Groups["value"].Value))
             {
-                if (double.TryParse(match.Groups["lat"].Value, NumberStyles.Float,
-                        CultureInfo.InvariantCulture, out var latitude)
-                    && double.TryParse(match.Groups["lon"].Value, NumberStyles.Float,
-                        CultureInfo.InvariantCulture, out var longitude)
-                    && Math.Abs(latitude) <= 90 && Math.Abs(longitude) <= 180)
-                {
-                    findings.Add(new ExportAuditFinding(
-                        name, LocationRule, $"Line {index + 1} carries a coordinate pair without location consent."));
-                    return;
-                }
+                continue;
+            }
+
+            return new ExportAuditFinding(
+                name, LocationRule, $"Line {lineNumber} carries coordinate field '{field}' without location consent.");
+        }
+
+        foreach (Match match in CoordinatePair.Matches(line))
+        {
+            if (double.TryParse(match.Groups["lat"].Value, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out var latitude)
+                && double.TryParse(match.Groups["lon"].Value, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out var longitude)
+                && Math.Abs(latitude) <= 90 && Math.Abs(longitude) <= 180)
+            {
+                return new ExportAuditFinding(
+                    name, LocationRule, $"Line {lineNumber} carries a coordinate pair without location consent.");
             }
         }
+
+        return null;
     }
 
     private static void AuditTokens(string name, string content, List<ExportAuditFinding> findings)
@@ -202,15 +320,23 @@ public static class ExportAudit
         var lines = Lines(content);
         for (var index = 0; index < lines.Length; index++)
         {
-            if (!TryTokenEvidence(lines[index], out var evidence))
+            if (TokenFinding(name, lines[index], index + 1) is { } finding)
             {
-                continue;
+                findings.Add(finding);
+                return;
             }
-
-            var excerpt = DiagnosticRedaction.SingleLine(lines[index]);
-            findings.Add(new ExportAuditFinding(name, TokenRule, $"Line {index + 1}: {evidence} {excerpt}"));
-            return;
         }
+    }
+
+    private static ExportAuditFinding? TokenFinding(string name, string line, int lineNumber)
+    {
+        if (!TryTokenEvidence(line, out var evidence))
+        {
+            return null;
+        }
+
+        var excerpt = DiagnosticRedaction.SingleLine(line);
+        return new ExportAuditFinding(name, TokenRule, $"Line {lineNumber}: {evidence} {excerpt}");
     }
 
     private static bool TryTokenEvidence(string line, out string evidence)

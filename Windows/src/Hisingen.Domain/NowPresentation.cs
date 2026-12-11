@@ -351,6 +351,196 @@ public static class NowQuickControls
 
         return result;
     }
+
+    /// <summary>
+    /// The full control catalog in display order: the reader's chosen order first, then every
+    /// remaining control in canonical order. Unlike <see cref="Applicable"/>, which decides what
+    /// may act, this decides what the Now page draws, so a blocked control stays visible with its
+    /// reason instead of silently vanishing. Drawing a card never makes it executable; command
+    /// intents and the authority still gate every press.
+    /// </summary>
+    public static IReadOnlyList<NowQuickControlCatalogEntry> Catalog(
+        IEnumerable<NowQuickControl> chosen,
+        IReadOnlySet<NowFeatureFlag> enabledFeatures,
+        bool hasElectricRange,
+        IReadOnlySet<NowCapability> capabilities,
+        bool supportsTrunkControl)
+    {
+        ArgumentNullException.ThrowIfNull(chosen);
+        ArgumentNullException.ThrowIfNull(enabledFeatures);
+        ArgumentNullException.ThrowIfNull(capabilities);
+
+        var chosenOrder = chosen.Where(All.Contains).Distinct().ToArray();
+        var chosenSet = chosenOrder.ToHashSet();
+        var ordered = chosenOrder.Concat(All.Where(control => !chosenSet.Contains(control))).ToArray();
+        var applicable = Applicable(All, enabledFeatures, hasElectricRange, capabilities, supportsTrunkControl)
+            .ToHashSet();
+
+        return ordered.Select(control =>
+        {
+            var isChosen = chosenSet.Contains(control);
+            var isApplicable = applicable.Contains(control);
+            return new NowQuickControlCatalogEntry(control, isChosen, isApplicable,
+                Describe(control, isChosen, isApplicable, enabledFeatures, hasElectricRange));
+        }).ToArray();
+    }
+
+    private static NowQuickControlAvailability Describe(
+        NowQuickControl control,
+        bool isChosen,
+        bool isApplicable,
+        IReadOnlySet<NowFeatureFlag> enabledFeatures,
+        bool hasElectricRange)
+    {
+        if (isApplicable)
+        {
+            return isChosen ? NowQuickControlAvailability.Available : NowQuickControlAvailability.NotChosen;
+        }
+
+        if (!isChosen)
+        {
+            return NowQuickControlAvailability.NotChosen;
+        }
+
+        var needsElectricRange = control is NowQuickControl.Charging
+            or NowQuickControl.ChargeLimit or NowQuickControl.CurrentLimit;
+        if (!hasElectricRange && needsElectricRange)
+        {
+            return NowQuickControlAvailability.NotSupported;
+        }
+
+        if (!enabledFeatures.Contains(control.Feature())
+            && control is not (NowQuickControl.Locks or NowQuickControl.Climate)
+            && !(control == NowQuickControl.Charging && hasElectricRange))
+        {
+            return NowQuickControlAvailability.FeatureOff;
+        }
+
+        return NowQuickControlAvailability.UnsupportedCapability;
+    }
+}
+
+/// <summary>Why a catalogued quick control can act, or the reason it only draws.</summary>
+public enum NowQuickControlAvailability
+{
+    Available = 1,
+    NotChosen,
+    FeatureOff,
+    UnsupportedCapability,
+    NotSupported
+}
+
+/// <summary>One catalogued quick control: chosen, applicable, and how the page should present it.</summary>
+public readonly record struct NowQuickControlCatalogEntry(
+    NowQuickControl Control,
+    bool IsChosen,
+    bool IsApplicable,
+    NowQuickControlAvailability Availability);
+
+/// <summary>The truthful summary verdict for a set of opening states. Unknown never reads as closed.</summary>
+public enum NowOpeningsVerdict
+{
+    NotReported = 1,
+    Open,
+    PartiallyReported,
+    AllClosedLocked,
+    AllClosed
+}
+
+/// <summary>Counts behind the openings status line, classified from domain opening states only.</summary>
+public readonly record struct NowOpeningsSummary(
+    int OpenCount,
+    int ClosedCount,
+    int UnknownCount,
+    bool? Locked)
+{
+    public int ReportedCount => OpenCount + ClosedCount;
+
+    public NowOpeningsVerdict Verdict => OpenCount > 0
+        ? NowOpeningsVerdict.Open
+        : ReportedCount == 0
+            ? NowOpeningsVerdict.NotReported
+            : UnknownCount > 0
+                ? NowOpeningsVerdict.PartiallyReported
+                : Locked == true
+                    ? NowOpeningsVerdict.AllClosedLocked
+                    : NowOpeningsVerdict.AllClosed;
+}
+
+/// <summary>Opening-state classification shared by the Now card and its readiness consumers.</summary>
+public static class NowOpeningsPresentation
+{
+    public static bool IsOpen(DomainOpeningState state) =>
+        state is DomainOpeningState.Open or DomainOpeningState.Ajar;
+
+    public static NowOpeningsSummary Summarize(
+        IEnumerable<DomainOpeningState> states,
+        bool? locked)
+    {
+        ArgumentNullException.ThrowIfNull(states);
+
+        var open = 0;
+        var closed = 0;
+        var unknown = 0;
+        foreach (var state in states)
+        {
+            if (IsOpen(state))
+            {
+                open++;
+            }
+            else if (state == DomainOpeningState.Closed)
+            {
+                closed++;
+            }
+            else
+            {
+                unknown++;
+            }
+        }
+
+        return new NowOpeningsSummary(open, closed, unknown, locked);
+    }
+}
+
+/// <summary>
+/// The parking-address sharing rule: redaction always wins, then the reader's weather-location
+/// consent, then the vehicle-location feature. Coordinates handed to the geocoder are rounded so
+/// the lookup never carries more precision than the card displays.
+/// </summary>
+public static class NowLocationPrivacy
+{
+    public static bool CanShareAddress(
+        bool redactionEnabled,
+        bool locationSharingConsent,
+        bool vehicleLocationFeatureEnabled) =>
+        !redactionEnabled && locationSharingConsent && vehicleLocationFeatureEnabled;
+
+    /// <summary>How long a failed lookup is remembered before it may be retried for the same bucket.</summary>
+    public static readonly TimeSpan FailureRetryInterval = TimeSpan.FromMinutes(15);
+
+    /// <summary>True while a failure at <paramref name="checkedAt"/> is still inside its retry backoff.</summary>
+    public static bool FailureActive(DateTimeOffset checkedAt, DateTimeOffset now) =>
+        now - checkedAt < FailureRetryInterval;
+
+    /// <summary>
+    /// The cache bucket for a rounded location: 4 decimal places, so ordinary GPS jitter between
+    /// readings at the same parking spot hits the cached address instead of missing on exact 5dp.
+    /// </summary>
+    public static (double Latitude, double Longitude) CacheBucket(double latitude, double longitude) =>
+        (Math.Round(latitude, 4), Math.Round(longitude, 4));
+
+    public static (double Latitude, double Longitude)? RoundedLocation(double? latitude, double? longitude)
+    {
+        if (latitude is not { } lat || longitude is not { } lon
+            || !double.IsFinite(lat) || !double.IsFinite(lon)
+            || lat is < -90 or > 90 || lon is < -180 or > 180
+            || (Math.Abs(lat) < 0.0001 && Math.Abs(lon) < 0.0001))
+        {
+            return null;
+        }
+
+        return (Math.Round(lat, 5), Math.Round(lon, 5));
+    }
 }
 
 /// <summary>

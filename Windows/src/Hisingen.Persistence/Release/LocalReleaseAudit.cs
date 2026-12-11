@@ -72,7 +72,8 @@ public sealed class LocalReleaseAudit
     private const string ChangelogDirectory = "changelog.d/";
 
     private static readonly string[] GeneratedSecretFileNames =
-        ["GeneratedVolvoSecrets.swift", "GeneratedPolestarSecrets.swift"];
+        ["GeneratedVolvoSecrets.swift", "GeneratedPolestarSecrets.swift",
+         "GeneratedVolvoSecrets.cs", "GeneratedPolestarSecrets.cs"];
 
     private static readonly string[] ConfigSuffixes =
         [".json", ".config", ".yml", ".yaml", ".props", ".targets", ".csproj", ".slnx", ".ps1", ".py"];

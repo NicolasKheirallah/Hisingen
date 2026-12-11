@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO.Compression;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Hisingen.Domain;
@@ -56,6 +57,22 @@ public static class LocalDataBackup
     public const string Format = "hisingen-windows-backup-v1";
     public const int CurrentVersion = 1;
     private const string ManifestName = "manifest.json";
+
+    // Size ceilings for a picked backup archive, aligned with the caps the app already applies
+    // to picked backup files: the compressed archive builds on
+    // HistoryBackupValidator.MaximumBackupBytes (50 MB, the macOS history-backup ceiling the
+    // settings import gates already use), and the manifest on SettingsTransfer's 1 MB JSON
+    // archive ceiling. A VACUUM INTO snapshot is SQLite, so it expands past its compressed
+    // size when unzipped (repeated JSON payload keys and empty pages compress well): one
+    // store may reach twice the archive ceiling uncompressed and the extracted stores
+    // together four times it. The writer emits at most the seven live stores, and the
+    // manifest naming them serialises to well under a kilobyte, so every ceiling has wide
+    // headroom over a legitimate backup while still bounding how far a small picked file
+    // can expand into the restore staging folder.
+    public const long MaximumArchiveBytes = HistoryBackupValidator.MaximumBackupBytes;
+    public const long MaximumManifestBytes = SettingsTransfer.MaximumArchiveBytes;
+    public const long MaximumEntryBytes = 2 * HistoryBackupValidator.MaximumBackupBytes;
+    public const long MaximumTotalExtractedBytes = 4 * HistoryBackupValidator.MaximumBackupBytes;
 
     public static LocalBackupManifest Export(
         string destinationPath, IReadOnlyDictionary<string, string> databases)
@@ -144,6 +161,11 @@ public static class LocalDataBackup
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
         ArgumentNullException.ThrowIfNull(databases);
+        if (new FileInfo(Path.GetFullPath(sourcePath)).Length > MaximumArchiveBytes)
+        {
+            throw new InvalidDataException("The backup archive is too large.");
+        }
+
         var root = Path.Combine(Path.GetTempPath(), "hisingen-restore-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try
@@ -151,12 +173,13 @@ public static class LocalDataBackup
             using var archive = ZipFile.OpenRead(Path.GetFullPath(sourcePath));
             var manifestEntry = archive.GetEntry(ManifestName)
                 ?? throw new InvalidDataException("The backup has no manifest.");
-            LocalBackupManifest manifest;
-            using (var reader = new StreamReader(manifestEntry.Open()))
+            if (manifestEntry.Length > MaximumManifestBytes)
             {
-                manifest = JsonSerializer.Deserialize<LocalBackupManifest>(reader.ReadToEnd())
-                    ?? throw new InvalidDataException("The backup manifest is unreadable.");
+                throw new InvalidDataException("The backup manifest is too large.");
             }
+
+            var manifest = JsonSerializer.Deserialize<LocalBackupManifest>(ReadManifest(manifestEntry))
+                ?? throw new InvalidDataException("The backup manifest is unreadable.");
 
             if (!string.Equals(manifest.Format, Format, StringComparison.Ordinal)
                 || manifest.Version > CurrentVersion)
@@ -164,16 +187,40 @@ public static class LocalDataBackup
                 throw new InvalidDataException("The backup format is not supported by this build.");
             }
 
-            var staged = new List<(string Target, string Path)>();
-            foreach (var entry in manifest.Files)
+            // Resolve every declared entry and size-check it before anything is extracted.
+            // The uncompressed lengths are in the zip headers, so an oversized entry (or a
+            // total that expands too far) is refused before a byte reaches the staging
+            // folder, and the unknown-store and missing-entry refusals keep their place
+            // ahead of the extraction and validation loop below.
+            var validated = new List<(LocalBackupEntry Entry, ZipArchiveEntry ArchiveEntry, string Target)>();
+            long totalExtractedBytes = 0;
+            foreach (var entry in manifest.Files
+                         ?? throw new InvalidDataException("The backup manifest is unreadable."))
             {
                 if (!databases.TryGetValue(entry.Name, out var target))
                 {
                     throw new InvalidDataException($"The backup names an unknown store: {entry.Name}.");
                 }
 
-                var archiveEntry = archive.GetEntry(entry.Name)
+                var declared = archive.GetEntry(entry.Name)
                     ?? throw new InvalidDataException($"The backup is missing {entry.Name}.");
+                if (declared.Length > MaximumEntryBytes)
+                {
+                    throw new InvalidDataException($"The backup's {entry.Name} is too large.");
+                }
+
+                totalExtractedBytes += declared.Length;
+                if (totalExtractedBytes > MaximumTotalExtractedBytes)
+                {
+                    throw new InvalidDataException("The backup expands to too large a total size.");
+                }
+
+                validated.Add((entry, declared, target));
+            }
+
+            var staged = new List<(string Target, string Path)>();
+            foreach (var (entry, archiveEntry, target) in validated)
+            {
                 var path = Path.Combine(root, entry.Name);
                 archiveEntry.ExtractToFile(path, overwrite: true);
                 using var connection = Open(path, SqliteOpenMode.ReadOnly);
@@ -926,6 +973,31 @@ public static class LocalDataBackup
             keys[id] = known;
             return known;
         }
+    }
+
+    /// <summary>
+    /// Reads the manifest through a byte budget, so an entry whose header understates its
+    /// size still cannot be decompressed without limit into memory.
+    /// </summary>
+    private static string ReadManifest(ZipArchiveEntry entry)
+    {
+        using var stream = entry.Open();
+        using var buffer = new MemoryStream();
+        var chunk = new byte[8192];
+        long total = 0;
+        int read;
+        while ((read = stream.Read(chunk, 0, chunk.Length)) > 0)
+        {
+            total += read;
+            if (total > MaximumManifestBytes)
+            {
+                throw new InvalidDataException("The backup manifest is too large.");
+            }
+
+            buffer.Write(chunk, 0, read);
+        }
+
+        return Encoding.UTF8.GetString(buffer.ToArray());
     }
 
     private static SqliteConnection Open(string path, SqliteOpenMode mode)

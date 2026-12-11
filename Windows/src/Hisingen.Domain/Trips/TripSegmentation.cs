@@ -117,38 +117,51 @@ public static class TripSegmentation
                 continue;
             }
 
-            var deltas = new List<(DistanceSource Source, double Distance)>(3);
-            if (odometerDelta is { } odometer && odometer < MaximumDistanceKm)
-            {
-                deltas.Add((DistanceSource.Odometer, odometer));
-            }
-
-            if (automaticDelta is { } automatic && automatic < MaximumDistanceKm)
-            {
-                deltas.Add((DistanceSource.Automatic, automatic));
-            }
-
-            if (manualDelta is { } manual && manual < MaximumDistanceKm)
-            {
-                deltas.Add((DistanceSource.Manual, manual));
-            }
+            // At most three candidates (odometer, automatic, manual), in that order. Keeping
+            // them in scalars instead of allocating a list per reading reproduces the previous
+            // list scans exactly: the continued-source pick, then the first moving candidate.
+            double? odometerCandidate = odometerDelta is { } odometer && odometer < MaximumDistanceKm
+                ? odometer : null;
+            double? automaticCandidate = automaticDelta is { } automatic && automatic < MaximumDistanceKm
+                ? automatic : null;
+            double? manualCandidate = manualDelta is { } manual && manual < MaximumDistanceKm
+                ? manual : null;
 
             (DistanceSource Source, double Distance)? continued = null;
             if (distanceSource is { } previousSource)
             {
-                foreach (var item in deltas)
+                if (previousSource == DistanceSource.Odometer && odometerCandidate is { } continuedOdometer)
                 {
-                    if (item.Source == previousSource)
-                    {
-                        continued = item;
-                        break;
-                    }
+                    continued = (DistanceSource.Odometer, continuedOdometer);
+                }
+                else if (previousSource == DistanceSource.Automatic && automaticCandidate is { } continuedAutomatic)
+                {
+                    continued = (DistanceSource.Automatic, continuedAutomatic);
+                }
+                else if (previousSource == DistanceSource.Manual && manualCandidate is { } continuedManual)
+                {
+                    continued = (DistanceSource.Manual, continuedManual);
                 }
             }
 
-            var movement = continued
-                ?? (deltas.FirstOrDefault(item => item.Distance >= MinimumDistanceKm) is { } candidate
-                    && candidate.Distance > 0 ? candidate : null);
+            (DistanceSource Source, double Distance)? firstMoving = null;
+            if (odometerCandidate is { } firstOdometer
+                && firstOdometer >= MinimumDistanceKm && firstOdometer > 0)
+            {
+                firstMoving = (DistanceSource.Odometer, firstOdometer);
+            }
+            else if (automaticCandidate is { } firstAutomatic
+                && firstAutomatic >= MinimumDistanceKm && firstAutomatic > 0)
+            {
+                firstMoving = (DistanceSource.Automatic, firstAutomatic);
+            }
+            else if (manualCandidate is { } firstManual
+                && firstManual >= MinimumDistanceKm && firstManual > 0)
+            {
+                firstMoving = (DistanceSource.Manual, firstManual);
+            }
+
+            var movement = continued ?? firstMoving;
             var counterAdvanced = movement is { Distance: >= MinimumDistanceKm };
             if (distanceSource is { } previous && movement is { Distance: > 0 } moved && previous != moved.Source)
             {
@@ -167,8 +180,8 @@ public static class TripSegmentation
             }
 
             var movingBetweenOdometerTicks = movement?.Source == DistanceSource.Odometer
-                && deltas.Any(item => item.Source != DistanceSource.Odometer
-                    && item.Distance >= MinimumDistanceKm);
+                && (automaticCandidate is >= MinimumDistanceKm
+                    || manualCandidate is >= MinimumDistanceKm);
             if (!counterAdvanced && !movingBetweenOdometerTicks)
             {
                 FinishSegment();

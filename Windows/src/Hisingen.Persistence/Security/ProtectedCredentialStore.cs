@@ -75,7 +75,8 @@ public interface IProtectedCredentialStore
 /// user scope, so decrypting them needs this Windows user. Nothing in this store is ever
 /// included in a preferences or history export.
 /// </summary>
-public sealed class DpapiCredentialStore(string directory, byte[]? entropy = null) : IProtectedCredentialStore
+public sealed class DpapiCredentialStore(
+    string directory, byte[]? entropy = null, Action<Exception>? report = null) : IProtectedCredentialStore
 {
     private static readonly byte[] DefaultEntropy = "Hisingen.Windows.Credentials.v1"u8.ToArray();
     // A replacement fails while any handle is reading the old file, so instances take turns.
@@ -146,10 +147,18 @@ public sealed class DpapiCredentialStore(string directory, byte[]? entropy = nul
         {
             return Encoding.UTF8.GetString(Unprotect(blob));
         }
-        catch (System.ComponentModel.Win32Exception)
+        catch (System.ComponentModel.Win32Exception exception)
         {
             // Unreadable here, perhaps only for now. Report it absent so the caller can sign in
             // again, and leave the file: a new grant replaces it and sign-out removes it.
+            try
+            {
+                report?.Invoke(exception);
+            }
+            catch (Exception)
+            {
+            }
+
             return null;
         }
     }

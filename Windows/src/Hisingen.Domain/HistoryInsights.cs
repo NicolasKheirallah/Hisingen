@@ -934,8 +934,11 @@ public static partial class HistoryInsights
             return null;
         }
 
-        return Statistics.TheilSenSlope(scaled)
-            ?? Statistics.LinearRegression(scaled)?.Slope;
+        // A dense imported ledger can hold a reading per refresh. Theil-Sen is quadratic,
+        // so fit the same evenly spaced sample the log charts use, for every caller.
+        var fitPoints = EvenlyThinnedBatteryHealthPoints(scaled, MaxBatteryHealthTrendPoints);
+        return Statistics.TheilSenSlope(fitPoints)
+            ?? Statistics.LinearRegression(fitPoints)?.Slope;
     }
 
     /// <summary>
@@ -982,6 +985,28 @@ public static partial class HistoryInsights
             .Select(point => (X: point.OdometerKm / 10_000, Y: point.StateOfHealthPct))
             .ToArray();
 
+    private const int MaxBatteryHealthTrendPoints = 400;
+
+    /// <summary>At most <paramref name="limit"/> evenly spaced points, keeping the first and last.</summary>
+    private static (double X, double Y)[] EvenlyThinnedBatteryHealthPoints(
+        (double X, double Y)[] points, int limit)
+    {
+        if (points.Length <= limit || limit < 2)
+        {
+            return points;
+        }
+
+        var stride = (double)(points.Length - 1) / (limit - 1);
+        var thinned = new (double X, double Y)[limit];
+        for (var index = 0; index < limit; index++)
+        {
+            var sourceIndex = (int)Math.Round(index * stride);
+            thinned[index] = points[Math.Min(sourceIndex, points.Length - 1)];
+        }
+
+        return thinned;
+    }
+
     /// <summary>Charge lost on one home-zone day while the car stood unplugged.</summary>
     public readonly record struct ParkedDrainDay(
         DateTimeOffset Day, double PercentLost, double Hours);
@@ -1010,11 +1035,28 @@ public static partial class HistoryInsights
             .OrderBy(level => level.Timestamp)
             .ToArray();
         var detected = trips?.ToArray() ?? [];
+        // Sweep trips in start order alongside the chronological levels. Levels ascend, so the
+        // set of trips with StartedAt < later only grows: maintaining the furthest EndedAt in
+        // that prefix answers the old Any(...) overlap test in O(1) instead of O(trips) per
+        // level pair (O(levels * trips) overall).
+        Array.Sort(detected, (left, right) => left.StartedAt.CompareTo(right.StartedAt));
+        var tripCursor = 0;
+        var furthestTripEnd = DateTimeOffset.MinValue;
         var byDay = new Dictionary<DateOnly, (double Lost, double Hours)>();
         for (var index = 1; index < ordered.Length; index++)
         {
             var earlier = ordered[index - 1];
             var later = ordered[index];
+            while (tripCursor < detected.Length && detected[tripCursor].StartedAt < later.Timestamp)
+            {
+                if (detected[tripCursor].EndedAt > furthestTripEnd)
+                {
+                    furthestTripEnd = detected[tripCursor].EndedAt;
+                }
+
+                tripCursor++;
+            }
+
             // Only two reports that both prove the cable was out count. A missing cable state
             // must not be treated as parked, and a plugged report must not either.
             if (earlier.Plugged != false || later.Plugged != false)
@@ -1028,8 +1070,7 @@ public static partial class HistoryInsights
                 continue;
             }
 
-            if (detected.Any(trip => trip.StartedAt < later.Timestamp
-                && trip.EndedAt > earlier.Timestamp))
+            if (furthestTripEnd > earlier.Timestamp)
             {
                 continue;
             }

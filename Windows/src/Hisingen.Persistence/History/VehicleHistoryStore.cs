@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Hisingen.Domain;
@@ -56,6 +57,7 @@ public sealed partial class VehicleHistoryStore
     private const int ApplicationId = 0x48534853;
     private const int SchemaVersion = 4;
     private const string ScopeFilter = "provider = $provider AND account_id = $account AND vin = $vin";
+    private static int jsonExtractProbeState;
     private readonly string connectionString;
 
     public VehicleHistoryStore(string filePath)
@@ -230,6 +232,40 @@ public sealed partial class VehicleHistoryStore
     }
 
     /// <summary>
+    /// Whether the bundled SQLite provides the JSON1 functions. Probed once against a literal
+    /// on the caller's own connection (the provider library is process-wide, so the verdict is
+    /// cached) instead of assumed from the package version. Callers fall back to the pre-JSON1
+    /// full scans when this answers false, and also when a filtered scan raises a SQLite error,
+    /// so a build without JSON1 keeps the old behavior exactly.
+    /// </summary>
+    private static bool JsonExtractAvailable(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        var state = Volatile.Read(ref jsonExtractProbeState);
+        if (state != 0)
+        {
+            return state > 0;
+        }
+
+        try
+        {
+            using var probe = connection.CreateCommand();
+            probe.Transaction = transaction;
+            probe.CommandText = "SELECT json_extract('{\"id\":\"probe\"}', '$.id')";
+            var available = string.Equals(probe.ExecuteScalar() as string, "probe", StringComparison.Ordinal);
+            Volatile.Write(ref jsonExtractProbeState, available ? 1 : -1);
+            return available;
+        }
+        catch (SqliteException)
+        {
+            Volatile.Write(ref jsonExtractProbeState, -1);
+            return false;
+        }
+    }
+
+    private static void MarkJsonExtractUnavailable() =>
+        Volatile.Write(ref jsonExtractProbeState, -1);
+
+    /// <summary>
     /// Offers one direct-charger session to history. An exact source key names the row it already
     /// wrote, and a report that covers most of a stored window is the same charge. A direct row and
     /// an overlapping vehicle row for one charge are folded into the vehicle row; neither the
@@ -254,22 +290,55 @@ public sealed partial class VehicleHistoryStore
             return false;
         }
 
-        command.CommandText = $"""
-            SELECT id, payload FROM history_records
-            WHERE {ScopeFilter} AND kind = $kind
-            ORDER BY recorded_ticks DESC, id DESC LIMIT 10000
-            """;
+        var useJsonFilter = JsonExtractAvailable(connection, transaction);
         command.Parameters.AddWithValue("$kind", (int)HistoryKind.ChargingSession);
-        var stored = new List<StoredChargingRow>();
-        using (var reader = command.ExecuteReader())
+        if (useJsonFilter)
         {
+            command.Parameters.AddWithValue("$sessionKey", session.Key);
+            // Julian day of the .NET ticks epoch (0001-01-01T00:00:00) is 1721425.5; with
+            // 1721059.5 the prefilter windows sat 366 days early and overlapping rows missed.
+            command.Parameters.AddWithValue("$sessionStartJD",
+                session.StartedAt.UtcTicks / (double)TimeSpan.TicksPerDay + 1721425.5);
+            command.Parameters.AddWithValue("$sessionEndJD",
+                session.EndedAt.UtcTicks / (double)TimeSpan.TicksPerDay + 1721425.5);
+        }
+
+        List<StoredChargingRow> ReadCandidates(bool filtered)
+        {
+            command.CommandText = filtered
+                ? ChargingSessionCandidateSql()
+                : $"""
+                    SELECT id, payload FROM history_records
+                    WHERE {ScopeFilter} AND kind = $kind
+                    ORDER BY recorded_ticks DESC, id DESC LIMIT 10000
+                    """;
+            var rows = new List<StoredChargingRow>();
+            using var reader = command.ExecuteReader();
             while (reader.Read())
             {
                 if (StoredChargingRow.TryRead(reader.GetInt64(0), reader.GetString(1)) is { } row)
                 {
-                    stored.Add(row);
+                    rows.Add(row);
                 }
             }
+
+            return rows;
+        }
+
+        List<StoredChargingRow> stored;
+        try
+        {
+            stored = ReadCandidates(useJsonFilter);
+        }
+        catch (SqliteException) when (useJsonFilter)
+        {
+            // A build whose JSON1 disagrees with the probe (or a payload SQLite rejects)
+            // keeps the old full scan rather than failing the import.
+            MarkJsonExtractUnavailable();
+            command.Parameters.RemoveAt("$sessionKey");
+            command.Parameters.RemoveAt("$sessionStartJD");
+            command.Parameters.RemoveAt("$sessionEndJD");
+            stored = ReadCandidates(false);
         }
 
         // One physical charge is one row: an exact key is the strongest match, then a report that
@@ -334,6 +403,59 @@ public sealed partial class VehicleHistoryStore
         command.ExecuteNonQuery();
         transaction.Commit();
         return true;
+    }
+
+    /// <summary>
+    /// A superset prefilter for <see cref="ImportChargingSession"/>: rows whose stored session
+    /// key (under any of its three spellings) equals the report key, or whose vehicle or
+    /// wallbox window intersects the report window. A match in the managed predicates needs a
+    /// positive overlap (at least half of the shorter window), so any intersecting window is
+    /// a necessary condition; the two-day slack absorbs SQLite-versus-.NET timestamp parsing
+    /// differences (missing-offset and format leniency), and a timestamp SQLite cannot parse
+    /// at all keeps the row as a candidate instead of dropping it. The managed
+    /// <see cref="StoredChargingRow.MatchesKey"/>/<see cref="StoredChargingRow.Overlaps"/>
+    /// predicates still decide every candidate, so false positives here are harmless and only
+    /// false negatives would matter. The json_valid guard keeps malformed payloads (which the
+    /// managed parser also skips) from raising inside json_extract.
+    /// </summary>
+    private static string ChargingSessionCandidateSql()
+    {
+        static string Jul(string path) => $"julianday(json_extract(payload, '$.{path}'))";
+        static string TextJul(string path) =>
+            $"CASE WHEN typeof(json_extract(payload, '$.{path}')) = 'text' THEN {Jul(path)} END";
+        static string TextPresent(string path) =>
+            $"typeof(json_extract(payload, '$.{path}')) = 'text'";
+        static string TextUnparseable(string path) =>
+            $"({TextPresent(path)} AND {Jul(path)} IS NULL)";
+
+        var started = Jul("startedAt");
+        var ended = Jul("endedAt");
+        var wallboxStarted = Jul("wallboxStartedAt");
+        var wallboxEnd =
+            $"coalesce({TextJul("wallboxEndedAt")}, {TextJul("pluggedUntil")}, {TextJul("chargerSessionEndedAt")})";
+        var wallboxEndPresent = string.Join(" OR ", new[]
+            { "wallboxEndedAt", "pluggedUntil", "chargerSessionEndedAt" }.Select(TextPresent));
+        var wallboxEndUnparseable = string.Join(" OR ", new[]
+            { "wallboxEndedAt", "pluggedUntil", "chargerSessionEndedAt" }.Select(TextUnparseable));
+
+        return $"""
+            SELECT id, payload FROM history_records
+            WHERE {ScopeFilter} AND kind = $kind
+            AND (CASE WHEN json_valid(payload) THEN (
+                ($sessionKey <> '' AND (
+                    json_extract(payload, '$.sessionKey') = $sessionKey
+                    OR json_extract(payload, '$.key') = $sessionKey
+                    OR json_extract(payload, '$.wallboxSessionKey') = $sessionKey))
+                OR ({started} IS NULL OR {ended} IS NULL
+                    OR ({started} <= $sessionEndJD + 2.0 AND {ended} >= $sessionStartJD - 2.0))
+                OR (({wallboxEndPresent})
+                    AND ({wallboxEndUnparseable} OR {wallboxEnd} IS NULL
+                        OR {started} IS NULL OR {wallboxStarted} IS NULL
+                        OR (min({wallboxStarted}, {started}) <= $sessionEndJD + 2.0
+                            AND {wallboxEnd} >= $sessionStartJD - 2.0)))
+            ) ELSE 0 END)
+            ORDER BY recorded_ticks DESC, id DESC LIMIT 10000
+            """;
     }
 
     /// <summary>A vehicle row keeps the battery-side figures a direct row cannot supply; the
@@ -817,6 +939,121 @@ public sealed partial class VehicleHistoryStore
         }
 
         return (long)command.ExecuteScalar()!;
+    }
+
+    /// <summary>The kinds <see cref="HistoryFamilies.Read"/> decodes, plus ConsumptionUnit for its coverage pass.</summary>
+    private static readonly int[] HistoryFamiliesKindIds =
+    [
+        (int)HistoryKind.ConsumptionUnit,
+        (int)HistoryKind.Activity,
+        (int)HistoryKind.Warning,
+        (int)HistoryKind.Diagnostic,
+        (int)HistoryKind.Health,
+        (int)HistoryKind.Fuel,
+        (int)HistoryKind.Maintenance,
+        (int)HistoryKind.TyrePressure,
+        (int)HistoryKind.AirQuality,
+        (int)HistoryKind.CabinClimate,
+        (int)HistoryKind.Connectivity,
+        (int)HistoryKind.SoftwareVersion,
+        (int)HistoryKind.BatteryLevel,
+        (int)HistoryKind.EnergyBreakdown
+    ];
+
+    /// <summary>The kinds the shell's core projections decode: samples/odometers/battery health
+    /// from ConsumptionUnit, sessions from ChargingSession and per-session samples from
+    /// ChargingSample.</summary>
+    private static readonly int[] CoreHistoryKindIds =
+    [
+        (int)HistoryKind.ConsumptionUnit,
+        (int)HistoryKind.ChargingSession,
+        (int)HistoryKind.ChargingSample
+    ];
+
+    /// <summary>
+    /// One-snapshot fingerprint of everything <see cref="HistoryFamilies.Read"/> can change with:
+    /// the per-kind DB-side write revision, the recording-epoch revision and the scope's pending
+    /// erase. The write revision lives in <c>history_kind_write_revision</c>, bumped by triggers
+    /// on <c>history_records</c> inside the writing transaction, so every mutation path moves it —
+    /// appends (Append, the charging recorder, imports), in-place payload rewrites (UpdatePayload
+    /// and its fuel/maintenance/charging-metadata/spot-backfill callers, the locations scrub's
+    /// payload rewrites), deletes and prunes (Remove, PruneRows, erases) — regardless of which
+    /// partial-class method or store instance performed the write. Every erase additionally
+    /// rotates the epoch revision read here (see <c>Start</c> and <c>EraseAllLocalData</c>), and a
+    /// pending erase appears in the last component. Reading the revision table touches at most
+    /// one row per kind per scope instead of scanning every in-scope history row; the components
+    /// are read inside one deferred transaction so they describe one snapshot. Throws on failure
+    /// like the other scope reads; callers that gate a cache on this must treat a failure as no
+    /// fingerprint and bypass the cache.
+    /// </summary>
+    public string ReadHistoryFamiliesFingerprint(TripHistoryScope scope) =>
+        ReadKindWriteFingerprint(scope, HistoryFamiliesKindIds);
+
+    /// <summary>
+    /// The same fingerprint as <see cref="ReadHistoryFamiliesFingerprint"/> but covering only the
+    /// core kinds (ConsumptionUnit, ChargingSession, ChargingSample) the shell reader decodes on
+    /// every refresh. Appends to a kind outside that set — a fuel fill, a warning — leave it
+    /// unchanged, so steady-state refreshes during a drive hit the core cache until the recorder
+    /// actually writes telemetry, a session row or a charging sample.
+    /// </summary>
+    public string ReadCoreHistoryFingerprint(TripHistoryScope scope) =>
+        ReadKindWriteFingerprint(scope, CoreHistoryKindIds);
+
+    private string ReadKindWriteFingerprint(TripHistoryScope scope, int[] kindIds)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        using var connection = OpenConnection(connectionString);
+        using var transaction = connection.BeginTransaction(deferred: true);
+        var byKind = new Dictionary<int, long>();
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            BindScope(command, scope);
+            command.CommandText = $"""
+                SELECT kind, revision FROM history_kind_write_revision
+                WHERE {ScopeFilter} AND kind IN ({string.Join(",", kindIds)})
+                """;
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                byKind[reader.GetInt32(0)] = reader.GetInt64(1);
+            }
+        }
+
+        var fingerprint = new StringBuilder();
+        foreach (var kindId in kindIds)
+        {
+            fingerprint.Append(kindId).Append(':')
+                .Append(byKind.TryGetValue(kindId, out var revision) ? revision : 0L)
+                .Append(';');
+        }
+
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = "SELECT revision FROM recording_epoch WHERE id = 1";
+            fingerprint.Append("epoch=")
+                .Append(command.ExecuteScalar() as string ?? string.Empty).Append(';');
+        }
+
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            BindScope(command, scope);
+            var pending = GetPendingErase(connection, command, scope);
+            fingerprint.Append("pending=");
+            if (pending is { } erase)
+            {
+                fingerprint.Append((int)erase.Kind).Append(':').Append(erase.Revision);
+            }
+            else
+            {
+                fingerprint.Append('-');
+            }
+        }
+
+        transaction.Commit();
+        return fingerprint.ToString();
     }
 
     /// <summary>
@@ -1533,6 +1770,39 @@ public sealed partial class VehicleHistoryStore
                 erased_ticks INTEGER NOT NULL
             ) STRICT;
             INSERT OR IGNORE INTO recording_epoch VALUES (1, lower(hex(randomblob(16))), 0);
+            CREATE TABLE IF NOT EXISTS history_kind_write_revision (
+                provider TEXT NOT NULL,
+                account_id TEXT NOT NULL,
+                vin TEXT NOT NULL,
+                kind INTEGER NOT NULL,
+                revision INTEGER NOT NULL,
+                PRIMARY KEY (provider, account_id, vin, kind)
+            ) STRICT;
+            CREATE TRIGGER IF NOT EXISTS history_records_after_insert
+            AFTER INSERT ON history_records BEGIN
+                INSERT INTO history_kind_write_revision (provider, account_id, vin, kind, revision)
+                VALUES (NEW.provider, NEW.account_id, NEW.vin, NEW.kind, 1)
+                ON CONFLICT (provider, account_id, vin, kind)
+                DO UPDATE SET revision = revision + 1;
+            END;
+            CREATE TRIGGER IF NOT EXISTS history_records_after_update
+            AFTER UPDATE ON history_records BEGIN
+                INSERT INTO history_kind_write_revision (provider, account_id, vin, kind, revision)
+                VALUES (OLD.provider, OLD.account_id, OLD.vin, OLD.kind, 1)
+                ON CONFLICT (provider, account_id, vin, kind)
+                DO UPDATE SET revision = revision + 1;
+                INSERT INTO history_kind_write_revision (provider, account_id, vin, kind, revision)
+                VALUES (NEW.provider, NEW.account_id, NEW.vin, NEW.kind, 1)
+                ON CONFLICT (provider, account_id, vin, kind)
+                DO UPDATE SET revision = revision + 1;
+            END;
+            CREATE TRIGGER IF NOT EXISTS history_records_after_delete
+            AFTER DELETE ON history_records BEGIN
+                INSERT INTO history_kind_write_revision (provider, account_id, vin, kind, revision)
+                VALUES (OLD.provider, OLD.account_id, OLD.vin, OLD.kind, 1)
+                ON CONFLICT (provider, account_id, vin, kind)
+                DO UPDATE SET revision = revision + 1;
+            END;
             PRAGMA application_id = {ApplicationId};
             PRAGMA user_version = {SchemaVersion};
             """);

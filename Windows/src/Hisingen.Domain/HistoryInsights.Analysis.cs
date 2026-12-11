@@ -370,16 +370,37 @@ public static partial class HistoryInsights
 
         var home = HomeClock.Resolve(zone);
         var total = (finish - session.StartedAt).TotalSeconds;
-        var nightSeconds = 0d;
-        // Walk one-minute slices so a window that crosses midnight is handled the same way.
-        for (var offset = 0d; offset < total; offset += 60)
+        // One-minute slices, classified by the local hour at the slice start exactly as the
+        // original per-slice walk did, but grouped into runs between tariff boundaries: the
+        // classification can only change where the local clock reaches the night start or
+        // stop hour, so every slice starting inside a run shares one classification. A slice
+        // that straddles a boundary still counts in full for the side it started on, because
+        // runs advance by whole slices from the previous run's first slice start.
+        const long sliceTicks = TimeSpan.TicksPerMinute;
+        var startTicks = session.StartedAt.UtcTicks;
+        var endTicks = finish.UtcTicks;
+        var nightTicks = 0L;
+        var sliceStartTicks = startTicks;
+        while (sliceStartTicks < endTicks)
         {
-            var local = HomeClock.ToHome(session.StartedAt.AddSeconds(offset), home);
-            if (IsNightHour(local.Hour, nightStartHour.Value, nightEndHour.Value))
+            var sliceStart = new DateTimeOffset(sliceStartTicks, TimeSpan.Zero);
+            var boundary = NextTariffBoundary(
+                sliceStart, home, nightStartHour.Value, nightEndHour.Value % 24);
+            var runEndTicks = Math.Min(boundary.UtcTicks, endTicks);
+            var spanTicks = runEndTicks - sliceStartTicks;
+            var sliceCount = (spanTicks + sliceTicks - 1) / sliceTicks;
+            var nextSliceStartTicks = sliceStartTicks + sliceCount * sliceTicks;
+            if (IsNightHour(
+                    HomeClock.ToHome(sliceStart, home).Hour,
+                    nightStartHour.Value, nightEndHour.Value))
             {
-                nightSeconds += Math.Min(60, total - offset);
+                nightTicks += Math.Min(nextSliceStartTicks, endTicks) - sliceStartTicks;
             }
+
+            sliceStartTicks = nextSliceStartTicks;
         }
+
+        var nightSeconds = nightTicks / (double)TimeSpan.TicksPerSecond;
 
         var energy = SessionEnergy(session).Kwh;
         if (!(energy > 0) || !double.IsFinite(energy))
@@ -404,6 +425,65 @@ public static partial class HistoryInsights
         return start < stop
             ? hour >= start && hour < stop
             : hour >= start || hour < stop;
+    }
+
+    /// <summary>
+    /// The first instant after <paramref name="after"/> at which the local wall clock reaches
+    /// the night start or stop hour. Wall times inside a spring-forward gap map to the jump
+    /// instant (the first valid local time after the gap reads the same moment), and an
+    /// ambiguous fall-back wall time contributes both of its instants, because the local
+    /// hour passes through the boundary hour twice. Classification by local hour cannot
+    /// change anywhere else: ordinary hour marks other than start/stop keep both sides on
+    /// the same side of the window, and a jump over a non-boundary hour does the same.
+    /// </summary>
+    private static DateTimeOffset NextTariffBoundary(
+        DateTimeOffset after, TimeZoneInfo zone, int startHour, int stopHour)
+    {
+        var localDate = HomeClock.ToHome(after, zone).Date;
+        var best = DateTimeOffset.MaxValue;
+        for (var dayOffset = 0; dayOffset < 3; dayOffset++)
+        {
+            foreach (var hour in new[] { startHour, stopHour })
+            {
+                var wall = localDate.AddDays(dayOffset).AddHours(hour);
+                foreach (var instant in BoundaryInstants(wall, zone))
+                {
+                    if (instant > after && instant < best)
+                    {
+                        best = instant;
+                    }
+                }
+            }
+        }
+
+        return best;
+    }
+
+    private static IEnumerable<DateTimeOffset> BoundaryInstants(DateTime wall, TimeZoneInfo zone)
+    {
+        if (zone.IsInvalidTime(wall))
+        {
+            var valid = wall;
+            while (zone.IsInvalidTime(valid))
+            {
+                valid = valid.AddMinutes(1);
+            }
+
+            yield return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(valid, zone), TimeSpan.Zero);
+            yield break;
+        }
+
+        if (zone.IsAmbiguousTime(wall))
+        {
+            foreach (var offset in zone.GetAmbiguousTimeOffsets(wall))
+            {
+                yield return new DateTimeOffset(wall, offset);
+            }
+
+            yield break;
+        }
+
+        yield return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(wall, zone), TimeSpan.Zero);
     }
 
     /// <summary>
@@ -480,7 +560,11 @@ public static partial class HistoryInsights
     {
         ArgumentNullException.ThrowIfNull(sessions);
         var names = GroupedChargingLocationNames(sessions, savedLocations);
-        var byLocation = new Dictionary<string, List<double>>(StringComparer.OrdinalIgnoreCase);
+        // Online median per location (two heaps): the old shape re-sorted every prior peak for
+        // every session through SessionPeakAnomaly/Statistics.Median, O(n^2 log n) per location.
+        // The heaps hold exactly the finite positive priors SessionPeakAnomaly filters to, and
+        // Median() below matches Statistics.Median (middle value, or mean of the two middles).
+        var byLocation = new Dictionary<string, PeakMedian>(StringComparer.OrdinalIgnoreCase);
         var flagged = new HashSet<string>(StringComparer.Ordinal);
         foreach (var session in sessions.OrderBy(session => session.StartedAt))
         {
@@ -495,17 +579,72 @@ public static partial class HistoryInsights
                 continue;
             }
 
-            var priors = byLocation.GetValueOrDefault(name) ?? [];
-            if (SessionPeakAnomaly(peak, priors))
+            if (!byLocation.TryGetValue(name, out var tracker))
+            {
+                tracker = new PeakMedian();
+                byLocation[name] = tracker;
+            }
+
+            if (tracker.Count >= 3 && tracker.Median() is { } middle && middle > 0
+                && peak < middle * 0.6)
             {
                 flagged.Add(session.Id);
             }
 
-            priors.Add(peak);
-            byLocation[name] = priors;
+            tracker.Add(peak);
         }
 
         return flagged;
+    }
+
+    /// <summary>Running median of finite positive peaks: a max-heap lower half and a min-heap
+    /// upper half, with the lower half never smaller by more than one.</summary>
+    private sealed class PeakMedian
+    {
+        private readonly PriorityQueue<double, double> lower = new();
+        private readonly PriorityQueue<double, double> upper = new();
+
+        public int Count => lower.Count + upper.Count;
+
+        public void Add(double peak)
+        {
+            if (!double.IsFinite(peak) || !(peak > 0))
+            {
+                return;
+            }
+
+            if (lower.Count == 0 || peak <= lower.Peek())
+            {
+                lower.Enqueue(peak, -peak);
+            }
+            else
+            {
+                upper.Enqueue(peak, peak);
+            }
+
+            if (lower.Count > upper.Count + 1)
+            {
+                var moved = lower.Dequeue();
+                upper.Enqueue(moved, moved);
+            }
+            else if (upper.Count > lower.Count)
+            {
+                var moved = upper.Dequeue();
+                lower.Enqueue(moved, -moved);
+            }
+        }
+
+        public double? Median()
+        {
+            if (lower.Count == 0)
+            {
+                return null;
+            }
+
+            return lower.Count > upper.Count
+                ? lower.Peek()
+                : (lower.Peek() + upper.Peek()) / 2;
+        }
     }
 
     // ---------------------------------------------------------------- charging aggregates (LOG-03)

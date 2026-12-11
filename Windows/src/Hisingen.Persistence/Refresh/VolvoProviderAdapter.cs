@@ -28,11 +28,14 @@ public sealed class VolvoProviderAdapter : IProviderAdapter
     ];
 
     private readonly VolvoProvider? provider;
+    private readonly Action<Exception>? report;
     private readonly Func<IReadOnlySet<string>>? nowFeatures;
 
-    public VolvoProviderAdapter(VolvoProvider? provider, Func<IReadOnlySet<string>>? nowFeatures = null)
+    public VolvoProviderAdapter(
+        VolvoProvider? provider, Func<IReadOnlySet<string>>? nowFeatures = null, Action<Exception>? report = null)
     {
         this.provider = provider;
+        this.report = report;
         this.nowFeatures = nowFeatures;
     }
 
@@ -85,9 +88,26 @@ public sealed class VolvoProviderAdapter : IProviderAdapter
         }
 
         var request = new VolvoRequestScope(scope.AccountId, scope.Vin);
-        var reading = await provider.ReadTelemetryDetailedAsync(request, cancellationToken, nowFeatures?.Invoke())
-            .ConfigureAwait(false);
-        return reading.Snapshot with { RetryAfter = reading.RetryAfter };
+        try
+        {
+            var reading = await provider.ReadTelemetryDetailedAsync(request, cancellationToken, nowFeatures?.Invoke())
+                .ConfigureAwait(false);
+            return reading.Snapshot with { RetryAfter = reading.RetryAfter };
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // Mirrors PolestarProviderAdapter: the refresh authority reports only a status, so
+            // the reason is recorded here before the fault surfaces unchanged.
+            try
+            {
+                report?.Invoke(exception);
+            }
+            catch (Exception)
+            {
+            }
+
+            throw;
+        }
     }
 
     public void SignOut(string accountId)

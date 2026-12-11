@@ -59,8 +59,7 @@ public sealed partial class VehicleHistoryStore
                     continue;
                 }
 
-                var samples = Read(scope, HistoryKind.ChargingSample,
-                    since: session.StartedAt, until: session.EndedAt, limit: 10_000)
+                var samples = ReadChargingSamples(connection, scope, session.StartedAt, session.EndedAt)
                     .Select(SampleForBackfill)
                     .Where(sample => sample is not null)
                     .Select(sample => sample!.Value)
@@ -125,6 +124,34 @@ public sealed partial class VehicleHistoryStore
         {
             return [];
         }
+    }
+
+    /// <summary>The per-session ChargingSample read on an already-open connection. Backfill
+    /// walks up to 400 sessions; routing each through <see cref="Read"/> opened a fresh SQLite
+    /// connection (pooling is off) per session. Same filter, ordering and 10,000-row cap.</summary>
+    private static IReadOnlyList<HistoryRecord> ReadChargingSamples(
+        SqliteConnection connection, TripHistoryScope scope, DateTimeOffset since, DateTimeOffset until)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT id, kind, recorded_ticks, payload FROM history_records
+            WHERE {ScopeFilter} AND kind = $kind AND recorded_ticks >= $since AND recorded_ticks <= $until
+            ORDER BY recorded_ticks DESC, id DESC LIMIT $limit
+            """;
+        BindScope(command, scope);
+        command.Parameters.AddWithValue("$kind", (int)HistoryKind.ChargingSample);
+        command.Parameters.AddWithValue("$limit", 10_000);
+        command.Parameters.AddWithValue("$since", since.UtcTicks);
+        command.Parameters.AddWithValue("$until", until.UtcTicks);
+        var result = new List<HistoryRecord>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            result.Add(new HistoryRecord(reader.GetInt64(0), (HistoryKind)reader.GetInt32(1),
+                new DateTimeOffset(reader.GetInt64(2), TimeSpan.Zero), reader.GetString(3)));
+        }
+
+        return result;
     }
 
     private static SessionForSpotBackfill? SessionForBackfill(HistoryRecord record)

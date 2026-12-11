@@ -47,9 +47,14 @@ public sealed class ShellViewModel
     /// <summary>Five labelled tab headers at 132 DIP each, before page margins.</summary>
     public const int FiveTabMinimumWidthDip = 660;
 
-    /// <summary>The tab strip plus page margins; also the floor for a restored saved size.</summary>
+    /// <summary>The tab strip plus page margins; also the floor for a restored saved size.
+    /// MainWindow aliases this constant for its enforced minimum width.</summary>
     public const int MinimumWindowWidthDip = FiveTabMinimumWidthDip + 60;
-    public const int MinimumWindowHeightDip = 480;
+
+    /// <summary>The floor for a restored saved height. Must match the enforced window minimum
+    /// (MainWindow's MinimumHeightDip literal, applied via MINMAXINFO); a lower floor here let
+    /// saved heights pass restore and then clamp upward on first frame.</summary>
+    public const int MinimumWindowHeightDip = 560;
 
     private readonly Func<DateTimeOffset> now;
     private readonly TimeSpan sameClickWindow;

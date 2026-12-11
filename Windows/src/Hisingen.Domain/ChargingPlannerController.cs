@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace Hisingen.Domain;
 
 /// <summary>How far a planner command got. A deferred send may be retried immediately.</summary>
@@ -70,6 +72,16 @@ public interface IChargingPlannerHost
 
     void Publish(PlannerNotice notice);
     void UpdateKeepAwake(PlannerWindow? window, bool hold);
+
+    /// <summary>
+    /// Diagnostic sink for a faulted planning pass. The pass still surfaces its fault to its
+    /// caller; this hook exists because the background entry points (start, tick, resume)
+    /// discard that fault. The default is a no-op so existing hosts and fakes keep compiling
+    /// and behaving exactly as before.
+    /// </summary>
+    void ReportDiagnostic(Exception exception)
+    {
+    }
 }
 
 /// <summary>The durable half of the planner: the window it committed and the notice latches.</summary>
@@ -104,15 +116,22 @@ public sealed class ChargingPlannerController
     private readonly IChargingPlannerStateStore store;
     private readonly Func<DateTimeOffset> now;
 
-    private readonly Dictionary<string, DateTimeOffset> autoStartedWindowStarts = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, DateTimeOffset> stopInFlight = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, int> refusedStartCounts = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, int> refusedStopCounts = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, DateTimeOffset> gaveUpStartsUntil = new(StringComparer.Ordinal);
+    // Concurrent maps: RefreshKeepAwake and the refused-count views run while a pass mutates
+    // state on a threadpool thread, so no plain Dictionary may be shared across those threads.
+    private readonly ConcurrentDictionary<string, DateTimeOffset> autoStartedWindowStarts = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, DateTimeOffset> stopInFlight = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, int> refusedStartCounts = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, int> refusedStopCounts = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, DateTimeOffset> gaveUpStartsUntil = new(StringComparer.Ordinal);
 
-    private bool evaluationInProgress;
-    private int generation;
+    // PlannerWindow is a struct, so the nullable slot cannot be volatile; the gate makes the
+    // read-and-clear-stale sequence in RefreshKeepAwake atomic against a pass setting it.
+    private readonly object lastPlanWindowGate = new();
     private PlannerWindow? lastPlanWindow;
+
+    private int evaluationInProgress;
+    private int generation;
+    private int armed;
 
     public ChargingPlannerController(
         IChargingPlannerHost host,
@@ -127,34 +146,55 @@ public sealed class ChargingPlannerController
     }
 
     /// <summary>True while one pass is on the stack; a tick that arrives early is a no-op.</summary>
-    public bool IsEvaluating => evaluationInProgress;
+    public bool IsEvaluating => Volatile.Read(ref evaluationInProgress) != 0;
 
     /// <summary>True while the host's minute tick is armed.</summary>
-    public bool IsArmed { get; private set; }
+    public bool IsArmed => Volatile.Read(ref armed) != 0;
 
-    /// <summary>Read by tests: the refused counts the retry guard keeps.</summary>
-    public IReadOnlyDictionary<string, int> RefusedStarts => refusedStartCounts;
+    private PlannerWindow? LastPlanWindow
+    {
+        get
+        {
+            lock (lastPlanWindowGate)
+            {
+                return lastPlanWindow;
+            }
+        }
 
-    public IReadOnlyDictionary<string, int> RefusedStops => refusedStopCounts;
+        set
+        {
+            lock (lastPlanWindowGate)
+            {
+                lastPlanWindow = value;
+            }
+        }
+    }
+
+    /// <summary>Read by tests: a snapshot copy of the refused counts the retry guard keeps,
+    /// never the live maps a concurrent pass is mutating.</summary>
+    public IReadOnlyDictionary<string, int> RefusedStarts =>
+        new Dictionary<string, int>(refusedStartCounts, StringComparer.Ordinal);
+
+    public IReadOnlyDictionary<string, int> RefusedStops =>
+        new Dictionary<string, int>(refusedStopCounts, StringComparer.Ordinal);
 
     /// <summary>Arms the tick and evaluates once immediately. A second call while armed is a no-op.</summary>
     public void Start()
     {
-        if (IsArmed)
+        if (Interlocked.CompareExchange(ref armed, 1, 0) != 0)
         {
             return;
         }
 
-        IsArmed = true;
         _ = EvaluateAsync();
     }
 
     /// <summary>Disarms the tick and releases the sleep assertion for a window it can no longer act on.</summary>
     public void Stop()
     {
-        generation++;
-        IsArmed = false;
-        lastPlanWindow = null;
+        Interlocked.Increment(ref generation);
+        Volatile.Write(ref armed, 0);
+        LastPlanWindow = null;
         host.UpdateKeepAwake(null, false);
     }
 
@@ -194,13 +234,19 @@ public sealed class ChargingPlannerController
     public void RefreshKeepAwake()
     {
         var at = now();
-        var active = FirstActiveCommittedWindow(at)
-            ?? (lastPlanWindow is { } planned && planned.End > at ? planned : null);
-        if (lastPlanWindow is { } stale && stale.End <= at)
+        var committedActive = FirstActiveCommittedWindow(at);
+        PlannerWindow? planned;
+        lock (lastPlanWindowGate)
         {
-            lastPlanWindow = null;
+            planned = lastPlanWindow;
+            if (planned is { } stale && stale.End <= at)
+            {
+                lastPlanWindow = null;
+                planned = null;
+            }
         }
 
+        var active = committedActive ?? planned;
         var hold = ChargingPlannerDecisions.ShouldPreventSleep(
             active, at, host.AutoStartEnabled, host.KeepAwakeEnabled);
         host.UpdateKeepAwake(active, hold);
@@ -209,29 +255,30 @@ public sealed class ChargingPlannerController
     /// <summary>One planning pass. Public so a test can drive it without waiting for the tick.</summary>
     public async Task EvaluateAsync(CancellationToken cancellationToken = default)
     {
-        if (!host.Available)
-        {
-            host.UpdateKeepAwake(null, false);
-            return;
-        }
-
-        var evaluationGeneration = generation;
-        var at = now();
-        var initialVin = TargetVin();
-        await ReconcileCommittedWindowsAsync(at, evaluationGeneration, cancellationToken)
-            .ConfigureAwait(false);
-        var active = FirstActiveCommittedWindow(at);
-        lastPlanWindow = active;
-        ApplySleepPrevention(active, at);
-
-        if (evaluationInProgress)
+        // Claim the single-flight slot before any await: a tick, refresh or resume that
+        // arrives while a pass runs is a no-op instead of reconciling alongside it.
+        if (Interlocked.CompareExchange(ref evaluationInProgress, 1, 0) != 0)
         {
             return;
         }
 
-        evaluationInProgress = true;
         try
         {
+            if (!host.Available)
+            {
+                host.UpdateKeepAwake(null, false);
+                return;
+            }
+
+            var evaluationGeneration = Volatile.Read(ref generation);
+            var at = now();
+            var initialVin = TargetVin();
+            await ReconcileCommittedWindowsAsync(at, evaluationGeneration, cancellationToken)
+                .ConfigureAwait(false);
+            var active = FirstActiveCommittedWindow(at);
+            LastPlanWindow = active;
+            ApplySleepPrevention(active, at);
+
             var prices = host.Prices;
             if (!IsCurrent(evaluationGeneration) || prices.Count == 0)
             {
@@ -256,7 +303,7 @@ public sealed class ChargingPlannerController
                 && store.CommittedWindow(initialVin) is not null;
             if (selectedHasCommitted || store.CommittedWindow(vin) is not null)
             {
-                lastPlanWindow = store.CommittedWindow(vin) ?? active;
+                LastPlanWindow = store.CommittedWindow(vin) ?? active;
                 return;
             }
 
@@ -266,11 +313,11 @@ public sealed class ChargingPlannerController
                 : 0d;
             if (energy <= 0.5)
             {
-                autoStartedWindowStarts.Remove(vin);
-                refusedStartCounts.Remove(vin);
-                refusedStopCounts.Remove(vin);
-                gaveUpStartsUntil.Remove(vin);
-                lastPlanWindow = active;
+                autoStartedWindowStarts.TryRemove(vin, out _);
+                refusedStartCounts.TryRemove(vin, out _);
+                refusedStopCounts.TryRemove(vin, out _);
+                gaveUpStartsUntil.TryRemove(vin, out _);
+                LastPlanWindow = active;
                 return;
             }
 
@@ -282,7 +329,7 @@ public sealed class ChargingPlannerController
                 prices, at, energy, power, Granularity());
             if (plan is null)
             {
-                lastPlanWindow = active;
+                LastPlanWindow = active;
                 return;
             }
 
@@ -292,16 +339,32 @@ public sealed class ChargingPlannerController
             if (IsCurrent(evaluationGeneration))
             {
                 var committed = store.CommittedWindow(vin);
-                lastPlanWindow = committed ?? new PlannerWindow(plan.Value.Start, plan.Value.End);
+                var plannedWindow = committed ?? new PlannerWindow(plan.Value.Start, plan.Value.End);
+                LastPlanWindow = plannedWindow;
                 host.UpdateKeepAwake(
-                    lastPlanWindow,
+                    plannedWindow,
                     ChargingPlannerDecisions.ShouldPreventSleep(
-                        lastPlanWindow, now(), host.AutoStartEnabled, host.KeepAwakeEnabled));
+                        plannedWindow, now(), host.AutoStartEnabled, host.KeepAwakeEnabled));
             }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // Report, then surface the fault as before: a direct caller still observes it, and a
+            // fire-and-forget pass no longer loses it silently. A throwing diagnostic sink must
+            // never replace the fault being reported.
+            try
+            {
+                host.ReportDiagnostic(exception);
+            }
+            catch (Exception)
+            {
+            }
+
+            throw;
         }
         finally
         {
-            evaluationInProgress = false;
+            Volatile.Write(ref evaluationInProgress, 0);
         }
     }
 
@@ -433,7 +496,7 @@ public sealed class ChargingPlannerController
         autoStartedWindowStarts[vin] = plan.Start;
         if (!IsCurrent(evaluationGeneration))
         {
-            autoStartedWindowStarts.Remove(vin);
+            autoStartedWindowStarts.TryRemove(vin, out _);
             return;
         }
 
@@ -441,30 +504,30 @@ public sealed class ChargingPlannerController
         switch (outcome)
         {
             case PlannerSendOutcome.Sent:
-                refusedStartCounts.Remove(vin);
-                gaveUpStartsUntil.Remove(vin);
+                refusedStartCounts.TryRemove(vin, out _);
+                gaveUpStartsUntil.TryRemove(vin, out _);
                 store.SetCommittedWindow(vin, new PlannerWindow(plan.Start, plan.End));
                 break;
             case PlannerSendOutcome.Refused:
                 RefuseStart(vin, plan);
                 break;
             default:
-                autoStartedWindowStarts.Remove(vin);
+                autoStartedWindowStarts.TryRemove(vin, out _);
                 break;
         }
     }
 
     private void RefuseStart(string vin, PlannerChargeWindow plan)
     {
-        var refused = refusedStartCounts.GetValueOrDefault(vin) + 1;
+        var refused = (refusedStartCounts.TryGetValue(vin, out var current) ? current : 0) + 1;
         if (refused < MaxRefusedSends)
         {
             refusedStartCounts[vin] = refused;
-            autoStartedWindowStarts.Remove(vin);
+            autoStartedWindowStarts.TryRemove(vin, out _);
             return;
         }
 
-        refusedStartCounts.Remove(vin);
+        refusedStartCounts.TryRemove(vin, out _);
         gaveUpStartsUntil[vin] = plan.End;
         store.SetCommittedWindow(vin, null);
     }
@@ -519,7 +582,7 @@ public sealed class ChargingPlannerController
             var outcome = await host.StopChargingAsync(vin, cancellationToken).ConfigureAwait(false);
             if (outcome == PlannerSendOutcome.Refused)
             {
-                var refused = refusedStopCounts.GetValueOrDefault(vin) + 1;
+                var refused = (refusedStopCounts.TryGetValue(vin, out var current) ? current : 0) + 1;
                 if (refused < MaxRefusedSends)
                 {
                     refusedStopCounts[vin] = refused;
@@ -536,16 +599,20 @@ public sealed class ChargingPlannerController
         }
         finally
         {
-            stopInFlight.Remove(vin);
+            // Keyed removal: only clear the marker this pass set. An unconditional
+            // TryRemove(vin) would also clear a newer stop marker for a later window
+            // that a concurrent pass had already installed.
+            ((ICollection<KeyValuePair<string, DateTimeOffset>>)stopInFlight)
+                .Remove(new KeyValuePair<string, DateTimeOffset>(vin, window.End));
         }
     }
 
     private void ConsumeWindow(string vin)
     {
         store.SetCommittedWindow(vin, null);
-        refusedStopCounts.Remove(vin);
-        autoStartedWindowStarts.Remove(vin);
-        gaveUpStartsUntil.Remove(vin);
+        refusedStopCounts.TryRemove(vin, out _);
+        autoStartedWindowStarts.TryRemove(vin, out _);
+        gaveUpStartsUntil.TryRemove(vin, out _);
     }
 
     private void ApplySleepPrevention(PlannerWindow? active, DateTimeOffset at)
@@ -608,5 +675,5 @@ public sealed class ChargingPlannerController
     }
 
     private bool IsCurrent(int evaluationGeneration) =>
-        generation == evaluationGeneration && host.Available;
+        Volatile.Read(ref generation) == evaluationGeneration && host.Available;
 }

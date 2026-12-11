@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Hisingen.Domain;
@@ -21,8 +23,11 @@ public enum FileLogLevel
 /// <remarks>
 /// Files are <c>hisingen.log</c>, then <c>hisingen.log.1</c> (newest rotated) up to
 /// <c>hisingen.log.N</c>. Each write opens the file briefly, so several processes can
-/// append. Rotation is only safe within one process; a rotation that races another process
-/// may drop a line but never throws.
+/// append. Append and rotation are serialized across processes sharing the directory by a
+/// named mutex scoped to that directory, always taken gate-first (the in-process gate,
+/// then the mutex) around check+rotate+append, so a rotation cannot race another process.
+/// If the mutex is not taken within two seconds the line is dropped rather than stalling
+/// the caller; if named mutexes are unavailable, the in-process gate alone applies.
 /// </remarks>
 public sealed class FileLog
 {
@@ -30,11 +35,22 @@ public sealed class FileLog
     public const long DefaultMaxFileBytes = 1024 * 1024;
     public const int DefaultRotatedFileCount = 4;
 
+    /// <summary>
+    /// Name of the crash-dump subfolder beside the log files. The app's
+    /// unhandled-exception hooks write thread-only minidumps there and keep only the
+    /// newest few, and <see cref="EraseAll"/> removes the folder's contents along with
+    /// the log files so no dump survives a reader-requested erase.
+    /// </summary>
+    public const string DumpsDirectoryName = "dumps";
+
     /// <summary>Longest single entry written; anything beyond is cut and marked.</summary>
     private const int MaxEntryCharacters = 8_192;
     private const string Truncated = "...[truncated]";
 
     private static readonly Encoding Utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+
+    /// <summary>How long a write waits for another process to finish its log critical section.</summary>
+    private static readonly TimeSpan CrossProcessLockTimeout = TimeSpan.FromSeconds(2);
 
     private static readonly Regex ControlCharacters = new(
         @"[\x00-\x08\x0B\x0C\x0E-\x1F]",
@@ -65,6 +81,7 @@ public sealed class FileLog
     private readonly object gate = new();
     private readonly long maxFileBytes;
     private readonly int rotatedFileCount;
+    private readonly string crossProcessMutexName;
 
     /// <param name="directory">Folder that holds the log files. Created on first write.</param>
     /// <param name="maxFileBytes">Size at which the current file rotates. At least 1024.</param>
@@ -80,6 +97,7 @@ public sealed class FileLog
         LogDirectory = Path.GetFullPath(directory);
         this.maxFileBytes = maxFileBytes;
         this.rotatedFileCount = rotatedFileCount;
+        crossProcessMutexName = "Hisingen.FileLog." + LockKeyFor(LogDirectory);
     }
 
     /// <summary>Folder that holds the log files.</summary>
@@ -89,7 +107,8 @@ public sealed class FileLog
     public string FilePath => Path.Combine(LogDirectory, BaseFileName);
 
     /// <summary>
-    /// Deletes the current file and every rotated sibling. Returns how many files were removed.
+    /// Deletes the current file, every rotated sibling and every file in the crash-dump
+    /// subfolder. Returns how many files were removed.
     /// Deleting is part of a reader-requested local-data erase, so an I/O failure is reported
     /// rather than swallowed the way a failed append is.
     /// </summary>
@@ -97,14 +116,44 @@ public sealed class FileLog
     {
         lock (gate)
         {
-            var removed = 0;
-            for (var index = rotatedFileCount; index >= 1; index--)
+            // Same gate-then-mutex order as Write: an erase must not race a rotation.
+            if (TryAcquireCrossProcessLock(out var crossLock) == CrossProcessLockStatus.TimedOut)
             {
-                removed += DeleteIfPresent(RotatedPath(index));
+                throw new TimeoutException("Timed out waiting for the log lock; the log files were not erased.");
             }
 
-            return removed + DeleteIfPresent(FilePath);
+            using (crossLock)
+            {
+                var removed = 0;
+                for (var index = rotatedFileCount; index >= 1; index--)
+                {
+                    removed += DeleteIfPresent(RotatedPath(index));
+                }
+
+                return removed + DeleteIfPresent(FilePath) + DeleteDumpFiles();
+            }
         }
+    }
+
+    /// <summary>
+    /// Deletes every file in the crash-dump subfolder and returns how many were removed.
+    /// The folder itself stays; the dump hook recreates it when it is missing anyway.
+    /// </summary>
+    private int DeleteDumpFiles()
+    {
+        var dumps = Path.Combine(LogDirectory, DumpsDirectoryName);
+        if (!Directory.Exists(dumps))
+        {
+            return 0;
+        }
+
+        var removed = 0;
+        foreach (var dump in Directory.GetFiles(dumps))
+        {
+            removed += DeleteIfPresent(dump);
+        }
+
+        return removed;
     }
 
     private static int DeleteIfPresent(string path)
@@ -157,23 +206,42 @@ public sealed class FileLog
 
             lock (gate)
             {
-                Directory.CreateDirectory(LogDirectory);
-                if (File.Exists(FilePath) && new FileInfo(FilePath).Length + bytes.Length > maxFileBytes)
+                // Gate first, then the cross-process mutex: one ordering everywhere, so
+                // same-process threads serialize on the gate and never contend on the
+                // thread-affine mutex, while other processes wait on the mutex.
+                if (TryAcquireCrossProcessLock(out var crossLock) == CrossProcessLockStatus.TimedOut)
                 {
-                    Rotate();
+                    // The line is dropped rather than stalling the caller for another process;
+                    // the type-only Debug note keeps that drop visible in a debug build without
+                    // writing to the very log that is contended.
+                    Debug.WriteLine("FileLog: write dropped (cross-process lock timeout)");
+                    return;
                 }
 
-                using var stream = new FileStream(
-                    FilePath,
-                    FileMode.Append,
-                    FileAccess.Write,
-                    FileShare.ReadWrite | FileShare.Delete);
-                stream.Write(bytes, 0, bytes.Length);
+                using (crossLock)
+                {
+                    Directory.CreateDirectory(LogDirectory);
+                    if (File.Exists(FilePath) && new FileInfo(FilePath).Length + bytes.Length > maxFileBytes)
+                    {
+                        Rotate();
+                    }
+
+                    using var stream = new FileStream(
+                        FilePath,
+                        FileMode.Append,
+                        FileAccess.Write,
+                        FileShare.ReadWrite | FileShare.Delete);
+                    stream.Write(bytes, 0, bytes.Length);
+                }
             }
         }
-        catch (Exception)
+        catch (Exception writeError)
         {
-            // Logging must never take the app down. The line is dropped.
+            // Logging must never take the app down. The line is dropped; the type-only
+            // Debug note (no message, which could carry the dropped payload) keeps a
+            // persistently failing disk visible to a developer without recursing into
+            // the log that just failed.
+            Debug.WriteLine("FileLog: write dropped (" + writeError.GetType().Name + ")");
         }
     }
 
@@ -183,20 +251,30 @@ public sealed class FileLog
     /// </summary>
     public IReadOnlyList<string> LogFiles()
     {
-        var files = new List<string>();
-        for (var index = rotatedFileCount; index >= 1; index--)
+        lock (gate)
         {
-            var rotated = RotatedPath(index);
-            if (File.Exists(rotated))
+            // Same gate-then-mutex order as Write, so the listing is not taken mid-rotation.
+            // On timeout the lock is the shared no-op and an unlocked snapshot is returned:
+            // the exporter already tolerates a file rotating away while it reads.
+            _ = TryAcquireCrossProcessLock(out var crossLock);
+            using (crossLock)
             {
-                files.Add(rotated);
+                var files = new List<string>();
+                for (var index = rotatedFileCount; index >= 1; index--)
+                {
+                    var rotated = RotatedPath(index);
+                    if (File.Exists(rotated))
+                    {
+                        files.Add(rotated);
+                    }
+                }
+                if (File.Exists(FilePath))
+                {
+                    files.Add(FilePath);
+                }
+                return files;
             }
         }
-        if (File.Exists(FilePath))
-        {
-            files.Add(FilePath);
-        }
-        return files;
     }
 
     /// <summary>
@@ -226,7 +304,125 @@ public sealed class FileLog
         return KeyedSecret.Replace(masked, "$1$2<redacted>");
     }
 
-    /// <summary>Shifts files by one slot. Must be called while holding <see cref="gate"/>.</summary>
+    private enum CrossProcessLockStatus
+    {
+        Acquired,
+        Unavailable,
+        TimedOut
+    }
+
+    /// <summary>Releases the cross-process mutex once; the shared no-op releases nothing.</summary>
+    private sealed class CrossProcessLock : IDisposable
+    {
+        public static readonly CrossProcessLock None = new(null);
+
+        private Mutex? mutex;
+
+        internal CrossProcessLock(Mutex? mutex) => this.mutex = mutex;
+
+        public void Dispose()
+        {
+            var owned = mutex;
+            mutex = null;
+            if (owned is null)
+            {
+                return;
+            }
+
+            try
+            {
+                owned.ReleaseMutex();
+            }
+            catch (ApplicationException)
+            {
+                // Not owned by this thread (already released); disposing the handle is enough.
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            finally
+            {
+                owned.Dispose();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Takes the named mutex for this log directory. An abandoned mutex (its holder crashed)
+    /// counts as acquired. <see cref="CrossProcessLockStatus.Unavailable"/> means named
+    /// mutexes cannot be used here and the caller proceeds under the gate alone.
+    /// Must be called while holding <see cref="gate"/>.
+    /// </summary>
+    private CrossProcessLockStatus TryAcquireCrossProcessLock(out CrossProcessLock crossLock)
+    {
+        crossLock = CrossProcessLock.None;
+        Mutex mutex;
+        try
+        {
+            mutex = OpenCrossProcessMutex();
+        }
+        catch (Exception exception) when (exception is PlatformNotSupportedException
+            or UnauthorizedAccessException or IOException or InvalidOperationException)
+        {
+            return CrossProcessLockStatus.Unavailable;
+        }
+
+        try
+        {
+            bool acquired;
+            try
+            {
+                acquired = mutex.WaitOne(CrossProcessLockTimeout);
+            }
+            catch (AbandonedMutexException)
+            {
+                acquired = true;
+            }
+
+            if (!acquired)
+            {
+                mutex.Dispose();
+                return CrossProcessLockStatus.TimedOut;
+            }
+
+            crossLock = new CrossProcessLock(mutex);
+            return CrossProcessLockStatus.Acquired;
+        }
+        catch (Exception exception) when (exception is PlatformNotSupportedException
+            or UnauthorizedAccessException or IOException or ObjectDisposedException)
+        {
+            mutex.Dispose();
+            return CrossProcessLockStatus.Unavailable;
+        }
+    }
+
+    private Mutex OpenCrossProcessMutex()
+    {
+        try
+        {
+            return new Mutex(false, "Global\\" + crossProcessMutexName);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // No global-namespace privilege in this process; the session-local name still
+            // excludes the other processes of the same sign-in.
+            return new Mutex(false, "Local\\" + crossProcessMutexName);
+        }
+    }
+
+    private static string LockKeyFor(string directory)
+    {
+        var normalized = directory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (OperatingSystem.IsWindows())
+        {
+            normalized = normalized.ToUpperInvariant();
+        }
+
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(normalized));
+        return Convert.ToHexString(hash)[..16];
+    }
+
+    /// <summary>Shifts files by one slot. Must be called while holding <see cref="gate"/> and the cross-process lock.</summary>
     private void Rotate()
     {
         if (rotatedFileCount == 0)

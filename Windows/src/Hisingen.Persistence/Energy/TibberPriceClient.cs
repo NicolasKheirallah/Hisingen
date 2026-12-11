@@ -526,7 +526,8 @@ public sealed class TibberPriceClient
         var enabled = Property(features, "realTimeConsumptionEnabled").ValueKind == JsonValueKind.True;
         var url = ReadString(viewer, "websocketSubscriptionUrl");
         return new TibberLiveStream(enabled,
-            Uri.TryCreate(url, UriKind.Absolute, out var parsed) && parsed.Scheme is "wss" or "ws"
+            Uri.TryCreate(url, UriKind.Absolute, out var parsed)
+            && TibberLiveClient.IsAllowedSubscriptionUrl(parsed)
                 ? parsed : null);
     }
 

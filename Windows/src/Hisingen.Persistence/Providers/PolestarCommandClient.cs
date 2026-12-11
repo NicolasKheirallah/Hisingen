@@ -489,9 +489,29 @@ public sealed class PolestarCommandClient
     private static IReadOnlyList<string>? RawCapabilityFields(ProtoMessage car)
     {
         var rows = new List<string>();
-        static string Render(ProtoMessageEntries entry) => entry.Data is { } data
-            ? (data.Length == 0 ? string.Empty : Encoding.UTF8.GetString(data))
-            : entry.Number.ToString(CultureInfo.InvariantCulture);
+        static string Render(ProtoMessageEntries entry) => entry.Wire switch
+        {
+            0 => entry.Number.ToString(CultureInfo.InvariantCulture),
+            1 when entry.Data is { Length: 8 } fixed64 => BinaryPrimitives.ReadDoubleLittleEndian(fixed64)
+                .ToString("0.######", CultureInfo.InvariantCulture),
+            5 when entry.Data is { Length: 4 } fixed32 => BinaryPrimitives.ReadSingleLittleEndian(fixed32)
+                .ToString("0.######", CultureInfo.InvariantCulture),
+            2 when entry.Data is { Length: > 0 } bytes => LengthDelimited(bytes),
+            _ => entry.Data is { Length: > 0 } bytes ? Convert.ToHexString(bytes) : string.Empty
+        };
+
+        static string LengthDelimited(byte[] bytes)
+        {
+            try
+            {
+                var text = new UTF8Encoding(false, true).GetString(bytes);
+                return text.Any(char.IsControl) ? Convert.ToHexString(bytes) : text;
+            }
+            catch (DecoderFallbackException)
+            {
+                return Convert.ToHexString(bytes);
+            }
+        }
 
         foreach (var entry in car.Entries)
         {

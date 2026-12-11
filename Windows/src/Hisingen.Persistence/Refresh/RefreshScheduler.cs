@@ -73,11 +73,21 @@ public static class RefreshCadence
         return baseInterval > VehicleAsleepInterval ? baseInterval : VehicleAsleepInterval;
     }
 
+    /// <summary>
+    /// The cadence for one reading. The availability frame's timestamp is a last-change
+    /// time, not a liveness proof: an awake car whose availability last flipped long ago
+    /// must not be stretched to the asleep cadence while its battery or charging reports
+    /// are fresh. The stretch therefore applies only when the availability frame is stale
+    /// AND the newest battery/charging report is stale too (or no report time exists) —
+    /// the same newest-report judgement the app's freshness projection makes. Charging and
+    /// climate keep their active cadence either way, via <see cref="Interval"/>.
+    /// </summary>
     public static TimeSpan ForReading(ReadingSnapshot? snapshot, DateTimeOffset now)
     {
         var signals = TraySignals.From(snapshot);
         bool? available = null;
         TimeSpan? age = null;
+        DateTimeOffset? newestReport = null;
         if (snapshot is { } reading)
         {
             if (reading.Values.TryGetValue(NowTelemetry.VehicleAvailable, out var value))
@@ -85,15 +95,34 @@ public static class RefreshCadence
                 available = value switch { 0d => false, 1d => true, _ => null };
             }
 
-            if (reading.Values.TryGetValue(NowTelemetry.AvailabilityReportedAt, out var timestamp)
-                && timestamp is >= 1 and <= 253402300799 && double.IsFinite(timestamp.Value))
+            if (ReportTime(reading, NowTelemetry.AvailabilityReportedAt) is { } reportedAt)
             {
-                age = now - DateTimeOffset.FromUnixTimeSeconds((long)timestamp.Value);
+                age = now - reportedAt;
             }
+
+            var batteryReport = ReportTime(reading, "reportedAtUnixSeconds");
+            var chargingReport = ReportTime(reading, NowTelemetry.ChargingReportedAt);
+            newestReport = batteryReport is { } battery && chargingReport is { } charging
+                ? (battery >= charging ? battery : charging)
+                : batteryReport ?? chargingReport;
         }
 
-        return Interval(signals.IsCharging, signals.ClimateActive, available, age);
+        // A fresh battery or charging report proves the car is awake and reporting, so the
+        // old availability frame alone no longer stretches the idle cadence. With no fresh
+        // report the age passes through unchanged and the stretch behaves as before.
+        var effectiveAge = age is { } frameAge && frameAge > AvailabilityStaleAfter
+            && newestReport is { } latest && now - latest <= AvailabilityStaleAfter
+            ? null
+            : age;
+
+        return Interval(signals.IsCharging, signals.ClimateActive, available, effectiveAge);
     }
+
+    private static DateTimeOffset? ReportTime(ReadingSnapshot reading, string key) =>
+        reading.Values.TryGetValue(key, out var timestamp)
+        && timestamp is >= 1 and <= 253402300799 && double.IsFinite(timestamp.Value)
+            ? DateTimeOffset.FromUnixTimeSeconds((long)timestamp.Value)
+            : null;
 
     /// <summary>
     /// Uniform jitter in [0, min(15 s, max(1 s, 10% of the interval))], scaled by
@@ -153,6 +182,7 @@ public sealed class RefreshScheduler : IDisposable
     private readonly RefreshAttempt attempt;
     private readonly RefreshDelay delay;
     private readonly Func<double> jitterUnit;
+    private readonly Action<Exception>? report;
     private CancellationTokenSource? timer;
     private CancellationTokenSource? attemptCancellation;
     private Task? currentAttempt;
@@ -169,7 +199,8 @@ public sealed class RefreshScheduler : IDisposable
         RefreshAttempt attempt,
         RefreshDelay? delay = null,
         Func<double>? jitterUnit = null,
-        bool networkAvailable = true)
+        bool networkAvailable = true,
+        Action<Exception>? report = null)
     {
         ArgumentNullException.ThrowIfNull(now);
         ArgumentNullException.ThrowIfNull(attempt);
@@ -178,6 +209,7 @@ public sealed class RefreshScheduler : IDisposable
         this.delay = delay ?? new RefreshDelay((wait, token) => Task.Delay(wait, token));
         this.jitterUnit = jitterUnit ?? new Func<double>(() => Random.Shared.NextDouble());
         this.networkAvailable = networkAvailable;
+        this.report = report;
     }
 
     /// <summary>When the next timer tick is due, or null when nothing is armed.</summary>
@@ -278,7 +310,6 @@ public sealed class RefreshScheduler : IDisposable
     /// <summary>Sleep: cancels the timer and any attempt in flight. Its outcome is discarded.</summary>
     public void Suspend()
     {
-        CancellationTokenSource? cancellation;
         lock (gate)
         {
             if (disposed || sleeping)
@@ -296,10 +327,13 @@ public sealed class RefreshScheduler : IDisposable
                 nextRefresh = null;
             }
 
-            cancellation = decision.CancelAttempt ? attemptCancellation : null;
+            if (decision.CancelAttempt)
+            {
+                // Cancel under the gate so it cannot race the owning RunAttemptAsync
+                // disposing the source when the attempt finishes.
+                attemptCancellation?.Cancel();
+            }
         }
-
-        cancellation?.Cancel();
     }
 
     private bool RateLimited() => rateLimitedUntil is { } limit && limit > now();
@@ -310,7 +344,6 @@ public sealed class RefreshScheduler : IDisposable
     /// </summary>
     public void SetNetworkAvailable(bool available)
     {
-        CancellationTokenSource? cancellation = null;
         bool refresh;
         lock (gate)
         {
@@ -329,7 +362,13 @@ public sealed class RefreshScheduler : IDisposable
                 nextRefresh = null;
             }
 
-            cancellation = decision.CancelAttempt ? attemptCancellation : null;
+            if (decision.CancelAttempt)
+            {
+                // Cancel under the gate so it cannot race the owning RunAttemptAsync
+                // disposing the source when the attempt finishes.
+                attemptCancellation?.Cancel();
+            }
+
             refresh = decision.RequestRefresh;
             if (available && !refresh && RateLimited())
             {
@@ -337,7 +376,6 @@ public sealed class RefreshScheduler : IDisposable
             }
         }
 
-        cancellation?.Cancel();
         if (refresh)
         {
             RequestRefresh();
@@ -357,7 +395,6 @@ public sealed class RefreshScheduler : IDisposable
     /// <summary>Cancels all work and timers. Later calls do nothing.</summary>
     public void Dispose()
     {
-        CancellationTokenSource? cancellation;
         lock (gate)
         {
             if (disposed)
@@ -368,10 +405,10 @@ public sealed class RefreshScheduler : IDisposable
             disposed = true;
             CancelTimerLocked();
             nextRefresh = null;
-            cancellation = attemptCancellation;
+            // Cancel under the gate so it cannot race the owning RunAttemptAsync
+            // disposing the source when the cancelled attempt finishes.
+            attemptCancellation?.Cancel();
         }
-
-        cancellation?.Cancel();
     }
 
     private void ScheduleAfterLocked(TimeSpan interval, bool addsJitter)
@@ -381,6 +418,15 @@ public sealed class RefreshScheduler : IDisposable
         {
             nextRefresh = null;
             return;
+        }
+
+        // A zero or negative cadence would re-fire FireAsync immediately; paired with an
+        // instantly succeeding attempt that is an unbounded busy loop. Every production
+        // cadence is positive (confirmation polls are 2-3 s, retry backoff starts at 30 s),
+        // so floor the armed interval at one second instead of trusting the caller.
+        if (interval < TimeSpan.FromSeconds(1))
+        {
+            interval = TimeSpan.FromSeconds(1);
         }
 
         var jitter = addsJitter ? RefreshCadence.Jitter(interval, jitterUnit()) : TimeSpan.Zero;
@@ -450,36 +496,55 @@ public sealed class RefreshScheduler : IDisposable
             // so the schedule keeps its backoff instead of stalling.
             outcome = cancellation.IsCancellationRequested ? RefreshOutcome.Cancelled : RefreshOutcome.Failed();
         }
-        catch (Exception)
+        catch (Exception exception)
         {
+            try
+            {
+                report?.Invoke(exception);
+            }
+            catch (Exception)
+            {
+            }
+
             outcome = RefreshOutcome.Failed();
         }
 
         lock (gate)
         {
-            currentAttempt = null;
-            if (ReferenceEquals(attemptCancellation, cancellation))
+            try
             {
-                attemptCancellation = null;
-            }
-
-            if (disposed)
-            {
-                return;
-            }
-
-            if (cancellation.IsCancellationRequested)
-            {
-                if (pendingRefresh)
+                currentAttempt = null;
+                if (ReferenceEquals(attemptCancellation, cancellation))
                 {
-                    pendingRefresh = false;
-                    RequestRefreshLocked();
+                    attemptCancellation = null;
                 }
 
-                return;
-            }
+                if (disposed)
+                {
+                    return;
+                }
 
-            ApplyOutcomeLocked(outcome);
+                if (cancellation.IsCancellationRequested)
+                {
+                    if (pendingRefresh)
+                    {
+                        pendingRefresh = false;
+                        RequestRefreshLocked();
+                    }
+
+                    return;
+                }
+
+                ApplyOutcomeLocked(outcome);
+            }
+            finally
+            {
+                // This method owns the attempt source from StartAttemptLocked. The
+                // attempt has completed and its outcome is applied, every Cancel()
+                // is issued under this gate, and the field no longer points here,
+                // so disposing still under the gate races no remaining observer.
+                cancellation.Dispose();
+            }
         }
     }
 
@@ -541,23 +606,41 @@ public sealed class RefreshScheduler : IDisposable
     {
         try
         {
-            await delay(wait, source.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-
-        lock (gate)
-        {
-            if (disposed || source.IsCancellationRequested)
+            try
+            {
+                await delay(wait, source.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
             {
                 return;
             }
 
-            timer = null;
-            nextRefresh = null;
-            RequestRefreshLocked();
+            lock (gate)
+            {
+                if (disposed || source.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                timer = null;
+                nextRefresh = null;
+                RequestRefreshLocked();
+            }
+        }
+        finally
+        {
+            // FireAsync owns the timer source from ArmLocked. Disposing under the
+            // gate serializes with CancelTimerLocked, the only other caller of
+            // source.Cancel(), and runs after the last IsCancellationRequested read.
+            lock (gate)
+            {
+                if (ReferenceEquals(timer, source))
+                {
+                    timer = null;
+                }
+
+                source.Dispose();
+            }
         }
     }
 }

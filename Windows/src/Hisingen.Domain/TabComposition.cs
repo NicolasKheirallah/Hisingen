@@ -1183,10 +1183,57 @@ public sealed record TabComposition
     }
 
     /// <summary>Cards and headers a tab draws, with hidden ones removed.</summary>
-    public IReadOnlyList<TabItemId> VisibleItems(TabRef tab) =>
-        !IsVisible(tab)
-            ? Array.Empty<TabItemId>()
-            : RenderableItems(tab).Where(item => Shows(item, tab)).ToArray();
+    public IReadOnlyList<TabItemId> VisibleItems(TabRef tab)
+    {
+        if (!IsVisible(tab))
+        {
+            return Array.Empty<TabItemId>();
+        }
+
+        var visible = RenderableItems(tab).Where(item => Shows(item, tab)).ToList();
+        InjectNowTyres(tab, visible);
+        return visible;
+    }
+
+    /// <summary>
+    /// Tyres belongs to Now's inline cards (<see cref="TabCatalog.NowInlineItems"/>) but is not
+    /// part of the shipped list a saved layout stores, so a Now layout that never placed it
+    /// still draws it, in its designed slot after Openings (before Location when Openings is
+    /// absent, at the end when neither neighbour is drawn). The insertion only shapes this
+    /// returned list: it never writes <see cref="Items"/>, so saving through the editor cannot
+    /// persist a card the reader never placed. A deliberate hide — the card's own switch in
+    /// <see cref="HiddenItems"/>, or a hidden placement on this tab — suppresses it, and a
+    /// layout that did place Tyres keeps the reader's stored position instead. Mirrors the
+    /// macOS <c>nowInlineItems</c>/<c>includesNewItems</c> drawing path, vehicle tab only.
+    /// </summary>
+    private void InjectNowTyres(TabRef tab, List<TabItemId> visible)
+    {
+        if (tab.BuiltIn != BuiltInTab.Vehicle
+            || visible.Contains(TabItemId.VehicleTyres)
+            || IsHidden(TabItemId.VehicleTyres, tab)
+            || (HiddenPlacements.TryGetValue(tab.StorageKey, out var hiddenPlacements)
+                && hiddenPlacements.Contains(TabItemId.VehicleTyres)))
+        {
+            return;
+        }
+
+        var openingsIndex = visible.IndexOf(TabItemId.VehicleOpenings);
+        if (openingsIndex >= 0)
+        {
+            visible.Insert(openingsIndex + 1, TabItemId.VehicleTyres);
+            return;
+        }
+
+        var locationIndex = visible.IndexOf(TabItemId.VehicleLocation);
+        if (locationIndex >= 0)
+        {
+            visible.Insert(locationIndex, TabItemId.VehicleTyres);
+        }
+        else
+        {
+            visible.Add(TabItemId.VehicleTyres);
+        }
+    }
 
     public IReadOnlyList<TabItemId> RenderableItems(TabRef tab) =>
         Items(tab).Where(item => TabCatalog.CanRender(item, tab)).ToArray();

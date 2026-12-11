@@ -38,7 +38,8 @@ public readonly record struct CompactVehicleReading(
     double? MinutesToTarget = null,
     ClockCycle Clock = ClockCycle.TwentyFourHour,
     TimeZoneInfo? Zone = null,
-    DistanceUnit DistanceUnit = DistanceUnit.Kilometers)
+    DistanceUnit DistanceUnit = DistanceUnit.Kilometers,
+    bool IsStale = false)
 {
     /// <summary>
     /// Reads a 0/1 flag from a provider value map. Absent, null and non-finite values stay null,
@@ -92,8 +93,11 @@ public readonly record struct CompactReadouts(
 
     public string? SelectedCarId { get; init; }
 
-    /// <summary>The panel is showing readings the car did not just report: offline or cached.</summary>
+    /// <summary>The panel is showing readings the car did not just report: offline, cached or stale by age.</summary>
     public bool IsLastKnown { get; init; }
+
+    /// <summary>The reading was fetched long enough ago to be stale even though it arrived intact.</summary>
+    public bool IsStale { get; init; }
 
     public bool IsOffline { get; init; }
 
@@ -119,8 +123,9 @@ public readonly record struct CompactReadouts(
 /// <summary>
 /// Pure projection from a vehicle reading to compact panel readouts. Unknown stays unknown: a
 /// missing, non-finite or out-of-range value becomes an Unavailable readout, never zero or a
-/// stale figure. The panel shows "charging" only when the vehicle reports an active charging
-/// state and a power figure above zero, and never from an offline or cached reading.
+/// stale figure. The panel shows live charging only when the vehicle reports an active charging
+/// state and a power figure above zero, and never from an offline, cached or stale-by-age reading;
+/// a last-known reading that reported active charging still names that state, labelled last known.
 /// </summary>
 public static class CompactReadoutProjection
 {
@@ -145,7 +150,7 @@ public static class CompactReadoutProjection
             ? SurfaceReadouts.Ready(FormatPercent(goal))
             : Unavailable("not-reported");
 
-        var lastKnown = value.IsOffline || value.IsCached;
+        var lastKnown = value.IsOffline || value.IsCached || value.IsStale;
         var power = Power(value.PowerWatts);
         var liveCharging = !lastKnown && value.ChargingState.IsActivelyCharging() && power is not null;
 
@@ -160,8 +165,12 @@ public static class CompactReadoutProjection
         }
         else if (value.ChargingState.IsActivelyCharging())
         {
-            // Charging without a power figure above zero is not shown as charging.
-            readout = Unavailable("no-power");
+            // A last-known reading that reported active charging with power still names the
+            // state (the panel then labels it last known); it never reads as live. Charging
+            // without a power figure above zero is not shown as charging.
+            readout = lastKnown && power is not null
+                ? SurfaceReadouts.Ready(StateLabel(value.ChargingState), "last-known")
+                : Unavailable("no-power");
         }
         else
         {
@@ -213,6 +222,7 @@ public static class CompactReadoutProjection
             Cars = value.Cars ?? [],
             SelectedCarId = value.SelectedCarId,
             IsLastKnown = lastKnown,
+            IsStale = value.IsStale,
             IsOffline = value.IsOffline,
             CheckedAt = value.CheckedAt,
             CheckedAtClock = value.CheckedAt is { } at ? Clock(at, value) : null,
@@ -248,6 +258,8 @@ public static class CompactReadoutProjection
 
     private static string StateLabel(DomainChargingState state) => state switch
     {
+        DomainChargingState.Charging => "Charging",
+        DomainChargingState.SmartCharging => "Smart charging",
         DomainChargingState.Paused => "Paused",
         DomainChargingState.Scheduled => "Scheduled",
         DomainChargingState.Idle => "Idle",

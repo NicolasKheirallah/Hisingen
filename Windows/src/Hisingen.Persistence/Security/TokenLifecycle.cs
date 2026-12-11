@@ -52,6 +52,7 @@ public sealed class TokenLifecycle
     private readonly object gate = new();
     private readonly Policy policy;
     private readonly Action<string>? persist;
+    private readonly Action<Exception>? report;
     private readonly Func<Exception, bool>? isDeadGrant;
     private readonly Func<string?>? readPersisted;
     private readonly TimeSpan refreshLockTimeout;
@@ -76,10 +77,12 @@ public sealed class TokenLifecycle
         Action<string>? persist = null,
         Func<Exception, bool>? isDeadGrant = null,
         Func<string?>? readPersisted = null,
-        TimeSpan? refreshLockTimeout = null)
+        TimeSpan? refreshLockTimeout = null,
+        Action<Exception>? report = null)
     {
         this.policy = policy ?? throw new ArgumentNullException(nameof(policy));
         this.persist = persist;
+        this.report = report;
         this.isDeadGrant = isDeadGrant;
         this.readPersisted = readPersisted;
         this.refreshLockTimeout = refreshLockTimeout ?? DefaultRefreshLockTimeout;
@@ -99,7 +102,8 @@ public sealed class TokenLifecycle
         Policy policy,
         IProtectedCredentialStore store,
         CredentialScope scope,
-        Func<Exception, bool> isDeadGrant)
+        Func<Exception, bool> isDeadGrant,
+        Action<Exception>? report = null)
     {
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(store);
@@ -121,7 +125,8 @@ public sealed class TokenLifecycle
                 created!.Reset();
                 return true;
             },
-            () => store.Read(scope));
+            () => store.Read(scope),
+            report: report);
         return created;
     }
 
@@ -196,14 +201,15 @@ public sealed class TokenLifecycle
         DateTimeOffset now,
         Func<bool> epochIsCurrent,
         Func<Task<Grant>> grant,
-        string? rejectedToken = null)
+        string? rejectedToken = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(epochIsCurrent);
         ArgumentNullException.ThrowIfNull(grant);
 
         Task<Grant>? flight = null;
         Guid id = Guid.Empty;
-        CancellationTokenSource? replayCancellation = null;
+        CancellationTokenSource? ownedCancellation = null;
         var replay = false;
         lock (gate)
         {
@@ -218,7 +224,9 @@ public sealed class TokenLifecycle
             {
                 replay = true;
                 replayDetected = true;
-                replayCancellation = ResetLocked(keepRefreshToken: false, keepAccessToken: false);
+                // Cancel under the gate; the invocation that created the flight
+                // still owns its source and disposes it when the flight completes.
+                ResetLocked(keepRefreshToken: false, keepAccessToken: false)?.Cancel();
             }
             else if (inFlightTask is { } existing)
             {
@@ -229,6 +237,7 @@ public sealed class TokenLifecycle
             {
                 id = Guid.NewGuid();
                 var cancellation = new CancellationTokenSource();
+                ownedCancellation = cancellation;
                 var protectedToken = refreshToken;
                 flight = Task.Run(
                     () => RunGrantExclusive(grant, protectedToken, cancellation.Token),
@@ -241,14 +250,20 @@ public sealed class TokenLifecycle
 
         if (replay)
         {
-            replayCancellation?.Cancel();
-            replayCancellation?.Dispose();
             return Outcome.DeadGrant;
         }
 
         try
         {
-            var result = await flight!.ConfigureAwait(false);
+            // Joiners await the shared flight with their own token, so a cancelled
+            // joiner (suspend/shutdown) observes cancellation promptly instead of
+            // stalling until the grant completes. WaitAsync abandonment neither
+            // cancels the shared flight nor disposes anything. The creator keeps
+            // awaiting the flight itself, so it still reaches the finally below
+            // only after the flight has completed and may dispose its source.
+            var result = ownedCancellation is null
+                ? await flight!.WaitAsync(cancellationToken).ConfigureAwait(false)
+                : await flight!.ConfigureAwait(false);
             var current = epochIsCurrent();
             if (!AdoptIfCurrent(result, id, now, current))
             {
@@ -285,13 +300,29 @@ public sealed class TokenLifecycle
         }
         finally
         {
-            lock (gate)
+            // Only the creator clears the in-flight slot and disposes its source.
+            // A joiner may reach this finally early by abandoning the flight via
+            // its own token (WaitAsync above) while the grant is still running
+            // for the creator and other joiners; clearing the slot or disposing
+            // here would orphan that still-running flight. The creator always
+            // awaits the flight to completion and reaches this finally, so the
+            // slot is still cleared and the source disposed exactly once.
+            if (ownedCancellation is not null)
             {
-                if (inFlightId == id && !carriedFlights.Contains(id))
+                lock (gate)
                 {
-                    inFlightId = null;
-                    inFlightTask = null;
-                    inFlightCancellation = null;
+                    if (inFlightId == id && !carriedFlights.Contains(id))
+                    {
+                        inFlightId = null;
+                        inFlightTask = null;
+                        inFlightCancellation = null;
+                    }
+
+                    // The flight has completed by now (this finally follows the
+                    // creator's await). Every Cancel() on the source is issued
+                    // under this gate, so disposing here cannot race a cancel or
+                    // a token observer from the finished grant.
+                    ownedCancellation.Dispose();
                 }
             }
         }
@@ -500,9 +531,9 @@ public sealed class TokenLifecycle
     public void PrepareForRestore(string incomingRefreshToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(incomingRefreshToken);
-        CancellationTokenSource? cancelled;
         lock (gate)
         {
+            CancellationTokenSource? cancelled;
             if (IsRetiredLocked(incomingRefreshToken))
             {
                 // A process that restored an old token after another process rotated it must not
@@ -517,36 +548,37 @@ public sealed class TokenLifecycle
                 cancelled = ResetLocked(keepRefreshToken: sameCredential, keepAccessToken: sameCredential);
                 refreshToken = incomingRefreshToken;
             }
-        }
 
-        cancelled?.Cancel();
+            // Cancel under the gate; the flight's creator disposes the source when
+            // the cancelled flight completes.
+            cancelled?.Cancel();
+        }
     }
 
     public void Reset(bool keepRefreshToken = false, bool keepAccessToken = false)
     {
-        CancellationTokenSource? cancelled;
         lock (gate)
         {
-            cancelled = ResetLocked(keepRefreshToken, keepAccessToken);
+            // Cancel under the gate; the flight's creator disposes the source when
+            // the cancelled flight completes.
+            ResetLocked(keepRefreshToken, keepAccessToken)?.Cancel();
         }
-
-        cancelled?.Cancel();
     }
 
     public void CancelInFlightGrant()
     {
-        CancellationTokenSource? cancelled;
         lock (gate)
         {
-            cancelled = inFlightCancellation;
+            var cancelled = inFlightCancellation;
             inFlightId = null;
             inFlightTask = null;
             inFlightCancellation = null;
             carriedFlights.Clear();
             appliedFlights.Clear();
+            // Cancel under the gate; the flight's creator disposes the source when
+            // the cancelled flight completes.
+            cancelled?.Cancel();
         }
-
-        cancelled?.Cancel();
     }
 
     private CancellationTokenSource? ResetLocked(bool keepRefreshToken, bool keepAccessToken)
@@ -604,12 +636,19 @@ public sealed class TokenLifecycle
             unstoredRefreshToken = null;
             persistenceState = PersistenceState.Durable;
         }
-        catch
+        catch (Exception exception)
         {
             // The provider has already rotated the credential. Keep the usable grant in memory,
             // but expose that a restart will not survive this process.
             unstoredRefreshToken = token;
             persistenceState = PersistenceState.Unstored;
+            try
+            {
+                report?.Invoke(exception);
+            }
+            catch (Exception)
+            {
+            }
         }
     }
 

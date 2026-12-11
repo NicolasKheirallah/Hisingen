@@ -26,33 +26,38 @@ public sealed class HomeAssistantHttpTransport : IHomeAssistantTransport, IDispo
     private readonly bool ownsClient;
     private readonly string apiPrefix;
     private readonly Uri socketUri;
+    private readonly Action<Exception>? report;
     private int disposed;
 
     /// <summary>Uses the shared policy's Home Assistant client. Callers that manage their own
     /// client pass it in and keep ownership.</summary>
-    public HomeAssistantHttpTransport(Uri baseUri, string token, HttpClient? client = null)
+    public HomeAssistantHttpTransport(Uri baseUri, string token, HttpClient? client = null,
+        Action<Exception>? report = null)
         : this(baseUri, token,
             client ?? TypedHttpClientFactory.Default.CreateClient(ClientNames.HomeAssistant),
-            RequestTimeout, ownsClient: false)
+            RequestTimeout, ownsClient: false, report)
     {
     }
 
     /// <summary>Uses the Home Assistant client supplied by a factory. The factory keeps ownership.</summary>
-    public HomeAssistantHttpTransport(Uri baseUri, string token, Func<string, HttpClient> clientFactory)
+    public HomeAssistantHttpTransport(Uri baseUri, string token, Func<string, HttpClient> clientFactory,
+        Action<Exception>? report = null)
         : this(baseUri, token,
             (clientFactory ?? throw new ArgumentNullException(nameof(clientFactory)))(ClientNames.HomeAssistant),
-            RequestTimeout, ownsClient: false)
+            RequestTimeout, ownsClient: false, report)
     {
     }
 
     /// <summary>Exposes the timeout for deterministic tests; the default is <see cref="RequestTimeout"/>.</summary>
-    public HomeAssistantHttpTransport(Uri baseUri, string token, HttpClient? client, TimeSpan requestTimeout)
-        : this(baseUri, token, client, requestTimeout, ownsClient: client is null)
+    public HomeAssistantHttpTransport(Uri baseUri, string token, HttpClient? client, TimeSpan requestTimeout,
+        Action<Exception>? report = null)
+        : this(baseUri, token, client, requestTimeout, ownsClient: client is null, report)
     {
     }
 
     private HomeAssistantHttpTransport(
-        Uri baseUri, string token, HttpClient? client, TimeSpan requestTimeout, bool ownsClient)
+        Uri baseUri, string token, HttpClient? client, TimeSpan requestTimeout, bool ownsClient,
+        Action<Exception>? report = null)
     {
         ArgumentNullException.ThrowIfNull(baseUri);
         ArgumentException.ThrowIfNullOrWhiteSpace(token);
@@ -71,6 +76,7 @@ public sealed class HomeAssistantHttpTransport : IHomeAssistantTransport, IDispo
         this.token = token;
         this.requestTimeout = requestTimeout;
         this.ownsClient = ownsClient;
+        this.report = report;
         this.client = client ?? new HttpClient { Timeout = requestTimeout };
         apiPrefix = baseUri.AbsolutePath.TrimEnd('/');
         socketUri = WebSocketUri(baseUri);
@@ -195,7 +201,7 @@ public sealed class HomeAssistantHttpTransport : IHomeAssistantTransport, IDispo
             throw new HomeAssistantException(HomeAssistantError.InvalidAddress);
         }
 
-        return new HomeAssistantWebSocket(url, token);
+        return new HomeAssistantWebSocket(url, token, report: report);
     }
 
     public void Dispose()

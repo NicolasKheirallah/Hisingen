@@ -5,9 +5,13 @@ namespace Hisingen.Persistence.Diagnostics;
 
 public static class DiagnosticRedaction
 {
+    // Same VIN shape as DiagnosticRedactor: bounded by any letter/digit (so a longer
+    // CamelCase identifier is never cut at 17 characters), any case mixture, and requiring at
+    // least one digit, so a 17-letter label is kept while a digit-carrying VIN echo in any
+    // casing is still masked.
     private static readonly Regex Vin = new(
-        @"(?<![A-Z0-9])[A-HJ-NPR-Z0-9]{17}(?![A-Z0-9])",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+        @"(?<![A-Za-z0-9])(?=[A-HJ-NPR-Za-hj-npr-z0-9]{0,16}\d)[A-HJ-NPR-Za-hj-npr-z0-9]{17}(?![A-Za-z0-9])",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex Token = new(
         @"[A-Za-z0-9_+./=-]{20,}", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex Path = new(
@@ -73,7 +77,10 @@ public static class DiagnosticRedaction
         }
         catch (Exception)
         {
-            return input;
+            // Fail closed: a parser failure must never hand the unscrubbed text (which may
+            // carry a credential) to a log line. The whole value is replaced by the caller's
+            // marker; losing one diagnostic line beats leaking a secret.
+            return string.IsNullOrWhiteSpace(replacement) ? "[redacted]" : replacement;
         }
     }
 

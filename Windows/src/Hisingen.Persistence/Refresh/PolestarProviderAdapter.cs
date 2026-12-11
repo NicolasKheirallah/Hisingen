@@ -46,10 +46,15 @@ public sealed class PolestarProviderAdapter : IProviderAdapter
             .DiscoverAsync(accountId, cancellationToken)
             .ConfigureAwait(false);
 
+        // The greeting name rides on discovery (userinfo given name); Fleet normalizes it
+        // per scope, and display gating stays in App.Garage.
         return [.. discovered.Cars
             .Where(car => car.Vin.IsAvailable && !string.IsNullOrWhiteSpace(car.Vin.Value))
             .Select(car => new FleetVehicle(
-                Name, accountId, car.Vin.Value!, Label(car), PowertrainOf(car), Build(car)))];
+                Name, accountId, car.Vin.Value!, Label(car), PowertrainOf(car), Build(car))
+            {
+                OwnerFirstName = discovered.OwnerFirstName
+            })];
     }
 
     public async Task<ReadingSnapshot> ReadTelemetryAsync(

@@ -378,7 +378,7 @@ public static class SettingsResetPolicy
         "charging_stat_order", "floating_charging_panel", "privacy_redaction_enabled",
         "statusbar_display_option", "panel_size", "content_density",
         "custom_panel_size_enabled", "custom_panel_width", "custom_panel_height",
-        "wide_card_layout", "panel_close_behavior", "car_render_angle",
+        "panel_close_behavior", "car_render_angle",
         "vehicle_model_badge_position", "registration_badge_position", "now_readings_position",
         "now_first_reading", "now_quick_controls", "now_limit_step", "custom_themes_v1",
         "vehicle_label_format", "distance_unit", "temperature_unit", "pressure_unit",
@@ -421,7 +421,7 @@ public static class SettingsResetPolicy
     public static readonly IReadOnlyList<string> ProtectedKeys =
     [
         "persist_location_history", "onboarding_complete", "automation_enabled",
-        "polestar_connection_mode", "volvo_session_identity", "require_biometrics_for_remote_controls",
+        "polestar_connection_mode", "require_biometrics_for_remote_controls",
         "explicit_sign_out"
     ];
 

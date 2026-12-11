@@ -59,7 +59,7 @@ public static class SettingsTransfer
         "charging_stat_order", "floating_charging_panel", "privacy_redaction_enabled",
         "statusbar_display_option", "panel_size", "content_density",
         "custom_panel_size_enabled", "custom_panel_width", "custom_panel_height",
-        "wide_card_layout", "panel_close_behavior", "car_render_angle",
+        "panel_close_behavior", "car_render_angle",
         "vehicle_model_badge_position", "registration_badge_position", "now_readings_position",
         "now_first_reading", "now_quick_controls", "now_limit_step", "custom_themes_v1",
         "vehicle_label_format", "distance_unit", "temperature_unit", "pressure_unit",
@@ -479,7 +479,6 @@ public static class SettingsTransfer
                 throw new InvalidDataException("The settings archive contains an unsupported value.");
             }
 
-            value = WindowsValue(name, value);
             incoming[name] = name == FeaturesKey ? TransferableFeatures(value) : value;
         }
 
@@ -594,8 +593,19 @@ public static class SettingsTransfer
         return false;
     }
 
-    private static object? ToPlainObject(XElement element)
+    // Matches JsonDocument's default MaxDepth: a crafted plist nested deeper than any JSON the
+    // importer accepts is refused instead of overflowing the stack with an uncatchable error.
+    private const int MaximumPropertyListDepth = 64;
+
+    private static object? ToPlainObject(XElement element) => ToPlainObject(element, depth: 0);
+
+    private static object? ToPlainObject(XElement element, int depth)
     {
+        if (depth > MaximumPropertyListDepth)
+        {
+            throw new InvalidDataException("The settings archive is nested too deeply.");
+        }
+
         switch (element.Name.LocalName)
         {
             case "string":
@@ -611,13 +621,13 @@ public static class SettingsTransfer
             case "false":
                 return false;
             case "array":
-                return element.Elements().Select(ToPlainObject).ToArray();
+                return element.Elements().Select(child => ToPlainObject(child, depth + 1)).ToArray();
             case "dict":
                 var children = element.Elements().ToArray();
                 var result = new Dictionary<string, object?>(StringComparer.Ordinal);
                 for (var index = 0; index + 1 < children.Length; index += 2)
                 {
-                    result[children[index].Value] = ToPlainObject(children[index + 1]);
+                    result[children[index].Value] = ToPlainObject(children[index + 1], depth + 1);
                 }
 
                 return result;
@@ -694,42 +704,12 @@ public static class SettingsTransfer
             return unit == text ? raw : JsonSerializer.Serialize(unit);
         }
 
-        if (key == "wide_card_layout")
-        {
-            var layout = text switch
-            {
-                "full-width" => "fullWidth",
-                "two-columns" => "twoColumns",
-                _ => text
-            };
-            return layout == text ? raw : JsonSerializer.Serialize(layout);
-        }
-
         if (key == "update_check_interval" && text == "manual")
         {
             return JsonSerializer.Serialize("daily");
         }
 
         return raw;
-    }
-
-    /// <summary>The inverse of <see cref="MacOsValue"/> for a property list the Mac wrote.
-    /// Language and pressure are already coerced by their descriptors when read; canonicalizing
-    /// here keeps the imported dictionary consistent with the JSON path and maps the card-layout
-    /// names the Mac stores.</summary>
-    private static string WindowsValue(string key, string value)
-    {
-        if (key == "wide_card_layout")
-        {
-            return value switch
-            {
-                "fullWidth" => "full-width",
-                "twoColumns" => "two-columns",
-                _ => value
-            };
-        }
-
-        return value;
     }
 
     /// <summary>

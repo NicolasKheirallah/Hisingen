@@ -302,6 +302,7 @@ public sealed class VolvoProvider
     private readonly ConcurrentDictionary<string, VolvoDrivetrainKind> powertrains =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly IVolvoScopeStore scopeStore;
+    private readonly Action<Exception>? report;
 
     public VolvoProvider(
         IVolvoTransport transport,
@@ -311,7 +312,8 @@ public sealed class VolvoProvider
         bool fixtureMode = false,
         VolvoProviderOptions? options = null,
         OAuthCallbackAuthority? authority = null,
-        IVolvoScopeStore? scopeStore = null)
+        IVolvoScopeStore? scopeStore = null,
+        Action<Exception>? report = null)
     {
         this.transport = transport ?? throw new ArgumentNullException(nameof(transport));
         this.credentials = credentials ?? throw new ArgumentNullException(nameof(credentials));
@@ -321,6 +323,7 @@ public sealed class VolvoProvider
         this.options = options ?? new VolvoProviderOptions();
         this.authority = authority ?? new OAuthCallbackAuthority(clock);
         this.scopeStore = scopeStore ?? new InMemoryVolvoScopeStore();
+        this.report = report;
     }
 
     public bool IsFixtureMode => fixtureMode;
@@ -486,6 +489,16 @@ public sealed class VolvoProvider
             options.ProviderName, flow.AccountId, callbackUri, verifier, flow.Grant);
         if (!result.Accepted || result.Code is not { } code)
         {
+            // Mirror the authority's eviction, whatever the rejection reason: an expired
+            // flow is evicted there even when the callback is refused earlier for a fragment
+            // or an unexpected query key, so a mirror kept here would answer a retry with
+            // unknown-or-replayed-state instead of the precise reason. A live flow rejected
+            // for forgery/mismatch stays pending on both sides for a genuine retry.
+            if (!authority.IsFlowPending(state))
+            {
+                Forget(state);
+            }
+
             throw new InvalidOperationException($"Sign-in rejected: {result.Reason ?? "invalid-callback"}");
         }
 
@@ -1440,7 +1453,7 @@ public sealed class VolvoProvider
                 clock(),
                 () => Volatile.Read(ref epoch) == capturedEpoch,
                 () => RotateAsync(slot, capturedEpoch, cancellationToken),
-                rejectedToken).ConfigureAwait(false);
+                rejectedToken, cancellationToken).ConfigureAwait(false);
         }
         catch (VolvoSignInRequiredException)
         {
@@ -1508,7 +1521,14 @@ public sealed class VolvoProvider
                 catch (Exception exception) when (exception is IOException
                     or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
                 {
-                    _ = exception;
+                    try
+                    {
+                        report?.Invoke(exception);
+                    }
+                    catch (Exception)
+                    {
+                    }
+
                     unstored[slot.AccountId] = rotated;
                 }
             }
@@ -1640,7 +1660,13 @@ public sealed class VolvoProvider
                         catch (Exception deletion) when (deletion is IOException
                             or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
                         {
-                            _ = deletion;
+                            try
+                            {
+                                report?.Invoke(deletion);
+                            }
+                            catch (Exception)
+                            {
+                            }
                         }
 
                         throw new VolvoCredentialPreparationException(

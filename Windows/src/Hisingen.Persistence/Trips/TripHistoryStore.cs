@@ -11,12 +11,18 @@ public sealed partial class TripHistoryStore
     private const int SchemaVersion = 2;
     private const int TripReadPageSize = 2_000;
     private const int MaximumTripsPerRead = 10_000;
+    private const int MaximumCachedTripReads = 16;
     private const string ScopeFilter = "provider = $provider AND account_id = $account AND vin = $vin";
     private const string NewestFirst = " ORDER BY recorded_ticks DESC, id DESC LIMIT $limit";
     private const string ReadingColumns =
         "id, recorded_ticks, odometer_km, auto_km, manual_km, consumption, ambient_c, latitude, longitude";
     private static readonly TimeSpan Heartbeat = TimeSpan.FromHours(24);
     private readonly string connectionString;
+    private readonly object tripReadCacheGate = new();
+    private readonly Dictionary<TripReadCacheKey, TripReadCacheEntry> tripReadCache = [];
+    private readonly Queue<TripReadCacheKey> tripReadCacheOrder = new();
+    private long tripReadCacheVersion;
+    private int segmentedTripReadCount;
 
     public TripHistoryStore(string filePath)
     {
@@ -96,6 +102,49 @@ public sealed partial class TripHistoryStore
                 command.ExecuteNonQuery();
             }
 
+            // DB-side per-scope write revision for the trip-read fingerprint. Triggers bump it
+            // inside the writing transaction, so inserts (Record, any store instance on this
+            // file), the locations scrub's in-place latitude/longitude rewrite and deletes
+            // (prune, erases) all move it; privacy transitions move the trip_privacy components
+            // read beside it. Additive and idempotent: older builds opening this file simply
+            // keep firing the triggers, and rows seeded before they existed start at 0 because
+            // the in-memory read cache starts empty at every process start.
+            command.CommandText = """
+                CREATE TABLE IF NOT EXISTS trip_write_revision (
+                    provider TEXT NOT NULL,
+                    account_id TEXT NOT NULL,
+                    vin TEXT NOT NULL,
+                    revision INTEGER NOT NULL,
+                    PRIMARY KEY (provider, account_id, vin)
+                ) STRICT;
+                CREATE TRIGGER IF NOT EXISTS trip_samples_after_insert
+                AFTER INSERT ON trip_samples BEGIN
+                    INSERT INTO trip_write_revision (provider, account_id, vin, revision)
+                    VALUES (NEW.provider, NEW.account_id, NEW.vin, 1)
+                    ON CONFLICT (provider, account_id, vin)
+                    DO UPDATE SET revision = revision + 1;
+                END;
+                CREATE TRIGGER IF NOT EXISTS trip_samples_after_update
+                AFTER UPDATE ON trip_samples BEGIN
+                    INSERT INTO trip_write_revision (provider, account_id, vin, revision)
+                    VALUES (OLD.provider, OLD.account_id, OLD.vin, 1)
+                    ON CONFLICT (provider, account_id, vin)
+                    DO UPDATE SET revision = revision + 1;
+                    INSERT INTO trip_write_revision (provider, account_id, vin, revision)
+                    VALUES (NEW.provider, NEW.account_id, NEW.vin, 1)
+                    ON CONFLICT (provider, account_id, vin)
+                    DO UPDATE SET revision = revision + 1;
+                END;
+                CREATE TRIGGER IF NOT EXISTS trip_samples_after_delete
+                AFTER DELETE ON trip_samples BEGIN
+                    INSERT INTO trip_write_revision (provider, account_id, vin, revision)
+                    VALUES (OLD.provider, OLD.account_id, OLD.vin, 1)
+                    ON CONFLICT (provider, account_id, vin)
+                    DO UPDATE SET revision = revision + 1;
+                END;
+                """;
+            command.ExecuteNonQuery();
+
             command.CommandText = "PRAGMA quick_check";
             if (!string.Equals(command.ExecuteScalar() as string, "ok", StringComparison.Ordinal))
             {
@@ -119,6 +168,9 @@ public sealed partial class TripHistoryStore
     public DatabaseGuardResult GuardResult { get; }
 
     public string DatabasePath { get; }
+
+    /// <summary>Full sample scans segmented so far (diagnostic seam); cache hits do not increment it.</summary>
+    internal int SegmentedTripReadCount => Volatile.Read(ref segmentedTripReadCount);
 
     public bool Record(Refresh refresh, TripSample sample)
     {
@@ -204,6 +256,7 @@ public sealed partial class TripHistoryStore
         BindNumber(command, "$longitude", keepLocation ? sample.Longitude : null);
         command.ExecuteNonQuery();
         transaction.Commit();
+        InvalidateTripReadCache();
         return true;
     }
 
@@ -216,13 +269,37 @@ public sealed partial class TripHistoryStore
             return [];
         }
 
-        using var connection = OpenConnection(connectionString);
         var requestedLimit = Math.Min(limit, MaximumTripsPerRead);
+        // includeReconciledGaps is pinned to true by this method, so it is part of the key
+        // with that constant value rather than a caller-supplied dimension.
+        var cacheKey = new TripReadCacheKey(scope.Provider, scope.AccountId, scope.Vin,
+            since?.UtcTicks ?? long.MinValue, requestedLimit, IncludeReconciledGaps: true);
+        long cacheVersion;
+        lock (tripReadCacheGate)
+        {
+            cacheVersion = tripReadCacheVersion;
+        }
+
+        using var connection = OpenConnection(connectionString);
+        // One read snapshot covers both the cache fingerprint and the page scan, so a
+        // concurrent writer cannot leave cached trips describing a torn mixture of pages.
+        using var transaction = connection.BeginTransaction(deferred: true);
+        var fingerprint = ReadTripFingerprint(connection, transaction, scope);
+        lock (tripReadCacheGate)
+        {
+            if (tripReadCache.TryGetValue(cacheKey, out var cached)
+                && cached.Version == cacheVersion
+                && cached.Fingerprint.Equals(fingerprint))
+            {
+                return (DetectedTrip[])cached.Trips.Clone();
+            }
+        }
+
         var readings = new List<TripReading>(Math.Min(requestedLimit * 32, 32_768));
         (long Ticks, long Id)? cursor = null;
         while (true)
         {
-            var page = ReadTripPage(connection, scope, since, cursor);
+            var page = ReadTripPage(connection, transaction, scope, since, cursor);
             if (page.Count == 0)
             {
                 break;
@@ -237,10 +314,25 @@ public sealed partial class TripHistoryStore
             }
         }
 
+        Interlocked.Increment(ref segmentedTripReadCount);
+        // A fingerprint miss always pays a full re-segmentation. An incremental checkpoint
+        // (cached prefix + tail window) is deliberately not used: the segmenter's chosen
+        // distance source carries across segment boundaries, Record admits backdated samples
+        // that can land before any watermark, and the requested limit truncates the emitted
+        // trips — so a cached prefix is not provably stable under appends alone. See the
+        // fix-agent report for the full analysis.
         // The domain segmenter owns the counter-source rules: it keeps one distance source
         // across whole-kilometre odometer ticks, reconciles long movement gaps and only emits
         // consumption when a counter actually advanced.
-        return TripSegmentation.Detect(readings, scope.Vin, requestedLimit, includeReconciledGaps: true);
+        var detected = TripSegmentation.Detect(readings, scope.Vin, requestedLimit, includeReconciledGaps: true);
+        transaction.Commit();
+        var storedTrips = detected.ToArray();
+        lock (tripReadCacheGate)
+        {
+            StoreTripReadCache(cacheKey, new TripReadCacheEntry(cacheVersion, fingerprint, storedTrips));
+        }
+
+        return (DetectedTrip[])storedTrips.Clone();
     }
 
     public int Prune(TripHistoryScope scope, DateTimeOffset cutoff)
@@ -256,6 +348,7 @@ public sealed partial class TripHistoryStore
         var changed = command.ExecuteNonQuery();
         if (changed > 0)
         {
+            InvalidateTripReadCache();
             // Pruned coordinates must leave the file, not sit on the free list or in the WAL.
             using var compact = connection.CreateCommand();
             compact.CommandText = "VACUUM";
@@ -309,6 +402,75 @@ public sealed partial class TripHistoryStore
         }
     }
 
+    // The fingerprint is derived from the database itself, not from an in-memory version
+    // counter alone: erases and privacy changes live in TripHistoryStore.Privacy.cs, coordinated
+    // erases enter through HistoryEraseCoordinator, and another TripHistoryStore instance on the
+    // same file never bumps this instance's counter. Every mutation path therefore has to move
+    // at least one component, and all of them do: the per-scope write revision in
+    // trip_write_revision is bumped by triggers inside the writing transaction for every
+    // trip_samples insert (Record), in-place rewrite (the locations scrub nulling coordinates)
+    // and delete (prune, erases), whichever instance or code path wrote; and every privacy
+    // transition (revision, location consent, pending erase, privacy-row deletion) rewrites or
+    // removes the trip_privacy row read below. Reading the fingerprint is one primary-key probe
+    // plus the privacy row, instead of a COUNT/MIN/MAX scan over every in-scope sample.
+    private static TripReadFingerprint ReadTripFingerprint(
+        SqliteConnection connection, SqliteTransaction transaction, TripHistoryScope scope)
+    {
+        long writeRevision;
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            BindScope(command, scope);
+            command.CommandText = $"SELECT revision FROM trip_write_revision WHERE {ScopeFilter}";
+            writeRevision = command.ExecuteScalar() as long? ?? 0;
+        }
+
+        PrivacyState privacy;
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            BindScope(command, scope);
+            privacy = ReadPrivacy(command);
+        }
+
+        return new TripReadFingerprint(writeRevision,
+            privacy.Revision, privacy.PersistLocation, (int)privacy.Pending);
+    }
+
+    private void InvalidateTripReadCache()
+    {
+        lock (tripReadCacheGate)
+        {
+            tripReadCacheVersion++;
+            tripReadCache.Clear();
+            tripReadCacheOrder.Clear();
+        }
+    }
+
+    // Caller holds tripReadCacheGate. FIFO eviction keeps at most
+    // MaximumCachedTripReads entries, each holding at most MaximumTripsPerRead trips.
+    private void StoreTripReadCache(TripReadCacheKey key, TripReadCacheEntry entry)
+    {
+        if (!tripReadCache.ContainsKey(key))
+        {
+            while (tripReadCache.Count >= MaximumCachedTripReads
+                && tripReadCacheOrder.TryDequeue(out var oldest))
+            {
+                tripReadCache.Remove(oldest);
+            }
+
+            if (tripReadCache.Count >= MaximumCachedTripReads)
+            {
+                tripReadCache.Clear();
+                tripReadCacheOrder.Clear();
+            }
+
+            tripReadCacheOrder.Enqueue(key);
+        }
+
+        tripReadCache[key] = entry;
+    }
+
     private static SqliteConnection OpenConnection(string options)
     {
         var connection = new SqliteConnection(options);
@@ -326,6 +488,7 @@ public sealed partial class TripHistoryStore
 
     private static IReadOnlyList<TripReading> ReadTripPage(
         SqliteConnection connection,
+        SqliteTransaction transaction,
         TripHistoryScope scope,
         DateTimeOffset? since,
         (long Ticks, long Id)? cursor)
@@ -335,6 +498,7 @@ public sealed partial class TripHistoryStore
             : string.Empty;
         var timeFilter = since.HasValue ? " AND recorded_ticks >= $since" : string.Empty;
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = $"""
             WITH privacy AS (
                 SELECT persist_location, pending_erase FROM trip_privacy WHERE {ScopeFilter}
@@ -396,4 +560,15 @@ public sealed partial class TripHistoryStore
     private static bool CountersDiffer(TripReading first, TripReading second) =>
         first.OdometerKm != second.OdometerKm || first.TripAutomaticKm != second.TripAutomaticKm
         || first.TripManualKm != second.TripManualKm;
+
+    private readonly record struct TripReadCacheKey(
+        string Provider, string AccountId, string Vin, long SinceTicks, int Limit,
+        bool IncludeReconciledGaps);
+
+    private readonly record struct TripReadFingerprint(
+        long WriteRevision,
+        string? PrivacyRevision, bool PersistLocation, int PendingErase);
+
+    private sealed record TripReadCacheEntry(
+        long Version, TripReadFingerprint Fingerprint, DetectedTrip[] Trips);
 }

@@ -22,6 +22,7 @@ public enum CommandSettlement
 public static class CommandObservation
 {
     private const string LocksReportedAt = "locksReportedAtUnixSeconds";
+    private const string TailgateLocked = "tailgateLocked";
     public static readonly TimeSpan ConfirmationInitialPollDelay = TimeSpan.FromSeconds(2);
     public static readonly TimeSpan ConfirmationPollInterval = TimeSpan.FromSeconds(3);
 
@@ -32,7 +33,8 @@ public static class CommandObservation
         CommandCase.Lock or CommandCase.Unlock or CommandCase.StartClimate or CommandCase.StopClimate
         or CommandCase.OpenTailgate or CommandCase.CloseTailgate or CommandCase.OpenWindows
         or CommandCase.CloseWindows or CommandCase.StartPreCleaning or CommandCase.StopPreCleaning
-        or CommandCase.SetChargeTarget or CommandCase.SetAmpLimit or CommandCase.StartChargingOverride;
+        or CommandCase.SetChargeTarget or CommandCase.SetAmpLimit or CommandCase.StartChargingOverride
+        or CommandCase.StopChargingOverride or CommandCase.UnlockTrunk or CommandCase.HonkAndFlash;
 
     /// <summary>
     /// A regular refresh cadence resumes when no observable receipt remains inside its window.
@@ -66,6 +68,9 @@ public static class CommandObservation
     /// The instant of the reading that proves the receipt, or null when this reading does not.
     /// Locks, climate and openings need the car's own report time after the command. The rest
     /// carry no report time, so a fetch made after the command that shows the effect counts.
+    /// Honk &amp; Flash is momentary and no reading field records it: only a provider stage of
+    /// Completed proves it, stamped by the fetch that observed that stage. Accepted or merely
+    /// delivered receipts are never promoted by a fetch alone.
     /// </summary>
     public static DateTimeOffset? ProofTime(CommandReceiptRecord receipt, ReadingSnapshot reading)
     {
@@ -100,6 +105,9 @@ public static class CommandObservation
                 receipt.RequestedValue), null),
             CommandCase.StartChargingOverride => (VehicleReadouts.ChargingStateOf(reading)
                 is DomainChargingState.Charging or DomainChargingState.SmartCharging, (string?)null),
+            CommandCase.StopChargingOverride => (StopChargingOverrideMatches(reading), null),
+            CommandCase.UnlockTrunk => (TrunkIsUnlocked(reading), LocksReportedAt),
+            CommandCase.HonkAndFlash => (receipt.ProviderStage == ProviderCommandStage.Completed, null),
             _ => (false, (string?)null)
         };
         if (!matches)
@@ -150,6 +158,28 @@ public static class CommandObservation
             }
         };
     }
+
+    // Trunk-only unlock leaves central locking engaged, so the tailgate's own lock proves it;
+    // a provider with no tailgate lock flag can only prove it by the tailgate standing open.
+    private static bool TrunkIsUnlocked(ReadingSnapshot reading) =>
+        NowTelemetry.Flag(reading, TailgateLocked) switch
+        {
+            false => true,
+            true => false,
+            _ => NowTelemetry.Opening(reading, "tailgate")
+                is DomainOpeningState.Open or DomainOpeningState.Ajar
+        };
+
+    // A cleared override flag is the direct proof. Providers that never report the flag fall
+    // back to a scheduled, paused or idle state — never the charging states that prove a start.
+    private static bool StopChargingOverrideMatches(ReadingSnapshot reading) =>
+        NowTelemetry.Flag(reading, NowTelemetry.ChargingOverride) switch
+        {
+            false => true,
+            true => false,
+            _ => VehicleReadouts.ChargingStateOf(reading)
+                is DomainChargingState.Scheduled or DomainChargingState.Paused or DomainChargingState.Idle
+        };
 
     private static bool AllWindows(ReadingSnapshot reading, DomainOpeningState expected) =>
         SideWindows.All(window => NowTelemetry.Opening(reading, window) == expected);

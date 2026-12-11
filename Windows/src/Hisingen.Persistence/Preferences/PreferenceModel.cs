@@ -294,12 +294,6 @@ public static class PreferenceKeys
     public static readonly PreferenceDescriptor<string> VolvoScopeRecord =
         new("volvo_scope_record_v1", string.Empty, value => value, transferable: false);
 
-    // The source key names the identity-provider kind ("legacy" or "volvoID"), not a token.
-    // It carries no secret and is required for Volvo scope fallback decisions.
-    public static readonly PreferenceDescriptor<string> VolvoSessionIdentity =
-        new("volvo_session_identity", "legacy",
-            value => value is "volvoID" or "legacy" ? value : "legacy", nonSecretIdentityKey: true);
-
     /// <summary>Vehicle-derived mirrors that a full vehicle erase removes before reader-authored ones.</summary>
     public static readonly string[] VehicleDerivedKeys =
         ["cached_vehicle_snapshots_v1", "command_receipts_v1", "charging_baselines_v1",
@@ -350,7 +344,7 @@ public static class PreferenceKeys
         PrivateNotificationDetails, RequireBiometricsForRemoteControls, AutomaticallyCheckForUpdates,
         LaunchAtLogin, EnabledDataFeatures, OnboardingComplete, AutomationEnabled, OnboardingPreset, RemoteControlsConsent,
         EnabledRemoteFeatures,
-        PolestarConnectionMode, VolvoSessionIdentity, SettingsBindings.QuietHoursEnabled,
+        PolestarConnectionMode, SettingsBindings.QuietHoursEnabled,
         SettingsBindings.QuietHoursStart, SettingsBindings.QuietHoursEnd
     ];
 

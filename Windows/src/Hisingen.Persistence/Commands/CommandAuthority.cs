@@ -521,10 +521,27 @@ public sealed record VehicleChargeBounds(
     public const int FallbackAmperageMaximum = 32;
     public const int MaximumAmperage = 64;
 
-    /// <summary>The conservative range used until the car has advertised its own.</summary>
+    /// <summary>
+    /// The conservative range used only when no advertised bounds source exists for the car.
+    /// Basis: the source app's <c>VehicleChargeBounds</c> encodes the same fallback ranges
+    /// (target 40…100, amperage 6…32) for a car whose profile advertises nothing. In this
+    /// codebase Polestar is the only provider with an advertised source — its command profile
+    /// (<c>TargetMinimum</c>/<c>CurrentMinimum</c>/<c>CurrentMaximum</c>/<c>DailyTarget</c>,
+    /// read by <c>PolestarCommandClient</c>); Volvo discovery advertises command names only
+    /// and carries no charge-range fields, so a Volvo car with no stored bounds genuinely
+    /// resolves here. The hard ceiling stays <see cref="MaximumAmperage"/> either way.
+    /// </summary>
     public static VehicleChargeBounds Fallback { get; } = new(
         new IntegerRange(FallbackTargetMinimum, 100),
         new IntegerRange(FallbackAmperageMinimum, FallbackAmperageMaximum));
+
+    /// <summary>
+    /// True when these bounds carry no advertised information at all — exactly the fallback.
+    /// A profile that genuinely advertises 40 % / 6–32 A with no daily target is
+    /// indistinguishable from this; treating it as "no information" only means an earlier
+    /// advertised entry is kept, and the provider still refuses anything the car rejects.
+    /// </summary>
+    public bool IsFallback => this == Fallback;
 
     public static VehicleChargeBounds From(
         int? targetMinimum, int? currentMinimum, int? currentMaximum, int? dailyTarget = null)
@@ -722,6 +739,8 @@ public sealed class CommandAuthority
     private readonly Dictionary<(string Provider, string Account, string Vin, CommandCase Family), DateTimeOffset> cooldowns = [];
     private readonly HashSet<(string Provider, string Account, string Vin, CommandCase Family)> activeFamilies = [];
     private readonly Dictionary<(string Provider, string Account, string Vin), VehicleChargeBounds> chargeBounds = [];
+    private readonly Dictionary<(string Provider, string Account, string Vin), long> chargeBoundsSequences = [];
+    private long chargeBoundsSequence;
     private readonly HashSet<string> delivered = new(StringComparer.Ordinal);
     private readonly HashSet<string> observed = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTimeOffset> deliveredAt = new(StringComparer.Ordinal);
@@ -731,18 +750,20 @@ public sealed class CommandAuthority
     private readonly TimeSpan timeout;
     private readonly TimeSpan confirmationTimeout;
     private readonly CommandReceiptStore? receiptStore;
+    private readonly Action<Exception>? report;
     private string provider = string.Empty;
     private string account = string.Empty;
     private string vin = string.Empty;
 
     public CommandAuthority(
         Func<DateTimeOffset>? now = null, TimeSpan? timeout = null, TimeSpan? confirmationTimeout = null,
-        CommandReceiptStore? receiptStore = null)
+        CommandReceiptStore? receiptStore = null, Action<Exception>? report = null)
     {
         this.now = now ?? (() => DateTimeOffset.UtcNow);
         this.timeout = timeout ?? TimeSpan.FromSeconds(30);
         this.confirmationTimeout = confirmationTimeout ?? DefaultConfirmationTimeout;
         this.receiptStore = receiptStore;
+        this.report = report;
     }
 
     /// <summary>The selected vehicle, without exposing any credential. Null before selection.</summary>
@@ -920,23 +941,84 @@ public sealed class CommandAuthority
         ArgumentNullException.ThrowIfNull(bounds);
         lock (gate)
         {
-            chargeBounds[(scope.Provider, scope.AccountId, scope.Vin)] = bounds;
+            var key = (scope.Provider, scope.AccountId, scope.Vin);
+            // A no-information write (the pure fallback, supplied whenever the current
+            // projection has no profile) must not erase bounds a profile already advertised
+            // for this car. Advertised bounds always replace; the fallback only ever fills
+            // a vehicle that has none.
+            if (bounds.IsFallback
+                && chargeBounds.TryGetValue(key, out var existing) && !existing.IsFallback)
+            {
+                return;
+            }
+
+            chargeBounds[key] = bounds;
+            chargeBoundsSequences[key] = ++chargeBoundsSequence;
         }
     }
 
-    /// <summary>The range in force for one vehicle; the conservative fallback before discovery.</summary>
+    /// <summary>
+    /// The range in force for one vehicle. Advertised bounds win over the fallback wherever
+    /// they were recorded for the same car; the conservative fallback applies only when no
+    /// bounds source has ever advertised a range for it.
+    /// </summary>
     public VehicleChargeBounds ChargeBoundsFor(TripHistoryScope scope)
     {
         ArgumentNullException.ThrowIfNull(scope);
         lock (gate)
         {
-            return chargeBounds.GetValueOrDefault((scope.Provider, scope.AccountId, scope.Vin))
-                ?? VehicleChargeBounds.Fallback;
+            return ResolveChargeBoundsLocked(scope.Provider, scope.AccountId, scope.Vin);
         }
     }
 
     private VehicleChargeBounds ChargeBoundsLocked(string provider, string account, string vin) =>
-        chargeBounds.GetValueOrDefault((provider, account, vin)) ?? VehicleChargeBounds.Fallback;
+        ResolveChargeBoundsLocked(provider, account, vin);
+
+    // Exact scope first. Bounds are a property of the car, not of the sign-in account that
+    // happened to fetch them, so an exact miss falls back to any entry recorded for the same
+    // VIN — preferring the same provider, and the most recently stored entry among matches.
+    // "Most recently stored" is the gate-incremented sequence stamped in SetChargeBounds:
+    // Dictionary enumeration order does not move an entry when it is updated in place, so
+    // enumeration order alone would resurrect the older entry. Only a VIN no bounds source
+    // has ever advertised for resolves to the conservative fallback.
+    private VehicleChargeBounds ResolveChargeBoundsLocked(string provider, string account, string vin)
+    {
+        chargeBounds.TryGetValue((provider, account, vin), out var exact);
+        if (exact is { IsFallback: false })
+        {
+            return exact;
+        }
+
+        VehicleChargeBounds? sameProvider = null;
+        var sameProviderSequence = long.MinValue;
+        VehicleChargeBounds? mostRecent = null;
+        var mostRecentSequence = long.MinValue;
+        foreach (var (key, bounds) in chargeBounds)
+        {
+            if (!string.Equals(key.Vin, vin, StringComparison.OrdinalIgnoreCase) || bounds.IsFallback)
+            {
+                continue;
+            }
+
+            var sequence = chargeBoundsSequences.GetValueOrDefault(key);
+            if (sequence > mostRecentSequence)
+            {
+                mostRecent = bounds;
+                mostRecentSequence = sequence;
+            }
+
+            if (string.Equals(key.Provider, provider, StringComparison.OrdinalIgnoreCase)
+                && sequence > sameProviderSequence)
+            {
+                sameProvider = bounds;
+                sameProviderSequence = sequence;
+            }
+        }
+
+        // An exact fallback entry never shadows advertised bounds recorded for the same car
+        // under another account; it stands only when nothing advertised exists.
+        return sameProvider ?? mostRecent ?? exact ?? VehicleChargeBounds.Fallback;
+    }
 
     /// <summary>The selected vehicle's range; the fallback when no car is selected.</summary>
     private VehicleChargeBounds ChargeBoundsLocked() =>
@@ -1469,6 +1551,13 @@ public sealed class CommandAuthority
             catch (Exception error) when (error is SqliteException or IOException)
             {
                 // The in-memory hold and uncertainty still apply if local storage is unavailable.
+                try
+                {
+                    report?.Invoke(error);
+                }
+                catch (Exception)
+                {
+                }
             }
         }
 

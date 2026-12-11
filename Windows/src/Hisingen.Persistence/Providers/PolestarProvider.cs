@@ -90,12 +90,15 @@ public readonly record struct PolestarSignInResult(bool Accepted, string? Reason
 }
 
 /// <summary>Discovered vehicles and where each VIN came from. In augmented mode a portal VIN
-/// is observed and a consumer-only VIN is cached, never the other way around.</summary>
+/// is observed and a consumer-only VIN is cached, never the other way around.
+/// <paramref name="OwnerFirstName"/> is the account holder's given name from userinfo when the
+/// IdP reported one; it stays null otherwise and is never logged.</summary>
 public readonly record struct PolestarDiscovery(
     PolestarMode Mode,
     IReadOnlyList<ConsumerCarTelemetry> Cars,
     IReadOnlyDictionary<string, ReadingProvenance> Provenance,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    string? OwnerFirstName = null);
 
 /// <summary>The coordinator's snapshot together with the provenance of every reading key.
 /// Missing keys stay in the dictionary with <see cref="ReadingProvenance.Unavailable"/> so a
@@ -221,6 +224,7 @@ public sealed class PolestarProvider
     private readonly OAuthCallbackAuthority callbacks;
     private readonly PolestarQuotaBudget quota;
     private readonly Action<PolestarQuotaBudgetState>? persistQuota;
+    private readonly Action<Exception>? report;
     private readonly PolestarNowClient? nowClient;
     private readonly PolestarCarDataClient? carDataClient;
     private readonly Dictionary<TripHistoryScope, PolestarCarData> carData = [];
@@ -245,7 +249,8 @@ public sealed class PolestarProvider
         PolestarQuotaBudget? quota = null,
         PolestarCommandClient? nowTransport = null,
         Action<string>? carDataDiagnostics = null,
-        Action<PolestarQuotaBudgetState>? persistQuota = null)
+        Action<PolestarQuotaBudgetState>? persistQuota = null,
+        Action<Exception>? report = null)
     {
         this.transport = transport ?? throw new ArgumentNullException(nameof(transport));
         this.credentials = credentials ?? throw new ArgumentNullException(nameof(credentials));
@@ -260,6 +265,7 @@ public sealed class PolestarProvider
         this.callbacks = callbacks ?? new OAuthCallbackAuthority();
         this.quota = quota ?? new PolestarQuotaBudget();
         this.persistQuota = persistQuota;
+        this.report = report;
         nowClient = nowTransport is null ? null : new PolestarNowClient(nowTransport);
         carDataClient = nowTransport is null ? null
             : new PolestarCarDataClient(nowTransport, carDataDiagnostics,
@@ -435,6 +441,7 @@ public sealed class PolestarProvider
 
         (IReadOnlyList<ConsumerCarTelemetry> Cars, GraphQLErrorSummary Errors, int Status) consumer =
             ([], new GraphQLErrorSummary(GraphQLErrorClass.None, []), 0);
+        string? ownerFirstName = null;
         if (mode != PolestarMode.DataPortal)
         {
             string? consumerToken;
@@ -480,6 +487,12 @@ public sealed class PolestarProvider
                 }
 
                 warnings.AddRange(consumer.Errors.Summaries.Select(summary => "partial:" + summary));
+
+                // Best-effort greeting name from the same identity surface the command
+                // verification uses. A failure here never fails discovery (see
+                // OwnerFirstNameAsync), and the portal M2M token is never sent to userinfo.
+                ownerFirstName = await OwnerFirstNameAsync(consumerToken, cancellationToken)
+                    .ConfigureAwait(false);
             }
         }
 
@@ -494,7 +507,7 @@ public sealed class PolestarProvider
             }
         }
 
-        return new PolestarDiscovery(mode, cars, provenance, warnings);
+        return new PolestarDiscovery(mode, cars, provenance, warnings, ownerFirstName);
     }
 
     /// <summary>Decodes the mode's telemetry surfaces and merges observed values over cached
@@ -978,7 +991,13 @@ public sealed class PolestarProvider
         {
             // A state store can be momentarily unavailable; the in-memory counter still holds
             // the spend, and a later reservation tries again.
-            _ = exception;
+            try
+            {
+                report?.Invoke(exception);
+            }
+            catch (Exception)
+            {
+            }
         }
     }
 
@@ -1134,6 +1153,20 @@ public sealed class PolestarProvider
     private async Task<bool> CommandIdentitiesMatchAsync(
         string readToken, string commandToken, CancellationToken cancellationToken)
     {
+        var endpoint = await UserinfoEndpointAsync(cancellationToken).ConfigureAwait(false);
+
+        var read = await CommandIdentityAsync(endpoint, readToken, cancellationToken).ConfigureAwait(false);
+        var write = await CommandIdentityAsync(endpoint, commandToken, cancellationToken).ConfigureAwait(false);
+        return string.Equals(read.Subject, write.Subject, StringComparison.Ordinal)
+            || (read.VerifiedEmail is not null
+                && string.Equals(read.VerifiedEmail, write.VerifiedEmail, StringComparison.Ordinal));
+    }
+
+    /// <summary>The validated userinfo endpoint from the issuer's discovery document. The
+    /// endpoint must stay on the issuer's scheme, host and port with no userinfo or fragment,
+    /// exactly as the command-identity check has always required.</summary>
+    private async Task<Uri> UserinfoEndpointAsync(CancellationToken cancellationToken)
+    {
         var issuer = new Uri(PolestarEndpoints.Issuer);
         var discovery = await transport.SendAsync(new Uri(issuer, "/.well-known/openid-configuration"),
             new Dictionary<string, string> { ["Accept"] = "application/json" }, null, cancellationToken)
@@ -1154,14 +1187,29 @@ public sealed class PolestarProvider
             throw new PolestarProviderException("Polestar account verification endpoint is unavailable.");
         }
 
-        var read = await CommandIdentityAsync(endpoint, readToken, cancellationToken).ConfigureAwait(false);
-        var write = await CommandIdentityAsync(endpoint, commandToken, cancellationToken).ConfigureAwait(false);
-        return string.Equals(read.Subject, write.Subject, StringComparison.Ordinal)
-            || (read.VerifiedEmail is not null
-                && string.Equals(read.VerifiedEmail, write.VerifiedEmail, StringComparison.Ordinal));
+        return endpoint;
     }
 
-    private async Task<(string Subject, string? VerifiedEmail)> CommandIdentityAsync(
+    /// <summary>Best-effort account holder first name for discovery: the greeting name is
+    /// optional metadata, so any failure (endpoint, identity or transport) yields null
+    /// instead of failing discovery. Cancellation still propagates. No identity value
+    /// (name, email or subject) is ever logged from here.</summary>
+    private async Task<string?> OwnerFirstNameAsync(string token, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var endpoint = await UserinfoEndpointAsync(cancellationToken).ConfigureAwait(false);
+            var identity = await CommandIdentityAsync(endpoint, token, cancellationToken).ConfigureAwait(false);
+            return identity.OwnerFirstName;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _ = exception;
+            return null;
+        }
+    }
+
+    private async Task<(string Subject, string? VerifiedEmail, string? OwnerFirstName)> CommandIdentityAsync(
         Uri endpoint, string token, CancellationToken cancellationToken)
     {
         var response = await GetAsync(endpoint, token, cancellationToken).ConfigureAwait(false);
@@ -1181,7 +1229,33 @@ public sealed class PolestarProvider
         var email = root.TryGetProperty("email_verified", out var verified) && verified.ValueKind == JsonValueKind.True
             && root.TryGetProperty("email", out var address) && address.ValueKind == JsonValueKind.String
             && address.GetString() is { Length: > 0 } text ? CanonicalEmail(text) : null;
-        return (CanonicalSubject(id), email);
+        return (CanonicalSubject(id), email, UserinfoFirstName(root));
+    }
+
+    // The IdP's userinfo spelling, mirrored from the macOS UserInfoDTO: `given_name` first,
+    // then `firstname`. An absent or unusable value stays null; it is never invented.
+    private static string? UserinfoFirstName(JsonElement root) =>
+        FirstNameProperty(root, "given_name") ?? FirstNameProperty(root, "firstname");
+
+    private static string? FirstNameProperty(JsonElement root, string property) =>
+        root.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
+            ? CanonicalFirstName(value.GetString())
+            : null;
+
+    private static string? CanonicalFirstName(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var canonical = value.Trim().Normalize(NormalizationForm.FormC);
+        if (canonical.Length is < 1 or > 512 || canonical.Any(char.IsControl))
+        {
+            return null;
+        }
+
+        return canonical;
     }
 
     private static string CanonicalSubject(string value)
@@ -1232,7 +1306,7 @@ public sealed class PolestarProvider
                 now(),
                 () => Volatile.Read(ref epoch) == capturedEpoch,
                 () => transport.RequestPortalTokenAsync(cancellationToken),
-                rejectedToken).ConfigureAwait(false);
+                rejectedToken, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -1308,7 +1382,7 @@ public sealed class PolestarProvider
                 portalMode
                     ? () => transport.RequestPortalTokenAsync(cancellationToken)
                     : () => RotateRefreshAsync(slot, lifecycle, capturedEpoch, cancellationToken),
-                rejectedToken).ConfigureAwait(false);
+                rejectedToken, cancellationToken).ConfigureAwait(false);
         }
         catch (PolestarProviderException exception) when (exception.RequiresSignIn)
         {
@@ -1400,7 +1474,14 @@ public sealed class PolestarProvider
                 catch (Exception exception) when (exception is IOException
                     or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
                 {
-                    _ = exception;
+                    try
+                    {
+                        report?.Invoke(exception);
+                    }
+                    catch (Exception)
+                    {
+                    }
+
                     // The rotation remains usable for this process. The public unstored state
                     // prevents a caller from mistaking it for durable persistence.
                     unstored[slot] = rotated;

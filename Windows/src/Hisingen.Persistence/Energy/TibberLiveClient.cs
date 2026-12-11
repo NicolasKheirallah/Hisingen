@@ -32,9 +32,10 @@ public sealed class ClientWebSocketTibberConnector : ITibberSocketConnector
         public ClientWebSocketTibberSocket(Uri url)
         {
             ArgumentNullException.ThrowIfNull(url);
-            if (url.Scheme is not ("wss" or "ws") || string.IsNullOrEmpty(url.Host))
+            if (!TibberLiveClient.IsAllowedSubscriptionUrl(url))
             {
-                throw new ArgumentException("A Tibber websocket must be an absolute ws or wss URL.", nameof(url));
+                throw new ArgumentException(
+                    "A Tibber websocket must be a wss URL on tibber.com or a subdomain.", nameof(url));
             }
 
             socket.Options.AddSubProtocol("graphql-transport-ws");
@@ -43,7 +44,10 @@ public sealed class ClientWebSocketTibberConnector : ITibberSocketConnector
 
         public async Task SendAsync(string text, CancellationToken cancellationToken)
         {
-            await connecting.ConfigureAwait(false);
+            // The connect started in the constructor without a caller token (the connector
+            // seam has none to pass); awaiting it under the caller's token makes OpenAsync's
+            // cancellation abandon the wait, and its dispose-on-failure stops the socket.
+            await connecting.WaitAsync(cancellationToken).ConfigureAwait(false);
             await socket.SendAsync(
                 Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text, true, cancellationToken)
                 .ConfigureAwait(false);
@@ -51,7 +55,7 @@ public sealed class ClientWebSocketTibberConnector : ITibberSocketConnector
 
         public async Task<string?> ReceiveAsync(CancellationToken cancellationToken)
         {
-            await connecting.ConfigureAwait(false);
+            await connecting.WaitAsync(cancellationToken).ConfigureAwait(false);
             var buffer = new byte[16 * 1024];
             using var stream = new MemoryStream();
             while (true)
@@ -59,6 +63,14 @@ public sealed class ClientWebSocketTibberConnector : ITibberSocketConnector
                 var result = await socket.ReceiveAsync(buffer, cancellationToken).ConfigureAwait(false);
                 if (result.MessageType == WebSocketMessageType.Close)
                 {
+                    return null;
+                }
+
+                // Mirrors HomeAssistantWebSocket.MaxFrameBytes: an endless fragmented frame
+                // must not accumulate without bound. Aborting the socket reads as a close.
+                if (stream.Length + result.Count > TibberLiveClient.MaxFrameBytes)
+                {
+                    Dispose();
                     return null;
                 }
 
@@ -91,6 +103,31 @@ public sealed class TibberLiveClient : IDisposable
     public static readonly Uri SubscriptionUrl =
         new("wss://api.tibber.com/v1-beta/gql/subscriptions");
 
+    /// <summary>The only subscription addresses the live token may be sent to: wss on
+    /// tibber.com itself or a subdomain. A metadata answer naming anything else (plain ws,
+    /// or a foreign host) is refused instead of leaking the token to it.</summary>
+    internal static bool IsAllowedSubscriptionUrl(Uri? address) =>
+        address is { IsAbsoluteUri: true }
+        && string.Equals(address.Scheme, "wss", StringComparison.OrdinalIgnoreCase)
+        && IsTibberHost(address.Host);
+
+    private static bool IsTibberHost(string? host) =>
+        !string.IsNullOrEmpty(host)
+        && (string.Equals(host, "tibber.com", StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith(".tibber.com", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Same 1 MiB frame bound as HomeAssistantWebSocket.MaxFrameBytes.</summary>
+    public const int MaxFrameBytes = 1_048_576;
+
+    /// <summary>Frames tolerated before connection_ack; pings are answered, never awaited forever.</summary>
+    private const int MaxHandshakeFrames = 16;
+
+    /// <summary>Consecutive non-measurement frames tolerated in one read, mirroring the
+    /// handshake budget: pings are answered within the cap, but a stream that never yields a
+    /// measurement is refused instead of being awaited forever. A measurement resets the count
+    /// by returning, so the next read starts fresh.</summary>
+    private const int MaxConsecutiveNonMeasurementFrames = 16;
+
     /// <summary>Connects, authenticates and subscribes. A refused token or a malformed handshake
     /// throws a price-provider error; no token is included in the message.</summary>
     public static async Task<TibberLiveClient> OpenAsync(
@@ -100,7 +137,7 @@ public sealed class TibberLiveClient : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(token);
         ArgumentException.ThrowIfNullOrWhiteSpace(homeId);
         var address = url ?? SubscriptionUrl;
-        if (address.Scheme is not ("wss" or "ws") || string.IsNullOrEmpty(address.Host))
+        if (!IsAllowedSubscriptionUrl(address))
         {
             throw new PriceProviderException(PriceError.InvalidAddress);
         }
@@ -114,10 +151,15 @@ public sealed class TibberLiveClient : IDisposable
                 type = "connection_init",
                 payload = new { token }
             }), cancellationToken).ConfigureAwait(false);
-            while (true)
+            for (var handshakeFrames = 0; ; handshakeFrames++)
             {
+                if (handshakeFrames >= MaxHandshakeFrames)
+                {
+                    throw new PriceProviderException(PriceError.Unreachable);
+                }
+
                 var text = await socket.ReceiveAsync(cancellationToken).ConfigureAwait(false);
-                if (text is null)
+                if (text is null || Encoding.UTF8.GetByteCount(text) > MaxFrameBytes)
                 {
                     throw new PriceProviderException(PriceError.Unreachable);
                 }
@@ -169,6 +211,7 @@ public sealed class TibberLiveClient : IDisposable
     /// frame becomes a provider exception. Protocol pings are answered here.</summary>
     public async Task<TibberLiveMeasurement?> ReadAsync(CancellationToken cancellationToken = default)
     {
+        var consecutiveNonMeasurement = 0;
         while (!cancellationToken.IsCancellationRequested)
         {
             string? text;
@@ -190,26 +233,36 @@ public sealed class TibberLiveClient : IDisposable
                 return null;
             }
 
+            if (Encoding.UTF8.GetByteCount(text) > MaxFrameBytes)
+            {
+                throw new PriceProviderException(PriceError.Unreachable);
+            }
+
             if (TibberPriceClient.ParseLiveFrame(text) is { } measurement)
             {
                 return measurement;
             }
 
             using var frame = ParseFrame(text);
-            if (frame is null)
+            var type = frame is null ? null : FrameType(frame.RootElement);
+            if (type == "complete")
             {
-                continue;
+                return null;
             }
 
-            switch (FrameType(frame.RootElement))
+            if (type == "error")
             {
-                case "ping":
-                    await socket.SendAsync("""{"type":"pong"}""", cancellationToken).ConfigureAwait(false);
-                    break;
-                case "complete":
-                    return null;
-                case "error":
-                    throw new PriceProviderException(PriceError.Rejected(200, "Tibber ended the live stream."));
+                throw new PriceProviderException(PriceError.Rejected(200, "Tibber ended the live stream."));
+            }
+
+            if (++consecutiveNonMeasurement > MaxConsecutiveNonMeasurementFrames)
+            {
+                throw new PriceProviderException(PriceError.Unreachable);
+            }
+
+            if (type == "ping")
+            {
+                await socket.SendAsync("""{"type":"pong"}""", cancellationToken).ConfigureAwait(false);
             }
         }
 

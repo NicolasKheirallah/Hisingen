@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Hisingen.Domain;
 using Hisingen.Persistence.Trips;
+using Microsoft.Data.Sqlite;
 
 namespace Hisingen.Persistence.History;
 
@@ -470,21 +471,55 @@ public sealed partial class VehicleHistoryStore
             return false;
         }
 
-        command.CommandText = $"""
-            SELECT id, payload FROM history_records
-            WHERE {ScopeFilter} AND kind = $kind
-            """;
+        var useJsonFilter = JsonExtractAvailable(connection, transaction);
         command.Parameters.AddWithValue("$kind", (int)HistoryKind.ChargingSession);
-        var rewrites = new List<(long Id, string Payload)>();
-        using (var reader = command.ExecuteReader())
+        if (useJsonFilter)
         {
+            command.Parameters.AddWithValue("$sessionId", sessionId);
+        }
+
+        // json_extract('$.id') reproduces the managed predicate for every payload the managed
+        // parser accepts as a string id: a numeric or otherwise non-text id compares unequal
+        // to the text parameter in SQLite just as GetValue<string>() refuses it in managed
+        // code, and MergeSessionMetadata revalidates the id of every candidate before any
+        // rewrite. The json_valid guard keeps malformed payloads from raising. When JSON1 is
+        // unavailable (or a filtered scan errors) the original unfiltered scan runs instead.
+        List<(long Id, string Payload)> ReadRewrites(bool filtered)
+        {
+            command.CommandText = filtered
+                ? $"""
+                    SELECT id, payload FROM history_records
+                    WHERE {ScopeFilter} AND kind = $kind
+                    AND (CASE WHEN json_valid(payload)
+                        THEN json_extract(payload, '$.id') = $sessionId ELSE 0 END)
+                    """
+                : $"""
+                    SELECT id, payload FROM history_records
+                    WHERE {ScopeFilter} AND kind = $kind
+                    """;
+            var rows = new List<(long Id, string Payload)>();
+            using var reader = command.ExecuteReader();
             while (reader.Read())
             {
                 if (MergeSessionMetadata(reader.GetString(1), sessionId, metadata) is { } payload)
                 {
-                    rewrites.Add((reader.GetInt64(0), payload));
+                    rows.Add((reader.GetInt64(0), payload));
                 }
             }
+
+            return rows;
+        }
+
+        List<(long Id, string Payload)> rewrites;
+        try
+        {
+            rewrites = ReadRewrites(useJsonFilter);
+        }
+        catch (SqliteException) when (useJsonFilter)
+        {
+            MarkJsonExtractUnavailable();
+            command.Parameters.RemoveAt("$sessionId");
+            rewrites = ReadRewrites(false);
         }
 
         if (rewrites.Count == 0)

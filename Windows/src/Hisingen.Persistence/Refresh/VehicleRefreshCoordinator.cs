@@ -44,11 +44,16 @@ public readonly record struct CachedReading(
 public sealed class VehicleRefreshCoordinator
 {
     private readonly object gate = new();
+    // Serializes durable snapshot IO only. The coordinator gate is never held across a
+    // snapshot-cache read/write/clear (SQLite IO, including compaction on clear), so a slow
+    // durable write cannot stall selection, reads or cancellation for every scope.
+    private readonly object snapshotGate = new();
     private readonly Dictionary<TripHistoryScope, CachedReading> cache = [];
     private readonly Dictionary<TripHistoryScope, CancellationTokenSource> inFlight = [];
     private readonly Func<DateTimeOffset> now;
     private readonly TimeSpan freshWindow;
     private readonly ISnapshotCache? snapshotCache;
+    private readonly Action<Exception>? report;
     private string provider = string.Empty;
     private string account = string.Empty;
     private string vin = string.Empty;
@@ -58,11 +63,13 @@ public sealed class VehicleRefreshCoordinator
     public VehicleRefreshCoordinator(
         Func<DateTimeOffset>? now = null,
         TimeSpan? freshWindow = null,
-        ISnapshotCache? snapshotCache = null)
+        ISnapshotCache? snapshotCache = null,
+        Action<Exception>? report = null)
     {
         this.now = now ?? (() => DateTimeOffset.UtcNow);
         this.freshWindow = freshWindow ?? TimeSpan.FromMinutes(15);
         this.snapshotCache = snapshotCache;
+        this.report = report;
     }
 
     public long Generation
@@ -147,46 +154,70 @@ public sealed class VehicleRefreshCoordinator
     /// </summary>
     public void InvalidateAll()
     {
+        List<TripHistoryScope> scopes;
+        TripHistoryScope? selected = null;
         lock (gate)
         {
             generation++;
             CancelAllLocked();
-            foreach (var scope in cache.Keys)
+            scopes = cache.Keys.ToList();
+            if (provider.Length > 0 && account.Length > 0 && vin.Length > 0)
             {
-                snapshotCache?.Clear(scope);
-            }
-
-            if (snapshotCache is not null && provider.Length > 0 && account.Length > 0 && vin.Length > 0)
-            {
-                snapshotCache.Clear(new TripHistoryScope(provider, account, vin));
+                selected = new TripHistoryScope(provider, account, vin);
             }
 
             cache.Clear();
         }
+
+        if (snapshotCache is not null)
+        {
+            lock (snapshotGate)
+            {
+                foreach (var scope in scopes)
+                {
+                    snapshotCache.Clear(scope);
+                }
+
+                if (selected is { } selectedScope)
+                {
+                    snapshotCache.Clear(selectedScope);
+                }
+            }
+        }
     }
 
-    /// <summary>Privacy changes invalidate cached coordinates without touching other scopes.</summary>
+    /// <summary>Privacy changes invalidate cached coordinates without touching other scopes.
+    /// The generation bump also invalidates any durable-snapshot restore that captured the
+    /// previous generation before its read: the restore rechecks under the gate and must not
+    /// resurrect coordinates that this invalidation just stripped.</summary>
     public void InvalidatePrivacy(TripHistoryScope scope)
     {
         ArgumentNullException.ThrowIfNull(scope);
         lock (gate)
         {
+            generation++;
+
             if (inFlight.Remove(scope, out var cancellation))
             {
                 cancellation.Cancel();
             }
 
-            snapshotCache?.Clear(scope);
-            if (!cache.TryGetValue(scope, out var cached) || cached.Snapshot is not { } snapshot)
+            if (cache.TryGetValue(scope, out var cached) && cached.Snapshot is { } snapshot)
             {
-                return;
+                var safe = snapshot.Values.Where(pair => !IsCoordinateKey(pair.Key))
+                    .ToDictionary(pair => pair.Key, pair => pair.Value);
+                var missing = snapshot.Missing.Concat(snapshot.Values.Keys.Where(IsCoordinateKey)).Distinct().ToArray();
+                cache[scope] = new CachedReading(RefreshStatus.Partial,
+                    snapshot with { Values = safe, Missing = missing }, snapshot.FetchedAt, generation);
             }
+        }
 
-            var safe = snapshot.Values.Where(pair => !IsCoordinateKey(pair.Key))
-                .ToDictionary(pair => pair.Key, pair => pair.Value);
-            var missing = snapshot.Missing.Concat(snapshot.Values.Keys.Where(IsCoordinateKey)).Distinct().ToArray();
-            cache[scope] = new CachedReading(RefreshStatus.Partial,
-                snapshot with { Values = safe, Missing = missing }, snapshot.FetchedAt, generation);
+        if (snapshotCache is not null)
+        {
+            lock (snapshotGate)
+            {
+                snapshotCache.Clear(scope);
+            }
         }
     }
 
@@ -197,10 +228,12 @@ public sealed class VehicleRefreshCoordinator
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(fetch);
         long capture;
+        CachedReading? entryAtCapture;
         CancellationTokenSource cancellation;
         lock (gate)
         {
             capture = generation;
+            entryAtCapture = cache.TryGetValue(scope, out var atCapture) ? atCapture : null;
             if (suspended || provider != scope.Provider || account != scope.AccountId || vin != scope.Vin)
             {
                 return new CachedReading(RefreshStatus.Cancelled, null, now(), capture);
@@ -218,6 +251,9 @@ public sealed class VehicleRefreshCoordinator
         try
         {
             var snapshot = await fetch(cancellation.Token).ConfigureAwait(false);
+            CachedReading result;
+            DateTimeOffset? unavailableRetryAt = null;
+            var unavailable = false;
             lock (gate)
             {
                 if (capture != generation || cancellation.IsCancellationRequested)
@@ -230,16 +266,45 @@ public sealed class VehicleRefreshCoordinator
                     ? (DateTimeOffset?)(snapshot.FetchedAt + delay) : null;
                 if (snapshot.Acquisition == ReadingAcquisition.Unavailable)
                 {
-                    return RetainAfterFailure(scope, retryAt);
+                    unavailable = true;
+                    unavailableRetryAt = retryAt;
+                    result = default;
                 }
-
-                var status = snapshot.Missing.Count == 0 && snapshot.Acquisition == ReadingAcquisition.Normal
-                    ? RefreshStatus.Fresh : RefreshStatus.Partial;
-                var result = new CachedReading(status, snapshot, snapshot.FetchedAt, generation) { RetryAt = retryAt };
-                cache[scope] = result;
-                snapshotCache?.Write(scope, snapshot);
-                return result;
+                else
+                {
+                    var status = snapshot.Missing.Count == 0 && snapshot.Acquisition == ReadingAcquisition.Normal
+                        ? RefreshStatus.Fresh : RefreshStatus.Partial;
+                    result = new CachedReading(status, snapshot, snapshot.FetchedAt, generation) { RetryAt = retryAt };
+                    cache[scope] = result;
+                }
             }
+
+            if (unavailable)
+            {
+                return RetainAfterFailure(scope, unavailableRetryAt, capture, entryAtCapture);
+            }
+
+            if (snapshotCache is not null)
+            {
+                // Durable write outside the coordinator gate. The recheck under snapshotGate
+                // keeps an erase/privacy cancellation that landed after the memory store from
+                // resurrecting the snapshot in the durable cache.
+                lock (snapshotGate)
+                {
+                    bool current;
+                    lock (gate)
+                    {
+                        current = capture == generation && !cancellation.IsCancellationRequested;
+                    }
+
+                    if (current)
+                    {
+                        snapshotCache.Write(scope, snapshot);
+                    }
+                }
+            }
+
+            return result;
         }
         catch (OperationCanceledException)
         {
@@ -249,11 +314,11 @@ public sealed class VehicleRefreshCoordinator
                 {
                     return new CachedReading(RefreshStatus.Cancelled, null, now(), capture);
                 }
-
-                return RetainAfterFailure(scope);
             }
+
+            return RetainAfterFailure(scope, null, capture, entryAtCapture);
         }
-        catch (Exception)
+        catch (Exception exception)
         {
             lock (gate)
             {
@@ -261,9 +326,17 @@ public sealed class VehicleRefreshCoordinator
                 {
                     return new CachedReading(RefreshStatus.Cancelled, null, now(), capture);
                 }
-
-                return RetainAfterFailure(scope);
             }
+
+            try
+            {
+                report?.Invoke(exception);
+            }
+            catch (Exception)
+            {
+            }
+
+            return RetainAfterFailure(scope, null, capture, entryAtCapture);
         }
         finally
         {
@@ -279,42 +352,138 @@ public sealed class VehicleRefreshCoordinator
         }
     }
 
-    private CachedReading RetainAfterFailure(TripHistoryScope scope, DateTimeOffset? retryAt = null)
+    // Callers must not hold the gate: the durable fallback read runs under snapshotGate only.
+    // The caller's capture token (generation + the entry seen when its fetch started) tells a
+    // concurrent successful refresh apart from the entry this failure is retaining: a raced
+    // Fresh/Partial entry is returned unchanged instead of being demoted to Stale here.
+    private CachedReading RetainAfterFailure(
+        TripHistoryScope scope, DateTimeOffset? retryAt, long capture, CachedReading? entryAtCapture)
     {
-        var result = cache.TryGetValue(scope, out var previous) && previous.Snapshot is not null
-            ? previous with { Status = RefreshStatus.Stale, Generation = generation }
-            : snapshotCache?.Read(scope) is { } restored
-                ? new CachedReading(RefreshStatus.Stale, restored, restored.FetchedAt, generation)
+        lock (gate)
+        {
+            if (cache.TryGetValue(scope, out var previous) && previous.Snapshot is not null)
+            {
+                if (!EqualityComparer<CachedReading?>.Default.Equals(entryAtCapture, previous))
+                {
+                    return previous;
+                }
+
+                var retained = previous with
+                {
+                    Status = RefreshStatus.Stale,
+                    Generation = generation,
+                    RetryAt = retryAt
+                };
+                cache[scope] = retained;
+                return retained;
+            }
+        }
+
+        ReadingSnapshot? restored = null;
+        if (snapshotCache is not null)
+        {
+            lock (snapshotGate)
+            {
+                restored = snapshotCache.Read(scope);
+            }
+        }
+
+        lock (gate)
+        {
+            // A concurrent successful refresh may have filled the cache during the durable
+            // read; its reading is newer than the restored fallback and wins, unchanged.
+            if (cache.TryGetValue(scope, out var current) && current.Snapshot is not null)
+            {
+                if (!EqualityComparer<CachedReading?>.Default.Equals(entryAtCapture, current))
+                {
+                    return current;
+                }
+
+                var retained = current with
+                {
+                    Status = RefreshStatus.Stale,
+                    Generation = generation,
+                    RetryAt = retryAt
+                };
+                cache[scope] = retained;
+                return retained;
+            }
+
+            if (capture != generation)
+            {
+                // An invalidation landed during the durable read, so the restored snapshot
+                // predates it and may carry coordinates the invalidation just stripped.
+                // Keep only the failure marker; never store the restored reading.
+                var failed = new CachedReading(RefreshStatus.Failed, null, now(), generation)
+                {
+                    RetryAt = retryAt
+                };
+                cache[scope] = failed;
+                return failed;
+            }
+
+            var result = restored is { } snapshot
+                ? new CachedReading(RefreshStatus.Stale, snapshot, snapshot.FetchedAt, generation)
                 : new CachedReading(RefreshStatus.Failed, null, now(), generation);
-        result = result with { RetryAt = retryAt };
-        cache[scope] = result;
-        return result;
+            result = result with { RetryAt = retryAt };
+            cache[scope] = result;
+            return result;
+        }
     }
 
     public CachedReading? Read(TripHistoryScope scope, DateTimeOffset? at = null)
     {
         ArgumentNullException.ThrowIfNull(scope);
+        long capture;
         lock (gate)
         {
-            if (!cache.TryGetValue(scope, out var cached))
+            capture = generation;
+            if (cache.TryGetValue(scope, out var cached))
             {
-                if (snapshotCache?.Read(scope) is { } restored)
-                {
-                    cached = new CachedReading(RefreshStatus.Stale, restored, restored.FetchedAt, generation);
-                    cache[scope] = cached;
-                }
-                else
-                {
-                    return null;
-                }
+                return FreshnessAdjusted(cached, at ?? now());
+            }
+        }
+
+        ReadingSnapshot? restored = null;
+        if (snapshotCache is not null)
+        {
+            lock (snapshotGate)
+            {
+                restored = snapshotCache.Read(scope);
+            }
+        }
+
+        lock (gate)
+        {
+            if (cache.TryGetValue(scope, out var raced))
+            {
+                return FreshnessAdjusted(raced, at ?? now());
             }
 
-            var reference = at ?? now();
-            var stale = cached.Status is RefreshStatus.Failed or RefreshStatus.Cancelled
-                || (cached.Status is RefreshStatus.Fresh or RefreshStatus.Partial
-                    && reference - cached.FetchedAt > freshWindow);
-            return stale ? cached with { Status = RefreshStatus.Stale } : cached;
+            if (restored is not { } snapshot)
+            {
+                return null;
+            }
+
+            if (capture != generation)
+            {
+                // An invalidation landed during the durable read; the restored snapshot
+                // predates it and must not be stored back over the stripped state.
+                return null;
+            }
+
+            var cached = new CachedReading(RefreshStatus.Stale, snapshot, snapshot.FetchedAt, generation);
+            cache[scope] = cached;
+            return FreshnessAdjusted(cached, at ?? now());
         }
+    }
+
+    private CachedReading FreshnessAdjusted(CachedReading cached, DateTimeOffset reference)
+    {
+        var stale = cached.Status is RefreshStatus.Failed or RefreshStatus.Cancelled
+            || (cached.Status is RefreshStatus.Fresh or RefreshStatus.Partial
+                && reference - cached.FetchedAt > freshWindow);
+        return stale ? cached with { Status = RefreshStatus.Stale } : cached;
     }
 
     public int CachedScopeCount

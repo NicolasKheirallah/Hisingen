@@ -577,14 +577,6 @@ public interface IAutomationSink
     void Dispatch(AutomationDispatch dispatch);
 }
 
-/// <summary>A dispatch sink that discards everything, for callers that only read the result.</summary>
-public sealed class NoOpSink : IAutomationSink
-{
-    public void Dispatch(AutomationDispatch dispatch)
-    {
-    }
-}
-
 /// <summary>
 /// The shell-supplied session snapshot. Production must build this from the selected vehicle's
 /// live capabilities and the credential grants the command authority already holds. Both a
