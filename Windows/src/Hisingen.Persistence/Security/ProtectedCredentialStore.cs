@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using Hisingen.Persistence.Storage;
 
 namespace Hisingen.Persistence.Security;
 
@@ -83,9 +84,7 @@ public sealed class DpapiCredentialStore(
     private static readonly object FileGate = new();
     private readonly byte[] entropy = entropy ?? DefaultEntropy;
 
-    public DpapiCredentialStore() : this(Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Hisingen", "Credentials"))
+    public DpapiCredentialStore() : this(AppDataDirectory.Combine("Credentials"))
     {
     }
 

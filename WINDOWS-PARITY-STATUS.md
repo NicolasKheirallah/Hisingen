@@ -158,9 +158,9 @@ providers PASS (deterministic), changelog/docs PASS.
 | Check | Result |
 | --- | --- |
 | Release x64 build via `validate-ci.ps1 -Unsigned` (fixture configuration) | 0 warnings, 0 errors; ARM64 app compile also 0/0 |
-| App tests | 523/523 passed |
+| App tests | 532/532 passed |
 | Domain tests | 1015/1015 passed |
-| Persistence tests | 1645 passed, 5 skipped (4 live probes + Volvo interactive probe, inconclusive without live code vars), 0 failed |
+| Persistence tests | 1649 passed, 5 skipped (4 live probes + Volvo interactive probe, inconclusive without live code vars), 0 failed |
 | Changelog fragments | 294 assembled into `## [3.1.3] - 2026-12-11`; checker OK (1 other-writer fragment pending) |
 | Docs links | `python Scripts/check-docs-links.py`: 107 files OK |
 | Localization resources | `python Scripts/check-localization.py`: key parity, uniqueness and untranslated ratchet passed |
@@ -193,14 +193,14 @@ providers PASS (deterministic), changelog/docs PASS.
   stays raw English.
 - **REL-01 PASS, now executed locally:** `.github/workflows/windows.yml` runs `validate-ci.ps1 -Unsigned`,
   which runs the fixture build, `dotnet format --verify-no-changes`, all three test assemblies
-  including `Hisingen.App.Tests` at enforced succeeded-test floors (App 523, Domain 1015,
-  Persistence 1645), executes the P0 parity gate (55/199) against the just-built binaries, publishes
+  including `Hisingen.App.Tests` at enforced succeeded-test floors (App 532, Domain 1015,
+  Persistence 1649), executes the P0 parity gate (55/199) against the just-built binaries, publishes
   the x64 standalone package (help/launch smoke passed) and compiles the app for ARM64. The ARM64
   step restores/builds `Hisingen.App.csproj` only: the x64-only test projects' lock files carry no
   win-arm64 RID, so a whole-solution ARM64 locked restore fails NU1004. A full local
   `validate-ci.ps1 -Unsigned` run exited 0 on the 2026-12-11 07:10 tree; on the final tree the
   identical sequence minus publish/launch-smoke (stopped per user live-testing order) passes:
-  build 0/0, format clean, App 523, Domain 1015, Persistence 1645+5 skipped, parity 55/199,
+  build 0/0, format clean, App 532, Domain 1015, Persistence 1649+5 skipped, parity 55/199,
   ARM64 build 0/0, SBOM generated. The hosted run remains REL-02.
 - **REL-02 BLOCKED on a hosted run:** the hardening wave was pushed to `origin/main` at `b25bf678`
   (wave commits `7e42038a`, `8b110505`, `3519be58`) with `[skip ci]` in the head commit per maintainer
@@ -216,8 +216,7 @@ providers PASS (deterministic), changelog/docs PASS.
   FEATURE-PARITY's 26 stale “In progress” rows are now `Tested` or `Blocked`, and
   IMPLEMENTATION-STATUS/PORT-PLAN open with the final-wave note and the authoritative status link.
   A release-time consolidation of the historical sub-task rows is housekeeping, not a stale claim.
-- **REL-09 PASS:** 298 fragments assembled into `[3.1.3]`; 3 fragments pending (Volvo credential
-  entry, openings silhouette, and 1 other-writer fragment).
+- **REL-09 PASS:** 301 fragments assembled into `[3.1.3]`; 1 other-writer fragment remains pending validation.
 - **REL-10 PASS for the deterministic scope:** every audited row has a PASS/FAIL/BLOCKED entry
   with evidence, and the final read-only review of `04ceac91` returned PASS with no blocking
   findings. The manual Narrator/DPI/keyboard rows and the external live accounts remain blocked,
@@ -295,9 +294,8 @@ providers PASS (deterministic), changelog/docs PASS.
   cancellation discard covers presentation, enrichment side-effects are the residual risk.
 - `StartupLog.Write` formatting is now wrapped never-throw with a literal fallback line, and an
   INFO sink exists: successful command outcomes log at INFO, failures keep the exception channel.
-- Volvo onboarding has no in-app credential-entry step: first-time sign-in relies on build-time
-  embedded client registration (or environment variables in dev builds); Settings credential
-  editing exists only on existing account cards.
+- Volvo first-run onboarding has an in-app credential-entry step on the sign-in page (both account
+  variants; DPAPI-stored with live provider rebuild on save, see the round-2 bullet near REL-09).
 - Log/Persistence history reads still materialise full retained sets on cache misses (families,
   core kinds and trips are fingerprint-cached in steady state; warning/health reads remain
   unbounded by design for episode/trend completeness).

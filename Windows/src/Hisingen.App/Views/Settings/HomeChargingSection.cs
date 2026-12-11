@@ -3,6 +3,7 @@ using Hisingen.Domain;
 using Hisingen.Persistence.Energy;
 using Hisingen.Persistence.Preferences;
 using Hisingen.Persistence.Security;
+using Hisingen.Persistence.Storage;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -534,9 +535,7 @@ internal sealed class HomeChargingSection
     {
         try
         {
-            var directory = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Hisingen", "Credentials");
+            var directory = AppDataDirectory.Combine("Credentials");
             Directory.CreateDirectory(directory);
             return new DpapiCredentialStore(directory,
                 report: exception => StartupLog.Write("credential-store", exception));

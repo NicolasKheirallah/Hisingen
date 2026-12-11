@@ -3,6 +3,7 @@ using Hisingen.Domain;
 using Hisingen.Persistence.Automation;
 using Hisingen.Persistence.Commands;
 using Hisingen.Persistence.Preferences;
+using Hisingen.Persistence.Storage;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -158,8 +159,7 @@ internal sealed class AutomationSection
 
     private static AutomationRuleStore CreateDefaultStore()
     {
-        var directory = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hisingen");
+        var directory = AppDataDirectory.Current;
         Directory.CreateDirectory(directory);
         // Same file the composition root opens, so authored rules reach the engine.
         return new AutomationRuleStore(Path.Combine(directory, "automation.sqlite3"));

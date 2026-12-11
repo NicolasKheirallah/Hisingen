@@ -2,6 +2,7 @@ using Hisingen.Domain;
 using Hisingen.Persistence.Preferences;
 using Hisingen.Persistence.Providers;
 using Hisingen.Persistence.Refresh;
+using Hisingen.Persistence.Storage;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -33,9 +34,7 @@ internal sealed class GarageSection : IDisposable
         themes = new ThemeDefinitionStore(preferences);
         themes.Changed += Refresh;
         context.Changed += Refresh;
-        images = new VehicleImageCache(Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Hisingen", "Images"));
+        images = new VehicleImageCache(AppDataDirectory.Combine("Images"));
 
         rows = new StackPanel { Spacing = 16 };
         summary = SettingsUi.Label(string.Empty, "HisLabelTextStyle", muted: true);

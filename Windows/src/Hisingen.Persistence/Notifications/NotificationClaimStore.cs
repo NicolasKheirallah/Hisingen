@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using Hisingen.Persistence.Storage;
 
 namespace Hisingen.Persistence.Notifications;
 
@@ -146,10 +147,7 @@ public sealed class NotificationClaimStore : INotificationClaimStore
 
     /// <summary>The per-user location the app uses. A failure to create it leaves the caller on the
     /// in-memory store rather than blocking every banner.</summary>
-    public static string DefaultPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Hisingen",
-        FileName);
+    public static string DefaultPath => AppDataDirectory.Combine(FileName);
 
     public static NotificationClaimStore? TryCreate(string? filePath = null)
     {

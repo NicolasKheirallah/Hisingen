@@ -38,6 +38,9 @@ namespace Hisingen.App;
 
 public sealed partial class App
 {
+    // Guards the one deferred resource-coverage sweep (see ScheduleDeferredResourceCoverage).
+    private int resourceCoverageScheduled;
+
     private void InitializeSubsystems()
     {
         ConfigureApiLogging();
@@ -88,23 +91,10 @@ public sealed partial class App
 
         TryRun("resources", () => shellResources = new ResourceLoader());
 
-        // A missing shell string is a packaging defect, not a launch blocker: report the gap and
-        // let the callers' English fallbacks render. Never log the strings themselves.
-        TryRun("resource-coverage", () =>
-        {
-            if (shellResources is null)
-            {
-                return;
-            }
-
-            var report = LocaleCatalog.CheckResourceCoverage(
-                key => MainWindow.LookUp(shellResources, key) is not null);
-            if (!report.IsComplete)
-            {
-                StartupLog.Write("resource-coverage", new InvalidOperationException(
-                    $"{report.MissingCount} of {report.CheckedCount} shell resource keys are missing."));
-            }
-        });
+        // The resource-coverage sweep used to run here, synchronously over every shell key
+        // before the window existed. Its report has no consumer beyond the log line below
+        // (callers render their English fallbacks per key), so it is deferred instead:
+        // ScheduleDeferredResourceCoverage runs it at Low priority after the first frame.
 
         shellHistoryReader = new ShellHistoryReader(history, trips, () =>
             Localized("LogReadFailed", "History could not be read. Nothing was changed."));
@@ -312,6 +302,66 @@ public sealed partial class App
             notifications.ActivationRequested += OnNotificationActivated;
             notificationRegistrationUnavailable = !notifications.Register();
         });
+    }
+
+    /// <summary>
+    /// Runs the shell resource-coverage sweep once, at Low priority after the window milestone
+    /// (the same first-frame hook ObserveFirstSnapshot uses). The sweep walks every required
+    /// shell key through AppStrings.Find; that lookup is serialized by its own gate and is read
+    /// from background threads elsewhere, but its lazy ResourceManager map creation marks a
+    /// subtree permanently unavailable when the first creation attempt fails, so the sweep
+    /// stays on the UI thread rather than becoming the first caller from a worker thread. A
+    /// missing shell string is a packaging defect, not a launch blocker: report the gap and
+    /// let the callers' English fallbacks render. Never log the strings themselves, and never
+    /// throw: a failed enqueue or sweep only loses this diagnostic.
+    /// </summary>
+    private void ScheduleDeferredResourceCoverage()
+    {
+        try
+        {
+            if (Interlocked.Exchange(ref resourceCoverageScheduled, 1) != 0)
+            {
+                return;
+            }
+
+            var queue = dispatcher ?? DispatcherQueue.GetForCurrentThread();
+            if (queue is null || !queue.TryEnqueue(
+                    DispatcherQueuePriority.Low, RunDeferredResourceCoverage))
+            {
+                // No dispatcher to defer to (the CLI path never reaches here, and a dropped
+                // enqueue loses only the diagnostic): run nothing rather than paying the
+                // sweep synchronously ahead of the first frame.
+                StartupLog.Write("resource-coverage", new InvalidOperationException(
+                    "The deferred resource-coverage sweep could not be queued."));
+            }
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("resource-coverage", exception);
+        }
+    }
+
+    private void RunDeferredResourceCoverage()
+    {
+        try
+        {
+            if (shellResources is null)
+            {
+                return;
+            }
+
+            var report = LocaleCatalog.CheckResourceCoverage(
+                key => MainWindow.LookUp(shellResources, key) is not null);
+            if (!report.IsComplete)
+            {
+                StartupLog.Write("resource-coverage", new InvalidOperationException(
+                    $"{report.MissingCount} of {report.CheckedCount} shell resource keys are missing."));
+            }
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("resource-coverage", exception);
+        }
     }
 
     /// <summary>Volvo client registration precedence: the DPAPI-stored registration wins, then

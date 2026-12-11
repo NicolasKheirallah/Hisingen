@@ -1,1 +1,0 @@
-- **Volvo sign-in now accepts its developer credentials on the sign-in page.** Choosing Volvo with either account type shows fields for the client ID, client secret and VCC API key from the Volvo Cars developer portal; saving them stores the registration on this PC and starts Volvo sign-in immediately, with no restart and no environment variables to set.

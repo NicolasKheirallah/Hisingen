@@ -1,5 +1,6 @@
 using Hisingen.Persistence.CLI;
 using Hisingen.Persistence.Diagnostics;
+using Hisingen.Persistence.Storage;
 
 namespace Hisingen.App;
 
@@ -16,6 +17,16 @@ internal static class AppEntryPoint
                 Platform.ConsoleAttachment.AttachToParentForCli();
             }
 
+            // The offline coverage verb answers before the XAML application exists: it reads
+            // the data directory (or its HISINGEN_DATA_DIR override) through read-only
+            // connections, so it needs no selected vehicle, no single-instance registration
+            // and no store construction, and it mutates nothing on a live directory either.
+            if (Platform.CliEntryPoint.IsCoverageInvocation(args))
+            {
+                return Platform.CliEntryPoint.RunCoverage(
+                    args, AppDataDirectory.Current, Console.Out, Console.Error);
+            }
+
             XamlGeneratedProgram.XamlGeneratedMain();
             return App.ProcessExitCode;
         }
@@ -26,9 +37,7 @@ internal static class AppEntryPoint
             // folder the App uses, then rethrow so crash behavior is unchanged.
             try
             {
-                var logDirectory = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "Hisingen", "Logs");
+                var logDirectory = AppDataDirectory.Combine("Logs");
                 var log = new FileLog(logDirectory);
                 log.Error(
                     "prestart", "Unhandled exception before app hooks were installed", exception);

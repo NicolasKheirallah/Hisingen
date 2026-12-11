@@ -219,6 +219,7 @@ public sealed partial class App : Application
         }
 
         LogStartupMilestone("startup-hooks");
+        LogStartupVersion();
         InitializeComponent();
         LogStartupMilestone("startup-xaml");
 
@@ -274,6 +275,7 @@ public sealed partial class App : Application
             LogStartupMilestone("startup-window");
             StartUiStallWatchdog();
             ObserveFirstSnapshot();
+            ScheduleDeferredResourceCoverage();
             await ObserveStartupRestoreAsync(startupAccountRestore, "account-restore");
             await ObserveStartupRestoreAsync(
                 startupHomeAssistantRestore,
@@ -320,8 +322,52 @@ public sealed partial class App : Application
         }
     }
 
-    private static string DataDirectory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hisingen");
+    // The one data-directory resolution (see AppDataDirectory for the HISINGEN_DATA_DIR
+    // override and its trust boundary); every store, log and cache path derives from here.
+    private static string DataDirectory => AppDataDirectory.Current;
+
+    /// <summary>One startup-version payload: this process and the file version of the
+    /// executable image it is actually running, so a log can be chained to its binary
+    /// without hashing the exe. The fallback spellings keep the line honest when the
+    /// version resource cannot be read.</summary>
+    internal static string FormatStartupVersion(int processId, string? fileVersion) =>
+        FormattableString.Invariant(
+            $"pid={processId} fileVersion={(string.IsNullOrWhiteSpace(fileVersion) ? "unknown" : fileVersion.Trim())}");
+
+    /// <summary>
+    /// Records the running exe's file version and this process id once, immediately after the
+    /// log sink is installed. The version lookup is guarded separately from StartupLog.Info
+    /// (which never throws) so a failure to read the version resource degrades the line to
+    /// "unknown" instead of becoming a startup failure, and a logging fault reports to
+    /// Debug only, exactly like LogStartupMilestone.
+    /// </summary>
+    private void LogStartupVersion()
+    {
+        try
+        {
+            string? fileVersion = null;
+            try
+            {
+                var executable = Environment.ProcessPath
+                    ?? Process.GetCurrentProcess().MainModule?.FileName;
+                if (!string.IsNullOrWhiteSpace(executable))
+                {
+                    fileVersion = FileVersionInfo.GetVersionInfo(executable).FileVersion;
+                }
+            }
+            catch (Exception)
+            {
+                fileVersion = null;
+            }
+
+            StartupLog.Info("startup-version",
+                FormatStartupVersion(Environment.ProcessId, fileVersion));
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine("StartupLog: startup-version failed (" + exception.GetType().Name + ")");
+        }
+    }
 
     private ResolvedHomeTimeZone AppHomeTimeZone() =>
         AppDisplayPreferences.ResolveHomeTimeZone(preferences);

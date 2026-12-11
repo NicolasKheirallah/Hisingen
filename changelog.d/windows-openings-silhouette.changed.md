@@ -1,1 +1,0 @@
-- **The Doors & openings diagram now draws the car the way the macOS app does.** The placeholder rectangles and wheels floating below the body are replaced by the macOS side-profile silhouette with its fitted door, window, hood, tailgate, sunroof and flap panels; only panels the car reports are drawn, and an open or ajar panel takes the warning fill as before.

@@ -387,6 +387,8 @@ All notable changes to Hisingen are documented in this file. The project follows
   footer always shows the version, author, platform and the bound App Installer channel, and the
   panel now exposes the automatic-check, automatic-download and check-frequency preferences.
 
+- **Volvo sign-in now accepts its developer credentials on the sign-in page.** Choosing Volvo with either account type shows fields for the client ID, client secret and VCC API key from the Volvo Cars developer portal; saving them stores the registration on this PC and starts Volvo sign-in immediately, with no restart and no environment variables to set.
+
 ### Changed
 
 - **Plan now names its groups, cards and disabled reasons for assistive technology and shows real loading, empty and no-control states.** Each card carries a state-aware accessible name, disabled controls explain why they cannot be used in the current car and account, the page has one keyboard order, the day ruler and price chart expose text descriptors, every open receipt is drawn, and retrying a read works without a command host.
@@ -463,6 +465,13 @@ All notable changes to Hisingen are documented in this file. The project follows
 - **Compact-panel tabs now show Plan, Log and Car data inside the panel.** The tab content
   for those surfaces renders in the compact panel itself instead of depending on the main
   window's pages.
+
+- **The Doors & openings diagram now draws the car the way the macOS app does.** The placeholder rectangles and wheels floating below the body are replaced by the macOS side-profile silhouette with its fitted door, window, hood, tailgate, sunroof and flap panels; only panels the car reports are drawn, and an open or ajar panel takes the warning fill as before.
+
+- **Diagnostics gained an offline coverage count.** The CLI `coverage` verb reports
+  charging-session, trip, odometer and battery-health counts read-only, and the startup log now
+  records the binary version; `HISINGEN_DATA_DIR` can point the app at a copied data directory
+  for offline checks without touching live data.
 
 ### Fixed
 

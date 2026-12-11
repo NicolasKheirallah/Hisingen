@@ -1,4 +1,5 @@
 using Hisingen.Persistence.Security;
+using Hisingen.Persistence.Storage;
 
 namespace Hisingen.App.Platform;
 
@@ -8,8 +9,7 @@ namespace Hisingen.App.Platform;
 /// </summary>
 internal static class WebView2Profile
 {
-    internal static string Path { get; } = System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hisingen", "WebView2");
+    internal static string Path { get; } = AppDataDirectory.Combine("WebView2");
 
     private static readonly BrowserProfileCleanup Cleanup = new(Path);
 

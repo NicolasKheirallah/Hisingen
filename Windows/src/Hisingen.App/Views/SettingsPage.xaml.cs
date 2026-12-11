@@ -10,6 +10,7 @@ using Hisingen.Persistence.Export;
 using Hisingen.Persistence.Lifecycle;
 using Hisingen.Persistence.Preferences;
 using Hisingen.Persistence.Release;
+using Hisingen.Persistence.Storage;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -1623,8 +1624,7 @@ public sealed partial class SettingsPage : UserControl
 
     private static PreferencesStore CreateDefaultStore()
     {
-        var directory = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hisingen");
+        var directory = AppDataDirectory.Current;
         Directory.CreateDirectory(directory);
         return new PreferencesStore(Path.Combine(directory, "preferences.sqlite3"));
     }
