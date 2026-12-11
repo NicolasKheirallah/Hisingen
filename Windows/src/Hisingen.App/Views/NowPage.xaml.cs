@@ -1532,7 +1532,9 @@ public sealed partial class NowPage : Page
     // hood, tailgate and sunroof fractions are refit to the Polestar 2 asset's own silhouette
     // (measured from polestar_outline.svg): macOS's approximations protruded past the nose slope,
     // the rear bodywork and the wheel arch, which only shows once every panel is outlined. Hood
-    // and tailgate frames, doors, windows and wheels keep the macOS spec numbers exactly.
+    // and tailgate frames, doors, windows and wheels keep the macOS spec numbers exactly. The
+    // tailgate tip fraction sits further in than the first refit (agent 119): at 0.04 the point
+    // still landed on the rear lamp's outer edge in the asset scanlines.
 
     private static Windows.Foundation.Point ContourPoint(
         double left, double top, double width, double height, double fractionX, double fractionY) =>
@@ -1573,8 +1575,8 @@ public sealed partial class NowPage : Page
         figure.Segments.Add(new LineSegment { Point = ContourPoint(left, top, width, height, 0.20, 0.80) });
         figure.Segments.Add(new QuadraticBezierSegment
         {
-            Point1 = ContourPoint(left, top, width, height, 0.04, 0.80),
-            Point2 = ContourPoint(left, top, width, height, 0.04, 0.55)
+            Point1 = ContourPoint(left, top, width, height, 0.08, 0.80),
+            Point2 = ContourPoint(left, top, width, height, 0.08, 0.55)
         });
         figure.Segments.Add(new QuadraticBezierSegment
         {

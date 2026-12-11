@@ -25,7 +25,9 @@ namespace Hisingen.App.Tests;
 /// fills only when one is open. Agent 104 refit the Polestar 2 hood, tailgate and sunroof
 /// contour fractions to that asset's silhouette (Windows outlines every reported panel where
 /// macOS shows only open zones) and added the content-box, asset-identity and wheel-centre
-/// invariants pinning both schematics to the one drawn body.
+/// invariants pinning both schematics to the one drawn body. Agent 119 then pulled the
+/// tailgate tip fraction further in, off the rear lamp's outer edge, with a scanline-bound
+/// clearance assertion in the content-box test.
 /// </summary>
 [TestClass]
 public sealed class OpeningsSchematicGeometryTests
@@ -75,10 +77,13 @@ public sealed class OpeningsSchematicGeometryTests
 
         // The refit contour fractions and sunroof height (agent 104): the hood curve follows
         // the nose slope, the tailgate point and bottom edge stay on the bodywork and clear
-        // the rear wheel, and the sunroof frame uses its traced height.
+        // the rear wheel, and the sunroof frame uses its traced height. The tailgate tip and
+        // its lower control sit at 0.08 (agent 119): at 0.04 the point still landed on the
+        // rear lamp's outer edge in the polestar_outline.svg scanlines.
         StringAssert.Contains(schematic, "height, 0.65, 0.25");
         StringAssert.Contains(schematic, "height, 1, 0.80");
-        StringAssert.Contains(schematic, "height, 0.04, 0.55");
+        StringAssert.Contains(schematic, "height, 0.08, 0.80");
+        StringAssert.Contains(schematic, "height, 0.08, 0.55");
         StringAssert.Contains(schematic, "height, 0.25, 0.23");
         StringAssert.Contains(schematic, "height, 0.75, 0.05");
         StringAssert.Contains(schematic, "Frame(0.4246, 0.1850, 0.3240, 0.0468)");
@@ -86,6 +91,10 @@ public sealed class OpeningsSchematicGeometryTests
             "The pre-refit hood endpoint came back.");
         Assert.IsFalse(schematic.Contains("height, 0, 0.55", StringComparison.Ordinal),
             "The pre-refit tailgate point came back.");
+        Assert.IsFalse(schematic.Contains("height, 0.04, 0.55", StringComparison.Ordinal),
+            "The pre-119 tailgate tip came back.");
+        Assert.IsFalse(schematic.Contains("height, 0.04, 0.80", StringComparison.Ordinal),
+            "The pre-119 tailgate lower control came back.");
 
         // Semantics survive the port: only reported panels draw, only open ones fill, and
         // the container keeps its raw view, its joined name and the scaling Viewbox.
@@ -124,15 +133,18 @@ public sealed class OpeningsSchematicGeometryTests
         // The converted contour data, spot-checked at the hood, front door and a wheel ring.
         // The hood and tailgate literals carry the refit fractions (see
         // EveryZoneAndWheelStaysInsideItsSpecsContentBox): the hood's top curve ends lower at
-        // the nose and the tailgate's bottom edge stops above the rear tire.
+        // the nose, the tailgate's bottom edge stops above the rear tire, and its tip sits
+        // inside the rear lamp's outer edge (agent 119).
         StringAssert.Contains(schematic, "M 167.58,33.26 Q 197.88,35.65 214.20,40.91");
-        StringAssert.Contains(schematic, "M 79.13,20.02 L 79.13,48.77 L 46.63,48.77 Q 40.13,48.77 40.13,39.78");
+        StringAssert.Contains(schematic, "M 79.13,20.02 L 79.13,48.77 L 46.63,48.77 Q 41.76,48.77 41.76,39.78");
         StringAssert.Contains(schematic, "M 85.43,14.87");
         StringAssert.Contains(schematic, "M 124.85,35.53 L 167.82,35.53 L 167.82,60.69");
         Assert.IsFalse(schematic.Contains("214.20,38.81", StringComparison.Ordinal),
             "The pre-refit hood curve came back.");
         Assert.IsFalse(schematic.Contains("79.13,55.95", StringComparison.Ordinal),
             "The pre-refit tailgate bottom edge came back.");
+        Assert.IsFalse(schematic.Contains("Q 40.13,48.77 40.13,39.78", StringComparison.Ordinal),
+            "The pre-119 tailgate tip came back.");
         StringAssert.Contains(schematic, "Canvas.Left=\"177.66\"");
         StringAssert.Contains(schematic, "Canvas.Top=\"49.65\"");
         StringAssert.Contains(schematic, "Width=\"24.17\"");
@@ -268,6 +280,30 @@ public sealed class OpeningsSchematicGeometryTests
                 wheelU + polestar2RadiusU, wheelV + 0.13135,
                 polestar2Content, "Polestar 2 wheel");
         }
+
+        // Agent 119 on-car check for the Polestar 2 tailgate tip, against raster bounds from
+        // polestar_outline.svg ink scanlines (1645x769 asset): the leftmost ink at the tip
+        // row (y~333, v~0.4324) is x70.0 (u~0.0426, the rear lamp's outer edge) and at the
+        // lower curve's worst band (y~368, v~0.479) it is x77.0 (u~0.0468). The refit tip
+        // fraction 0.08 puts the point at u = 0.0351 + 0.08*0.2064 = 0.0516, and the lower
+        // quadratic (fractions 0.20 -> 0.08 -> 0.08 across, 0.80 -> 0.80 -> 0.55 down) sampled
+        // at t=0.75 puts its worst band point at u~0.0532. Both must clear their scanline
+        // bound by at least a canvas unit (u >= 1/196.801), so the 1pt stroke cannot graze
+        // the lamp edge; the pre-119 fraction 0.04 cleared the tip by only ~0.16 canvas
+        // units and sat ~0.19 units outside the band bound.
+        var tailgateLeftU = 0.1383 - 0.2064 / 2;
+        var tailgateTopV = 0.4129 - 0.3906 / 2;
+        var tailgateTipU = tailgateLeftU + 0.08 * 0.2064;
+        var tailgateTipV = tailgateTopV + 0.55 * 0.3906;
+        Assert.AreEqual(0.4324, tailgateTipV, 0.0001, "The tailgate tip row drifted.");
+        Assert.IsTrue(tailgateTipU - 0.0426 >= 0.0076,
+            $"Tailgate tip u={tailgateTipU:F4} is within 1.5 canvas units of the rear lamp scanline bound u=0.0426.");
+        var lowerBandT = 0.75;
+        var lowerBandFractionX = (1 - lowerBandT) * (1 - lowerBandT) * 0.20
+            + 2 * lowerBandT * (1 - lowerBandT) * 0.08 + lowerBandT * lowerBandT * 0.08;
+        var lowerBandU = tailgateLeftU + lowerBandFractionX * 0.2064;
+        Assert.IsTrue(lowerBandU - 0.0468 >= 0.0051,
+            $"Tailgate lower curve at u={lowerBandU:F4} is within 1 canvas unit of the rear scanline bound u=0.0468.");
 
         // Polestar 3/4 traced bounds (endpoints and controls, read off VehicleOutline.swift)
         // and their charge-lid frames, against each model's own content box. Wheel centres

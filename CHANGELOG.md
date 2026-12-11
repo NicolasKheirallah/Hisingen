@@ -1009,6 +1009,10 @@ All notable changes to Hisingen are documented in this file. The project follows
   programmatic (UI Automation) tab selection activates the tab and dismisses Settings
   like a click, and the compact panel root announces the tab it is showing.
 
+- **The tailgate outline in the Doors & openings diagram no longer touches the rear lamp.** The
+  refitted Polestar 2 tailgate point still landed on the lamp's outer edge in the drawn
+  silhouette; the tip and its lower curve now sit inside the bodywork, clear of the lamp.
+
 ### Removed
 
 - **Preference settings that nothing read have been removed.** The Volvo session-identity and notification-convenience descriptors, the unreachable demo-vehicle persist guard, and the never-used unconfigured Home Assistant client had no consumers; removing them keeps the settings catalog honest about what a switch or key does.

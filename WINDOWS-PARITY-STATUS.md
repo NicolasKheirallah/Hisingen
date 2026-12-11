@@ -217,7 +217,7 @@ providers PASS (deterministic), changelog/docs PASS.
   FEATURE-PARITY's 26 stale “In progress” rows are now `Tested` or `Blocked`, and
   IMPLEMENTATION-STATUS/PORT-PLAN open with the final-wave note and the authoritative status link.
   A release-time consolidation of the historical sub-task rows is housekeeping, not a stale claim.
-- **REL-09 PASS:** 312 fragments assembled into `[3.1.3]`; 1 other-writer fragment remains pending validation.
+- **REL-09 PASS:** 313 fragments assembled into `[3.1.3]`; 1 other-writer fragment remains pending validation.
 - **REL-10 PASS for the deterministic scope:** every audited row has a PASS/FAIL/BLOCKED entry
   with evidence, and the final read-only review of `04ceac91` returned PASS with no blocking
   findings. The manual Narrator/DPI/keyboard rows and the external live accounts remain blocked,
@@ -262,8 +262,12 @@ providers PASS (deterministic), changelog/docs PASS.
 - **Live matrix (agent 86 partial, then agent 108 + user sessions):** cold/second launch, Now, Plan,
   Log and Car passed on the 07:10 artifacts binary. Agent 108 later executed tray close/single-click
   (689 ms) /double-click (473 ms), compact in-panel tab switching, second-launch single-instance and a
-  no-vehicle soak on the lane build, and verified the cancel/retry behaviour live; graph hover, deep
-  Settings and vehicle-state rows remain for the follow-up vehicle session. That matrix found two
+  no-vehicle soak on the lane build, and verified the cancel/retry behaviour live. The follow-up
+  vehicle-state session (agent 116-B) then verified the refit silhouette (hood/doors/wheels fitted;
+  tailgate tip residual queued), the 9-control compact catalog and in-panel tabs with a connected
+  vehicle, a ~5 min vehicle-state soak with zero new ERROR lines, and deep Settings; graph hover
+  remains data-blocked (single-instant history, no time series to plot yet) rather than code-blocked.
+  That matrix found two
   defects, both fixed code-side with tests: invisible status text from
   `Foreground = null` assignments in `NowPage.xaml.cs` (openings/tyres verdicts, tyre-pill statuses) and
   raw-field tofu from blind UTF-8 decoding of binary capability payloads.
