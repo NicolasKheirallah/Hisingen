@@ -65,5 +65,17 @@
   "SignInPolestarVinBox.Header": "VIN",
   "SignInPolestarVinBox.AutomationProperties.Name": "VIN",
   "AccountPolestarVinNotFound": "This Polestar account doesn’t list that VIN. Open Settings → Account to check the VIN and sign in again.",
-  "SignInNeedAccountType": "Choose an account to continue."
+  "SignInNeedAccountType": "Choose an account to continue.",
+  "SignInVolvoClientIdBox.Header": "Client ID",
+  "SignInVolvoClientIdBox.AutomationProperties.Name": "Client ID",
+  "SignInVolvoClientIdBox.AutomationProperties.HelpText": "The client ID of your Volvo Cars developer portal app.",
+  "SignInVolvoClientSecretBox.Header": "Client secret",
+  "SignInVolvoClientSecretBox.AutomationProperties.Name": "Client secret",
+  "SignInVolvoClientSecretBox.AutomationProperties.HelpText": "The client secret of your Volvo Cars developer portal app.",
+  "SignInVolvoApiKeyBox.Header": "VCC API key",
+  "SignInVolvoApiKeyBox.AutomationProperties.Name": "VCC API key",
+  "SignInVolvoApiKeyBox.AutomationProperties.HelpText": "The VCC API key of your Volvo Cars developer portal app.",
+  "SignInSaveCredentialsButton.Content": "Save credentials",
+  "SignInSaveCredentialsButton.AutomationProperties.Name": "Save credentials",
+  "SignInSaveCredentialsButton.AutomationProperties.HelpText": "Save these credentials on this PC, then choose Connect."
 }

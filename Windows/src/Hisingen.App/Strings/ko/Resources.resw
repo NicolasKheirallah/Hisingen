@@ -1839,6 +1839,42 @@
   <data name="SignInNeedAccountType" xml:space="preserve">
     <value>Choose an account to continue.</value>
   </data>
+  <data name="SignInVolvoClientIdBox.Header" xml:space="preserve">
+    <value>클라이언트 ID</value>
+  </data>
+  <data name="SignInVolvoClientIdBox.AutomationProperties.Name" xml:space="preserve">
+    <value>클라이언트 ID</value>
+  </data>
+  <data name="SignInVolvoClientIdBox.AutomationProperties.HelpText" xml:space="preserve">
+    <value>The client ID of your Volvo Cars developer portal app.</value>
+  </data>
+  <data name="SignInVolvoClientSecretBox.Header" xml:space="preserve">
+    <value>Client secret</value>
+  </data>
+  <data name="SignInVolvoClientSecretBox.AutomationProperties.Name" xml:space="preserve">
+    <value>Client secret</value>
+  </data>
+  <data name="SignInVolvoClientSecretBox.AutomationProperties.HelpText" xml:space="preserve">
+    <value>The client secret of your Volvo Cars developer portal app.</value>
+  </data>
+  <data name="SignInVolvoApiKeyBox.Header" xml:space="preserve">
+    <value>VCC API key</value>
+  </data>
+  <data name="SignInVolvoApiKeyBox.AutomationProperties.Name" xml:space="preserve">
+    <value>VCC API key</value>
+  </data>
+  <data name="SignInVolvoApiKeyBox.AutomationProperties.HelpText" xml:space="preserve">
+    <value>The VCC API key of your Volvo Cars developer portal app.</value>
+  </data>
+  <data name="SignInSaveCredentialsButton.Content" xml:space="preserve">
+    <value>Save credentials</value>
+  </data>
+  <data name="SignInSaveCredentialsButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Save credentials</value>
+  </data>
+  <data name="SignInSaveCredentialsButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Save these credentials on this PC, then choose Connect.</value>
+  </data>
   <data name="NowReadingUnavailable" xml:space="preserve">
     <value>Reading unavailable</value>
   </data>

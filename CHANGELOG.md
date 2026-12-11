@@ -982,6 +982,10 @@ All notable changes to Hisingen are documented in this file. The project follows
   dead read grant like `invalid_grant`, and the command list also accepts a bare root array
   instead of only the `data` envelope.
 
+- **The Windows sign-in credential fields are localized.** The Volvo client ID, secret and VCC
+  key fields now resolve through proper string resources in all 15 locales (English fallback
+  where translations are pending), and the localization literal audit passes clean again.
+
 ### Removed
 
 - **Preference settings that nothing read have been removed.** The Volvo session-identity and notification-convenience descriptors, the unreachable demo-vehicle persist guard, and the never-used unconfigured Home Assistant client had no consumers; removing them keeps the settings catalog honest about what a switch or key does.

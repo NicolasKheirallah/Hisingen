@@ -9,6 +9,10 @@ locale. This audit covers ``Windows/src/Hisingen.App`` only.
 C# string arguments to the sanctioned lookup helpers are fallbacks for a real resource key, so
 they are not findings. Calls to local ``(key, fallback)`` wrappers are detected from their
 declarations in the same file, or in the other partial files of the same class, and masked too.
+A method returning a named ``(string Key, string Fallback)`` tuple carries the same contract
+indirectly to its Localized caller, so its tuple-element literals are masked as key/fallback
+pairs. SQL condition fragments, ``key=value`` diagnostic payloads and ``$parameter`` names are
+machine-readable shapes, not copy, and join the value allowlist below.
 Everything else with two or more word characters and a space is a user-visible literal. XAML
 uses ``x:Uid`` with an English fallback for the same purpose: ``Text``, ``Content`` and ``Header``
 on an element with ``x:Uid`` are masked, as are markup extensions starting with ``{``.
@@ -107,6 +111,10 @@ XAML_UID_FALLBACKS = frozenset({
 # counterparts of the Swift checker's brand and unit words; a brand alone is never copy.
 EXACT_ALLOWED = frozenset({
     "Hisingen", "Home Assistant", "Polestar", "Volvo", "Tibber", "Perific", "NexBlue",
+    # Canonical Polestar model names: locale-invariant proper nouns (brand + numeral), and
+    # asset-selection keys into PolestarOutlines.AssetFor. The English spelling is the only
+    # spelling in every locale, as with the brands above.
+    "Polestar 2", "Polestar 3", "Polestar 4",
     "Easee", "Zaptec", "Windows", "Windows Hello", "GitHub", "Microsoft", "Apple",
     "Elvia", "Liander", "German Netzentgelte", "Ellevio (effektavgift)", "ENTSO-E",
     "Vattenfall E4", "Vattenfall T4", "Radius Elnet", "Spot",
@@ -155,6 +163,11 @@ IDENTIFIER_VALUES = frozenset({
     "color", "colour", "paint", "power", "drive", "drive type", "drivetrain",
     "consumption", "efficiency", "emissions", "month",
     "dumps", "launch",
+    # NowPage ForModel model-name match fragments: Contains() checks against the provider's
+    # reported model string (normalized), selecting a silhouette spec. The matched provider
+    # value drives asset choice; the fragment itself is never rendered. Same class as the
+    # CarPage equipment fragments above.
+    "ps3", "ps4", "three", "four",
 })
 
 # Non-copy fragments and magic values that are still part of a composed key, file name, host
@@ -180,6 +193,18 @@ NON_COPY_FRAGMENTS = frozenset({
     # continuation key, never rendered.
     "{timer.StartHour}:{timer.StopHour}:{timer.Active}:{(timer.Weekdays is null ? string.Empty : string.Join(",
     ", timer.Weekdays))}",
+    # Scanner artifact of the interpolated startup-version line (App.xaml.cs
+    # FormatStartupVersion): text after the embedded "unknown" literal, captured as if it
+    # were string content. The whole payload goes to the startup log only, never to UI.
+    # The head fragment (pid=/fileVersion=...) is covered by LOG_KEY_VALUE below.
+    " : fileVersion.Trim())}",
+    # Offline coverage verb sentences (CliEntryPoint.RunCoverage): written only to the
+    # injected console error writer of a verb answered in AppEntryPoint before the XAML
+    # application exists, so no locale surface is ever reachable. English protocol text of
+    # the same family as the CliReport usage/messages in Hisingen.Persistence.CLI, which
+    # sits outside this audit and the resw system by design. Exact matches only.
+    "Usage: hisingen cli coverage [--json]",
+    "Coverage counts are unavailable.",
 })
 UPPER_IDENTIFIER_RE = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_?\Z")
 KEBAB_IDENTIFIER_RE = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)+\Z")
@@ -213,12 +238,80 @@ SQL_STATEMENT_RE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 
+# A lone SQLite parameter placeholder ("$kind", "$provider"): a bound-parameter name handed
+# to AddWithValue in CliEntryPoint's SQL, never rendered. One token only, so a sentence
+# cannot match.
+PARAMETER_RE = re.compile(r"\$[A-Za-z][A-Za-z0-9]*\Z")
+
+# Diagnostic and machine-readable key=value payloads: the ThemeService startup/ui-stall
+# lines, the App startup-version line, the App.Refresh enrich errorType suffix, the
+# App.HistoryReader fingerprint segment prefixes ("epoch=", "pending="), and the
+# CliEntryPoint coverage plain lines. Every whitespace token must be a `key=` assignment
+# (its value an interpolation hole or empty), tolerating the scanner debris token "?" left
+# where an embedded string literal cut an interpolated string in two. Prose cannot match:
+# a sentence whose every token carries `key=` is a payload, not copy.
+LOG_KEY_VALUE_TOKEN_RE = re.compile(r"(?:[A-Za-z][A-Za-z0-9]*=.*|\?|\{.*)\Z")
+
+# SQL condition fragments that never carry a leading verb, so SQL_STATEMENT_RE above cannot
+# see them: the WHERE-condition pieces CliEntryPoint.CountWhere concatenates around its
+# SELECT, and the CASE-guard pieces beside them. Token-strict: every word must be an SQL
+# keyword/function or the payload column, every other token punctuation, a quoted literal,
+# a number or a $parameter -- and an anchor (a json/typeof/coalesce function, CASE, or the
+# ELSE...END pair) must be present, so ordinary word sequences cannot match.
+SQL_FRAGMENT_TOKEN_RE = re.compile(r"'(?:[^']*)'|\$[A-Za-z][A-Za-z0-9]*|[A-Za-z_][A-Za-z0-9_]*|\d+(?:\.\d+)?|[^\s]")
+SQL_WORDS = frozenset({
+    "and", "or", "not", "null", "is", "in", "case", "when", "then", "else", "end",
+    "between", "like", "exists", "select", "from", "where", "order", "by", "asc", "desc",
+    "limit", "group", "having", "distinct", "as", "on", "join", "left", "right", "inner",
+    "outer", "union", "all", "typeof", "coalesce", "json_extract", "json_valid", "julianday",
+    "payload",
+})
+SQL_ANCHORS = frozenset({"typeof", "coalesce", "json_extract", "json_valid", "julianday", "case"})
+
+# A method returning a named (string Key, string Fallback) tuple carries the key/fallback
+# contract indirectly: its caller hands both elements to Localized(...). App.Now
+# UnsupportedCommandBlock is the instance. A literal that is a tuple element of such a
+# producer (key after "(", fallback after ",") is a key/fallback pair even though it never
+# syntactically sits inside the Localized call.
+KEY_FALLBACK_TUPLE_RE = re.compile(
+    r"\(\s*string\s+Key\s*,\s*string\s+Fallback\s*\)\s+[A-Za-z_]\w*\s*\("
+)
+
 # A format string may contain only placeholders, numbers, punctuation and unit tokens.
 UNIT_TOKENS = frozenset({
     "kW", "kWh", "MWh", "Wh", "W", "V", "A", "km", "km/h", "mi", "mph", "m", "m/s",
     "min", "h", "s", "kg", "L", "l", "100km", "kWh/100km", "kWh/100mi", "mi/kWh",
     "kPa", "psi", "bar", "%", "\u00b0C", "\u00b0F", "CO", "CO\u2082", "g", "dB",
 })
+
+
+def log_key_value_fragment(text: str) -> bool:
+    tokens = text.split()
+    return (
+        any(re.match(r"[A-Za-z][A-Za-z0-9]*=", token) for token in tokens)
+        and all(LOG_KEY_VALUE_TOKEN_RE.fullmatch(token) for token in tokens)
+    )
+
+
+def sql_fragment(text: str) -> bool:
+    words: set[str] = set()
+    position = 0
+    for match in SQL_FRAGMENT_TOKEN_RE.finditer(text):
+        if text[position:match.start()].strip():
+            return False
+        token = match.group(0)
+        position = match.end()
+        if token.startswith(("'", "$")) or token[0].isdigit():
+            continue
+        if len(token) == 1 and not token.isalpha():
+            continue
+        word = token.casefold()
+        if word not in SQL_WORDS:
+            return False
+        words.add(word)
+    if text[position:].strip():
+        return False
+    return bool(words & SQL_ANCHORS) or {"else", "end"} <= words
 
 
 def unit_format_only(text: str) -> bool:
@@ -285,6 +378,12 @@ def exempt(value: str) -> bool:
     if "{" in text and FILENAME_TEMPLATE_RE.fullmatch(re.sub(r"\{[^}]*\}", "", text)):
         return True
     if SQL_STATEMENT_RE.search(text):
+        return True
+    if PARAMETER_RE.fullmatch(text):
+        return True
+    if log_key_value_fragment(text):
+        return True
+    if sql_fragment(text):
         return True
     if unit_format_only(text):
         return True
@@ -419,6 +518,43 @@ def call_spans(syntax: str, names: set[str]):
     return paren_spans(syntax, re.compile(r"\b(?:" + alternatives + r")\s*\("))
 
 
+def key_fallback_producer_spans(syntax: str):
+    """Body ranges of ``(string Key, string Fallback)`` tuple producers (see the regex note)."""
+    spans = []
+    for match in KEY_FALLBACK_TUPLE_RE.finditer(syntax):
+        opening = syntax.rfind("(", match.start(), match.end())
+        depth = 0
+        index = opening
+        while index < len(syntax):
+            if syntax[index] == "(":
+                depth += 1
+            elif syntax[index] == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            index += 1
+        index += 1
+        while index < len(syntax) and syntax[index].isspace():
+            index += 1
+        if syntax.startswith("=>", index):
+            end = syntax.find(";", index)
+            if end >= 0:
+                spans.append((index, end))
+        elif index < len(syntax) and syntax[index] == "{":
+            start = index
+            depth = 0
+            while index < len(syntax):
+                if syntax[index] == "{":
+                    depth += 1
+                elif syntax[index] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                index += 1
+            spans.append((start, index))
+    return spans
+
+
 def partial_group(path: Path) -> list[Path]:
     """The files that declare one partial class: same folder, same name before the first dot.
 
@@ -448,10 +584,19 @@ def audit_csharp(path: Path, findings: dict[str, list[str]]) -> None:
     spans.extend(paren_spans(syntax, DIAGNOSTIC_RECEIVER_RE))
     spans.extend(paren_spans(syntax, re.compile(r"\b(?:DllImport|LibraryImport)\s*\(")))
     spans.extend(call_spans(syntax, set(NON_COPY_IDENTIFIER_CALLS)))
+    producer_spans = key_fallback_producer_spans(syntax)
     relative = path.relative_to(ROOT).as_posix()
     for value, line, start, end in literals:
         if not candidate(value):
             continue
+        if any(opening <= start <= closing for opening, closing in producer_spans):
+            # A tuple element of a (Key, Fallback) producer: key after "(", fallback after
+            # ",". Other literals in the body keep the ordinary audit.
+            previous = start - 1
+            while previous >= 0 and syntax[previous].isspace():
+                previous -= 1
+            if previous >= 0 and syntax[previous] in "(,":
+                continue
         # A case label or switch-expression arm is a matched value, never displayed copy.
         prefix = syntax[max(0, start - 8):start]
         suffix = syntax[end:end + 4].lstrip()

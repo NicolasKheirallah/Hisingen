@@ -181,6 +181,7 @@
                         TextWrapping="Wrap" />
                     <TextBox
                         x:Name="VolvoClientIdBox"
+                        x:Uid="SignInVolvoClientIdBox"
                         AutomationProperties.HelpText="The client ID of your Volvo Cars developer portal app."
                         AutomationProperties.Name="Client ID"
                         Header="Client ID"
@@ -190,6 +191,7 @@
                         Text="{Binding VolvoClientId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                     <PasswordBox
                         x:Name="VolvoClientSecretBox"
+                        x:Uid="SignInVolvoClientSecretBox"
                         AutomationProperties.HelpText="The client secret of your Volvo Cars developer portal app."
                         AutomationProperties.Name="Client secret"
                         Header="Client secret"
@@ -198,6 +200,7 @@
                         TabIndex="8" />
                     <PasswordBox
                         x:Name="VolvoApiKeyBox"
+                        x:Uid="SignInVolvoApiKeyBox"
                         AutomationProperties.HelpText="The VCC API key of your Volvo Cars developer portal app."
                         AutomationProperties.Name="VCC API key"
                         Header="VCC API key"
@@ -212,6 +215,7 @@
                         TextWrapping="Wrap"
                         Visibility="{Binding VolvoCredentialsErrorVisibility}" />
                     <Button
+                        x:Uid="SignInSaveCredentialsButton"
                         AutomationProperties.HelpText="Save these credentials on this PC, then choose Connect."
                         AutomationProperties.Name="Save credentials"
                         HorizontalAlignment="Left"
