@@ -36,12 +36,28 @@ internal sealed class NativeNotificationPublisher : IDisposable
     private static readonly TimeSpan DeferredLifetime = TimeSpan.FromHours(24);
     private const int MaximumDeferred = 20;
 
+    // Confirmed activations use the claim store's 7-day horizon rather than the deferred
+    // queue's 24 hours: a posted banner can sit unread in the Action Center long after a
+    // queued banner would have expired, and the durable once-per-day claim for that same
+    // banner lives for 7 days (NotificationClaimLimits.Retention), so a click inside that
+    // window still resolves its confirmed deep link while older clicks fall back to the
+    // generic destination arguments the payload already carries. The 128-entry cap bounds
+    // memory in a busy process regardless, FIFO-evicting the oldest confirmed activations
+    // (the newest banners, which are the ones a reader actually clicks, are always kept).
+    internal static readonly TimeSpan ConfirmedActivationLifetime = TimeSpan.FromDays(7);
+    internal const int MaximumConfirmedActivations = 128;
+
     private readonly Func<NotificationPolicy> settings;
     private readonly NotificationPublishPolicy policy;
     private readonly Func<DateTimeOffset> clock;
     private readonly Func<nint> windowHandle;
     private readonly NotificationWarningBadgeService warningBadge = new();
-    private readonly ConcurrentDictionary<string, ActivationRequest> confirmedActivations = new(StringComparer.Ordinal);
+
+    // Inserts and pruning happen in Post, under `gate` like every other publish path, so the
+    // count/order decisions in PruneConfirmedActivations are serialized. The map stays a
+    // ConcurrentDictionary because the two removals outside the gate (an SDK invocation
+    // racing a post, and Dispose's Clear) are atomic TryRemove/Clear calls that need no lock.
+    private readonly ConcurrentDictionary<string, ConfirmedActivation> confirmedActivations = new(StringComparer.Ordinal);
 
     // Everything below the sequence counter is guarded by `gate`: publishes come from refresh
     // threads, while the retry timer and the SDK's activation callback run on their own threads.
@@ -58,6 +74,13 @@ internal sealed class NativeNotificationPublisher : IDisposable
     private static string NotificationIdentifier(string key, string fallback) => key;
 
     private sealed record DeferredBanner(NotificationDraft Draft, string DeepLink, bool Confirmed, DateTimeOffset QueuedAt);
+
+    /// <summary>
+    /// One posted confirmed banner's typed activation, its enqueue time on the injected clock,
+    /// and the post sequence that produced its tag (the FIFO ordering key for cap eviction,
+    /// independent of clock resolution or skew).
+    /// </summary>
+    internal sealed record ConfirmedActivation(ActivationRequest Request, DateTimeOffset QueuedAt, long Sequence);
 
     public NativeNotificationPublisher(
         Func<NotificationPolicy> settings,
@@ -217,8 +240,9 @@ internal sealed class NativeNotificationPublisher : IDisposable
     }
 
     /// <summary>
-    /// The planner's tomorrow-prices notice is opt-in outside the shared snapshot. The same master
-    /// gate and claim still apply here, so a caller that forgets to check either cannot post it.
+    /// The planner's tomorrow-prices notice follows the shared snapshot, which already folds in
+    /// the dedicated opt-in, the master switch and the Notifications feature gate. The caller
+    /// switches passed here may only narrow that snapshot flag further, never widen it.
     /// </summary>
     public PublishDecision PublishPlannerPrices(
         NotificationDraft draft, bool enabled, bool masterEnabled)
@@ -228,7 +252,11 @@ internal sealed class NativeNotificationPublisher : IDisposable
             ThrowIfDisposed();
             var now = clock();
             var currentSettings = settings();
-            currentSettings.PlannerPricesPublished = enabled && masterEnabled;
+            // The snapshot's flag already folds in the dedicated toggle, the raw master switch
+            // and the Notifications feature gate, so the caller's switches may only narrow it,
+            // never resurrect a family the snapshot turned off (feature or master off).
+            currentSettings.PlannerPricesPublished =
+                currentSettings.PlannerPricesPublished && enabled && masterEnabled;
             var decision = Evaluate(draft, string.Empty, confirmed: false, now, currentSettings);
             if (decision.Status == ActivationStatus.Deferred)
             {
@@ -390,13 +418,20 @@ internal sealed class NativeNotificationPublisher : IDisposable
             return decision with { Status = ActivationStatus.Suppressed };
         }
 
+        var postedSequence = Interlocked.Increment(ref sequence);
         var tag = "hisingen.notice." + decision.Kind + "."
-            + Interlocked.Increment(ref sequence).ToString(CultureInfo.InvariantCulture);
+            + postedSequence.ToString(CultureInfo.InvariantCulture);
         var activation = decision.Activation;
+        var queuedAt = clock();
         if (activation is not null)
         {
-            confirmedActivations[tag] = activation.Value;
+            confirmedActivations[tag] = new ConfirmedActivation(activation.Value, queuedAt, postedSequence);
         }
+
+        // Every Post caller holds `gate`, which serializes this prune against other posts.
+        // Dismissed or expired banners otherwise had no removal path and leaked for the
+        // lifetime of this singleton; pruning here keeps the map horizon- and cap-bounded.
+        PruneConfirmedActivations(confirmedActivations, queuedAt);
 
         var destination = ValidDestination(activation?.DeepLink)
             ?? DestinationFor(decision.Kind);
@@ -474,8 +509,9 @@ internal sealed class NativeNotificationPublisher : IDisposable
         {
             AppNotificationManager.Default.Show(notification);
         }
-        catch (COMException)
+        catch (COMException exception)
         {
+            StartupLog.Write("notification-show", exception);
             // No identity, revoked permission or a full Action Center: drop the in-memory
             // activation too, so a stale banner cannot hand off to a command later. The offline
             // episode stays open, so a later attempt can still deliver its banner.
@@ -489,6 +525,39 @@ internal sealed class NativeNotificationPublisher : IDisposable
         }
 
         return decision;
+    }
+
+    /// <summary>
+    /// Drops confirmed activations past <see cref="ConfirmedActivationLifetime"/> and then
+    /// FIFO-evicts the oldest by post sequence until at most
+    /// <see cref="MaximumConfirmedActivations"/> remain. Callers serialize posts under
+    /// `gate` (Post does); a concurrent invocation removal racing this snapshot only makes
+    /// an entry disappear sooner, which TryRemove tolerates.
+    /// </summary>
+    internal static void PruneConfirmedActivations(
+        ConcurrentDictionary<string, ConfirmedActivation> activations,
+        DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(activations);
+        var cutoff = now - ConfirmedActivationLifetime;
+        foreach (var expired in activations
+                     .Where(pair => pair.Value.QueuedAt < cutoff)
+                     .Select(pair => pair.Key).ToArray())
+        {
+            activations.TryRemove(expired, out _);
+        }
+
+        var excess = activations.Count - MaximumConfirmedActivations;
+        if (excess > 0)
+        {
+            foreach (var oldest in activations
+                         .OrderBy(pair => pair.Value.Sequence)
+                         .Take(excess)
+                         .Select(pair => pair.Key).ToArray())
+            {
+                activations.TryRemove(oldest, out _);
+            }
+        }
     }
 
     /// <summary>
@@ -543,8 +612,9 @@ internal sealed class NativeNotificationPublisher : IDisposable
                     Post(banner.Draft, decision, currentSettings);
                 }
             }
-            catch (Exception)
+            catch (Exception exception)
             {
+                StartupLog.Write("notification-retry", exception);
                 // A failing policy call must not crash the process from a timer callback.
                 deferred.Clear();
             }
@@ -566,10 +636,16 @@ internal sealed class NativeNotificationPublisher : IDisposable
 
         _ = arguments.TryGetValue(ArgumentKey, out var tagValue);
         var tag = tagValue?.ToString();
-        var inMemory = tag is not null
-            && confirmedActivations.TryRemove(tag, out var activation)
-                ? activation
-                : (ActivationRequest?)null;
+        ActivationRequest? inMemory = null;
+        if (tag is not null && confirmedActivations.TryRemove(tag, out var heldActivation))
+        {
+            // No Post may have pruned for a long while in an idle process; an activation
+            // clicked past its horizon falls back to the payload arguments like a cold start.
+            if (clock() - heldActivation.QueuedAt <= ConfirmedActivationLifetime)
+            {
+                inMemory = heldActivation.Request;
+            }
+        }
         _ = arguments.TryGetValue(KindKey, out var kindValue);
         _ = arguments.TryGetValue(DestinationKey, out var destinationValue);
         _ = arguments.TryGetValue(ActionKey, out var actionValue);

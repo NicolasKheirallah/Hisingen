@@ -34,6 +34,11 @@ internal sealed class HomeChargingSection
     private readonly Button erase;
     private readonly List<Button> actions = [];
     private bool actionPending;
+    // Unsaved account/username text per direct source, so switching vendor never carries
+    // one vendor's typed account id into another vendor's save.
+    private readonly Dictionary<string, (string Account, string Username)> directDrafts = new(StringComparer.Ordinal);
+    private string? directDraftSource;
+
     private readonly List<(string Label, Func<HomeChargerEntityMap, string?> Get,
         Action<HomeChargerEntityMap, string?> Set)> fields = EntityFields();
     private readonly Dictionary<string, ComboBox> entityChoices = new(StringComparer.Ordinal);
@@ -317,9 +322,25 @@ internal sealed class HomeChargingSection
     {
         directForm.Children.Clear();
         var source = SettingsUi.Selected<string>(directSource) ?? "easee";
-        if (directAccount.Text.Length == 0)
+        if (!string.Equals(directDraftSource, source, StringComparison.Ordinal))
         {
-            directAccount.Text = preferences.Get(SettingsParityPreferences.DirectChargerAccount(source));
+            if (directDraftSource is not null)
+            {
+                directDrafts[directDraftSource] = (directAccount.Text, directUsername.Text);
+            }
+
+            if (directDrafts.TryGetValue(source, out var draft))
+            {
+                directAccount.Text = draft.Account;
+                directUsername.Text = draft.Username;
+            }
+            else
+            {
+                directAccount.Text = preferences.Get(SettingsParityPreferences.DirectChargerAccount(source));
+                directUsername.Text = string.Empty;
+            }
+
+            directDraftSource = source;
         }
 
         directForm.Children.Add(SettingsUi.Row(
@@ -517,7 +538,8 @@ internal sealed class HomeChargingSection
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Hisingen", "Credentials");
             Directory.CreateDirectory(directory);
-            return new DpapiCredentialStore(directory);
+            return new DpapiCredentialStore(directory,
+                report: exception => StartupLog.Write("credential-store", exception));
         }
         catch (Exception)
         {

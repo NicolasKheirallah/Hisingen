@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using Hisingen.App.Platform;
 using Hisingen.Persistence.Preferences;
+using Hisingen.Persistence.Refresh;
+using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -47,6 +49,7 @@ public sealed partial class FloatingChargingPanel : Window
     private bool reducedMotion;
     private bool displaySleeping;
     private bool dragging;
+    private bool dragFrameMoved;
     private bool pointerCaptured;
     private bool pointerInside;
     private bool escapeHotkeyRegistered;
@@ -294,10 +297,25 @@ public sealed partial class FloatingChargingPanel : Window
 
         shown = false;
         UnregisterEscapeHotkey();
+        // A hide mid-drag leaves no PointerReleased, which is the only other place the
+        // frame is persisted: write a moved frame now, before the drag state is cleared.
+        if (dragging && dragFrameMoved)
+        {
+            try
+            {
+                PersistFrame();
+            }
+            catch (Exception exception)
+            {
+                StartupLog.Write("charging-panel-frame", exception);
+            }
+        }
+
         // A hide mid-drag leaves no PointerReleased to release the capture, so do it here
         // before the flag is cleared; otherwise the next drag starts with a stale capture.
         ReleaseDragCapture();
         dragging = false;
+        dragFrameMoved = false;
         StopPulse();
         if (reducedMotion)
         {
@@ -438,7 +456,12 @@ public sealed partial class FloatingChargingPanel : Window
             AutomationProperties.SetName(CloseButton, CloseActionName());
             AutomationProperties.SetHelpText(CloseButton,
                 AppStrings.Get("ChargingMiniPanelCloseButton.AutomationProperties.HelpText", "Dismiss the charging panel"));
-            AutomationProperties.SetName(PanelRoot, TitleText.Text);
+            // A non-activating window never takes the keyboard focus the usual way, so the
+            // close button is kept in the tab order and named for assistive technology to
+            // reach and invoke; the pointer-scoped Escape hotkey below covers the keyboard
+            // path while the pointer is over the panel.
+            CloseButton.IsTabStop = true;
+            UpdateAccessibilityName();
         }
         catch (Exception exception)
         {
@@ -475,6 +498,13 @@ public sealed partial class FloatingChargingPanel : Window
         }
 
         var name = string.Join(", ", pieces);
+        if (name.Length == 0)
+        {
+            // Before the host supplies any text the panel still needs a name; never set an
+            // empty one that assistive technology would read as an unnamed window.
+            name = AppStrings.Get("ChargingMiniPanelTitle.Text", "Charging");
+        }
+
         AutomationProperties.SetName(PanelRoot, name);
         AutomationProperties.SetName(TextStack, name);
     }
@@ -543,7 +573,7 @@ public sealed partial class FloatingChargingPanel : Window
             return;
         }
 
-        frame = ClampToVirtualScreen(frame);
+        frame = ClampToNearestWorkArea(frame);
         currentFrame = frame;
         AppWindow.MoveAndResize(frame);
     }
@@ -555,7 +585,17 @@ public sealed partial class FloatingChargingPanel : Window
             return;
         }
 
+        // A touch/pen press that starts inside the text ScrollViewer belongs to that
+        // viewer's touch manipulation: starting a window drag here (and marking the
+        // press handled) would steal the scroll gesture from overflowing text. Mouse
+        // presses keep dragging from anywhere, as before.
+        if (ShouldSkipDragForTextScroll(e.OriginalSource as DependencyObject, e.Pointer.PointerDeviceType))
+        {
+            return;
+        }
+
         dragging = true;
+        dragFrameMoved = false;
         pointerCaptured = false;
         dragPointer = e.Pointer.PointerId;
         var point = e.GetCurrentPoint(PanelRoot).Position;
@@ -596,7 +636,14 @@ public sealed partial class FloatingChargingPanel : Window
         }
 
         var moved = new RectInt32(currentFrame.X + dx, currentFrame.Y + dy, currentFrame.Width, currentFrame.Height);
+        var before = currentFrame;
         ApplyFrame(moved);
+        if (currentFrame.X != before.X || currentFrame.Y != before.Y
+            || currentFrame.Width != before.Width || currentFrame.Height != before.Height)
+        {
+            dragFrameMoved = true;
+        }
+
         e.Handled = true;
     }
 
@@ -608,9 +655,38 @@ public sealed partial class FloatingChargingPanel : Window
         }
 
         dragging = false;
+        dragFrameMoved = false;
         ReleaseDragCapture();
         PersistFrame();
         e.Handled = true;
+    }
+
+    /// <summary>
+    /// True when a press must not start a window drag: it began inside a ScrollViewer
+    /// (the panel's only one wraps the text) with a touch or pen pointer, whose
+    /// manipulation the viewer owns. Mouse drags are never skipped.
+    /// </summary>
+    internal static bool ShouldSkipDragForTextScroll(DependencyObject? source, PointerDeviceType pointerType) =>
+        pointerType != PointerDeviceType.Mouse
+        && IsInsideScrollViewer(source);
+
+    /// <summary>The pure decision behind <see cref="ShouldSkipDragForTextScroll(DependencyObject, PointerDeviceType)"/>.</summary>
+    internal static bool ShouldSkipDragForScrollViewer(bool insideScrollViewer, PointerDeviceType pointerType) =>
+        insideScrollViewer && pointerType != PointerDeviceType.Mouse;
+
+    private static bool IsInsideScrollViewer(DependencyObject? node)
+    {
+        while (node is not null)
+        {
+            if (node is ScrollViewer)
+            {
+                return true;
+            }
+
+            node = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(node);
+        }
+
+        return false;
     }
 
     private void PersistFrame()
@@ -645,6 +721,7 @@ public sealed partial class FloatingChargingPanel : Window
 
         ReleaseDragCapture();
         dragging = false;
+        dragFrameMoved = false;
         StopPulse();
         fade?.Stop();
         AppearanceService.GlobalAppearanceChanged -= OnAppearanceChanged;
@@ -764,36 +841,89 @@ public sealed partial class FloatingChargingPanel : Window
         && frame.Height is >= 100 and <= 1200;
 
     /// <summary>
-    /// Keeps the frame on the virtual desktop across monitors. GetSystemMetrics returns physical
-    /// pixels, the same unit AppWindow.MoveAndResize uses. A failed probe leaves the frame alone.
+    /// Keeps the frame reachable on a real monitor. The virtual-screen bounding box has
+    /// dead zones between staggered monitors, so a restored frame can sit inside that
+    /// box yet on no display at all. Mirroring EnsureWindowOnScreen, the monitor nearest
+    /// the frame centre (MONITOR_DEFAULTTONEAREST) supplies the work area, and the frame
+    /// is clamped into it only when it no longer meaningfully intersects that area, so a
+    /// deliberate partial overlap survives. A failed probe leaves the frame alone.
     /// </summary>
-    private static RectInt32 ClampToVirtualScreen(RectInt32 frame)
+    private static RectInt32 ClampToNearestWorkArea(RectInt32 frame)
     {
         try
         {
-            // SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN.
-            var left = GetSystemMetrics(76);
-            var top = GetSystemMetrics(77);
-            var width = GetSystemMetrics(78);
-            var height = GetSystemMetrics(79);
-            if (width <= 0 || height <= 0)
+            var centre = new PointInt32(
+                frame.X + frame.Width / 2, frame.Y + frame.Height / 2);
+            var monitor = MonitorFromPoint(centre, 2);
+            if (monitor == 0)
             {
                 return frame;
             }
 
-            var maxX = Math.Max(left, left + width - frame.Width);
-            var maxY = Math.Max(top, top + height - frame.Height);
-            var x = Math.Clamp(frame.X, left, maxX);
-            var y = Math.Clamp(frame.Y, top, maxY);
-            return x == frame.X && y == frame.Y
-                ? frame
-                : new RectInt32(x, y, frame.Width, frame.Height);
+            var info = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
+            if (!GetMonitorInfo(monitor, ref info))
+            {
+                return frame;
+            }
+
+            var work = new RectInt32(
+                info.Work.Left, info.Work.Top,
+                info.Work.Right - info.Work.Left, info.Work.Bottom - info.Work.Top);
+            return ClampFrameToWorkArea(frame, work);
         }
         catch (Exception exception)
         {
             StartupLog.Write("charging-panel-screen", exception);
             return frame;
         }
+    }
+
+    /// <summary>
+    /// Pure work-area clamp: unchanged while at least a grabbable sliver (64x48 physical
+    /// pixels, the same thresholds as MainWindow.NeedsRelocationToWorkArea) overlaps the
+    /// work area, otherwise clamped fully inside it via ShellViewModel.ClampToWorkArea.
+    /// </summary>
+    internal static RectInt32 ClampFrameToWorkArea(RectInt32 frame, RectInt32 workArea)
+    {
+        if (workArea.Width <= 0 || workArea.Height <= 0
+            || frame.Width <= 0 || frame.Height <= 0)
+        {
+            return frame;
+        }
+
+        var overlapWidth = Math.Min(frame.X + frame.Width, workArea.X + workArea.Width)
+            - Math.Max(frame.X, workArea.X);
+        var overlapHeight = Math.Min(frame.Y + frame.Height, workArea.Y + workArea.Height)
+            - Math.Max(frame.Y, workArea.Y);
+        if (overlapWidth >= 64 && overlapHeight >= 48)
+        {
+            return frame;
+        }
+
+        var clamped = ShellViewModel.ClampToWorkArea(
+            new ShellRect(frame.X, frame.Y, frame.Width, frame.Height),
+            new ShellRect(workArea.X, workArea.Y, workArea.Width, workArea.Height));
+        return clamped.Width > 0 && clamped.Height > 0
+            ? new RectInt32(clamped.X, clamped.Y, clamped.Width, clamped.Height)
+            : frame;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        internal int Left;
+        internal int Top;
+        internal int Right;
+        internal int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        internal uint Size;
+        internal NativeRect Monitor;
+        internal NativeRect Work;
+        internal uint Flags;
     }
 
     private static RectInt32 ParseFrame(string? raw)
@@ -850,5 +980,8 @@ public sealed partial class FloatingChargingPanel : Window
     private static extern nint SetWindowLongPtr(nint window, int index, nint value);
 
     [DllImport("user32.dll", ExactSpelling = true)]
-    private static extern int GetSystemMetrics(int index);
+    private static extern nint MonitorFromPoint(PointInt32 point, uint flags);
+
+    [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW", ExactSpelling = true)]
+    private static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
 }

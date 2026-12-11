@@ -43,7 +43,7 @@ public readonly record struct PlanTimeReading(
     bool UsedFallback = false,
     string? FallbackReason = null);
 
-/// <summary>The three planner statuses the source surface can report.</summary>
+/// <summary>The planner statuses the source surface can report.</summary>
 public enum PlanPlannerNotice
 {
     None,
@@ -52,7 +52,10 @@ public enum PlanPlannerNotice
     PricesArriveLater,
     SpotNotConfigured,
     PlannerNotConfigured,
-    DemandCapNoData
+    DemandCapNoData,
+    AlreadyAtTarget,
+    ChargingDetailsOff,
+    HomeAssistantOwnsCharging
 }
 
 /// <summary>Read-only planner and charging figures. Nothing here fabricates a value.</summary>
@@ -254,6 +257,13 @@ public sealed partial class PlanPage : Page
     private int otaDelayMinutes = 120;
     private PlanChargeControls chargeControls = new(VehicleChargeBounds.Fallback, false, false, false);
     private PlanClimateState climateState = new();
+    // Preset values currently loaded in each RadioButton group. Present reuses the loaded
+    // buttons while the value list is unchanged instead of clearing and recreating them:
+    // every rebuild registers/unregisters the group, and dead weak references from removed
+    // buttons accumulate in the shared group list until a later unregister prunes them.
+    private readonly List<int> chargeTargetPresetValues = [];
+    private readonly List<int> currentLimitPresetValues = [];
+    private readonly List<double> climatePresetValues = [];
     private PlanScheduleAuthoring scheduleAuthoring = new(
         new HashSet<ScheduleKind>(), false, false, 0);
     private string? chargeLocationPresence;
@@ -877,23 +887,16 @@ public sealed partial class PlanPage : Page
             : string.Format(CultureInfo.CurrentCulture, fallbackTemplate, arguments);
     }
 
-    private PlacementMode ChargingMode => !Composed(TabItemId.ControlsCharging)
-        ? PlacementMode.SwitchedOff
-        : !FeatureEnabled(AppFeature.RemoteCharging) && !FeatureEnabled(AppFeature.RemoteSchedules)
-            ? PlacementMode.SwitchedOff
-            : TabAvailability.Evaluate(
-                TabItemId.ControlsCharging, featureEnabled, capability, signedIn,
-                reported || schedules.Count > 0 ? PlacementMode.Drawable : PlacementMode.NotReported);
+    // The charging and planner cards carry display readings that exist independently of the
+    // matching remote permission, so only the reader's composition switch takes them off the
+    // page. With the permission off their controls stay disabled with a visible reason.
+    private PlacementMode ChargingMode => PlanCardModeRules.Charging(
+        Composed(TabItemId.ControlsCharging), featureEnabled, capability, signedIn,
+        reported || schedules.Count > 0);
 
-    private bool PlannerFeatureEnabled => FeatureEnabled(AppFeature.SmartChargingPlanner);
-
-    private PlacementMode PlannerMode => !Composed(TabItemId.ControlsChargingPlanner)
-        ? PlacementMode.SwitchedOff
-        : !PlannerFeatureEnabled
-            ? PlacementMode.SwitchedOff
-            : TabAvailability.Evaluate(
-                TabItemId.ControlsChargingPlanner, featureEnabled, capability, signedIn,
-                reported || figures is not null ? PlacementMode.Drawable : PlacementMode.NotReported);
+    private PlacementMode PlannerMode => PlanCardModeRules.Planner(
+        Composed(TabItemId.ControlsChargingPlanner), featureEnabled, capability, signedIn,
+        reported || figures is not null);
 
     private static string ReasonToken(PlacementMode mode) => mode switch
     {
@@ -1272,7 +1275,9 @@ public sealed partial class PlanPage : Page
     {
         var chargingPlaced = Composed(TabItemId.ControlsCharging);
         var plannerPlaced = Composed(TabItemId.ControlsChargingPlanner);
-        var mode = !IsDrawable(ChargingMode) ? ChargingMode : PlannerMode;
+        // Name a placed card's reason: an unplaced charging card must not lend its
+        // SwitchedOff mode to a banner caused only by the placed planner card.
+        var mode = chargingPlaced ? ChargingMode : PlannerMode;
         var show = (chargingPlaced || plannerPlaced)
             && !IsDrawable(ChargingMode) && !IsDrawable(PlannerMode);
         AvailabilityPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
@@ -1618,7 +1623,10 @@ public sealed partial class PlanPage : Page
                     "Delete {0} schedule {1}", KindText(schedule.Kind), HiddenIdentity(identity)),
                 ActionHelp = editable && busy
                     ? Localized("PlanSavingSchedule", "Saving the schedule change…")
-                    : string.Empty,
+                    : !editable && !kindAuthorable
+                        ? Localized("PlanScheduleReadOnlyKinds",
+                            "Some timers are read-only because their schedule type is switched off.")
+                        : string.Empty,
                 DeleteHelp = CommandsWired
                     ? string.Empty
                     : Localized("PlanActionNoHost", "Connect a command host to create a schedule")
@@ -1666,6 +1674,13 @@ public sealed partial class PlanPage : Page
         {
             stateParts.Add(Localized("PlanScheduleStale",
                 "Last known schedules. Refresh to confirm with the car."));
+        }
+
+        if (PlanScheduleReadOnlyRules.AnyReadOnly(
+                schedules.Select(schedule => schedule.Kind), scheduleAuthoring.Kinds))
+        {
+            stateParts.Add(Localized("PlanScheduleReadOnlyKinds",
+                "Some timers are read-only because their schedule type is switched off."));
         }
 
         ScheduleStateNote.Text = string.Join(" · ", stateParts);
@@ -1857,8 +1872,57 @@ public sealed partial class PlanPage : Page
     /// <summary>Presets come from the vehicle's own target range, with its daily target named.</summary>
     private void RefreshChargeTargetPresets(double? reportedTarget)
     {
+        var values = chargeControls.Bounds.TargetPresets();
+        var enabled = CommandsWired && remoteChargingEnabled
+            && chargeControls.CanSetTarget && !chargeControls.LastKnown && !sending;
+        var style = StyleFor("HisUnderlinedChoiceStyle");
+        if (chargeTargetPresetValues.SequenceEqual(values)
+            && ChargeTargetPresets.Children.Count == values.Count)
+        {
+            var reusable = true;
+            foreach (var child in ChargeTargetPresets.Children)
+            {
+                reusable &= child is RadioButton;
+            }
+
+            if (reusable)
+            {
+                for (var index = 0; index < values.Count; index++)
+                {
+                    var button = (RadioButton)ChargeTargetPresets.Children[index];
+                    var value = values[index];
+                    var isDaily = chargeControls.Bounds.DailyTarget == value;
+                    var isReported = reportedTarget is { } reported
+                        && Math.Abs(reported - value) < 0.5;
+                    var label = isDaily
+                        ? Localized("PlanChargeDailyPreset", "Daily {0}%", value)
+                        : value.ToString(CultureInfo.InvariantCulture) + "%";
+                    button.Content = isReported
+                        ? Localized("PlanChargePresetReported", "{0} · reported", label)
+                        : label;
+                    if (button.IsChecked != isReported)
+                    {
+                        button.IsChecked = isReported;
+                    }
+
+                    button.IsEnabled = enabled;
+                    if (!ReferenceEquals(button.Style, style))
+                    {
+                        button.Style = style;
+                    }
+
+                    AutomationProperties.SetName(button,
+                        Localized("PlanSetChargeTarget", "Set charge target to {0}%", value));
+                }
+
+                return;
+            }
+        }
+
+        chargeTargetPresetValues.Clear();
+        chargeTargetPresetValues.AddRange(values);
         ChargeTargetPresets.Children.Clear();
-        foreach (var value in chargeControls.Bounds.TargetPresets())
+        foreach (var value in values)
         {
             var isDaily = chargeControls.Bounds.DailyTarget == value;
             var isReported = reportedTarget is { } reported
@@ -1869,13 +1933,12 @@ public sealed partial class PlanPage : Page
             var button = new RadioButton
             {
                 GroupName = "ChargeTargetPresetGroup",
-                Style = StyleFor("HisUnderlinedChoiceStyle"),
+                Style = style,
                 Content = isReported
                     ? Localized("PlanChargePresetReported", "{0} · reported", label)
                     : label,
                 IsChecked = isReported,
-                IsEnabled = CommandsWired && remoteChargingEnabled
-                    && chargeControls.CanSetTarget && !chargeControls.LastKnown && !sending
+                IsEnabled = enabled
             };
             button.Click += (_, _) => RequestChargeTarget(value);
             AutomationProperties.SetName(button,
@@ -1890,14 +1953,58 @@ public sealed partial class PlanPage : Page
     /// </summary>
     private void RefreshCurrentLimitPresets(double? reportedAmps)
     {
-        CurrentLimitPresets.Children.Clear();
-        var values = new SortedSet<int>(chargeControls.Bounds.AmperagePresets());
+        var valueSet = new SortedSet<int>(chargeControls.Bounds.AmperagePresets());
         if (reportedAmps is { } amps && amps == Math.Round(amps)
             && chargeControls.Bounds.AllowsAmperage((int)amps))
         {
-            values.Add((int)amps);
+            valueSet.Add((int)amps);
         }
 
+        var values = valueSet.ToList();
+        var enabled = CommandsWired && remoteChargingEnabled
+            && chargeControls.CanSetCurrent && !chargeControls.LastKnown && !sending;
+        var style = StyleFor("HisUnderlinedChoiceStyle");
+        if (currentLimitPresetValues.SequenceEqual(values)
+            && CurrentLimitPresets.Children.Count == values.Count)
+        {
+            var reusable = true;
+            foreach (var child in CurrentLimitPresets.Children)
+            {
+                reusable &= child is RadioButton;
+            }
+
+            if (reusable)
+            {
+                for (var index = 0; index < values.Count; index++)
+                {
+                    var button = (RadioButton)CurrentLimitPresets.Children[index];
+                    var value = values[index];
+                    var reported = reportedAmps is { } reportedValue
+                        && Math.Abs(reportedValue - value) < 0.001;
+                    var label = value.ToString(CultureInfo.InvariantCulture) + " A";
+                    button.Content = reported
+                        ? Localized("PlanPresetReported", "{0} · reported", label)
+                        : label;
+                    if (button.IsChecked != reported)
+                    {
+                        button.IsChecked = reported;
+                    }
+
+                    button.IsEnabled = enabled;
+                    if (!ReferenceEquals(button.Style, style))
+                    {
+                        button.Style = style;
+                    }
+
+                }
+
+                return;
+            }
+        }
+
+        currentLimitPresetValues.Clear();
+        currentLimitPresetValues.AddRange(values);
+        CurrentLimitPresets.Children.Clear();
         foreach (var value in values)
         {
             var reported = reportedAmps is { } reportedValue && Math.Abs(reportedValue - value) < 0.001;
@@ -1905,9 +2012,8 @@ public sealed partial class PlanPage : Page
             var button = new RadioButton
             {
                 GroupName = "CurrentLimitPresetGroup",
-                Style = StyleFor("HisUnderlinedChoiceStyle"),
-                IsEnabled = CommandsWired && remoteChargingEnabled
-                    && chargeControls.CanSetCurrent && !chargeControls.LastKnown && !sending,
+                Style = style,
+                IsEnabled = enabled,
                 IsChecked = reported,
                 Content = reported ? Localized("PlanPresetReported", "{0} · reported", label) : label
             };
@@ -2615,9 +2721,23 @@ public sealed partial class PlanPage : Page
     private static IReadOnlyList<string> WeatherLines(NowVehicleSnapshot now)
     {
         var lines = new List<string>();
-        AddLine(lines, now.WeatherTemperatureText);
-        AddLine(lines, now.WeatherConditionText);
+        // Same split as NowPage.RenderWeatherReadout: the condition block already
+        // carries the temperature as its first line, so it is never prepended again.
+        if (!string.IsNullOrWhiteSpace(now.WeatherConditionText))
+        {
+            lines.AddRange(now.WeatherConditionText!
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Select(line => line.Trim())
+                .Where(line => line.Length > 0));
+        }
+
         AddLine(lines, now.WeatherObservedText);
+        // Same stale/cached condition as NowPage.RenderWeatherReadout.
+        if (now.IsCached || now.IsStale)
+        {
+            AddLine(lines, Localized("NowWeatherLastKnown", "Last known readings"));
+        }
+
         return lines;
     }
 
@@ -2840,10 +2960,12 @@ public sealed partial class PlanPage : Page
     private void RefreshSavedLocations()
     {
         var places = figures?.ChargeLocations;
-        var show = places is not null && FeatureEnabled(AppFeature.ChargeLocations)
+        // A list the car has not reported yet still gets its section, naming the missing
+        // reading, instead of the section vanishing until the first locations read lands.
+        var show = FeatureEnabled(AppFeature.ChargeLocations)
             && Composed(TabItemId.ControlsCharging);
         SavedLocationsSection.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        if (!show || places is null)
+        if (!show)
         {
             SavedLocationList.ItemsSource = null;
             return;
@@ -2882,9 +3004,14 @@ public sealed partial class PlanPage : Page
         SavedLocationsCoordinatesText.Visibility = SavedLocationsCoordinatesText.Text.Length > 0
             ? Visibility.Visible : Visibility.Collapsed;
 
-        var rows = places.Select(place => SavedLocationRow(place, baseWired, writes)).ToArray();
+        var rows = (places ?? []).Select(place => SavedLocationRow(place, baseWired, writes)).ToArray();
         SavedLocationList.ItemsSource = rows;
-        SavedLocationsEmpty.Visibility = places.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var emptyKind = PlanSavedLocationsRules.EmptyKind(places is not null, rows.Length);
+        SavedLocationsEmpty.Visibility = emptyKind == PlanSavedLocationsEmptyKind.HasRows
+            ? Visibility.Collapsed : Visibility.Visible;
+        SavedLocationsEmpty.Text = emptyKind == PlanSavedLocationsEmptyKind.NotReported
+            ? AvailabilityReason(TabEditorReason.NotReported)
+            : Localized("PlanSavedLocationsEmpty", "The car reported no saved charge locations.");
         // The disabled Add button carries its own visible reason, including the case where the
         // section is otherwise writable but this vehicle has no create operation.
         SavedLocationsAvailability.Text = addReason;
@@ -3480,9 +3607,15 @@ public sealed partial class PlanPage : Page
         ClimateTemperatureLabel.Text = savedClimateTemperature.HasValue || climateState.RequestedCelsius.HasValue
             ? Localized("PlanNextClimateTemperature", "Temperature for next climate start")
             : Localized("PlanClimateTemperature.Text", "Climate temperature");
+        // Nobody reported a temperature: show the missing dash, not the steppers' 21-degree
+        // starting point dressed up as a reading.
+        var shownTemperature = PlanClimateDisplayRules.TemperatureToShow(
+            savedClimateTemperature, climateState.RequestedCelsius);
         SetReading(
             ClimateTemperatureValue,
-            format.FormatTemperature(target),
+            shownTemperature is { } reportedTemperature
+                ? format.FormatTemperature(Math.Clamp(reportedTemperature, bounds.Lower, bounds.Upper))
+                : null,
             "HisValueTextStyle", "PlanMutedValueStyle");
         TemperatureLowerButton.IsEnabled = saveClimateTemperature is not null
             && climateState.SupportsTemperature
@@ -3491,24 +3624,73 @@ public sealed partial class PlanPage : Page
             && climateState.SupportsTemperature
             && target < bounds.Upper - 0.001;
 
-        ClimatePresets.Children.Clear();
-        foreach (var preset in new[] { 19d, 20d, 21d, 22d, 23d }
-                     .Where(value => value >= bounds.Lower && value <= bounds.Upper))
+        var climateValues = new[] { 19d, 20d, 21d, 22d, 23d }
+            .Where(value => value >= bounds.Lower && value <= bounds.Upper)
+            .ToList();
+        var climateEnabled = saveClimateTemperature is not null
+            && climateState.SupportsTemperature;
+        var climateStyle = StyleFor("HisUnderlinedChoiceStyle");
+        var climateReusable = climatePresetValues.SequenceEqual(climateValues)
+            && ClimatePresets.Children.Count == climateValues.Count;
+        if (climateReusable)
         {
-            var button = new RadioButton
+            foreach (var child in ClimatePresets.Children)
             {
-                GroupName = "ClimatePresetGroup",
-                Style = StyleFor("HisUnderlinedChoiceStyle"),
-                Content = format.FormatTemperature(preset, decimals: 0),
-                IsChecked = Math.Abs(target - preset) < 0.25,
-                IsEnabled = saveClimateTemperature is not null
-                    && climateState.SupportsTemperature
-            };
-            button.Click += (_, _) => saveClimateTemperature?.Invoke(preset);
-            AutomationProperties.SetName(button,
-                Localized("PlanSetClimatePreset", "Set target to {0}",
-                    format.FormatTemperature(preset, decimals: 0)));
-            ClimatePresets.Children.Add(button);
+                climateReusable &= child is RadioButton;
+            }
+        }
+
+        if (climateReusable)
+        {
+            // Reuse the loaded buttons; only their displayed state follows this present.
+            for (var index = 0; index < climateValues.Count; index++)
+            {
+                var button = (RadioButton)ClimatePresets.Children[index];
+                var preset = climateValues[index];
+                button.Content = format.FormatTemperature(preset, decimals: 0);
+                // No reported temperature pre-checks no preset: the steppers' 21-degree
+                // starting point must not dress up as a reader's saved choice.
+                var isChecked = shownTemperature is { } shown
+                    && Math.Abs(shown - preset) < 0.25;
+                if (button.IsChecked != isChecked)
+                {
+                    button.IsChecked = isChecked;
+                }
+
+                button.IsEnabled = climateEnabled;
+                if (!ReferenceEquals(button.Style, climateStyle))
+                {
+                    button.Style = climateStyle;
+                }
+
+                AutomationProperties.SetName(button,
+                    Localized("PlanSetClimatePreset", "Set target to {0}",
+                        format.FormatTemperature(preset, decimals: 0)));
+            }
+        }
+        else
+        {
+            climatePresetValues.Clear();
+            climatePresetValues.AddRange(climateValues);
+            ClimatePresets.Children.Clear();
+            foreach (var preset in climateValues)
+            {
+                var button = new RadioButton
+                {
+                    GroupName = "ClimatePresetGroup",
+                    Style = climateStyle,
+                    Content = format.FormatTemperature(preset, decimals: 0),
+                    // No reported temperature pre-checks no preset: the steppers' 21-degree
+                    // starting point must not dress up as a reader's saved choice.
+                    IsChecked = shownTemperature is { } shown && Math.Abs(shown - preset) < 0.25,
+                    IsEnabled = climateEnabled
+                };
+                button.Click += (_, _) => saveClimateTemperature?.Invoke(preset);
+                AutomationProperties.SetName(button,
+                    Localized("PlanSetClimatePreset", "Set target to {0}",
+                        format.FormatTemperature(preset, decimals: 0)));
+                ClimatePresets.Children.Add(button);
+            }
         }
 
         var temperatures = new List<string>();
@@ -3535,9 +3717,12 @@ public sealed partial class PlanPage : Page
             ? Visibility.Visible : Visibility.Collapsed;
 
         var status = new List<string>();
-        status.Add(climateState.Active
-            ? Localized("PlanClimateActive", "Climate active")
-            : Localized("PlanClimateInactive", "Climate off"));
+        // An all-missing climate reading must not claim the climate is off.
+        status.Add(!PlanClimateDisplayRules.StatusReported(climateState)
+            ? AvailabilityReason(TabEditorReason.NotReported)
+            : climateState.Active
+                ? Localized("PlanClimateActive", "Climate active")
+                : Localized("PlanClimateInactive", "Climate off"));
         if (climateState.Active && climateState.MinutesRemaining is { } remaining && remaining > 0)
         {
             status.Add(Localized("PlanClimateRemaining", "{0} min remaining", remaining));
@@ -3837,6 +4022,21 @@ public sealed partial class PlanPage : Page
             PlanPlannerNotice.DemandCapNoData => Localized(
                 "PlanPlannerStatus.DemandCapNoData",
                 "No window fits the household cap with the meter data available."),
+            PlanPlannerNotice.AlreadyAtTarget =>
+                string.IsNullOrWhiteSpace(applied.NoticeArgument)
+                    ? Localized(
+                        "PlanPlannerStatus.AtTarget",
+                        "Battery is already at the charge target — no charge needed")
+                    : Localized(
+                        "PlanPlannerStatus.AtTargetPercent",
+                        "Battery is already at the {0} charge target — no charge needed",
+                        applied.NoticeArgument),
+            PlanPlannerNotice.ChargingDetailsOff => Localized(
+                "PlanPlannerStatus.ChargingDetailsOff",
+                "Turn on Charging details in Settings to see a charging window."),
+            PlanPlannerNotice.HomeAssistantOwnsCharging => Localized(
+                "PlanPlannerStatus.HomeAssistantOwns",
+                "Home Assistant is running this car's charging plan — the local planner is paused."),
             _ => null
         };
     }

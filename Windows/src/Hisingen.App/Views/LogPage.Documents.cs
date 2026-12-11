@@ -109,6 +109,42 @@ public sealed partial class LogPage
     }
 
     /// <summary>
+    /// Streams a dataset export (JSON, text or GPX fallback, in the exporter's format) straight
+    /// to the picked file. The audited writer audits every rendered line before writing any of
+    /// it, and the file service does not open the picked file until the first bytes are
+    /// written, so a blocked export leaves that file untouched and a cancelled picker opens
+    /// nothing. This is the streaming entry point for the Log page's text-format saves.
+    /// </summary>
+    internal Task<(bool Done, string? Error)> SaveStreamingDatasetExportAsync(
+        HistoryExporter exporter,
+        HistoryDataset dataset,
+        string name,
+        string label,
+        string extension)
+    {
+        ArgumentNullException.ThrowIfNull(exporter);
+        ArgumentNullException.ThrowIfNull(dataset);
+        return LogExportFileService.SaveTextStreamingAsync(
+            WindowHandle, name, label, extension,
+            writer => exporter.WriteAudited(writer, dataset));
+    }
+
+    /// <summary>The trip-row counterpart of <see cref="SaveStreamingDatasetExportAsync"/>.</summary>
+    internal Task<(bool Done, string? Error)> SaveStreamingTripExportAsync(
+        HistoryExporter exporter,
+        IEnumerable<HistoryExportRow> rows,
+        string name,
+        string label,
+        string extension)
+    {
+        ArgumentNullException.ThrowIfNull(exporter);
+        ArgumentNullException.ThrowIfNull(rows);
+        return LogExportFileService.SaveTextStreamingAsync(
+            WindowHandle, name, label, extension,
+            writer => exporter.WriteAudited(writer, rows));
+    }
+
+    /// <summary>
     /// Writes a full local-data backup through the host's existing backup action. Without a host
     /// path the page routes to Settings' Local data destination, which owns the same action.
     /// </summary>

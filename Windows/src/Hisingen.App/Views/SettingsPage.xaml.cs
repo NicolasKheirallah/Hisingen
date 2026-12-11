@@ -127,6 +127,28 @@ public sealed partial class SettingsPage : UserControl
             args.Handled = true;
         };
         KeyboardAccelerators.Add(quickSearch);
+        DetailScroll.GotFocus += OnDetailGotFocus;
+    }
+
+    /// <summary>
+    /// A tabbable detail row below the fold must scroll into view when keyboard focus
+    /// lands on it; the detail ScrollViewer does not guarantee that on its own. Any
+    /// focused element already visible is unaffected (BringIntoView no-ops), matching
+    /// the StartBringIntoView pattern OpenSettingsRow uses for its anchors.
+    /// </summary>
+    private void OnDetailGotFocus(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (e.OriginalSource is UIElement focused)
+            {
+                focused.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+            }
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("settings-focus-scroll", exception);
+        }
     }
 
     /// <summary>
@@ -1195,15 +1217,6 @@ public sealed partial class SettingsPage : UserControl
         transferStatus.Visibility = Visibility.Visible;
     }
 
-    private UIElement ToggleRow(string label, PreferenceDescriptor<bool> descriptor, string note)
-    {
-        var toggle = new ToggleSwitch { IsOn = preferences.Get(descriptor) };
-        AutomationProperties.SetName(toggle, label);
-        AutomationProperties.SetHelpText(toggle, note);
-        toggle.Toggled += (_, _) => preferences.Set(descriptor, toggle.IsOn);
-        return Row(label, toggle, note);
-    }
-
     private static Grid Row(string label, FrameworkElement control, string? note = null)
     {
         var text = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
@@ -1565,8 +1578,10 @@ public sealed partial class SettingsPage : UserControl
         resetDialogOpen = true;
         try
         {
+            // The prompt count must never understate the deletion: count with the exact
+            // predicate ResetTransferable deletes by, not the narrower Domain-only scope.
             var count = await Task.Run(() =>
-                preferences.Keys(PreferenceScope.Global).Count(SettingsResetScope.IsResettable));
+                preferences.Keys(PreferenceScope.Global).Count(PreferenceKeys.IsTransferable));
             var dialog = new ContentDialog
             {
                 XamlRoot = XamlRoot,

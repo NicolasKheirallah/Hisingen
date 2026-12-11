@@ -223,7 +223,7 @@ public sealed partial class App
         if (data.Trips is { } trips)
         {
             var at = trips.ReportedAt;
-            var odometer = Number(reading, VolvoProvider.OdometerKey) ?? trips.OdometerKm ?? fallbackOdometerKm;
+            var odometer = Number(reading, VolvoProvider.OdometerKey, "odometer") ?? trips.OdometerKm ?? fallbackOdometerKm;
             var manualSpeed = trips.ManualSpeedKmH
                 ?? (Number(reading, "averageSpeedKmh") is { } manualAverage ? (int)manualAverage : null);
             var automaticSpeed = trips.AutomaticSpeedKmH

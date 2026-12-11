@@ -108,14 +108,17 @@ public sealed partial class App
         {
             StartupLog.Write("cli-forward", exception);
             using var replyTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-            _ = await CliReplySender.SendAsync(
+            if (!await CliReplySender.SendAsync(
                 replyPipe,
                 new CliReply(
                     (int)CliEntryPoint.ExitCode.UnknownOutcome,
                     string.Empty,
                     Localized("CliHandoffInterrupted",
                         "The app could not confirm the command outcome. Check it before trying again.")),
-                replyTimeout.Token);
+                replyTimeout.Token))
+            {
+                StartupLog.Write("cli-reply", new IOException("The waiting launch closed its reply."));
+            }
         }
         finally
         {

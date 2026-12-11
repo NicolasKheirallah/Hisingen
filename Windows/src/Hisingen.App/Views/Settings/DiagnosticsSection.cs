@@ -174,11 +174,10 @@ public sealed class DiagnosticsSection
     private void RebuildLog()
     {
         entries.Children.Clear();
-        var lines = apiLog?.Invoke() ?? Array.Empty<string>();
-        if (lines.Count == 0 && ApiRequestLog.Current is { } live)
-        {
-            lines = live.Lines;
-        }
+        // The live redacted ring is authoritative: the host-supplied list is a snapshot
+        // taken when services were attached, so preferring it can freeze this inspector
+        // on stale lines. Fall back to the supplied lines only when no ring is installed.
+        var lines = ApiRequestLog.Current?.Lines ?? apiLog?.Invoke() ?? Array.Empty<string>();
 
         var query = filter.Text.Trim();
         var filtered = lines

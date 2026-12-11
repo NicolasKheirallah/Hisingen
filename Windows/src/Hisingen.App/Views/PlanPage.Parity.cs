@@ -499,12 +499,20 @@ public sealed partial class PlanPage
         return null;
     }
 
+    /// <summary>The live power's source: the producer stamps the wallbox's report time on
+    /// wallbox power and leaves car power unstamped, so the stamp is the source marker.</summary>
+    internal static string LiveBandPowerSource(PlanLiveCharging live) =>
+        live.PowerReportedAt is null
+            ? Localized("PlanLiveBandCarSource", "Car")
+            : Localized("PlanLiveBandWallboxSource", "Wallbox");
+
     private string LiveChargingBandSuffix()
     {
         var parts = new List<string>();
-        if (planLiveCharging?.PowerKw is { } power && power > 0)
+        if (planLiveCharging is { } live && live.PowerKw is { } power && power > 0)
         {
             parts.Add(power.ToString("0.#", CultureInfo.CurrentCulture) + " kW");
+            parts.Add(LiveBandPowerSource(live));
         }
 
         if (planLiveCharging?.SessionEnergyKwh is { } energy && energy > 0)

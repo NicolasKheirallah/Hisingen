@@ -152,6 +152,194 @@ internal static class HistoryChartRendering
         return ticks.Distinct().ToArray();
     }
 
+    /// <summary>
+    /// Indexes of the axis labels to draw when ticks are closer than <paramref name="minimumGap"/>
+    /// pixels apart. Labels thin greedily along the axis, but the first and last labels are always
+    /// kept (an interior label is dropped instead so the ends stay the required minimum apart).
+    /// Returned indexes follow the input order, which may run either way along the axis.
+    /// </summary>
+    public static IReadOnlyList<int> LabelIndexesToShow(
+        IReadOnlyList<double> labelPositions,
+        double minimumGap = 16)
+    {
+        ArgumentNullException.ThrowIfNull(labelPositions);
+        if (labelPositions.Count == 0 || minimumGap <= 0 || !double.IsFinite(minimumGap))
+        {
+            return Enumerable.Range(0, labelPositions.Count).ToArray();
+        }
+
+        var order = Enumerable.Range(0, labelPositions.Count)
+            .OrderBy(index => labelPositions[index])
+            .ThenBy(index => index)
+            .ToList();
+        var kept = new List<int>();
+        foreach (var index in order)
+        {
+            if (kept.Count == 0 || labelPositions[index] - labelPositions[kept[^1]] >= minimumGap)
+            {
+                kept.Add(index);
+            }
+        }
+
+        var last = order[^1];
+        if (kept[^1] != last)
+        {
+            while (kept.Count > 1 && labelPositions[last] - labelPositions[kept[^1]] < minimumGap)
+            {
+                kept.RemoveAt(kept.Count - 1);
+            }
+
+            kept.Add(last);
+        }
+
+        kept.Sort();
+        return kept;
+    }
+
+    /// <summary>
+    /// Index of the value in an ascending <paramref name="sortedValues"/> nearest to
+    /// <paramref name="target"/>, or -1 for an empty set or a non-finite target. Targets outside
+    /// the value range clamp to the first or last index, so a pointer anywhere inside the plot
+    /// always resolves to a displayed point instead of a dead zone. Ties take the lower index.
+    /// Pointer positions from WinUI are already in device-independent units relative to the
+    /// element (the framework applies DPI and any ancestor render transform), so callers convert
+    /// with <see cref="DataValueForPosition"/> in the same unit space the plot was drawn in;
+    /// no physical-pixel scaling belongs here.
+    /// </summary>
+    public static int NearestIndex(IReadOnlyList<double> sortedValues, double target)
+    {
+        ArgumentNullException.ThrowIfNull(sortedValues);
+        if (sortedValues.Count == 0 || !double.IsFinite(target))
+        {
+            return -1;
+        }
+
+        if (sortedValues.Count == 1)
+        {
+            return double.IsFinite(sortedValues[0]) ? 0 : -1;
+        }
+
+        // Lower bound: first index whose value is >= target (non-finite values sort last).
+        var low = 0;
+        var high = sortedValues.Count;
+        while (low < high)
+        {
+            var middle = low + (high - low) / 2;
+            if (sortedValues[middle] < target)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle;
+            }
+        }
+
+        var best = -1;
+        var bestDistance = double.PositiveInfinity;
+        foreach (var candidate in new[] { low - 1, low })
+        {
+            if (candidate < 0 || candidate >= sortedValues.Count)
+            {
+                continue;
+            }
+
+            var value = sortedValues[candidate];
+            if (!double.IsFinite(value))
+            {
+                continue;
+            }
+
+            var distance = Math.Abs(value - target);
+            if (distance < bestDistance)
+            {
+                best = candidate;
+                bestDistance = distance;
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>
+    /// Converts a pointer position to a data value on a linear axis, clamping the position to
+    /// the plot rectangle first. A degenerate plot or axis yields the axis minimum.
+    /// </summary>
+    public static double DataValueForPosition(
+        double position,
+        double plotLeft,
+        double plotWidth,
+        double minimum,
+        double maximum)
+    {
+        if (!double.IsFinite(minimum) || !double.IsFinite(maximum) || maximum <= minimum)
+        {
+            return double.IsFinite(minimum) ? minimum : 0;
+        }
+
+        if (!double.IsFinite(position) || !double.IsFinite(plotLeft)
+            || !double.IsFinite(plotWidth) || plotWidth <= 0)
+        {
+            return minimum;
+        }
+
+        var fraction = Math.Clamp((position - plotLeft) / plotWidth, 0d, 1d);
+        return minimum + fraction * (maximum - minimum);
+    }
+
+    /// <summary>The plot position of a data value, clamped to the plot rectangle.</summary>
+    public static double PositionForDataValue(
+        double value,
+        double plotLeft,
+        double plotWidth,
+        double minimum,
+        double maximum)
+    {
+        if (!double.IsFinite(minimum) || !double.IsFinite(maximum) || maximum <= minimum
+            || !double.IsFinite(plotLeft) || !double.IsFinite(plotWidth) || plotWidth <= 0)
+        {
+            return double.IsFinite(plotLeft) ? plotLeft : 0;
+        }
+
+        if (!double.IsFinite(value))
+        {
+            return plotLeft;
+        }
+
+        var fraction = Math.Clamp((value - minimum) / (maximum - minimum), 0d, 1d);
+        return plotLeft + fraction * plotWidth;
+    }
+
+    /// <summary>
+    /// The contiguous range of indexes in an ascending list sharing the value at
+    /// <paramref name="index"/>. Multi-series charts plot several series at one X (same
+    /// timestamp or bucket); hover must report every series in the group, not whichever point
+    /// happened to sort first at that X.
+    /// </summary>
+    public static (int Start, int Count) EqualValueRange(IReadOnlyList<double> sortedValues, int index)
+    {
+        ArgumentNullException.ThrowIfNull(sortedValues);
+        if ((uint)index >= (uint)sortedValues.Count)
+        {
+            return (0, 0);
+        }
+
+        var value = sortedValues[index];
+        var start = index;
+        while (start > 0 && sortedValues[start - 1] == value)
+        {
+            start--;
+        }
+
+        var end = index;
+        while (end + 1 < sortedValues.Count && sortedValues[end + 1] == value)
+        {
+            end++;
+        }
+
+        return (start, end - start + 1);
+    }
+
     public static IReadOnlyList<IReadOnlyList<HistoryChartPoint>> Segments(
         IEnumerable<HistoryChartPoint> source,
         double? maxGapX)

@@ -1027,8 +1027,10 @@ public sealed partial class CarPage : Page
     };
 
     /// <summary>
-    /// Six figures in a fixed order. A figure the car did not report reads "Unavailable" rather than
-    /// leaving the grid short, and a withheld registration reads "Withheld", never a zero.
+    /// Six figures in a fixed order. A figure resolves from the factory build first, then from
+    /// the detail cards and provider equipment rows the sections below draw; a figure no source
+    /// reported is left out rather than drawn as "Unavailable" beside sections that do carry
+    /// exterior and powertrain data. A withheld registration reads "Withheld", never a zero.
     /// </summary>
     private void RebuildSpecFigures()
     {
@@ -1039,43 +1041,111 @@ public sealed partial class CarPage : Page
         }
 
         var build = Build;
-        var unavailable = CarInfoText.Unavailable;
-        var registration = PrivacyRedactionEnabled
+
+        string? registration = PrivacyRedactionEnabled
             ? Text("Car.Info.Withheld", "Withheld")
-            : FigureValue(IdentityProjection.Registration);
+            : NonBlank(IdentityProjection.Registration);
+        if (registration is not null)
+        {
+            specFigures.Add(new CarSpecFigure(registration, Text("CarFigureRegistration.Text", "Registration")));
+        }
 
-        var batteryUsable = (details?.ConfiguredUsableBatteryCapacityKwh ?? details?.HealthState?.ReportedBatteryCapacityKwh) is { } capacity
-            ? string.Format(CultureInfo.CurrentCulture, "{0:0.#} kWh", capacity)
-            : unavailable;
+        if (FeatureEnabled(AppFeature.BatteryDiagnostics))
+        {
+            var battery = (details?.ConfiguredUsableBatteryCapacityKwh ?? details?.HealthState?.ReportedBatteryCapacityKwh) is { } capacity
+                ? string.Format(CultureInfo.CurrentCulture, "{0:0.#} kWh", capacity)
+                : details?.RatedBatteryCapacityKwh is { } rated
+                    ? string.Format(CultureInfo.CurrentCulture, "{0:0.#} kWh", rated)
+                    : null;
+            var batteryLabel = (details?.ConfiguredUsableBatteryCapacityKwh ?? details?.HealthState?.ReportedBatteryCapacityKwh) is not null
+                ? Text("CarFigureBattery.Text", "Battery, usable")
+                : Text("CarFigureRatedBattery", "Battery capacity");
+            if (battery is not null)
+            {
+                specFigures.Add(new CarSpecFigure(battery, batteryLabel));
+            }
+        }
 
-        var batteryFigureEnabled = FeatureEnabled(AppFeature.BatteryDiagnostics);
+        // Power: the build's engine power where a provider reports it (Volvo specifications),
+        // otherwise a labelled power row from the supplied powertrain/equipment detail. A
+        // charging-power or motor-type word is never substituted for engine power.
+        var power = build?.EnginePowerKw is { } kilowatts
+            ? string.Format(CultureInfo.CurrentCulture, "{0:0} kW", kilowatts)
+            : FigureFromCard("powertrain", "power") ?? FigureFromEquipment("power");
+        if (power is not null)
+        {
+            specFigures.Add(new CarSpecFigure(power, Text("CarFigurePower.Text", "Power")));
+        }
+
         var odometer = details?.Warranty?.OdometerKm is { } km
             ? format.FormatDistance(km, decimals: 0)
             : details?.Card("trip-computer")?.Rows
-                .FirstOrDefault(row => row.Label.Contains("odometer", StringComparison.OrdinalIgnoreCase))?.Value
-              ?? unavailable;
-
-        var power = build?.EnginePowerKw is { } kilowatts
-            ? string.Format(CultureInfo.CurrentCulture, "{0:0} kW", kilowatts)
-            : unavailable;
-
-        specFigures.Add(new CarSpecFigure(registration, Text("CarFigureRegistration.Text", "Registration")));
-        if (batteryFigureEnabled)
+                .FirstOrDefault(row => row.Label.Contains("odometer", StringComparison.OrdinalIgnoreCase))?.Value;
+        if (odometer is not null)
         {
-            if (batteryUsable != unavailable)
-                specFigures.Add(new CarSpecFigure(batteryUsable, Text("CarFigureBattery.Text", "Battery, usable")));
-            else if (details?.RatedBatteryCapacityKwh is { } rated)
-                specFigures.Add(new CarSpecFigure(string.Format(CultureInfo.CurrentCulture, "{0:0.#} kWh", rated),
-                    Text("CarFigureRatedBattery", "Battery capacity")));
+            specFigures.Add(new CarSpecFigure(odometer, Text("CarFigureOdometer.Text", "Odometer")));
         }
-        specFigures.Add(new CarSpecFigure(power, Text("CarFigurePower.Text", "Power")));
-        specFigures.Add(new CarSpecFigure(odometer, Text("CarFigureOdometer.Text", "Odometer")));
-        specFigures.Add(new CarSpecFigure(FigureValue(build?.ExteriorColour), Text("CarFigureExterior.Text", "Exterior")));
-        specFigures.Add(new CarSpecFigure(FigureValue(build?.DriveType), Text("CarFigureDrive.Text", "Drive")));
+
+        // Exterior: the build's colour where reported, otherwise a labelled colour/paint row
+        // from the exterior card or provider equipment. Doors and driver side stay in the
+        // section; they are not dressed up as the exterior-colour figure.
+        var exterior = NonBlank(build?.ExteriorColour)
+            ?? FigureFromCard("exterior", "colour", "color", "paint")
+            ?? FigureFromEquipment("colour", "color", "paint");
+        if (exterior is not null)
+        {
+            specFigures.Add(new CarSpecFigure(exterior, Text("CarFigureExterior.Text", "Exterior")));
+        }
+
+        var drive = NonBlank(build?.DriveType)
+            ?? FigureFromCard("powertrain", "drive")
+            ?? FigureFromEquipment("drivetrain", "drive type");
+        if (drive is not null)
+        {
+            specFigures.Add(new CarSpecFigure(drive, Text("CarFigureDrive.Text", "Drive")));
+        }
     }
 
-    private static string FigureValue(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? CarInfoText.Unavailable : value.Trim();
+    private static string? NonBlank(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>The first supplied card value whose label names the figure, when the card reported one.</summary>
+    private string? FigureFromCard(string cardId, params string[] labelFragments)
+    {
+        var card = details?.Card(cardId);
+        if (card is null)
+        {
+            return null;
+        }
+
+        foreach (var row in card.Rows)
+        {
+            if (row.Value is not null
+                && labelFragments.Any(fragment =>
+                    row.Label.Contains(fragment, StringComparison.OrdinalIgnoreCase)))
+            {
+                return row.Value.Trim();
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The first provider equipment value whose title names the figure, when reported.</summary>
+    private string? FigureFromEquipment(params string[] titleFragments)
+    {
+        foreach (var field in EquipmentDetails())
+        {
+            if (!string.IsNullOrWhiteSpace(field.Value)
+                && titleFragments.Any(fragment =>
+                    field.Title.Contains(fragment, StringComparison.OrdinalIgnoreCase)))
+            {
+                return field.Value.Trim();
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// Three figures a line in the identity column, two when it is narrow, each with a 16 DIP

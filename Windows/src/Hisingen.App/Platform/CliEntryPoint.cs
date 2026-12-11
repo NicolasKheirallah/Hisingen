@@ -159,9 +159,12 @@ public static class CliEntryPoint
                 command, dispatcher, output, error).ConfigureAwait(false);
             return (int)ExitCode.ConfirmationRequired;
         }
-        catch (Exception)
+        catch (Exception exception)
         {
-            // The exception can carry a token, a URL or a local path: report only a fixed sentence.
+            // The exception can carry a token, a URL or a local path: report only a fixed sentence
+            // to the caller. StartupLog sanitizes the message (paths, credentials and long tokens
+            // are masked) before it reaches a log, and the request itself is never logged.
+            StartupLog.Write("cli-run", exception);
             await WriteAsync(
                 json, ReportStatus.Failure, "The command could not be completed.",
                 command, dispatcher, output, error).ConfigureAwait(false);
@@ -437,11 +440,22 @@ internal sealed class CliCommandHost : IDisposable
 
     private static string Identifier(string key, string fallback) => key;
 
+    private static readonly TimeSpan DisposeTimeout = TimeSpan.FromSeconds(2);
+
     private readonly Func<string[], string, CancellationToken, Task> dispatch;
     private readonly CancellationTokenSource cancellation = new();
     private readonly TaskCompletionSource<bool> ready =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Task worker;
+
+    // Guards the dispose bookkeeping below. Never held while cancelling, waiting, or
+    // disposing the token source, so continuations that take it cannot deadlock Dispose.
+    private readonly object dispatchGate = new();
+    private int inFlightDispatches;
+    private bool disposeRequested;
+    private bool cancelRequested;
+    private bool workerStopped;
+    private bool cancellationDisposed;
 
     private CliCommandHost(Func<string[], string, CancellationToken, Task> dispatch)
     {
@@ -502,19 +516,78 @@ internal sealed class CliCommandHost : IDisposable
             ready.TrySetResult(false);
             throw;
         }
+        finally
+        {
+            lock (dispatchGate)
+            {
+                workerStopped = true;
+            }
+
+            DisposeCancellationIfDrained();
+        }
     }
 
     private async Task DispatchAsync(Wire request)
     {
+        // Counted synchronously before the delegate can touch the token; once disposal is
+        // requested no new dispatch starts, so a late start cannot outlive the source.
+        lock (dispatchGate)
+        {
+            if (disposeRequested)
+            {
+                return;
+            }
+
+            inFlightDispatches++;
+        }
+
         try
         {
             await dispatch(request.Arguments.ToArray(), request.ReplyPipe, cancellation.Token)
                 .ConfigureAwait(false);
         }
-        catch (Exception)
+        catch (Exception exception)
         {
             // Dispatch reports its own bounded reply. A malformed or cancelled request never
-            // escapes this background worker.
+            // escapes this background worker, but the failure is logged (sanitized by
+            // StartupLog) instead of vanishing silently.
+            StartupLog.Write("cli-host-dispatch", exception);
+        }
+        finally
+        {
+            lock (dispatchGate)
+            {
+                inFlightDispatches--;
+                Monitor.PulseAll(dispatchGate);
+            }
+
+            DisposeCancellationIfDrained();
+        }
+    }
+
+    /// <summary>
+    /// Disposes the token source only once cancellation was requested, the worker stopped,
+    /// and no dispatch can still touch the token. Called by Dispose and by whichever of
+    /// the worker or the last dispatch finishes after a timed-out Dispose gave up waiting.
+    /// </summary>
+    private void DisposeCancellationIfDrained()
+    {
+        bool shouldDispose;
+        lock (dispatchGate)
+        {
+            shouldDispose = cancelRequested
+                && workerStopped
+                && inFlightDispatches == 0
+                && !cancellationDisposed;
+            if (shouldDispose)
+            {
+                cancellationDisposed = true;
+            }
+        }
+
+        if (shouldDispose)
+        {
+            cancellation.Dispose();
         }
     }
 
@@ -564,11 +637,35 @@ internal sealed class CliCommandHost : IDisposable
 
     public void Dispose()
     {
+        bool firstDispose;
+        lock (dispatchGate)
+        {
+            firstDispose = !disposeRequested;
+            disposeRequested = true;
+        }
+
+        if (!firstDispose)
+        {
+            return;
+        }
+
         cancellation.Cancel();
+        lock (dispatchGate)
+        {
+            cancelRequested = true;
+        }
+
         ready.TrySetResult(false);
+        var deadline = DateTime.UtcNow.Add(DisposeTimeout);
         try
         {
-            if (!worker.Wait(TimeSpan.FromSeconds(2)))
+            var remaining = deadline - DateTime.UtcNow;
+            if (remaining > TimeSpan.Zero)
+            {
+                _ = worker.Wait(remaining);
+            }
+
+            if (!worker.IsCompleted)
             {
                 StartupLog.Write("cli-host-stop", new TimeoutException(
                     "The command listener did not stop on time."));
@@ -578,10 +675,32 @@ internal sealed class CliCommandHost : IDisposable
         {
             StartupLog.Write("cli-host-stop", exception.GetBaseException());
         }
-        finally
+
+        bool drained;
+        lock (dispatchGate)
         {
-            cancellation.Dispose();
+            while (inFlightDispatches > 0)
+            {
+                var remaining = deadline - DateTime.UtcNow;
+                if (remaining <= TimeSpan.Zero || !Monitor.Wait(dispatchGate, remaining))
+                {
+                    break;
+                }
+            }
+
+            drained = inFlightDispatches == 0;
         }
+
+        if (!drained)
+        {
+            StartupLog.Write("cli-host-stop", new TimeoutException(
+                "A command dispatch did not stop on time."));
+        }
+
+        // Disposes the source when drained. When anything is still running the source is
+        // left alive: the worker's or last dispatch's finally disposes it via the same
+        // check, since no one may touch a disposed token in the meantime.
+        DisposeCancellationIfDrained();
     }
 
     private sealed record Wire(string ReplyPipe, IReadOnlyList<string> Arguments);

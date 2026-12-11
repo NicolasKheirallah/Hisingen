@@ -55,7 +55,10 @@ public sealed partial class App
             FuelLevelPercent: fuel,
             IsLocked: exterior ? NowTelemetry.Flag(reading, NowTelemetry.Locked) : null,
             Openings: exterior ? NowTelemetry.Openings.Select(key => NowTelemetry.Opening(reading, key)).ToArray() : null,
-            ReportedWarnings: features.Contains(NowFeatureFlag.VehicleHealth) ? reportedWarnings : null,
+            // Same Health||Tyres gate as the warnings producer and the software check below,
+            // so a service row is trusted whichever card carries it.
+            ReportedWarnings: (features.Contains(NowFeatureFlag.VehicleHealth)
+                || features.Contains(NowFeatureFlag.TyreAndWarnings)) ? reportedWarnings : null,
             Warnings: warnings,
             LowBatteryThreshold: LowBatteryLimit(),
             IsCached: isCached,
@@ -93,32 +96,16 @@ public sealed partial class App
             or (int)NowTyreWarning.High or (int)NowTyreWarning.SensorFault;
 
     /// <summary>
-    /// A cached copy or a reading older than the shared freshness window is an attention fact.
-    /// An absent snapshot says nothing here; the page already has its own empty state.
+    /// A cached copy is an attention fact, and so is a reading the shared projection helper
+    /// (<see cref="ReportStale"/>) judges stale: the newest of the battery and charging
+    /// report times inside the freshness window, with no report time at all counting as
+    /// stale even when the copy was just fetched. This is the same verdict the snapshot's
+    /// IsStale carries, so the attention line and the status line cannot disagree; the
+    /// per-check ages in <see cref="VehicleReadiness.Checks"/> stay separate. An absent,
+    /// uncached snapshot says nothing here; the page already has its own empty state.
     /// </summary>
-    private static bool FreshnessIsStale(ReadingSnapshot? reading, bool isCached, DateTimeOffset at)
-    {
-        if (isCached)
-        {
-            return true;
-        }
-
-        if (reading is not { } current)
-        {
-            return false;
-        }
-
-        return OldAt(current.FetchedAt)
-            || OldAt(ReadingTime(current, "reportedAtUnixSeconds"))
-            || OldAt(ReadingTime(current, "chargingReportedAtUnixSeconds"))
-            || OldAt(ReadingTime(current, "fuelReportedAtUnixSeconds"))
-            || OldAt(ReadingTime(current, "locksReportedAtUnixSeconds"))
-            || OldAt(ReadingTime(current, "openingsReportedAtUnixSeconds"))
-            || OldAt(ReadingTime(current, "healthReportedAtUnixSeconds"));
-
-        bool OldAt(DateTimeOffset? stamp) => stamp is { } instant
-            && at - instant > VehicleFreshness.MaximumAge;
-    }
+    internal static bool FreshnessIsStale(ReadingSnapshot? reading, bool isCached, DateTimeOffset at) =>
+        isCached || (reading is not null && ReportStale(reading, at));
 
     /// <summary>The readiness line names each reported verdict; an unreported row says so.</summary>
     private string? ReadinessTextOf(IReadOnlyList<ReadinessCheck> checks)
@@ -133,9 +120,15 @@ public sealed partial class App
             ? null
             : string.Join(" · ", available.Select(check =>
                 Localized("NowReadiness." + check.Id, ReadinessLabel(check.Id)) + ": "
-                + (check.Status == ReadinessStatus.Attention
-                    ? Localized("NowReadinessStatus.Attention", "needs attention")
-                    : Localized("NowReadinessStatus.Reported", "ready"))));
+                + (check.Status switch
+                {
+                    ReadinessStatus.Attention =>
+                        Localized("NowReadinessStatus.Attention", "needs attention"),
+                    // A partly reported set (openings today) is not a pass: it names what is missing.
+                    ReadinessStatus.Partial =>
+                        Localized("NowReadinessStatus.Partial", "partly reported"),
+                    _ => Localized("NowReadinessStatus.Reported", "ready")
+                })));
     }
 
     private static bool AttentionOnly(string id) => id is "tyres" or "software" or "freshness";
@@ -198,8 +191,18 @@ public sealed partial class App
     }
 
     /// <summary>
-    /// The checked age comes from the fetch; no separate vehicle report instant is carried by the
-    /// Windows reading, so the reported age is explicitly not reported rather than guessed.
+    /// The instant the freshness line reports as "Reported": the newest vehicle report time
+    /// (<see cref="NewestReportTime"/>), the same instant <see cref="ReportStale"/> judges.
+    /// A fresh charging report behind an old battery report therefore reads fresh here too,
+    /// in agreement with the snapshot's IsStale, instead of naming only the battery age.
+    /// </summary>
+    internal static DateTimeOffset? FreshnessReportedAt(ReadingSnapshot? reading) =>
+        NewestReportTime(reading);
+
+    /// <summary>
+    /// The checked age comes from the fetch, and the reported age from the newest vehicle
+    /// report time above; a reading with no report time shows only the checked age, while
+    /// <see cref="ReportStale"/> still judges it stale.
     /// </summary>
     private string FreshnessOf(ReadingSnapshot? reading, DateTimeOffset at)
     {
@@ -209,9 +212,9 @@ public sealed partial class App
         }
 
         var checkedAge = AgePhrase(current.FetchedAt, at);
-        return Number(current, "reportedAtUnixSeconds") is { } seconds
+        return FreshnessReportedAt(current) is { } reported
             ? Localized("NowFreshnessPattern", "Checked {0} · Reported {1}",
-                checkedAge, AgePhrase(DateTimeOffset.FromUnixTimeSeconds((long)seconds), at))
+                checkedAge, AgePhrase(reported, at))
             : Localized("NowFreshnessChecked", "Checked {0}", checkedAge);
     }
 

@@ -61,6 +61,13 @@ internal sealed class CompactPanelController
         panel.SettingsRequested += () => SettingsRequested?.Invoke();
         panel.QuickControlRequested += request => QuickControlRequested?.Invoke(request);
         panel.CarSelected += id => CarSelected?.Invoke(id);
+        panel.TabActivated += key =>
+        {
+            if (DelegatedTabKey(key) is { } destination)
+            {
+                TabActivated?.Invoke(destination);
+            }
+        };
     }
 
     /// <summary>The panel's refresh button or Try Again row; the App runs its normal refresh.</summary>
@@ -74,6 +81,27 @@ internal sealed class CompactPanelController
 
     /// <summary>A car chip was chosen, with the host's car id.</summary>
     public event Action<string>? CarSelected;
+
+    /// <summary>
+    /// A compact tab press that expands to the main window (Settings, a custom tab, or an
+    /// explicit "Open in app" affordance inside a tab) with its stored tab key as the
+    /// destination. The host expands the main window at that tab; the key is never dropped
+    /// on the way through this seam. Vehicle/Plan/Log/Car presses never raise this: they
+    /// switch content inside the panel.
+    /// </summary>
+    public event Action<string>? TabActivated;
+
+    /// <summary>
+    /// The built-in tabs the compact panel renders itself: Now (figures and the full control
+    /// catalog), Plan, Log and Car (read-only compact subsets). Settings and custom tabs have
+    /// no in-panel view and keep delegating to the main window at that tab.
+    /// </summary>
+    internal static bool SwitchesInPlaceTab(BuiltInTab? builtIn) =>
+        builtIn is BuiltInTab.Vehicle or BuiltInTab.Controls or BuiltInTab.History or BuiltInTab.Info;
+
+    /// <summary>The destination key a delegated tab press expands at, or null for a blank key.</summary>
+    internal static string? DelegatedTabKey(string? storageKey) =>
+        string.IsNullOrWhiteSpace(storageKey) ? null : storageKey.Trim();
 
     /// <summary>
     /// The floating panel was closed. The host disables its auto-show preference and stops
@@ -103,6 +131,57 @@ internal sealed class CompactPanelController
         Remember(anchor, iconBounds);
         return Apply(shell.OpenCompact());
     }
+
+    /// <summary>Whether the compact panel is the visible surface right now.</summary>
+    public bool CompactVisible => shell.CompactVisible;
+
+    /// <summary>Whether the expanded window is the visible surface right now.</summary>
+    public bool ExpandedVisible => shell.ExpandedVisible;
+
+    /// <summary>
+    /// The tray menu's compact row, as a toggle: while compact is visible it closes compact
+    /// through the normal close path; otherwise it opens compact at the tray anchor. This is
+    /// deliberately not <see cref="ShellViewModel.Toggle"/>: an explicit menu choice must not
+    /// be swallowed by the transient-close click guard that Toggle applies to tray clicks.
+    /// </summary>
+    public bool ToggleCompact(ShellPoint anchor, ShellRect iconBounds)
+    {
+        Remember(anchor, iconBounds);
+        return shell.CompactVisible ? Apply(shell.Close()) : Apply(shell.OpenCompact());
+    }
+
+    /// <summary>
+    /// Shell state captured when a deferred tray toggle fires in the tray icon. The App
+    /// captures it at fire time and replays it on dispatch; if another path opened the main
+    /// window (or closed/reopened a surface) while the toggle sat in the dispatch queue,
+    /// the token no longer matches and the stale toggle is dropped instead of displacing
+    /// the surface the reader just chose.
+    /// </summary>
+    public readonly record struct DeferredToggleToken(ShellSurface Surface, DateTimeOffset? LastActivation);
+
+    /// <summary>Captures the guard token for one deferred tray toggle.</summary>
+    public DeferredToggleToken CaptureDeferredToggleToken() => new(shell.Surface, shell.LastActivation);
+
+    /// <summary>
+    /// Runs the deferred tray toggle only when the shell is unchanged since
+    /// <paramref name="token"/> was captured. Returns false and changes nothing when another
+    /// surface or activation intervened.
+    /// </summary>
+    public bool ToggleDeferredIfUnchanged(
+        ShellPoint anchor, ShellRect iconBounds, DeferredToggleToken token)
+    {
+        if (!TokenMatches(token, shell.Surface, shell.LastActivation))
+        {
+            return false;
+        }
+
+        Remember(anchor, iconBounds);
+        return Apply(shell.Toggle());
+    }
+
+    internal static bool TokenMatches(
+        DeferredToggleToken token, ShellSurface surface, DateTimeOffset? lastActivation) =>
+        token.Surface == surface && token.LastActivation == lastActivation;
 
     public bool OpenExpanded() => Apply(shell.OpenExpanded());
 
@@ -201,6 +280,9 @@ internal sealed class CompactPanelController
         NowVehicleSnapshot? controls = null,
         IReadOnlyList<NowQuickControl>? selectedControls = null) =>
         panel.SetReadouts(readouts, intents, controls, selectedControls);
+
+    /// <summary>Supplies the read-only Plan/Log/Car tab models the panel draws in place.</summary>
+    public void SetTabData(CompactTabData? data) => panel.SetTabData(data);
 
     /// <summary>
     /// Projects a vehicle reading into panel readouts. A null reading is the no-car state. Must

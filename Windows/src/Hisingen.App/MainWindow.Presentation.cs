@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -38,6 +39,24 @@ public sealed partial class MainWindow
 {
     private bool carCommandPathWired;
 
+    // The Car/Plan/Log projection is coalesced here and drained at low dispatcher priority.
+    // Applying every page synchronously on the UI thread made a refresh (and the first layout
+    // after opening the panel) freeze the window: Log alone recomputes its whole history three
+    // times per snapshot. The visible shell and Now page still apply immediately below.
+    private readonly LatestPending<DeferredProjectionSnapshot> deferredProjection = new();
+
+    // Ordering guard (agent 77): the last presented scope/fetch stamp. A presentation for
+    // the same scope carrying a strictly older vehicle fetch than the one already shown
+    // is dropped, so a slow enrich of an older refresh can never overwrite a newer one.
+    private TripHistoryScope? lastPresentScope;
+    private DateTimeOffset? lastPresentFetchedAt;
+
+    internal static bool IsOlderPresentation(
+        TripHistoryScope? lastScope, DateTimeOffset? lastFetchedAt,
+        TripHistoryScope? candidateScope, DateTimeOffset? candidateFetchedAt) =>
+        candidateScope is not null && lastScope == candidateScope
+            && candidateFetchedAt is { } candidate && lastFetchedAt is { } last && candidate < last;
+
     /// <summary>
     /// Applies the host's one projection to every read surface. No page derives a value from the
     /// reading here: a missing field stays null and draws as Unavailable.
@@ -46,6 +65,36 @@ public sealed partial class MainWindow
     {
         try
         {
+            var candidateScope = snapshot.Result.Scope;
+            var candidateFetchedAt = snapshot.Result.Reading?.FetchedAt;
+            if (IsOlderPresentation(lastPresentScope, lastPresentFetchedAt, candidateScope, candidateFetchedAt))
+            {
+                try
+                {
+                    StartupLog.Info("projection-order", "skipped older present");
+                }
+                catch (Exception)
+                {
+                    // Ordering diagnostics must never change presentation behavior.
+                }
+
+                return;
+            }
+
+            if (candidateScope is not null)
+            {
+                if (candidateScope != lastPresentScope)
+                {
+                    lastPresentFetchedAt = candidateFetchedAt;
+                }
+                else if (candidateFetchedAt is not null)
+                {
+                    lastPresentFetchedAt = candidateFetchedAt;
+                }
+
+                lastPresentScope = candidateScope;
+            }
+
             if (themedVehicle != session?.SelectedScope())
             {
                 ApplyTheme();
@@ -77,8 +126,95 @@ public sealed partial class MainWindow
                 ApplyNow(now, snapshot.Now);
             }
 
-            var redact = (Application.Current as App)?.PrivacyRedactionEnabled ?? false;
-            var locationConsent = preferences?.Get(PreferenceKeys.PersistLocationHistory) ?? false;
+            if (!deferredProjection.Offer(CaptureDeferredProjection(snapshot)))
+            {
+                // A drain is already queued and will apply this latest snapshot when it runs.
+                return;
+            }
+
+            var queued = DispatcherQueue is { } queue
+                && queue.TryEnqueue(
+                    Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+                    DrainDeferredProjection);
+            if (!queued)
+            {
+                // No dispatcher to defer to (design time/tests): apply inline, as before.
+                deferredProjection.Clear();
+                DrainDeferredProjection();
+            }
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("session-projection", exception);
+        }
+    }
+
+    /// <summary>
+    /// Captures, synchronously at offer time, every live value the deferred drain would
+    /// otherwise read later: the selected scope, the preference-derived policies and prices,
+    /// the market slots and whether the command host was wired. A vehicle switch or a
+    /// settings change between the offer and the low-priority drain must not re-label this
+    /// snapshot's history, climate target or figures with the new car's context. The single
+    /// deliberate exception is the climate save callback's scope guard, which re-checks the
+    /// live selection at write time (a write must never land on the wrong car).
+    /// </summary>
+    private DeferredProjectionSnapshot CaptureDeferredProjection(ShellSnapshot snapshot)
+    {
+        var app = Application.Current as App;
+        var scope = session?.SelectedScope();
+        PreferencesStore? climatePreferences =
+            scope?.Provider == ProviderRegistry.PolestarProviderName ? preferences : null;
+        return DeferredProjectionSnapshot.Capture(
+            snapshot,
+            scope,
+            app?.PrivacyRedactionEnabled ?? false,
+            preferences?.Get(PreferenceKeys.PersistLocationHistory) ?? false,
+            AppDisplayPreferences.CreateFormatPolicy(preferences),
+            RatePolicy(),
+            preferences?.Get(PreferenceKeys.ElectricityPricePerKwh) ?? 0,
+            preferences?.Get(PreferenceKeys.ElectricityCurrencySymbol) ?? "SEK",
+            app?.PlannerMarketSlots() ?? [],
+            app?.PriceSlotsAreAllIn ?? false,
+            preferences?.Get(PreferenceKeys.HistorySampleRetentionDays),
+            climatePreferences?.Get(PreferenceKeys.RemoteClimateTemperature),
+            climatePreferences,
+            commandRouter is not null && ownerVerifier is not null && commandSink is not null);
+    }
+
+    /// <summary>
+    /// Applies the coalesced Car, Plan and Log projection at low priority, after the visible
+    /// shell has painted. Only the latest queued snapshot is applied, so overlapping refreshes
+    /// cannot stack up repeated full rebuilds behind a panel opening.
+    /// </summary>
+    private void DrainDeferredProjection()
+    {
+        // Timing is logged for every drain that applies a snapshot: a panel-open freeze left no
+        // log signature, so the next one must be diagnosable from duration + coalesced count.
+        // Logged from finally so a drain that throws is timed too; Info never throws (and the
+        // catch below guards it anyway), so timing cannot change drain behavior.
+        var stopwatch = Stopwatch.StartNew();
+        var coalescedOffers = 0;
+        var hasSnapshot = false;
+        long carMs = 0;
+        long planMs = 0;
+        long logMs = 0;
+        var sectionWatch = Stopwatch.StartNew();
+        try
+        {
+            var taken = deferredProjection.TakeWithCoalescedCount();
+            if (taken.Item is not { } captured)
+            {
+                return;
+            }
+
+            hasSnapshot = true;
+            coalescedOffers = taken.CoalescedOffers;
+
+            // Everything below reads the offer-time capture, never the live session or
+            // preferences: the drain may run after the selected car or a setting changed.
+            var snapshot = captured.Snapshot;
+            var redact = captured.PrivacyRedaction;
+            var locationConsent = captured.LocationConsent;
 
             if (FindPage<CarPage>() is { } car)
             {
@@ -98,8 +234,7 @@ public sealed partial class MainWindow
                     charging,
                     VehicleAvailabilityOf(reading));
                 car.ApplyFeatures(carFeatures);
-                car.ApplyCommandHost(
-                    commandRouter is not null && ownerVerifier is not null && commandSink is not null);
+                car.ApplyCommandHost(captured.CommandHostWired);
                 car.ApplyContext(
                     snapshot.SignedIn,
                     carFeatures.Count > 0,
@@ -109,9 +244,11 @@ public sealed partial class MainWindow
                 car.ApplySpecifications(snapshot.Specifications, snapshot.Build, snapshot.Now.ModelName);
                 car.ApplyPrivacy(redact);
                 car.ApplyDetails(snapshot.CarDetails);
-                car.ApplyLocationConsent(preferences?.Get(PreferenceKeys.PersistLocationHistory) ?? false);
+                car.ApplyLocationConsent(locationConsent);
             }
 
+            carMs = sectionWatch.ElapsedMilliseconds;
+            sectionWatch.Restart();
             if (FindPage<PlanPage>() is { } plan)
             {
                 plan.ApplyAvailability(
@@ -123,7 +260,7 @@ public sealed partial class MainWindow
                 plan.ApplyChargingFeature(
                     snapshot.EnabledFeatures.Contains(AppFeatures.Id(AppFeature.RemoteCharging)));
                 plan.SetDepartureEvaluator(when => (Application.Current as App)?.AssessDepartureAt(when));
-                plan.ApplyFormatPolicy(AppDisplayPreferences.CreateFormatPolicy(preferences));
+                plan.ApplyFormatPolicy(captured.FormatPolicy);
                 if (Application.Current is App scheduleApp)
                 {
                     plan.ConfigureScheduleActions(schedule => scheduleApp.MayChangePlanSchedule(schedule, false),
@@ -138,11 +275,14 @@ public sealed partial class MainWindow
                 plan.ApplyChargingActions(
                     chargingIntent?.Command == CommandCase.StartChargingOverride,
                     chargingIntent?.Command == CommandCase.StopChargingOverride);
-                var climateScope = session?.SelectedScope();
-                if (climateScope?.Provider == ProviderRegistry.PolestarProviderName && preferences is { } climatePreferences)
+                var climateScope = captured.Scope;
+                if (climateScope?.Provider == ProviderRegistry.PolestarProviderName
+                    && captured.ClimatePreferences is { } climatePreferences)
                 {
-                    plan.ConfigureClimateTemperature(climatePreferences.Get(PreferenceKeys.RemoteClimateTemperature), degrees =>
+                    plan.ConfigureClimateTemperature(captured.RemoteClimateTemperature, degrees =>
                     {
+                        // Write guard stays live on purpose: the temperature VALUE above is the
+                        // offer-time capture, but a save must never land after a vehicle switch.
                         if (session?.SelectedScope() != climateScope) return;
                         climatePreferences.Set(PreferenceKeys.RemoteClimateTemperature, degrees);
                         SettingsChanged?.Invoke();
@@ -163,6 +303,8 @@ public sealed partial class MainWindow
                 plan.ApplyPrivacyRedaction(redact);
             }
 
+            planMs = sectionWatch.ElapsedMilliseconds;
+            sectionWatch.Restart();
             if (FindPage<LogPage>() is { } log)
             {
                 log.ApplySamples(snapshot.History.Samples);
@@ -173,19 +315,18 @@ public sealed partial class MainWindow
                     log.ApplyHistoryReadError(error);
                 }
 
-                log.ApplyFormatPolicy(AppDisplayPreferences.CreateFormatPolicy(preferences));
+                log.ApplyFormatPolicy(captured.FormatPolicy);
                 log.ApplyCostPolicy(
-                    RatePolicy(),
-                    preferences?.Get(PreferenceKeys.ElectricityPricePerKwh) ?? 0,
-                    preferences?.Get(PreferenceKeys.ElectricityCurrencySymbol) ?? "SEK");
-                var application = Application.Current as App;
+                    captured.RatePolicy,
+                    captured.ElectricityPricePerKwh,
+                    captured.ElectricityCurrencySymbol);
                 log.ApplyPriceSlots(
-                    application?.PlannerMarketSlots() ?? [],
-                    application?.PriceSlotsAreAllIn ?? false);
-                log.HistoryRetentionDays = preferences?.Get(PreferenceKeys.HistorySampleRetentionDays);
+                    captured.PlannerMarketSlots,
+                    captured.PriceSlotsAreAllIn);
+                log.HistoryRetentionDays = captured.HistoryRetentionDays;
                 log.ApplyHistoryContext(new LogHistoryContext
                 {
-                    Vin = session?.SelectedScope()?.Vin,
+                    Vin = captured.Scope?.Vin,
                     VehicleName = snapshot.Build?.ModelName,
                     LocationConsent = locationConsent,
                     SessionDetails = snapshot.History.SessionDetails ?? [],
@@ -208,10 +349,29 @@ public sealed partial class MainWindow
                     StaleReason = snapshot.Now.FreshnessText
                 });
             }
+
+            logMs = sectionWatch.ElapsedMilliseconds;
         }
         catch (Exception exception)
         {
             StartupLog.Write("session-projection", exception);
+        }
+        finally
+        {
+            if (hasSnapshot)
+            {
+                try
+                {
+                    StartupLog.Info(
+                        "projection-drain",
+                        FormattableString.Invariant(
+                            $"durationMs={stopwatch.ElapsedMilliseconds} coalesced={coalescedOffers} carMs={carMs} planMs={planMs} logMs={logMs}"));
+                }
+                catch (Exception)
+                {
+                    // Timing must never add a failure to the drain path.
+                }
+            }
         }
     }
 
@@ -443,24 +603,31 @@ public sealed partial class MainWindow
             return;
         }
 
-        var request = new CommandRequest(
-            action.Command,
-            scope,
-            new Dictionary<string, string>(action.Parameters, StringComparer.Ordinal),
-            AppFeatures.Id(feature),
-            action.Command.ToString(),
-            RequiresConfirmation: false,
-            PreviousChargeTarget: PreviousChargeTargetFor(action.Command));
-        var sink = new DeliveryRecordingSink(commandSink);
-        car.ApplyCommandFeedback(action, Localized("Car.Command.Sending", "Sending..."));
         try
         {
+            var request = new CommandRequest(
+                action.Command,
+                scope,
+                new Dictionary<string, string>(action.Parameters, StringComparer.Ordinal),
+                AppFeatures.Id(feature),
+                action.Command.ToString(),
+                RequiresConfirmation: false,
+                PreviousChargeTarget: PreviousChargeTargetFor(action.Command));
+            var sink = new DeliveryRecordingSink(commandSink);
+            car.ApplyCommandFeedback(action, Localized("Car.Command.Sending", "Sending..."));
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             var result = await commandRouter.DispatchAsync(
                 request, ownerVerifier, sink, cancellationToken: timeout.Token);
             CommandCompleted?.Invoke(scope, result, request);
-            StartupLog.Write("car-command", new InvalidOperationException(
-                $"command {request.Case} -> {result.Status}"));
+            if (result.Status is not (CommandStatus.Delivered or CommandStatus.Observed))
+            {
+                StartupLog.Write("car-command", new InvalidOperationException(
+                    $"command {request.Case} -> {result.Status}"));
+            }
+            else
+            {
+                StartupLog.Info("car-command", $"command {request.Case} -> {result.Status}");
+            }
             if (session?.SelectedScope() == scope)
             {
                 var message = MessageFor(action.Command, result, sink.LastError, sink.LastStage);
@@ -489,5 +656,139 @@ public sealed partial class MainWindow
         var message = Localized(key, fallback);
         car.ApplyCommandFeedback(action, message);
         ShowCommandNotice(new CommandMessage(message));
+    }
+}
+
+/// <summary>
+/// The deferred Car/Plan/Log payload: one <see cref="ShellSnapshot"/> plus every live-derived
+/// value its drain reads, captured synchronously in <c>PresentSession</c> at offer time.
+/// Carrying the scope and the preference-derived values (format policy, rate policy, fixed
+/// price and currency, market slots, retention, climate temperature, location consent,
+/// redaction and command-host wiring) with the snapshot keeps a vehicle switch or a settings
+/// change between offer and drain from mixing the new context into the old car's data. The
+/// climate store reference is the save callback's write target only; its guard re-checks the
+/// live selection before writing.
+/// </summary>
+internal sealed record DeferredProjectionSnapshot(
+    ShellSnapshot Snapshot,
+    TripHistoryScope? Scope,
+    bool PrivacyRedaction,
+    bool LocationConsent,
+    FormatPolicy FormatPolicy,
+    ElectricityRatePolicy RatePolicy,
+    double ElectricityPricePerKwh,
+    string ElectricityCurrencySymbol,
+    IReadOnlyList<PlannerPriceSlot> PlannerMarketSlots,
+    bool PriceSlotsAreAllIn,
+    int? HistoryRetentionDays,
+    double? RemoteClimateTemperature,
+    PreferencesStore? ClimatePreferences,
+    bool CommandHostWired)
+{
+    /// <summary>
+    /// Builds the capture at offer time. The market slots are copied so a later refresh of the
+    /// cached series cannot mutate what this drain will price with.
+    /// </summary>
+    public static DeferredProjectionSnapshot Capture(
+        ShellSnapshot snapshot,
+        TripHistoryScope? scope,
+        bool privacyRedaction,
+        bool locationConsent,
+        FormatPolicy formatPolicy,
+        ElectricityRatePolicy ratePolicy,
+        double electricityPricePerKwh,
+        string electricityCurrencySymbol,
+        IReadOnlyList<PlannerPriceSlot> plannerMarketSlots,
+        bool priceSlotsAreAllIn,
+        int? historyRetentionDays,
+        double? remoteClimateTemperature,
+        PreferencesStore? climatePreferences,
+        bool commandHostWired) =>
+        new(
+            snapshot,
+            scope,
+            privacyRedaction,
+            locationConsent,
+            formatPolicy,
+            ratePolicy,
+            electricityPricePerKwh,
+            electricityCurrencySymbol,
+            plannerMarketSlots?.ToArray() ?? [],
+            priceSlotsAreAllIn,
+            historyRetentionDays,
+            remoteClimateTemperature,
+            climatePreferences,
+            commandHostWired);
+}
+
+/// <summary>
+/// One pending item, latest wins. <see cref="Offer"/> returns true only for the call that must
+/// queue the drain; later offers merely replace the pending item. Used on the UI thread, but
+/// guarded so a stray off-thread offer cannot tear the slot.
+/// </summary>
+internal sealed class LatestPending<T> where T : class
+{
+    private readonly object gate = new();
+    private T? pending;
+    private bool queued;
+
+    // Offers that replaced the pending item while a drain was already queued. Diagnostic
+    // only: counting them never changes which item is pending or when Offer queues a drain.
+    private int coalescedOffers;
+
+    public bool Offer(T item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        lock (gate)
+        {
+            pending = item;
+            if (queued)
+            {
+                coalescedOffers++;
+                return false;
+            }
+
+            queued = true;
+            return true;
+        }
+    }
+
+    public T? Take()
+    {
+        lock (gate)
+        {
+            var taken = pending;
+            pending = null;
+            queued = false;
+            coalescedOffers = 0;
+            return taken;
+        }
+    }
+
+    /// <summary>
+    /// Takes the pending item with the number of offers it coalesced (replaced it while queued)
+    /// since the last take. The count resets with the take; <see cref="Clear"/> keeps it, so the
+    /// inline fallback reports the offers coalesced into the item it then drains.
+    /// </summary>
+    public (T? Item, int CoalescedOffers) TakeWithCoalescedCount()
+    {
+        lock (gate)
+        {
+            var taken = pending;
+            var coalesced = coalescedOffers;
+            pending = null;
+            queued = false;
+            coalescedOffers = 0;
+            return (taken, coalesced);
+        }
+    }
+
+    /// <summary>Re-arms <see cref="Offer"/> without dropping the pending item (inline fallback).</summary>
+    public void Clear()
+    {
+        lock (gate)
+        {
+            queued = false;
+        }
     }
 }

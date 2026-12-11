@@ -61,6 +61,64 @@ public sealed record LogValueRow(
     public Visibility TrailingVisibility => Trailing.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 }
 
+/// <summary>
+/// The Log summary-card registration rules, kept free of controls so the gating and ordering
+/// can be verified with a fixture composition. A card draws only when the reader placed it on
+/// the Log tab, did not switch it off, and the selected group contains its section — All
+/// contains every section, a named group only its own (the Domain section mapping).
+/// </summary>
+public static class LogCompositionPlan
+{
+    public static bool IsComposed(TabComposition composition, TabItemId item)
+    {
+        var canonical = TabCatalog.Canonical(item);
+        return composition.Items(TabRef.History).Contains(canonical)
+            && composition.Shows(canonical, TabRef.History);
+    }
+
+    public static bool SummaryCardInGroup(HistoryGroup group, TabItemId id) => id switch
+    {
+        TabItemId.HistoryOverview => true,
+        TabItemId.HistoryChargingHistory => group.Contains("charging-history"),
+        TabItemId.HistoryMonth => group.Contains("month"),
+        TabItemId.HistoryDrivingPatterns => group.Contains("driving-patterns"),
+        TabItemId.HistoryEmissions => group.Contains("emissions"),
+        TabItemId.HistoryEfficiency or TabItemId.HistoryConsumption =>
+            group.Contains("efficiency") || group.Contains("consumption"),
+        TabItemId.HistoryTyrePressure => group.Contains("tyre-pressure"),
+        TabItemId.HistoryAirQuality => group.Contains("air-quality"),
+        TabItemId.HistoryBatteryHealth => group.Contains("battery-health"),
+        _ => false
+    };
+
+    /// <summary>The candidates in the reader's saved Log order; unplaced candidates keep their given order at the end.</summary>
+    public static IReadOnlyList<TabItemId> InCompositionOrder(
+        TabComposition composition, IEnumerable<TabItemId> candidates)
+    {
+        var wanted = candidates.Select(TabCatalog.Canonical).ToList();
+        var seen = new HashSet<TabItemId>();
+        var ordered = new List<TabItemId>();
+        foreach (var id in composition.Items(TabRef.History))
+        {
+            var canonical = TabCatalog.Canonical(id);
+            if (wanted.Contains(canonical) && seen.Add(canonical))
+            {
+                ordered.Add(canonical);
+            }
+        }
+
+        foreach (var canonical in wanted)
+        {
+            if (seen.Add(canonical))
+            {
+                ordered.Add(canonical);
+            }
+        }
+
+        return ordered;
+    }
+}
+
 /// <summary>One charging session as a table row: date, place, energy, time and price, in that order.</summary>
 public sealed record LogSessionRow(
     string Date,

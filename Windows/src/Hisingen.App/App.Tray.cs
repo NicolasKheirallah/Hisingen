@@ -29,6 +29,7 @@ using Hisingen.Domain.Trips;
 using Hisingen.Persistence.Trips;
 using System.Globalization;
 using System.Net.Http;
+using System.Reflection;
 using System.Net.NetworkInformation;
 using Windows.Graphics;
 using System.Runtime.InteropServices;
@@ -41,6 +42,12 @@ namespace Hisingen.App;
 
 public sealed partial class App
 {
+    // The tray icon's fixed compact-row text is a constructor-supplied field with no setter
+    // (TrayIcon is owned by the defer work and read-only here). It is refreshed in place on
+    // every menu build below, which TrayIcon invokes before it appends that row.
+    private static readonly FieldInfo? CompactLabelField = typeof(TrayIcon).GetField(
+        "compactLabel", BindingFlags.NonPublic | BindingFlags.Instance);
+
     private void WireTray(MainWindow main, WindowsPackageUpdater? updater)
     {
         var tray = main.Tray;
@@ -57,23 +64,46 @@ public sealed partial class App
             window?.OpenTab(key);
         });
 
-        // Select and KeySelect drive the controller, never the expanded window.
-        tray.TogglePanel += anchor => Enqueue(() => panelController?.Toggle(
+        // Select and KeySelect drive the controller, never the expanded window. A Select
+        // toggle reaches here when the tray icon's double-click defer expires (or at once
+        // for KeySelect); capture the shell state at that fire time so a surface opened by
+        // another queued path before dispatch runs drops the stale toggle instead of
+        // being displaced by it.
+        tray.TogglePanel += anchor =>
+        {
+            var token = panelController?.CaptureDeferredToggleToken();
+            Enqueue(() =>
+            {
+                if (panelController is { } controller && token is { } captured)
+                {
+                    controller.ToggleDeferredIfUnchanged(
+                        new ShellPoint(anchor.Point.X, anchor.Point.Y),
+                        new ShellRect(anchor.Bounds.X, anchor.Bounds.Y, anchor.Bounds.Width, anchor.Bounds.Height),
+                        captured);
+                }
+            });
+        };
+        // The menu row is a toggle: re-invoking it while compact is open closes compact
+        // (and never routes to the expanded window); while hidden it opens compact.
+        tray.OpenCompactPanel += anchor => Enqueue(() => panelController?.ToggleCompact(
             new ShellPoint(anchor.Point.X, anchor.Point.Y),
             new ShellRect(anchor.Bounds.X, anchor.Bounds.Y, anchor.Bounds.Width, anchor.Bounds.Height)));
-        tray.OpenCompactPanel += anchor => Enqueue(() => panelController?.OpenCompact(
-            new ShellPoint(anchor.Point.X, anchor.Point.Y),
-            new ShellRect(anchor.Bounds.X, anchor.Bounds.Y, anchor.Bounds.Width, anchor.Bounds.Height)));
-        tray.OpenMainWindow += () => Enqueue(ShowExpanded);
+        tray.OpenMainWindow += () => Enqueue(() =>
+        {
+            main.EnsureWindowOnScreen();
+            ShowExpanded();
+        });
         tray.RefreshRequested += () => Enqueue(OnRefreshRequested);
         tray.SettingsRequested += () => Enqueue(() =>
         {
+            main.EnsureWindowOnScreen();
             ShowExpanded();
             main.OpenSettings();
         });
         tray.SwitchCarRequested += id => Enqueue(() => SwitchCar(id));
         tray.SignInRequested += _ => Enqueue(() =>
         {
+            main.EnsureWindowOnScreen();
             ShowExpanded();
             main.OpenSettings();
         });
@@ -134,6 +164,12 @@ public sealed partial class App
     /// </summary>
     internal TrayCommandModel BuildTrayCommandModel(NowVehicleSnapshot? now)
     {
+        // The tray icon builds its menu after this source returns, so refreshing the
+        // compact row's label here makes it follow the panel's live visibility on every
+        // menu open instead of staying at its construction-time "Open" text.
+        RefreshCompactTrayLabel();
+        var compactVisible = panelController?.CompactVisible == true;
+        var compactLabel = CompactTrayLabelText(compactVisible);
         var updateGroup = TrayUpdateGroup();
         var layoutGroups = TrayLayoutGroups();
         var scope = session?.SelectedScope();
@@ -146,7 +182,7 @@ public sealed partial class App
                 idle.Add(updateGroup);
             }
 
-            return new TrayCommandModel(idle, [], [], null);
+            return new TrayCommandModel(idle, [], [], null, compactVisible, compactLabel);
         }
 
         var vehicleId = CarId(scope);
@@ -184,7 +220,39 @@ public sealed partial class App
         }
 
         var fleet = TrayFleetEntries(scope);
-        return new TrayCommandModel(groups, fleet, [], TraySignInHint(fleet));
+        return new TrayCommandModel(groups, fleet, [], TraySignInHint(fleet), compactVisible, compactLabel);
+    }
+
+    private string CompactTrayLabelText(bool compactVisible) =>
+        TrayCommandModel.CompactToggleLabel(
+            compactVisible,
+            Localized("OpenCompactPanel", "Open compact panel"),
+            Localized("CloseCompactPanel", "Close compact panel"));
+
+    /// <summary>
+    /// Points the tray icon's fixed compact row at its toggle label for the panel's current
+    /// visibility. Safe to call on every menu build: an unchanged label is left alone, and
+    /// any failure is logged and leaves the previous text in place.
+    /// </summary>
+    private void RefreshCompactTrayLabel()
+    {
+        if (window?.Tray is not { } tray || CompactLabelField is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var label = CompactTrayLabelText(panelController?.CompactVisible == true);
+            if (!string.Equals(CompactLabelField.GetValue(tray) as string, label, StringComparison.Ordinal))
+            {
+                CompactLabelField.SetValue(tray, label);
+            }
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("tray-compact-label", exception);
+        }
     }
 
     /// <summary>
@@ -710,13 +778,30 @@ public sealed partial class App
     }
 
     /// <summary>
+    /// Whether a tray outcome banner may post under one notification snapshot: the snapshot
+    /// folds the Notifications feature gate and the master switch into its families, so no
+    /// enabled family reads as master-off (feature or master off), and quiet hours still apply.
+    /// </summary>
+    internal static bool ShouldPostTrayOutcome(NotificationPolicy policy, DateTimeOffset now) =>
+        policy.AnyEventEnabled && !policy.IsQuietHour(now);
+
+    /// <summary>The scrubbed tray outcome body, with the reader's private-details choice from
+    /// the same snapshot instead of a hardcoded always-scrub.</summary>
+    internal static string TrayOutcomeBody(
+        NotificationPolicy policy, string title, string text, string? vehicleId) =>
+        Redactor.Redact(
+            new NotificationDraft(
+                NotificationKind.VehicleWarning, title, text, false, vehicleId ?? string.Empty),
+            privateDetailsEnabled: policy.PrivateDetails).Body;
+
+    /// <summary>
     /// A native banner for a tray command whose outcome would otherwise land in a hidden
-    /// window. The text is scrubbed first; Settings' master switch and quiet hours still apply.
+    /// window. The text is scrubbed first; the snapshot's effective master switch (the
+    /// Notifications feature gate folded into the raw master switch) and quiet hours apply.
     /// </summary>
     internal void NotifyTrayCommandOutcome(string text, string? vehicleId = null)
     {
-        if (string.IsNullOrWhiteSpace(text)
-            || preferences?.Get(SettingsPreferences.MasterNotifications) == false)
+        if (string.IsNullOrWhiteSpace(text) || preferences is not { } store)
         {
             return;
         }
@@ -728,17 +813,14 @@ public sealed partial class App
 
         try
         {
-            if (preferences is { } store
-                && NotificationPreferences.Snapshot(store).IsQuietHour(DateTimeOffset.Now))
+            var policy = NotificationPreferences.Snapshot(store);
+            if (!ShouldPostTrayOutcome(policy, DateTimeOffset.Now))
             {
                 return;
             }
 
             var title = Localized("TrayCommandOutcomeTitle", "Hisingen");
-            var body = Redactor.Redact(
-                new NotificationDraft(
-                    NotificationKind.VehicleWarning, title, text, false, vehicleId ?? string.Empty),
-                privateDetailsEnabled: true).Body;
+            var body = TrayOutcomeBody(policy, title, text, vehicleId);
             var notification = new AppNotificationBuilder()
                 .AddText(title)
                 .AddText(body)
@@ -754,17 +836,45 @@ public sealed partial class App
         }
     }
 
+    /// <summary>
+    /// The tray's charge-finish instant, anchored to the report time exactly like the compact
+    /// panel's <see cref="CompactMinutesToTarget"/>: the estimate was made when the car
+    /// reported, so the fetch lag is subtracted instead of restarting the countdown at fetch
+    /// time. An estimate already elapsed at the report anchor shows no finish. Without a
+    /// report time the fetch instant stays the anchor, as on the compact panel.
+    /// </summary>
+    internal static DateTimeOffset? ChargeFinishAtOf(
+        ReadingSnapshot? reading, double? minutesToTarget, DateTimeOffset now)
+    {
+        if (reading is not { } read || minutesToTarget is not { } minutes
+            || minutes < 0 || minutes > 10080)
+        {
+            return null;
+        }
+
+        if (NewestReportTime(reading) is { } reported)
+        {
+            var anchored = minutes - (read.FetchedAt - reported).TotalMinutes;
+            if (anchored <= 0)
+            {
+                return null;
+            }
+
+            var finish = reported.AddMinutes(minutes);
+            return finish > now ? finish : null;
+        }
+
+        var estimate = read.FetchedAt.AddMinutes(minutes);
+        return estimate > now ? estimate : null;
+    }
+
     private TrayMenuInputs TrayMenuInputsOf(
         SessionRefreshResult result, NowVehicleSnapshot now, ReadingSnapshot? reading,
         double? minutesToTarget, bool exterior)
     {
-        DateTimeOffset? finish = null;
-        if (!result.IsCached && !result.IsOffline && result.Tray.IsCharging
-            && minutesToTarget is >= 0 and <= 10080 && reading is { } read)
-        {
-            var estimate = read.FetchedAt.AddMinutes(minutesToTarget.Value);
-            finish = estimate > DateTimeOffset.UtcNow ? estimate : null;
-        }
+        var finish = !result.IsCached && !result.IsOffline && result.Tray.IsCharging
+            ? ChargeFinishAtOf(reading, minutesToTarget, DateTimeOffset.UtcNow)
+            : null;
 
         var renderedCarId = now.SelectedCarId;
         var cars = providers?.Fleet.VisibleVehicles

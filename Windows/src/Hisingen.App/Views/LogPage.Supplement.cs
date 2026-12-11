@@ -14,8 +14,19 @@ public sealed partial class LogPage
     /// </summary>
     private void ApplySupplement(LogHistorySupplement? value)
     {
-        if (value is null || context.Vin is null
-            || !string.Equals(value.Vin, context.Vin, StringComparison.OrdinalIgnoreCase))
+        if (value is null)
+        {
+            return;
+        }
+
+        // The supplement is built for the selected scope in the same read that supplies the
+        // context VIN, so a missing context VIN adopts the supplement's. A different car's
+        // supplement is still refused outright.
+        if (string.IsNullOrWhiteSpace(context.Vin))
+        {
+            context.Vin = value.Vin;
+        }
+        else if (!string.Equals(value.Vin, context.Vin, StringComparison.OrdinalIgnoreCase))
         {
             return;
         }

@@ -520,8 +520,9 @@ public sealed partial class App
                 Enqueue(PresentSettingsChange);
             }
         }
-        catch (HomeAssistantException)
+        catch (HomeAssistantException exception)
         {
+            StartupLog.Write("home-charger-restore", exception);
             Enqueue(PresentSettingsChange);
         }
         catch (Exception exception)
@@ -570,11 +571,16 @@ public sealed partial class App
                     VehicleIdForCharger(selected), planTimeout.Token).ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        catch (OperationCanceledException exception) when (!token.IsCancellationRequested)
         {
+            // The inner linked timeouts fired while the outer token is still live: a slow or
+            // unreachable charger past its bound is expected, not a fault. A type-only INFO
+            // line keeps the timed-out refresh diagnosable without fault-level spam.
+            StartupLog.Info("home-charger-refresh", exception.GetType().Name);
         }
         catch (Exception exception) when (exception is HomeAssistantException or HomeChargingPlanException)
         {
+            StartupLog.Write("home-charger-refresh", exception);
         }
         catch (Exception exception)
         {
@@ -712,9 +718,15 @@ public sealed partial class App
     private HomeChargerViewModel? HomeChargerViewModelOf(
         TripHistoryScope? scope, string? modelName, DateTimeOffset now)
     {
+        var tibberLiveLine = TibberLiveLine(now);
         if (ReadNowChargerPair(scope) is not { } pair)
         {
-            return null;
+            // No charger is paired for this car. The Tibber reader's home power is not a
+            // charger reading, so it still presents on its own; the solar and carbon lines
+            // stay with the paired card below.
+            return tibberLiveLine is null ? null
+                : TibberLiveOnlyModel(modelName,
+                    Localized("NowChargerHomePower", "Home power"), tibberLiveLine);
         }
 
         var model = new HomeChargerViewModel
@@ -734,8 +746,8 @@ public sealed partial class App
             model.PlanAutomationName = planLine;
         }
 
-        model.SolarText = SolarForecastLine(now) ?? string.Empty;
-        model.CarbonText = GridCarbonLine() ?? string.Empty;
+        ApplyHomeChargerAuxiliaryLines(model,
+            SolarForecastLine(now), GridCarbonLine(), tibberLiveLine);
         var snapshot = ReadChargerSnapshot(pair);
         if (snapshot is null)
         {
@@ -1012,6 +1024,79 @@ public sealed partial class App
             reading.GramsCO2PerKwh, band);
     }
 
+    /// <summary>One line for the home power the Tibber reader measured this refresh, when the
+    /// frame is still current. It is read before the charger pairing is consulted, because the
+    /// reader belongs to the home, not to a paired wallbox.</summary>
+    private string? TibberLiveLine(DateTimeOffset now) =>
+        TibberLiveLineFor(LiveTibberMeasurement, now,
+            Localized("NowChargerTibberHomeImport", "Home power: {0} kW imported now"),
+            Localized("NowChargerTibberHomeExport", "Home power: {0} kW exported now"),
+            Localized("NowChargerTibberHomeProduction", "{0} kW produced now"),
+            CultureInfo.CurrentCulture);
+
+    /// <summary>The Tibber live line for one measurement, or null when there is none to show:
+    /// no measurement this refresh, a frame older than its own freshness window, or a power
+    /// that is not a usable number. Production from the same frame joins the line.</summary>
+    internal static string? TibberLiveLineFor(
+        TibberLiveMeasurement? measurement, DateTimeOffset now,
+        string importFormat, string exportFormat, string productionFormat, CultureInfo culture)
+    {
+        ArgumentNullException.ThrowIfNull(culture);
+        if (measurement is null || !measurement.IsCurrent(now)
+            || !double.IsFinite(measurement.PowerW))
+        {
+            return null;
+        }
+
+        var line = TibberLivePowerLine(measurement, importFormat, exportFormat, culture);
+        if (line.Length == 0)
+        {
+            return null;
+        }
+
+        if (measurement.ProductionW is { } production && double.IsFinite(production) && production >= 0)
+        {
+            line += " · " + string.Format(culture, productionFormat,
+                measurement.ProductionKw!.Value.ToString("0.##", culture));
+        }
+
+        return line;
+    }
+
+    /// <summary>The card for a car with no paired charger whose Tibber reader measured this
+    /// refresh: the home-power heading and line only, with no charger figures, state, plan or
+    /// sign-in prompt to invent. Schedule actions stay on, so the summary keeps its Plan link
+    /// and the full card (already on Plan) draws none.</summary>
+    internal static HomeChargerViewModel TibberLiveOnlyModel(
+        string? modelName, string titleText, string tibberLiveLine)
+    {
+        ArgumentNullException.ThrowIfNull(titleText);
+        ArgumentNullException.ThrowIfNull(tibberLiveLine);
+        return new HomeChargerViewModel
+        {
+            TitleText = titleText,
+            TitleAutomationName = titleText,
+            VehicleLineText = modelName ?? string.Empty,
+            ShowsScheduleActions = true,
+            CanSendCommands = false,
+            CanEditPlan = false,
+            ShowEditPlan = false,
+            IsTibberLiveOnly = true,
+            TibberLiveText = tibberLiveLine
+        };
+    }
+
+    /// <summary>The paired card's three auxiliary lines, each in its own field: the carbon
+    /// sentence stays carbon alone, and the Tibber line is never merged into it.</summary>
+    internal static void ApplyHomeChargerAuxiliaryLines(
+        HomeChargerViewModel model, string? solarLine, string? carbonLine, string? tibberLiveLine)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        model.SolarText = solarLine ?? string.Empty;
+        model.CarbonText = carbonLine ?? string.Empty;
+        model.TibberLiveText = tibberLiveLine ?? string.Empty;
+    }
+
     // MARK: - Home Assistant plans
 
     /// <summary>
@@ -1034,8 +1119,9 @@ public sealed partial class App
         {
             await RefreshHomeChargingPlanStatusAsync(vehicleId).ConfigureAwait(true);
         }
-        catch (HomeChargingPlanException)
+        catch (HomeChargingPlanException exception)
         {
+            StartupLog.Write("home-charging-plan-open", exception);
         }
         catch (Exception exception)
         {
@@ -1157,10 +1243,13 @@ public sealed partial class App
             }
             catch (HomeChargingPlanException exception)
             {
+                StartupLog.Write("home-charging-plan-action", exception);
                 status.Text = PlanFailureText(exception);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException exception)
             {
+                // The timeout is already shown in the status text; a type-only INFO keeps it diagnosable.
+                StartupLog.Info("home-charging-plan-action", exception.GetType().Name);
                 status.Text = Localized("NowChargerPlanTimeout",
                     "Home Assistant did not answer. Nothing was changed.");
             }

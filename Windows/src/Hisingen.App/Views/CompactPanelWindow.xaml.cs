@@ -18,6 +18,45 @@ using WinRT.Interop;
 
 namespace Hisingen.App.Views;
 
+/// <summary>One label/figure row in a compact Plan or Car tab. Absent figures simply do not draw.</summary>
+public sealed record CompactTabLine(string Label, string Value);
+
+/// <summary>Read-only Plan subset drawn in the compact panel; editing stays in the app.</summary>
+public sealed record CompactPlanData(
+    IReadOnlyList<CompactTabLine> Lines,
+    string? PlannerStatusText = null,
+    bool IsLastKnown = false);
+
+/// <summary>One recent charging session in the compact Log tab.</summary>
+public sealed record CompactLogSessionRow(string DateText, string EnergyText, string? CostText = null);
+
+/// <summary>Read-only Log subset: period totals, recent sessions and a battery line.</summary>
+public sealed record CompactLogData(
+    string? PeriodLabel,
+    string? EnergyText,
+    string? CostText,
+    IReadOnlyList<CompactLogSessionRow> Sessions,
+    string? BatteryLine = null,
+    bool IsLastKnown = false);
+
+/// <summary>Read-only Car subset: hero figures and one-line summaries.</summary>
+public sealed record CompactCarData(IReadOnlyList<CompactTabLine> Lines, bool IsLastKnown = false);
+
+/// <summary>The per-tab models the host supplies for the in-panel Plan/Log/Car tabs.</summary>
+public sealed record CompactTabData(
+    CompactPlanData? Plan = null,
+    CompactLogData? Log = null,
+    CompactCarData? Car = null);
+
+/// <summary>Which content the compact panel renders for the checked tab.</summary>
+internal enum CompactTabContent
+{
+    Now,
+    Plan,
+    Log,
+    Car
+}
+
 /// <summary>
 /// Tray flyout. It owns a window and no live data: until a host supplies CompactReadouts every
 /// figure reads Unavailable and the panel shows its no-car state. The panel never sends a
@@ -46,9 +85,14 @@ public sealed partial class CompactPanelWindow : Window
         TextBlock Foot);
 
     private CompactReadouts readouts = CompactReadoutProjection.Project(null);
+    private CompactTabData? tabData;
+    private string planSignature = string.Empty;
+    private string logSignature = string.Empty;
+    private string carSignature = string.Empty;
     private IReadOnlyDictionary<NowQuickControl, NowCommandRequest>? commandIntents;
     private NowVehicleSnapshot? controlSnapshot;
-    private IReadOnlyList<NowQuickControl> selectedTrayControls = TrayQuickControls.Defaults;
+    private IReadOnlyDictionary<NowQuickControl, NowQuickControlCatalogEntry> catalogByControl =
+        new Dictionary<NowQuickControl, NowQuickControlCatalogEntry>();
     private readonly Dictionary<NowQuickControl, CompactControlCardParts> controlCards = [];
     private string controlCardSignature = string.Empty;
     private string chipSignature = string.Empty;
@@ -77,6 +121,10 @@ public sealed partial class CompactPanelWindow : Window
     /// <summary>Raised by the foot row, the sign-in row and any card that cannot send on its own.</summary>
     public event Action? OpenExpandedRequested;
 
+    /// <summary>Raised by an open affordance while the panel is showing a car. The host routes
+    /// this to the signed-in shell (Now), never to onboarding or a sign-in page.</summary>
+    public event Action? OpenSignedInShellRequested;
+
     /// <summary>Raised by a card whose control sends directly; the host runs the gated command path.</summary>
     public event Action<NowCommandRequest>? QuickControlRequested;
 
@@ -86,7 +134,8 @@ public sealed partial class CompactPanelWindow : Window
     /// <summary>Raised by the footer update button; the host runs the packaged update check.</summary>
     public event Action? UpdateRequested;
 
-    /// <summary>Raised by a compact tab that has no in-panel view, with its stored tab key.</summary>
+    /// <summary>Raised by an explicit expand (Settings/custom tab, Open in app, a Log row),
+    /// with its stored tab key. In-panel Plan/Log/Car presses never raise this.</summary>
     public event Action<string>? TabActivated;
 
     public CompactPanelWindow()
@@ -102,6 +151,7 @@ public sealed partial class CompactPanelWindow : Window
         Activated += OnActivated;
         PanelRoot.DoubleTapped += OnPanelDoubleTapped;
         PanelRoot.PointerPressed += OnPanelMiddlePressed;
+        PanelRoot.GotFocus += OnPanelGotFocus;
         if (Content is UIElement root)
         {
             var escape = new KeyboardAccelerator { Key = VirtualKey.Escape };
@@ -124,9 +174,34 @@ public sealed partial class CompactPanelWindow : Window
         readouts = value;
         commandIntents = intents ?? controls?.CommandIntents;
         controlSnapshot = controls;
-        selectedTrayControls = TrayQuickControls.Normalize(selectedControls ?? TrayQuickControls.Defaults);
+        // selectedControls is retained for host compatibility; drawing always uses the
+        // snapshot's full Now catalog (see CompactCatalogFor), never the tray subset.
+        _ = selectedControls;
         Render();
     }
+
+    /// <summary>Supplies the read-only Plan/Log/Car models; a missing model draws Unavailable.</summary>
+    public void SetTabData(CompactTabData? data)
+    {
+        tabData = data;
+        planSignature = string.Empty;
+        logSignature = string.Empty;
+        carSignature = string.Empty;
+        Render();
+    }
+
+    /// <summary>The in-panel content for a built-in tab; Settings/custom fall back to Now.</summary>
+    internal static CompactTabContent ContentFor(BuiltInTab? builtIn) => builtIn switch
+    {
+        BuiltInTab.Controls => CompactTabContent.Plan,
+        BuiltInTab.History => CompactTabContent.Log,
+        BuiltInTab.Info => CompactTabContent.Car,
+        _ => CompactTabContent.Now
+    };
+
+    private CompactTabContent ActiveContent => ContentFor(
+        compactTabs.FirstOrDefault(tab =>
+            string.Equals(tab.Ref.StorageKey, activeTabKey, StringComparison.Ordinal))?.Ref.BuiltIn);
 
     internal void SetTrayActions(Func<IReadOnlyList<TrayAccessibilityActionDescriptor>> source)
     {
@@ -162,8 +237,10 @@ public sealed partial class CompactPanelWindow : Window
     }
 
     /// <summary>
-    /// P1-04: draws the reader's composed tab set. Now and Controls switch inside the panel;
-    /// History, Info, Settings and custom tabs hand their stored key to the host.
+    /// P1-04: draws the reader's composed tab set. Now, Plan, Log and Car switch content
+    /// inside the panel; Settings and custom tabs hand their stored key to the host, which
+    /// expands the main window at that tab (see
+    /// <see cref="CompactPanelController.SwitchesInPlaceTab"/>).
     /// </summary>
     public void SetTabs(IReadOnlyList<TabRuntimeTab>? tabs)
     {
@@ -171,6 +248,9 @@ public sealed partial class CompactPanelWindow : Window
         var signature = string.Join('|', supplied.Select(tab => tab.Ref.StorageKey + "\u001e" + tab.Title));
         if (string.Equals(signature, tabSignature, StringComparison.Ordinal))
         {
+            // The tab set is unchanged, but a delegated click may have moved the checked
+            // state off activeTabKey. activeTabKey is the single source of truth.
+            SyncCompactTabCheckedState();
             return;
         }
 
@@ -206,6 +286,9 @@ public sealed partial class CompactPanelWindow : Window
             activeTabKey = fallback?.Ref.StorageKey ?? TabRef.Vehicle.StorageKey;
         }
 
+        // Buttons were created against the pre-fallback activeTabKey; resync so the checked
+        // tab always matches the tab whose content is rendered.
+        SyncCompactTabCheckedState();
         CompactTabs.Visibility = ToVisibility(compactTabs.Count > 1);
         Render();
     }
@@ -221,21 +304,56 @@ public sealed partial class CompactPanelWindow : Window
             string.Equals(candidate.Ref.StorageKey, key, StringComparison.Ordinal));
         if (tab is null)
         {
+            SyncCompactTabCheckedState();
             return;
         }
 
-        if (tab.Ref.BuiltIn is BuiltInTab.Vehicle or BuiltInTab.Controls)
+        if (CompactPanelController.SwitchesInPlaceTab(tab.Ref.BuiltIn))
         {
+            // In place: the checked tab and the rendered content move together inside
+            // the panel; the main window does not open.
             activeTabKey = key;
             Render();
             return;
         }
 
         TabActivated?.Invoke(key);
+        // Delegated tabs render in the main window; the panel content did not change, so
+        // restore the checked state to activeTabKey (the click checked the delegated tab).
+        SyncCompactTabCheckedState();
     }
 
-    private bool ControlsOnly => string.Equals(
-        activeTabKey, TabRef.Controls.StorageKey, StringComparison.Ordinal);
+    /// <summary>activeTabKey owns the truth: exactly its RadioButton, if present, is checked.</summary>
+    private void SyncCompactTabCheckedState()
+    {
+        foreach (var button in CompactTabs.Children.OfType<RadioButton>())
+        {
+            var desired = string.Equals(
+                button.Tag as string, activeTabKey, StringComparison.Ordinal);
+            if (button.IsChecked != desired)
+            {
+                button.IsChecked = desired;
+            }
+        }
+    }
+
+    /// <summary>An explicit expand affordance inside a tab (Open in app, a Log session row).</summary>
+    private void ExpandAtTab(string? storageKey)
+    {
+        var destination = CompactPanelController.DelegatedTabKey(storageKey);
+        if (destination is not null)
+        {
+            TabActivated?.Invoke(destination);
+        }
+    }
+
+    private void OpenTabClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string key })
+        {
+            ExpandAtTab(key);
+        }
+    }
 
     /// <summary>P1-64: compact/standard/relaxed change the spacing without touching the stored size.</summary>
     private void ApplyContentDensity()
@@ -346,8 +464,12 @@ public sealed partial class CompactPanelWindow : Window
             var hasCar = current.HasCar;
             var figureBrush = current.IsLastKnown ? Muted : Ink;
 
+            var content = ActiveContent;
             NoCarPanel.Visibility = ToVisibility(!hasCar);
-            CarPanel.Visibility = ToVisibility(hasCar);
+            CarPanel.Visibility = ToVisibility(hasCar && content == CompactTabContent.Now);
+            PlanTabPanel.Visibility = ToVisibility(hasCar && content == CompactTabContent.Plan);
+            LogTabPanel.Visibility = ToVisibility(hasCar && content == CompactTabContent.Log);
+            CarTabPanel.Visibility = ToVisibility(hasCar && content == CompactTabContent.Car);
             OpenRow.Visibility = ToVisibility(hasCar);
             SignInRow.Visibility = ToVisibility(!hasCar);
             RefreshButton.Visibility = ToVisibility(hasCar);
@@ -362,10 +484,12 @@ public sealed partial class CompactPanelWindow : Window
                 return;
             }
 
-            var controlsOnly = ControlsOnly;
-            FiguresGrid.Visibility = ToVisibility(!controlsOnly);
-            ChargeLineGrid.Visibility = ToVisibility(!controlsOnly);
-            SpecsBorder.Visibility = ToVisibility(!controlsOnly);
+            FiguresGrid.Visibility = Visibility.Visible;
+            ChargeLineGrid.Visibility = Visibility.Visible;
+            SpecsBorder.Visibility = Visibility.Visible;
+            RenderPlanTab();
+            RenderLogTab();
+            RenderCarTab();
 
             BatteryFigure.Text = Show(current.Battery);
             RangeFigure.Text = Show(current.Range);
@@ -506,26 +630,234 @@ public sealed partial class CompactPanelWindow : Window
         label.Text = caption;
     }
 
-    private void RenderCards(CompactReadouts current)
+    private UIElement TabLineElement(CompactTabLine line)
     {
-        var controls = ApplicableControls();
-        ControlsGrid.Visibility = ToVisibility(controls.Count > 0);
-        EnsureControlCards(controls);
-        foreach (var control in controls)
+        var value = new TextBlock
         {
-            RenderControlCard(current, control, controlCards[control]);
+            Text = line.Value,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.NoWrap
+        };
+        if (StyleFor("HisValueTextStyle") is { } valueStyle)
+        {
+            value.Style = valueStyle;
+        }
+
+        var label = new TextBlock { Text = line.Label };
+        if (StyleFor("HisLabelTextStyle") is { } labelStyle)
+        {
+            label.Style = labelStyle;
+        }
+
+        var stack = new StackPanel { Spacing = 2 };
+        stack.Children.Add(value);
+        stack.Children.Add(label);
+        return stack;
+    }
+
+    private void FillLines(StackPanel host, IReadOnlyList<CompactTabLine> lines)
+    {
+        host.Children.Clear();
+        if (lines.Count == 0)
+        {
+            host.Children.Add(TabLineElement(new CompactTabLine(
+                string.Empty, Text("CompactFlyoutUnavailable", "Unavailable"))));
+            return;
+        }
+
+        foreach (var line in lines)
+        {
+            host.Children.Add(TabLineElement(line));
         }
     }
 
-    private IReadOnlyList<NowQuickControl> ApplicableControls()
+    private static string LinesSignature(IReadOnlyList<CompactTabLine> lines) =>
+        string.Join('\u001f', lines.Select(line => line.Label + "\u001e" + line.Value));
+
+    private string TabStatusText(string? extra, bool isLastKnown)
     {
-        if (controlSnapshot is not { } snapshot)
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(extra))
         {
-            return NowQuickControls.Defaults;
+            parts.Add(extra.Trim());
         }
 
-        return NowQuickControls.Applicable(
-            selectedTrayControls,
+        if (isLastKnown)
+        {
+            parts.Add(Text("CompactFlyoutLastKnown", "Last known readings"));
+        }
+
+        return string.Join(" \u00B7 ", parts);
+    }
+
+    private void RenderPlanTab()
+    {
+        PlanOpenButton.Tag = TabRef.Controls.StorageKey;
+        var data = tabData?.Plan;
+        var status = TabStatusText(data?.PlannerStatusText, data?.IsLastKnown ?? readouts.IsLastKnown);
+        PlanStatusLine.Text = status;
+        PlanStatusLine.Visibility = ToVisibility(status.Length > 0);
+
+        var lines = data?.Lines ?? [];
+        var signature = LinesSignature(lines) + "\u001f" + status;
+        if (string.Equals(signature, planSignature, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        planSignature = signature;
+        FillLines(PlanLines, lines);
+    }
+
+    private void RenderLogTab()
+    {
+        LogOpenButton.Tag = TabRef.History.StorageKey;
+        var data = tabData?.Log;
+        var era = data?.IsLastKnown ?? readouts.IsLastKnown;
+        var status = TabStatusText(data?.PeriodLabel, era);
+        LogStatusLine.Text = status;
+        LogStatusLine.Visibility = ToVisibility(status.Length > 0);
+
+        var totals = new List<CompactTabLine>();
+        if (!string.IsNullOrWhiteSpace(data?.EnergyText))
+        {
+            totals.Add(new CompactTabLine(
+                Text("LogEnergyLabel.Text", "Energy charged"), data!.EnergyText!.Trim()));
+        }
+
+        if (!string.IsNullOrWhiteSpace(data?.CostText))
+        {
+            totals.Add(new CompactTabLine(
+                Text("LogCostLabel.Text", "Charging cost"), data!.CostText!.Trim()));
+        }
+
+        var sessions = data?.Sessions ?? [];
+        var signature = LinesSignature(totals) + "\u001f" + status + "\u001f"
+            + string.Join('\u001f', sessions.Select(row => row.DateText + "\u001e" + row.EnergyText + "\u001e" + row.CostText))
+            + "\u001f" + (data?.BatteryLine ?? string.Empty);
+        if (!string.Equals(signature, logSignature, StringComparison.Ordinal))
+        {
+            logSignature = signature;
+            FillLines(LogTotals, totals);
+            LogSessions.Children.Clear();
+            foreach (var row in sessions)
+            {
+                LogSessions.Children.Add(LogSessionButton(row));
+            }
+        }
+
+        LogBatteryLine.Text = data?.BatteryLine?.Trim() ?? string.Empty;
+        LogBatteryLine.Visibility = ToVisibility(LogBatteryLine.Text.Length > 0);
+    }
+
+    private Button LogSessionButton(CompactLogSessionRow row)
+    {
+        var stack = new StackPanel { Spacing = 2 };
+        var date = new TextBlock { Text = row.DateText, TextWrapping = TextWrapping.NoWrap };
+        if (StyleFor("HisLabelTextStyle") is { } labelStyle)
+        {
+            date.Style = labelStyle;
+        }
+
+        var energy = new TextBlock
+        {
+            Text = row.EnergyText,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.NoWrap
+        };
+        if (StyleFor("HisValueTextStyle") is { } valueStyle)
+        {
+            energy.Style = valueStyle;
+        }
+
+        stack.Children.Add(date);
+        stack.Children.Add(energy);
+        if (!string.IsNullOrWhiteSpace(row.CostText))
+        {
+            var cost = new TextBlock { Text = row.CostText.Trim(), TextWrapping = TextWrapping.NoWrap };
+            if (StyleFor("HisLabelTextStyle") is { } costStyle)
+            {
+                cost.Style = costStyle;
+            }
+
+            stack.Children.Add(cost);
+        }
+
+        var button = new Button
+        {
+            Content = stack,
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        if (StyleFor("HisNavigationRowStyle") is { } rowStyle)
+        {
+            button.Style = rowStyle;
+        }
+
+        AutomationProperties.SetName(
+            button,
+            string.Join(", ", new[] { row.DateText, row.EnergyText, row.CostText }
+                .Where(part => !string.IsNullOrWhiteSpace(part))));
+        button.Click += (_, _) => ExpandAtTab(TabRef.History.StorageKey);
+        return button;
+    }
+
+    private void RenderCarTab()
+    {
+        CarOpenButton.Tag = TabRef.Info.StorageKey;
+        var data = tabData?.Car;
+        var status = TabStatusText(null, data?.IsLastKnown ?? readouts.IsLastKnown);
+        CarStatusLine.Text = status;
+        CarStatusLine.Visibility = ToVisibility(status.Length > 0);
+
+        var lines = data?.Lines ?? [];
+        var signature = LinesSignature(lines) + "\u001f" + status;
+        if (string.Equals(signature, carSignature, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        carSignature = signature;
+        FillLines(CarLines, lines);
+    }
+
+    private void RenderCards(CompactReadouts current)
+    {
+        var catalog = CompactCatalogFor(controlSnapshot);
+        var byControl = new Dictionary<NowQuickControl, NowQuickControlCatalogEntry>(catalog.Count);
+        foreach (var entry in catalog)
+        {
+            byControl[entry.Control] = entry;
+        }
+
+        catalogByControl = byControl;
+        var controls = catalog.Select(entry => entry.Control).ToArray();
+        ControlsGrid.Visibility = ToVisibility(controls.Length > 0);
+        EnsureControlCards(controls);
+        foreach (var entry in catalog)
+        {
+            RenderControlCard(current, entry, controlCards[entry.Control]);
+        }
+    }
+
+    /// <summary>
+    /// The full control catalog the compact panel draws: the same
+    /// <see cref="NowQuickControls.Catalog"/>Now draws from the snapshot's chosen controls,
+    /// so every control renders (chosen first) and blocked ones draw disabled with their
+    /// reason instead of silently vanishing. Drawing never makes a control executable;
+    /// only an Available entry with a command intent can send (see CardClick).
+    /// </summary>
+    internal static IReadOnlyList<NowQuickControlCatalogEntry> CompactCatalogFor(
+        NowVehicleSnapshot? snapshot)
+    {
+        if (snapshot is null)
+        {
+            return NowQuickControls.Catalog(
+                NowQuickControls.All, AllFeatures, hasElectricRange: false,
+                NoCapabilities, supportsTrunkControl: false);
+        }
+
+        return NowQuickControls.Catalog(
+            snapshot.ChosenControls ?? NowQuickControls.All,
             snapshot.EnabledFeatures ?? AllFeatures,
             snapshot.Placement.Vehicle is { HasElectricRange: true },
             snapshot.Capabilities ?? NoCapabilities,
@@ -639,24 +971,53 @@ public sealed partial class CompactPanelWindow : Window
     /// </summary>
     private void RenderControlCard(
         CompactReadouts current,
-        NowQuickControl control,
+        NowQuickControlCatalogEntry entry,
         CompactControlCardParts parts)
     {
+        var control = entry.Control;
         var title = NowPage.Title(control);
         var detail = ControlDetail(control);
         var (state, missing) = ControlState(current, control);
-        var active = !current.IsLastKnown && ((detail?.IsActive ?? false)
+        var active = entry.Availability == NowQuickControlAvailability.Available
+            && !current.IsLastKnown && ((detail?.IsActive ?? false)
             || (control == NowQuickControl.Charging && current.IsLiveCharging));
         var feedback = controlSnapshot?.ControlFeedback?.GetValueOrDefault(control);
-        var foot = commandIntents?.GetValueOrDefault(control) is { } intent
-            ? CompactCommandLabel(intent) + " →"
-            : !string.IsNullOrWhiteSpace(feedback)
-                ? feedback!.Trim()
-                : active && !string.IsNullOrWhiteSpace(detail?.SubText)
-                    ? detail!.SubText!.Trim()
-                    : !active && controlSnapshot is not null
-                        ? Text("CompactFlyoutOpenNow", "Open Now") + " →"
-                        : CompactFallbackVerb(current, control);
+        var intent = commandIntents?.GetValueOrDefault(control);
+        // Only an Available catalog entry with a command intent can act, exactly as on
+        // Now; a busy command set shows the pending reason instead of the verb.
+        var executable = entry.Availability == NowQuickControlAvailability.Available
+            && intent is not null
+            && !(controlSnapshot?.CommandsBusy ?? false);
+        // P2-9: a blocked control shows its specific reason in place of the verb,
+        // mirroring NowControlCard, for every availability class (see CompactBlockReasonFor).
+        // The arrow and the click still open Now.
+        var blockedReason = executable
+            ? null
+            : CompactBlockReasonFor(
+                entry,
+                CompactBlockedReasonText(detail),
+                hasSnapshot: controlSnapshot is not null,
+                isSignedIn: controlSnapshot?.IsSignedIn ?? false,
+                commandsBusy: controlSnapshot?.CommandsBusy ?? false,
+                discoveryError: controlSnapshot?.CommandDiscoveryError,
+                chargingActivelyCharging:
+                    controlSnapshot?.ChargingState.IsActivelyCharging() ?? false,
+                needsFreshReading: controlSnapshot is { } snapshot
+                    && (snapshot.IsCached || snapshot.IsOffline || snapshot.IsStale),
+                featureEnabled: controlSnapshot is null
+                    || (controlSnapshot.EnabledFeatures ?? AllFeatures).Contains(control.Feature()),
+                hasReportedVehicle: controlSnapshot?.Placement.Vehicle.HasValue ?? false);
+        var foot = executable
+            ? CompactCommandLabel(intent!) + " →"
+            : blockedReason is not null
+                ? blockedReason + " →"
+                : !string.IsNullOrWhiteSpace(feedback)
+                    ? feedback!.Trim()
+                    : active && !string.IsNullOrWhiteSpace(detail?.SubText)
+                        ? detail!.SubText!.Trim()
+                        : !active && controlSnapshot is not null
+                            ? Text("CompactFlyoutOpenNow", "Open Now") + " →"
+                            : CompactFallbackVerb(current, control);
 
         parts.Title.Text = title;
         parts.State.Text = state;
@@ -685,10 +1046,97 @@ public sealed partial class CompactPanelWindow : Window
             foot.Length > 0 ? $"{name}, {foot.TrimEnd(' ', '→')}" : name);
         AutomationProperties.SetHelpText(
             parts.Button,
-            commandIntents?.ContainsKey(control) == true
+            executable
                 ? Text("NowControlHelp.reported", "Available to use")
-                : Text("CompactFlyoutOpenHisingen", "Open Hisingen"));
+                : blockedReason ?? Text("CompactFlyoutOpenHisingen", "Open Hisingen"));
     }
+
+    /// <summary>
+    /// The single reason a compact card cannot act, mirroring NowPage's BlockReason and its
+    /// available-but-no-intent synthesis for every availability class: not-chosen,
+    /// feature-off, unsupported capability, not-supported and signed-out name their catalog
+    /// gate; an available control without an intent names the pending/discovery/schedule/
+    /// stale/producer gate that withheld it, then the generic authorization line. A card
+    /// with no snapshot at all keeps only the producer's reason (the pre-catalog behaviour).
+    /// </summary>
+    internal static string? CompactBlockReasonFor(
+        NowQuickControlCatalogEntry entry,
+        string? detailReason,
+        bool hasSnapshot,
+        bool isSignedIn,
+        bool commandsBusy,
+        string? discoveryError,
+        bool chargingActivelyCharging,
+        bool needsFreshReading,
+        bool featureEnabled,
+        bool hasReportedVehicle)
+    {
+        if (!hasSnapshot)
+        {
+            return detailReason;
+        }
+
+        if (!isSignedIn)
+        {
+            return Text("NowControlHelp.not-signed-in", "Sign in to use this control");
+        }
+
+        if (entry.Availability != NowQuickControlAvailability.Available)
+        {
+            return entry.Availability switch
+            {
+                NowQuickControlAvailability.NotChosen =>
+                    Text("NowControlHelp.not-chosen", "Not in your chosen controls"),
+                NowQuickControlAvailability.FeatureOff =>
+                    Text("NowControlHelp.switched-off", "Switched off in Settings"),
+                NowQuickControlAvailability.UnsupportedCapability when !hasReportedVehicle =>
+                    Text("NowControlHelp.not-reported", "Not reported by the car"),
+                _ => Text("NowControlHelp.unsupported", "Not supported by this car")
+            };
+        }
+
+        if (commandsBusy)
+        {
+            return Text("NowControlCommandPending",
+                "Another vehicle command is still pending. Check its status before trying again.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(discoveryError))
+        {
+            return discoveryError;
+        }
+
+        if (entry.Control == NowQuickControl.Charging && chargingActivelyCharging)
+        {
+            return Text("NowControlChargingNeedsOverride",
+                "Charging follows the car's schedule. Resume is available after a remote charge override.");
+        }
+
+        if (needsFreshReading)
+        {
+            return Text("NowControlNeedsFreshReading", "Refresh the car to use this control");
+        }
+
+        if (detailReason is not null)
+        {
+            return detailReason;
+        }
+
+        if (!featureEnabled)
+        {
+            return Text("NowControlHelp.switched-off", "Switched off in Settings");
+        }
+
+        return Text("NowControlNeedsAuthorizationOrReading",
+            "Check remote command authorization and the car's latest reading");
+    }
+
+    /// <summary>
+    /// The projection's specific reason this control got no intent, trimmed verbatim as
+    /// the Now card shows it; null when the detail carries no usable reason.
+    /// </summary>
+    internal static string? CompactBlockedReasonText(NowControlDetail? detail) =>
+        detail?.BlockReason?.Trim() is { Length: > 0 } reason ? reason : null;
 
     private NowControlDetail? ControlDetail(NowQuickControl control)
     {
@@ -813,6 +1261,16 @@ public sealed partial class CompactPanelWindow : Window
                 "Sign in to your car account to see battery, range and controls here.");
             BatteryLabel.Text = Text("NowBatteryLabel", "Battery");
             RangeLabel.Text = Text("NowRangeLabel", "Estimated Range");
+            PlanHeading.Text = Text("CompactPlanHeading", "Plan");
+            LogHeading.Text = Text("CompactLogHeading", "Log");
+            CarHeading.Text = Text("CompactCarHeading", "Car");
+            var openInApp = Text("CompactOpenInApp", "Open in app");
+            PlanOpenText.Text = openInApp;
+            LogOpenText.Text = openInApp;
+            CarOpenText.Text = openInApp;
+            AutomationProperties.SetName(PlanOpenButton, openInApp);
+            AutomationProperties.SetName(LogOpenButton, openInApp);
+            AutomationProperties.SetName(CarOpenButton, openInApp);
             OfflineNotice.Text = Text(
                 "CompactFlyoutOfflineNotice",
                 "Hisingen can't reach the car service. Controls return when it answers.");
@@ -920,7 +1378,23 @@ public sealed partial class CompactPanelWindow : Window
 
     private void UpdateClick(object sender, RoutedEventArgs e) => UpdateRequested?.Invoke();
 
-    private void OpenClick(object sender, RoutedEventArgs e) => OpenExpandedRequested?.Invoke();
+    /// <summary>The Open row expects the signed-in shell only while the panel is showing a
+    /// car; the no-car sign-in row keeps the generic open, where the host decides by the
+    /// account state (shell when connected, onboarding when there is no account).</summary>
+    internal static bool CompactOpenExpectsSignedInShell(bool hasCar) => hasCar;
+
+    private void RequestOpenExpanded()
+    {
+        if (CompactOpenExpectsSignedInShell(readouts.HasCar))
+        {
+            OpenSignedInShellRequested?.Invoke();
+            return;
+        }
+
+        OpenExpandedRequested?.Invoke();
+    }
+
+    private void OpenClick(object sender, RoutedEventArgs e) => RequestOpenExpanded();
 
     /// <summary>The documented double-click gesture expands; a double-click on a control keeps its action.</summary>
     private void OnPanelDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
@@ -931,7 +1405,7 @@ public sealed partial class CompactPanelWindow : Window
         }
 
         e.Handled = true;
-        OpenExpandedRequested?.Invoke();
+        RequestOpenExpanded();
     }
 
     /// <summary>Middle-click is the panel's explicit close gesture, independent of focus-loss behavior.</summary>
@@ -945,6 +1419,27 @@ public sealed partial class CompactPanelWindow : Window
 
         e.Handled = true;
         CloseRequested?.Invoke();
+    }
+
+    /// <summary>
+    /// A tabbable row below the fold (the offline Try Again row, a control card, a chip)
+    /// must scroll into view when keyboard focus lands on it; the panel's ScrollViewers
+    /// do not guarantee that on their own. An already-visible element is unaffected
+    /// (BringIntoView no-ops), matching the StartBringIntoView pattern used elsewhere.
+    /// </summary>
+    private void OnPanelGotFocus(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (e.OriginalSource is UIElement focused)
+            {
+                focused.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+            }
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("compact-panel-focus-scroll", exception);
+        }
     }
 
     private static bool IsInteractive(DependencyObject? node)
@@ -963,18 +1458,22 @@ public sealed partial class CompactPanelWindow : Window
     }
 
     /// <summary>
-    /// Only a projected command can run from a card. Otherwise the card opens the main window.
+    /// Only an Available catalog entry with a projected command can run from a card,
+    /// exactly as on Now; every other card opens the main window instead of sending.
     /// </summary>
     private void CardClick(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { Tag: NowQuickControl control } && commandIntents?.GetValueOrDefault(control) is { } intent
+        if (sender is Button { Tag: NowQuickControl control }
+            && catalogByControl.TryGetValue(control, out var entry)
+            && entry.Availability == NowQuickControlAvailability.Available
+            && commandIntents?.GetValueOrDefault(control) is { } intent
             && readouts.SelectedCarId is { Length: > 0 } vehicleId)
         {
             QuickControlRequested?.Invoke(intent with { VehicleId = vehicleId });
             return;
         }
 
-        OpenExpandedRequested?.Invoke();
+        RequestOpenExpanded();
     }
 
     private void CarChipClick(object sender, RoutedEventArgs e)

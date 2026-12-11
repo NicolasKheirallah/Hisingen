@@ -7,6 +7,82 @@ namespace Hisingen.App.Platform;
 
 internal readonly record struct TrayAnchor(PointInt32 Point, RectInt32 Bounds);
 
+/// <summary>What a tray Select notification should do: defer the toggle for one
+/// double-click interval, or open the main window because this Select completed it.</summary>
+internal enum TraySelectAction
+{
+    DeferToggle,
+    OpenMainWindow
+}
+
+/// <summary>
+/// Cache key for one tinted tray glyph: the stable glyph key, the accent colour it was
+/// painted with, and the taskbar-theme variant (light or dark asset set) it came from.
+/// </summary>
+internal readonly record struct TintCacheKey(string Glyph, uint ColorRef, bool LightTaskbar);
+
+/// <summary>
+/// Creates each tinted icon once per <see cref="TintCacheKey"/> and reuses it across
+/// <c>SetTint</c> calls. Entries are never evicted on a tint change: toggling tint or
+/// changing the accent hits the cache (or adds one small icon), and every cached handle
+/// is destroyed only by the owner at Dispose, after the shell registration is deleted.
+/// Per-change create/destroy churn was removed during the 0xC0000374 heap-corruption
+/// investigations (agents 69/74) for the cost of one cached icon per combination actually
+/// displayed. A failed creation (zero handle) is not cached, so the next request retries.
+/// </summary>
+internal sealed class TintIconCache
+{
+    private readonly object gate = new();
+    private readonly Dictionary<TintCacheKey, nint> icons = new();
+
+    public int Count
+    {
+        get
+        {
+            lock (gate)
+            {
+                return icons.Count;
+            }
+        }
+    }
+
+    public nint GetOrCreate(TintCacheKey key, Func<nint> create)
+    {
+        lock (gate)
+        {
+            if (icons.TryGetValue(key, out var cached))
+            {
+                return cached;
+            }
+
+            var created = create();
+            if (created != 0)
+            {
+                icons[key] = created;
+            }
+
+            return created;
+        }
+    }
+
+    /// <summary>
+    /// Returns every distinct cached handle and empties the cache, so the caller can
+    /// destroy them at Dispose. A second call returns nothing.
+    /// </summary>
+    public nint[] HandlesAndClear()
+    {
+        lock (gate)
+        {
+            var handles = icons.Values
+                .Where(handle => handle != 0)
+                .Distinct()
+                .ToArray();
+            icons.Clear();
+            return handles;
+        }
+    }
+}
+
 internal sealed class TrayIcon : IDisposable
 {
     private const uint TrayMessage = 0x8001;
@@ -70,7 +146,7 @@ internal sealed class TrayIcon : IDisposable
     private readonly nint icon;
     private readonly object gate = new();
     private readonly Dictionary<string, nint> glyphIcons = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, nint> tintedGlyphIcons = new(StringComparer.Ordinal);
+    private readonly TintIconCache tintedCache = new();
     private bool tintTrayIcon;
     private uint tintColor = 0x00FFFFFF;
     private Native.NotifyIconData data;
@@ -90,6 +166,10 @@ internal sealed class TrayIcon : IDisposable
     private bool attached;
     private bool disposed;
     private bool menuOpen;
+    private long lastSelectTick;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? selectTimer;
+    private TrayAnchor pendingSelectAnchor;
+    private bool hasPendingSelect;
 
     public TrayIcon(
         nint hwnd,
@@ -223,7 +303,8 @@ internal sealed class TrayIcon : IDisposable
             lock (gate)
             {
                 if (disposed
-                    || (string.Equals(this.glyph, key, StringComparison.Ordinal)
+                    || (registered
+                        && string.Equals(this.glyph, key, StringComparison.Ordinal)
                         && string.Equals(data.Tip, tip, StringComparison.Ordinal)))
                 {
                     return;
@@ -234,6 +315,15 @@ internal sealed class TrayIcon : IDisposable
                 this.glyph = key;
                 data.Icon = IconFor(key);
                 data.Tip = tip;
+
+                // A first ADD lost to a busy Explorer left no icon and no later TaskbarCreated
+                // to retry against, stranding tray residency until restart. Status updates are
+                // host-throttled (activation, refresh, timers), so retrying here is bounded.
+                if (!registered && attached)
+                {
+                    Register();
+                }
+
                 if (registered)
                 {
                     var modified = data;
@@ -370,6 +460,8 @@ internal sealed class TrayIcon : IDisposable
     /// Recolours the status glyph with the reader's accent when tinting is on. Windows notification
     /// icons are bitmaps with no template-image tint, so this paints the shipped white glyph. A
     /// failure keeps the untinted asset and is recorded rather than breaking the status update.
+    /// Tinted icons are cached per (glyph, colour, theme) in <see cref="TintIconCache"/> and
+    /// reused across calls; they are destroyed only at Dispose, after NIM_DELETE.
     /// </summary>
     public void SetTint(bool enabled, uint? colorRef = null)
     {
@@ -381,17 +473,32 @@ internal sealed class TrayIcon : IDisposable
 
         tintTrayIcon = enabled;
         tintColor = nextColor;
-        ClearTintedIcons();
-        ClearAnimationFrames();
-        if (registered)
+
+        // Cached tinted icons stay alive: IconFor below reuses or creates the tinted
+        // glyph for the new state instead of destroying the old one. Only the animation
+        // frames are rebuilt here: collect them, re-issue the shell icon, and only then
+        // destroy them. Destroying a handle the shell registration still points at
+        // leaves the shell holding a destroyed icon until the modify lands.
+        nint[] staleFrames;
+        lock (gate)
         {
-            lock (gate)
+            staleFrames = animationFrames
+                .Where(handle => handle != 0)
+                .ToArray();
+            animationFrames = [];
+            StopAnimation();
+            if (registered)
             {
                 data.Icon = IconFor(glyph);
                 var modified = data;
                 modified.Flags = NifIcon | NifShowTip;
                 Native.NotifyIcon(ModifyIcon, ref modified);
             }
+        }
+
+        foreach (var handle in staleFrames)
+        {
+            DestroyIconLogged(handle, "tray-animation-dispose");
         }
 
         ApplyAnimation();
@@ -412,30 +519,20 @@ internal sealed class TrayIcon : IDisposable
         }
     }
 
-    private void ClearTintedIcons()
+    private static void DestroyIconLogged(nint handle, string stage)
     {
-        nint[] stale;
-        lock (gate)
+        if (handle == 0)
         {
-            stale = tintedGlyphIcons.Values.ToArray();
-            tintedGlyphIcons.Clear();
+            return;
         }
 
-        foreach (var handle in stale)
+        try
         {
-            if (handle == 0)
-            {
-                continue;
-            }
-
-            try
-            {
-                Native.DestroyIcon(handle);
-            }
-            catch (Exception exception)
-            {
-                StartupLog.Write("tray-tint-dispose", exception);
-            }
+            Native.DestroyIcon(handle);
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write(stage, exception);
         }
     }
 
@@ -630,8 +727,10 @@ internal sealed class TrayIcon : IDisposable
     }
 
     /// <summary>
-    /// Re-reads the taskbar theme. On a change the glyph cache is dropped, the icon is reselected
-    /// and re-issued with NIM_MODIFY, and only then are the old handles destroyed.
+    /// Re-reads the taskbar theme. On a change the plain glyph cache is dropped, the icon is
+    /// reselected and re-issued with NIM_MODIFY, and only then are the old plain handles
+    /// destroyed. Cached tinted icons are keyed by the theme variant, so they stay alive for
+    /// a flip back; they are destroyed only at Dispose.
     /// </summary>
     private void ApplyTaskbarTheme()
     {
@@ -646,12 +745,11 @@ internal sealed class TrayIcon : IDisposable
 
             lightTaskbar = light;
             StopAnimation();
-            stale = glyphIcons.Values.Concat(tintedGlyphIcons.Values).Concat(animationFrames)
+            stale = glyphIcons.Values.Concat(animationFrames)
                 .Where(handle => handle != 0 && handle != icon)
                 .Distinct()
                 .ToArray();
             glyphIcons.Clear();
-            tintedGlyphIcons.Clear();
             animationFrames = [];
             data.Icon = IconFor(glyph);
             if (registered)
@@ -703,19 +801,9 @@ internal sealed class TrayIcon : IDisposable
             return source;
         }
 
-        if (tintedGlyphIcons.TryGetValue(key, out var tinted))
-        {
-            return tinted;
-        }
-
-        var recolored = TintIcon(source, tintColor);
-        if (recolored != 0)
-        {
-            tintedGlyphIcons[key] = recolored;
-            return recolored;
-        }
-
-        return source;
+        var cacheKey = new TintCacheKey(key, tintColor, lightTaskbar);
+        var recolored = tintedCache.GetOrCreate(cacheKey, () => TintIcon(source, tintColor));
+        return recolored != 0 ? recolored : source;
     }
 
     private nint GlyphFor(string key)
@@ -962,12 +1050,40 @@ internal sealed class TrayIcon : IDisposable
                 switch (notification)
                 {
                     case Select:
+                        handled = true;
+                        var nowTick = Environment.TickCount64;
+                        var doubleClickMs = Native.GetDoubleClickTime();
+                        if (DecideSelectAction(hasPendingSelect, lastSelectTick, nowTick, doubleClickMs)
+                            == TraySelectAction.OpenMainWindow)
+                        {
+                            // Two rapid clicks under version 4 arrive as two Selects. The
+                            // first is deferred (below), so it never flashes the compact
+                            // panel open; a double-click means "open the app" on Windows,
+                            // so cancel the defer and route it to the main window. The
+                            // tick resets, so a third rapid click starts a fresh defer.
+                            CancelPendingSelect();
+                            OpenMainWindow?.Invoke();
+                        }
+                        else
+                        {
+                            // Single click so far: defer the toggle by one double-click
+                            // interval. If no second Select completes it in that window,
+                            // the timer fires the toggle exactly as before.
+                            lastSelectTick = nowTick;
+                            SchedulePendingSelect(GetAnchor(wParam), doubleClickMs);
+                        }
+
+                        break;
                     case KeySelect:
                         handled = true;
+                        // A keyboard select toggles now, and must not leave a deferred
+                        // mouse toggle queued behind it to toggle a second time.
+                        CancelPendingSelect();
                         TogglePanel?.Invoke(GetAnchor(wParam));
                         break;
                     case ContextMenuMessage:
                         handled = true;
+                        CancelPendingSelect();
                         ShowMenu(GetAnchor().Point);
                         break;
                 }
@@ -992,6 +1108,113 @@ internal sealed class TrayIcon : IDisposable
             StartupLog.Write("tray-subclass", exception);
             return 0;
         }
+    }
+
+    /// <summary>
+    /// True when <paramref name="nowTick"/> completes a double-click after
+    /// <paramref name="lastTick"/> within the system double-click interval. A zero interval
+    /// (the API failed) falls back to the 500 ms Windows default.
+    /// </summary>
+    internal static bool CompletesDoubleClick(long lastTick, long nowTick, int doubleClickMs)
+    {
+        if (lastTick == 0 || nowTick < lastTick)
+        {
+            return false;
+        }
+
+        return nowTick - lastTick <= DoubleClickIntervalMs(doubleClickMs);
+    }
+
+    /// <summary>The effective double-click interval: the system value, or the 500 ms
+    /// Windows default when GetDoubleClickTime fails and returns zero.</summary>
+    internal static int DoubleClickIntervalMs(int doubleClickMs) =>
+        doubleClickMs > 0 ? doubleClickMs : 500;
+
+    /// <summary>
+    /// The defer decision for a Select: only a pending (deferred) first click that this
+    /// Select completes within the double-click interval opens the main window; every
+    /// other Select starts a new defer.
+    /// </summary>
+    internal static TraySelectAction DecideSelectAction(
+        bool hasPendingSelect, long lastTick, long nowTick, int doubleClickMs) =>
+        hasPendingSelect && CompletesDoubleClick(lastTick, nowTick, doubleClickMs)
+            ? TraySelectAction.OpenMainWindow
+            : TraySelectAction.DeferToggle;
+
+    /// <summary>
+    /// Defers one Select's toggle by the double-click interval on a dispatcher timer (the
+    /// same GetForCurrentThread idiom as the animation timer; this subclass runs on the
+    /// window's UI thread). No dispatcher means the toggle fires now rather than dropping
+    /// the click. A second Select in the window cancels the defer before it can fire.
+    /// </summary>
+    private void SchedulePendingSelect(TrayAnchor anchor, int doubleClickMs)
+    {
+        pendingSelectAnchor = anchor;
+        hasPendingSelect = true;
+        try
+        {
+            selectTimer ??= Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.CreateTimer();
+            if (selectTimer is null)
+            {
+                FlushPendingSelect();
+                return;
+            }
+
+            selectTimer.Tick -= OnSelectTimerTick;
+            selectTimer.Tick += OnSelectTimerTick;
+            selectTimer.Interval = TimeSpan.FromMilliseconds(DoubleClickIntervalMs(doubleClickMs));
+            selectTimer.Stop();
+            selectTimer.Start();
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("tray-select-defer", exception);
+            try
+            {
+                FlushPendingSelect();
+            }
+            catch (Exception flushException)
+            {
+                StartupLog.Write("tray-select-defer", flushException);
+            }
+        }
+    }
+
+    private void OnSelectTimerTick(
+        Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
+    {
+        try
+        {
+            FlushPendingSelect();
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("tray-select-defer", exception);
+        }
+    }
+
+    /// <summary>Fires the deferred toggle once and clears the pending state.</summary>
+    private void FlushPendingSelect()
+    {
+        if (!hasPendingSelect)
+        {
+            return;
+        }
+
+        var anchor = pendingSelectAnchor;
+        hasPendingSelect = false;
+        lastSelectTick = 0;
+        selectTimer?.Stop();
+        TogglePanel?.Invoke(anchor);
+    }
+
+    /// <summary>Drops a deferred toggle without firing it and resets the tick, so the
+    /// next Select is judged as a fresh single click.</summary>
+    private void CancelPendingSelect()
+    {
+        hasPendingSelect = false;
+        lastSelectTick = 0;
+        selectTimer?.Stop();
     }
 
     private TrayAnchor GetAnchor(nuint? messagePosition)
@@ -1354,7 +1577,7 @@ internal sealed class TrayIcon : IDisposable
 
     public void Dispose()
     {
-        ClearAnimationFrames();
+        CancelPendingSelect();
         bool removeSubclass;
         nint[] glyphHandles;
         lock (gate)
@@ -1373,13 +1596,19 @@ internal sealed class TrayIcon : IDisposable
 
             removeSubclass = attached;
             attached = false;
+            // NIM_DELETE above means the shell no longer references any of these handles,
+            // so the cached tinted icons can finally be destroyed with the plain glyphs.
             glyphHandles = glyphIcons.Values
-                .Concat(tintedGlyphIcons.Values)
+                .Concat(tintedCache.HandlesAndClear())
                 .Where(handle => handle != 0 && handle != icon)
+                .Distinct()
                 .ToArray();
             glyphIcons.Clear();
-            tintedGlyphIcons.Clear();
         }
+
+        // The shell registration is deleted above, so no icon handle is referenced by the
+        // shell any more: animation frames can go now, not before the delete.
+        ClearAnimationFrames();
 
         // Never hold the gate while removing the subclass: a callback already inside
         // HandleMessage may be waiting on it, and removal waits for callbacks to finish.
@@ -1567,6 +1796,9 @@ internal sealed class TrayIcon : IDisposable
 
         [DllImport("user32.dll", ExactSpelling = true)]
         internal static extern bool GetCursorPos(out PointInt32 point);
+
+        [DllImport("user32.dll", ExactSpelling = true)]
+        internal static extern int GetDoubleClickTime();
 
         [DllImport("user32.dll", ExactSpelling = true)]
         internal static extern uint GetDpiForWindow(nint window);

@@ -187,6 +187,9 @@ public static class CarInfoBuilder
         }
 
         // Rows the host supplies for a category beyond what the factory build record carries.
+        // A row the category already drew from the same supplied detail (same label and value)
+        // is not drawn twice: the powertrain charge-port and content-code rows arrive both as
+        // detail fields and inside the equipment card.
         void AddCardRows(List<CarInfoReading> rows, string id)
         {
             if (details?.Card(id) is not { } card)
@@ -194,9 +197,19 @@ public static class CarInfoBuilder
                 return;
             }
 
-            rows.AddRange(card.Rows.Select(row => new CarInfoReading(row.Label, row.Value,
-                row.Source ?? card.Provenance.Source, row.ReportedAt ?? card.Provenance.ReportedAt,
-                row.Reason, row.IsPrivate, key: row.Key)));
+            foreach (var row in card.Rows)
+            {
+                if (row.Value is not null && rows.Any(existing =>
+                        string.Equals(existing.Label, row.Label, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(existing.Value, row.Value, StringComparison.Ordinal)))
+                {
+                    continue;
+                }
+
+                rows.Add(new CarInfoReading(row.Label, row.Value,
+                    row.Source ?? card.Provenance.Source, row.ReportedAt ?? card.Provenance.ReportedAt,
+                    row.Reason, row.IsPrivate, key: row.Key));
+            }
         }
 
         CarInfoSection? AddCard(
@@ -274,8 +287,16 @@ public static class CarInfoBuilder
             var rows = new List<CarInfoReading>();
             if (build is not null)
             {
-                void Add(string label, string? value, bool isPrivate = false) =>
-                    rows.Add(Reading(label, value, SpecificationCategory.Identity, isPrivate: isPrivate));
+                // An absent optional field earns no row: the section only draws when it has a
+                // reported value, and a null row would read as a generic "not reported" gap
+                // beside real readings.
+                void Add(string label, string? value, bool isPrivate = false)
+                {
+                    if (!string.IsNullOrWhiteSpace(value))
+                    {
+                        rows.Add(Reading(label, value, SpecificationCategory.Identity, isPrivate: isPrivate));
+                    }
+                }
 
                 Add(text("CarSpecRegistration", "Registration number"), build.RegistrationNumber, true);
                 Add(text("CarSpecInternalId", "Internal identifier"), build.InternalVehicleIdentifier, true);
@@ -331,11 +352,15 @@ public static class CarInfoBuilder
             }
         }
 
+        // Absent optional fields (build date, colour, upholstery) are omitted, not drawn as
+        // generic "not reported" rows beside the readings the car did report.
         var factoryRows = FunctionalUxPresentation.AdmitCarIdentityRows(
             identityVerdict,
             factoryCandidates,
             row => row.IsPrivate,
-            redact);
+            redact)
+            .Where(row => row.HasValue)
+            .ToArray();
         if (identityVerdict.IsRenderable && factoryRows.Any(row => row.HasValue))
         {
             sections.Add(new CarInfoSection(
@@ -344,7 +369,7 @@ public static class CarInfoBuilder
                 factoryRows));
         }
         else if (identityVerdict.IsRenderable && redact
-                 && factoryCandidates.Any(row => row.IsPrivate))
+                 && factoryCandidates.Any(row => row.IsPrivate && row.HasValue))
         {
             sections.Add(new CarInfoSection(
                 FunctionalUxSectionIds.FactoryPassport,
@@ -426,7 +451,15 @@ public static class CarInfoBuilder
             }
 
             Add(text("Car.Info.ChargePortReference", "Charge port reference"), details?.ChargePort);
-            Add(text("CarSpecFuelType", "Fuel type"), build?.FuelType ?? details?.FuelType);
+            var fuelType = build?.FuelType ?? details?.FuelType;
+            // The equipment card's motor row carries the same word when the fuel type came
+            // from the detail fields; drawing both labels for one value is a duplicate.
+            if (!string.IsNullOrWhiteSpace(fuelType)
+                && details?.Card("powertrain")?.Rows.Any(row =>
+                    string.Equals(row.Value, fuelType, StringComparison.Ordinal)) != true)
+            {
+                Add(text("CarSpecFuelType", "Fuel type"), fuelType);
+            }
             if (details?.FuelLevelPercent is { } fuel)
             {
                 Add(text("Car.Info.FuelLevel", "Fuel level"),
@@ -656,22 +689,33 @@ public static class CarInfoBuilder
                 service?.DueDateFromDays(now)?.ToString("d", number),
                 text("Car.Info.ServiceDateMissing", "The vehicle did not report a day countdown"),
                 warning: service?.IsDueSoon() == true);
-            var washer = details?.Card("fluids")?.Rows
-                .FirstOrDefault(row => row.Label.Equals(
-                    text("Car.Info.WasherFluid", "Washer fluid"), StringComparison.CurrentCultureIgnoreCase)
-                    || row.Label.Contains("washer", StringComparison.OrdinalIgnoreCase));
-            Add(text("Car.Info.WasherFluid", "Washer fluid"), washer?.Value,
-                washer?.Reason ?? text("Car.Info.WasherMissing", "The car did not report washer fluid"),
-                washer?.Source);
 
+            // Washer fluid belongs to Fluids only: repeating it here would duplicate the row,
+            // and a washer value alone must not make this section draw.
             if (service is not null)
             {
-                Add(text("Car.Info.DaysToService", "Days to service"),
-                    service.DaysToService is { } days ? days.ToString(number) : null);
-                Add(text("Car.Info.EngineHoursToService", "Engine hours to service"),
-                    service.EngineHoursToService?.ToString(number));
-                Add(text("Car.Info.Workshop", "Preferred workshop"), service.PreferredWorkshopName);
-                Add(text("Car.Info.ServiceTrigger", "Service trigger"), service.Trigger);
+                // Optional detail rows are omitted when unreported, like the powertrain
+                // fields: a null here would draw a reason-free "not reported" row.
+                if (service.DaysToService is { } days)
+                {
+                    Add(text("Car.Info.DaysToService", "Days to service"), days.ToString(number));
+                }
+
+                if (service.EngineHoursToService is { } hours)
+                {
+                    Add(text("Car.Info.EngineHoursToService", "Engine hours to service"),
+                        hours.ToString(number));
+                }
+
+                if (!string.IsNullOrWhiteSpace(service.PreferredWorkshopName))
+                {
+                    Add(text("Car.Info.Workshop", "Preferred workshop"), service.PreferredWorkshopName);
+                }
+
+                if (!string.IsNullOrWhiteSpace(service.Trigger))
+                {
+                    Add(text("Car.Info.ServiceTrigger", "Service trigger"), service.Trigger);
+                }
             }
 
             if (service is not null && details is not null)
@@ -799,13 +843,17 @@ public static class CarInfoBuilder
         AddCategory(SpecificationCategory.Ota, "Service", () =>
         {
             var rows = new List<CarInfoReading>();
-            if (build is not null && !string.IsNullOrWhiteSpace(build.SoftwareVersion))
+            var softwareCard = details?.Card("software");
+            if (build is not null && !string.IsNullOrWhiteSpace(build.SoftwareVersion)
+                // The software card already draws the installed version when it reported one.
+                && softwareCard?.Rows.Any(row =>
+                    string.Equals(row.Value, build.SoftwareVersion, StringComparison.Ordinal)) != true)
             {
                 rows.Add(Reading(text("Car.Info.Version", "Installed version"),
                     build.SoftwareVersion, SpecificationCategory.Ota));
             }
 
-            var card = details?.Card("software");
+            var card = softwareCard;
             if (card is not null)
             {
                 foreach (var row in card.Rows)

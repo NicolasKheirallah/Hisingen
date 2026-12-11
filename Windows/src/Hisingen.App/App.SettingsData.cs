@@ -133,44 +133,51 @@ public sealed partial class App
             return null;
         }
 
+        // Two passes over the already-materialised records, disposing each JsonDocument as soon
+        // as its record is processed. The union of keys is only known after the first pass, so
+        // the second pass re-parses each payload; that trades CPU for never retaining every
+        // parsed document beside the payload list and the finished rows. The records list
+        // itself stays (it comes from the store read), but it is no longer multiplied by a
+        // co-resident JsonDocument per row.
         var keys = new SortedSet<string>(StringComparer.Ordinal);
-        var decoded = new List<(HistoryRecord Record, JsonDocument Document)>(records.Count);
-        try
+        var parsedCount = 0;
+        foreach (var record in records)
         {
-            foreach (var record in records)
+            try
             {
-                try
+                using var document = JsonDocument.Parse(record.Payload);
+                if (document.RootElement.ValueKind == JsonValueKind.Object)
                 {
-                    var document = JsonDocument.Parse(record.Payload);
-                    if (document.RootElement.ValueKind == JsonValueKind.Object)
+                    foreach (var property in document.RootElement.EnumerateObject())
                     {
-                        foreach (var property in document.RootElement.EnumerateObject())
+                        if (!IsExcludedDatasetKey(property.Name))
                         {
-                            if (!IsExcludedDatasetKey(property.Name))
-                            {
-                                keys.Add(property.Name);
-                            }
+                            keys.Add(property.Name);
                         }
                     }
-
-                    decoded.Add((record, document));
                 }
-                catch (JsonException)
-                {
-                    // A malformed row is skipped rather than emitted as a half-filled CSV line.
-                }
-            }
 
-            if (decoded.Count == 0)
-            {
-                return null;
+                parsedCount++;
             }
-
-            var columns = new List<string> { AppStrings.Get("Parity.RecordedAt", AppStrings.Get("Parity.RecordedAt", "Recorded At")), AppStrings.Get("Parity.RecordId", AppStrings.Get("Parity.RecordId", "Record ID")) };
-            columns.AddRange(keys);
-            var rows = new List<IReadOnlyList<string>>(decoded.Count);
-            foreach (var (record, document) in decoded)
+            catch (JsonException)
             {
+                // A malformed row is skipped rather than emitted as a half-filled CSV line.
+            }
+        }
+
+        if (parsedCount == 0)
+        {
+            return null;
+        }
+
+        var columns = new List<string> { AppStrings.Get("Parity.RecordedAt", AppStrings.Get("Parity.RecordedAt", "Recorded At")), AppStrings.Get("Parity.RecordId", AppStrings.Get("Parity.RecordId", "Record ID")) };
+        columns.AddRange(keys);
+        var rows = new List<IReadOnlyList<string>>(parsedCount);
+        foreach (var record in records)
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(record.Payload);
                 var row = new List<string>(columns.Count)
                 {
                     record.RecordedAt.ToString("O", CultureInfo.InvariantCulture),
@@ -185,21 +192,18 @@ public sealed partial class App
 
                 rows.Add(row);
             }
-
-            var title = dataset.ToString();
-            var request = new HistoryExportRequest(
-                HistoryExportScope.FullHistory, null, includePreciseLocation: false, format,
-                redactVin: true, generatedAt: DateTimeOffset.UtcNow);
-            return new HistoryExporter(request).Export(
-                new HistoryDataset(title, columns, rows));
-        }
-        finally
-        {
-            foreach (var (_, document) in decoded)
+            catch (JsonException)
             {
-                document.Dispose();
+                // The same payload failed to parse in the first pass; it stays skipped.
             }
         }
+
+        var title = dataset.ToString();
+        var request = new HistoryExportRequest(
+            HistoryExportScope.FullHistory, null, includePreciseLocation: false, format,
+            redactVin: true, generatedAt: DateTimeOffset.UtcNow);
+        return new HistoryExporter(request).Export(
+            new HistoryDataset(title, columns, rows));
     }
 
     private static readonly HashSet<string> ExcludedDatasetKeys = new(StringComparer.OrdinalIgnoreCase)
@@ -382,6 +386,15 @@ public sealed partial class App
                                         "The selected file is not a Windows database backup."));
                     }
 
+                    // Refuse an oversized pick by its on-disk length before opening it as an
+                    // archive; LocalDataBackup.Restore re-checks the same ceiling.
+                    if (new FileInfo(args.Path).Length > LocalDataBackup.MaximumArchiveBytes)
+                    {
+                        return SettingsActionResult.Fail(Localized(
+                            "Settings.LocalData.RestoreTooLarge",
+                            "The selected file is too large to restore. Export the database backup again and restore that file."));
+                    }
+
                     var restored = await Task.Run(() => LocalDataBackup.Restore(args.Path, stores));
                     lastReadingByVin.Clear();
                     refresh?.InvalidateAll();
@@ -409,6 +422,15 @@ public sealed partial class App
                         || session?.SelectedScope() is not { } scope)
                     {
                         return SettingsActionResult.Fail(AppStrings.Get("Parity.SelectAVehicleBeforeImportingHistory", AppStrings.Get("Parity.SelectAVehicleBeforeImportingHistory2", "Select a vehicle before importing history.")));
+                    }
+
+                    // Refuse an oversized pick by its on-disk length before allocating the whole
+                    // file as text; the validator's string-length cap would only bite after that.
+                    if (new FileInfo(args.Path).Length > HistoryBackupValidator.MaximumBackupBytes)
+                    {
+                        return SettingsActionResult.Fail(Localized(
+                            "Settings.LocalData.ImportMacTooLarge",
+                            "The selected file is too large to import. Export the macOS history backup again and import that file."));
                     }
 
                     var json = await File.ReadAllTextAsync(args.Path);

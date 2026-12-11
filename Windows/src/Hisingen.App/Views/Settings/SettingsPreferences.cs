@@ -82,11 +82,6 @@ public static class SettingsPreferences
         "panel_close_behavior", "keep-open",
         value => value is "keep-open" ? "keep-open" : "close-on-focus-loss", transferable: true);
 
-    public static readonly PreferenceDescriptor<string> WideCardLayout = new(
-        "wide_card_layout", "full-width",
-        value => value is "two-columns" or "twoColumns" ? "two-columns" : "full-width",
-        transferable: true);
-
     public static readonly PreferenceDescriptor<string> StatusbarDisplayOption = new(
         "statusbar_display_option", "battery",
         value => value is "battery-and-range" or "range" or "icon-only"
@@ -139,7 +134,6 @@ public static class SettingsPreferences
         double CustomPanelWidth,
         double CustomPanelHeight,
         string PanelCloseBehavior,
-        string WideCardLayout,
         string StatusbarDisplay,
         bool TintMenuBarIcon,
         string ModelBadgePosition,
@@ -159,7 +153,6 @@ public static class SettingsPreferences
             preferences.Get(CustomPanelWidth),
             preferences.Get(CustomPanelHeight),
             preferences.Get(PanelCloseBehavior),
-            preferences.Get(WideCardLayout),
             preferences.Get(StatusbarDisplayOption),
             preferences.Get(TintMenuBarIcon),
             preferences.Get(VehicleModelBadgePosition),
@@ -415,8 +408,6 @@ public static class SettingsPreferences
         Bool("notify_charger_connection", true);
     public static readonly PreferenceDescriptor<bool> NotifyClimate =
         Bool("notify_climate_changes", true);
-    public static readonly PreferenceDescriptor<bool> NotifyConvenience =
-        Bool("notify_usage_convenience", false);
     public static readonly PreferenceDescriptor<bool> NotifyDailySummary =
         Bool("notify_daily_summary", false);
     public static readonly PreferenceDescriptor<int> DailySummaryHour =
@@ -500,7 +491,6 @@ public static class NotificationPreferences
             Sounds = preferences.Get(SettingsPreferences.NotifySounds),
             PrivateDetails = preferences.Get(PreferenceKeys.PrivateNotificationDetails),
             DailySummary = preferences.Get(SettingsPreferences.NotifyDailySummary),
-            UsageConvenience = preferences.Get(SettingsPreferences.NotifyConvenience),
             PriceThreshold = preferences.Get(SettingsPreferences.NotifyPriceThreshold),
             PlannerPricesPublished = preferences.Get(NotificationPreferenceDescriptors.PlannerPricesPublished),
             QuietHours = preferences.Get(SettingsBindings.QuietHoursEnabled),
@@ -509,7 +499,17 @@ public static class NotificationPreferences
             QuietHoursEndHour = preferences.Get(SettingsBindings.QuietHoursEnd)
         };
 
-        if (!preferences.Get(SettingsPreferences.MasterNotifications))
+        // The Vehicle Data "Notifications" feature is a second master gate beside
+        // notify_master_enabled: with the feature off no automatic banner posts, whatever the
+        // per-kind switches say. The feature defaults on for fresh installs
+        // (AppFeatures.DefaultEnabled), so wiring it here changes nothing until the reader turns
+        // it off. The explicit Settings test is deliberately not gated by the feature: it stays
+        // governed by the raw master switch and quiet hours (see PublishTest), because it is the
+        // diagnostic that proves the delivery pipeline itself works.
+        var notificationsFeatureEnabled = Array.IndexOf(
+            preferences.Get(PreferenceKeys.EnabledDataFeatures),
+            AppFeatures.Id(AppFeature.Notifications)) >= 0;
+        if (!notificationsFeatureEnabled || !preferences.Get(SettingsPreferences.MasterNotifications))
         {
             policy.PlannerWindowStart = false;
             policy.ChargingStarted = false;
@@ -528,7 +528,6 @@ public static class NotificationPreferences
             policy.ChargerConnection = false;
             policy.ClimateChanges = false;
             policy.DailySummary = false;
-            policy.UsageConvenience = false;
             policy.PriceThreshold = false;
             policy.PlannerPricesPublished = false;
         }

@@ -207,7 +207,7 @@ public static class CarInfoExporter
         builder.Append(CarPage.Text("Car.Info.ExportGenerated", "Generated: "))
             .Append(now.ToString("u", CultureInfo.InvariantCulture)).Append('\n');
         builder.Append(CarPage.Text("Car.Info.ExportRedaction", "Privacy redaction: "))
-            .Append(CarPage.Text(redact ? "Car.Info.On" : "Car.Info.Off", redact ? "on" : "off"))
+            .Append(CarPage.Text(redact ? "Car.Info.On" : "Car.Info.Off", redact ? "On" : "Off"))
             .Append('\n');
 
         if (context is not null)

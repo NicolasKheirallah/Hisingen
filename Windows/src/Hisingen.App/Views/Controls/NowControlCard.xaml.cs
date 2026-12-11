@@ -41,6 +41,25 @@ public sealed partial class NowControlCard : UserControl
     private string iconKey = string.Empty;
     private NowControlMotion motion;
     private bool isAdjustable;
+    // Last applied inputs (agent 77): a projection that hands this card identical values
+    // must not rewrite every text, automation name and ambient storyboard per snapshot.
+    private bool hasCachedInputs;
+    private string? appliedTitle;
+    private string? appliedState;
+    private double appliedStateOpacity;
+    private string? appliedSub;
+    private string? appliedVerb;
+    private string? appliedReason;
+    private bool appliedActive;
+    private bool appliedCanEdit;
+    private string? appliedHelp;
+    private string? appliedEditName;
+    private bool appliedReducedMotion;
+    private NowControlMotion appliedMotion;
+    private bool appliedSending;
+    private bool appliedWaiting;
+    private string? appliedSymbolKey;
+    private string? appliedNotReported;
     private double? adjustmentValue;
     private double adjustmentMinimum;
     private double adjustmentMaximum;
@@ -68,9 +87,11 @@ public sealed partial class NowControlCard : UserControl
 
     /// <summary>
     /// Makes the card adjustable when the page has both a reported value and the vehicle's
-    /// admitted range. The value never changes here; the page owns the command path.
+    /// admitted range. The value never changes here; the page owns the command path. The step is
+    /// the reader's limit-step preference, carried on the command intent, so the accessibility
+    /// range action steps by the same amount as the visual card press.
     /// </summary>
-    public void SetAdjustment(double? value, IntegerRange? range)
+    public void SetAdjustment(double? value, IntegerRange? range, LimitStep step = LimitStep.Five)
     {
         var previous = adjustmentValue;
         var wasAdjustable = isAdjustable;
@@ -81,7 +102,7 @@ public sealed partial class NowControlCard : UserControl
             adjustmentValue = value;
             adjustmentMinimum = range!.Value.Lower;
             adjustmentMaximum = range.Value.Upper;
-            adjustmentStep = LimitStepping.Size(range.Value.Upper, LimitStep.Five);
+            adjustmentStep = LimitStepping.Size(range.Value.Upper, step);
         }
         else
         {
@@ -195,12 +216,17 @@ public sealed partial class NowControlCard : UserControl
         waiting = isWaiting;
         this.reducedMotion = reducedMotion;
 
-        var iconChanged = !string.IsNullOrWhiteSpace(symbolKey) && SetIcon(symbolKey);
+        // Keep the code-set style in step with the theme even on an unchanged repeat
+        // (one lookup; a no-op while the same style is already applied).
+        var styleKeyNow = isActive ? "NowActiveCardStyle" : "NowCardStyle";
+        if (Resources[styleKeyNow] is Style nowStyle && !ReferenceEquals(CardButton.Style, nowStyle))
+        {
+            CardButton.Style = nowStyle;
+        }
+
         var missing = string.IsNullOrWhiteSpace(state);
         var stateText = missing ? "—" : state!.Trim();
         stateOpacity = missing ? 0.72d : 1d;
-        TitleText.Text = title;
-        ApplyState(stateText);
 
         var verbText = verb?.Trim() ?? string.Empty;
         var subText = sub?.Trim() ?? string.Empty;
@@ -216,6 +242,56 @@ public sealed partial class NowControlCard : UserControl
         {
             subText = string.Empty;
         }
+
+        var derivedReason = verbText.Length > 0
+            ? string.Empty
+            : reason?.Trim() is { Length: > 0 } blockedNow ? blockedNow : footNote;
+        var effectiveSymbol = string.IsNullOrWhiteSpace(symbolKey) ? iconKey : symbolKey;
+        if (hasCachedInputs
+            && string.Equals(appliedTitle, title, StringComparison.Ordinal)
+            && string.Equals(appliedState, stateText, StringComparison.Ordinal)
+            && appliedStateOpacity == stateOpacity
+            && string.Equals(appliedSub, subText, StringComparison.Ordinal)
+            && string.Equals(appliedVerb, verbText, StringComparison.Ordinal)
+            && string.Equals(appliedReason, derivedReason, StringComparison.Ordinal)
+            && appliedActive == isActive
+            && appliedCanEdit == canEdit
+            && string.Equals(appliedHelp, helpText, StringComparison.Ordinal)
+            && string.Equals(appliedEditName, editName, StringComparison.Ordinal)
+            && appliedReducedMotion == reducedMotion
+            && appliedMotion == motion
+            && appliedSending == isSending
+            && appliedWaiting == isWaiting
+            && string.Equals(appliedSymbolKey, effectiveSymbol, StringComparison.Ordinal)
+            && string.Equals(appliedNotReported, notReportedName, StringComparison.Ordinal))
+        {
+            // Identical repeat from a later projection: every element already carries
+            // these values, and ambient motion is already running (OnLoaded re-syncs
+            // it after an unload). Rewriting would only churn layout and UIA.
+            return;
+        }
+
+        appliedTitle = title;
+        appliedState = stateText;
+        appliedStateOpacity = stateOpacity;
+        appliedSub = subText;
+        appliedVerb = verbText;
+        appliedReason = derivedReason;
+        appliedActive = isActive;
+        appliedCanEdit = canEdit;
+        appliedHelp = helpText;
+        appliedEditName = editName;
+        appliedReducedMotion = reducedMotion;
+        appliedMotion = motion;
+        appliedSending = isSending;
+        appliedWaiting = isWaiting;
+        appliedSymbolKey = effectiveSymbol;
+        appliedNotReported = notReportedName;
+        hasCachedInputs = true;
+
+        var iconChanged = !string.IsNullOrWhiteSpace(symbolKey) && SetIcon(symbolKey);
+        TitleText.Text = title;
+        ApplyState(stateText);
 
         SubText.Text = subText;
         SubText.Visibility = subText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -236,7 +312,7 @@ public sealed partial class NowControlCard : UserControl
         AutomationProperties.SetName(EditButton, editName);
         UpdateActionAvailability();
         AutomationProperties.SetItemStatus(
-            CardButton, CardButton.IsEnabled ? string.Empty : reasonText);
+            CardButton, hasAction ? string.Empty : reasonText);
 
         var parts = new List<string> { title, missing ? notReportedName : stateText };
         if (verbText.Length > 0)
@@ -477,7 +553,10 @@ public sealed partial class NowControlCard : UserControl
 
     private void UpdateActionAvailability()
     {
-        CardButton.IsEnabled = hasAction && !sending;
+        // A blocked tile stays focusable and activatable: pressing it routes to the settings
+        // that unblock it (the page re-checks applicability and intents, so no command can be
+        // sent from it). Only an in-flight send disables the card, against a double tap.
+        CardButton.IsEnabled = !sending;
         EditButton.IsEnabled = EditButton.Visibility == Visibility.Visible && !sending;
         ArrowText.Visibility = hasAction && !sending ? Visibility.Visible : Visibility.Collapsed;
     }

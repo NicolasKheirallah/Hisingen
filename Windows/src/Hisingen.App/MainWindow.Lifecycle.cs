@@ -42,6 +42,9 @@ public sealed partial class MainWindow
         {
             try
             {
+                // A taskbar re-activation of an already-visible but stranded window fires no
+                // visibility change, so clamp here as well as in RestoreExpanded.
+                EnsureWindowOnScreen();
                 AppWindow.SetPresenter(expandedPresenter);
                 AppWindow.IsShownInSwitchers = true;
                 RestoreExpanded();
@@ -95,19 +98,33 @@ public sealed partial class MainWindow
         Close();
     }
 
+    /// <summary>Synchronously writes any frame still waiting on the debounce. Never throws:
+    /// a failed write leaves the previously saved frame as the fallback.</summary>
+    internal void FlushPendingWindowFrame() => FlushPendingFrame();
+
     private void RestoreExpanded()
     {
+        EnsureWindowOnScreen();
+        EnsureSessionEndHook();
         if (expandedPresenter.State == OverlappedPresenterState.Minimized)
         {
             expandedPresenter.Restore();
+            // Restoring can land on the stranded frame EnsureWindowOnScreen just skipped
+            // (it leaves minimized/maximized windows alone), so clamp again after it.
+            EnsureWindowOnScreen();
         }
 
         Activate();
     }
 
+    /// <summary>Close-to-tray applies only to a reader closing the window: an explicit quit
+    /// and a Windows session end (shutdown or logoff) both let the close proceed.</summary>
+    internal static bool ShouldHideToTrayOnClosing(bool quitting, bool sessionEnding, bool trayRegistered) =>
+        !quitting && !sessionEnding && trayRegistered;
+
     private void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
-        if (quitting || trayIcon?.IsRegistered != true)
+        if (!ShouldHideToTrayOnClosing(quitting, sessionEnding, trayIcon?.IsRegistered == true))
         {
             return;
         }

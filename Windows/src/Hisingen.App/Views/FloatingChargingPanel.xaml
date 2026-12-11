@@ -61,6 +61,7 @@
             Margin="0,6,6,0"
             Padding="0"
             Style="{StaticResource HisTextButtonStyle}"
+            IsTabStop="True"
             Click="OnCloseClick">
             <FontIcon
                 FontFamily="{ThemeResource SymbolThemeFontFamily}"
@@ -69,18 +70,27 @@
                 AutomationProperties.AccessibilityView="Raw" />
         </Button>
 
-        <StackPanel
-            x:Name="TextStack"
+        <!-- The frame height is host-fixed, so the text region scrolls instead of clipping
+             the cost and bottleneck lines when every row is present or text is scaled up. -->
+        <ScrollViewer
             Grid.Row="1"
             Grid.ColumnSpan="3"
             Margin="12,8,12,0"
-            Spacing="4"
-            AutomationProperties.LiveSetting="Polite">
-            <TextBlock x:Name="DetailText" Style="{StaticResource HisBodyTextStyle}" TextWrapping="Wrap" />
-            <TextBlock x:Name="FootnoteText" Style="{StaticResource HisLabelTextStyle}" TextWrapping="Wrap" />
-            <TextBlock x:Name="CostText" Style="{StaticResource HisLabelTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
-            <TextBlock x:Name="BottleneckText" Style="{StaticResource HisLabelTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
-        </StackPanel>
+            HorizontalScrollMode="Disabled"
+            HorizontalScrollBarVisibility="Disabled"
+            VerticalScrollBarVisibility="Auto"
+            AutomationProperties.AccessibilityView="Raw"
+            IsTabStop="False">
+            <StackPanel
+                x:Name="TextStack"
+                Spacing="4"
+                AutomationProperties.LiveSetting="Polite">
+                <TextBlock x:Name="DetailText" Style="{StaticResource HisBodyTextStyle}" TextWrapping="Wrap" />
+                <TextBlock x:Name="FootnoteText" Style="{StaticResource HisLabelTextStyle}" TextWrapping="Wrap" />
+                <TextBlock x:Name="CostText" Style="{StaticResource HisLabelTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
+                <TextBlock x:Name="BottleneckText" Style="{StaticResource HisLabelTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
+            </StackPanel>
+        </ScrollViewer>
 
         <Rectangle
             Grid.Row="2"

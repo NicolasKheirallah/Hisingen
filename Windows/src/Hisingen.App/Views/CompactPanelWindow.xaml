@@ -46,12 +46,20 @@
                 TextTrimming="CharacterEllipsis"
                 TextWrapping="NoWrap"
                 Visibility="Collapsed" />
-            <StackPanel
-                x:Name="CarChips"
-                Orientation="Horizontal"
-                Spacing="16"
-                VerticalAlignment="Center"
-                Visibility="Collapsed" />
+            <!-- Chips scroll horizontally at narrow widths instead of clipping past the buttons. -->
+            <ScrollViewer
+                HorizontalScrollMode="Enabled"
+                HorizontalScrollBarVisibility="Auto"
+                VerticalScrollMode="Disabled"
+                VerticalScrollBarVisibility="Disabled"
+                IsTabStop="False">
+                <StackPanel
+                    x:Name="CarChips"
+                    Orientation="Horizontal"
+                    Spacing="16"
+                    VerticalAlignment="Center"
+                    Visibility="Collapsed" />
+            </ScrollViewer>
             <Button
                 x:Name="RefreshButton"
                 Grid.Column="1"
@@ -82,14 +90,23 @@
             </Button>
         </Grid>
 
-        <!-- Compact tabs use the reader's composed tab order; the host supplies the visible set. -->
-        <StackPanel
-            x:Name="CompactTabs"
+        <!-- Compact tabs use the reader's composed tab order; the host supplies the visible set.
+             The strip scrolls horizontally: custom tabs and long localised names must stay
+             reachable at the smallest panel sizes instead of clipping past the edge. -->
+        <ScrollViewer
             Grid.Row="1"
-            Margin="8,0,8,4"
-            Orientation="Horizontal"
-            Spacing="8"
-            Visibility="Collapsed" />
+            HorizontalScrollMode="Enabled"
+            HorizontalScrollBarVisibility="Auto"
+            VerticalScrollMode="Disabled"
+            VerticalScrollBarVisibility="Disabled"
+            IsTabStop="False">
+            <StackPanel
+                x:Name="CompactTabs"
+                Margin="8,0,8,4"
+                Orientation="Horizontal"
+                Spacing="8"
+                Visibility="Collapsed" />
+        </ScrollViewer>
 
         <ScrollViewer
             Grid.Row="2"
@@ -224,6 +241,79 @@
                             <TextBlock x:Name="TryAgainText" FontWeight="Medium" />
                         </Button>
                     </StackPanel>
+                </StackPanel>
+
+                <!-- Plan in place: host lines only, no editors; the foot button expands. -->
+                <StackPanel x:Name="PlanTabPanel" Margin="16,8,16,0" Spacing="8" Visibility="Collapsed">
+                    <TextBlock
+                        x:Name="PlanHeading"
+                        Style="{StaticResource HisSectionHeadingTextStyle}"
+                        TextTrimming="CharacterEllipsis"
+                        TextWrapping="NoWrap" />
+                    <TextBlock
+                        x:Name="PlanStatusLine"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        TextWrapping="Wrap"
+                        Visibility="Collapsed" />
+                    <StackPanel x:Name="PlanLines" Spacing="8" />
+                    <Button
+                        x:Name="PlanOpenButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Click="OpenTabClick"
+                        HorizontalAlignment="Stretch">
+                        <TextBlock x:Name="PlanOpenText" />
+                    </Button>
+                </StackPanel>
+
+                <!-- Log in place: period totals, recent sessions, battery line. Rows expand. -->
+                <StackPanel x:Name="LogTabPanel" Margin="16,8,16,0" Spacing="8" Visibility="Collapsed">
+                    <TextBlock
+                        x:Name="LogHeading"
+                        Style="{StaticResource HisSectionHeadingTextStyle}"
+                        TextTrimming="CharacterEllipsis"
+                        TextWrapping="NoWrap" />
+                    <TextBlock
+                        x:Name="LogStatusLine"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        TextWrapping="Wrap"
+                        Visibility="Collapsed" />
+                    <StackPanel x:Name="LogTotals" Spacing="8" />
+                    <StackPanel x:Name="LogSessions" Spacing="8" />
+                    <TextBlock
+                        x:Name="LogBatteryLine"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        TextTrimming="CharacterEllipsis"
+                        TextWrapping="NoWrap"
+                        Visibility="Collapsed" />
+                    <Button
+                        x:Name="LogOpenButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Click="OpenTabClick"
+                        HorizontalAlignment="Stretch">
+                        <TextBlock x:Name="LogOpenText" />
+                    </Button>
+                </StackPanel>
+
+                <!-- Car in place: hero figures and one-line summaries, read-only. -->
+                <StackPanel x:Name="CarTabPanel" Margin="16,8,16,0" Spacing="8" Visibility="Collapsed">
+                    <TextBlock
+                        x:Name="CarHeading"
+                        Style="{StaticResource HisSectionHeadingTextStyle}"
+                        TextTrimming="CharacterEllipsis"
+                        TextWrapping="NoWrap" />
+                    <TextBlock
+                        x:Name="CarStatusLine"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        TextWrapping="Wrap"
+                        Visibility="Collapsed" />
+                    <StackPanel x:Name="CarLines" Spacing="8" />
+                    <Button
+                        x:Name="CarOpenButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Click="OpenTabClick"
+                        HorizontalAlignment="Stretch">
+                        <TextBlock x:Name="CarOpenText" />
+                    </Button>
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>

@@ -40,7 +40,13 @@ public sealed partial class App
 {
     private readonly Dictionary<string, bool> automationGeofenceState = new(StringComparer.Ordinal);
     private readonly BoundedFiredSet automationCalendarFired = new();
-    private readonly HashSet<string> deferredRecurringReportOccurrences = new(StringComparer.Ordinal);
+    // BoundedFiredSet (already used for automationCalendarFired above) trims oldest-first at
+    // 4096 keys, so a quiet-hours-deferred report key cannot accumulate for the process lifetime.
+    // Contains/Add semantics and the occurrence-key format are unchanged.
+    private readonly BoundedFiredSet deferredRecurringReportOccurrences = new();
+    // Plain-drop single-flight for EvaluateStoredRules: an overlapping call is skipped and the
+    // next refresh re-evaluates, rather than two passes mutating the shared automation state.
+    private readonly SingleFlightGate automationEvaluationGate = new();
     private DateTimeOffset? lastPriceAlertAt;
     private DateTimeOffset? lastPriceAlertedSlotStart;
     private DateOnly? lastDailySummaryAttemptDay;
@@ -224,17 +230,25 @@ public sealed partial class App
     /// </summary>
     private async void EvaluateStoredRules()
     {
-        // A completed-window report is the more specific banner. Publish it first so the generic
-        // daily summary does not spend the one summary banner on the same day.
-        PublishRecurringReportsIfDue();
-        PublishDailySummaryIfDue();
-        if (automation is null || automationRules is null || preferences is null)
+        // This pass can outlive its refresh (calendar read, then evaluate), so a later refresh
+        // must not start a second one. The catch below covers the whole body: async void has
+        // nowhere else for an escaping fault to go.
+        if (!automationEvaluationGate.TryAcquire())
         {
             return;
         }
 
         try
         {
+            // A completed-window report is the more specific banner. Publish it first so the generic
+            // daily summary does not spend the one summary banner on the same day.
+            PublishRecurringReportsIfDue();
+            PublishDailySummaryIfDue();
+            if (automation is null || automationRules is null || preferences is null)
+            {
+                return;
+            }
+
             // The engine is given the selected car's live capabilities and write grants, not an empty
             // context. With no opt-in or no selected scope no rule is evaluated.
             var snapshot = AutomationSnapshot();
@@ -282,6 +296,10 @@ public sealed partial class App
         catch (Exception exception)
         {
             StartupLog.Write("automation-evaluate", exception);
+        }
+        finally
+        {
+            automationEvaluationGate.Release();
         }
     }
 
@@ -748,4 +766,17 @@ public sealed partial class App
             StartupLog.Write("planner-auto-start", exception);
         }
     }
+}
+
+/// <summary>
+/// Plain-drop single-flight gate: exactly one holder wins <see cref="TryAcquire"/> at a time.
+/// The holder releases once (in a finally); overlapping callers get false and skip their pass.
+/// </summary>
+internal sealed class SingleFlightGate
+{
+    private int held;
+
+    public bool TryAcquire() => Interlocked.CompareExchange(ref held, 1, 0) == 0;
+
+    public void Release() => Volatile.Write(ref held, 0);
 }

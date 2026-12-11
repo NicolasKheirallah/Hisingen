@@ -46,12 +46,17 @@ public sealed partial class App
             return DiagnosticsSnapshot.Unavailable(DiagnosticsAvailability.NoServices);
         }
 
-        var connected = accounts.Accounts;
+        // Connected and SignedIn are distinct signals: SignedIn is the account session state
+        // (a remembered account), Connected is the session host having discovered cars for the
+        // provider (the registry fleet it populated). A remembered account whose discovery
+        // failed or found no car therefore reads "Not connected, Signed in".
+        var signedInAccounts = accounts.Accounts;
+        var discoveredVehicles = providers.Fleet.Vehicles;
         var statuses = providers.Providers.Select(provider =>
             new DiagnosticsProviderStatus(
                 provider,
-                connected.Any(account => string.Equals(account.Provider, provider, StringComparison.OrdinalIgnoreCase)),
-                connected.Any(account => string.Equals(account.Provider, provider, StringComparison.OrdinalIgnoreCase))))
+                discoveredVehicles.Any(vehicle => string.Equals(vehicle.Provider, provider, StringComparison.OrdinalIgnoreCase)),
+                signedInAccounts.Any(account => string.Equals(account.Provider, provider, StringComparison.OrdinalIgnoreCase))))
             .ToList();
         var retryAt = lastSnapshot?.Result.Reading?.RetryAt;
         var remaining = retryAt - DateTimeOffset.UtcNow;
@@ -146,12 +151,6 @@ public sealed partial class App
     public ShellLayoutPreset CurrentShellPreset => new(
         TryGetPreference(PreferenceKeys.PanelSize, "standard"),
         TryGetPreference(PreferenceKeys.ContentDensity, "standard"));
-
-    /// <summary>
-    /// The constructed home-charger client. It owns no socket until a reader supplies an address;
-    /// exposed so the host can wire setup without constructing a second client.
-    /// </summary>
-    public HomeAssistantClient? HomeAssistant => homeAssistant;
 
     /// <summary>The home-charger setup host the reader's settings can bind to.</summary>
     public HomeAssistantSessionHost? HomeAssistantSession => homeAssistantSession;

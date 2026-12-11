@@ -16,15 +16,18 @@ namespace Hisingen.App.Views.Settings;
 internal sealed class ElectricityRateSection
 {
     private readonly PreferencesStore preferences;
+    private readonly Func<IReadOnlyList<EnergySourceChoice>>? solarLocationChoices;
     private readonly TextBlock carbonStatus;
     private readonly PasswordBox carbonKey;
     private readonly TextBlock tibberStatus;
     private readonly TextBlock meterStatus;
     private readonly StackPanel overstayRules;
 
-    public ElectricityRateSection(PreferencesStore preferences)
+    public ElectricityRateSection(PreferencesStore preferences,
+        Func<IReadOnlyList<EnergySourceChoice>>? solarLocationChoices = null)
     {
         this.preferences = preferences;
+        this.solarLocationChoices = solarLocationChoices;
 
         carbonStatus = SettingsUi.Label(string.Empty, "HisLabelTextStyle", muted: true);
         carbonKey = SettingsUi.Password(
@@ -170,6 +173,7 @@ internal sealed class ElectricityRateSection
             NumberRow(
                 SettingsUi.Loc("Settings.Electricity.SolarAzimuth", "Panel azimuth (degrees)"),
                 SettingsPreferences.SolarAzimuth, -180, 180),
+            SolarLocationRow(),
             SettingsUi.Row(
                 SettingsUi.Loc("Settings.Electricity.PlannerAutoStart", "Auto-start charging in the window"),
                 Toggle(SettingsPreferences.PlannerAutoStart,
@@ -338,6 +342,50 @@ internal sealed class ElectricityRateSection
                 Saved?.Invoke();
             }
         }
+    }
+
+    /// <summary>The solar-forecast place: the car's own position by default, or one saved charge
+    /// location. The choice writes the key the forecast reads; with no saved place the row is
+    /// disabled and says the car's position is used, rather than offering a place that is not there.</summary>
+    private UIElement SolarLocationRow()
+    {
+        var label = SettingsUi.Loc("Settings.Electricity.SolarLocation", "Solar forecast location");
+        var saved = solarLocationChoices?.Invoke()
+            ?? (Application.Current as App)?.SolarForecastLocationChoices()
+            ?? [];
+        var options = SolarLocationOptions(saved,
+            SettingsUi.Loc("Settings.Electricity.SolarVehiclePosition", "Car's position"));
+        var combo = SettingsUi.Choice(label, options, preferences.Get(App.SolarForecastLocationId));
+        combo.SelectionChanged += (_, _) =>
+        {
+            if (SettingsUi.Selected<string>(combo) is { } value)
+            {
+                preferences.Set(App.SolarForecastLocationId, value);
+                Saved?.Invoke();
+            }
+        };
+        if (saved.Count == 0)
+        {
+            combo.IsEnabled = false;
+            return SettingsUi.Row(label, combo,
+                SettingsUi.Loc("Settings.Electricity.SolarLocationNone",
+                    "No saved charge locations are available. The car's position is used for the solar forecast."));
+        }
+
+        return SettingsUi.Row(label, combo,
+            SettingsUi.Loc("Settings.Electricity.SolarLocationNote",
+                "Forecasts use this place instead of the car's position."));
+    }
+
+    /// <summary>The picker options: the car's position first (the empty id), then each saved
+    /// place in the order the car reported them.</summary>
+    internal static IReadOnlyList<(string Label, string Value)> SolarLocationOptions(
+        IReadOnlyList<EnergySourceChoice> saved, string vehicleLabel)
+    {
+        ArgumentNullException.ThrowIfNull(saved);
+        var options = new List<(string Label, string Value)> { (vehicleLabel, string.Empty) };
+        options.AddRange(saved.Select(place => (place.Name, place.Id)));
+        return options;
     }
 
     private UIElement CarbonKeyButtons()

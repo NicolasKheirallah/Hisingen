@@ -23,7 +23,7 @@ public sealed partial class LogPage
     /// <summary>
     /// Builds the compact summary cards the overview owns. Each card is present only when its
     /// composed history section is enabled and the stored data proves at least one row; the card
-    /// order follows the same TabCatalog order as the page composition.
+    /// order follows the reader's saved Log composition.
     /// </summary>
     private void RefreshSummaryCards()
     {
@@ -42,20 +42,21 @@ public sealed partial class LogPage
             }
         }
 
-        // The group chooses which cards belong under its lists; All still reads the whole period.
-        bool In(params HistoryGroup[] groups) => groups.Contains(group);
-        var all = group == HistoryGroup.All;
-        Add(TabItemId.HistoryOverview, all ? LifetimeCard() : null);
+        // The group chooses which cards belong under its lists through the same section
+        // mapping the charts use: All contains every section, and each named group contains
+        // only its own. (Emissions belongs to Energy & Fuel, not Driving.)
+        Add(TabItemId.HistoryOverview, LifetimeCard());
         Add(TabItemId.HistoryChargingHistory,
-            In(HistoryGroup.Charging, HistoryGroup.EnergyAndFuel) ? ChargingSummaryCard() : null);
-        Add(TabItemId.HistoryMonth, all ? MonthComparisonCard() : null);
+            LogCompositionPlan.SummaryCardInGroup(group, TabItemId.HistoryChargingHistory) ? ChargingSummaryCard() : null);
+        Add(TabItemId.HistoryMonth,
+            LogCompositionPlan.SummaryCardInGroup(group, TabItemId.HistoryMonth) ? MonthComparisonCard() : null);
         Add(TabItemId.HistoryDrivingPatterns,
-            In(HistoryGroup.Driving) ? DrivingCard() : null);
+            LogCompositionPlan.SummaryCardInGroup(group, TabItemId.HistoryDrivingPatterns) ? DrivingCard() : null);
         Add(TabItemId.HistoryEmissions,
-            In(HistoryGroup.Driving) ? EmissionsCard() : null);
+            LogCompositionPlan.SummaryCardInGroup(group, TabItemId.HistoryEmissions) ? EmissionsCard() : null);
         // Consumption and efficiency are two names for the same card in the shipped composition.
         // Register it once under whichever of the two ids the reader kept enabled.
-        if (In(HistoryGroup.Driving, HistoryGroup.EnergyAndFuel))
+        if (LogCompositionPlan.SummaryCardInGroup(group, TabItemId.HistoryEfficiency))
         {
             var consumptionId = Composed(TabItemId.HistoryEfficiency)
                 ? TabItemId.HistoryEfficiency
@@ -63,29 +64,18 @@ public sealed partial class LogPage
             Add(consumptionId, ConsumptionCard());
         }
         Add(TabItemId.HistoryTyrePressure,
-            In(HistoryGroup.Status) ? TyreLeakCard() : null);
+            LogCompositionPlan.SummaryCardInGroup(group, TabItemId.HistoryTyrePressure) ? TyreLeakCard() : null);
         Add(TabItemId.HistoryAirQuality,
-            In(HistoryGroup.Cabin, HistoryGroup.Status) ? AirQualityCard() : null);
+            LogCompositionPlan.SummaryCardInGroup(group, TabItemId.HistoryAirQuality) ? AirQualityCard() : null);
         Add(TabItemId.HistoryBatteryHealth,
-            In(HistoryGroup.Charging, HistoryGroup.Status) ? BatteryHealthSummaryCard() : null);
+            LogCompositionPlan.SummaryCardInGroup(group, TabItemId.HistoryBatteryHealth) ? BatteryHealthSummaryCard() : null);
 
         summaryCardsHost ??= new StackPanel { Spacing = 24 };
         summaryCardsHost.Children.Clear();
-        var emitted = new HashSet<TabItemId>();
-        foreach (var id in TabCatalog.DefaultItems(BuiltInTab.History))
+        // The reader's saved order on the Log tab, not the shipped order.
+        foreach (var id in LogCompositionPlan.InCompositionOrder(composition, cards.Keys))
         {
-            if (cards.TryGetValue(id, out var card) && emitted.Add(id))
-            {
-                summaryCardsHost.Children.Add(card);
-            }
-        }
-
-        foreach (var pair in cards)
-        {
-            if (emitted.Add(pair.Key))
-            {
-                summaryCardsHost.Children.Add(pair.Value);
-            }
+            summaryCardsHost.Children.Add(cards[id]);
         }
 
         AttachOnce(SummaryCards, summaryCardsHost);
@@ -329,7 +319,7 @@ public sealed partial class LogPage
             return null;
         }
 
-        var consumption = HistoryInsights.DrivingKwhPer100Km(rangeTrips);
+        var consumption = trendMemo.DrivingKwhPer100Km(rangeTrips);
         var grid = (Application.Current as App)?.ComposedPreferences?
             .Get(SettingsPreferences.GridCarbon) ?? 0;
         if (consumption is not { } perHundred
@@ -378,7 +368,7 @@ public sealed partial class LogPage
             }
         }
 
-        var odometer = HistoryInsights.OdometerTrend(context.OdometerSamples);
+        var odometer = trendMemo.OdometerTrend(context.OdometerSamples);
         if (HistoryInsights.LifetimeCostPerKm(
                 sessions, ratePolicy, fallbackPricePerKwh, costCurrency, odometer,
                 context.FuelFills.Sum(fill => fill.Liters * fill.PricePerLiter)) is { } perKm)
@@ -394,7 +384,7 @@ public sealed partial class LogPage
             card.AddRow(CostPer100KmLabel, Money(perHundred * PerDistanceFactor, costCurrency));
         }
 
-        var seasonal = HistoryInsights.SeasonalEfficiencyFrom(samples);
+        var seasonal = trendMemo.SeasonalEfficiency(samples);
         if (seasonal.ColdAverage is not null || seasonal.MildAverage is not null || seasonal.WarmAverage is not null)
         {
             card.AddRow(Text("LogSeasonalEfficiency", "Consumption by season"),
@@ -507,7 +497,7 @@ public sealed partial class LogPage
 
     private LogSummaryCard? ConsumptionCard()
     {
-        var electric = HistoryInsights.CombustionConsumptionTrend(samples);
+        var electric = trendMemo.CombustionTrend(samples);
         var trendPoints = electric.Count > 0 ? electric : trend;
         if (trendPoints.Count == 0)
         {
@@ -532,7 +522,7 @@ public sealed partial class LogPage
                 isCombustion ? format.FormatFuelEconomy(median) : format.FormatConsumption(median));
         }
 
-        if (HistoryInsights.DrivingKwhPer100Km(rangeTrips) is { } driving)
+        if (trendMemo.DrivingKwhPer100Km(rangeTrips) is { } driving)
         {
             card.AddRow(Text("LogDrivingConsumption", "Driving consumption"), format.FormatConsumption(driving));
             if (referenceCapacityKwh is { } usable

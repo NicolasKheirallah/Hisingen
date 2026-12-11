@@ -11,6 +11,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Xaml.Shapes;
 using Windows.ApplicationModel.DataTransfer;
 
 namespace Hisingen.App.Views;
@@ -31,7 +32,14 @@ public sealed record NowControlDetail(
     bool IsActive = false,
     bool CanEditLimit = false,
     bool? IsLocked = null,
-    double? NumericValue = null);
+    double? NumericValue = null)
+{
+    /// <summary>
+    /// The projection's own reason no intent was offered (consent, feature, profile support),
+    /// already localized by the host. The page shows it verbatim instead of a generic fallback.
+    /// </summary>
+    public string? BlockReason { get; init; }
+}
 
 public sealed record NowChargingMetric(ChargingStat Stat, string Label, string Value);
 
@@ -61,7 +69,11 @@ public sealed record NowChargingDetail(
     string? CostToTargetText = null,
     string? TargetSourceText = null,
     IReadOnlyList<NowChargingCurvePoint>? Curve = null,
-    IReadOnlyList<NowChargingSessionRow>? History = null);
+    IReadOnlyList<NowChargingSessionRow>? History = null)
+{
+    /// <summary>When the curved session started, so a last-known curve can say which session it was.</summary>
+    public DateTimeOffset? CurveSessionStartedAt { get; init; }
+}
 
 /// <summary>One clickable exception row and the Car or Plan surface that explains it.</summary>
 public sealed record NowDetailRow(
@@ -77,7 +89,14 @@ public sealed record NowOpeningReading(
 public sealed record NowOpeningsDetail(
     IReadOnlyList<NowOpeningReading> Readings,
     bool? Locked,
-    bool? TailgateLocked);
+    bool? TailgateLocked)
+{
+    /// <summary>Panels the car reported with a known state, out of every panel the card carries.</summary>
+    public int ReportedCount => Readings.Count(reading => reading.State != DomainOpeningState.Unknown);
+
+    /// <summary>Every panel in the detail, reported or not. "All closed" needs all of them closed.</summary>
+    public int TotalCount => Readings.Count;
+}
 
 /// <summary>One tyre corner: a measured pressure, an iTPMS warning, or both.</summary>
 public sealed record NowTyreReading(
@@ -115,6 +134,8 @@ public sealed record NowLocationDetail(
     DateTimeOffset? ReportedAt,
     bool Withheld)
 {
+    /// <summary>Why no address is drawn (lookup off, unavailable, or still finding), when none is.</summary>
+    public string? AddressUnavailableText { get; init; }
     public string? SpeedText { get; init; }
     public string? HeadingText { get; init; }
     public string? AltitudeText { get; init; }
@@ -195,7 +216,13 @@ public sealed record NowVehiclePresentation(
     string ModelBadgePosition = "inline-header",
     string RegistrationBadgePosition = "below-greeting",
     string ReadingsPosition = "below",
-    string FirstReading = "battery");
+    string FirstReading = "battery")
+{
+    /// <summary>Already formatted greeting line ("Hi, {first name}"), or null when it must not
+    /// draw (feature off, redacted, or no name reported). PII: the page re-checks redaction
+    /// before drawing it.</summary>
+    public string? Greeting { get; init; }
+}
 
 /// <summary>A tile's intent for the shell to dispatch. The view never sends a command itself.</summary>
 public sealed record NowCommandRequest(
@@ -204,7 +231,11 @@ public sealed record NowCommandRequest(
     IReadOnlyDictionary<string, string> Parameters,
     bool RequiresValue,
     string? VehicleId = null,
-    IntegerRange? NumericRange = null);
+    IntegerRange? NumericRange = null)
+{
+    /// <summary>The reader's limit step at projection time; the UIA range action steps by the same amount.</summary>
+    public LimitStep? Step { get; init; }
+}
 
 /// <summary>The home-charger actions a mounted card can ask the shell to perform.</summary>
 public enum NowHomeChargerAction
@@ -258,6 +289,13 @@ public sealed partial class NowPage : Page
     private bool reducedMotion;
     private bool redactSensitive;
     private Storyboard? refreshCue;
+    private long lastRefreshCueTick;
+    private string? lastGarageKey;
+    private string? lastAttentionKey;
+    private string? lastWeatherSignature;
+    private string? lastStageBadgeKey;
+    private NowChargingCard? lastChargingCardView;
+    private string? lastChargingCardKey;
     private readonly TextBlock? emptyMessage;
     private readonly string emptyDefaultText = string.Empty;
 
@@ -429,6 +467,15 @@ public sealed partial class NowPage : Page
         card.DismissFeedbackRequested += (_, _) => RaiseReceipt(card, NowReceiptAction.DismissFeedback);
     }
 
+    /// <summary>True when the already-mounted extra receipt cards carry the incoming receipts, in order.</summary>
+    internal static bool ReceiptIdsMatch(IEnumerable<string?> existingIds, IEnumerable<string?> incomingIds)
+    {
+        var existing = existingIds.ToArray();
+        var incoming = incomingIds.ToArray();
+        return existing.Length == incoming.Length
+            && existing.Zip(incoming).All(pair => string.Equals(pair.First, pair.Second, StringComparison.Ordinal));
+    }
+
     private void RaiseReceipt(CommandReceiptCard card, NowReceiptAction action) =>
         ReceiptActionRequested?.Invoke(this, new NowReceiptActionRequest(
             action, card.ViewModel?.ReceiptId));
@@ -464,16 +511,32 @@ public sealed partial class NowPage : Page
         ReceiptCard.ViewModel = receipts.Count > 0 ? receipts[0] : new CommandReceiptViewModel();
         ReceiptCard.ReducedMotion = reducedMotion;
         ReceiptCard.Visibility = Visible(receipts.Count > 0);
-        ExtraReceiptCards.Children.Clear();
-        foreach (var receipt in receipts.Skip(1))
+        // Reuse the extra receipt card elements across snapshots (agent 77): re-creating
+        // them per projection churned the tree and re-wired events for the same receipts.
+        var extras = receipts.Skip(1).ToArray();
+        var existingExtras = ExtraReceiptCards.Children.OfType<CommandReceiptCard>().ToArray();
+        if (ReceiptIdsMatch(existingExtras.Select(card => card.ViewModel?.ReceiptId),
+                extras.Select(receipt => receipt.ReceiptId)))
         {
-            var card = new CommandReceiptCard
+            for (var index = 0; index < extras.Length; index++)
             {
-                ViewModel = receipt,
-                ReducedMotion = reducedMotion
-            };
-            WireReceiptCard(card);
-            ExtraReceiptCards.Children.Add(card);
+                existingExtras[index].ViewModel = extras[index];
+                existingExtras[index].ReducedMotion = reducedMotion;
+            }
+        }
+        else
+        {
+            ExtraReceiptCards.Children.Clear();
+            foreach (var receipt in extras)
+            {
+                var card = new CommandReceiptCard
+                {
+                    ViewModel = receipt,
+                    ReducedMotion = reducedMotion
+                };
+                WireReceiptCard(card);
+                ExtraReceiptCards.Children.Add(card);
+            }
         }
 
         var show = receipts.Count > 0;
@@ -490,6 +553,7 @@ public sealed partial class NowPage : Page
         redactSensitive = enabled;
         renderedDetails.Remove(TabItemId.VehicleLocation);
         RenderIdentity();
+        RenderGreeting();
         if (snapshot is { } current)
         {
             RenderDetailCards(current, current.EnabledFeatures ?? AllFeatures);
@@ -547,6 +611,7 @@ public sealed partial class NowPage : Page
                 : current.ModelName?.Trim() ?? string.Empty;
         ModelTitle.Visibility = Visible(ModelTitle.Text.Length > 0);
         RenderIdentity();
+        RenderGreeting();
 
         FreshnessLine.Text = ComposeFreshness(current);
         FreshnessLine.Visibility = Visible(FreshnessLine.Text.Length > 0);
@@ -629,18 +694,28 @@ public sealed partial class NowPage : Page
     /// </summary>
     private void RenderAttention(NowVehicleSnapshot current, SurfaceReadout attention)
     {
-        AttentionRows.Children.Clear();
         var show = attention.HasValue && Placed(current, TabItemId.VehicleAttention);
         AttentionNotice.Visibility = Visible(show);
         if (!show)
         {
+            AttentionRows.Children.Clear();
+            lastAttentionKey = null;
             return;
         }
 
-        var openLabel = Text("NowAttentionOpenCarLabel.Text", "Open in Car");
         var exceptionAlarm = current.DetailCards?.GetValueOrDefault(NowCardKind.Exceptions)?.Rows
             ?.Any(row => row.AnchorId == "openings"
                 && row.Text.Contains(NowAttentionPresentation.Label(NowAttentionKind.Alarm), StringComparison.OrdinalIgnoreCase)) == true;
+        // Skip rebuilding identical rows on every projection (agent 77): the mounted
+        // buttons already carry exactly this text and alarm dedupe.
+        var attentionKey = (current.AttentionText ?? string.Empty) + "\u001f" + exceptionAlarm;
+        if (attentionKey == lastAttentionKey && AttentionRows.Children.Count > 0)
+        {
+            return;
+        }
+
+        AttentionRows.Children.Clear();
+        var openLabel = Text("NowAttentionOpenCarLabel.Text", "Open in Car");
         foreach (var row in NowAttentionPresentation.Decode(current.AttentionText))
         {
             if (exceptionAlarm
@@ -687,6 +762,11 @@ public sealed partial class NowPage : Page
         if (AttentionRows.Children.Count == 0)
         {
             AttentionNotice.Visibility = Visibility.Collapsed;
+            lastAttentionKey = null;
+        }
+        else
+        {
+            lastAttentionKey = attentionKey;
         }
     }
 
@@ -758,6 +838,7 @@ public sealed partial class NowPage : Page
 
                 ApplyChargingCard(charging, card, summary, current);
                 panel.Children.Add(charging);
+                AddCardFreshness(panel, card, summary);
             }
             else
             {
@@ -787,6 +868,8 @@ public sealed partial class NowPage : Page
                         ItemTemplate = DetailLineTemplate("DetailLineTemplate", "detail line template")
                     });
                 }
+
+                AddCardFreshness(panel, card, summary);
 
                 if (DetailDestination(card, summary, kind) is { } destination)
                 {
@@ -837,7 +920,7 @@ public sealed partial class NowPage : Page
             Add(ControlsGrid);
         }
 
-        foreach (var item in current.Layout ?? TabCatalog.DefaultItems(BuiltInTab.Vehicle))
+        foreach (var item in current.Layout ?? TabComposition.Default.VisibleItems(TabRef.Vehicle))
         {
             if (mounted.TryGetValue(item, out var view))
             {
@@ -880,16 +963,33 @@ public sealed partial class NowPage : Page
         }
 
         var destination = DetailDestination(card, summary, NowCardKind.Charging);
+        var destinationLabel = destination is not null ? DestinationLabel(destination.Value) : null;
+        var batteryLabel = Text("NowBatteryLabel.Text", "Battery");
+        var progressLabel = Text("ChargingMiniPanelChargeLine.AutomationProperties.Name", "Charging progress");
+        var live = current.ChargingState.IsActivelyCharging()
+            && !current.IsCached && !current.IsOffline && !current.IsStale;
+        var stale = current.IsCached || current.IsOffline || current.IsStale;
+        // The reused charging panel carries the same detail (SameCharging at the call
+        // site); skip re-applying identical inputs to the same view (agent 77).
+        var applyKey = string.Join("\u001f", summary, live, stale, reducedMotion, card.Heading,
+            destinationLabel ?? string.Empty, batteryLabel, progressLabel);
+        if (ReferenceEquals(view, lastChargingCardView) && applyKey == lastChargingCardKey)
+        {
+            return;
+        }
+
+        lastChargingCardView = view;
+        lastChargingCardKey = applyKey;
         view.Apply(
             card.Heading,
             charging,
             summary,
-            current.ChargingState.IsActivelyCharging() && !current.IsCached && !current.IsOffline && !current.IsStale,
-            current.IsCached || current.IsOffline || current.IsStale,
+            live,
+            stale,
             reducedMotion,
-            destination is not null ? DestinationLabel(destination.Value) : null,
-            Text("NowBatteryLabel.Text", "Battery"),
-            Text("ChargingMiniPanelChargeLine.AutomationProperties.Name", "Charging progress"));
+            destinationLabel,
+            batteryLabel,
+            progressLabel);
     }
 
     private void AddDetailHeading(StackPanel panel, string heading)
@@ -904,6 +1004,73 @@ public sealed partial class NowPage : Page
         panel.Children.Add(block);
     }
 
+    /// <summary>
+    /// The producer's appended "Reported {age}" line (App.Now's Add appends it last when the
+    /// card carries a report time), or null when the last line is anything else. Only the last
+    /// line qualifies, so a genuine row that merely starts with the same word is never taken
+    /// for the freshness line.
+    /// </summary>
+    internal static string? CardReportedLine(IReadOnlyList<string> lines)
+    {
+        var prefix = Text("NowObserved", "Reported {0}").Replace("{0}", string.Empty).TrimEnd();
+        for (var index = lines.Count - 1; index >= 0; index--)
+        {
+            var trimmed = lines[index]?.Trim();
+            if (string.IsNullOrEmpty(trimmed))
+            {
+                continue;
+            }
+
+            return (trimmed == prefix || trimmed.StartsWith(prefix + " ", StringComparison.Ordinal))
+                && !string.Equals(trimmed, Text("NowExceptionReported", "Reported by the car"), StringComparison.Ordinal)
+                    ? trimmed
+                    : null;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The per-card freshness line a structured renderer must surface. Location carries its age
+    /// in ReportedText (drawn by the full card, missed by the summary card's early return);
+    /// the other structured cards carry it as the last plain line, which their renderers
+    /// otherwise ignore. Plain-lines cards return null: they already draw every line.
+    /// </summary>
+    internal static string? CardFreshnessText(NowDetailCard card, bool summary)
+    {
+        ArgumentNullException.ThrowIfNull(card);
+        if (card.Location is not null)
+        {
+            return summary && card.Location.ReportedText?.Trim() is { Length: > 0 } observed
+                ? observed
+                : null;
+        }
+
+        if (card.Rows is { Count: > 0 } || card.Openings is not null || card.Tyres is not null
+            || card.Charging is not null)
+        {
+            return CardReportedLine(card.Lines);
+        }
+
+        return null;
+    }
+
+    private void AddCardFreshness(StackPanel panel, NowDetailCard card, bool summary)
+    {
+        var text = CardFreshnessText(card, summary);
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return;
+        }
+
+        panel.Children.Add(new TextBlock
+        {
+            Text = text,
+            Style = NowStyle("HisLabelTextStyle"),
+            TextWrapping = TextWrapping.Wrap
+        });
+    }
+
     private void AddExceptionRows(StackPanel panel, IReadOnlyList<NowDetailRow> rows)
     {
         foreach (var row in rows)
@@ -914,14 +1081,19 @@ public sealed partial class NowPage : Page
             var content = new Grid { ColumnSpacing = 8 };
             content.ColumnDefinitions.Add(new ColumnDefinition());
             content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            content.Children.Add(new TextBlock
+            var rowText = new TextBlock
             {
                 Text = row.Text,
                 Style = NowStyle("HisBodyTextStyle"),
-                Foreground = row.IsWarning ? BrushFor("HisingenWarningBrush", Colors.DarkOrange) : null,
                 TextWrapping = TextWrapping.Wrap,
                 VerticalAlignment = VerticalAlignment.Center
-            });
+            };
+            if (row.IsWarning)
+            {
+                rowText.Foreground = BrushFor("HisingenWarningBrush", Colors.DarkOrange);
+            }
+
+            content.Children.Add(rowText);
             var arrow = new FontIcon
             {
                 Glyph = "\uE76C",
@@ -961,80 +1133,55 @@ public sealed partial class NowPage : Page
 
     private void AddOpeningsCard(StackPanel panel, NowOpeningsDetail detail, bool summary)
     {
-        var open = detail.Readings.Where(reading => reading.IsOpen).ToArray();
-        var status = open.Length > 0
-            ? string.Format(CultureInfo.CurrentCulture,
-                Text("NowOpeningsOpenCount", "{0} open"), open.Length)
-            : detail.Locked switch
-            {
-                true => Text("NowOpeningsAllLocked", "All closed & locked"),
-                false => Text("NowOpeningsAllClosed", "All closed"),
-                _ => Text("NowOpeningsAllClosedUnknownLock", "All closed")
-            };
-        panel.Children.Add(StatusBlock(status, open.Length > 0));
-
-        var schematic = new Grid
+        // Reported panels only, from the domain enum: an unreported panel is never drawn as
+        // closed, and a card with no reported panel says so instead of claiming "all closed".
+        var reported = detail.Readings
+            .Where(reading => reading.State != DomainOpeningState.Unknown).ToArray();
+        var summaryInfo = NowOpeningsPresentation.Summarize(
+            detail.Readings.Select(reading => reading.State), detail.Locked);
+        var (status, warning) = summaryInfo.Verdict switch
         {
-            Height = 112,
-            ColumnSpacing = 6,
-            RowSpacing = 4,
-            Margin = new Thickness(0, 4, 0, 4)
+            NowOpeningsVerdict.Open => (string.Format(CultureInfo.CurrentCulture,
+                Text("NowOpeningsOpenCount", "{0} open"), summaryInfo.OpenCount), true),
+            NowOpeningsVerdict.NotReported =>
+                (Text("NowStatusNotReported.Text", "Not reported"), false),
+            NowOpeningsVerdict.PartiallyReported => (string.Format(CultureInfo.CurrentCulture,
+                Text("NowOpeningsPartial", "{0} closed · some not reported"),
+                summaryInfo.ClosedCount), false),
+            NowOpeningsVerdict.AllClosedLocked =>
+                (Text("NowOpeningsAllLocked", "All closed & locked"), false),
+            _ => (Text("NowOpeningsAllClosed", "All closed"), false)
         };
-        schematic.ColumnDefinitions.Add(new ColumnDefinition());
-        schematic.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        schematic.ColumnDefinitions.Add(new ColumnDefinition());
-        schematic.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        schematic.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        schematic.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        panel.Children.Add(StatusBlock(status, warning));
 
-        var body = new Border
+        if (reported.Length > 0)
         {
-            BorderBrush = BrushFor("HisingenHairlineBrush", Colors.LightGray),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(24),
-            Background = BrushFor("HisingenLiveWashBrush", Colors.Transparent),
-            Margin = new Thickness(4, 2, 4, 2),
-            MinHeight = 48
-        };
-        Grid.SetColumn(body, 0);
-        Grid.SetColumnSpan(body, 3);
-        Grid.SetRow(body, 1);
-        schematic.Children.Add(body);
+            panel.Children.Add(OpeningsSchematic(reported));
 
-        void Place(NowOpeningReading? reading, string fallback, int row, int column)
-        {
-            var chip = SchematicChip(reading, fallback);
-            Grid.SetRow(chip, row);
-            Grid.SetColumn(chip, column);
-            schematic.Children.Add(chip);
-        }
-
-        Place(detail.Readings.FirstOrDefault(item => item.Key == "rearLeftWindow"), AppStrings.Get("Parity.RlWindow", "RL window"), 0, 0);
-        Place(detail.Readings.FirstOrDefault(item => item.Key == "frontLeftWindow"), AppStrings.Get("Parity.FlWindow", "FL window"), 0, 2);
-        Place(detail.Readings.FirstOrDefault(item => item.Key == "rearLeftDoor"), AppStrings.Get("Parity.RlDoor", "RL door"), 2, 0);
-        Place(detail.Readings.FirstOrDefault(item => item.Key == "frontLeftDoor"), AppStrings.Get("Parity.FlDoor", "FL door"), 2, 2);
-        panel.Children.Add(schematic);
-
-        var chips = new StackPanel { Spacing = 4 };
-        for (var index = 0; index < detail.Readings.Count; index += 2)
-        {
-            var row = new Grid { ColumnSpacing = 4 };
-            row.ColumnDefinitions.Add(new ColumnDefinition());
-            row.ColumnDefinitions.Add(new ColumnDefinition());
-            var first = OpeningChip(detail.Readings[index]);
-            Grid.SetColumn(first, 0);
-            row.Children.Add(first);
-            if (index + 1 < detail.Readings.Count)
+            if (!summary)
             {
-                var second = OpeningChip(detail.Readings[index + 1]);
-                Grid.SetColumn(second, 1);
-                row.Children.Add(second);
+                var chips = new StackPanel { Spacing = 4 };
+                for (var index = 0; index < reported.Length; index += 2)
+                {
+                    var row = new Grid { ColumnSpacing = 4 };
+                    row.ColumnDefinitions.Add(new ColumnDefinition());
+                    row.ColumnDefinitions.Add(new ColumnDefinition());
+                    var first = OpeningChip(reported[index]);
+                    Grid.SetColumn(first, 0);
+                    row.Children.Add(first);
+                    if (index + 1 < reported.Length)
+                    {
+                        var second = OpeningChip(reported[index + 1]);
+                        Grid.SetColumn(second, 1);
+                        row.Children.Add(second);
+                    }
+
+                    chips.Children.Add(row);
+                }
+
+                panel.Children.Add(chips);
             }
-
-            chips.Children.Add(row);
         }
-
-        panel.Children.Add(chips);
 
         if (detail.TailgateLocked is { } tailgateLocked)
         {
@@ -1046,52 +1193,136 @@ public sealed partial class NowPage : Page
         }
     }
 
-    private Border SchematicChip(NowOpeningReading? reading, string fallback)
+    /// <summary>
+    /// The side-profile schematic, mirroring the Car page drawing: one silhouette, a panel
+    /// outline for every reported opening, and the warning fill only where the domain state is
+    /// open or ajar. Windows draw inside their doors; the chips below carry every panel's text.
+    /// The Viewbox scales the
+    /// fixed canvas to the card width instead of clipping it at narrow panel sizes.
+    /// </summary>
+    private UIElement OpeningsSchematic(IReadOnlyList<NowOpeningReading> reported)
     {
-        var label = reading?.Label ?? fallback;
-        var state = reading is null ? string.Empty : OpeningStateText(reading.State);
-        var open = reading?.IsOpen == true;
-        var border = new Border
+        var byKey = new Dictionary<string, NowOpeningReading>(StringComparer.Ordinal);
+        foreach (var reading in reported)
         {
-            Padding = new Thickness(6, 3, 6, 3),
-            CornerRadius = new CornerRadius(4),
-            BorderThickness = new Thickness(1),
-            BorderBrush = open
-                ? BrushFor("HisingenWarningBrush", Colors.DarkOrange)
-                : BrushFor("HisingenHairlineBrush", Colors.LightGray),
-            Background = open
-                ? BrushFor("HisingenWarningWashBrush", Colors.Transparent)
-                : BrushFor("HisingenCanvasBrush", Colors.Transparent),
-            HorizontalAlignment = HorizontalAlignment.Stretch
+            byKey.TryAdd(reading.Key, reading);
+        }
+
+        var ink = BrushFor("HisingenInkBrush", Colors.Black);
+        var muted = BrushFor("HisingenMutedBrush", Colors.Gray);
+        var canvas = new Canvas
+        {
+            Width = 260,
+            Height = 92
         };
-        var text = new StackPanel { Spacing = 1 };
-        text.Children.Add(new TextBlock
+        AutomationProperties.SetAccessibilityView(canvas, AccessibilityView.Raw);
+        canvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Path
         {
-            Text = label,
-            FontSize = 10,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            Foreground = open
-                ? BrushFor("HisingenWarningBrush", Colors.DarkOrange)
-                : BrushFor("HisingenInkBrush", Colors.Black)
+            Data = CarSilhouetteGeometry(),
+            Stroke = ink,
+            StrokeThickness = 1.5,
+            Fill = BrushFor("HisingenCanvasBrush", Colors.Transparent)
         });
-        text.Children.Add(new TextBlock
+        foreach (var separatorX in new[] { 104d, 168d })
         {
-            Text = state,
-            FontSize = 10,
-            Opacity = 0.8,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            Foreground = open
-                ? BrushFor("HisingenWarningBrush", Colors.DarkOrange)
-                : BrushFor("HisingenInkBrush", Colors.Black)
-        });
-        border.Child = text;
-        AutomationProperties.SetName(border, label + ", " + (state.Length > 0 ? state : Text("NowStatusNotReported.Text", "Not reported")));
-        return border;
+            canvas.Children.Add(new Line
+            {
+                X1 = separatorX,
+                X2 = separatorX,
+                Y1 = 12,
+                Y2 = 64,
+                Stroke = muted,
+                StrokeThickness = 1
+            });
+        }
+
+        void Panel(string key, double left, double top, double width, double height)
+        {
+            if (!byKey.TryGetValue(key, out var reading))
+            {
+                return;
+            }
+
+            var panel = new Rectangle
+            {
+                Width = width,
+                Height = height,
+                Stroke = ink,
+                StrokeThickness = 1,
+                Fill = NowOpeningsPresentation.IsOpen(reading.State)
+                    ? BrushFor("HisingenWarningBrush", Colors.DarkOrange) : null
+            };
+            Canvas.SetLeft(panel, left);
+            Canvas.SetTop(panel, top);
+            canvas.Children.Add(panel);
+        }
+
+        Panel("hood", 22, 20, 78, 8);
+        Panel("tailgate", 204, 20, 40, 8);
+        Panel("sunroof", 96, 12, 72, 6);
+        Panel("frontLeftDoor", 30, 34, 42, 28);
+        Panel("rearLeftDoor", 76, 34, 42, 28);
+        Panel("rearRightDoor", 140, 34, 42, 28);
+        Panel("frontRightDoor", 186, 34, 42, 28);
+        // Windows sit in the upper part of their door, keyed by the real reading keys; the
+        // provider's flap is tankLid (fuel or charge flap), so there is no separate charge lid.
+        Panel("frontLeftWindow", 34, 36, 34, 10);
+        Panel("rearLeftWindow", 80, 36, 34, 10);
+        Panel("rearRightWindow", 144, 36, 34, 10);
+        Panel("frontRightWindow", 190, 36, 34, 10);
+        Panel("tankLid", 30, 60, 16, 6);
+        foreach (var wheelLeft in new[] { 46d, 188d })
+        {
+            var wheel = new Ellipse
+            {
+                Width = 22,
+                Height = 22,
+                Stroke = ink,
+                StrokeThickness = 1.5
+            };
+            Canvas.SetLeft(wheel, wheelLeft);
+            Canvas.SetTop(wheel, 72);
+            canvas.Children.Add(wheel);
+        }
+
+        var view = new Viewbox
+        {
+            Stretch = Stretch.Uniform,
+            MaxWidth = 340,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Child = canvas
+        };
+        AutomationProperties.SetName(view,
+            string.Join("; ", reported.Select(reading =>
+                reading.Label + ": " + OpeningStateText(reading.State))));
+        return view;
+    }
+
+    /// <summary>The Car page silhouette path, built in code: front at the left, tailgate at the right.</summary>
+    private static PathGeometry CarSilhouetteGeometry()
+    {
+        static Windows.Foundation.Point Point(double x, double y) => new(x, y);
+
+        var figure = new PathFigure
+        {
+            StartPoint = Point(18, 64),
+            IsClosed = true
+        };
+        figure.Segments.Add(new LineSegment { Point = Point(18, 40) });
+        figure.Segments.Add(new QuadraticBezierSegment { Point1 = Point(18, 28), Point2 = Point(32, 26) });
+        figure.Segments.Add(new LineSegment { Point = Point(92, 18) });
+        figure.Segments.Add(new QuadraticBezierSegment { Point1 = Point(118, 10), Point2 = Point(150, 10) });
+        figure.Segments.Add(new LineSegment { Point = Point(196, 10) });
+        figure.Segments.Add(new QuadraticBezierSegment { Point1 = Point(232, 10), Point2 = Point(242, 28) });
+        figure.Segments.Add(new LineSegment { Point = Point(250, 64) });
+        var geometry = new PathGeometry();
+        geometry.Figures.Add(figure);
+        return geometry;
     }
 
     private Border OpeningChip(NowOpeningReading reading)
     {
-        var open = reading.IsOpen;
+        var open = NowOpeningsPresentation.IsOpen(reading.State);
         var border = new Border
         {
             Padding = new Thickness(8, 6, 8, 6),
@@ -1148,9 +1379,13 @@ public sealed partial class NowPage : Page
         {
             Text = text,
             Style = NowStyle("HisBodyTextStyle"),
-            Foreground = warning ? BrushFor("HisingenWarningBrush", Colors.DarkOrange) : null,
             TextWrapping = TextWrapping.Wrap
         };
+        if (warning)
+        {
+            block.Foreground = BrushFor("HisingenWarningBrush", Colors.DarkOrange);
+        }
+
         return block;
     }
 
@@ -1257,14 +1492,19 @@ public sealed partial class NowPage : Page
             FontSize = 11,
             TextWrapping = TextWrapping.Wrap
         });
-        content.Children.Add(new TextBlock
+        var statusBlock = new TextBlock
         {
             Text = status,
             FontSize = 13,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            Foreground = attention ? BrushFor("HisingenWarningBrush", Colors.DarkOrange) : null,
             TextWrapping = TextWrapping.Wrap
-        });
+        };
+        if (attention)
+        {
+            statusBlock.Foreground = BrushFor("HisingenWarningBrush", Colors.DarkOrange);
+        }
+
+        content.Children.Add(statusBlock);
         if (reference is not null)
         {
             content.Children.Add(new TextBlock
@@ -1278,13 +1518,18 @@ public sealed partial class NowPage : Page
 
         if (reading?.WarningText is { Length: > 0 } warning && reading.PressureText is not null)
         {
-            content.Children.Add(new TextBlock
+            var warningBlock = new TextBlock
             {
                 Text = warning,
                 FontSize = 10,
-                Foreground = attention ? BrushFor("HisingenWarningBrush", Colors.DarkOrange) : null,
                 TextWrapping = TextWrapping.Wrap
-            });
+            };
+            if (attention)
+            {
+                warningBlock.Foreground = BrushFor("HisingenWarningBrush", Colors.DarkOrange);
+            }
+
+            content.Children.Add(warningBlock);
         }
 
         border.Child = content;
@@ -1292,6 +1537,13 @@ public sealed partial class NowPage : Page
             (reading?.Label ?? Text("NowTyresHeading", "Tyre status")) + ", " + status);
         return border;
     }
+
+    /// <summary>
+    /// "Moving now" needs a fresh report behind the speed: an old or undated reading is
+    /// last-seen, never a live motion claim.
+    /// </summary>
+    internal static bool LocationIsMoving(double? speedKmh, bool fresh) =>
+        fresh && speedKmh is > 3;
 
     private void AddLocationCard(StackPanel panel, NowLocationDetail detail, bool summary, Uri? link)
     {
@@ -1306,11 +1558,21 @@ public sealed partial class NowPage : Page
             return;
         }
 
-        var moving = detail.SpeedKmh is > 3;
+        // Both "Parked here" and "Moving now" need a fresh timestamp behind them: a reading
+        // older than the freshness window is last-seen, and an undated reading makes no
+        // parked or moving claim at all.
+        var fresh = detail.ReportedAt is { } reportedAt
+            && VehicleFreshness.IsFresh(reportedAt, isCached: false, DateTimeOffset.UtcNow);
+        var moving = LocationIsMoving(detail.SpeedKmh, fresh);
+        var stale = detail.ReportedAt is not null && !fresh;
+        var lastSeen = Text("NowLocationLastSeen", "Last seen here");
         var status = moving
             ? Text("NowLocationMoving", "Moving now")
-            : detail.ReportedText ?? Text("NowLocationParked", "Parked here");
-        panel.Children.Add(StatusBlock(status, moving));
+            : fresh
+                ? Text("NowLocationParked", "Parked here")
+                : (detail.ReportedText is { Length: > 0 } observedText
+                    ? lastSeen + " · " + observedText : lastSeen);
+        panel.Children.Add(StatusBlock(status, moving || stale));
         if (!string.IsNullOrWhiteSpace(detail.Address))
         {
             panel.Children.Add(new TextBlock
@@ -1319,6 +1581,50 @@ public sealed partial class NowPage : Page
                 Style = NowStyle("HisBodyTextStyle"),
                 TextWrapping = TextWrapping.Wrap
             });
+        }
+        else if (!string.IsNullOrWhiteSpace(detail.AddressUnavailableText))
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = detail.AddressUnavailableText.Trim(),
+                Style = NowStyle("HisLabelTextStyle"),
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+
+        void AddMapActions()
+        {
+            if (link is null)
+            {
+                return;
+            }
+
+            var actions = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 16,
+                Margin = new Thickness(0, 2, 0, 0)
+            };
+            actions.Children.Add(new HyperlinkButton
+            {
+                Content = Text("Car.Info.OpenMaps", "Open in Maps"),
+                NavigateUri = link,
+                Padding = new Thickness(0, 4, 0, 4)
+            });
+            actions.Children.Add(new HyperlinkButton
+            {
+                Content = Text("NowLocationGoogleMaps", "Google Maps"),
+                NavigateUri = new Uri(FormattableString.Invariant(
+                    $"https://maps.google.com/?q={detail.Latitude:0.000000},{detail.Longitude:0.000000}")),
+                Padding = new Thickness(0, 4, 0, 4)
+            });
+            panel.Children.Add(actions);
+        }
+
+        if (summary)
+        {
+            AddMapActions();
+            return;
         }
 
         var coordinateRow = new Grid { ColumnSpacing = 8 };
@@ -1370,23 +1676,19 @@ public sealed partial class NowPage : Page
             }
         }
 
-        AddRow(detail.SpeedText is { } speed && detail.HeadingText is { } heading
-            ? speed + " · " + heading : detail.SpeedText ?? detail.HeadingText);
-        AddRow(detail.AltitudeText is { } altitude && detail.AccuracyText is { } accuracy
-            ? altitude + " · " + accuracy : detail.AltitudeText ?? detail.AccuracyText);
+        AddRow(detail.SpeedText is { Length: > 0 } speed
+            ? string.Format(CultureInfo.CurrentCulture, Text("NowLocationSpeedLabel", "Speed {0}"), speed) : null);
+        AddRow(detail.HeadingText is { Length: > 0 } heading
+            ? string.Format(CultureInfo.CurrentCulture, Text("NowLocationHeadingLabel", "Heading {0}"), heading) : null);
+        AddRow(detail.AltitudeText is { Length: > 0 } altitude
+            ? string.Format(CultureInfo.CurrentCulture, Text("NowLocationAltitudeLabel", "Altitude {0}"), altitude) : null);
+        AddRow(detail.AccuracyText is { Length: > 0 } accuracy
+            ? string.Format(CultureInfo.CurrentCulture, Text("NowLocationAccuracyLabel", "Accuracy {0}"), accuracy) : null);
         AddRow(detail.ParkingBrake == true ? Text("NowLocationBrakeSet", "Parking brake set") : null);
         AddRow(detail.Gear is { Length: > 0 } gear
             ? string.Format(CultureInfo.CurrentCulture, Text("NowLocationGear", "Gear {0}"), gear) : null);
 
-        if (link is not null)
-        {
-            var mapButton = new HyperlinkButton
-            {
-                Content = Text("Car.Info.OpenMaps", "Open in Maps"),
-                NavigateUri = link
-            };
-            panel.Children.Add(mapButton);
-        }
+        AddMapActions();
     }
 
     private void CopyCoordinates(double latitude, double longitude)
@@ -1435,6 +1737,7 @@ public sealed partial class NowPage : Page
             && left.TargetSourceText == right.TargetSourceText
             && left.Metrics.SequenceEqual(right.Metrics)
             && (left.Curve ?? []).SequenceEqual(right.Curve ?? [])
+            && left.CurveSessionStartedAt == right.CurveSessionStartedAt
             && (left.History ?? []).SequenceEqual(right.History ?? []);
     }
 
@@ -1493,12 +1796,25 @@ public sealed partial class NowPage : Page
 
     private void RenderGarage(NowVehicleSnapshot current)
     {
-        GarageCars.Children.Clear();
         if (!Placed(current, TabItemId.VehicleSwitcher) || current.Cars is not { Count: > 1 } cars)
         {
+            GarageCars.Children.Clear();
+            lastGarageKey = null;
             GarageScroll.Visibility = Visibility.Collapsed;
             return;
         }
+
+        // Identical garage on every projection: keep the mounted buttons (agent 77).
+        var garageKey = (current.SelectedCarId ?? string.Empty) + "\u001f" + redactSensitive
+            + "\u001f" + string.Join("\u001e", cars.Select(car => car.Id + "\u001d" + car.Name));
+        if (garageKey == lastGarageKey && GarageCars.Children.Count == cars.Count)
+        {
+            GarageScroll.Visibility = Visibility.Visible;
+            return;
+        }
+
+        lastGarageKey = garageKey;
+        GarageCars.Children.Clear();
 
         // Car names are text links: the chosen one in ink over a 2pt underline, the rest muted.
         foreach (var car in cars)
@@ -1628,20 +1944,27 @@ public sealed partial class NowPage : Page
     }
 
     /// <summary>
-    /// Only capability-compatible cards draw. State-only cards may remain as a disabled reading;
-    /// every other blocked card is hidden. No command is sent from a blocked tile.
+    /// Every catalogued control draws, chosen first in the reader's saved order. A control that
+    /// cannot act still draws as a disabled reading with its reason, never silently absent; only
+    /// <see cref="NowQuickControls.Applicable"/> controls with a command intent can send, and no
+    /// command is sent from a blocked tile.
     /// </summary>
     private void RenderControls(NowVehicleSnapshot current, IReadOnlySet<NowFeatureFlag> features)
     {
         var capabilities = current.Capabilities ?? NoCapabilities;
         var chosen = current.ChosenControls ?? NowQuickControls.All;
-        var canonical = chosen.Distinct().ToArray();
-        // The grid arranges its child collection in order; move the chosen cards to match the
-        // reader's saved order instead of leaving the XAML declaration order.
+        var catalog = NowQuickControls.Catalog(
+            chosen,
+            features,
+            current.Placement.Vehicle is { HasElectricRange: true },
+            capabilities,
+            current.SupportsTrunkControl);
+        // The grid arranges its child collection in order; move the cards to match the catalog
+        // order instead of leaving the XAML declaration order.
         var target = 0;
-        foreach (var control in canonical)
+        foreach (var entry in catalog)
         {
-            if (!controlCards.TryGetValue(control, out var card)
+            if (!controlCards.TryGetValue(entry.Control, out var card)
                 || !ControlsGrid.Children.Contains(card))
             {
                 continue;
@@ -1656,35 +1979,25 @@ public sealed partial class NowPage : Page
 
             target++;
         }
-        var applicable = FunctionalUxPresentation.VisibleNowControls(
-            canonical,
-            features,
-            current.Placement.Vehicle is { HasElectricRange: true },
-            capabilities,
-            current.SupportsTrunkControl).ToHashSet();
+
+        var applicable = catalog.Where(entry => entry.IsApplicable)
+            .Select(entry => entry.Control).ToHashSet();
         var visibleCount = 0;
         var entranceIndex = 0;
 
         var notReported = Text("NowStatusNotReported.Text", "Not reported");
-        foreach (var control in canonical)
+        foreach (var entry in catalog)
         {
+            var control = entry.Control;
             var card = controlCards[control];
-            var draws = applicable.Contains(control);
-            if (!draws)
-            {
-                card.SetShown(false);
-            }
-
-            if (draws)
-            {
-                visibleCount++;
-            }
+            var draws = entry.Availability == NowQuickControlAvailability.Available;
+            visibleCount++;
 
             NowControlDetail? detail = null;
             current.ControlDetails?.TryGetValue(control, out detail);
 
             var title = Title(control);
-            var reason = BlockReason(control, current, features, applicable);
+            var reason = BlockReason(control, current, entry);
             var hasIntent = current.CommandIntents?.ContainsKey(control) == true
                 && !current.CommandsBusy;
             if (draws && !hasIntent)
@@ -1698,8 +2011,14 @@ public sealed partial class NowPage : Page
                             "Charging follows the car's schedule. Resume is available after a remote charge override.")
                         : current.IsCached || current.IsOffline || current.IsStale
                             ? Text("NowControlNeedsFreshReading", "Refresh the car to use this control")
-                            : Text("NowControlNeedsAuthorizationOrReading",
-                                "Check remote command authorization and the car's latest reading"));
+                            : detail?.BlockReason is { Length: > 0 } projectedReason
+                                ? projectedReason
+                                : !features.Contains(control.Feature())
+                                    ? Text("NowControlHelp.switched-off", "Switched off in Settings")
+                                    : !current.IsSignedIn
+                                        ? Text("NowControlHelp.not-signed-in", "Sign in to use this control")
+                                        : Text("NowControlNeedsAuthorizationOrReading",
+                                            "Check remote command authorization and the car's latest reading"));
             }
             var active = draws && !current.IsCached && !current.IsOffline && !current.IsStale && !current.CommandsBusy && ((detail?.IsActive ?? false)
                 || (control == NowQuickControl.Charging
@@ -1736,11 +2055,9 @@ public sealed partial class NowPage : Page
                 icon);
             card.SetAdjustment(
                 canEdit ? detail?.NumericValue : null,
-                canEdit ? current.CommandIntents?.GetValueOrDefault(control)?.NumericRange : null);
-            if (draws)
-            {
-                card.SetShown(true, entranceIndex++);
-            }
+                canEdit ? current.CommandIntents?.GetValueOrDefault(control)?.NumericRange : null,
+                current.CommandIntents?.GetValueOrDefault(control)?.Step ?? LimitStep.Five);
+            card.SetShown(true, entranceIndex++);
         }
         ControlsGrid.Visibility = Visible(visibleCount > 0);
     }
@@ -1749,10 +2066,9 @@ public sealed partial class NowPage : Page
     private static string? BlockReason(
         NowQuickControl control,
         NowVehicleSnapshot current,
-        IReadOnlySet<NowFeatureFlag> features,
-        IReadOnlySet<NowQuickControl> applicable)
+        NowQuickControlCatalogEntry entry)
     {
-        if (applicable.Contains(control))
+        if (entry.Availability == NowQuickControlAvailability.Available)
         {
             return null;
         }
@@ -1762,23 +2078,17 @@ public sealed partial class NowPage : Page
             return Text("NowControlHelp.not-signed-in", "Sign in to use this control");
         }
 
-        if (!(current.ChosenControls ?? NowQuickControls.All).Contains(control))
+        return entry.Availability switch
         {
-            return Text("NowControlHelp.not-chosen", "Not in your chosen controls");
-        }
-
-        if (!features.Contains(control.Feature())
-            && control is not (NowQuickControl.Locks or NowQuickControl.Climate))
-        {
-            return Text("NowControlHelp.switched-off", "Switched off in Settings");
-        }
-
-        if (!current.Placement.Vehicle.HasValue)
-        {
-            return Text("NowControlHelp.not-reported", "Not reported by the car");
-        }
-
-        return Text("NowControlHelp.unsupported", "Not supported by this car");
+            NowQuickControlAvailability.NotChosen =>
+                Text("NowControlHelp.not-chosen", "Not in your chosen controls"),
+            NowQuickControlAvailability.FeatureOff =>
+                Text("NowControlHelp.switched-off", "Switched off in Settings"),
+            NowQuickControlAvailability.UnsupportedCapability
+                when !current.Placement.Vehicle.HasValue =>
+                Text("NowControlHelp.not-reported", "Not reported by the car"),
+            _ => Text("NowControlHelp.unsupported", "Not supported by this car")
+        };
     }
 
     private static string StatusText(string reason) => reason switch
@@ -1822,6 +2132,19 @@ public sealed partial class NowPage : Page
                 : string.Empty);
     }
 
+    /// <summary>The greeting the page may draw: the producer's line only when it supplied one
+    /// and privacy redaction is off. No line means no greeting element, never a placeholder.</summary>
+    internal static string? VisibleGreeting(string? greeting, bool privacyRedaction) =>
+        privacyRedaction || string.IsNullOrWhiteSpace(greeting) ? null : greeting.Trim();
+
+    private void RenderGreeting()
+    {
+        var greeting = VisibleGreeting(
+            presentation?.Greeting, redactSensitive || snapshot?.PrivacyRedaction == true);
+        GreetingLine.Text = greeting ?? string.Empty;
+        GreetingLine.Visibility = Visible(greeting is not null);
+    }
+
     /// <summary>
     /// Places the label and plate badges where Appearance asks, and orders the readings around
     /// the car. Every supplied value is drawn once; a missing badge leaves its slot collapsed.
@@ -1847,14 +2170,20 @@ public sealed partial class NowPage : Page
         SubheadlineRegistrationBadge.Visibility = Visible(plate is not null
             && platePosition is "below-greeting" or "plate-pill");
 
-        StageTopLeftBadges.Children.Clear();
-        StageTopRightBadges.Children.Clear();
-        AddStageBadge(StageTopLeftBadges, model, modelPosition, "top-left-overlay");
-        AddStageBadge(StageTopLeftBadges, plate, platePosition, "top-left-overlay");
-        AddStageBadge(StageTopRightBadges, model, modelPosition, "top-right-overlay");
-        AddStageBadge(StageTopRightBadges, plate, platePosition, "top-right-overlay");
-        StageTopLeftBadges.Visibility = Visible(StageTopLeftBadges.Children.Count > 0);
-        StageTopRightBadges.Visibility = Visible(StageTopRightBadges.Children.Count > 0);
+        var stageBadgeKey = string.Join("\u001f", model ?? string.Empty, plate ?? string.Empty,
+            modelPosition, platePosition);
+        if (stageBadgeKey != lastStageBadgeKey)
+        {
+            lastStageBadgeKey = stageBadgeKey;
+            StageTopLeftBadges.Children.Clear();
+            StageTopRightBadges.Children.Clear();
+            AddStageBadge(StageTopLeftBadges, model, modelPosition, "top-left-overlay");
+            AddStageBadge(StageTopLeftBadges, plate, platePosition, "top-left-overlay");
+            AddStageBadge(StageTopRightBadges, model, modelPosition, "top-right-overlay");
+            AddStageBadge(StageTopRightBadges, plate, platePosition, "top-right-overlay");
+            StageTopLeftBadges.Visibility = Visible(StageTopLeftBadges.Children.Count > 0);
+            StageTopRightBadges.Visibility = Visible(StageTopRightBadges.Children.Count > 0);
+        }
 
         firstReading = value?.FirstReading == "range" ? "range" : "battery";
         ApplyEnergyLayout();
@@ -1957,7 +2286,6 @@ public sealed partial class NowPage : Page
 
     private void RenderWeatherReadout(NowVehicleSnapshot current, bool hasWeather)
     {
-        WeatherRows.Children.Clear();
         var lines = new List<string>();
         if (hasWeather && !string.IsNullOrWhiteSpace(current.WeatherConditionText))
         {
@@ -1977,6 +2305,25 @@ public sealed partial class NowPage : Page
             lines.Add(Text("NowWeatherLastKnown", "Last known readings"));
         }
 
+        var advice = string.Join(" · ", new[]
+        {
+            current.RangeForecastText?.Trim(),
+            current.DepartureAdviceText?.Trim()
+        }.Where(part => !string.IsNullOrWhiteSpace(part)));
+
+        // Identical flyout lines on every projection: keep the mounted rows (agent 77).
+        var weatherSignature = string.Join("\u001f", lines) + "\u001e" + advice;
+        if (weatherSignature == lastWeatherSignature)
+        {
+            WeatherAdvice.Text = advice;
+            WeatherAdvice.Visibility = Visible(advice.Length > 0);
+            WeatherRows.Visibility = Visible(WeatherRows.Children.Count > 0);
+            WeatherSourceNote.Visibility = Visible(WeatherRows.Children.Count > 0);
+            return;
+        }
+
+        lastWeatherSignature = weatherSignature;
+        WeatherRows.Children.Clear();
         foreach (var line in lines)
         {
             WeatherRows.Children.Add(new TextBlock
@@ -1987,11 +2334,6 @@ public sealed partial class NowPage : Page
             });
         }
 
-        var advice = string.Join(" · ", new[]
-        {
-            current.RangeForecastText?.Trim(),
-            current.DepartureAdviceText?.Trim()
-        }.Where(part => !string.IsNullOrWhiteSpace(part)));
         WeatherAdvice.Text = advice;
         WeatherAdvice.Visibility = Visible(advice.Length > 0);
         WeatherRows.Visibility = Visible(WeatherRows.Children.Count > 0);
@@ -2158,15 +2500,28 @@ public sealed partial class NowPage : Page
             ? brush
             : new SolidColorBrush(fallback);
 
+    /// <summary>One refresh presents several times (first paint plus each enrich); the cue must not restart inside that burst.</summary>
+    internal static bool RefreshCueDue(long lastTick, long nowTick) =>
+        lastTick == 0 || nowTick - lastTick >= 400;
+
     /// <summary>A short crossfade says something changed; reduced motion resolves in place.</summary>
     private void PlayRefreshCue()
     {
-        refreshCue?.Stop();
         if (reducedMotion || !NowMotion.AnimationsEnabled || !IsLoaded)
         {
+            refreshCue?.Stop();
             ContentPanel.Opacity = 1d;
             return;
         }
+
+        var nowTick = Environment.TickCount64;
+        if (!RefreshCueDue(lastRefreshCueTick, nowTick))
+        {
+            return;
+        }
+
+        lastRefreshCueTick = nowTick;
+        refreshCue?.Stop();
 
         if (refreshCue is null)
         {

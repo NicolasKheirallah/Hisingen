@@ -53,7 +53,7 @@
             RowSpacing="{StaticResource HisSectionSpacing}">
 
             <!-- Period and section group: two underlined rows. The full-history note sits at the trailing edge of the section row. -->
-            <StackPanel Spacing="4" local:AdaptiveColumns.FullSpan="True">
+            <StackPanel x:Name="PeriodPickerPanel" Spacing="4" local:AdaptiveColumns.FullSpan="True">
                 <ItemsRepeater
                     x:Name="PeriodChoices"
                     ItemsSource="{x:Bind PeriodChoiceItems}">
@@ -99,8 +99,9 @@
                                 Style="{StaticResource HisUnderlinedChoiceStyle}"
                                 GroupName="LogPeriod"
                                 Content="{x:Bind Title}"
+                                Tag="{x:Bind Value, Mode=OneTime}"
                                 IsChecked="{x:Bind IsSelected, Mode=OneWay}"
-                                Click="OnPeriodChoiceClick" />
+                                Checked="OnPeriodChoiceChecked" />
                         </DataTemplate>
                     </ItemsRepeater.ItemTemplate>
                 </ItemsRepeater>
@@ -127,8 +128,9 @@
                                         Style="{StaticResource HisUnderlinedChoiceStyle}"
                                         GroupName="LogGroup"
                                         Content="{x:Bind Title}"
+                                        Tag="{x:Bind Value, Mode=OneTime}"
                                         IsChecked="{x:Bind IsSelected, Mode=OneWay}"
-                                        Click="OnGroupChoiceClick" />
+                                        Checked="OnGroupChoiceChecked" />
                                 </DataTemplate>
                             </ItemsRepeater.ItemTemplate>
                         </ItemsRepeater>
@@ -370,6 +372,120 @@
                         Click="OnAddSessionClick" />
                 </Grid>
 
+                <!-- Search and filters for the session table. They narrow the rows below, so they sit directly under the heading, as in the sessions card on macOS. -->
+                <StackPanel x:Name="SessionFilterPanel" Spacing="8" Visibility="Collapsed" local:AdaptiveColumns.FullSpan="True">
+                    <Grid ColumnSpacing="12" Padding="0,10,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox
+                            x:Name="SessionSearchBox"
+                            x:Uid="LogSessionSearch"
+                            Header="Search sessions"
+                            TextChanged="OnSessionSearchChanged" />
+                        <TextBlock
+                            x:Name="SessionSearchCount"
+                            Grid.Column="1"
+                            Style="{StaticResource HisLabelTextStyle}"
+                            VerticalAlignment="Bottom"
+                            MinWidth="72"
+                            TextAlignment="Right" />
+                        <Button
+                            x:Name="SessionSearchClear"
+                            x:Uid="LogSessionSearchClear"
+                            Grid.Column="2"
+                            Style="{StaticResource HisTextButtonStyle}"
+                            VerticalAlignment="Bottom"
+                            Content="Clear"
+                            Click="OnSessionSearchClear" />
+                    </Grid>
+
+                    <TextBlock x:Name="SessionPlaceLabel" Style="{StaticResource HisLabelTextStyle}" />
+                    <ItemsControl x:Name="SessionPlaceChips" IsTabStop="False">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <local:NowWrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="history:LogFilterChip">
+                                <RadioButton
+                                    Style="{StaticResource HisUnderlinedChoiceStyle}"
+                                    GroupName="SessionPlace"
+                                    Content="{x:Bind Title}"
+                                    IsChecked="{x:Bind IsSelected, Mode=OneWay}"
+                                    Tag="{x:Bind Key, Mode=OneTime}" Checked="OnSessionPlaceChipChecked" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock x:Name="SessionMonthLabel" Style="{StaticResource HisLabelTextStyle}" />
+                    <ItemsControl x:Name="SessionMonthChips" IsTabStop="False">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <local:NowWrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="history:LogFilterChip">
+                                <RadioButton
+                                    Style="{StaticResource HisUnderlinedChoiceStyle}"
+                                    GroupName="SessionMonth"
+                                    Content="{x:Bind Title}"
+                                    IsChecked="{x:Bind IsSelected, Mode=OneWay}"
+                                    Tag="{x:Bind Key, Mode=OneTime}" Checked="OnSessionMonthChipChecked" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="0">
+                            <TextBlock x:Name="SessionTimeLabel" Style="{StaticResource HisLabelTextStyle}" />
+                            <ItemsControl x:Name="SessionTimeChips" IsTabStop="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <local:NowWrapPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="history:LogFilterChip">
+                                        <RadioButton
+                                            Style="{StaticResource HisUnderlinedChoiceStyle}"
+                                            GroupName="SessionTime"
+                                            Content="{x:Bind Title}"
+                                            IsChecked="{x:Bind IsSelected, Mode=OneWay}"
+                                            Tag="{x:Bind Key, Mode=OneTime}" Checked="OnSessionTimeChipChecked" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="0">
+                            <TextBlock x:Name="SessionPriceFilterLabel" Style="{StaticResource HisLabelTextStyle}" />
+                            <ItemsControl x:Name="SessionPeakChips" IsTabStop="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <local:NowWrapPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="history:LogFilterChip">
+                                        <RadioButton
+                                            Style="{StaticResource HisUnderlinedChoiceStyle}"
+                                            GroupName="SessionPeak"
+                                            Content="{x:Bind Title}"
+                                            IsChecked="{x:Bind IsSelected, Mode=OneWay}"
+                                            Tag="{x:Bind Key, Mode=OneTime}" Checked="OnSessionPeakChipChecked" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+
                 <StackPanel Spacing="0">
                     <TextBlock
                         x:Name="SessionsEmpty"
@@ -385,7 +501,7 @@
                                     <Button
                                         Style="{StaticResource LogSessionRowStyle}"
                                         AutomationProperties.Name="{x:Bind AccessibleName}"
-                                        Click="OnSessionRowClick">
+                                        Tag="{x:Bind Key, Mode=OneTime}" Click="OnSessionRowClick">
                                         <Grid>
                                             <Rectangle
                                                 Fill="{ThemeResource HisingenStudioBrush}"
@@ -591,119 +707,6 @@
                 <ContentControl x:Name="BatteryHealthChartCard" HorizontalContentAlignment="Stretch" />
             </StackPanel>
 
-            <!-- Search and filters for the session table. They narrow the rows above, so they follow the designed content. -->
-            <StackPanel x:Name="SessionFilterPanel" Spacing="8" Visibility="Collapsed">
-                <Grid ColumnSpacing="12" Padding="0,10,0,4">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBox
-                        x:Name="SessionSearchBox"
-                        x:Uid="LogSessionSearch"
-                        Header="Search sessions"
-                        TextChanged="OnSessionSearchChanged" />
-                    <TextBlock
-                        x:Name="SessionSearchCount"
-                        Grid.Column="1"
-                        Style="{StaticResource HisLabelTextStyle}"
-                        VerticalAlignment="Bottom"
-                        MinWidth="72"
-                        TextAlignment="Right" />
-                    <Button
-                        x:Name="SessionSearchClear"
-                        x:Uid="LogSessionSearchClear"
-                        Grid.Column="2"
-                        Style="{StaticResource HisTextButtonStyle}"
-                        VerticalAlignment="Bottom"
-                        Content="Clear"
-                        Click="OnSessionSearchClear" />
-                </Grid>
-
-                <TextBlock x:Name="SessionPlaceLabel" Style="{StaticResource HisLabelTextStyle}" />
-                <ItemsControl x:Name="SessionPlaceChips" IsTabStop="False">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <local:NowWrapPanel />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="history:LogFilterChip">
-                            <RadioButton
-                                Style="{StaticResource HisUnderlinedChoiceStyle}"
-                                GroupName="SessionPlace"
-                                Content="{x:Bind Title}"
-                                IsChecked="{x:Bind IsSelected, Mode=OneWay}"
-                                Click="OnSessionPlaceChipClick" />
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <TextBlock x:Name="SessionMonthLabel" Style="{StaticResource HisLabelTextStyle}" />
-                <ItemsControl x:Name="SessionMonthChips" IsTabStop="False">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <local:NowWrapPanel />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="history:LogFilterChip">
-                            <RadioButton
-                                Style="{StaticResource HisUnderlinedChoiceStyle}"
-                                GroupName="SessionMonth"
-                                Content="{x:Bind Title}"
-                                IsChecked="{x:Bind IsSelected, Mode=OneWay}"
-                                Click="OnSessionMonthChipClick" />
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <Grid ColumnSpacing="12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Spacing="0">
-                        <TextBlock x:Name="SessionTimeLabel" Style="{StaticResource HisLabelTextStyle}" />
-                        <ItemsControl x:Name="SessionTimeChips" IsTabStop="False">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <local:NowWrapPanel />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="history:LogFilterChip">
-                                    <RadioButton
-                                        Style="{StaticResource HisUnderlinedChoiceStyle}"
-                                        GroupName="SessionTime"
-                                        Content="{x:Bind Title}"
-                                        IsChecked="{x:Bind IsSelected, Mode=OneWay}"
-                                        Click="OnSessionTimeChipClick" />
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </StackPanel>
-                    <StackPanel Grid.Column="1" Spacing="0">
-                        <TextBlock x:Name="SessionPriceFilterLabel" Style="{StaticResource HisLabelTextStyle}" />
-                        <ItemsControl x:Name="SessionPeakChips" IsTabStop="False">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <local:NowWrapPanel />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="history:LogFilterChip">
-                                    <RadioButton
-                                        Style="{StaticResource HisUnderlinedChoiceStyle}"
-                                        GroupName="SessionPeak"
-                                        Content="{x:Bind Title}"
-                                        IsChecked="{x:Bind IsSelected, Mode=OneWay}"
-                                        Click="OnSessionPeakChipClick" />
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </StackPanel>
-                </Grid>
-            </StackPanel>
 
             <!-- Jump and activity controls: extras that follow the designed content. -->
             <Grid ColumnSpacing="12" local:AdaptiveColumns.FullSpan="True" MaxWidth="720" HorizontalAlignment="Left">
@@ -789,7 +792,7 @@
                                     Style="{StaticResource HisNavigationRowStyle}"
                                     HorizontalContentAlignment="Stretch"
                                     AutomationProperties.Name="{x:Bind AccessibleName}"
-                                    Click="OnTripRowClick">
+                                    Tag="{x:Bind Key, Mode=OneTime}" Click="OnTripRowClick">
                                 <Grid Padding="0,10" ColumnSpacing="16">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -850,7 +853,7 @@
                                     GroupName="TripPurpose"
                                     Content="{x:Bind Title}"
                                     IsChecked="{x:Bind IsSelected, Mode=OneWay}"
-                                    Click="OnTripPurposeClick" />
+                                    Tag="{x:Bind Key, Mode=OneTime}" Checked="OnTripPurposeChecked" />
                             </DataTemplate>
                         </ItemsRepeater.ItemTemplate>
                     </ItemsRepeater>

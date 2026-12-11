@@ -29,8 +29,69 @@ public sealed class ChargingSessionEditArgs : EventArgs
     public TaskCompletionSource<bool>? Completion { get; init; }
 }
 
+/// <summary>
+/// Memoizes <see cref="HistoryInsights.SessionPeakAnomalies"/> for the Log detail panel. The
+/// computation walks every session and groups locations (including coordinate matching), so
+/// redoing it on each detail refresh is wasted work. The host replaces the session list when
+/// it applies new history, so reference identity plus count is the invalidation key: a new
+/// list, or a list that grew in place, recomputes exactly once; unchanged lists reuse the set.
+/// </summary>
+internal sealed class SessionPeakAnomalyCache
+{
+    private readonly Func<
+        IReadOnlyList<HistoryChargingSession>,
+        IReadOnlyList<HistoryInsights.SavedChargingLocation>?,
+        IReadOnlySet<string>> computeAnomalies;
+    private IReadOnlyList<HistoryChargingSession>? cachedSessions;
+    private IReadOnlyList<HistoryInsights.SavedChargingLocation>? cachedSavedLocations;
+    private int cachedSessionCount = -1;
+    private int cachedSavedLocationCount = -1;
+    private IReadOnlySet<string> flagged = new HashSet<string>(StringComparer.Ordinal);
+
+    public SessionPeakAnomalyCache()
+        : this(HistoryInsights.SessionPeakAnomalies)
+    {
+    }
+
+    internal SessionPeakAnomalyCache(
+        Func<
+            IReadOnlyList<HistoryChargingSession>,
+            IReadOnlyList<HistoryInsights.SavedChargingLocation>?,
+            IReadOnlySet<string>> computeAnomalies)
+    {
+        ArgumentNullException.ThrowIfNull(computeAnomalies);
+        this.computeAnomalies = computeAnomalies;
+    }
+
+    public bool Contains(
+        string sessionId,
+        IReadOnlyList<HistoryChargingSession>? sessions,
+        IReadOnlyList<HistoryInsights.SavedChargingLocation>? savedLocations)
+    {
+        var currentSessions = sessions ?? Array.Empty<HistoryChargingSession>();
+        var savedLocationCount = savedLocations?.Count ?? 0;
+        if (!ReferenceEquals(cachedSessions, currentSessions)
+            || cachedSessionCount != currentSessions.Count
+            || !ReferenceEquals(cachedSavedLocations, savedLocations)
+            || cachedSavedLocationCount != savedLocationCount)
+        {
+            cachedSessions = currentSessions;
+            cachedSessionCount = currentSessions.Count;
+            cachedSavedLocations = savedLocations;
+            cachedSavedLocationCount = savedLocationCount;
+            flagged = computeAnomalies(currentSessions, savedLocations);
+        }
+
+        return flagged.Contains(sessionId);
+    }
+}
+
 public sealed partial class LogPage
 {
+    // The diverted-peak set for the current session list; recomputed only when the host
+    // applies a new list (see SessionPeakAnomalyCache), not on every detail refresh.
+    private readonly SessionPeakAnomalyCache peakAnomalyCache = new();
+
     // --------------------------------------------------------------------- selected row details
 
     private static Microsoft.UI.Xaml.Media.Brush PageBrush(string key)
@@ -218,7 +279,7 @@ public sealed partial class LogPage
                 Text("LogAcLoss", "Charger-to-battery loss")));
         }
 
-        if (HistoryInsights.SessionPeakAnomalies(sessions, context.SavedLocations).Contains(session.Id))
+        if (peakAnomalyCache.Contains(session.Id, sessions, context.SavedLocations))
         {
             rows.Add(new LogValueRow(
                 Text("LogPeakAnomalyValue", "Below the usual peak at this location"),

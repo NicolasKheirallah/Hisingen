@@ -159,6 +159,7 @@
             Visibility="{x:Bind Visible(ViewModel.HasPriceChart), Mode=OneWay}">
             <Canvas
                 x:Name="PriceChartCanvas"
+                Background="Transparent"
                 Height="200"
                 IsTabStop="True"
                 Margin="0,8,0,0"

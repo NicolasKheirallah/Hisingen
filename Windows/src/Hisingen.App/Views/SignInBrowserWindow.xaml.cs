@@ -1,4 +1,6 @@
 using Hisingen.App.Platform;
+using Hisingen.Persistence.Auth;
+using Hisingen.Persistence.Providers;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
@@ -40,6 +42,7 @@ public sealed partial class SignInBrowserWindow : Window
     private bool completed;
     private bool resumedAuthorization;
     private bool loadStarted;
+    private bool browserClosed;
 
     /// <summary>The full callback URI, raised before the window closes. Never logged or stored.</summary>
     public event EventHandler<Uri>? CallbackCaptured;
@@ -111,6 +114,11 @@ public sealed partial class SignInBrowserWindow : Window
         {
             if (!WebView2Profile.Prepare())
             {
+                // A pending profile erase could not finish (its files are still locked, for
+                // example by a WebView2 process orphaned from a killed earlier run). Log it:
+                // silently falling back made a locked profile indistinguishable from a
+                // missing browser runtime when sign-in never opened a window.
+                ReportBrowserPrepareFailure();
                 FailBrowserSafely();
                 return;
             }
@@ -127,14 +135,31 @@ public sealed partial class SignInBrowserWindow : Window
 
             Browser.Source = authorizationUrl;
         }
-        catch (Exception)
+        catch (Exception exception)
         {
             // No usable browser runtime: the host launches the system browser as a fallback.
+            // The failure is logged before the fallback so a sign-in that opens no browser
+            // still leaves the exact WebView2 error (runtime missing, profile locked, ...)
+            // in the diagnostic log instead of vanishing into this catch block.
             // A subscriber that fails must not turn this fire-and-forget load into an unobserved
             // task exception; FailBrowser still closes the window in its own finally block.
+            ReportBrowserLoadFailure(exception);
             FailBrowserSafely();
         }
     }
+
+    /// <summary>Records that the embedded browser profile could not be prepared. Never logs a URL.</summary>
+    internal static void ReportBrowserPrepareFailure() =>
+        StartupLog.Write("signin-webview2-prepare", new InvalidOperationException(
+            "The WebView2 sign-in profile could not be prepared; a pending erase is still locked."));
+
+    /// <summary>Records a WebView2 environment/load failure. The exception carries no URL or token.</summary>
+    internal static void ReportBrowserLoadFailure(Exception exception) =>
+        StartupLog.Write("signin-webview2-load", exception);
+
+    /// <summary>Records a WebView2 initialization failure reported by the control itself.</summary>
+    internal static void ReportBrowserInitFailure(Exception exception) =>
+        StartupLog.Write("signin-webview2-init", exception);
 
     /// <summary>A failing subscriber must not turn a browser fallback into an unhandled UI exception.</summary>
     private void FailBrowserSafely()
@@ -143,9 +168,11 @@ public sealed partial class SignInBrowserWindow : Window
         {
             FailBrowser();
         }
-        catch (Exception)
+        catch (Exception exception)
         {
-            // The host has already been told the browser is unavailable.
+            // The host has already been told the browser is unavailable, but the subscriber
+            // failure still belongs in the diagnostic log rather than being swallowed.
+            StartupLog.Write("signin-webview2-fallback", exception);
         }
     }
 
@@ -192,7 +219,16 @@ public sealed partial class SignInBrowserWindow : Window
     }
 
     private bool IsCallback(Uri candidate) =>
-        Matches(candidate, redirectUri) || KnownRedirects.Any(known => Matches(candidate, known));
+        Matches(candidate, redirectUri) || KnownRedirects.Any(known => Matches(candidate, known))
+        || IsVolvoAppCallback(candidate);
+
+    /// <summary>The Volvo hosted page forwards to the app scheme from its script. If that
+    /// navigation ever starts inside this window, capture it here too — the host rewrites it to
+    /// the registered hosted redirect before the token exchange. Only a Volvo window (the hosted
+    /// redirect is this window's redirect) may claim it.</summary>
+    private bool IsVolvoAppCallback(Uri candidate) =>
+        string.Equals(redirectUri.AbsoluteUri, VolvoHttpTransport.DefaultRedirectUri, StringComparison.Ordinal)
+        && Matches(candidate, VolvoSignInHost.AppCallback);
 
     private static bool Matches(Uri candidate, Uri expected)
     {
@@ -215,6 +251,7 @@ public sealed partial class SignInBrowserWindow : Window
     {
         if (args.Exception is not null)
         {
+            ReportBrowserInitFailure(args.Exception);
             FailBrowserSafely();
         }
     }
@@ -304,6 +341,28 @@ public sealed partial class SignInBrowserWindow : Window
         Browser.NavigationCompleted -= OnNavigationCompleted;
         Browser.CoreWebView2Initialized -= OnCoreWebView2Initialized;
         AppearanceService.GlobalAppearanceChanged -= OnAppearanceChanged;
+        CloseBrowser();
+    }
+
+    /// <summary>Releases the browser process deterministically instead of leaving it to the GC.
+    /// Runs once: Capture/FailBrowser detach before closing the window, and OnClosed detaches
+    /// again when the window close lands, so the guard keeps the second pass a no-op.</summary>
+    private void CloseBrowser()
+    {
+        if (browserClosed)
+        {
+            return;
+        }
+
+        browserClosed = true;
+        try
+        {
+            Browser.Close();
+        }
+        catch (Exception)
+        {
+            // The runtime may never have initialized (or is already gone); nothing holds it now.
+        }
     }
 
     private void ApplyTheme()
@@ -333,6 +392,28 @@ public sealed partial class SignInBrowserWindow : Window
         ApplyTheme();
     }
 
+    /// <summary>
+    /// The placement for a sign-in window of the desired size inside a monitor work area:
+    /// centred, but never larger than the work area and never starting outside it. At high
+    /// scaling the desired size can exceed a small work area, which previously centred the
+    /// window partly off-screen (negative or overflowed origin) where it looked like it
+    /// never opened. A non-positive work area keeps the system default origin and size.
+    /// </summary>
+    internal static (int Left, int Top, int Width, int Height) PlaceInWorkArea(
+        int workX, int workY, int workWidth, int workHeight, int desiredWidth, int desiredHeight)
+    {
+        if (workWidth <= 0 || workHeight <= 0)
+        {
+            return (0, 0, desiredWidth, desiredHeight);
+        }
+
+        var width = Math.Min(desiredWidth, workWidth);
+        var height = Math.Min(desiredHeight, workHeight);
+        var left = Math.Clamp(workX + (workWidth - width) / 2, workX, workX + workWidth - width);
+        var top = Math.Clamp(workY + (workHeight - height) / 2, workY, workY + workHeight - height);
+        return (left, top, width, height);
+    }
+
     /// <summary>Places the window at a modest DIP size, centred on the current monitor.</summary>
     private void ApplyInitialSize()
     {
@@ -348,13 +429,16 @@ public sealed partial class SignInBrowserWindow : Window
             var width = (int)Math.Round(WidthDip * scale);
             var height = (int)Math.Round(HeightDip * scale);
             var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary)?.WorkArea;
-            var left = work is { } area ? area.X + (area.Width - width) / 2 : 0;
-            var top = work is { } bounds ? bounds.Y + (bounds.Height - height) / 2 : 0;
-            AppWindow.MoveAndResize(new RectInt32(left, top, width, height));
+            var (left, top, placedWidth, placedHeight) = work is { } area
+                ? PlaceInWorkArea(area.X, area.Y, area.Width, area.Height, width, height)
+                : (0, 0, width, height);
+            AppWindow.MoveAndResize(new RectInt32(left, top, placedWidth, placedHeight));
         }
-        catch (Exception)
+        catch (Exception exception)
         {
-            // Keep the system default placement; the window remains usable.
+            // Keep the system default placement; the window remains usable. The failure is
+            // logged so "the window opened off-screen" cannot hide behind a silent catch.
+            StartupLog.Write("signin-window-size", exception);
         }
     }
 

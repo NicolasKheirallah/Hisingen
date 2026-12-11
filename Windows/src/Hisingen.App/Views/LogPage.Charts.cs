@@ -16,6 +16,8 @@ public sealed partial class LogPage
 {
     private readonly LogChartCard batteryLevelCard = new();
     private readonly StackPanel batteryCharts = new() { Spacing = 12 };
+    private bool batteryLevelDrawPending;
+    private bool batteryLevelSizeHandlerAttached;
     private readonly LogChartCard airQualityParticulateCard = new();
     private readonly StackPanel airQualityCharts = new() { Spacing = 12 };
 
@@ -115,7 +117,8 @@ public sealed partial class LogPage
         var energyGroup = group is HistoryGroup.All or HistoryGroup.EnergyAndFuel;
         var statusGroup = group is HistoryGroup.All or HistoryGroup.Status;
         var peakData = filteredSessions.Any(session =>
-            context.SessionDetails.Any(detail =>
+            session.PeakPowerKw is > 0
+            || context.SessionDetails.Any(detail =>
                 detail.SessionId == session.Id && detail.PeakPowerKw is > 0));
         var knownEnergy = filteredSessions.Where(session => session.HasKnownEnergy).ToArray();
         var odometer = HistoryInsights.OdometerTrend(
@@ -147,7 +150,9 @@ public sealed partial class LogPage
         var airQualityGroup = group.Contains("air-quality");
         var fuelGroup = group.Contains("fuel-economy") || group.Contains("recent-fills");
         var tyreVisible = hasData && tyreGroup && Composed(TabItemId.HistoryTyrePressure)
-            && (tyrePoints.Count > 0 || group == HistoryGroup.Status);
+            && (tyrePoints.Count > 0
+                || context.TyrePressureReadings.Any(reading => currentRange.Contains(reading.Timestamp))
+                || group == HistoryGroup.Status);
         var airQualityRecorded = context.AirQualityReadings.Count > 0 || airQuality is not null;
         var airQualityVisible = hasData && airQualityGroup && Composed(TabItemId.HistoryAirQuality)
             && (airQualityRecorded || group == HistoryGroup.Cabin);
@@ -589,12 +594,16 @@ public sealed partial class LogPage
                 group => group.Key,
                 group => group.Max(detail => detail.PeakPowerKw!.Value),
                 StringComparer.Ordinal);
+        // A session summary can carry its own peak even when no samples were stored to derive one.
+        static double? PeakOf(HistoryChargingSession session, Dictionary<string, double> peaks) =>
+            peaks.GetValueOrDefault(session.Id) is { } sampled ? sampled
+            : session.PeakPowerKw is { } reported && reported > 0 ? reported : null;
         var sessions = filteredSessions
-            .Where(session => details.ContainsKey(session.Id))
+            .Where(session => PeakOf(session, details) is not null)
             .OrderBy(session => session.StartedAt)
             .ToArray();
         var points = sessions.Select((session, index) =>
-            new HistoryChartPoint(index, details[session.Id], session.StartedAt)).ToArray();
+            new HistoryChartPoint(index, PeakOf(session, details)!.Value, session.StartedAt)).ToArray();
         HistoryChartSpec? spec = points.Length == 0
             ? null
             : new HistoryChartSpec(
@@ -616,7 +625,7 @@ public sealed partial class LogPage
                 },
                 value => value.ToString("0.#", CultureInfo.CurrentCulture) + " kW",
                 string.Join("\n", sessions.Select(session =>
-                    When(session.StartedAt) + " · " + details[session.Id].ToString(
+                    When(session.StartedAt) + " · " + PeakOf(session, details)!.Value.ToString(
                         "0.#", CultureInfo.CurrentCulture) + " kW")),
                 XAxisLabel: Text("LogChartAxisSession", "Session"),
                 YAxisLabel: "kW");
@@ -950,7 +959,7 @@ public sealed partial class LogPage
     private void RefreshBatteryLevelChart()
     {
         var levels = BatteryLevelPoints();
-        if (levels.Count < 3)
+        if (!BatteryLevelSeriesIsDrawable(levels))
         {
             batteryLevelCard.SetContent(
                 Text("LogBatteryLevelChartTitle", "Battery level"), NotReported + ".", null, string.Empty);
@@ -978,9 +987,11 @@ public sealed partial class LogPage
                 Text("LogBatteryPluggedBand", "Plugged in")));
         }
 
+        // The pad saturates at the representable bounds: the All range starts at MinValue,
+        // where Start - 12h threw ArgumentOutOfRangeException (live crash).
+        var (windowStart, windowEnd) = PaddedRange(currentRange, TimeSpan.FromHours(12));
         var nearbyTrips = trips
-            .Where(trip => trip.EndedAt >= currentRange.Start - TimeSpan.FromHours(12)
-                && trip.StartedAt <= currentRange.End + TimeSpan.FromHours(12))
+            .Where(trip => trip.EndedAt >= windowStart && trip.StartedAt <= windowEnd)
             .ToArray();
         var drain = HistoryInsights.ParkedDrain(levels, nearbyTrips, zone: format.HomeZone);
         var caption = Text("LogBatteryLevelChartCaption",
@@ -1022,10 +1033,94 @@ public sealed partial class LogPage
             MaxGapX: 0.5,
             XAxisLabel: Text("LogChartAxisDate", "Date"),
             YAxisLabel: "%");
+        if (!CanDrawAtWidth(batteryLevelCard.ActualWidth))
+        {
+            // Skipping this pass must not lose the spec: nothing else re-runs the refresh
+            // when the window widens, so remember the draw and retry it on the next layout
+            // that reaches a drawable width.
+            batteryLevelDrawPending = true;
+            if (!batteryLevelSizeHandlerAttached)
+            {
+                batteryLevelSizeHandlerAttached = true;
+                batteryLevelCard.SizeChanged += OnBatteryLevelCardSizeChanged;
+            }
+
+            return;
+        }
+
+        batteryLevelDrawPending = false;
         batteryLevelCard.SetContent(
             Text("LogBatteryLevelChartTitle", "Battery level"), caption, spec,
             spec.DataTableText);
     }
+
+    private void OnBatteryLevelCardSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        if (!BatteryLevelDrawShouldRetry(batteryLevelDrawPending, batteryLevelCard.ActualWidth))
+        {
+            return;
+        }
+
+        batteryLevelDrawPending = false;
+        RefreshBatteryLevelChart();
+    }
+
+    /// <summary>Whether a width-skipped battery draw is owed a retry at this width.</summary>
+    internal static bool BatteryLevelDrawShouldRetry(bool pending, double actualWidth) =>
+        pending && CanDrawAtWidth(actualWidth);
+
+    /// <summary>The history chart's minimum width; below it the plot insets leave nothing to draw.</summary>
+    internal const double MinimumDrawableChartWidth = 220;
+
+    /// <summary>
+    /// Whether a battery series can be drawn at all: at least three finite readings spanning
+    /// more than one instant. Degenerate series (empty, a single instant, non-finite percents)
+    /// render as not reported instead of reaching the chart maths.
+    /// </summary>
+    internal static bool BatteryLevelSeriesIsDrawable(IReadOnlyList<BatteryLevelPoint>? levels)
+    {
+        if (levels is null || levels.Count < 3)
+        {
+            return false;
+        }
+
+        if (levels[^1].Timestamp <= levels[0].Timestamp)
+        {
+            return false;
+        }
+
+        return levels.All(level => double.IsFinite(level.Percent));
+    }
+
+    /// <summary>
+    /// Range widened by <paramref name="pad"/> on both sides, saturating at the representable
+    /// bounds instead of overflowing. The All range is [MinValue, MaxValue), so plain
+    /// subtraction underflows there; saturating keeps every trip in bounds.
+    /// </summary>
+    internal static (DateTimeOffset Start, DateTimeOffset End) PaddedRange(HistoryRange range, TimeSpan pad)
+    {
+        if (pad <= TimeSpan.Zero)
+        {
+            return (range.Start, range.End);
+        }
+
+        var start = pad >= range.Start - DateTimeOffset.MinValue
+            ? DateTimeOffset.MinValue
+            : range.Start - pad;
+        var end = pad >= DateTimeOffset.MaxValue - range.End
+            ? DateTimeOffset.MaxValue
+            : range.End + pad;
+        return (start, end);
+    }
+
+    /// <summary>
+    /// Whether this pass may hand a data spec to the chart. Zero means not yet realized (or
+    /// hidden): the chart stores the spec without drawing, and draws on the next layout.
+    /// A small positive width is the unsafe middle: drawing there reaches axis-label maths
+    /// whose fixed insets exceed the plot, so skip this pass and draw on a later refresh.
+    /// </summary>
+    internal static bool CanDrawAtWidth(double actualWidth) =>
+        actualWidth == 0 || actualWidth >= MinimumDrawableChartWidth;
 
     private void RefreshBatteryHealthChart()
     {
@@ -1267,7 +1362,12 @@ public sealed partial class LogPage
 
     private void RefreshTyrePressureChart()
     {
-        var readings = context.TyrePressureReadings;
+        // Like the other period charts, only readings inside the selected range are drawn;
+        // the leak check in the caption therefore covers this period, not the whole record.
+        var readings = context.TyrePressureReadings
+            .Where(reading => currentRange.Contains(reading.Timestamp))
+            .OrderBy(reading => reading.Timestamp)
+            .ToArray();
         var tyreSeries = HistoryInsights.TyreSeries(readings, format.Pressure);
         var points = tyreSeries.SelectMany(series => series.Points).ToArray();
         HistoryChartSpec? spec = null;
@@ -1323,7 +1423,10 @@ public sealed partial class LogPage
 
     private void RefreshAirQualityChart()
     {
-        var readings = context.AirQualityReadings;
+        var readings = context.AirQualityReadings
+            .Where(reading => currentRange.Contains(reading.Timestamp))
+            .OrderBy(reading => reading.Timestamp)
+            .ToArray();
         var filterNote = HistoryInsights.FilterLifeEstimate(readings) is { } filter
             ? " " + string.Format(CultureInfo.CurrentCulture,
                 Text("LogFilterLifeEstimate",

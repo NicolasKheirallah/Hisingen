@@ -1,5 +1,6 @@
 using Hisingen.App.Platform;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using Hisingen.App.Views.History;
 using Hisingen.Domain;
@@ -12,16 +13,132 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace Hisingen.App.Views;
 
+/// <summary>
+/// Memoizes the trend computations the summary cards share or repeat on every refresh. No
+/// history fingerprint reaches the Log page, so — like <see cref="SessionPeakAnomalyCache"/> —
+/// the invalidation key is the input list's reference identity plus its count: the host applies
+/// a new list when history changes (and, since the core reader hands out its cached lists
+/// read-only, steady-state refreshes now present the same references), while a changed count
+/// catches growth in place. Each trend owns one slot, so the cache is bounded by construction
+/// and a miss simply overwrites. Only trends with more than one consumer, or recomputed on
+/// every refresh from the same applied list, are memoized here: the full-history odometer trend
+/// (lifetime card), the combustion trend and seasonal efficiency over the applied samples, and
+/// the driving consumption over the period trips (emissions and consumption cards).
+/// </summary>
+internal sealed class LogTrendMemo
+{
+    private readonly Func<IReadOnlyList<OdometerSample>, IReadOnlyList<OdometerPoint>> odometerTrend;
+    private readonly Func<IReadOnlyList<TelemetrySample>, IReadOnlyList<EfficiencyPoint>> combustionTrend;
+    private readonly Func<IReadOnlyList<TelemetrySample>, HistoryInsights.SeasonalEfficiency> seasonalEfficiency;
+    private readonly Func<IReadOnlyList<DetectedTrip>, double?> drivingKwhPer100Km;
+
+    private IReadOnlyList<OdometerSample>? odometerSamples;
+    private int odometerSampleCount = -1;
+    private IReadOnlyList<OdometerPoint>? odometerResult;
+
+    private IReadOnlyList<TelemetrySample>? combustionSamples;
+    private int combustionSampleCount = -1;
+    private IReadOnlyList<EfficiencyPoint>? combustionResult;
+
+    private IReadOnlyList<TelemetrySample>? seasonalSamples;
+    private int seasonalSampleCount = -1;
+    private HistoryInsights.SeasonalEfficiency? seasonalResult;
+
+    private IReadOnlyList<DetectedTrip>? drivingTrips;
+    private int drivingTripCount = -1;
+    private double? drivingResult;
+
+    public LogTrendMemo()
+        : this(
+            HistoryInsights.OdometerTrend,
+            HistoryInsights.CombustionConsumptionTrend,
+            HistoryInsights.SeasonalEfficiencyFrom,
+            HistoryInsights.DrivingKwhPer100Km)
+    {
+    }
+
+    internal LogTrendMemo(
+        Func<IReadOnlyList<OdometerSample>, IReadOnlyList<OdometerPoint>> odometerTrend,
+        Func<IReadOnlyList<TelemetrySample>, IReadOnlyList<EfficiencyPoint>> combustionTrend,
+        Func<IReadOnlyList<TelemetrySample>, HistoryInsights.SeasonalEfficiency> seasonalEfficiency,
+        Func<IReadOnlyList<DetectedTrip>, double?> drivingKwhPer100Km)
+    {
+        ArgumentNullException.ThrowIfNull(odometerTrend);
+        ArgumentNullException.ThrowIfNull(combustionTrend);
+        ArgumentNullException.ThrowIfNull(seasonalEfficiency);
+        ArgumentNullException.ThrowIfNull(drivingKwhPer100Km);
+        this.odometerTrend = odometerTrend;
+        this.combustionTrend = combustionTrend;
+        this.seasonalEfficiency = seasonalEfficiency;
+        this.drivingKwhPer100Km = drivingKwhPer100Km;
+    }
+
+    public IReadOnlyList<OdometerPoint> OdometerTrend(IReadOnlyList<OdometerSample>? samples)
+    {
+        var current = samples ?? Array.Empty<OdometerSample>();
+        if (!ReferenceEquals(odometerSamples, current) || odometerSampleCount != current.Count)
+        {
+            odometerSamples = current;
+            odometerSampleCount = current.Count;
+            odometerResult = odometerTrend(current);
+        }
+
+        return odometerResult!;
+    }
+
+    public IReadOnlyList<EfficiencyPoint> CombustionTrend(IReadOnlyList<TelemetrySample>? samples)
+    {
+        var current = samples ?? Array.Empty<TelemetrySample>();
+        if (!ReferenceEquals(combustionSamples, current) || combustionSampleCount != current.Count)
+        {
+            combustionSamples = current;
+            combustionSampleCount = current.Count;
+            combustionResult = combustionTrend(current);
+        }
+
+        return combustionResult!;
+    }
+
+    public HistoryInsights.SeasonalEfficiency SeasonalEfficiency(IReadOnlyList<TelemetrySample>? samples)
+    {
+        var current = samples ?? Array.Empty<TelemetrySample>();
+        if (!ReferenceEquals(seasonalSamples, current) || seasonalSampleCount != current.Count)
+        {
+            seasonalSamples = current;
+            seasonalSampleCount = current.Count;
+            seasonalResult = seasonalEfficiency(current);
+        }
+
+        return seasonalResult!;
+    }
+
+    public double? DrivingKwhPer100Km(IReadOnlyList<DetectedTrip>? trips)
+    {
+        var current = trips ?? Array.Empty<DetectedTrip>();
+        if (!ReferenceEquals(drivingTrips, current) || drivingTripCount != current.Count)
+        {
+            drivingTrips = current;
+            drivingTripCount = current.Count;
+            drivingResult = drivingKwhPer100Km(current);
+        }
+
+        return drivingResult;
+    }
+}
+
 public sealed partial class LogPage
 {
+    private readonly LogTrendMemo trendMemo = new();
+    private bool historyRefreshQueued;
+    private int historyRefreshGeneration;
+
     /// <summary>Applies telemetry samples to the shared history analytics.</summary>
     public void ApplySamples(IReadOnlyList<TelemetrySample>? values)
     {
         samples = values ?? Array.Empty<TelemetrySample>();
         storeUnreadable = false;
         SyncLoadingWithHost();
-        Recompute();
-        Refresh();
+        QueueHistoryRefresh();
     }
 
     /// <summary>Applies inferred trips from the domain's segmentation records, read-only.</summary>
@@ -30,8 +147,7 @@ public sealed partial class LogPage
         trips = values ?? Array.Empty<DetectedTrip>();
         storeUnreadable = false;
         SyncLoadingWithHost();
-        Recompute();
-        Refresh();
+        QueueHistoryRefresh();
     }
 
     /// <summary>Applies charging sessions from the domain records, read-only.</summary>
@@ -40,8 +156,72 @@ public sealed partial class LogPage
         sessions = values ?? Array.Empty<HistoryChargingSession>();
         storeUnreadable = false;
         SyncLoadingWithHost();
+        QueueHistoryRefresh();
+    }
+
+    /// <summary>
+    /// Applies all three history collections in the public methods' order, then performs the
+    /// single recompute and refresh the three separate applies would otherwise repeat.
+    /// </summary>
+    internal void ApplyHistorySnapshot(
+        IReadOnlyList<TelemetrySample>? sampleValues,
+        IReadOnlyList<DetectedTrip>? tripValues,
+        IReadOnlyList<HistoryChargingSession>? sessionValues)
+    {
+        samples = sampleValues ?? Array.Empty<TelemetrySample>();
+        trips = tripValues ?? Array.Empty<DetectedTrip>();
+        sessions = sessionValues ?? Array.Empty<HistoryChargingSession>();
+        storeUnreadable = false;
+        SyncLoadingWithHost();
+        FlushHistoryRefresh();
+    }
+
+    /// <summary>
+    /// Coalesces the applies a host makes together in one turn into one recompute. The fields
+    /// are already updated when this returns, so a recompute another entry point runs in the
+    /// same turn reads the new collections; without a dispatcher the refresh runs at once.
+    /// </summary>
+    private void QueueHistoryRefresh()
+    {
+        if (historyRefreshQueued)
+        {
+            return;
+        }
+
+        historyRefreshQueued = true;
+        var generation = ++historyRefreshGeneration;
+        if (DispatcherQueue is { } queue && queue.TryEnqueue(() => RunQueuedHistoryRefresh(generation)))
+        {
+            return;
+        }
+
+        RunQueuedHistoryRefresh(generation);
+    }
+
+    private void RunQueuedHistoryRefresh(int generation)
+    {
+        if (generation != historyRefreshGeneration)
+        {
+            return;
+        }
+
+        historyRefreshQueued = false;
         Recompute();
         Refresh();
+    }
+
+    private void FlushHistoryRefresh()
+    {
+        historyRefreshGeneration++;
+        historyRefreshQueued = false;
+        Recompute();
+        Refresh();
+    }
+
+    private void InvalidateQueuedHistoryRefresh()
+    {
+        historyRefreshGeneration++;
+        historyRefreshQueued = false;
     }
 
     /// <summary>A read failure is a third state, never an empty history and never a zero reading.</summary>
@@ -53,6 +233,7 @@ public sealed partial class LogPage
         UnreadableReason.Text = string.IsNullOrWhiteSpace(reason)
             ? defaultUnreadableReason
             : reason.Trim();
+        InvalidateQueuedHistoryRefresh();
         Recompute();
         Refresh();
     }
@@ -71,11 +252,49 @@ public sealed partial class LogPage
         }
     }
 
+    // Recompute runs on every queued history refresh, usually in a few milliseconds for a
+    // small history; logging every run would flood the log and bury the slow runs that freeze
+    // the panel. Only runs strictly over this threshold are logged, with the collection sizes
+    // so a slow run can be told apart from a large history.
+    internal const long RecomputeLogThresholdMs = 50;
+
+    /// <summary>Whether a recompute of <paramref name="elapsedMilliseconds"/> earns a log line.</summary>
+    internal static bool ShouldLogRecomputeDuration(long elapsedMilliseconds) =>
+        elapsedMilliseconds > RecomputeLogThresholdMs;
+
+    /// <summary>Times <see cref="RecomputeCore"/>; over-threshold runs are logged, never thrown from.</summary>
+    private void Recompute()
+    {
+        var stopwatch = Stopwatch.StartNew();
+        try
+        {
+            RecomputeCore();
+        }
+        finally
+        {
+            var elapsedMs = stopwatch.ElapsedMilliseconds;
+            if (ShouldLogRecomputeDuration(elapsedMs))
+            {
+                try
+                {
+                    StartupLog.Info(
+                        "log-recompute",
+                        FormattableString.Invariant(
+                            $"durationMs={elapsedMs} samples={samples.Count} trips={trips.Count} sessions={sessions.Count}"));
+                }
+                catch (Exception)
+                {
+                    // Timing must never add a failure to the recompute path.
+                }
+            }
+        }
+    }
+
     /// <summary>
     /// Resolves one range for the selected period, filters the snapshot once, and caches the
     /// trend, section list and page rows. Large histories are bounded to the newest records.
     /// </summary>
-    private void Recompute()
+    private void RecomputeCore()
     {
         filterNow = DateTimeOffset.Now;
         var state = LogPeriodViewState.Create(
@@ -187,20 +406,32 @@ public sealed partial class LogPage
         var time = (session.EndedAt ?? lastSample) is { } stop && stop > session.StartedAt
             ? ClockText(session.StartedAt) + "–" + ClockText(stop)
             : ClockText(session.StartedAt);
+        var hasEnergy = session.HasKnownEnergy && energy.Kwh > 0;
+        var figure = hasEnergy
+            ? format.FormatEnergy(energy.Kwh)
+            : Text("LogUnavailable", "Unavailable");
+        // The 72px cell cannot carry the full attribution label, so a sample-derived figure
+        // gets the short visible suffix here and the full label in the accessible name (and
+        // the detail panel), never a metered claim.
+        var energyText = hasEnergy && IsSampleDerivedEnergy(session)
+            ? figure + " " + Text("LogEnergyEstimatedShort", "est.")
+            : figure;
+        var accessibleName = string.Format(CultureInfo.CurrentCulture,
+                Text("LogSessionRowName", "Charging session, {0}, {1}"),
+                DayText(session.StartedAt),
+                time)
+            + (hasEnergy ? " · " + figure + " · " + energy.Label : string.Empty);
         return new LogSessionRow(
             DayText(session.StartedAt),
             PlaceName(session),
-            session.HasKnownEnergy && energy.Kwh > 0 ? format.FormatEnergy(energy.Kwh) : "—",
+            energyText,
             time,
             price,
             cost is not null,
             session.Id,
             session.Id == selectedSessionId,
             session.IsActive,
-            string.Format(CultureInfo.CurrentCulture,
-                Text("LogSessionRowName", "Charging session, {0}, {1}"),
-                DayText(session.StartedAt),
-                time));
+            accessibleName);
     }
 
     private string DayText(DateTimeOffset instant) =>

@@ -26,6 +26,7 @@ using Hisingen.Persistence.Storage;
 using Hisingen.Domain.Trips;
 using Hisingen.Persistence.Trips;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Globalization;
 using System.Net.Http;
 using System.Net.NetworkInformation;
@@ -50,6 +51,9 @@ public sealed partial class App
     private readonly ConcurrentDictionary<string, bool> serviceDueByVin = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string> softwareStateByVin = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, int> weatherCodeByVin = new(StringComparer.Ordinal);
+    // Plain-drop single-flight for the manual bypass below: while one bypass pass runs,
+    // further manual requests spawn nothing (the scheduled path has its own single-flight).
+    private readonly SingleFlightGate manualRefreshGate = new();
 
     private void StartRefreshSchedule()
     {
@@ -62,7 +66,8 @@ public sealed partial class App
 
             schedule = new RefreshScheduler(
                 () => DateTimeOffset.UtcNow, RunScheduledRefreshAsync,
-                networkAvailable: NetworkInterface.GetIsNetworkAvailable());
+                networkAvailable: NetworkInterface.GetIsNetworkAvailable(),
+                report: exception => StartupLog.Write("scheduled-refresh", exception));
             NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
             schedule.RequestRefresh();
         });
@@ -164,8 +169,40 @@ public sealed partial class App
                     providers?.Fleet.Vehicles ?? Array.Empty<FleetVehicle>());
             }
 
+            // One bounded timing line per slow or faulted stage; the fault itself is logged
+            // by the stage catch below (or the outer refresh catch for the tail).
+            void LogEnrichTiming(string operation, long elapsedMs, bool faulted, string? errorType = null)
+            {
+                if (!StartupLog.ShouldLogEnrichDuration(elapsedMs, faulted))
+                {
+                    return;
+                }
+
+                var message = StartupLog.FormatEnrichStage(operation, elapsedMs, faulted);
+                if (errorType is not null)
+                {
+                    message += " errorType=" + errorType;
+                }
+
+                try
+                {
+                    StartupLog.Info("refresh-enrich", message);
+                }
+                catch (Exception exception)
+                {
+                    // Timing must never add a failure to the refresh path.
+                    Debug.WriteLine("StartupLog: refresh-enrich timing failed (" + exception.GetType().Name + ")");
+                }
+            }
+
             async Task Enrich(Task work, string operation)
             {
+                // The producer task has already started when this runs (its synchronous
+                // prefix ran during argument evaluation); the clock starts here, a
+                // negligible offset against the 250 ms threshold.
+                var stopwatch = Stopwatch.StartNew();
+                var faulted = false;
+                string? errorType = null;
                 try
                 {
                     await work.ConfigureAwait(false);
@@ -173,7 +210,13 @@ public sealed partial class App
                 }
                 catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
                 {
+                    faulted = true;
+                    errorType = exception.GetType().Name;
                     StartupLog.Write(operation, exception);
+                }
+                finally
+                {
+                    LogEnrichTiming(operation, stopwatch.ElapsedMilliseconds, faulted, errorType);
                 }
             }
 
@@ -220,9 +263,23 @@ public sealed partial class App
 
             if (IsCurrent(result.Scope))
             {
-                BindAutomation(active);
-                EvaluateStoredRules();
-                plannerController?.VehicleStateDidUpdate();
+                var tailStopwatch = Stopwatch.StartNew();
+                try
+                {
+                    BindAutomation(active);
+                    EvaluateStoredRules();
+                    plannerController?.VehicleStateDidUpdate();
+                }
+                catch (Exception exception)
+                {
+                    // The outer catch logs this fault as a failed refresh; this line only
+                    // ties it to the tail stage, with the exception type and no payload.
+                    LogEnrichTiming(
+                        "automation-tail", tailStopwatch.ElapsedMilliseconds, true, exception.GetType().Name);
+                    throw;
+                }
+
+                LogEnrichTiming("automation-tail", tailStopwatch.ElapsedMilliseconds, false);
             }
 
             if (cancellationToken.IsCancellationRequested)
@@ -544,11 +601,34 @@ public sealed partial class App
         {
             scheduled.RequestRefresh();
         }
-        else if (session is { } active)
+        else if (session is { } active && manualRefreshGate.TryAcquire())
         {
-            _ = RefreshAndPresentAsync(active);
+            // RunManualRefreshAsync has a catch-all that logs and releases the gate in its
+            // finally, so discarding its task cannot lose a fault or strand the gate.
+            _ = RunManualRefreshAsync(active);
         }
 
         RefreshRequested?.Invoke();
+    }
+
+    /// <summary>
+    /// The bypass pass, holding the manual-refresh gate for its whole lifetime. The claim is
+    /// taken before the spawn in <see cref="OnRefreshRequested"/> and released here, so a
+    /// faulting pass cannot leave the gate held.
+    /// </summary>
+    private async Task RunManualRefreshAsync(VehicleSessionHost active)
+    {
+        try
+        {
+            await RefreshAndPresentAsync(active);
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("refresh-manual-bypass", exception);
+        }
+        finally
+        {
+            manualRefreshGate.Release();
+        }
     }
 }

@@ -110,15 +110,22 @@ public sealed partial class MainWindow
             return;
         }
 
-        var sink = new DeliveryRecordingSink(commandSink);
         try
         {
+            var sink = new DeliveryRecordingSink(commandSink);
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             var result = await commandRouter.DispatchAsync(
                 commandRequest, ownerVerifier, sink, cancellationToken: timeout.Token);
             CommandCompleted?.Invoke(scope, result, commandRequest);
-            StartupLog.Write("tray-command", new InvalidOperationException(
-                $"command {request.Command} -> {result.Status}"));
+            if (result.Status is not (CommandStatus.Delivered or CommandStatus.Observed))
+            {
+                StartupLog.Write("tray-command", new InvalidOperationException(
+                    $"command {request.Command} -> {result.Status}"));
+            }
+            else
+            {
+                StartupLog.Info("tray-command", $"command {request.Command} -> {result.Status}");
+            }
             if (session.SelectedScope() == scope)
             {
                 ShowTrayOutcome(MessageFor(request.Command, result, sink.LastError, sink.LastStage));
@@ -167,6 +174,7 @@ public sealed partial class MainWindow
     {
         if (Application.Current is App app)
         {
+            EnsureWindowOnScreen();
             OpenTrayLocationEditor(app, scope,
                 Localized("TraySaveCurrentLocation", "Save Current Location…"));
         }

@@ -751,6 +751,7 @@ internal sealed class LocalDataSection : IDisposable
             if (SettingsUi.Selected<int>(combo) is { } days)
             {
                 preferences.Set(PreferenceKeys.HistorySampleRetentionDays, days);
+                Saved?.Invoke();
             }
         };
         return combo;

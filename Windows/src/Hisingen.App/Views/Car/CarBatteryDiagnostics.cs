@@ -63,6 +63,27 @@ public static class CarBatteryDiagnostics
             },
             warning: Number(reading, "chargerPowerState") == 5);
 
+        // The portal and C3 decoders both supply the connection and type beside the power
+        // module state; neither was drawn, so a connected DC session read as power-only.
+        Add(localized("Car.Info.ChargerConnection", "Charger connection"),
+            Number(reading, NowTelemetry.ChargerConnection) switch
+            {
+                0d => localized("Car.Info.ChargerConnected", "Connected"),
+                1d => localized("Car.Info.ChargerDisconnected", "Disconnected"),
+                2d => localized("Car.Info.ChargerFault", "Fault"),
+                _ => null
+            },
+            warning: Number(reading, NowTelemetry.ChargerConnection) == 2d);
+        Add(localized("Car.Info.ChargingType", "Charging type"),
+            Number(reading, "chargingType") switch
+            {
+                1d => localized("Car.Info.ChargingTypeNone", "None"),
+                2d => "AC",
+                3d => "DC",
+                4d => localized("Car.Info.ChargingTypeWireless", "Wireless"),
+                _ => null
+            });
+
         if (Number(reading, "chargingPowerWatts") is { } watts)
         {
             Add(localized("Car.Info.ChargingPower", "Charging power"),
@@ -155,6 +176,12 @@ public static class CarBatteryDiagnostics
         Add(localized("Car.Info.PowerLimit", "Power limit"),
             Number(reading, "powerLimitKw") is { } limit
                 ? string.Format(CultureInfo.CurrentCulture, "{0:0} kW", limit) : null);
+        Add(localized("Car.Info.EnergyAvailable", "Energy available"),
+            Number(reading, "energyAvailableKwh") is { } available
+                ? string.Format(CultureInfo.CurrentCulture, "{0:0.#} kWh", available) : null);
+        Add(localized("Car.Info.EnergyAvailableIncrease", "Energy available increase"),
+            Number(reading, "energyAvailableIncreaseKwh") is { } increase
+                ? string.Format(CultureInfo.CurrentCulture, "{0:0.#} kWh", increase) : null);
         Add(localized("Car.Info.ColdBattery", "Cold battery"),
             Number(reading, "coldBatteryStatus") switch
             {

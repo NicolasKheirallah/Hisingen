@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
 using Hisingen.App.Platform;
@@ -22,8 +23,9 @@ public sealed partial class App
     private static readonly PreferenceDescriptor<double> TibberSekPerCurrencyUnit =
         new("tibber_sek_per_currency_unit", 0d,
             value => double.IsFinite(value) && value > 0 ? value : 0d);
-    /// <summary>A saved charge location id, or empty for the car's own reported position.</summary>
-    private static readonly PreferenceDescriptor<string> SolarForecastLocationId =
+    /// <summary>A saved charge location id, or empty for the car's own reported position. Internal
+    /// so the electricity Settings section writes the same key the forecast reads.</summary>
+    internal static readonly PreferenceDescriptor<string> SolarForecastLocationId =
         new("solar_forecast_location_id", string.Empty, value => value.Trim());
     private static readonly CredentialScope TibberGrant = new(TibberPriceClientOptions.DefaultProviderName,
         TibberPriceClientOptions.DefaultAccountId, CredentialGrant.ApiKey);
@@ -44,6 +46,12 @@ public sealed partial class App
     private IReadOnlyList<PerificMeter> perificMeters = [];
     private sealed record TibberPrices(string HomeId, string Currency, DateTimeOffset CheckedAt, IReadOnlyList<PriceSlot> Slots);
     private TibberPrices? tibberPrices;
+
+    // The live home-power frame consumed by the latest auxiliary refresh, or null when that
+    // refresh produced none. No socket is held between refreshes, so a failed or cancelled
+    // consume clears this instead of leaving the previous frame on show as if it were live.
+    private readonly TibberLiveStreamCache tibberLiveStreamCache = new();
+    private TibberLiveMeasurement? tibberLiveMeasurement;
     private bool energyPricesBackfilled;
     private GridCarbonReading? gridCarbonReading;
     private DateTimeOffset gridCarbonCheckedAt;
@@ -94,6 +102,8 @@ public sealed partial class App
                     tibber = null;
                     tibberHomes = [];
                     tibberPrices = null;
+                    tibberLiveMeasurement = null;
+                    tibberLiveStreamCache.Clear();
                     ClearEnergyPrices(EnergyPriceKinds.Tibber);
                 }
                 else
@@ -123,6 +133,8 @@ public sealed partial class App
                     tibberHomes = (await candidate.SetUpAsync(request.Secret, cancellationToken: token)).Homes;
                     tibber = candidate;
                     tibberPrices = null;
+                    tibberLiveMeasurement = null;
+                    tibberLiveStreamCache.Clear();
                     ClearEnergyPrices(EnergyPriceKinds.Tibber);
                 }
                 else
@@ -181,6 +193,8 @@ public sealed partial class App
                     if (tibberPrices is { } previous && previous.HomeId != id)
                     {
                         tibberPrices = null;
+                        tibberLiveMeasurement = null;
+                        tibberLiveStreamCache.Clear();
                     }
 
                     ClearEnergyPrices(EnergyPriceKinds.Tibber);
@@ -210,8 +224,7 @@ public sealed partial class App
                 }
                 else if (await meters.FetchLatestAsync(selected.Id, token) is { } reading)
                 {
-                    message = Localized("Settings.Electricity.PerificReading", "Meter last reported {0}.",
-                        AgePhrase(reading.ObservedAt, DateTimeOffset.UtcNow));
+                    message = PerificReadingStatus(reading);
                 }
             }
 
@@ -221,6 +234,7 @@ public sealed partial class App
         catch (Exception exception) when (exception is PriceProviderException or OperationCanceledException
             or IOException or UnauthorizedAccessException)
         {
+            StartupLog.Write("energy-prices", exception);
             return SettingsActionResult.Fail(Localized("Settings.Electricity.ProviderConnectionFailed",
                 "The energy provider could not verify the connection."));
         }
@@ -385,6 +399,204 @@ public sealed partial class App
         }
     }
 
+    /// <summary>Consumes one live Tibber frame for this auxiliary refresh: resolve the stream
+    /// metadata (cached per home, see <see cref="TibberLiveStreamCache"/>), open the subscription,
+    /// read its first measurement and close the socket again. Nothing is held between refreshes,
+    /// so suppression, a vehicle switch or suspend can only abandon a consume, never strand a
+    /// socket. A missing reader, a refused or timed-out stream and a stale first frame all read
+    /// as absent: the caller clears the stored measurement rather than showing the last frame.</summary>
+    private async Task RefreshTibberLiveMeasurementAsync(CancellationToken token)
+    {
+        tibberLiveMeasurement = null;
+        var homeId = TryGetPreference(TibberHomeId, string.Empty);
+        if (homeId.Length == 0 || credentials is not { } store)
+        {
+            return;
+        }
+
+        var tibberToken = store.Read(TibberGrant);
+        if (string.IsNullOrWhiteSpace(tibberToken))
+        {
+            tibberLiveStreamCache.Clear();
+            return;
+        }
+
+        // Six seconds inside the auxiliary refresh's eight: metadata, handshake and the first
+        // frame must fit well inside it, and a slower answer is absent this refresh, not late.
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(6));
+        try
+        {
+            TibberPriceClient? supplier;
+            await energySettingsGate.WaitAsync(timeout.Token).ConfigureAwait(false);
+            try
+            {
+                if (tibber is null)
+                {
+                    await RestoreTibberAsync(store, timeout.Token).ConfigureAwait(false);
+                }
+
+                supplier = tibber;
+            }
+            finally
+            {
+                energySettingsGate.Release();
+            }
+
+            if (supplier is null)
+            {
+                return;
+            }
+
+            var client = supplier;
+            var measurement = await ConsumeTibberLiveMeasurementAsync(
+                tibberLiveStreamCache, homeId, tibberToken,
+                (id, streamToken) => client.FetchLiveStreamAsync(id, streamToken),
+                connector: null, () => DateTimeOffset.UtcNow, timeout.Token).ConfigureAwait(false);
+            if (measurement is not null && ReferenceEquals(tibber, supplier)
+                && TryGetPreference(TibberHomeId, string.Empty) == homeId
+                && store.Read(TibberGrant) == tibberToken)
+            {
+                tibberLiveMeasurement = measurement;
+            }
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("tibber-live-refresh", exception);
+        }
+    }
+
+    /// <summary>One consume, with the metadata fetch and the socket behind seams so a fixture can
+    /// script both. The first frame <see cref="TibberLiveClient.ReadAsync"/> returns is already a
+    /// measurement (it skips protocol frames), so no held subscription is needed to learn the
+    /// current power. Every expected failure returns null: the socket is closed by
+    /// <see cref="TibberLiveClient.OpenAsync"/> on a failed open and in the finally below after a
+    /// successful one, including when the read is cancelled or refused.</summary>
+    internal static async Task<TibberLiveMeasurement?> ConsumeTibberLiveMeasurementAsync(
+        TibberLiveStreamCache cache, string homeId, string token,
+        Func<string, CancellationToken, Task<TibberLiveStream>> fetchStreamAsync,
+        ITibberSocketConnector? connector, Func<DateTimeOffset> now,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(cache);
+        ArgumentNullException.ThrowIfNull(fetchStreamAsync);
+        ArgumentNullException.ThrowIfNull(now);
+        if (string.IsNullOrWhiteSpace(homeId) || string.IsNullOrWhiteSpace(token))
+        {
+            cache.Clear();
+            return null;
+        }
+
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!cache.TryGet(homeId, token, now(), out var stream))
+            {
+                stream = await fetchStreamAsync(homeId, cancellationToken).ConfigureAwait(false);
+                // A successful answer is cached whether the reader is enabled or not, so a home
+                // without one costs one metadata call per cache window, not one per refresh. A
+                // failed fetch throws before this line and is retried next refresh.
+                cache.Store(homeId, token, stream, now());
+            }
+
+            if (!stream.RealTimeEnabled)
+            {
+                return null;
+            }
+
+            TibberLiveClient? live = null;
+            try
+            {
+                live = await TibberLiveClient.OpenAsync(
+                    stream.Url, token, homeId, connector, cancellationToken).ConfigureAwait(false);
+                var measurement = await live.ReadAsync(cancellationToken).ConfigureAwait(false);
+                return measurement is not null && measurement.IsCurrent(now())
+                    && double.IsFinite(measurement.PowerW)
+                    ? measurement : null;
+            }
+            finally
+            {
+                live?.Dispose();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Expected cancellation by the caller's token or timeout: absent this refresh, not a fault.
+            return null;
+        }
+        catch (Exception exception) when (exception is PriceProviderException or IOException
+            or UnauthorizedAccessException)
+        {
+            StartupLog.Write("energy-prices", exception);
+            return null;
+        }
+    }
+
+    /// <summary>The live home-power phrase for one measurement, or empty when its power is not a
+    /// usable number. Positive watts are the grid meter's momentary import; a negative reading
+    /// is the same meter exporting, the same signed reading the Perific line phrases.</summary>
+    internal static string TibberLivePowerLine(
+        TibberLiveMeasurement measurement, string importFormat, string exportFormat, CultureInfo culture)
+    {
+        ArgumentNullException.ThrowIfNull(measurement);
+        ArgumentNullException.ThrowIfNull(culture);
+        if (!double.IsFinite(measurement.PowerW))
+        {
+            return string.Empty;
+        }
+
+        return measurement.PowerW >= 0
+            ? string.Format(culture, importFormat, measurement.ImportKw.ToString("0.##", culture))
+            : string.Format(culture, exportFormat, (-measurement.PowerW / 1_000).ToString("0.##", culture));
+    }
+
+    /// <summary>The stream metadata for one home and token. RealTimeEnabled and the subscription
+    /// URL change only when the home's live reader pairing changes, so an answer is trusted for
+    /// thirty minutes (the window the price path already trusts a Tibber series for) and a home
+    /// or token change misses immediately. The token is compared here, never logged.</summary>
+    internal sealed class TibberLiveStreamCache
+    {
+        private static readonly TimeSpan MaximumAge = TimeSpan.FromMinutes(30);
+
+        private string? homeId;
+        private string? token;
+        private TibberLiveStream? stream;
+        private DateTimeOffset fetchedAt;
+
+        public bool TryGet(string homeId, string token, DateTimeOffset now,
+            [NotNullWhen(true)] out TibberLiveStream? stream)
+        {
+            if (this.homeId == homeId && this.token == token && this.stream is not null
+                && now - fetchedAt < MaximumAge)
+            {
+                stream = this.stream;
+                return true;
+            }
+
+            stream = null;
+            return false;
+        }
+
+        public void Store(string homeId, string token, TibberLiveStream stream, DateTimeOffset now)
+        {
+            this.homeId = homeId;
+            this.token = token;
+            this.stream = stream;
+            fetchedAt = now;
+        }
+
+        public void Clear()
+        {
+            homeId = null;
+            token = null;
+            stream = null;
+            fetchedAt = default;
+        }
+    }
+
     /// <summary>
     /// Keeps the cached Tibber series all-in but free of the grid company's transfer fee. The fee
     /// is billed once by whoever builds the final series: the planner adds it for its chart and
@@ -432,8 +644,62 @@ public sealed partial class App
         catch (Exception exception) when (exception is PriceProviderException or OperationCanceledException
             or IOException or UnauthorizedAccessException)
         {
+            // A cancelled caller token is logged once as the provider Fail by the caller; faults log here.
+            if (exception is not OperationCanceledException)
+            {
+                StartupLog.Write("energy-prices", exception);
+            }
+
             return null;
         }
+    }
+
+    /// <summary>The Settings status for a meter with no priced day yet: when it last reported,
+    /// plus the live import or export and the day's imported total when the packet carries them.
+    /// Without a live reading the status is the age alone; no zero is invented for a silent meter.</summary>
+    private string PerificReadingStatus(PerificLatestReading reading)
+    {
+        var message = Localized("Settings.Electricity.PerificReading", "Meter last reported {0}.",
+            AgePhrase(reading.ObservedAt, DateTimeOffset.UtcNow));
+        if (!reading.HasLiveReading)
+        {
+            return message;
+        }
+
+        var live = PerificLivePowerSuffix(reading,
+            Localized("Settings.Electricity.PerificLiveImport", "{0} kW imported now"),
+            Localized("Settings.Electricity.PerificLiveExport", "{0} kW exported now"),
+            CultureInfo.CurrentCulture);
+        if (live.Length > 0)
+        {
+            message += " · " + live;
+        }
+
+        if (reading.DayImportedKwh is { } dayImported && double.IsFinite(dayImported))
+        {
+            message += " · " + string.Format(CultureInfo.CurrentCulture,
+                Localized("Settings.Electricity.PerificEnergyToday", "{0} kWh imported today"),
+                dayImported.ToString("0.##", CultureInfo.CurrentCulture));
+        }
+
+        return message;
+    }
+
+    /// <summary>The live power phrase for one reading, or empty when the reading carries no live
+    /// phase pair. Importing reads positive net watts; exporting reads the negative side.</summary>
+    internal static string PerificLivePowerSuffix(
+        PerificLatestReading reading, string importFormat, string exportFormat, CultureInfo culture)
+    {
+        ArgumentNullException.ThrowIfNull(reading);
+        ArgumentNullException.ThrowIfNull(culture);
+        if (!reading.HasLiveReading)
+        {
+            return string.Empty;
+        }
+
+        return reading.NetWatts >= 0
+            ? string.Format(culture, importFormat, reading.ImportKw.ToString("0.##", culture))
+            : string.Format(culture, exportFormat, reading.ExportKw.ToString("0.##", culture));
     }
 
     /// <summary>The all-in series the supplier card can price against: Tibber's slots when they
@@ -492,9 +758,14 @@ public sealed partial class App
     /// position with the vehicle weather feature.</summary>
     internal SolarForecast? LiveSolarForecast => solarForecast?.Forecast;
 
+    /// <summary>The live home-power measurement consumed by the latest auxiliary refresh, when
+    /// that refresh read one. A refresh that reads none clears it, so a shown figure is never
+    /// the previous refresh's frame.</summary>
+    internal TibberLiveMeasurement? LiveTibberMeasurement => tibberLiveMeasurement;
+
     /// <summary>Refreshes the per-refresh energy extras that no other workstream owns: live grid
-    /// carbon and the solar forecast. Both are best effort and bounded, so a missing third-party
-    /// answer never holds up a vehicle refresh.</summary>
+    /// carbon, the solar forecast and one consumed Tibber live frame. All are best effort and
+    /// bounded, so a missing third-party answer never holds up a vehicle refresh.</summary>
     private async Task RefreshEnergyAuxiliaryAsync(TripHistoryScope scope, CancellationToken token)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -503,7 +774,8 @@ public sealed partial class App
         {
             await Task.WhenAll(
                 RefreshGridCarbonAsync(timeout.Token),
-                RefreshSolarForecastAsync(scope, timeout.Token)).ConfigureAwait(false);
+                RefreshSolarForecastAsync(scope, timeout.Token),
+                RefreshTibberLiveMeasurementAsync(timeout.Token)).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
@@ -607,6 +879,31 @@ public sealed partial class App
         }
 
         return SolarForecastPlace.Vehicle(vehicle.Latitude, vehicle.Longitude);
+    }
+
+    /// <summary>The saved charge locations the Settings picker may offer for the solar forecast:
+    /// the selected car's places with usable coordinates, the same list <see cref="SolarPlace"/>
+    /// resolves against. A place without coordinates cannot be forecast for, so it is not offered.</summary>
+    internal IReadOnlyList<EnergySourceChoice> SolarForecastLocationChoices()
+    {
+        if (session?.SelectedScope() is not { } scope)
+        {
+            return [];
+        }
+
+        var places = polestarProvider?.CarData(scope)?.ChargeLocations;
+        if (places is null)
+        {
+            return [];
+        }
+
+        return places
+            .Where(place => place.Latitude is { } latitude && place.Longitude is { } longitude
+                && double.IsFinite(latitude) && double.IsFinite(longitude)
+                && latitude is >= -90 and <= 90 && longitude is >= -180 and <= 180)
+            .Select(place => new EnergySourceChoice(place.Id,
+                string.IsNullOrWhiteSpace(place.Name) ? place.Id : place.Name))
+            .ToArray();
     }
 
     private async Task RestoreEnergyProvidersAsync()

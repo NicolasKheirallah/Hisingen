@@ -11,6 +11,16 @@ using Hisingen.Persistence.Trips;
 
 namespace Hisingen.App;
 
+/// <summary>The verdict the tyre summary line carries, classified before any wording is chosen.</summary>
+internal enum TyreSummaryKind
+{
+    SensorFault,
+    CheckPressure,
+    NoWarningsReported,
+    EverythingGood,
+    DataUnavailable
+}
+
 public sealed partial class App
 {
     private static readonly PreferenceDescriptor<int> DriverHeat =
@@ -192,6 +202,16 @@ public sealed partial class App
         }
     }
 
+    /// <summary>
+    /// The block reason when the strict command set lacks a command: permanent only when a
+    /// fresh profile says so, transient while no fresh profile is held (agent 77).
+    /// </summary>
+    internal static (string Key, string Fallback) UnsupportedCommandBlock(bool hasFreshProfile) =>
+        hasFreshProfile
+            ? ("NowControlHelp.unsupported", "Not supported by this car")
+            : ("NowControlNeedsAuthorizationOrReading",
+                "Check remote command authorization and the car's latest reading");
+
     private IReadOnlyDictionary<NowQuickControl, NowCommandRequest> NowCommandIntents(
         ReadingSnapshot? reading, IReadOnlySet<NowFeatureFlag> features,
         Dictionary<NowQuickControl, NowControlDetail> details, IReadOnlySet<CommandCase> supported,
@@ -210,6 +230,15 @@ public sealed partial class App
         {
             var previous = details.GetValueOrDefault(control) ?? new NowControlDetail();
             details[control] = previous with { SubText = sub ?? previous.SubText, IsActive = active };
+        }
+
+        // The specific reason this control got no intent, carried to the page through the detail
+        // so a blocked tile names its real gate (stale, consent, feature, profile) instead of a
+        // generic authorization line.
+        void Block(NowQuickControl control, string reason)
+        {
+            var previous = details.GetValueOrDefault(control) ?? new NowControlDetail();
+            details[control] = previous with { BlockReason = reason };
         }
 
         var locked = NowTelemetry.Flag(reading, NowTelemetry.Locked);
@@ -236,17 +265,46 @@ public sealed partial class App
         Decorate(NowQuickControl.AirCleaning, active: cleaning == true && !stale);
         if (stale || commands?.IsOptedIn() != true)
         {
+            var reason = stale
+                ? Localized("NowControlNeedsFreshReading", "Refresh the car to use this control")
+                : Localized("NowControlConsentOff", "Remote controls are not turned on");
+            foreach (var control in NowQuickControls.All)
+            {
+                Block(control, reason);
+            }
+
             return intents;
         }
 
         void Offer(NowQuickControl control, CommandCase command, string verb,
             string? parameter = null, int value = 0, IntegerRange? range = null)
         {
-            if (climateScope is not { } scope
-                || !supported.Contains(command)
-                || !features.Contains(control.Feature())
-                || commandSink?.Supports(command, scope) != true)
+            if (climateScope is null)
             {
+                Block(control, Localized("NowControlHelp.not-reported", "Not reported by the car"));
+                return;
+            }
+
+            if (!supported.Contains(command))
+            {
+                // A fresh profile that lacks the command is a permanent "not supported".
+                // No fresh profile (never fetched, or past the 15-minute command window
+                // while a refresh re-checks) is transient: name the check instead of
+                // claiming the car cannot do it. The tile still receives no intent.
+                var (blockKey, blockFallback) = UnsupportedCommandBlock(profile is not null);
+                Block(control, Localized(blockKey, blockFallback));
+                return;
+            }
+
+            if (!features.Contains(control.Feature()))
+            {
+                Block(control, Localized("NowControlHelp.switched-off", "Switched off in Settings"));
+                return;
+            }
+
+            if (commandSink?.Supports(command, climateScope) != true)
+            {
+                Block(control, Localized("NowControlHelp.unsupported", "Not supported by this car"));
                 return;
             }
 
@@ -281,7 +339,7 @@ public sealed partial class App
 
             intents[control] = new(control, command, parameters, false, NumericRange: range);
             var previous = details.GetValueOrDefault(control) ?? new NowControlDetail();
-            details[control] = previous with { Verb = verb };
+            details[control] = previous with { Verb = verb, BlockReason = null };
         }
 
         var lockCommand = QuickCommandPolicy.Locks(locked);
@@ -310,6 +368,15 @@ public sealed partial class App
                 chargingCommand == CommandCase.StopChargingOverride
                     ? Localized("NowResumeSchedule", "Resume schedule")
                     : Localized("NowChargeNow", "Charge now"));
+        }
+        else if (!charging.IsActivelyCharging())
+        {
+            // No override intent and not already charging: name the missing reported
+            // basis here so the tile does not fall through to the generic
+            // authorization text. An actively charging car keeps the page's own
+            // schedule-override reason.
+            Block(NowQuickControl.Charging,
+                Localized("NowControlHelp.not-reported", "Not reported by the car"));
         }
 
         var windows = NowTelemetry.Openings.Where(key => key.EndsWith("Window", StringComparison.Ordinal))
@@ -349,6 +416,7 @@ public sealed partial class App
         {
             if (current < range.Lower || current > range.Upper)
             {
+                Block(control, Localized("NowControlHelp.not-reported", "Not reported by the car"));
                 return;
             }
 
@@ -356,17 +424,34 @@ public sealed partial class App
             Offer(control, command, restarts
                 ? Localized("NowLowerLimit", "Lower to {0}", $"{next}{unit}")
                 : Localized("NowRaiseLimit", "Raise to {0}", $"{next}{unit}"), parameter, next, range);
+            if (intents.TryGetValue(control, out var intent))
+            {
+                // The accessibility range action steps by the same pref-backed amount as the card.
+                intents[control] = intent with { Step = step };
+            }
         }
 
         if (target is > 0 and <= 100 and { } percent)
         {
             Step(NowQuickControl.ChargeLimit, CommandCase.SetChargeTarget, percent, bounds.TargetRange, "percent", "%");
         }
+        else
+        {
+            // No reported target (or an unusable one): block with the not-reported
+            // reason instead of leaving the tile to the generic authorization text.
+            Block(NowQuickControl.ChargeLimit,
+                Localized("NowControlHelp.not-reported", "Not reported by the car"));
+        }
 
         if (currentLimit is >= 1 and <= 64 and { } amps && amps == Math.Truncate(amps))
         {
             Step(NowQuickControl.CurrentLimit, CommandCase.SetAmpLimit, (int)amps,
                 bounds.AmperageRange, "amps", " A");
+        }
+        else
+        {
+            Block(NowQuickControl.CurrentLimit,
+                Localized("NowControlHelp.not-reported", "Not reported by the car"));
         }
 
         return intents;
@@ -632,8 +717,28 @@ public sealed partial class App
         return parts.Count == 0 ? null : string.Join(" · ", parts);
     }
 
+    /// <summary>
+    /// The live-charging gate for cost/time/curve estimates: the car is actively charging and its
+    /// charging report is inside the shared freshness window. The report time is the same field
+    /// the snapshot stale computation reads (App.Projection, F2); this producer gates on it
+    /// directly because the global stale flag is not threaded into the detail-card builder.
+    /// </summary>
+    internal static bool IsLiveCharging(
+        DomainChargingState charging, DateTimeOffset? chargingReportedAt, DateTimeOffset at) =>
+        charging.IsActivelyCharging()
+            && VehicleFreshness.IsFresh(chargingReportedAt, isCached: false, at);
+
+    /// <summary>
+    /// The per-kWh price a cost-to-target may use: the retail rate of the shared price context
+    /// (spot-derived in automatic mode, the reader's fixed/night rate otherwise). No context —
+    /// automatic pricing with no current slot — means no cost line, never the fixed default.
+    /// </summary>
+    internal static double? CostToTargetPrice(ChargingPriceContext? context) =>
+        context is { } price && double.IsFinite(price.RetailPricePerKwh) && price.RetailPricePerKwh > 0
+            ? price.RetailPricePerKwh : null;
+
     private string? ChargingCostToTarget(
-        double? battery, int? target, double? capacityKwh, FormatPolicy format)
+        double? battery, int? target, double? capacityKwh, FormatPolicy format, DateTimeOffset at)
     {
         if (battery is not { } current || target is not { } wanted || capacityKwh is not > 0
             || wanted <= current)
@@ -641,9 +746,7 @@ public sealed partial class App
             return null;
         }
 
-        var price = TryGetPreference(
-            PreferenceKeys.ElectricityPricePerKwh, PreferenceKeys.ElectricityPricePerKwh.Default);
-        if (price <= 0)
+        if (CostToTargetPrice(ChargingPriceAt(at)) is not { } price)
         {
             return null;
         }
@@ -701,11 +804,16 @@ public sealed partial class App
                 var cost = costValue is { } amount && amount > 0
                     ? (format with { CurrencySymbol = currency }).FormatCurrency(amount, 1)
                     : null;
+                // Sample-derived energy keeps the short estimated suffix, as in the Log list.
+                var energyText = session.HasKnownEnergy || energy.Kwh > 0
+                    ? format.FormatEnergy(energy.Kwh)
+                        + (LogPage.IsSampleDerivedEnergy(session)
+                            ? " " + Localized("NowChargingEnergyEstimatedShort", "est.")
+                            : string.Empty)
+                    : Localized("NowChargingEnergyUnknown", "Energy not reported");
                 return new NowChargingSessionRow(
                     session.StartedAt,
-                    session.HasKnownEnergy || energy.Kwh > 0
-                        ? format.FormatEnergy(energy.Kwh)
-                        : Localized("NowChargingEnergyUnknown", "Energy not reported"),
+                    energyText,
                     cost,
                     NowChargingText.Duration(minutes)
                         ?? Localized("NowChargingSessionUnderMinute", "Under a minute"));
@@ -783,33 +891,59 @@ public sealed partial class App
             format.FormatTemperature(air, 0), amount, format.FormatTemperature(20, 0));
     }
 
-    private string TyreSummary(IReadOnlyList<NowTyreReading> tyres, bool warningLevelOnly)
+    /// <summary>
+    /// The producer emits the Tyres card only with its feature on, mirroring the Location gate
+    /// below; placement and drawing stay the page's decision. With the feature on the card is
+    /// always emitted (see the showUnavailable call): a car that reported no tyre keys still
+    /// gets the card, carrying the DataUnavailable summary instead of invented readings.
+    /// </summary>
+    internal static bool TyresCardEmitted(IReadOnlySet<NowFeatureFlag> features) =>
+        features.Contains(NowFeatureFlag.TyreAndWarnings);
+
+    /// <summary>
+    /// Classifies the tyre summary from the readings alone: an iTPMS car (no wheel pressure)
+    /// whose wheels all stayed silent has said nothing, so it reads DataUnavailable, never
+    /// "no warnings"; a fully reported set with no fault reads EverythingGood.
+    /// </summary>
+    internal static (TyreSummaryKind Kind, bool WarningLevelOnly) TyreSummaryOf(
+        IReadOnlyList<NowTyreReading> tyres)
     {
+        var warningLevelOnly = tyres.Count > 0 && tyres.All(tyre => tyre.PressureKpa is null);
         if (tyres.Any(tyre => tyre.Warning == NowTyreWarning.SensorFault))
         {
-            return Localized("NowTyreSensorFault", "Sensor fault");
+            return (TyreSummaryKind.SensorFault, warningLevelOnly);
         }
 
         if (tyres.Any(tyre => tyre.NeedsAttention))
         {
-            return Localized("NowTyreCheckPressure", "Check pressure");
+            return (TyreSummaryKind.CheckPressure, warningLevelOnly);
         }
 
         if (warningLevelOnly)
         {
-            return Localized("NowTyreNoWarnings", "No warnings reported");
+            return (tyres.All(tyre => tyre.Warning is null)
+                ? TyreSummaryKind.DataUnavailable
+                : TyreSummaryKind.NoWarningsReported, warningLevelOnly);
         }
 
         var reported = tyres.Count(tyre => tyre.PressureKpa is not null || tyre.Warning is not null);
         if (reported == tyres.Count && tyres.Count > 0)
         {
-            return Localized("NowTyreEverythingGood", "Everything looks good");
+            return (TyreSummaryKind.EverythingGood, warningLevelOnly);
         }
 
-        return reported > 0
-            ? Localized("NowTyreNoWarnings", "No warnings reported")
-            : Localized("NowTyreUnavailable", "Data unavailable");
+        return (reported > 0 ? TyreSummaryKind.NoWarningsReported : TyreSummaryKind.DataUnavailable,
+            warningLevelOnly);
     }
+
+    private string TyreSummaryText(TyreSummaryKind kind) => kind switch
+    {
+        TyreSummaryKind.SensorFault => Localized("NowTyreSensorFault", "Sensor fault"),
+        TyreSummaryKind.CheckPressure => Localized("NowTyreCheckPressure", "Check pressure"),
+        TyreSummaryKind.NoWarningsReported => Localized("NowTyreNoWarnings", "No warnings reported"),
+        TyreSummaryKind.EverythingGood => Localized("NowTyreEverythingGood", "Everything looks good"),
+        _ => Localized("NowTyreUnavailable", "Data unavailable")
+    };
 
     private string? GearText(ReadingSnapshot? reading) =>
         NowTelemetry.Number(reading, "gearPosition") switch
@@ -826,6 +960,11 @@ public sealed partial class App
         PolestarCarData? carData, IReadOnlyList<NowTyreReading> tyres,
         IReadOnlyList<NowOpeningReading> openings)
     {
+        // Same VehicleHealth||TyreAndWarnings gate as NowWarningsOf and the readiness
+        // reported-warnings/software checks, so a health row is trusted whichever card
+        // carries it; with neither feature no health row is produced at all.
+        var healthWarningsEnabled = features.Contains(NowFeatureFlag.VehicleHealth)
+            || features.Contains(NowFeatureFlag.TyreAndWarnings);
         var warnings = new List<NowHealthWarning>();
         foreach (var (key, label, anchor) in new[]
         {
@@ -853,9 +992,9 @@ public sealed partial class App
                 && NowTelemetry.Flag(reading, TraySignals.AlarmTriggeredKey) == true,
             VehicleAvailable: NowTelemetry.Flag(reading, NowTelemetry.VehicleAvailable),
             ConnectivityReason: carData?.Connectivity?.WakeReason ?? carData?.Connectivity?.State,
-            ServiceWarning: features.Contains(NowFeatureFlag.VehicleHealth)
+            ServiceWarning: healthWarningsEnabled
                 && NowTelemetry.Flag(reading, "serviceWarning") == true,
-            FluidWarnings: features.Contains(NowFeatureFlag.VehicleHealth)
+            FluidWarnings: healthWarningsEnabled
                 ? warnings.Where(warning => warning.AnchorId == "fluids").Select(warning => warning.Text).ToArray()
                 : [],
             Openings: features.Contains(NowFeatureFlag.ExteriorStatus)
@@ -864,7 +1003,9 @@ public sealed partial class App
                 : [],
             TyresNeedingAttention: features.Contains(NowFeatureFlag.TyreAndWarnings)
                 ? tyres.Count(tyre => tyre.NeedsAttention) : 0,
-            HealthWarnings: warnings.Where(warning => warning.AnchorId != "fluids").ToArray(),
+            HealthWarnings: healthWarningsEnabled
+                ? warnings.Where(warning => warning.AnchorId != "fluids").ToArray()
+                : [],
             ClimateError: NowTelemetry.Number(reading, "climateErrorCode") is > 0
                 ? Localized("NowExceptionReported", "Reported by the car") : null,
             ClimateWarning: NowTelemetry.Number(reading, "climateWarningCode") is > 0
@@ -873,14 +1014,41 @@ public sealed partial class App
                 ? Localized("NowTimerSyncPending", "Climate timer change not confirmed") : null,
             SoftwareFailed: carData?.Software?.State is { } software
                 && (software.Contains("fail", StringComparison.OrdinalIgnoreCase)
-                    || software.Contains("error", StringComparison.OrdinalIgnoreCase)));
+                    || software.Contains("error", StringComparison.OrdinalIgnoreCase)),
+            SoftwareWarning: NowTelemetry.Flag(reading, "softwareWarning") == true);
+    }
+
+    /// <summary>
+    /// The exceptions card's rows for one projection. Structured rows are deduped against the
+    /// Attention card only when both cards are placed; when the structured inputs produced no
+    /// rows at all, the plain warning lines are routed through FallbackRows and deduped the
+    /// same way. An empty result stays empty — it is never refilled from the plain lines —
+    /// so a card whose every row the Attention card already carries collapses instead of
+    /// resurrecting a duplicate.
+    /// </summary>
+    internal static IReadOnlyList<NowDetailRow> ExceptionRowsOf(
+        NowExceptionInputs inputs, IReadOnlyList<string> warnings,
+        IEnumerable<NowAttentionKind> attentionKinds, bool attentionPlaced, bool exceptionsPlaced)
+    {
+        ArgumentNullException.ThrowIfNull(inputs);
+        ArgumentNullException.ThrowIfNull(warnings);
+        ArgumentNullException.ThrowIfNull(attentionKinds);
+        var kinds = attentionKinds.ToArray();
+        var structuredRows = NowExceptionPresentation.Rows(inputs);
+        return structuredRows.Count > 0
+            ? NowExceptionPresentation.Rows(inputs, kinds, attentionPlaced, exceptionsPlaced)
+            : NowExceptionPresentation.DedupeAgainstAttention(
+                NowExceptionPresentation.FallbackRows(warnings), kinds, attentionPlaced, exceptionsPlaced);
     }
 
     private IReadOnlyDictionary<NowCardKind, NowDetailCard> NowDetailCards(
         ReadingSnapshot? reading, IReadOnlySet<NowFeatureFlag> features, DomainChargingState charging,
         int? target, double? battery, string? batteryText, double? power, double? minutes,
         ShellHistoryData historyData, DateTimeOffset at, bool hasCar, VehiclePowertrain powertrain,
-        IReadOnlyList<string> warnings)
+        IReadOnlyList<string> warnings,
+        IEnumerable<NowAttentionKind>? attentionKinds = null,
+        bool attentionPlaced = false,
+        bool exceptionsPlaced = false)
     {
         var cards = new Dictionary<NowCardKind, NowDetailCard>();
         if (!hasCar)
@@ -929,12 +1097,15 @@ public sealed partial class App
                 ReferenceText = FormatPressure(reference, tyreUnit)
             };
         }).ToArray();
-        var warningLevelOnly = tyres.Length > 0 && tyres.All(tyre => tyre.PressureKpa is null);
+        var (tyreSummaryKind, warningLevelOnly) = TyreSummaryOf(tyres);
         var tyreDetail = new NowTyresDetail(
             tyres,
-            TyreSummary(tyres, warningLevelOnly),
+            TyreSummaryText(tyreSummaryKind),
             warningLevelOnly ? null : TyreTemperatureNote(reading, tyres),
             warningLevelOnly);
+        // Every panel the card can carry, reported or not: the summary counts unknown panels
+        // against the total, so "all closed" is only claimed when every panel reported closed.
+        // The page draws chips and schematic panels for reported panels only.
         var openings = NowTelemetry.Openings.Select(key =>
         {
             var state = NowTelemetry.Opening(reading, key);
@@ -981,21 +1152,31 @@ public sealed partial class App
         var chargingMetrics = new List<NowChargingMetric>();
         var targetSource = ChargingTargetModeText(reading);
         var targetSuffix = ChargingSourceSuffix(targetSource);
-        var timeToTarget = minutes is >= 0 and <= int.MaxValue
-            ? minutes
-            : NowTelemetry.Number(reading, "minutesToTarget");
-        var timeToFull = NowTelemetry.Number(reading, "minutesToFull")
-            ?? NowTelemetry.Number(reading, "estimatedChargingTimeToFullMinutes");
+        // Estimates only while the charging report is live: a stale or parked car's minutes
+        // would describe a charge that is not happening.
+        var liveCharging = IsLiveCharging(
+            charging, ReadingTime(reading, NowTelemetry.ChargingReportedAt), at);
+        var timeToTarget = liveCharging
+            ? (minutes is >= 0 and <= int.MaxValue
+                ? minutes
+                : NowTelemetry.Number(reading, "minutesToTarget"))
+            : null;
+        var timeToFull = liveCharging
+            ? NowTelemetry.Number(reading, "minutesToFull")
+                ?? NowTelemetry.Number(reading, "estimatedChargingTimeToFullMinutes")
+            : null;
         var energyBreakdown = ChargingEnergyBreakdown(reading, format);
         var bottleneck = NowChargingText.Bottleneck(
             power, NowTelemetry.Number(reading, NowTelemetry.ChargingCurrent),
             NowTelemetry.Number(reading, VolvoProvider.ChargingCurrentLimitKey),
             NowTelemetry.Number(reading, "chargerPowerState"),
             charging.IsActivelyCharging(), charging == DomainChargingState.Paused);
-        var costToTarget = ChargingCostToTarget(
-            battery, target, carData?.Equipment?.BatteryCapacityKwh, format);
+        var costToTarget = liveCharging
+            ? ChargingCostToTarget(
+                battery, target, carData?.Equipment?.BatteryCapacityKwh, format, at)
+            : null;
         var scheduleVerdict = ChargingScheduleVerdict(schedules, charging, at, format);
-        var curve = charging.IsActivelyCharging() ? ChargingCurve(latest, historyData) : null;
+        var curve = liveCharging ? ChargingCurve(latest, historyData) : null;
         var history = ChargingHistory(historyData, format, at);
 
         foreach (var stat in ChargingStatOrder.Read(TryGetPreference(PreferenceKeys.ChargingStats, "[]")))
@@ -1055,7 +1236,10 @@ public sealed partial class App
             CostToTargetText: costToTarget,
             TargetSourceText: targetSource,
             Curve: curve,
-            History: history);
+            History: history)
+        {
+            CurveSessionStartedAt = curve is null ? null : latest?.StartedAt
+        };
         Add(NowCardKind.Charging, Localized("NowControlCharging.Text", "Charging"), chargingLines,
             latest is null ? ViewSurface.Plan : ViewSurface.Log, showUnavailable: vehicle.HasElectricRange,
             chargingDetail: chargingDetail,
@@ -1077,21 +1261,28 @@ public sealed partial class App
         }, showUnavailable: vehicle.HasCombustionEngine,
             reportedAt: ReadingTime(reading, "reportedAtUnixSeconds"));
 
-        var exceptionRows = NowExceptionPresentation.Rows(NowExceptionInputsOf(
-            reading, features, carData?.Health, carData, tyres, openings));
+        var exceptionRows = ExceptionRowsOf(
+            NowExceptionInputsOf(reading, features, carData?.Health, carData, tyres, openings),
+            warnings, attentionKinds ?? [], attentionPlaced, exceptionsPlaced);
         Add(NowCardKind.Exceptions, Localized("NowExceptionsHeading", "Needs attention"),
-            exceptionRows.Count > 0 ? exceptionRows.Select(row => row.Text) : warnings,
-            rows: exceptionRows.Count > 0 ? exceptionRows : null,
+            exceptionRows.Select(row => row.Text),
+            rows: exceptionRows,
             reportedAt: ReadingTime(reading, "healthReportedAtUnixSeconds"));
         Add(NowCardKind.Openings, Localized("NowOpeningsHeading", "Doors & openings"),
             openings.Select(opening => OpeningText(opening.State) is { } state
                 ? $"{opening.Label} · {state}" : null), showUnavailable: true,
             reportedAt: ReadingTime(reading, "openingsReportedAtUnixSeconds"),
             openingData: openingsDetail);
-        Add(NowCardKind.Tyres, Localized("NowTyresHeading", "Tyre status"),
-            tyres.Select(tyre => TyreLine(reading, tyre.Key)), showUnavailable: true,
-            reportedAt: ReadingTime(reading, "healthReportedAtUnixSeconds"),
-            tyreData: tyreDetail);
+        // Feature-gated like Location below: off means the producer emits no card at all. On,
+        // showUnavailable always emits it, so a snapshot with no tyre keys still carries the
+        // honest Data-unavailable detail (all-null readings) instead of no card entry.
+        if (TyresCardEmitted(features))
+        {
+            Add(NowCardKind.Tyres, Localized("NowTyresHeading", "Tyre status"),
+                tyres.Select(tyre => TyreLine(reading, tyre.Key)), showUnavailable: true,
+                reportedAt: ReadingTime(reading, "healthReportedAtUnixSeconds"),
+                tyreData: tyreDetail);
+        }
 
         if (features.Contains(NowFeatureFlag.VehicleLocation))
         {
@@ -1108,11 +1299,12 @@ public sealed partial class App
             {
                 var latitude = Number(reading, "latitude")!.Value;
                 var longitude = Number(reading, "longitude")!.Value;
+                var address = scope is null || !CanShareParkingAddress()
+                    ? null : ParkingAddressFor(scope, reading);
                 var location = new NowLocationDetail(
                     latitude,
                     longitude,
-                    scope is null || !CanShareParkingAddress()
-                        ? null : ParkingAddressFor(scope, reading),
+                    address,
                     Number(reading, CarTelemetry.AltitudeKey),
                     Number(reading, CarTelemetry.AccuracyKey),
                     Number(reading, CarTelemetry.HeadingKey),
@@ -1122,6 +1314,8 @@ public sealed partial class App
                     ReadingTime(reading, NowTelemetry.LocationReportedAt),
                     Withheld: false)
                 {
+                    AddressUnavailableText = address is null
+                        ? ParkingAddressUnavailableText(scope, reading) : null,
                     SpeedText = FormatSpeedText(Number(reading, CarTelemetry.SpeedKey), format),
                     HeadingText = FormatHeadingText(Number(reading, CarTelemetry.HeadingKey)),
                     AltitudeText = FormatAltitudeText(Number(reading, CarTelemetry.AltitudeKey)),

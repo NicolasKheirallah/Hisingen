@@ -147,6 +147,14 @@ IDENTIFIER_VALUES = frozenset({
     "subheadline", "summary", "sunroof", "target", "telemetry", "temperature", "test",
     "trigger", "trip", "true", "wallbox", "warranty", "weather", "weekdays", "wide",
     "window", "front left", "front right", "rear left", "rear right",
+    # CarPage equipment-label matching fragments: FigureFromCard/FigureFromEquipment
+    # Contains() checks against provider row labels/titles; the matched provider
+    # value is rendered, never the fragment. Log section ids are HistoryGroup.Contains
+    # arguments in LogCompositionPlan.SummaryCardInGroup. "dumps" is the crash-dump
+    # directory segment and "launch" a startup-continuation key argument; none render.
+    "color", "colour", "paint", "power", "drive", "drive type", "drivetrain",
+    "consumption", "efficiency", "emissions", "month",
+    "dumps", "launch",
 })
 
 # Non-copy fragments and magic values that are still part of a composed key, file name, host
@@ -160,6 +168,18 @@ NON_COPY_FRAGMENTS = frozenset({
     "Poor", "Good", "Strong", "Unknown", "Open", "Ajar", "Door",
     "(0x{hresult:X8})", "Tibber (", "Driving", "Other", "Failed", "Aborted",
     "Active", "Cable connected", "Cable disconnected", "Availability", "Notifications",
+    # StartupLog fallback line (ThemeService): file-log/Debug/Console only, never UI.
+    "StartupLog: diagnostic formatting failed",
+    # App.HistoryReader ReadCore sentence: its only reach is the StartupLog.Write(
+    # "history-read", exception) catch in Read; the user-visible text is the separate
+    # Localized failureText. Diagnostic only, like the ThemeService line above.
+    "History store is unavailable.",
+    # Scanner artifacts of the interpolated ShellLinkContinuationKey string: the
+    # interpolation-hole code and its trailing fragment, captured as if they were
+    # string content. Exact matches only; fragments of a FormattableString.Invariant
+    # continuation key, never rendered.
+    "{timer.StartHour}:{timer.StopHour}:{timer.Active}:{(timer.Weekdays is null ? string.Empty : string.Join(",
+    ", timer.Weekdays))}",
 })
 UPPER_IDENTIFIER_RE = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_?\Z")
 KEBAB_IDENTIFIER_RE = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)+\Z")
@@ -171,6 +191,19 @@ FILE_NAME_RE = re.compile(
     re.IGNORECASE,
 )
 FILE_EXTENSION_RE = re.compile(r"(?:\.[A-Za-z0-9]+)+\Z")
+# A single-token filename glob (for example a directory sweep pattern) selects files and
+# is never rendered; a sentence cannot match because spaces are not in the class. A trailing
+# extension after the * is allowed, still as one token with a single wildcard.
+GLOB_PATTERN_RE = re.compile(r"[A-Za-z0-9_.\-]+\*[A-Za-z0-9_.\-]*\Z")
+# Pure continuation-key fragments ("jump:", "protocol:", "shell:{link.Action}:..."):
+# one token of identifier characters and {}:,- separators, with no spaces -- a sentence
+# cannot match because spaces are excluded -- and at least one ':' or '{', the
+# key-construction separators, so hyphenated words, GUIDs and locales do not match and
+# a bare single word stays an explicit IDENTIFIER_VALUES entry instead.
+KEY_FRAGMENT_RE = re.compile(r"(?=.*[:{])[A-Za-z0-9_.{}\:,\-]+\Z")
+# Filename template: once {...} placeholders are removed the remainder must be a single
+# filename-like token (no spaces), so a prose format with placeholders cannot match.
+FILENAME_TEMPLATE_RE = re.compile(r"[A-Za-z0-9_.\-]+\.[A-Za-z0-9]+\Z")
 NUMBER_UNIT_RE = re.compile(
     r"\d+(?:[.,]\d+)?\s*(?:min|h|s|km|mi|m|kg|kW|kWh|A|V|%|\u00b0C|\u00b0F|kPa|psi|bar|L)\Z"
 )
@@ -244,8 +277,12 @@ def exempt(value: str) -> bool:
         or DOTTED_IDENTIFIER_RE.fullmatch(text)
         or FILE_NAME_RE.fullmatch(text)
         or FILE_EXTENSION_RE.fullmatch(text)
+        or GLOB_PATTERN_RE.fullmatch(text)
+        or KEY_FRAGMENT_RE.fullmatch(text)
         or NUMBER_UNIT_RE.fullmatch(text)
     ):
+        return True
+    if "{" in text and FILENAME_TEMPLATE_RE.fullmatch(re.sub(r"\{[^}]*\}", "", text)):
         return True
     if SQL_STATEMENT_RE.search(text):
         return True

@@ -761,16 +761,24 @@ public sealed partial class App
 
     /// <summary>
     /// The live band reads the car's own charging power first and the paired charger's wall power
-    /// or session energy only when that charger reports a fresh value. A missing store or provider
-    /// leaves the band without a number rather than borrowing one.
+    /// or session energy only when that charger reports a fresh value. The car's state and power
+    /// are gated on the charging report's freshness too, so a stale car reading never dresses up
+    /// as live. A missing store or provider leaves the band without a number rather than
+    /// borrowing one. Wallbox power carries its report time in the result; car power leaves it
+    /// null, which is how the Plan live band labels the figure's source.
     /// </summary>
     private PlanLiveCharging PlanLiveChargingOf()
     {
         var now = DateTimeOffset.UtcNow;
-        var readouts = lastSnapshot?.Result is { } result
-            ? VehicleReadouts.From(result)
+        var result = lastSnapshot?.Result;
+        var readouts = result is { } snapshotResult
+            ? VehicleReadouts.From(snapshotResult)
             : default;
-        var charging = readouts.ChargingState.IsActivelyCharging();
+        var chargingReportedAt = result is { } carResult
+            ? ReadingTime(carResult.Reading?.Snapshot, NowTelemetry.ChargingReportedAt)
+            : null;
+        var carFresh = VehicleFreshness.IsFresh(chargingReportedAt, false, now);
+        var charging = carFresh && readouts.ChargingState.IsActivelyCharging();
         var carPower = readouts.ChargingPowerWatts;
         var power = charging && carPower is > 0 ? carPower / 1000d : (double?)null;
         DateTimeOffset? powerReportedAt = null;
@@ -780,7 +788,8 @@ public sealed partial class App
         if (session?.SelectedScope() is { } scope && ReadNowChargerPair(scope) is { } pair
             && ReadChargerSnapshot(pair) is { } charger)
         {
-            if (charger.State == ChargerState.Charging)
+            if (charger.State == ChargerState.Charging && charger.HasReportedTime
+                && VehicleFreshness.IsFresh(charger.ObservedAt, false, now))
             {
                 charging = true;
             }

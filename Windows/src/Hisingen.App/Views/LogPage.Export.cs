@@ -1,6 +1,7 @@
 using Hisingen.App.Platform;
 using System.ComponentModel;
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using Hisingen.App.Views.History;
 using Hisingen.Domain;
@@ -532,11 +533,6 @@ public sealed partial class LogPage
                 redactVin: true,
                 generatedAt: DateTimeOffset.Now,
                 string.IsNullOrWhiteSpace(context.VehicleName) ? "Hisingen" : context.VehicleName!.Trim());
-            var content = exportDataset == 7
-                ? reportTsv
-                    ? new HistoryExporter(request).Export(BuildPeriodReportDataset()!)
-                    : VehiclePeriodReport.Csv(BuildPeriodReportInput())
-                : new HistoryExporter(request).Export(dataset);
             var extension = recentJson
                 ? ".json"
                 : exportDataset == 7 && !reportTsv
@@ -549,8 +545,47 @@ public sealed partial class LogPage
                     : ExportLabel(exportFormat == 2 ? 3 : exportFormat);
             var name = "hisingen-" + DatasetSlug(exportDataset) + "-"
                 + DateTimeOffset.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-            var (done, error) = await LogExportFileService.SaveTextAsync(
-                WindowHandle, name, label, extension, content);
+            // Delimited datasets stream straight to the picked file: the audited writer checks
+            // every line before writing any of it, over a UTF-8-no-BOM writer matching
+            // SaveTextAsync's encoding, so neither the whole document string nor its byte[]
+            // copy is ever held. Other formats stream through the file service below; only
+            // the period-report dataset (7) keeps the string path.
+            if (exportDataset != 7 && format is HistoryExportFormat.Csv or HistoryExportFormat.TabSeparated)
+            {
+                var (pickPath, pickError) = await LogExportFileService.PickSavePathAsync(
+                    WindowHandle, name, label, extension);
+                if (pickPath is null)
+                {
+                    Notice(pickError ?? Text("LogExportCancelled", "No file was chosen."));
+                    return;
+                }
+
+                var streamExporter = new HistoryExporter(request);
+                var separator = format == HistoryExportFormat.TabSeparated ? '\t' : ',';
+                await Task.Run(() =>
+                {
+                    // Audit before opening the picked file, so a blocked export cannot
+                    // truncate a file the reader chose to overwrite.
+                    streamExporter.AuditDelimited(dataset, separator);
+                    using var stream = new FileStream(pickPath, FileMode.Create, FileAccess.Write, FileShare.None);
+                    using var writer = new StreamWriter(stream, new UTF8Encoding(false));
+                    streamExporter.WriteDelimited(writer, dataset, separator);
+                });
+                Notice(string.Format(CultureInfo.CurrentCulture,
+                    Text("LogExportDatasetSaved", "Saved {0} rows of {1}."),
+                    dataset.Rows.Count,
+                    dataset.Title));
+                return;
+            }
+
+            var (done, error) = exportDataset == 7
+                ? await LogExportFileService.SaveTextAsync(
+                    WindowHandle, name, label, extension,
+                    reportTsv
+                        ? new HistoryExporter(request).Export(BuildPeriodReportDataset()!)
+                        : VehiclePeriodReport.Csv(BuildPeriodReportInput()))
+                : await SaveStreamingDatasetExportAsync(
+                    new HistoryExporter(request), dataset, name, label, extension);
             Notice(error ?? (done
                 ? string.Format(CultureInfo.CurrentCulture,
                     Text("LogExportDatasetSaved", "Saved {0} rows of {1}."),
@@ -594,18 +629,46 @@ public sealed partial class LogPage
             return;
         }
 
+        var format = ExportFormatFromIndex(exportFormat);
         var request = new HistoryExportRequest(
             fullHistory ? HistoryExportScope.FullHistory : HistoryExportScope.SelectedPeriod,
             fullHistory ? null : new HistoryExportPeriod(currentRange.Start, currentRange.End.AddTicks(-1)),
             context.LocationConsent,
-            ExportFormatFromIndex(exportFormat),
+            format,
             redactVin: true,
             generatedAt: DateTimeOffset.Now,
             string.IsNullOrWhiteSpace(context.VehicleName) ? "Hisingen" : context.VehicleName!.Trim());
-        var content = new HistoryExporter(request).Export(rows);
-        var name = "hisingen-history-" + DateTimeOffset.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-        var (done, error) = await LogExportFileService.SaveTextAsync(
-            WindowHandle, name, ExportLabel(exportFormat), ExportExtension(exportFormat), content);
+        var tripName = "hisingen-history-" + DateTimeOffset.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        // Trip CSV/TSV takes the same streaming save as the datasets: audited line by line
+        // before anything is written, over UTF-8 without a BOM, with no whole-document string.
+        if (format is HistoryExportFormat.Csv or HistoryExportFormat.TabSeparated)
+        {
+            var (pickPath, pickError) = await LogExportFileService.PickSavePathAsync(
+                WindowHandle, tripName, ExportLabel(exportFormat), ExportExtension(exportFormat));
+            if (pickPath is null)
+            {
+                Notice(pickError ?? Text("LogExportCancelled", "No file was chosen."));
+                return;
+            }
+
+            var streamExporter = new HistoryExporter(request);
+            var separator = format == HistoryExportFormat.TabSeparated ? '\t' : ',';
+            await Task.Run(() =>
+            {
+                // Audit before opening the picked file, so a blocked export cannot
+                // truncate a file the reader chose to overwrite.
+                streamExporter.AuditDelimited(rows, separator);
+                using var stream = new FileStream(pickPath, FileMode.Create, FileAccess.Write, FileShare.None);
+                using var writer = new StreamWriter(stream, new UTF8Encoding(false));
+                streamExporter.WriteDelimited(writer, rows, separator);
+            });
+            Notice(string.Format(CultureInfo.CurrentCulture,
+                Text("LogExportSaved", "Saved {0} trips."), rows.Count));
+            return;
+        }
+
+        var (done, error) = await SaveStreamingTripExportAsync(
+            new HistoryExporter(request), rows, tripName, ExportLabel(exportFormat), ExportExtension(exportFormat));
         Notice(error ?? (done
             ? string.Format(CultureInfo.CurrentCulture,
                 Text("LogExportSaved", "Saved {0} trips."), rows.Count)

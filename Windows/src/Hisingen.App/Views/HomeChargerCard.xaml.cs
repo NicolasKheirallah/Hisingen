@@ -36,6 +36,7 @@ public sealed class HomeChargerViewModel : INotifyPropertyChanged
     private string freshnessText = string.Empty;
     private string solarText = string.Empty;
     private string carbonText = string.Empty;
+    private string tibberLiveText = string.Empty;
     private bool needsSavedLogin;
     private bool loginRejected;
     private bool isStale;
@@ -109,6 +110,10 @@ public sealed class HomeChargerViewModel : INotifyPropertyChanged
 
     public bool HasNotice => noticeText.Length > 0;
 
+    /// <summary>True for the unpaired Tibber home-power-only card: it carries a measured
+    /// line but no paired charger, so charger support/sign-in semantics must not claim it.</summary>
+    public bool IsTibberLiveOnly { get; init; }
+
     public string NoticeDetailText
     {
         get => noticeDetailText;
@@ -166,6 +171,22 @@ public sealed class HomeChargerViewModel : INotifyPropertyChanged
     }
 
     public bool HasCarbon => carbonText.Length > 0;
+
+    /// <summary>Live home power from the Tibber reader, when this refresh measured one. It is
+    /// not a charger reading, so the host sets it whether or not a charger is paired.</summary>
+    public string TibberLiveText
+    {
+        get => tibberLiveText;
+        set
+        {
+            if (Set(ref tibberLiveText, value ?? string.Empty, nameof(TibberLiveText)))
+            {
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasTibberLive)));
+            }
+        }
+    }
+
+    public bool HasTibberLive => tibberLiveText.Length > 0;
 
     /// <summary>No saved login for the paired service: the card asks the host to open sign-in.</summary>
     public bool NeedsSavedLogin { get => needsSavedLogin; set => Set(ref needsSavedLogin, value, nameof(NeedsSavedLogin)); }
@@ -377,6 +398,11 @@ public sealed partial class HomeChargerCard : UserControl
     /// <summary>Shows a part only on the full card.</summary>
     private Visibility FullVisible(bool summary) => Not(summary);
 
+    /// <summary>Shows a full-card part only for a paired charger: the Tibber-live-only card
+    /// carries no charger figures, state or rules to draw, in either presentation.</summary>
+    private Visibility FullVisible(bool summary, bool tibberLiveOnly) =>
+        Visible(!summary && !tibberLiveOnly);
+
     private Visibility PhaseVisible(bool hasPhase, bool summary) => Visible(hasPhase && !summary);
 
     private Visibility PlanRuleVisible(bool hasPlan, bool summary) => Visible(hasPlan && !summary);
@@ -401,6 +427,9 @@ public sealed partial class HomeChargerCard : UserControl
 
     private Visibility Visible(bool first, bool second) =>
         first || second ? Visibility.Visible : Visibility.Collapsed;
+
+    private Visibility Visible(bool first, bool second, bool third) =>
+        first || second || third ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>A reading the charger did not report is a muted dash, never blank and never zero.</summary>
     private string Figure(string text) => string.IsNullOrWhiteSpace(text) ? "—" : text;

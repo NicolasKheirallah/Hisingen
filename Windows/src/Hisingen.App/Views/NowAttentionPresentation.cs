@@ -2,8 +2,17 @@ using Hisingen.Domain;
 
 namespace Hisingen.App.Views;
 
-/// <summary>One attention line and the Car section it opens; a null anchor is the Car page itself.</summary>
-internal readonly record struct NowAttentionRow(string Text, string? AnchorId);
+/// <summary>
+/// One attention line and the Car section it opens; a null anchor is the Car page itself.
+/// The kind is the stable half of the row identity used to dedupe against Exceptions:
+/// identity is (kind, anchor target), never the rendered text alone.
+/// </summary>
+internal readonly record struct NowAttentionRow(string Text, string? AnchorId, NowAttentionKind? Kind = null)
+{
+    /// <summary>The (kind, target) identity, or null for a line no known kind claims.</summary>
+    public (NowAttentionKind Kind, string? Target)? Identity =>
+        Kind is { } kind ? (kind, AnchorId) : null;
+}
 
 /// <summary>
 /// The localized labels behind the attention notice. The producer in the host and the page that
@@ -45,7 +54,7 @@ internal static class NowAttentionPresentation
             }
 
             var kind = KindFor(text);
-            rows.Add(new(text, kind is { } found ? new NowAttentionFinding(found).CarAnchorId : null));
+            rows.Add(new(text, kind is { } found ? new NowAttentionFinding(found).CarAnchorId : null, kind));
         }
 
         return rows;
@@ -86,7 +95,8 @@ public sealed record NowExceptionInputs(
     string? ClimateError = null,
     string? ClimateWarning = null,
     string? TimerSync = null,
-    bool SoftwareFailed = false);
+    bool SoftwareFailed = false,
+    bool SoftwareWarning = false);
 
 /// <summary>
 /// The macOS Exceptions card's row rules without SwiftUI. Every row names its own destination;
@@ -171,9 +181,166 @@ public static class NowExceptionPresentation
             rows.Add(new(Text("NowExceptionSoftware", "Vehicle software") + " · "
                 + Text("NowExceptionUpdateFailed", "Update failed"), "ota", IsWarning: true));
         }
+        else if (inputs.SoftwareWarning)
+        {
+            // Same (Software, "ota") identity as a failed update: one software row, not two.
+            rows.Add(new(Text("NowWarning.softwareWarning", "Software warning") + " · "
+                + Text("NowExceptionWarning", "Warning"), "ota", IsWarning: true));
+        }
 
         return rows;
     }
+
+    /// <summary>
+    /// Rows with duplicates of the Attention card removed. Only when both cards are placed:
+    /// with a single card placed nothing is suppressed. Stable identity is (kind, target) —
+    /// Tyres→"tyres", Software→"ota", Alarm→"openings"; an exception row carries an identity
+    /// only through that mapping, so an open-door row (also "openings") or a low-voltage
+    /// health warning (also "battery-health") is never suppressed by anchor alone.
+    /// </summary>
+    public static IReadOnlyList<NowDetailRow> Rows(
+        NowExceptionInputs inputs,
+        IEnumerable<NowAttentionKind> attentionKinds,
+        bool attentionPlaced,
+        bool exceptionsPlaced) =>
+        DedupeAgainstAttention(Rows(inputs), attentionKinds, attentionPlaced, exceptionsPlaced);
+
+    /// <summary>Suppresses exception rows already represented in Attention; same placement rule as the Rows overload.</summary>
+    public static IReadOnlyList<NowDetailRow> DedupeAgainstAttention(
+        IReadOnlyList<NowDetailRow> exceptionRows,
+        IEnumerable<NowAttentionKind> attentionKinds,
+        bool attentionPlaced,
+        bool exceptionsPlaced)
+    {
+        ArgumentNullException.ThrowIfNull(exceptionRows);
+        ArgumentNullException.ThrowIfNull(attentionKinds);
+        if (!attentionPlaced || !exceptionsPlaced)
+        {
+            return exceptionRows;
+        }
+
+        var represented = attentionKinds
+            .Select(kind => (kind, (string?)new NowAttentionFinding(kind).CarAnchorId))
+            .ToHashSet();
+        return exceptionRows
+            .Where(row => AttentionKindOf(row) is not { } kind
+                || !represented.Contains((kind, (string?)row.AnchorId)))
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Routes plain warning lines to the Car or Plan section that explains them, for producers
+    /// that only hold text lines. Known lines match the labels the warnings producer writes;
+    /// an unrecognised line keeps a null anchor (the Car page), never disappears.
+    /// </summary>
+    public static IReadOnlyList<NowDetailRow> FallbackRows(IReadOnlyList<string> plainLines)
+    {
+        ArgumentNullException.ThrowIfNull(plainLines);
+        var rows = new List<NowDetailRow>();
+        foreach (var raw in plainLines)
+        {
+            var line = raw?.Trim();
+            if (string.IsNullOrEmpty(line))
+            {
+                continue;
+            }
+
+            rows.Add(FallbackRow(line));
+        }
+
+        return rows;
+    }
+
+    private static NowAttentionKind? AttentionKindOf(NowDetailRow row)
+    {
+        if (row.Destination != ViewSurface.Car)
+        {
+            return null;
+        }
+
+        return row.AnchorId switch
+        {
+            "tyres" => NowAttentionKind.Tyres,
+            "ota" => NowAttentionKind.Software,
+            "openings" when row.Text.Contains(
+                NowAttentionPresentation.Label(NowAttentionKind.Alarm), StringComparison.OrdinalIgnoreCase)
+                => NowAttentionKind.Alarm,
+            _ => null
+        };
+    }
+
+    private static NowDetailRow FallbackRow(string line)
+    {
+        // Suffix-bearing lines first: the bare labels they start with differ from their anchors.
+        if (line.StartsWith(Text("NowExceptionTyres", "Tyre pressure"), StringComparison.Ordinal))
+        {
+            return new(line, "tyres", IsWarning: true);
+        }
+
+        if (line.StartsWith(Text("NowExceptionConnectivity", "Cloud connectivity"), StringComparison.Ordinal))
+        {
+            return new(line, "connectivity", IsWarning: true);
+        }
+
+        if (line.StartsWith(Text("NowExceptionSoftware", "Vehicle software"), StringComparison.Ordinal))
+        {
+            return new(line, "ota", IsWarning: true);
+        }
+
+        var failedLightsPrefix = Text("NowWarning.FailedLights", "Lamp failure: {0}").Split('{')[0].Trim();
+        if (failedLightsPrefix.Length > 0
+            && line.StartsWith(failedLightsPrefix, StringComparison.Ordinal))
+        {
+            return new(line, "lighting", IsWarning: true);
+        }
+
+        // Exact lines keyed by their producers (the App.Now warnings and the exception rows
+        // above): matching through those same keys lets a localized producer line still route.
+        if (string.Equals(
+            line, Text("NowOpeningsWarning", "A door, window or lid is open"), StringComparison.Ordinal))
+        {
+            return new(line, "openings", IsWarning: true);
+        }
+
+        if (string.Equals(
+            line, Text("NowExceptionClimate", "Climate system"), StringComparison.Ordinal))
+        {
+            return new(line, "climate", IsWarning: true);
+        }
+
+        if (string.Equals(
+            line, Text("NowExceptionClimateWarning", "Climate warning"), StringComparison.Ordinal))
+        {
+            return new(line, "climate", IsWarning: true);
+        }
+
+        if (string.Equals(
+            line, Text("NowExceptionTimerSync", "Timer sync"), StringComparison.Ordinal))
+        {
+            return new(line, "controls-ota", IsWarning: true, ViewSurface.Plan);
+        }
+
+        foreach (var (key, fallback, anchor, destination) in ExactFallbacks)
+        {
+            if (string.Equals(line, Text(key, fallback), StringComparison.Ordinal))
+            {
+                return new(line, anchor, IsWarning: true, destination);
+            }
+        }
+
+        return new(line, IsWarning: true);
+    }
+
+    private static readonly (string Key, string Fallback, string Anchor, ViewSurface Destination)[] ExactFallbacks =
+    [
+        ("NowWarning.serviceWarning", "Service due", "service", ViewSurface.Car),
+        ("NowWarning.brakeFluidWarning", "Brake fluid warning", "fluids", ViewSurface.Car),
+        ("NowWarning.coolantWarning", "Coolant warning", "fluids", ViewSurface.Car),
+        ("NowWarning.oilWarning", "Oil warning", "fluids", ViewSurface.Car),
+        ("NowWarning.washerFluidWarning", "Washer fluid warning", "fluids", ViewSurface.Car),
+        ("NowWarning.lowVoltageBatteryWarning", "Low-voltage battery warning", "battery-health", ViewSurface.Car),
+        ("NowWarning.softwareWarning", "Software warning", "ota", ViewSurface.Car)
+    ];
 
     private static string Text(string key, string fallback) => NowResources.Get(key, fallback);
 }

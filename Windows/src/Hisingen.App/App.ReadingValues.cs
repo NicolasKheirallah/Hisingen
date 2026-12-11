@@ -90,8 +90,8 @@ public sealed partial class App
         return null;
     }
 
-    private static int? Target(ReadingSnapshot? reading) =>
-        Number(reading, VolvoProvider.TargetChargeLevelKey) is { } value
+    internal static int? Target(ReadingSnapshot? reading) =>
+        Number(reading, VolvoProvider.TargetChargeLevelKey, "targetSoc") is { } value
             ? (int)Math.Clamp(Math.Round(value), 0, 100) : null;
 
     private static string? Text(ReadingSnapshot? reading, string key, string unit) =>

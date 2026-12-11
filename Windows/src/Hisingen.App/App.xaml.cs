@@ -25,6 +25,7 @@ using Hisingen.Persistence.Security;
 using Hisingen.Persistence.Storage;
 using Hisingen.Domain.Trips;
 using Hisingen.Persistence.Trips;
+using System.Diagnostics;
 using System.Globalization;
 using System.Net.Http;
 using System.Net.NetworkInformation;
@@ -86,7 +87,6 @@ public sealed partial class App : Application
     private AccountSessions? accounts;
     private HistoryRetentionPolicy? retention;
     private CommandReceiptStore? receipts;
-    private HomeAssistantClient? homeAssistant;
     private HomeAssistantSessionHost? homeAssistantSession;
     private AutomationHost? automation;
     private TripHistoryScope? automationScope;
@@ -111,6 +111,14 @@ public sealed partial class App : Application
     private FileStream? instanceLease;
     private readonly TaskCompletionSource<bool> startupReady =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
+    // Startup milestones and the UI-stall watchdog. The clock starts with the App fields,
+    // before the constructor body, so the first delta covers the earliest constructor work.
+    private readonly Stopwatch startupClock = Stopwatch.StartNew();
+    private long startupLastMilestoneMs;
+    private int firstSnapshotMilestoneLogged;
+    private DispatcherTimer? uiStallTimer;
+    private long uiStallNextDueTimestamp;
+    private bool uiStallWindowHooked;
     private readonly SemaphoreSlim cliDispatchGate = new(1, 1);
     private KeepAwakeController? keepAwake;
     private DispatcherTimer? keepAwakeTimer;
@@ -193,23 +201,31 @@ public sealed partial class App : Application
 
     public App()
     {
-        InitializeComponent();
-
-        // The Volvo sign-in asks the reader's Settings opt-in when a request starts. The closure
-        // reads the store lazily, so it is valid before InitializeSubsystems opens preferences.
-        VolvoSignInHost.RestrictedScopesWanted = () =>
-            preferences?.Get(SettingsParityPreferences.RestrictedVolvoScopes) == true;
+        // Install the crash hooks and log sink before InitializeComponent: Install needs only
+        // the Application event surface (available after the base constructor) and a FileLog,
+        // neither depends on the XAML resources InitializeComponent loads, so a XAML failure
+        // is captured instead of falling in the pre-install blind window.
         try
         {
             var log = UnhandledExceptionHooks.Install(this, Path.Combine(DataDirectory, "Logs"));
             fileLog = log;
             StartupLog.Sink = line => log.Warning("app", line);
+            StartupLog.InfoSink = line => log.Info("app", line);
         }
         catch (Exception exception)
         {
             // Without a log folder the app still runs; failures go to stderr only.
             StartupLog.Write("file-log", exception);
         }
+
+        LogStartupMilestone("startup-hooks");
+        InitializeComponent();
+        LogStartupMilestone("startup-xaml");
+
+        // The Volvo sign-in asks the reader's Settings opt-in when a request starts. The closure
+        // reads the store lazily, so it is valid before InitializeSubsystems opens preferences.
+        VolvoSignInHost.RestrictedScopesWanted = () =>
+            preferences?.Get(SettingsParityPreferences.RestrictedVolvoScopes) == true;
 
         // Theme brushes are applied by MainWindow.Start() / CompactPanelWindow.ShowNear(), after
         // XAML construction succeeds. RequestedTheme is deliberately left alone so the system
@@ -240,6 +256,7 @@ public sealed partial class App : Application
 
             InitializeSubsystems();
             TryRun("preference-aliases", MigrateSettingsAliases);
+            LogStartupMilestone("startup-subsystems");
             if (cliRequested)
             {
                 // A CLI invocation is a one-shot command; no GUI window is needed.
@@ -254,6 +271,9 @@ public sealed partial class App : Application
 
             await StartCliCommandHostAsync();
             CreateWindow();
+            LogStartupMilestone("startup-window");
+            StartUiStallWatchdog();
+            ObserveFirstSnapshot();
             await ObserveStartupRestoreAsync(startupAccountRestore, "account-restore");
             await ObserveStartupRestoreAsync(
                 startupHomeAssistantRestore,
@@ -315,6 +335,198 @@ public sealed partial class App : Application
         catch (Exception exception)
         {
             StartupLog.Write(stage, exception);
+        }
+    }
+
+    /// <summary>
+    /// Logs one startup milestone with its delta and cumulative time. StartupLog.Info never
+    /// throws (a missing sink just falls back to Debug/stderr); the guard here keeps the
+    /// timing arithmetic itself from ever becoming a startup failure, and reports to Debug
+    /// only so a logging fault cannot recurse into the log it failed to write.
+    /// </summary>
+    private void LogStartupMilestone(string stage)
+    {
+        try
+        {
+            var cumulativeMs = startupClock.ElapsedMilliseconds;
+            var previousMs = Interlocked.Exchange(ref startupLastMilestoneMs, cumulativeMs);
+            var deltaMs = Math.Max(0, cumulativeMs - previousMs);
+            StartupLog.Info(stage, StartupLog.FormatStartupMilestone(deltaMs, cumulativeMs));
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine("StartupLog: milestone failed (" + exception.GetType().Name + ")");
+        }
+    }
+
+    /// <summary>
+    /// Notes the first applied snapshot once. The unavailable snapshot is enqueued at Normal
+    /// priority during window creation, so a Low item queued after the window runs after it;
+    /// the bounded poller is only the fallback for a dropped enqueue or no snapshot yet.
+    /// </summary>
+    private void ObserveFirstSnapshot()
+    {
+        try
+        {
+            if (Volatile.Read(ref firstSnapshotMilestoneLogged) != 0)
+            {
+                return;
+            }
+
+            var queue = dispatcher ?? DispatcherQueue.GetForCurrentThread();
+            if (queue is null || !queue.TryEnqueue(DispatcherQueuePriority.Low, CheckFirstSnapshotOnDispatcher))
+            {
+                // The poller owns a catch-all that logs, so discarding its task loses no fault.
+                _ = ObserveFirstSnapshotPolledAsync();
+            }
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine("StartupLog: first-snapshot observer failed (" + exception.GetType().Name + ")");
+        }
+    }
+
+    private void CheckFirstSnapshotOnDispatcher()
+    {
+        try
+        {
+            if (lastSnapshot is not null)
+            {
+                LogFirstSnapshotMilestone();
+            }
+            else
+            {
+                // See ObserveFirstSnapshot: the poller's catch-all owns any fault.
+                _ = ObserveFirstSnapshotPolledAsync();
+            }
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine("StartupLog: first-snapshot check failed (" + exception.GetType().Name + ")");
+        }
+    }
+
+    private async Task ObserveFirstSnapshotPolledAsync()
+    {
+        try
+        {
+            // 600 x 50 ms bounds the fallback at 30 s; the unavailable snapshot normally
+            // lands before this ever runs. Giving up leaves the gap between the window
+            // milestone and any later refresh as the evidence.
+            for (var attempt = 0; attempt < 600 && lastSnapshot is null; attempt++)
+            {
+                await Task.Delay(50).ConfigureAwait(false);
+            }
+
+            if (lastSnapshot is not null)
+            {
+                LogFirstSnapshotMilestone();
+            }
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("startup-first-snapshot", exception);
+        }
+    }
+
+    private void LogFirstSnapshotMilestone()
+    {
+        if (Interlocked.Exchange(ref firstSnapshotMilestoneLogged, 1) == 0)
+        {
+            LogStartupMilestone("startup-first-snapshot");
+        }
+    }
+
+    /// <summary>
+    /// Starts the UI-stall watchdog after the window is shown. Every ten seconds the tick
+    /// enqueues one Low-priority probe; the probe reports the tick lateness (the UI thread
+    /// was blocked past the due time) and its own queue delay (Low was starved behind other
+    /// work) in a single warning when either exceeds the threshold. A healthy UI logs
+    /// nothing and the probe is one queue item per tick.
+    /// </summary>
+    private void StartUiStallWatchdog()
+    {
+        try
+        {
+            if (uiStallTimer is not null || window is null)
+            {
+                return;
+            }
+
+            uiStallTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+            uiStallTimer.Tick += OnUiStallTimerTick;
+            uiStallNextDueTimestamp = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 10;
+            // Quit closes the window for real (close-to-tray cancels the close), so Closed
+            // is the quit signal available from this partial; process exit ends the timer.
+            window.Closed += OnUiStallWindowClosed;
+            uiStallWindowHooked = true;
+            uiStallTimer.Start();
+        }
+        catch (Exception exception)
+        {
+            // The watchdog is diagnostic only: it must never block or fail startup, and a
+            // Debug note avoids file-log spam from a watchdog that cannot even start.
+            Debug.WriteLine("StartupLog: ui-stall watchdog start failed (" + exception.GetType().Name + ")");
+        }
+    }
+
+    private void OnUiStallWindowClosed(object sender, WindowEventArgs args)
+    {
+        try
+        {
+            uiStallTimer?.Stop();
+            uiStallTimer = null;
+            if (uiStallWindowHooked && sender is Window closedWindow)
+            {
+                closedWindow.Closed -= OnUiStallWindowClosed;
+                uiStallWindowHooked = false;
+            }
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine("StartupLog: ui-stall watchdog stop failed (" + exception.GetType().Name + ")");
+        }
+    }
+
+    private void OnUiStallTimerTick(object? sender, object? args)
+    {
+        try
+        {
+            var tickTimestamp = Stopwatch.GetTimestamp();
+            var tickDelayMs = (long)Math.Max(
+                0, Stopwatch.GetElapsedTime(uiStallNextDueTimestamp, tickTimestamp).TotalMilliseconds);
+            uiStallNextDueTimestamp = tickTimestamp + Stopwatch.Frequency * 10;
+            var enqueuedAt = DateTimeOffset.UtcNow;
+            var queue = dispatcher ?? DispatcherQueue.GetForCurrentThread();
+            queue?.TryEnqueue(
+                DispatcherQueuePriority.Low,
+                () => ReportUiStallIfDelayed(tickDelayMs, enqueuedAt, tickTimestamp));
+        }
+        catch (Exception exception)
+        {
+            // Debug only: a watchdog that reports its own faults at stall severity would
+            // spam the log precisely while the UI is already struggling.
+            Debug.WriteLine("StartupLog: ui-stall probe failed (" + exception.GetType().Name + ")");
+        }
+    }
+
+    private void ReportUiStallIfDelayed(long tickDelayMs, DateTimeOffset enqueuedAt, long enqueuedTimestamp)
+    {
+        try
+        {
+            var queueDelayMs = (long)Math.Max(
+                0, Stopwatch.GetElapsedTime(enqueuedTimestamp, Stopwatch.GetTimestamp()).TotalMilliseconds);
+            if (StartupLog.ShouldLogUiStall(tickDelayMs, queueDelayMs))
+            {
+                StartupLog.Write(
+                    "ui-stall",
+                    new TimeoutException(StartupLog.FormatUiStall(
+                        tickDelayMs, queueDelayMs, enqueuedAt, DateTimeOffset.UtcNow)));
+            }
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine("StartupLog: ui-stall report failed (" + exception.GetType().Name + ")");
         }
     }
 

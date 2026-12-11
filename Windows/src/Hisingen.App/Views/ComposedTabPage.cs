@@ -635,9 +635,31 @@ namespace Hisingen.App.Views
         private static IReadOnlyList<string> WeatherLines(NowVehicleSnapshot now)
         {
             var lines = new List<string>();
-            AddLine(lines, now.WeatherTemperatureText);
-            AddLine(lines, now.WeatherConditionText);
+            // The condition field carries a packed newline block whose readout already names
+            // the outside temperature; split it like NowPage instead of prepending the
+            // temperature and drawing it twice.
+            if (!string.IsNullOrWhiteSpace(now.WeatherConditionText))
+            {
+                lines.AddRange(now.WeatherConditionText!
+                    .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(line => line.Trim())
+                    .Where(line => line.Length > 0));
+            }
+
+            if (!string.IsNullOrWhiteSpace(now.WeatherTemperatureText)
+                && !lines.Any(line => line.Contains(
+                    now.WeatherTemperatureText.Trim(), StringComparison.Ordinal)))
+            {
+                lines.Insert(0, now.WeatherTemperatureText.Trim());
+            }
+
             AddLine(lines, now.WeatherObservedText);
+            // Same stale/cached condition as NowPage.RenderWeatherReadout.
+            if (now.IsCached || now.IsStale)
+            {
+                AddLine(lines, AppStrings.Get("NowWeatherLastKnown", "Last known readings"));
+            }
+
             return lines;
         }
 

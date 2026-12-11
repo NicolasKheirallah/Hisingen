@@ -31,10 +31,31 @@ public sealed partial class App
         }
         catch (OperationCanceledException)
         {
-            ShowShellLinkFailure();
+            // Startup outlasted the wait: do not drop the link. Handle it once startup
+            // completes, or report the failure if startup itself failed.
+            var deferredLink = link;
+            AttachStartupReadyContinuationOnce(
+                ShellLinkContinuationKey(deferredLink),
+                ready =>
+                {
+                    if (ready)
+                    {
+                        HandleShellLinkWhenReady(deferredLink);
+                    }
+                    else
+                    {
+                        ShowShellLinkFailure();
+                    }
+                });
             return;
         }
 
+        HandleShellLinkWhenReady(link);
+    }
+
+    /// <summary>The shell-link handling that runs only once startup has completed.</summary>
+    private void HandleShellLinkWhenReady(ShellDeepLink link)
+    {
         if (!OAuthProtocolRegistration.HasPackagedIdentity()
             || protocolRegistration?.IsRegistered != true)
         {
@@ -71,6 +92,22 @@ public sealed partial class App
                 ShowShellLinkFailure();
                 break;
         }
+    }
+
+    /// <summary>
+    /// The coalescing key for a deferred shell link: identical links share one continuation,
+    /// while any field that changes the handling produces a distinct key.
+    /// </summary>
+    internal static string ShellLinkContinuationKey(ShellDeepLink link)
+    {
+        ArgumentNullException.ThrowIfNull(link);
+        var timerKey = link.Timer is not { } timer
+            ? string.Empty
+            : FormattableString.Invariant(
+                $"{timer.StartHour}:{timer.StopHour}:{timer.Active}:{(timer.Weekdays is null ? string.Empty : string.Join(",", timer.Weekdays))}");
+        return string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"shell:{link.Action}:{link.Command}:{link.Vin}:{link.VehicleIndex}:{link.TemperatureCelsius}:{link.Amperes}:{link.Percent}:{link.DelayMinutes}:{link.RuntimeMinutes}:{timerKey}:{link.Id}:{link.Alias}:{link.Enabled}");
     }
 
     private void RequestShellCommand(ShellDeepLink link)

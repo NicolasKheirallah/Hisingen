@@ -53,17 +53,33 @@ internal sealed class NotificationSection
     private readonly StackPanel muteRows = new() { Spacing = 8 };
     private readonly List<ToggleSwitch> eventToggles = [];
     private readonly List<ToggleSwitch> plannerToggles = [];
+    private readonly ToggleSwitch masterToggle;
+    private readonly TextBlock featureGateNote;
+    private bool notificationsFeatureEnabled;
 
-    public NotificationSection(PreferencesStore preferences)
+    /// <summary>
+    /// The Vehicle Data Notifications feature state. An explicit value wins; without one the
+    /// section reads the same preference the snapshot gates on, so the switches never look
+    /// armed while the feature zeroes every family.
+    /// </summary>
+    public NotificationSection(PreferencesStore preferences, bool? notificationsFeatureEnabled = null)
     {
         this.preferences = preferences;
+        this.notificationsFeatureEnabled = notificationsFeatureEnabled
+            ?? IsNotificationsFeatureEnabled(preferences.Get(PreferenceKeys.EnabledDataFeatures));
         status = Status();
+        featureGateNote = SettingsUi.Label(
+            SettingsUi.Loc("Settings.Notifications.FeatureOff",
+                "Notifications are switched off in Vehicle data. Turn Notifications on there to use these alerts."),
+            "HisLabelTextStyle",
+            muted: true);
 
         var master = Toggle(
             SettingsUi.Loc("Settings.Notifications.Master", "Notifications"),
             SettingsPreferences.MasterNotifications,
             SettingsUi.Loc("Settings.Notifications.MasterNote",
                 "Off turns every banner off without deleting the individual choices."));
+        masterToggle = master;
 
         var test = SettingsUi.Button(
             SettingsUi.Loc("Settings.Notifications.Test", "Send test notification…"),
@@ -89,6 +105,7 @@ internal sealed class NotificationSection
         Content = SettingsUi.Rows(
             SettingsUi.Row(
                 SettingsUi.Loc("Settings.Notifications.Master", "Notifications"), master),
+            featureGateNote,
             PermissionBanner(),
             SettingsUi.Stack(test, status),
             SettingsUi.Label(SettingsUi.Loc("Settings.Notifications.Events", "Alerts"), "HisBodyTextStyle"),
@@ -211,6 +228,24 @@ internal sealed class NotificationSection
     public UIElement Content { get; }
     public UIElement PlannerContent { get; }
 
+    internal bool NotificationsFeatureEnabled => notificationsFeatureEnabled;
+
+    /// <summary>Applies a Vehicle Data feature change without rebuilding the section.</summary>
+    public void SetNotificationsFeatureEnabled(bool enabled)
+    {
+        notificationsFeatureEnabled = enabled;
+        ApplyMasterGate(masterToggle.IsOn);
+    }
+
+    /// <summary>Whether the Notifications data feature is among the enabled feature ids.</summary>
+    internal static bool IsNotificationsFeatureEnabled(IEnumerable<string>? enabledFeatureIds) =>
+        enabledFeatureIds is not null
+        && enabledFeatureIds.Contains(AppFeatures.Id(AppFeature.Notifications), StringComparer.Ordinal);
+
+    /// <summary>Event switches draw only when the feature and the master switch both allow them.</summary>
+    internal static bool EventTogglesEnabled(bool featureEnabled, bool masterOn) =>
+        featureEnabled && masterOn;
+
     private static TextBlock Status()
     {
         var block = SettingsUi.Label(string.Empty, "HisLabelTextStyle", muted: true);
@@ -310,9 +345,16 @@ internal sealed class NotificationSection
 
     private void ApplyMasterGate(bool enabled)
     {
+        // The Vehicle Data feature is a second master gate: with it off the snapshot zeroes
+        // every family, so the master and event switches disable with the reason above them
+        // instead of looking armed.
+        masterToggle.IsEnabled = notificationsFeatureEnabled;
+        featureGateNote.Visibility = notificationsFeatureEnabled
+            ? Visibility.Collapsed
+            : Visibility.Visible;
         foreach (var toggle in eventToggles.Concat(plannerToggles))
         {
-            toggle.IsEnabled = enabled;
+            toggle.IsEnabled = EventTogglesEnabled(notificationsFeatureEnabled, enabled);
         }
     }
 

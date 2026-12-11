@@ -230,6 +230,10 @@ public sealed partial class MainWindow : Window
 
         trayRestartProcedure = OnTrayRestartMessage;
         InstallTrayRestartHook();
+        // Install the session-end hook now, not lazily on first show (RestoreExpanded):
+        // a shutdown before the first show must still quit instead of hiding to the tray.
+        // EnsureSessionEndHook is idempotent, so the later call remains a no-op.
+        EnsureSessionEndHook();
         ConfigureTitleBar();
         InstallShortcuts();
 
@@ -240,6 +244,9 @@ public sealed partial class MainWindow : Window
         AppWindow.Changed += OnAppWindowChanged;
         Closed += (_, _) =>
         {
+            // Last chance to write a frame still waiting on the debounce (quit and
+            // session-end paths flush earlier; this covers every other close). Never-throw.
+            FlushPendingFrame();
             if (appearance is { } service)
             {
                 service.AppearanceChanged -= OnAppearanceChanged;
@@ -250,6 +257,7 @@ public sealed partial class MainWindow : Window
             trayStatusTimer?.Stop();
             trayIcon?.Dispose();
             RemoveTrayRestartHook();
+            RemoveSessionEndHook();
         };
         Activated += (_, args) =>
         {
@@ -306,13 +314,10 @@ public sealed partial class MainWindow : Window
         }
 
         UpdateTrayStatus();
-        if (trayIcon?.IsRegistered == true && !needsOnboarding)
-        {
-            // A working tray keeps the app resident there until the reader asks for a surface.
-            // First launch still shows the window so onboarding can be completed.
-            return;
-        }
 
+        // An explicit cold launch always shows the window. Tray residency begins only when the
+        // reader closes the window to the tray (OnClosing); returning silently here left a
+        // launched app with no visible surface whenever the tray icon registered.
         try
         {
             ShowExpanded();

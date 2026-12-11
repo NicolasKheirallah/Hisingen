@@ -170,10 +170,10 @@ public sealed partial class MainWindow
                 StateOf(volvoUrl), volvo.ExpiresAt ?? DateTimeOffset.UtcNow.AddMinutes(10),
                 DateTimeOffset.UtcNow);
             LogSignIn("volvo sign-in started");
-            if (!await uriLauncher.Open(volvoUrl))
-            {
-                signInPage?.ReportFailure(WelcomePage.OnboardingFailure.ConnectionUnavailable);
-            }
+            // Volvo uses the embedded window like Polestar: it intercepts the navigation to the
+            // hosted redirect page, so the callback completes without relying on the OS handing
+            // hisingen:// to this process (unpackaged builds register no scheme at all).
+            TryOpenEmbeddedSignIn(volvoUrl, isVolvo: true);
         }
         catch (Exception exception)
         {
@@ -199,11 +199,17 @@ public sealed partial class MainWindow
 
     /// <summary>Opens the embedded sign-in window; a browser failure falls back to the system browser
     /// and the paste field. The callback is never logged or stored here.</summary>
-    private async void TryOpenEmbeddedSignIn(Uri url)
+    private async void TryOpenEmbeddedSignIn(Uri url, bool isVolvo = false)
     {
         try
         {
-            var browser = new SignInBrowserWindow(url, new Uri(PolestarFlows.Read.RedirectUri));
+            // Logged before construction so a failure before the window exists is
+            // distinguishable in the diagnostic log from a WebView2 load failure after it.
+            LogSignIn(isVolvo ? "opening embedded volvo sign-in window" : "opening embedded sign-in window");
+            var redirect = isVolvo
+                ? new Uri(VolvoHttpTransport.DefaultRedirectUri)
+                : new Uri(PolestarFlows.Read.RedirectUri);
+            var browser = new SignInBrowserWindow(url, redirect);
             browser.Navigating += (_, address) => LogSignIn("page " + PageOf(address));
             browser.CallbackCaptured += (_, callback) =>
             {
@@ -219,6 +225,9 @@ public sealed partial class MainWindow
                 {
                     if (!await uriLauncher.Open(url))
                     {
+                        // Both browsers are now unavailable and the launcher gave no reason;
+                        // record the refusal so this cannot read as a silent no-op.
+                        LogSignIn("system browser fallback refused");
                         signInPage?.ReportFailure(WelcomePage.OnboardingFailure.ConnectionUnavailable);
                     }
                 }
@@ -236,7 +245,15 @@ public sealed partial class MainWindow
                 }
 
                 signInBrowser = null;
-                interactiveSignIn?.Cancel();
+                if (isVolvo)
+                {
+                    volvoSignIn?.Cancel();
+                }
+                else
+                {
+                    interactiveSignIn?.Cancel();
+                }
+
                 LogSignIn("sign-in window closed before a callback");
                 signInPage?.ReportFailure(WelcomePage.OnboardingFailure.SignInFailed);
                 ShowOnboardingNotice(Localized("OnboardingWindowClosed",
@@ -253,6 +270,7 @@ public sealed partial class MainWindow
             {
                 if (!await uriLauncher.Open(url))
                 {
+                    LogSignIn("system browser fallback refused");
                     DispatcherQueue.TryEnqueue(() => signInPage?.ReportFailure(
                         WelcomePage.OnboardingFailure.ConnectionUnavailable));
                 }
@@ -301,12 +319,9 @@ public sealed partial class MainWindow
                     signInPage?.ShowCallbackState(
                         StateOf(retry), volvo.ExpiresAt ?? DateTimeOffset.UtcNow.AddMinutes(10),
                         DateTimeOffset.UtcNow);
-                    if (!await uriLauncher.Open(retry))
-                    {
-                        FailSignIn(SignInReason(
-                            "retry-launch-failed", "retry launch failed"));
-                    }
-
+                    // Same embedded window as the first attempt, or the narrower request would
+                    // strand its callback on the system-browser protocol path again.
+                    TryOpenEmbeddedSignIn(retry, isVolvo: true);
                     return true;
                 }
 

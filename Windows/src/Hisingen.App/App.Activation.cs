@@ -232,7 +232,181 @@ public sealed partial class App
             }
         }
 
-        Enqueue(ShowExpanded);
+        Enqueue(() => _ = HandleLaunchActivationAsync());
+    }
+
+    /// <summary>
+    /// A second launch can reach this instance while it is still opening stores or building
+    /// its window. Showing immediately then no-ops on the still-null window and the request
+    /// is lost, unlike the jump/protocol paths below which wait for startup. Wait for startup
+    /// the same way, then show whatever startup produced: the main window, or the recovery
+    /// window when startup failed.
+    /// </summary>
+    private async Task HandleLaunchActivationAsync()
+    {
+        bool ready;
+        try
+        {
+            ready = await AwaitStartupReadyAsync(startupReady.Task, TimeSpan.FromSeconds(20));
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write(Identifier("activation-show", "activation show"), exception);
+            ready = false;
+        }
+
+        if (!ready && IsStartupPending(startupReady.Task))
+        {
+            // Timed out while startup is still pending: showing now would no-op on the
+            // still-null window and lose the request. Re-run the show when startup
+            // actually completes instead.
+            AttachStartupReadyContinuationOnce("launch", _ => ShowExpandedForPlainActivation());
+            return;
+        }
+
+        Enqueue(ShowExpandedForPlainActivation);
+    }
+
+    /// <summary>Where a plain, destination-less activation lands. A connected account always
+    /// gets the signed-in shell; with no account the expanded window shows whatever startup
+    /// produced, which is onboarding.</summary>
+    internal enum ActivationDestination
+    {
+        SignedInShellNow,
+        ExpandedAsIs
+    }
+
+    internal static ActivationDestination PlainActivationDestination(bool anyAccountPresent) =>
+        anyAccountPresent ? ActivationDestination.SignedInShellNow : ActivationDestination.ExpandedAsIs;
+
+    /// <summary>True when any account is signed in or still remembered locally. The signed-in
+    /// half already covers a selected car and a restorable default grant; the remembered list
+    /// covers a labelled account whose grant exists under a non-default id.</summary>
+    internal static bool AnyAccountPresentForRouting(bool isSignedIn, int rememberedAccountCount) =>
+        isSignedIn || rememberedAccountCount > 0;
+
+    /// <summary>Onboarding at launch only for a reader who never completed it and has no
+    /// account. A skipped welcome leaves completion unset, so completion alone is not the
+    /// gate: an existing account means the reader has already signed in once.</summary>
+    internal static bool ShouldShowOnboardingAtLaunch(bool onboardingComplete, bool anyAccountPresent) =>
+        !onboardingComplete && !anyAccountPresent;
+
+    private bool HasAnyAccountForActivationRouting() =>
+        AnyAccountPresentForRouting(IsSignedIn(), accounts?.Accounts.Count ?? 0);
+
+    /// <summary>Shows the expanded window for a plain second launch and, when an account is
+    /// connected, routes it to the signed-in shell (Now) instead of leaving it on Welcome.
+    /// Startup has completed by the time this runs, so the restored account state is known;
+    /// a failed startup still shows the recovery window through <see cref="ShowExpanded"/>.</summary>
+    private void ShowExpandedForPlainActivation()
+    {
+        ShowExpanded();
+        if (PlainActivationDestination(HasAnyAccountForActivationRouting())
+            == ActivationDestination.SignedInShellNow)
+        {
+            window?.ShowSignedInShellForActivation();
+        }
+    }
+
+    /// <summary>The compact controller's show-expanded delegate. Tray and panel opens arrive
+    /// here with no destination, so a connected account routes to Now (leaving welcome
+    /// onboarding first) instead of merely expanding whatever page was showing.</summary>
+    private void ShowExpandedSurfaceForActivation()
+    {
+        compactPanel?.HidePanel();
+        if (PlainActivationDestination(HasAnyAccountForActivationRouting())
+            == ActivationDestination.SignedInShellNow)
+        {
+            window?.ShowSignedInShellForActivation();
+        }
+
+        window?.ShowExpanded();
+    }
+
+    /// <summary>The startup wait every activation kind shares; false on failure or timeout.</summary>
+    internal static async Task<bool> AwaitStartupReadyAsync(Task<bool> ready, TimeSpan timeout)
+    {
+        using var cancellation = new CancellationTokenSource(timeout);
+        try
+        {
+            return await ready.WaitAsync(cancellation.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>True while startup has signalled neither success nor failure yet.</summary>
+    internal static bool IsStartupPending(Task<bool> ready) =>
+        ready is { IsCompleted: false };
+
+    private readonly object startupContinuationGate = new();
+    private readonly HashSet<string> startupContinuationKeys = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Attaches a one-shot continuation to startupReady for an activation whose 20-second
+    /// startup wait timed out, so the request is re-run when startup completes instead of
+    /// being dropped. The key makes the attachment idempotent per activation: a duplicate
+    /// attach for the same key while one is pending is ignored, and the key is released
+    /// when the continuation fires. The continuation runs on the dispatcher and never
+    /// throws out of here.
+    /// </summary>
+    private void AttachStartupReadyContinuationOnce(string key, Action<bool> continuation)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(key) || continuation is null)
+            {
+                return;
+            }
+
+            lock (startupContinuationGate)
+            {
+                if (!startupContinuationKeys.Add(key))
+                {
+                    return;
+                }
+            }
+
+            _ = startupReady.Task.ContinueWith(
+                task =>
+                {
+                    var ready = false;
+                    try
+                    {
+                        ready = task.IsCompletedSuccessfully && task.Result;
+                    }
+                    catch (Exception exception)
+                    {
+                        StartupLog.Write("activation-deferred", exception);
+                    }
+
+                    lock (startupContinuationGate)
+                    {
+                        startupContinuationKeys.Remove(key);
+                    }
+
+                    Enqueue(() =>
+                    {
+                        try
+                        {
+                            continuation(ready);
+                        }
+                        catch (Exception exception)
+                        {
+                            StartupLog.Write("activation-deferred", exception);
+                        }
+                    });
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.None,
+                TaskScheduler.Default);
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("activation-deferred", exception);
+        }
     }
 
     private async Task HandleJumpActivationAsync(string token)
@@ -248,7 +422,22 @@ public sealed partial class App
         }
         catch (OperationCanceledException)
         {
-            ShowExpanded();
+            // Startup outlasted the wait: do not drop the jump token. Re-run the jump
+            // handling once startup completes (or show whatever startup produced).
+            var deferredToken = token;
+            AttachStartupReadyContinuationOnce(
+                "jump:" + deferredToken,
+                ready =>
+                {
+                    if (ready)
+                    {
+                        TryHandleJumpActivation(deferredToken);
+                    }
+                    else
+                    {
+                        ShowExpanded();
+                    }
+                });
             return;
         }
 
@@ -441,10 +630,32 @@ public sealed partial class App
         }
         catch (OperationCanceledException)
         {
-            ShowNavigationLinkFailure();
+            // Startup outlasted the wait: do not drop the link. Handle it once startup
+            // completes, or report the failure if startup itself failed.
+            var deferredAction = action;
+            var deferredLink = link;
+            AttachStartupReadyContinuationOnce(
+                "navigation:" + deferredAction + ":" + deferredLink,
+                ready =>
+                {
+                    if (ready)
+                    {
+                        HandleNavigationLinkWhenReady(deferredAction, deferredLink);
+                    }
+                    else
+                    {
+                        ShowNavigationLinkFailure();
+                    }
+                });
             return;
         }
 
+        HandleNavigationLinkWhenReady(action, link);
+    }
+
+    /// <summary>The navigation handling that runs only once startup has completed.</summary>
+    private void HandleNavigationLinkWhenReady(string action, Uri? link)
+    {
         if (!OAuthProtocolRegistration.HasPackagedIdentity()
             || protocolRegistration?.IsRegistered != true)
         {
@@ -497,7 +708,23 @@ public sealed partial class App
         }
         catch (OperationCanceledException)
         {
-            ready = false;
+            // Startup outlasted the wait: do not drop the sign-in callback. Handle it
+            // once startup completes, or report the failure if startup itself failed.
+            var deferredCallback = callback;
+            AttachStartupReadyContinuationOnce(
+                "protocol:" + deferredCallback,
+                deferredReady =>
+                {
+                    if (deferredReady)
+                    {
+                        _ = HandleProtocolActivationWhenReadyAsync(deferredCallback);
+                    }
+                    else
+                    {
+                        ShowProtocolActivationFailure();
+                    }
+                });
+            return;
         }
 
         if (!ready)
@@ -506,6 +733,12 @@ public sealed partial class App
             return;
         }
 
+        await HandleProtocolActivationWhenReadyAsync(callback);
+    }
+
+    /// <summary>The protocol handling that runs only once startup has completed.</summary>
+    private async Task HandleProtocolActivationWhenReadyAsync(Uri callback)
+    {
         if (!OAuthProtocolRegistration.HasPackagedIdentity()
             || protocolRegistration?.IsRegistered != true
             || !PackagedProtocolActivation.TryParseCallback(callback, out var accepted)
@@ -557,6 +790,9 @@ public sealed partial class App
             switch (jump.Action)
             {
                 case JumpListTokens.JumpAction.Refresh:
+                    // A refresh carries no destination, but a connected reader stranded on
+                    // Welcome still lands on the shell; otherwise it keeps its surface.
+                    window?.ExitWelcomeOnboardingToSignedInShell();
                     OnRefreshRequested();
                     break;
                 case JumpListTokens.JumpAction.Now:
@@ -585,6 +821,7 @@ public sealed partial class App
                     {
                         ShowExpanded();
                         SwitchCar(CarId(cars[jump.CarIndex]));
+                        window?.ExitWelcomeOnboardingToSignedInShell();
                     }
 
                     break;

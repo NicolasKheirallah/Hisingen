@@ -28,9 +28,19 @@ public sealed partial class LogPage
         Refresh();
     }
 
-    private void OnPeriodChoiceClick(object sender, RoutedEventArgs e)
+    // The choice travels in Tag, bound at realization, rather than in the container's
+    // DataContext: live, the radios checked visually but the page state never changed,
+    // so the DataContext pattern in the Click handler was not delivering the choice.
+    // Checked (not Click) is used because SyncChoices re-checks the current choice on
+    // every refresh; the equality guard makes that programmatic check a no-op.
+    private void OnPeriodChoiceChecked(object sender, RoutedEventArgs e)
     {
-        if (sender is not FrameworkElement { DataContext: LogChoice { Value: HistoryPeriod selected } } anchor)
+        if (sender is not FrameworkElement { Tag: HistoryPeriod selected } anchor)
+        {
+            return;
+        }
+
+        if (selected == period)
         {
             return;
         }
@@ -45,9 +55,9 @@ public sealed partial class LogPage
         SelectPeriod(selected);
     }
 
-    private void OnGroupChoiceClick(object sender, RoutedEventArgs e)
+    private void OnGroupChoiceChecked(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: LogChoice { Value: HistoryGroup selected } })
+        if (sender is FrameworkElement { Tag: HistoryGroup selected } && selected != group)
         {
             SelectGroup(selected);
         }
@@ -55,37 +65,102 @@ public sealed partial class LogPage
 
     private void OnCustomRangeOpening(object? sender, object e)
     {
+        // Bounds first: a selection made before them can land outside the recorded span, and
+        // the pickers would clamp (or keep) it against the previous vehicle's limits.
+        var (earliest, latest) = RecordedCustomBounds();
+        ApplyCustomBounds(earliest, latest);
         var now = DateTimeOffset.Now;
-        CustomFromPicker.SelectedDate = customStart ?? now.AddDays(-30);
-        CustomToPicker.SelectedDate = customEnd ?? now;
-        ApplyCustomBounds();
+        CustomFromPicker.SelectedDate = ClampToCustomBounds(
+            customStart ?? now.AddDays(-30), earliest, latest, format.HomeZone);
+        CustomToPicker.SelectedDate = ClampToCustomBounds(
+            customEnd ?? now, earliest, latest, format.HomeZone);
         ValidateCustomRange();
     }
 
     private void OnCustomDatesChanged(DatePicker sender, DatePickerSelectedValueChangedEventArgs args) =>
         ValidateCustomRange();
 
-    /// <summary>
-    /// Bounds come from the stored history rather than a guessed calendar limit. A date outside
-    /// the recorded span is refused with a reason; an empty history keeps every date selectable.
-    /// </summary>
-    private void ApplyCustomBounds()
+    /// <summary>The recorded span in the reader's zone, by calendar date; both ends null when unrecorded.</summary>
+    private (DateTime? Earliest, DateTime? Latest) RecordedCustomBounds()
     {
         var stamps = samples.Select(sample => sample.Timestamp)
             .Concat(trips.Select(trip => trip.EndedAt))
             .Concat(sessions.Select(session => session.StartedAt))
             .ToArray();
-        if (stamps.Length == 0)
+        return CustomBoundsFor(stamps, format.HomeZone);
+    }
+
+    /// <summary>The earliest and latest recorded dates, or nulls when there are no stamps at all.</summary>
+    internal static (DateTime? Earliest, DateTime? Latest) CustomBoundsFor(
+        IReadOnlyList<DateTimeOffset> stamps, TimeZoneInfo zone)
+    {
+        ArgumentNullException.ThrowIfNull(stamps);
+        ArgumentNullException.ThrowIfNull(zone);
+        if (stamps.Count == 0)
         {
-            return;
+            return (null, null);
         }
 
+        return (TimeZoneInfo.ConvertTime(stamps.Min(), zone).Date,
+            TimeZoneInfo.ConvertTime(stamps.Max(), zone).Date);
+    }
+
+    /// <summary>Clamps a date into the recorded span by calendar date; unbounded ends never clamp.</summary>
+    internal static DateTimeOffset ClampToCustomBounds(
+        DateTimeOffset value, DateTime? earliest, DateTime? latest, TimeZoneInfo zone)
+    {
+        ArgumentNullException.ThrowIfNull(zone);
+        var date = TimeZoneInfo.ConvertTime(value, zone).Date;
+        if (earliest is { } first && date < first.Date)
+        {
+            date = first.Date;
+        }
+        else if (latest is { } last && date > last.Date)
+        {
+            date = last.Date;
+        }
+
+        return new DateTimeOffset(date, zone.GetUtcOffset(date));
+    }
+
+    /// <summary>Whether a picked date sits inside the recorded span; a missing date is no violation.</summary>
+    internal static bool CustomDateWithinBounds(
+        DateTimeOffset? date, DateTime? earliest, DateTime? latest, TimeZoneInfo zone)
+    {
+        ArgumentNullException.ThrowIfNull(zone);
+        if (date is null)
+        {
+            return true;
+        }
+
+        var picked = TimeZoneInfo.ConvertTime(date.Value, zone).Date;
+        return (earliest is not { } first || picked >= first.Date)
+            && (latest is not { } last || picked <= last.Date);
+    }
+
+    /// <summary>
+    /// Bounds come from the stored history rather than a guessed calendar limit. An empty
+    /// history resets both pickers to the wide span, so a previous vehicle's bounds cannot
+    /// survive into this one's flyout.
+    /// </summary>
+    private void ApplyCustomBounds(DateTime? earliest, DateTime? latest)
+    {
+        var wideMin = new DateTime(1900, 1, 1);
+        var wideMax = new DateTime(2100, 12, 31);
         try
         {
-            CustomFromPicker.MinYear = TimeZoneInfo.ConvertTime(stamps.Min(), format.HomeZone).DateTime;
-            CustomFromPicker.MaxYear = TimeZoneInfo.ConvertTime(stamps.Max(), format.HomeZone).DateTime;
-            CustomToPicker.MinYear = CustomFromPicker.MinYear;
-            CustomToPicker.MaxYear = CustomFromPicker.MaxYear;
+            // Widen first, so a new span cannot invert against the previous bounds mid-assignment.
+            foreach (var picker in new[] { CustomFromPicker, CustomToPicker })
+            {
+                picker.MinYear = wideMin;
+                picker.MaxYear = wideMax;
+            }
+
+            foreach (var picker in new[] { CustomFromPicker, CustomToPicker })
+            {
+                picker.MinYear = earliest ?? wideMin;
+                picker.MaxYear = latest ?? wideMax;
+            }
         }
         catch (Exception)
         {
@@ -93,15 +168,41 @@ public sealed partial class LogPage
         }
     }
 
-    /// <summary>A range that ends before it starts shows a muted line and keeps Apply off.</summary>
+    /// <summary>
+    /// A range that ends before it starts, or reaches outside the recorded span, shows its
+    /// reason and keeps Apply off.
+    /// </summary>
     private bool ValidateCustomRange()
     {
         var from = CustomFromPicker.SelectedDate;
         var to = CustomToPicker.SelectedDate;
+        var (earliest, latest) = RecordedCustomBounds();
         var ordered = from is null || to is null || from.Value.Date <= to.Value.Date;
-        CustomRangeError.Visibility = ordered ? Visibility.Collapsed : Visibility.Visible;
-        CustomApplyButton.IsEnabled = ordered && from is not null && to is not null;
-        return CustomApplyButton.IsEnabled;
+        var within = CustomDateWithinBounds(from, earliest, latest, format.HomeZone)
+            && CustomDateWithinBounds(to, earliest, latest, format.HomeZone);
+        var valid = ordered && within && from is not null && to is not null;
+        if (!ordered)
+        {
+            CustomRangeError.Text = Text("LogCustomRangeInvalid.Text",
+                "The start date must not be after the end date.");
+            CustomRangeError.Visibility = Visibility.Visible;
+        }
+        else if (!within && earliest is { } first && latest is { } last)
+        {
+            CustomRangeError.Text = string.Format(CultureInfo.CurrentCulture,
+                Text("LogCustomRangeOutside.Text",
+                    "Choose dates within the recorded history ({0} to {1})."),
+                first.ToString("d", CultureInfo.CurrentCulture),
+                last.ToString("d", CultureInfo.CurrentCulture));
+            CustomRangeError.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            CustomRangeError.Visibility = Visibility.Collapsed;
+        }
+
+        CustomApplyButton.IsEnabled = valid;
+        return valid;
     }
 
     private void CustomApplyClick(object sender, RoutedEventArgs e)

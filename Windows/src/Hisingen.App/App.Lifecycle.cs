@@ -89,6 +89,9 @@ public sealed partial class App
             powerWatcher = null;
             panelController?.Close();
             compactPanel?.HidePanel();
+            // The frame debounce may not have fired yet; write it now (never-throw, and the
+            // previously saved frame stays valid if the write fails).
+            window?.FlushPendingWindowFrame();
             window?.CloseForQuit();
             instanceLease?.Dispose();
             instanceLease = null;

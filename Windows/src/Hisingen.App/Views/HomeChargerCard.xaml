@@ -75,7 +75,7 @@
 
             <Grid
                 ColumnSpacing="24"
-                Visibility="{x:Bind FullVisible(IsSummary), Mode=OneWay}">
+                Visibility="{x:Bind FullVisible(IsSummary, ViewModel.IsTibberLiveOnly), Mode=OneWay}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="*" />
@@ -113,20 +113,24 @@
             <StackPanel>
                 <Rectangle
                     Style="{StaticResource HisHairline}"
-                    Visibility="{x:Bind FullVisible(IsSummary), Mode=OneWay}" />
-                <StackPanel Spacing="2" Padding="0,10">
+                    Visibility="{x:Bind FullVisible(IsSummary, ViewModel.IsTibberLiveOnly), Mode=OneWay}" />
+                <StackPanel
+                    Spacing="2"
+                    Padding="0,10"
+                    Visibility="{x:Bind Not(ViewModel.IsTibberLiveOnly), Mode=OneWay}">
                     <TextBlock
                         x:Name="ChargerStateValue"
                         Style="{StaticResource HisValueTextStyle}"
                         FontSize="{x:Bind StateFontSize(IsSummary), Mode=OneWay}"
                         Text="{x:Bind ViewModel.ChargerStateText, Mode=OneWay}"
                         TextWrapping="Wrap"
+                        Visibility="{x:Bind Not(ViewModel.IsTibberLiveOnly), Mode=OneWay}"
                         AutomationProperties.Name="{x:Bind ViewModel.ChargerAutomationName, Mode=OneWay}" />
                     <TextBlock
                         x:Uid="HomeChargerStateLabel"
                         Style="{StaticResource HisLabelTextStyle}"
                         Text="Charger"
-                        Visibility="{x:Bind FullVisible(IsSummary), Mode=OneWay}" />
+                        Visibility="{x:Bind FullVisible(IsSummary, ViewModel.IsTibberLiveOnly), Mode=OneWay}" />
                     <TextBlock
                         Style="{StaticResource HisLabelTextStyle}"
                         Text="{x:Bind ViewModel.ConnectionEvidenceText, Mode=OneWay}"
@@ -152,7 +156,7 @@
                 </StackPanel>
                 <Rectangle
                     Style="{StaticResource HisHairline}"
-                    Visibility="{x:Bind FullVisible(IsSummary), Mode=OneWay}" />
+                    Visibility="{x:Bind FullVisible(IsSummary, ViewModel.IsTibberLiveOnly), Mode=OneWay}" />
             </StackPanel>
 
             <Border
@@ -175,7 +179,7 @@
                 Text="{x:Bind ViewModel.FreshnessText, Mode=OneWay}"
                 Visibility="{x:Bind Visible(ViewModel.HasFreshness), Mode=OneWay}" />
 
-            <StackPanel Spacing="2" Visibility="{x:Bind Visible(ViewModel.HasSolar, ViewModel.HasCarbon), Mode=OneWay}">
+            <StackPanel Spacing="2" Visibility="{x:Bind Visible(ViewModel.HasSolar, ViewModel.HasCarbon, ViewModel.HasTibberLive), Mode=OneWay}">
                 <TextBlock
                     Style="{StaticResource HisLabelTextStyle}"
                     Text="{x:Bind ViewModel.SolarText, Mode=OneWay}"
@@ -186,6 +190,11 @@
                     Text="{x:Bind ViewModel.CarbonText, Mode=OneWay}"
                     TextWrapping="Wrap"
                     Visibility="{x:Bind Visible(ViewModel.HasCarbon), Mode=OneWay}" />
+                <TextBlock
+                    Style="{StaticResource HisLabelTextStyle}"
+                    Text="{x:Bind ViewModel.TibberLiveText, Mode=OneWay}"
+                    TextWrapping="Wrap"
+                    Visibility="{x:Bind Visible(ViewModel.HasTibberLive), Mode=OneWay}" />
             </StackPanel>
 
             <local:NowWrapPanel

@@ -27,6 +27,9 @@ public sealed partial class App
         var fleetVehicle = providers?.Fleet.Selected;
         var volvoFlags = fleetVehicle?.Scope == scope ? fleetVehicle?.VolvoCapabilities : null;
         var rows = new List<CapabilityRow>();
+        // The same capability source the Now snapshot uses, so the matrix and the quick
+        // controls cannot disagree about what this car reported.
+        var nowCapabilities = CapabilitiesOf(reading, scope);
 
         bool Has(string key) => NowTelemetry.Number(reading, key) is not null;
         void Add(VehicleCapability capability, CapabilitySupport support)
@@ -67,9 +70,16 @@ public sealed partial class App
         Assess(VehicleCapability.Locks, Has(NowTelemetry.Locked), CommandCase.Lock, CommandCase.Unlock);
         Assess(VehicleCapability.RemoteUnlock, false, CommandCase.Unlock);
         Assess(VehicleCapability.ReducedGuardLock, false, CommandCase.LockReducedGuard);
-        Assess(VehicleCapability.Trunk, false, CommandCase.UnlockTrunk, CommandCase.OpenTailgate, CommandCase.CloseTailgate);
-        Assess(VehicleCapability.Windows, false, CommandCase.OpenWindows, CommandCase.CloseWindows);
-        Assess(VehicleCapability.HonkAndFlash, false, CommandCase.HonkAndFlash, CommandCase.HonkHorn, CommandCase.FlashLights);
+        Assess(VehicleCapability.Trunk,
+            NowTelemetry.Opening(reading, "tailgate") != DomainOpeningState.Unknown,
+            CommandCase.UnlockTrunk, CommandCase.OpenTailgate, CommandCase.CloseTailgate);
+        Assess(VehicleCapability.Windows,
+            nowCapabilities.Contains(NowCapability.Windows)
+                || NowTelemetry.Openings.Where(key => key.EndsWith("Window", StringComparison.Ordinal)).Any(Has),
+            CommandCase.OpenWindows, CommandCase.CloseWindows);
+        Assess(VehicleCapability.HonkAndFlash,
+            nowCapabilities.Contains(NowCapability.HonkAndFlash),
+            CommandCase.HonkAndFlash, CommandCase.HonkHorn, CommandCase.FlashLights);
         Assess(VehicleCapability.ExteriorStatus, Has(NowTelemetry.Locked) || NowTelemetry.Openings.Any(Has));
         Assess(VehicleCapability.TyrePressureValues, NowTelemetry.Wheels.Any(wheel => Has(NowTelemetry.TyrePressure(wheel))));
         Assess(VehicleCapability.ServiceWarnings, car?.Health is not null || NowTelemetry.Warnings.Any(Has));

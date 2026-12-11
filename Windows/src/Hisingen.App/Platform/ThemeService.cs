@@ -185,7 +185,94 @@ internal static class StartupLog
     /// <summary>Receives each already redacted line, for the file log.</summary>
     public static Action<string>? Sink { get; set; }
 
+    /// <summary>Receives informational lines (for example command successes), for the file log at INFO level.</summary>
+    public static Action<string>? InfoSink { get; set; }
+
+    // Observability thresholds, kept here so the timing sites and their tests share one
+    // definition: a startup phase over a second is marked slow, a UI probe over two seconds
+    // is a stall, and a refresh enrich stage over a quarter second earns a line. A tick
+    // gap over five minutes is a suspend/clock gap, not a diagnosable stall.
+    internal const long SlowStartupPhaseMs = 1_000;
+    internal const long UiStallThresholdMs = 2_000;
+    internal const long UiStallSuspendGapMs = 300_000;
+    internal const long EnrichLogThresholdMs = 250;
+
+    /// <summary>Whether a startup phase delta is slow enough to mark in its milestone line.</summary>
+    internal static bool IsSlowStartupPhase(long deltaMs) => deltaMs > SlowStartupPhaseMs;
+
+    /// <summary>One startup milestone payload: its own delta, the elapsed total, and the slow mark.</summary>
+    internal static string FormatStartupMilestone(long deltaMs, long cumulativeMs) =>
+        FormattableString.Invariant(
+            $"deltaMs={deltaMs} cumulativeMs={cumulativeMs} slow={(IsSlowStartupPhase(deltaMs) ? "true" : "false")}");
+
+    /// <summary>Whether a queued probe waited long enough to count as a UI stall.</summary>
+    internal static bool ShouldLogUiStallQueueDelay(long delayMs) => delayMs > UiStallThresholdMs;
+
+    /// <summary>
+    /// Whether a late timer tick counts as a stall. The suspend-gap cap keeps an overnight
+    /// sleep (one coalesced tick on wake) from being reported as a stall.
+    /// </summary>
+    internal static bool ShouldLogUiStallTickDelay(long delayMs) =>
+        delayMs > UiStallThresholdMs && delayMs <= UiStallSuspendGapMs;
+
+    /// <summary>Whether either stall measurement earns the single ui-stall warning.</summary>
+    internal static bool ShouldLogUiStall(long tickDelayMs, long queueDelayMs) =>
+        ShouldLogUiStallTickDelay(tickDelayMs) || ShouldLogUiStallQueueDelay(queueDelayMs);
+
+    /// <summary>One ui-stall payload with both measurements and the enqueue/run timestamps.</summary>
+    internal static string FormatUiStall(
+        long tickDelayMs, long queueDelayMs, DateTimeOffset enqueuedAt, DateTimeOffset ranAt) =>
+        FormattableString.Invariant(
+            $"tickDelayMs={tickDelayMs} queueDelayMs={queueDelayMs} enqueuedAt={enqueuedAt:O} ranAt={ranAt:O}");
+
+    /// <summary>Whether a refresh enrich stage earns a timing line: faulted, or over the threshold.</summary>
+    internal static bool ShouldLogEnrichDuration(long elapsedMs, bool faulted) =>
+        faulted || elapsedMs > EnrichLogThresholdMs;
+
+    /// <summary>One refresh-enrich payload naming the stage and its duration, never a value.</summary>
+    internal static string FormatEnrichStage(string operation, long elapsedMs, bool faulted) =>
+        FormattableString.Invariant(
+            $"operation={DiagnosticRedaction.Label(operation)} durationMs={elapsedMs} faulted={(faulted ? "true" : "false")}");
+
     public static void Write(string stage, Exception exception)
+    {
+        string line;
+        try
+        {
+            line = BuildExceptionLine(stage, exception);
+        }
+        catch (Exception)
+        {
+            // Formatting the failure must never become one: fall back to a literal line
+            // built without touching the exception or the stage again.
+            line = "StartupLog: diagnostic formatting failed";
+        }
+
+        Emit(line, Sink);
+    }
+
+    /// <summary>Logs a non-error outcome (for example a delivered command) as one sanitized line. Never throws.</summary>
+    public static void Info(string stage, string message)
+    {
+        string line;
+        try
+        {
+            line = string.Join(
+                ": ",
+                nameof(StartupLog),
+                DiagnosticRedaction.Label(stage),
+                "INFO",
+                Sanitize(message));
+        }
+        catch (Exception)
+        {
+            line = "StartupLog: diagnostic formatting failed";
+        }
+
+        Emit(line, InfoSink ?? Sink);
+    }
+
+    private static string BuildExceptionLine(string stage, Exception exception)
     {
         var detail = exception;
         while (detail.InnerException is { } inner)
@@ -193,11 +280,35 @@ internal static class StartupLog
             detail = inner;
         }
 
-        var line = Sanitize(
-            string.Join(": ", nameof(StartupLog), stage, detail.GetType().Name, detail.Message));
+        var message = Sanitize(detail.Message);
+        if (detail is System.Runtime.InteropServices.COMException { HResult: var hresult })
+        {
+            message += $" (0x{hresult:X8})";
+        }
+
+        if (detail.StackTrace is { Length: > 0 } trace)
+        {
+            var frames = trace
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Take(6);
+            message += " @ " + DiagnosticRedaction.Label(string.Join(" | ", frames));
+        }
+
+        // Keep the stage and exception type readable: they are labels, not values that can
+        // carry a token. The message and stack still go through the full value redactor.
+        return string.Join(
+            ": ",
+            nameof(StartupLog),
+            DiagnosticRedaction.Label(stage),
+            DiagnosticRedaction.Label(detail.GetType().Name),
+            message);
+    }
+
+    private static void Emit(string line, Action<string>? sink)
+    {
         try
         {
-            Sink?.Invoke(line);
+            sink?.Invoke(line);
         }
         catch (Exception)
         {

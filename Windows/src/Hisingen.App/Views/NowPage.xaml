@@ -247,6 +247,12 @@
                                 Style="{StaticResource HisLabelTextStyle}"
                                 TextWrapping="Wrap"
                                 Visibility="Collapsed" />
+                            <TextBlock
+                                x:Name="GreetingLine"
+                                Tag="Pii"
+                                Style="{StaticResource HisLabelTextStyle}"
+                                TextWrapping="Wrap"
+                                Visibility="Collapsed" />
                             <TextBlock x:Name="FreshnessLine" Style="{StaticResource HisLabelTextStyle}" />
                             <TextBlock x:Name="StatusLine" Style="{StaticResource HisLabelTextStyle}" />
                         </StackPanel>

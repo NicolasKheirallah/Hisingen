@@ -72,24 +72,31 @@ public sealed partial class MainWindow
             return;
         }
 
-        var sink = new DeliveryRecordingSink(commandSink);
-        var commandRequest = new CommandRequest(
-            request.Command,
-            scope,
-            new Dictionary<string, string>(request.Parameters, StringComparer.Ordinal),
-            PlanCommandFeature(request.Command),
-            request.Command.ToString(),
-            RequiresConfirmation: false,
-            PreviousChargeTarget: PreviousChargeTargetFor(request.Command));
-        plan.SetCommandSending(request.Command);
         try
         {
+            var sink = new DeliveryRecordingSink(commandSink);
+            var commandRequest = new CommandRequest(
+                request.Command,
+                scope,
+                new Dictionary<string, string>(request.Parameters, StringComparer.Ordinal),
+                PlanCommandFeature(request.Command),
+                request.Command.ToString(),
+                RequiresConfirmation: false,
+                PreviousChargeTarget: PreviousChargeTargetFor(request.Command));
+            plan.SetCommandSending(request.Command);
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             var result = await commandRouter.DispatchAsync(
                 commandRequest, ownerVerifier, sink, cancellationToken: timeout.Token);
             CommandCompleted?.Invoke(scope, result, commandRequest);
-            StartupLog.Write("plan-command", new InvalidOperationException(
-                $"command {request.Command} -> {result.Status}"));
+            if (result.Status is not (CommandStatus.Delivered or CommandStatus.Observed))
+            {
+                StartupLog.Write("plan-command", new InvalidOperationException(
+                    $"command {request.Command} -> {result.Status}"));
+            }
+            else
+            {
+                StartupLog.Info("plan-command", $"command {request.Command} -> {result.Status}");
+            }
             if (session?.SelectedScope() == scope)
             {
                 var message = MessageFor(request.Command, result, sink.LastError, sink.LastStage);
@@ -297,20 +304,27 @@ public sealed partial class MainWindow
             return;
         }
 
-        var sink = new DeliveryRecordingSink(commandSink);
-        if (trackControl)
-        {
-            SetControlSending(request.Control, true);
-        }
-
         try
         {
+            var sink = new DeliveryRecordingSink(commandSink);
+            if (trackControl)
+            {
+                SetControlSending(request.Control, true);
+            }
+
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             var result = await commandRouter.DispatchAsync(
                 commandRequest, ownerVerifier, sink, cancellationToken: timeout.Token);
             CommandCompleted?.Invoke(scope, result, commandRequest);
-            StartupLog.Write("command", new InvalidOperationException(
-                $"command {request.Command} -> {result.Status}"));
+            if (result.Status is not (CommandStatus.Delivered or CommandStatus.Observed))
+            {
+                StartupLog.Write("command", new InvalidOperationException(
+                    $"command {request.Command} -> {result.Status}"));
+            }
+            else
+            {
+                StartupLog.Info("command", $"command {request.Command} -> {result.Status}");
+            }
             if (session?.SelectedScope() == scope)
             {
                 Report(MessageFor(request.Command, result, sink.LastError, sink.LastStage));
@@ -327,12 +341,20 @@ public sealed partial class MainWindow
         }
         finally
         {
-            if (trackControl)
+            // Release must not be gated on UI feedback: a throwing SetControlSending(false)
+            // (or SetControlSending(true) failing into the catch above) would otherwise leak
+            // the one-slot gate and refuse every later vehicle command until restart.
+            try
             {
-                SetControlSending(request.Control, false);
+                if (trackControl)
+                {
+                    SetControlSending(request.Control, false);
+                }
             }
-
-            commandDispatchGate.Release();
+            finally
+            {
+                commandDispatchGate.Release();
+            }
         }
     }
 

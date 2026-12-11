@@ -57,14 +57,15 @@ internal sealed class NowControlButtonAutomationPeer : ButtonAutomationPeer, IRa
             return;
         }
 
-        if (!double.IsFinite(value)
-            || value < Minimum
-            || value > Maximum)
+        // Out-of-range requests are ignored, never thrown and never clamped: an adjuster can
+        // only ever ask for a limit inside the range the car advertised (NowLimitAutomation).
+        if (NowLimitAutomation.Requested(value, new IntegerRange((int)Minimum, (int)Maximum))
+            is not { } adjusted)
         {
-            throw new ArgumentOutOfRangeException(nameof(value));
+            return;
         }
 
-        Card.RequestAdjustment(value);
+        Card.RequestAdjustment(adjusted);
     }
 
     internal void RaiseValueChanged(double? previous, double? current)

@@ -63,53 +63,63 @@ public sealed partial class LogPage
         RefreshCharts();
     }
 
+    /// <summary>
+    /// Search, sort and chip filters narrow the lists only. The period totals and charts read
+    /// the range-scoped records, so they must not be rebuilt (or changed) per keystroke.
+    /// </summary>
+    private void RefreshVisibleLists()
+    {
+        visibleSessions = FilterSessions(filteredSessions);
+        visibleTrips = SortTrips(FilterTrips(filteredTrips));
+        BuildRows();
+        RefreshLists();
+    }
+
     private void OnSessionSearchChanged(object sender, TextChangedEventArgs e)
     {
         sessionSearch = SessionSearchBox.Text.Trim();
-        Recompute();
-        Refresh();
+        RefreshVisibleLists();
     }
 
     private void OnTripSearchChanged(object sender, TextChangedEventArgs e)
     {
         tripSearch = TripSearchBox.Text.Trim();
-        Recompute();
-        Refresh();
+        RefreshVisibleLists();
     }
 
     private void OnSessionSearchClear(object sender, RoutedEventArgs e) => SessionSearchBox.Text = string.Empty;
 
     private void OnTripSearchClear(object sender, RoutedEventArgs e) => TripSearchBox.Text = string.Empty;
 
-    private void OnSessionPlaceChipClick(object sender, RoutedEventArgs e) =>
+    private void OnSessionPlaceChipChecked(object sender, RoutedEventArgs e) =>
         SelectChip(sender, ref placeFilter);
 
-    private void OnSessionMonthChipClick(object sender, RoutedEventArgs e) =>
+    private void OnSessionMonthChipChecked(object sender, RoutedEventArgs e) =>
         SelectChip(sender, ref monthFilter);
 
-    private void OnSessionTimeChipClick(object sender, RoutedEventArgs e) =>
+    private void OnSessionTimeChipChecked(object sender, RoutedEventArgs e) =>
         SelectChip(sender, ref timeFilter);
 
-    private void OnSessionPeakChipClick(object sender, RoutedEventArgs e) =>
+    private void OnSessionPeakChipChecked(object sender, RoutedEventArgs e) =>
         SelectChip(sender, ref peakFilter);
 
+    // Checked fires also when SyncChips re-checks the current chip on every rebuild;
+    // the equality guard makes that a no-op. Clearing stays available via the All chip.
     private void SelectChip(object sender, ref string selected)
     {
-        if (sender is not FrameworkElement { DataContext: LogFilterChip chip })
+        if (sender is not FrameworkElement { Tag: string key } || key == selected)
         {
             return;
         }
 
-        selected = chip.Key == selected || chip.Key == "all" ? "all" : chip.Key;
-        Recompute();
-        Refresh();
+        selected = key;
+        RefreshVisibleLists();
     }
 
     private void OnTripSortChanged(object sender, SelectionChangedEventArgs e)
     {
         tripSort = TripSortBox.SelectedIndex;
-        Recompute();
-        Refresh();
+        RefreshVisibleLists();
     }
 
     private void OnExportScopeChanged(object sender, SelectionChangedEventArgs e)
@@ -129,9 +139,9 @@ public sealed partial class LogPage
 
     private void OnSessionRowClick(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: LogSessionRow row } && row.Key.Length > 0)
+        if (sender is FrameworkElement { Tag: string key } && key.Length > 0)
         {
-            selectedSessionId = row.Key;
+            selectedSessionId = key;
             RefreshLists();
         }
     }
@@ -144,30 +154,37 @@ public sealed partial class LogPage
 
     private void OnTripRowClick(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: LogValueRow row } && row.Key.Length > 0)
+        if (sender is FrameworkElement { Tag: string key } && key.Length > 0)
         {
-            selectedTripId = row.Key;
+            selectedTripId = key;
             RefreshLists();
         }
     }
 
-    private void OnTripPurposeClick(object sender, RoutedEventArgs e)
+    private void OnTripPurposeChecked(object sender, RoutedEventArgs e)
     {
         if (selectedTripId.Length == 0
-            || sender is not FrameworkElement { DataContext: LogFilterChip chip })
+            || sender is not FrameworkElement { Tag: string key })
         {
             return;
         }
 
-        if (chip.Key == "clear")
+        // Checked also fires when the detail rebuild re-checks the saved purpose.
+        var current = tripPurposes.GetValueOrDefault(selectedTripId);
+        if (key == current || (key == "clear" && current is null))
+        {
+            return;
+        }
+
+        if (key == "clear")
         {
             tripPurposes.Remove(selectedTripId);
             PersistTripPurpose(selectedTripId, null);
         }
         else
         {
-            tripPurposes[selectedTripId] = chip.Key;
-            PersistTripPurpose(selectedTripId, chip.Key);
+            tripPurposes[selectedTripId] = key;
+            PersistTripPurpose(selectedTripId, key);
         }
 
         RefreshLists();

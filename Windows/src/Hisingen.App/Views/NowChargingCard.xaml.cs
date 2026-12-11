@@ -3,10 +3,13 @@ using Hisingen.Domain;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Shapes;
+using Windows.System;
 
 namespace Hisingen.App.Views;
 
@@ -20,10 +23,31 @@ public sealed partial class NowChargingCard : UserControl
     private bool active;
     private bool reducedMotion;
     private IReadOnlyList<NowChargingCurvePoint>? curve;
+    private IReadOnlyList<NowChargingCurvePoint>? orderedCurve;
+    private double[] curveSeconds = Array.Empty<double>();
+    private int curveScrubIndex = -1;
+    private readonly Line curveCursor = new() { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+    private readonly Border curveCallout = new() { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+    private readonly TextBlock curveCalloutText = new() { FontSize = 11 };
 
     public NowChargingCard()
     {
         InitializeComponent();
+        // The curve previously had no hover readout at all. A transparent background makes
+        // the whole canvas hit-testable (a bare Canvas only receives events over its ink),
+        // and the chart is focusable so arrow keys can scrub it like the Log charts.
+        CurveCanvas.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
+        CurveCanvas.IsTabStop = false;
+        AutomationProperties.SetLiveSetting(CurveCanvas, AutomationLiveSetting.Polite);
+        curveCallout.BorderThickness = new Thickness(1);
+        curveCallout.Padding = new Thickness(5, 3, 5, 3);
+        curveCallout.Child = curveCalloutText;
+        curveCalloutText.TextWrapping = TextWrapping.Wrap;
+        CurveCanvas.PointerMoved += OnCurvePointerMoved;
+        CurveCanvas.PointerPressed += OnCurvePointerPressed;
+        CurveCanvas.PointerExited += OnCurvePointerExited;
+        CurveCanvas.PointerCanceled += OnCurvePointerExited;
+        CurveCanvas.KeyDown += OnCurveKeyDown;
         Loaded += (_, _) => SyncPulse();
         Unloaded += (_, _) => StopPulse();
     }
@@ -43,7 +67,16 @@ public sealed partial class NowChargingCard : UserControl
     {
         HeadingText.Text = heading;
 
-        StatusText.Text = detail.Status?.Trim() ?? string.Empty;
+        // A stale card says so in words, not only in muted colour: the macOS card carries a
+        // "Last known readings" label over the headline whenever its readings are last known.
+        var status = detail.Status?.Trim() ?? string.Empty;
+        if (isStale)
+        {
+            var lastKnown = Text("NowChargingLastKnown", "Last known readings");
+            status = status.Length > 0 ? status + " · " + lastKnown : lastKnown;
+        }
+
+        StatusText.Text = status;
         StatusPanel.Visibility = StatusText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         var power = detail.Metrics.FirstOrDefault(metric => metric.Stat == ChargingStat.Power);
@@ -211,22 +244,48 @@ public sealed partial class NowChargingCard : UserControl
     private void ApplyCurve(IReadOnlyList<NowChargingCurvePoint>? points)
     {
         curve = points;
+        orderedCurve = points?.OrderBy(point => point.At).ToArray();
+        curveScrubIndex = -1;
+        CurveCanvas.IsTabStop = orderedCurve is { Count: >= 2 };
         CurveBlock.Visibility = points is { Count: >= 2 } ? Visibility.Visible : Visibility.Collapsed;
-        CurveLabel.Text = points is { Count: >= 2 }
+        // The polyline plots state of charge; the session's peak power is named in the
+        // label and the accessibility name rather than drawn on the same unlabelled axis.
+        var peak = points?
+            .Where(point => point.PowerKilowatts is { } power && double.IsFinite(power) && power > 0)
+            .Select(point => point.PowerKilowatts!.Value)
+            .DefaultIfEmpty()
+            .Max();
+        var label = points is { Count: >= 2 }
             ? Text("NowChargingCurveLabel", "Charging curve · {0} samples", points.Count)
             : string.Empty;
+        if (label.Length > 0 && peak is > 0)
+        {
+            label += " · " + Text("NowChargingCurvePeak", "Peak {0} kW",
+                peak.Value.ToString("0.#", CultureInfo.CurrentCulture));
+        }
+
+        CurveLabel.Text = label;
+        AutomationProperties.SetName(CurveCanvas,
+            points is { Count: >= 2 }
+                ? Text("NowChargingCurveName", "Charging curve, {0} samples", points.Count)
+                : string.Empty);
         DrawCurve();
     }
 
     private void DrawCurve()
     {
         CurveCanvas.Children.Clear();
+        HideCurveCursorVisuals();
+        curveSeconds = Array.Empty<double>();
         if (curve is not { Count: >= 2 } points || CurveCanvas.ActualWidth <= 0 || CurveCanvas.ActualHeight <= 0)
         {
             return;
         }
 
-        var ordered = points.OrderBy(point => point.At).ToArray();
+        var ordered = orderedCurve is { Count: >= 2 } cached && cached.Count == points.Count
+            ? cached
+            : points.OrderBy(point => point.At).ToArray();
+        orderedCurve = ordered;
         var start = ordered[0].At;
         var end = ordered[^1].At;
         var span = Math.Max(1d, (end - start).TotalSeconds);
@@ -257,8 +316,158 @@ public sealed partial class NowChargingCard : UserControl
             StrokeThickness = 1
         };
         CurveCanvas.Children.Add(baseline);
+        curveSeconds = ordered.Select(point => (point.At - start).TotalSeconds).ToArray();
+        curveCursor.Stroke = Brush("HisingenInkBrush", Colors.Black);
+        curveCursor.StrokeThickness = 1;
+        curveCursor.Opacity = 0.65;
+        curveCallout.Background = Brush("HisingenCanvasBrush", Colors.White);
+        curveCallout.BorderBrush = Brush("HisingenHairlineBrush", Colors.LightGray);
+        curveCalloutText.Foreground = Brush("HisingenInkBrush", Colors.Black);
+        CurveCanvas.Children.Add(curveCursor);
+        CurveCanvas.Children.Add(curveCallout);
         AutomationProperties.SetName(CurveCanvas,
-            Text("NowChargingCurveName", "Charging curve, {0} samples", ordered.Length));
+            Text("NowChargingCurveName", "Charging curve, {0} samples", ordered.Count));
+        if (curveScrubIndex >= 0)
+        {
+            PositionCurveCursor();
+        }
+    }
+
+    private void OnCurvePointerMoved(object sender, PointerRoutedEventArgs e) =>
+        ScrubCurveToX(e.GetCurrentPoint(CurveCanvas).Position.X);
+
+    private void OnCurvePointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (orderedCurve is { Count: >= 2 })
+        {
+            CurveCanvas.Focus(FocusState.Pointer);
+            ScrubCurveToX(e.GetCurrentPoint(CurveCanvas).Position.X);
+            e.Handled = true;
+        }
+    }
+
+    private void OnCurvePointerExited(object sender, PointerRoutedEventArgs e) => HideCurveCursor();
+
+    private void OnCurveKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (orderedCurve is not { Count: >= 2 } points)
+        {
+            return;
+        }
+
+        var from = curveScrubIndex < 0 ? -1 : curveScrubIndex;
+        var next = e.Key switch
+        {
+            VirtualKey.Left or VirtualKey.Up => Math.Max(0, (from < 0 ? points.Count : from) - 1),
+            VirtualKey.Right or VirtualKey.Down => Math.Min(points.Count - 1, from + 1),
+            VirtualKey.PageUp => Math.Max(0, (from < 0 ? points.Count : from) - 10),
+            VirtualKey.PageDown => Math.Min(points.Count - 1, (from < 0 ? -1 : from) + 10),
+            VirtualKey.Home => 0,
+            VirtualKey.End => points.Count - 1,
+            _ => -1
+        };
+        if (next < 0)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        ScrubCurve(next);
+    }
+
+    private void ScrubCurveToX(double x)
+    {
+        if (orderedCurve is not { Count: >= 2 } points || CurveCanvas.ActualWidth <= 0
+            || curveSeconds.Length != points.Count || curveSeconds[^1] <= 0)
+        {
+            return;
+        }
+
+        var seconds = History.HistoryChartRendering.DataValueForPosition(
+            x, 0, CurveCanvas.ActualWidth, 0, curveSeconds[^1]);
+        var index = History.HistoryChartRendering.NearestIndex(curveSeconds, seconds);
+        if (index >= 0)
+        {
+            ScrubCurve(index);
+        }
+    }
+
+    private void ScrubCurve(int index)
+    {
+        if (orderedCurve is not { } points || (uint)index >= (uint)points.Count)
+        {
+            return;
+        }
+
+        if (index == curveScrubIndex && curveCursor.Visibility == Visibility.Visible)
+        {
+            return;
+        }
+
+        curveScrubIndex = index;
+        PositionCurveCursor();
+        AutomationProperties.SetItemStatus(CurveCanvas, curveCalloutText.Text);
+    }
+
+    private void PositionCurveCursor()
+    {
+        if (orderedCurve is not { } points || (uint)curveScrubIndex >= (uint)points.Count
+            || CurveCanvas.ActualWidth <= 0 || CurveCanvas.ActualHeight <= 0
+            || curveSeconds.Length != points.Count)
+        {
+            return;
+        }
+
+        var point = points[curveScrubIndex];
+        var width = CurveCanvas.ActualWidth;
+        var height = CurveCanvas.ActualHeight;
+        var atX = curveSeconds[^1] > 0
+            ? History.HistoryChartRendering.PositionForDataValue(
+                curveSeconds[curveScrubIndex], 0, width, 0, curveSeconds[^1])
+            : 0;
+        var clampedBattery = Math.Clamp(
+            double.IsFinite(point.BatteryPercentage) ? point.BatteryPercentage : 0, 0d, 100d);
+        var atY = height - clampedBattery / 100d * height;
+        curveCursor.X1 = atX;
+        curveCursor.X2 = atX;
+        curveCursor.Y1 = 0;
+        curveCursor.Y2 = height;
+        curveCursor.Visibility = Visibility.Visible;
+        curveCalloutText.Text = CurveReadout(point);
+        curveCallout.MaxWidth = Math.Max(110, width * 0.72);
+        curveCallout.Measure(new Windows.Foundation.Size(Math.Max(110, width), height));
+        var calloutWidth = Math.Max(96, curveCallout.DesiredSize.Width);
+        Canvas.SetLeft(curveCallout, Math.Clamp(atX - calloutWidth / 2, 0, Math.Max(0, width - calloutWidth)));
+        var topMax = Math.Max(4, height - Math.Max(18, curveCallout.DesiredSize.Height));
+        Canvas.SetTop(curveCallout, Math.Clamp(atY - curveCallout.DesiredSize.Height - 7, 4, topMax));
+        curveCallout.Visibility = Visibility.Visible;
+    }
+
+    private static string CurveReadout(NowChargingCurvePoint point)
+    {
+        var text = point.At.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)
+            + " · "
+            + point.BatteryPercentage.ToString("0.#", CultureInfo.CurrentCulture)
+            + "%";
+        if (point.PowerKilowatts is { } power && double.IsFinite(power))
+        {
+            text += " · " + power.ToString("0.#", CultureInfo.CurrentCulture) + " kW";
+        }
+
+        return text;
+    }
+
+    private void HideCurveCursor()
+    {
+        curveScrubIndex = -1;
+        HideCurveCursorVisuals();
+        AutomationProperties.SetItemStatus(CurveCanvas, string.Empty);
+    }
+
+    private void HideCurveCursorVisuals()
+    {
+        curveCursor.Visibility = Visibility.Collapsed;
+        curveCallout.Visibility = Visibility.Collapsed;
     }
 
     private void ApplyHistory(IReadOnlyList<NowChargingSessionRow>? history, bool summary)
@@ -271,7 +480,9 @@ public sealed partial class NowChargingCard : UserControl
         }
 
         var rows = summary ? history.Take(1).ToArray() : history;
-        HistoryLabel.Text = Text("NowChargingHistoryLabel", "Charging history · {0} sessions", history.Count);
+        HistoryLabel.Text = history.Count == 1
+            ? Text("NowChargingHistoryLabelSingular", "Charging history · 1 session")
+            : Text("NowChargingHistoryLabel", "Charging history · {0} sessions", history.Count);
         foreach (var row in rows)
         {
             var parts = new List<string>

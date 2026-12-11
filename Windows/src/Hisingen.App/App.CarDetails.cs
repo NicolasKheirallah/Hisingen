@@ -59,7 +59,7 @@ public sealed partial class App
         var cards = new List<Views.Car.CarInfoCard>();
         var carData = CarDataOf(scope);
         var format = AppDisplayPreferences.CreateFormatPolicy(preferences);
-        var odometer = Number(reading, VolvoProvider.OdometerKey) ?? carData?.Trips?.OdometerKm;
+        var odometer = Number(reading, VolvoProvider.OdometerKey, "odometer") ?? carData?.Trips?.OdometerKm;
         var connectivityHistory = CarConnectivityHistoryOf(scope);
         var airQualityHistory = CarAirQualityHistoryOf(scope);
         if (carData is not null)
@@ -320,9 +320,13 @@ public sealed partial class App
             HandoverTrips = trips,
             OdometerKm = odometer,
             LastReadingAt = reportedAt,
-            BatteryPercent = Number(reading, VolvoProvider.BatteryChargeLevelKey),
-            RangeKm = Number(reading, VolvoProvider.ElectricRangeKey),
-            ChargeTargetPercent = Number(reading, VolvoProvider.TargetChargeLevelKey) is { } target
+            // Shared telemetry under either provider's key: the Volvo names above are the
+            // normalized snapshot keys, while a raw Polestar snapshot carries "battery",
+            // "range" and "targetSoc" (PolestarNowClient). Reading only the Volvo target
+            // key left the Polestar charge-target row unknown despite a reported value.
+            BatteryPercent = Number(reading, VolvoProvider.BatteryChargeLevelKey, "battery"),
+            RangeKm = Number(reading, VolvoProvider.ElectricRangeKey, "range"),
+            ChargeTargetPercent = Number(reading, VolvoProvider.TargetChargeLevelKey, "targetSoc") is { } target
                 ? (int)Math.Round(target) : null,
             ChargingStateName = chargingName,
             ParkingAddress = parkingAddress,
@@ -961,8 +965,13 @@ public sealed partial class App
                     var root = document.RootElement;
                     var note = String(root, "note") ?? string.Empty;
                     var parts = note.Split(" · ", StringSplitOptions.RemoveEmptyEntries);
+                    // The note joins network, signal and wake reason in that order, and the
+                    // network label can itself be "Unknown": a real signal word later in the
+                    // note must win over that earlier placeholder, or every sample reads as
+                    // no signal.
                     var signal = parts.FirstOrDefault(part =>
-                        part is "Poor" or "Good" or "Strong" or "Unknown");
+                            part is "Poor" or "Good" or "Strong")
+                        ?? parts.FirstOrDefault(part => part is "Unknown");
                     var bars = signal switch
                     {
                         "Poor" => 1,
@@ -1070,8 +1079,8 @@ public sealed partial class App
         return new VehicleHealthState(
             car.Powertrain,
             HealthModelOf(car.Label),
-            Number(reading, VolvoProvider.BatteryChargeLevelKey),
-            Number(reading, VolvoProvider.ElectricRangeKey),
+            Number(reading, VolvoProvider.BatteryChargeLevelKey, "battery"),
+            Number(reading, VolvoProvider.ElectricRangeKey, "range"),
             capacity,
             current.FetchedAt,
             car.Build?.ModelYear);
@@ -1296,8 +1305,8 @@ public sealed partial class App
 
         DateTimeOffset At(string key) => ReadingTime(reading, key) ?? reading.FetchedAt;
 
-        if (Number(reading, VolvoProvider.BatteryChargeLevelKey) is not null
-            || Number(reading, VolvoProvider.ElectricRangeKey) is not null)
+        if (Number(reading, VolvoProvider.BatteryChargeLevelKey, "battery") is not null
+            || Number(reading, VolvoProvider.ElectricRangeKey, "range") is not null)
         {
             Observe(SpecificationCategory.Powertrain,
                 At("reportedAtUnixSeconds"));
@@ -1308,7 +1317,7 @@ public sealed partial class App
             Observe(SpecificationCategory.Fluids, At("healthReportedAtUnixSeconds"));
         }
 
-        if (Number(reading, VolvoProvider.OdometerKey) is not null)
+        if (Number(reading, VolvoProvider.OdometerKey, "odometer") is not null)
         {
             Observe(SpecificationCategory.Identity, At("reportedAtUnixSeconds"));
         }

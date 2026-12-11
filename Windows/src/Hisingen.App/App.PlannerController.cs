@@ -455,5 +455,8 @@ public sealed partial class App
 
         public void UpdateKeepAwake(PlannerWindow? window, bool hold) =>
             app.keepAwake?.Update(window, hold, hold);
+
+        public void ReportDiagnostic(Exception exception) =>
+            StartupLog.Write("planner-pass", exception);
     }
 }

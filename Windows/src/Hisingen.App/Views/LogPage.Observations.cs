@@ -32,7 +32,7 @@ public sealed partial class LogPage
                     .Select(item => new LogValueRow(
                         item.Kind == LogObservationKind.Warning
                             ? WarningValueText(item.Value)
-                            : item.Value ?? string.Empty,
+                            : item.Value ?? NotReported,
                         When(item.Timestamp) + " · " + item.Title,
                         item.Note ?? string.Empty))
                     .ToList(),
@@ -77,6 +77,17 @@ public sealed partial class LogPage
                 : Array.Empty<OdometerPoint>();
         var odometerRows = odometer.Select(point =>
             new LogValueRow(format.FormatDistance(point.OdometerKm), When(point.Timestamp))).ToList();
+        // One reading per refresh makes this list unbounded; show the newest fifty (with the
+        // paging note) and keep the covered-distance summaries below reachable.
+        if (odometerRows.Count > 50)
+        {
+            var shown = odometerRows.Skip(odometerRows.Count - 50).ToList();
+            shown.Add(new LogValueRow(
+                "50 / " + odometerRows.Count.ToString(CultureInfo.CurrentCulture),
+                Text("LogPagedRows", "Rows shown"),
+                Text("LogPagedRowsHint", "Older rows are stored; export the full history to read them all.")));
+            odometerRows = shown;
+        }
         if (HistoryInsights.DistanceCovered(odometer) is { } covered)
         {
             odometerRows.Add(new LogValueRow(format.FormatDistance(covered), "Distance covered"));
@@ -112,8 +123,10 @@ public sealed partial class LogPage
 
         var showHealth = GroupIncludes(HistoryGroup.All, HistoryGroup.Status);
         SetObserved("health", showHealth
-            ? observedBySection.GetValueOrDefault("health", new List<LogValueRow>())
-                .Concat(healthRows).ToArray()
+            ? PageRows(
+                observedBySection.GetValueOrDefault("health", new List<LogValueRow>())
+                    .Concat(healthRows).ToList(),
+                50).ToArray()
             : Array.Empty<LogValueRow>());
 
         var audit = context.CommandAudit.Where(item => currentRange.Contains(item.Timestamp))
@@ -172,7 +185,7 @@ public sealed partial class LogPage
         }
 
         SetObserved("audit", GroupIncludes(HistoryGroup.All, HistoryGroup.Status)
-            ? auditRows.ToArray()
+            ? PageRows(auditRows, 50).ToArray()
             : Array.Empty<LogValueRow>());
 
         if (GroupIncludes(HistoryGroup.All, HistoryGroup.Status) && context.Coverage is { } coverage)
@@ -203,7 +216,7 @@ public sealed partial class LogPage
     {
         "Active" => AppStrings.Get("Parity.Active", "Active"),
         "Clear" => AppStrings.Get("Parity.Clear", "Cleared"),
-        _ => value ?? string.Empty
+        _ => value ?? Text("LogNotReported", "Not reported by this vehicle")
     };
 
     /// <summary>
@@ -250,13 +263,20 @@ public sealed partial class LogPage
         _ => true
     };
 
+    /// <summary>
+    /// Every kind is bounded. Battery-level and connectivity echoes are recorded per refresh,
+    /// so an unbounded section renders hundreds of identical rows and stalls the page; the
+    /// paging note names the shown/total counts and the stored rows stay intact.
+    /// </summary>
     private int PageSizeFor(LogObservationKind kind) => kind switch
     {
         LogObservationKind.Warning => warningPageSize,
         LogObservationKind.Activity => activityPageSize,
         LogObservationKind.AirCleaning => airCleaningPageSize,
         LogObservationKind.Fuel => fuelPageSize,
-        _ => int.MaxValue
+        LogObservationKind.Battery or LogObservationKind.Other => 10,
+        LogObservationKind.Health => 25,
+        _ => 25
     };
 
     /// <summary>

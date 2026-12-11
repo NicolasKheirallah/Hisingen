@@ -45,6 +45,10 @@ public sealed partial class MainWindow
         if (!tabStripSizeHooked)
         {
             tabStripSizeHooked = true;
+            // Density keys off the header width, so re-evaluate when the header (window) resizes;
+            // the Auto-sized bar alone does not resize with the window. The bar hook covers
+            // rebuilds where new items change its content width at a fixed window size.
+            HeaderRoot.SizeChanged += (_, _) => UpdateTabStripDensity();
             MainTabs.SizeChanged += (_, _) => UpdateTabStripDensity();
         }
 
@@ -160,12 +164,15 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// P3-35: below the wordmark width the tab strip drops labels and keeps glyph plus the
+    /// P3-35: below 620 DIP of header width the tab strip drops labels and keeps glyph plus the
     /// accessible name, rather than overflowing or hiding surfaces. Settings is unaffected.
+    /// Measured on HeaderRoot (the full window width), not MainTabs: the SelectorBar sits in an
+    /// Auto column and reports only its content width, which stays below the threshold at any
+    /// window size and would pin the strip to icons permanently.
     /// </summary>
     private void UpdateTabStripDensity()
     {
-        var narrow = MainTabs.ActualWidth is > 0 and < 620;
+        var narrow = HeaderRoot.ActualWidth is > 0 and < 620;
         if (narrow == narrowTabStrip)
         {
             return;
@@ -442,6 +449,9 @@ public sealed partial class MainWindow
 
     private void SelectSettings()
     {
+        // Settings is an explicit destination: a connected reader still on Welcome lands
+        // on the shell first, then on Settings, instead of the request no-oping.
+        ExitWelcomeOnboardingToSignedInShell();
         if (settingsPage is null)
         {
             return;
@@ -629,6 +639,10 @@ public sealed partial class MainWindow
         {
             return;
         }
+
+        // A delegated compact tab is a navigation request: a connected reader still on
+        // Welcome lands on the shell first, then on the requested tab.
+        ExitWelcomeOnboardingToSignedInShell();
 
         if (TabRef.FromStorageKey(storageKey) is { } tab)
         {
@@ -1028,8 +1042,85 @@ public sealed partial class MainWindow
         }
     }
 
+    /// <summary>True when navigation must leave welcome onboarding for the signed-in shell:
+    /// the welcome page is showing (not the post-sign-in setup pass), an account is
+    /// connected, and no explicit sign-in attempt is in flight whose callback is pending.
+    /// An explicit sign-in keeps its page; completing it lands on the shell by itself.</summary>
+    internal static bool ShouldExitWelcomeOnboarding(
+        bool onboardingActive, bool welcomePageShowing, bool setupPassShowing,
+        bool signedIn, bool signInInProgress) =>
+        onboardingActive && welcomePageShowing && !setupPassShowing && signedIn && !signInInProgress;
+
+    private bool SignedInForOnboardingExit =>
+        session?.SelectedScope() is not null
+        || lastNowSnapshot?.IsSignedIn == true
+        || settingsServices?.Accounts.Count > 0;
+
+    private bool SignInInProgressForOnboardingExit =>
+        onboardingFlow?.Flow.ConnectRequested == true
+        || interactiveSignIn?.HasPending == true
+        || volvoSignIn?.HasPending == true;
+
+    /// <summary>Leaves welcome onboarding for the shell when a connected account makes the
+    /// welcome/sign-in surface the wrong landing place, recording completion so the next
+    /// launch composes the shell directly. Returns false when onboarding should stay: no
+    /// account, the setup pass, or an in-flight explicit sign-in.</summary>
+    internal bool ExitWelcomeOnboardingToSignedInShell()
+    {
+        if (!ShouldExitWelcomeOnboarding(
+                onboardingActive, welcomePage is not null, setupPassPage is not null,
+                SignedInForOnboardingExit, SignInInProgressForOnboardingExit))
+        {
+            return false;
+        }
+
+        try
+        {
+            preferences?.Set(PreferenceKeys.OnboardingComplete, true);
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("onboarding-complete", exception);
+        }
+
+        onboardingAwaitingDiscovery = false;
+        FinishOnboarding();
+        if (surfaceTabs.Count == 0)
+        {
+            ComposePages();
+        }
+
+        return true;
+    }
+
+    /// <summary>Routes a destination-less activation to Now when an account is connected:
+    /// exits welcome onboarding first (composing the shell selects Now), otherwise selects
+    /// Now in the existing shell. Never enters onboarding or sign-in.</summary>
+    internal void ShowSignedInShellForActivation()
+    {
+        if (DispatcherQueue is { } queue && !queue.HasThreadAccess)
+        {
+            queue.TryEnqueue(ShowSignedInShellForActivation);
+            return;
+        }
+
+        if (ExitWelcomeOnboardingToSignedInShell())
+        {
+            return;
+        }
+
+        if (!onboardingActive)
+        {
+            SelectSurface(ViewSurface.Now);
+        }
+    }
+
     private void SelectSurface(ViewSurface surface)
     {
+        // A surface request is an explicit destination: a connected reader still on
+        // Welcome lands on the shell first, then on the requested surface, instead of
+        // the request no-oping against the not-yet-composed tab bar.
+        ExitWelcomeOnboardingToSignedInShell();
         if (surfaceTabs.TryGetValue(surface, out var item))
         {
             MainTabs.SelectedItem = item;

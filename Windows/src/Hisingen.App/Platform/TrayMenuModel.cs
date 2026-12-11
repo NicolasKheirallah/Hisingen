@@ -121,10 +121,21 @@ public sealed record TrayMenuModel(
     IReadOnlyList<TrayCommandGroup> CommandGroups,
     IReadOnlyList<TrayFleetEntry> Fleet,
     IReadOnlyList<TrayDormantBrand> DormantBrands,
-    string? SignInHint = null)
+    string? SignInHint = null,
+    bool CompactPanelVisible = false,
+    string? CompactPanelLabel = null)
 {
     public static TrayMenuModel Empty { get; } =
         new([], [], []);
+
+    /// <summary>
+    /// The fixed compact-panel row is a toggle: it reads as an open while the panel is
+    /// hidden and as a close while the panel is visible. The host rebuilds this model on
+    /// every menu open, so the label follows the live visibility instead of the value the
+    /// tray icon was constructed with.
+    /// </summary>
+    public static string CompactToggleLabel(bool compactVisible, string openLabel, string closeLabel) =>
+        compactVisible ? closeLabel : openLabel;
 
     public IEnumerable<TrayCommandRequest> AllCommands => CommandGroups.SelectMany(group => group.Rows);
 }

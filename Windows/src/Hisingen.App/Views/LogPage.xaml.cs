@@ -115,9 +115,12 @@ public sealed partial class LogPage : Page
         double DistanceKm,
         bool HasKnownEnergy,
         double? DrivingKwhPer100Km,
-        string? Currency)
+        string? Currency,
+        double? PricedCost = null)
     {
-        public double? AverageRate => Cost is { } total && PricedKwh > 0 ? total / PricedKwh : null;
+        /// <summary>Cost over priced energy. A priced session with no attributed energy (a charger
+        /// total alone) counts toward the cost total, never toward this rate's numerator.</summary>
+        public double? AverageRate => PricedCost is { } priced && PricedKwh > 0 ? priced / PricedKwh : null;
     }
 
     public LogPage()
@@ -316,7 +319,11 @@ public sealed partial class LogPage : Page
         Refresh();
     }
 
-    private bool Composed(TabItemId item) => composition.Shows(item, TabRef.History);
+    /// <summary>
+    /// A card draws only when the reader placed it on the Log tab and did not switch it off.
+    /// Checking the switch alone left removed cards visible; PlanPage gates the same way.
+    /// </summary>
+    private bool Composed(TabItemId item) => LogCompositionPlan.IsComposed(composition, item);
 
     private static FormatPolicy CreateFormat() =>
         new(LocaleCatalog.Resolve(CultureInfo.CurrentUICulture.Name));
