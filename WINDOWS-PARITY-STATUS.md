@@ -205,8 +205,10 @@ providers PASS (deterministic), changelog/docs PASS.
 - **REL-02 PASS:** hosted `windows.yml` dispatch run 48834939557 completed **success** on `b9e556be`
   (2026-12-11; manual dispatch, so the push-triggered auto-release chain was not engaged). Earlier
   dispatched runs 48821148146 (localization literals) and 48823225920 (parity x64 host) failed on the
-  defects those runs exposed; both are fixed and covered by the green run. (Run 48831133525 was
-  cancelled by the lead mid-packaging after its validate step had already passed.)
+  defects those runs exposed; both are fixed and covered by the green run. A re-dispatch on the
+  tailgate-fix HEAD `dde0c27d` (run 48882700327) also completed **success**, covering the current
+  code tree exactly. (Run 48831133525 was cancelled by the lead mid-packaging after its validate
+  step had already passed.)
 - **REL-03/05/06/08 BLOCKED on external inputs:** no production certificate, timestamp/feed host,
   ARM64 hardware or real Store/winget identity is available. README has the Windows build section
   and names the signed package as pending.
