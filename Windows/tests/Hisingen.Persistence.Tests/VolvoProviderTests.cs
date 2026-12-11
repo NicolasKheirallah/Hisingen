@@ -983,6 +983,81 @@ public sealed class VolvoProviderTests
     }
 
     [TestMethod]
+    public async Task ErrorDescriptionMentioningExpiredTokenDoesNotPurgeTheStoredReadGrant()
+    {
+        var reports = new List<Exception>();
+        var provider = NewProvider(out var transport, out var credentials, out _, reports.Add);
+        var readSlot = new CredentialScope("volvo", Account, CredentialGrant.Read);
+        credentials.Write(readSlot, "fixture-refresh-token-not-real");
+        transport.Set("/oauth/token", new VolvoHttpResponse(400,
+            """{"error":"temporarily_unavailable","error_description":"expired_token mentioned here"}"""));
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            provider.ReadTelemetryDetailedAsync(new VolvoRequestScope(Account, FixtureVin)));
+
+        Assert.IsNotNull(credentials.Read(readSlot),
+            "Only the OAuth error field decides a dead grant; a substring in the description must not purge.");
+        Assert.AreEqual(0, reports.Count);
+    }
+
+    [TestMethod]
+    public async Task MalformedTokenErrorBodyDoesNotPurgeTheStoredReadGrant()
+    {
+        var reports = new List<Exception>();
+        var provider = NewProvider(out var transport, out var credentials, out _, reports.Add);
+        var readSlot = new CredentialScope("volvo", Account, CredentialGrant.Read);
+        credentials.Write(readSlot, "fixture-refresh-token-not-real");
+        transport.Set("/oauth/token", new VolvoHttpResponse(400, "not json: expired_token"));
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            provider.ReadTelemetryDetailedAsync(new VolvoRequestScope(Account, FixtureVin)));
+
+        Assert.IsNotNull(credentials.Read(readSlot),
+            "An unparseable body carries no field-exact dead-grant code and must not purge.");
+        Assert.AreEqual(0, reports.Count);
+    }
+
+    [TestMethod]
+    public async Task ExpiredTokenPurgeReportsTheOAuthCodeOnly()
+    {
+        var reports = new List<Exception>();
+        var provider = NewProvider(out var transport, out var credentials, out _, reports.Add);
+        var readSlot = new CredentialScope("volvo", Account, CredentialGrant.Read);
+        credentials.Write(readSlot, "fixture-refresh-token-not-real");
+        transport.Set("/oauth/token", new VolvoHttpResponse(400,
+            """{"error":"expired_token","error_description":"secret-body-marker"}"""));
+
+        await Assert.ThrowsExactlyAsync<VolvoSignInRequiredException>(() =>
+            provider.ReadTelemetryDetailedAsync(new VolvoRequestScope(Account, FixtureVin)));
+
+        Assert.IsNull(credentials.Read(readSlot));
+        Assert.AreEqual(1, reports.Count);
+        StringAssert.Contains(reports[0].Message, "volvo-dead-grant");
+        StringAssert.Contains(reports[0].Message, "oauth:expired_token");
+        Assert.IsFalse(
+            reports[0].Message.Contains("fixture-refresh-token-not-real", StringComparison.Ordinal),
+            "The purge report must never carry the stored token value.");
+        Assert.IsFalse(
+            reports[0].Message.Contains("secret-body-marker", StringComparison.Ordinal),
+            "The purge report must never carry the error body beyond the validated code.");
+    }
+
+    [TestMethod]
+    public async Task ExpiredTokenPurgeStillThrowsSignInRequiredWhenTheReportCallbackThrows()
+    {
+        var provider = NewProvider(out var transport, out var credentials, out _,
+            _ => throw new InvalidOperationException("Diagnostic sink failed."));
+        var readSlot = new CredentialScope("volvo", Account, CredentialGrant.Read);
+        credentials.Write(readSlot, "fixture-refresh-token-not-real");
+        transport.Set("/oauth/token", new VolvoHttpResponse(400, """{"error":"expired_token"}"""));
+
+        await Assert.ThrowsExactlyAsync<VolvoSignInRequiredException>(() =>
+            provider.ReadTelemetryDetailedAsync(new VolvoRequestScope(Account, FixtureVin)));
+
+        Assert.IsNull(credentials.Read(readSlot));
+    }
+
+    [TestMethod]
     public async Task AReadOnlyVolvoSignInDiscoversAndSendsClimateWithoutACommandGrant()
     {
         var provider = NewProvider(out var transport, out var store, out _);
@@ -1161,12 +1236,14 @@ public sealed class VolvoProviderTests
     }
 
     private static VolvoProvider NewProvider(
-        out FakeTransport transport, out InMemoryCredentialStore credentials, out TokenLifecycle lifecycle)
+        out FakeTransport transport, out InMemoryCredentialStore credentials, out TokenLifecycle lifecycle,
+        Action<Exception>? report = null)
     {
         transport = new FakeTransport();
         credentials = new InMemoryCredentialStore();
         lifecycle = new TokenLifecycle(new TokenLifecycle.Policy(_ => 300, TimeSpan.Zero));
-        return new VolvoProvider(transport, credentials, lifecycle, () => Now, fixtureMode: true);
+        return new VolvoProvider(transport, credentials, lifecycle, () => Now, fixtureMode: true,
+            report: report);
     }
 
     private static async Task<(VolvoSignInRequest SignIn, VolvoAccount Account)> SignInAsync(

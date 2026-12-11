@@ -56,6 +56,11 @@ public sealed class PolestarProviderException(string message, int statusCode = 0
 
     /// <summary>True when only a new sign-in can recover: no grant, or one the server retired.</summary>
     public bool RequiresSignIn { get; init; }
+
+    /// <summary>The OAuth `error` code parsed field-exactly from the token-endpoint body that
+    /// retired the grant, when the provider parsed one. Internal plumbing so the purge site
+    /// can report the code stage-only; the code is validated before any diagnostic use.</summary>
+    internal string? OAuthErrorCode { get; init; }
 }
 
 /// <summary>The fixed endpoints the adapter depends on, gathered in one place so a provider
@@ -1001,6 +1006,24 @@ public sealed class PolestarProvider
         }
     }
 
+    /// <summary>Reports a purged dead grant stage-only. The message carries the parsed OAuth
+    /// error <em>code</em> validated against the known dead set, never the body or a token
+    /// value; a throwing callback never masks the sign-in-required outcome.</summary>
+    private void ReportDeadGrant(string? code)
+    {
+        try
+        {
+            report?.Invoke(new InvalidOperationException(
+                $"polestar-dead-grant: oauth:{SafeOAuthErrorCode(code)}"));
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    private static string SafeOAuthErrorCode(string? code) =>
+        code is "invalid_grant" or "expired_token" ? code : "unparseable";
+
     private static DateTimeOffset NextUtcMidnight(DateTimeOffset now) =>
         new(now.UtcDateTime.Date.AddDays(1), TimeSpan.Zero);
 
@@ -1447,6 +1470,7 @@ public sealed class PolestarProvider
         }
         catch (PolestarProviderException exception) when (exception.RequiresSignIn)
         {
+            var purged = false;
             lock (gate)
             {
                 // The server retired this grant. Drop it, unless a newer sign-in owns the slot.
@@ -1454,7 +1478,13 @@ public sealed class PolestarProvider
                 {
                     unstored.Remove(slot);
                     credentials.Delete(slot);
+                    purged = true;
                 }
+            }
+
+            if (purged)
+            {
+                ReportDeadGrant(exception.OAuthErrorCode);
             }
 
             throw;
@@ -1504,12 +1534,14 @@ public sealed class PolestarProvider
         var response = await PostAsync(
             new Uri(PolestarEndpoints.Token), Form(fields), FormHeaders(), cancellationToken)
             .ConfigureAwait(false);
-        if (response.StatusCode is 400 or 401 && IsInvalidGrant(response.Body))
+        var oauthErrorCode = ParseOAuthErrorCode(response.Body);
+        if (response.StatusCode is 400 or 401 && oauthErrorCode == "invalid_grant")
         {
             throw new PolestarProviderException(
                 "The Polestar sign-in has expired. Sign in again.", response.StatusCode)
             {
-                RequiresSignIn = true
+                RequiresSignIn = true,
+                OAuthErrorCode = oauthErrorCode
             };
         }
 
@@ -3062,19 +3094,27 @@ public sealed class PolestarProvider
         }
     }
 
-    private static bool IsInvalidGrant(string body)
+    /// <summary>The OAuth `error` member of a token-endpoint body (RFC 6749 section 5.2), or
+    /// null when the body is unparseable or carries no such string field. Mirrors macOS
+    /// `OAuthErrorBody.code`: only the top-level field counts, never a description.</summary>
+    private static string? ParseOAuthErrorCode(string body)
     {
         try
         {
             using var document = JsonDocument.Parse(body);
-            return document.RootElement.ValueKind == JsonValueKind.Object
-                && document.RootElement.TryGetProperty("error", out var error)
-                && error.ValueKind == JsonValueKind.String
-                && error.GetString() == "invalid_grant";
+            if (document.RootElement.ValueKind != JsonValueKind.Object
+                || !document.RootElement.TryGetProperty("error", out var error)
+                || error.ValueKind != JsonValueKind.String)
+            {
+                return null;
+            }
+
+            var code = error.GetString();
+            return string.IsNullOrEmpty(code) ? null : code;
         }
         catch (JsonException)
         {
-            return false;
+            return null;
         }
     }
 

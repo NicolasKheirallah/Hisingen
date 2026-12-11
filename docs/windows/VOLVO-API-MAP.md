@@ -444,15 +444,16 @@ Each gap states the Windows behaviour first, with the macOS counterpart second.
   `accepted` when no outcome token is present
   (`Sources/Hisingen/Services/API/VolvoAPI.swift:343`), and includes the ready-to-unlock
   countdown (`Sources/Hisingen/Services/API/VolvoAPI.swift:331`).
-- **G6 — Dead-grant classification is narrower on Windows.** Windows deletes the stored
-  read grant only when a failed refresh body contains `invalid_grant`
-  (`Windows/src/Hisingen.Persistence/Providers/VolvoProvider.cs:1496`); other token
-  failures surface as a generic HTTP error
-  (`Windows/src/Hisingen.Persistence/Providers/VolvoProvider.cs:1683`). macOS treats both
-  `invalid_grant` and `expired_token` as dead (`Sources/Hisingen/Services/API/OAuthErrorBody.swift:8`),
-  purges the stored token (`Sources/Hisingen/Services/API/VolvoAPI.swift:575`), and
+- **G6 — Dead-grant classification (field-exact since the 2026-12-11 hardening).** Windows now
+  deletes the stored read grant only when a failed refresh body's top-level `error` field is
+  exactly `invalid_grant` or `expired_token`
+  (`Windows/src/Hisingen.Persistence/Providers/VolvoProvider.cs:1671`), and logs the parsed code
+  (`volvo-dead-grant: oauth:<code>`) at purge time; Polestar logs `polestar-dead-grant` likewise.
+  This matches the macOS dead set (`Sources/Hisingen/Services/API/OAuthErrorBody.swift:8`) and its
+  purge (`Sources/Hisingen/Services/API/VolvoAPI.swift:575`). Still Windows-narrower: macOS
   distinguishes `invalid_client`/`unauthorized_client` as rejected app credentials
-  (`Sources/Hisingen/Services/API/VolvoAPI.swift:601`).
+  (`Sources/Hisingen/Services/API/VolvoAPI.swift:601`), which Windows still surfaces generically.
+  (Earlier revision of this map described the pre-hardening substring match on `invalid_grant` only.)
 - **G7 — Split read/write grants are Windows-only.** Windows demands a separate write
   grant (its own sign-in, userinfo subject binding and per-command refresh) for every
   Volvo command except climate (`Windows/src/Hisingen.Persistence/Providers/VolvoProvider.cs:537`,

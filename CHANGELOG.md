@@ -986,6 +986,8 @@ All notable changes to Hisingen are documented in this file. The project follows
   key fields now resolve through proper string resources in all 15 locales (English fallback
   where translations are pending), and the localization literal audit passes clean again.
 
+- **A dead Volvo or Polestar grant is now matched on the OAuth error field and reported by code only.** The Volvo refresh purge no longer treats a dead-grant code mentioned anywhere in the response body as fatal, matching the field-exact macOS classification, and both providers now report a purged grant with its validated OAuth error code and nothing from the response body or the stored token.
+
 ### Removed
 
 - **Preference settings that nothing read have been removed.** The Volvo session-identity and notification-convenience descriptors, the unreachable demo-vehicle persist guard, and the never-used unconfigured Home Assistant client had no consumers; removing them keeps the settings catalog honest about what a switch or key does.

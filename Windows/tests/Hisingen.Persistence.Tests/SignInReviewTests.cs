@@ -177,6 +177,53 @@ public sealed class SignInReviewTests
     }
 
     [TestMethod]
+    public async Task APurgedPolestarGrantReportsTheOAuthCodeOnly()
+    {
+        var reports = new List<Exception>();
+        var store = new InMemoryCredentialStore();
+        store.Write(PolestarSlot("account-1"), "refresh-0-secret-marker");
+        var provider = Polestar(store,
+            (_, _) => PolestarHttpResponse.Json(400,
+                "{\"error\":\"invalid_grant\",\"error_description\":\"secret-body-marker\"}"),
+            report: reports.Add);
+
+        var failure = await Assert.ThrowsExactlyAsync<PolestarProviderException>(
+            () => provider.DiscoverAsync("account-1"));
+
+        Assert.IsTrue(failure.RequiresSignIn);
+        Assert.IsNull(store.Read(PolestarSlot("account-1")));
+        Assert.AreEqual(1, reports.Count);
+        StringAssert.Contains(reports[0].Message, "polestar-dead-grant");
+        StringAssert.Contains(reports[0].Message, "oauth:invalid_grant");
+        Assert.IsFalse(
+            reports[0].Message.Contains("refresh-0-secret-marker", StringComparison.Ordinal),
+            "The purge report must never carry the stored token value.");
+        Assert.IsFalse(
+            reports[0].Message.Contains("secret-body-marker", StringComparison.Ordinal),
+            "The purge report must never carry the error body beyond the validated code.");
+    }
+
+    [TestMethod]
+    public async Task PolestarErrorDescriptionMentioningInvalidGrantDoesNotPurgeTheGrant()
+    {
+        var reports = new List<Exception>();
+        var store = new InMemoryCredentialStore();
+        store.Write(PolestarSlot("account-1"), "refresh-0");
+        var provider = Polestar(store,
+            (_, _) => PolestarHttpResponse.Json(400,
+                "{\"error\":\"temporarily_unavailable\",\"error_description\":\"invalid_grant mentioned\"}"),
+            report: reports.Add);
+
+        var failure = await Assert.ThrowsExactlyAsync<PolestarProviderException>(
+            () => provider.DiscoverAsync("account-1"));
+
+        Assert.IsFalse(failure.RequiresSignIn);
+        Assert.AreEqual("refresh-0", store.Read(PolestarSlot("account-1")),
+            "Only the OAuth error field decides a dead grant; a substring in the description must not purge.");
+        Assert.AreEqual(0, reports.Count);
+    }
+
+    [TestMethod]
     public async Task AnOtherPolestarTokenFailureKeepsTheGrant()
     {
         var store = new InMemoryCredentialStore();
@@ -412,10 +459,11 @@ public sealed class SignInReviewTests
     private static PolestarProvider Polestar(
         IProtectedCredentialStore store,
         Func<Uri, string?, PolestarHttpResponse> respond,
-        List<string>? bearers = null) =>
+        List<string>? bearers = null,
+        Action<Exception>? report = null) =>
         new(new PolestarFake(respond, bearers), store,
             new TokenLifecycle(new TokenLifecycle.Policy(_ => 60, TimeSpan.Zero)), () => Now,
-            callbacks: new OAuthCallbackAuthority(() => Now));
+            callbacks: new OAuthCallbackAuthority(() => Now), report: report);
 
     private static string VolvoTokenJson(string access, string refresh) => JsonSerializer.Serialize(
         new { access_token = access, refresh_token = refresh, expires_in = 3600 });

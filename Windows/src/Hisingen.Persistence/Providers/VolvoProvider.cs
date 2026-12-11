@@ -1543,6 +1543,24 @@ public sealed class VolvoProvider
         }
     }
 
+    /// <summary>Reports a purged dead read grant stage-only. The message carries the parsed
+    /// OAuth error <em>code</em> validated against the known dead set, never the body or a
+    /// token value; a throwing callback never masks the sign-in-required outcome.</summary>
+    private void ReportDeadGrant(string? code)
+    {
+        try
+        {
+            report?.Invoke(new InvalidOperationException(
+                $"volvo-dead-grant: oauth:{SafeOAuthErrorCode(code)}"));
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    private static string SafeOAuthErrorCode(string? code) =>
+        code is "invalid_grant" or "expired_token" ? code : "unparseable";
+
     public bool HasUnstoredGrant(string accountId, CredentialGrant grant)
     {
         accountId = CanonicalAccount(accountId);
@@ -1648,17 +1666,25 @@ public sealed class VolvoProvider
             .ConfigureAwait(false);
         // Dead grants (invalid_grant / expired_token, the macOS OAuthErrorBody set) purge
         // the stored read grant; other token errors keep it and surface generically below.
-        if (!IsSuccess(response)
-            && (response.JsonBody?.Contains("invalid_grant", StringComparison.OrdinalIgnoreCase) == true
-                || response.JsonBody?.Contains("expired_token", StringComparison.OrdinalIgnoreCase) == true))
+        // The match is field-exact on the OAuth `error` member: a dead-grant code mentioned
+        // only in a description, or in an unparseable body, never purges the grant.
+        var deadGrantCode = IsSuccess(response) ? null : DeadGrantCode(response.JsonBody);
+        if (deadGrantCode is not null)
         {
+            var purged = false;
             lock (gate)
             {
                 if (epoch == capturedEpoch)
                 {
                     unstored.Remove(slot.AccountId);
                     credentials.Delete(slot);
+                    purged = true;
                 }
+            }
+
+            if (purged)
+            {
+                ReportDeadGrant(deadGrantCode);
             }
 
             throw new VolvoSignInRequiredException();
@@ -2412,6 +2438,28 @@ public sealed class VolvoProvider
             return null;
         }
     }
+
+    /// <summary>The OAuth `error` member of a token-endpoint body (RFC 6749 section 5.2), or
+    /// null when the body is unparseable or carries no such string field. Mirrors macOS
+    /// `OAuthErrorBody.code`: only the top-level field counts, never a description.</summary>
+    private static string? ParseOAuthErrorCode(string? json)
+    {
+        using var document = TryParse(json);
+        if (document is null || document.RootElement.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var code = ReadString(document.RootElement, "error");
+        return string.IsNullOrEmpty(code) ? null : code;
+    }
+
+    /// <summary>The parsed code when it names a permanently dead grant (the macOS
+    /// `OAuthErrorBody.deadGrantCodes` set), else null so the stored grant is kept.</summary>
+    private static string? DeadGrantCode(string? json) =>
+        ParseOAuthErrorCode(json) is { } code && code is "invalid_grant" or "expired_token"
+            ? code
+            : null;
 
     private static JsonElement Payload(JsonElement root) =>
         root.ValueKind == JsonValueKind.Object && root.TryGetProperty("data", out var data)

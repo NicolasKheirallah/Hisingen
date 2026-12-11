@@ -17,7 +17,7 @@ working checkpoint, not a release claim.
 - P1 wave 2 is committed at `36f6290c`; review fixes and live-account probes are included.
 - Build lane: `Windows/scripts/build-lane.ps1 -WaitSeconds 1800 -Command dotnet -CommandArguments @(...)`.
 - Local SDK note: the system `dotnet` currently resolves an incomplete 11.0.100 while `Windows/global.json` pins it. Use `C:\Users\Nicol\.dotnet\dotnet.exe` (10.0.404) from a directory outside the repository, or temporarily point `global.json` at 10.0.404 with `"test": {"runner": "Microsoft.Testing.Platform"}`, then restore it. Do not commit the temporary pin.
-- P0 gate: `Windows/scripts/parity-regression.ps1` (55 Domain + 204 Persistence vectors at this checkpoint).
+- P0 gate: `Windows/scripts/parity-regression.ps1` (55 Domain + 212 Persistence vectors at this checkpoint).
 
 ## P0 — verified at the checkpoint
 
@@ -160,13 +160,13 @@ providers PASS (deterministic), changelog/docs PASS.
 | Release x64 build via `validate-ci.ps1 -Unsigned` (fixture configuration) | 0 warnings, 0 errors; ARM64 app compile also 0/0 |
 | App tests | 548/548 passed |
 | Domain tests | 1015/1015 passed |
-| Persistence tests | 1667 passed, 5 skipped (4 live probes + Volvo interactive probe, inconclusive without live code vars), 0 failed |
+| Persistence tests | 1673 passed, 5 skipped (4 live probes + Volvo interactive probe, inconclusive without live code vars), 0 failed |
 | Changelog fragments | 294 assembled into `## [3.1.3] - 2026-12-11`; checker OK (1 other-writer fragment pending) |
 | Docs links | `python Scripts/check-docs-links.py`: 107 files OK |
 | Localization resources | `python Scripts/check-localization.py`: key parity, uniqueness and untranslated ratchet passed |
 | Literal audit | `python Scripts/verify-windows-l10n.py`: **PASS**, 339 discovered literals are all in the reviewed baseline, 0 new; the new copy is keyed and the baseline only shrank |
 | Formatting | `dotnet format --verify-no-changes --severity warn`: pass (workspace-load warning only) |
-| P0 gate | Domain 55/55, Persistence 204/204 |
+| P0 gate | Domain 55/55, Persistence 212/212 |
 | Live probes | Polestar, Tibber, NexBlue and Perific 4/4 passed; Volvo interactive probe inconclusive without live PKCE code/verifier inputs |
 
 ## Remaining, blocked and reviewed
@@ -194,13 +194,13 @@ providers PASS (deterministic), changelog/docs PASS.
 - **REL-01 PASS, now executed locally:** `.github/workflows/windows.yml` runs `validate-ci.ps1 -Unsigned`,
   which runs the fixture build, `dotnet format --verify-no-changes`, all three test assemblies
   including `Hisingen.App.Tests` at enforced succeeded-test floors (App 548, Domain 1015,
-  Persistence 1667), executes the P0 parity gate (55/204) against the just-built binaries, publishes
+  Persistence 1673), executes the P0 parity gate (55/212) against the just-built binaries, publishes
   the x64 standalone package (help/launch smoke passed) and compiles the app for ARM64. The ARM64
   step restores/builds `Hisingen.App.csproj` only: the x64-only test projects' lock files carry no
   win-arm64 RID, so a whole-solution ARM64 locked restore fails NU1004. A full local
   `validate-ci.ps1 -Unsigned` run exited 0 on the 2026-12-11 07:10 tree; on the final tree the
   identical sequence minus publish/launch-smoke (stopped per user live-testing order) passes:
-  build 0/0, format clean, App 548, Domain 1015, Persistence 1667+5 skipped, parity 55/204,
+  build 0/0, format clean, App 548, Domain 1015, Persistence 1673+5 skipped, parity 55/212,
   ARM64 build 0/0, SBOM generated. The hosted run remains REL-02.
 - **REL-02 BLOCKED on a hosted run:** the hardening wave was pushed to `origin/main` at `b25bf678`
   (wave commits `7e42038a`, `8b110505`, `3519be58`) with `[skip ci]` in the head commit per maintainer
@@ -216,7 +216,7 @@ providers PASS (deterministic), changelog/docs PASS.
   FEATURE-PARITY's 26 stale “In progress” rows are now `Tested` or `Blocked`, and
   IMPLEMENTATION-STATUS/PORT-PLAN open with the final-wave note and the authoritative status link.
   A release-time consolidation of the historical sub-task rows is housekeeping, not a stale claim.
-- **REL-09 PASS:** 307 fragments assembled into `[3.1.3]`; 1 other-writer fragment remains pending validation.
+- **REL-09 PASS:** 308 fragments assembled into `[3.1.3]`; 1 other-writer fragment remains pending validation.
 - **REL-10 PASS for the deterministic scope:** every audited row has a PASS/FAIL/BLOCKED entry
   with evidence, and the final read-only review of `04ceac91` returned PASS with no blocking
   findings. The manual Narrator/DPI/keyboard rows and the external live accounts remain blocked,
@@ -239,8 +239,11 @@ providers PASS (deterministic), changelog/docs PASS.
   (same session): 3 charging sessions (0 with stored energy/cost fields; UI estimates derive from
   the price series and were verified live), 13 trips, 27 odometer samples, 0 battery-health
   readings with SoH+odometer; the export verb produced the sessions CSV (header + 3 rows) on the
-  copy with the live directory byte-identical afterwards. A live Home Assistant endpoint/token is
-  still the only missing live input.
+  copy with the live directory byte-identical afterwards. The same day's later cold launch found both
+  stored grants server-dead after ~2.5 h idle (read-only diagnosis: purges correct per the macOS
+  dead-grant set, client registration intact, no data-dir fault) — re-sign-in required, Volvo needs
+  no credential re-entry; field-exact dead-grant matching/logging hardening follows from that
+  diagnosis. A live Home Assistant endpoint/token is still the only missing live input.
 - **Heap-corruption P0 root-caused (agent 76):** WinUI `RadioButton::UnregisterFromGroup` double-free
   driven by PlanPage preset rebuild churn on every Present; fixed by signature-gated preset reuse plus a
   compact-tab `IsChecked` guard. Evidence: full-memory dump analysis (`BlockNotBusy_DOUBLE_FREE`,
