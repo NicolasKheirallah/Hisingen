@@ -33,7 +33,7 @@ Hisingen's test suite uses Apple's **Swift Testing** framework (`@Test`, `#expec
 | Charging (state, formatting) | ✓ (`ChargingTransitionDetectorTests`, `RegressionFixTests`) | ✓ | | ✓ (read path only) |
 | Capabilities | ✓ (`VehicleCapabilityTests`, `VehicleCrossModelTests`) | ✓ (`VehicleCapabilityParsingTests`) | | |
 | Notifications | ✓ (`ChargingTransitionDetectorTests`, `RegressionFixTests` rain/evening-unlocked) | | | |
-| Keychain isolation | ✓ (`KeychainDraftTests`, `VolvoKeychainIsolationTests`) | | | |
+| Keychain isolation | ✓ (`KeychainCredentialStorageTests`, `KeychainMigrationTests`, `KeychainProductionGuardTests`, `VolvoKeychainIsolationTests`) | | | |
 | Refresh coordination (coalescing, backoff) | ✓ (`RefreshCoordinatorTests`) | | | |
 | Remote command construction and coordination | ✓ (`RemoteCommandTests`, `RequestConstructionTests`) | | | (live command execution is intentionally excluded) |
 | GraphQL decoding, error handling | ✓ | ✓ (`GraphQLDecodingTests`) | | |
@@ -96,7 +96,7 @@ schedule-sensitive by design. Tests like `RefreshCoordinatorStreamTests` and
 `PopoverRefreshCoalescerTests` assert on *when* the app will do something next — a confirmation
 poll 50 ms out, a coalescing window of 120 ms — and they drive real timers to get there. Those
 assertions hold while the actor they share has room to run them. On a three-core GitHub runner,
-132 suites at once do not leave that room: a 120 ms coalescing window has been measured taking
+hundreds of suites running at once do not leave that room: a 120 ms coalescing window has been measured taking
 over 10 s to fire, twice, on two different workflows. The failure says nothing about the
 coalescer and everything about the runner.
 

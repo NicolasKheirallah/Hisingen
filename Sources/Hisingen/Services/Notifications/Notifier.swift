@@ -153,8 +153,9 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// Registers the notification categories that carry quick actions. Lock is the only vehicle
-    /// command offered from a banner, and it demands device-owner authentication. Mute is a
+    /// Registers the notification categories that carry quick actions. Lock, unlock, climate
+    /// and resume-charge are the vehicle commands offered from banners, each demanding
+    /// device-owner authentication. Mute is a
     /// local preference, so it needs no authentication and stays out of the command path.
     private func registerQuickActionCategories() {
         let lock = UNNotificationAction(

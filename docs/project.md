@@ -31,6 +31,17 @@ Thanks as well to everyone testing the app on different cars and configurations.
 Copyright notices and license texts are in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md),
 which also ships inside the app bundle.
 
+## Competitive position (unvalidated hypotheses)
+
+As of 2026-12-10 no external competitor benchmarking has been done for this document.
+The differentiators the project claims, to be validated before they are relied on as
+strategy, are: one garage across Polestar and Volvo in a menu-bar app; direct pairing
+with NexBlue, Easee and Zaptec alongside Home Assistant plans that run while the Mac
+sleeps; spot-price charging planning with grid-tariff presets; confirmation-gated widget
+and Control Center commands; and export depth (GPX, mileage reports, handover packs).
+Treat each claim as a hypothesis until a dated comparison against current alternatives
+supports it.
+
 ## Roadmap & non-goals
 
 Development direction is driven by real-world testing feedback; see [open issues](https://github.com/NicolasKheirallah/Hisingen/issues) and propose features with the [feature request template](https://github.com/NicolasKheirallah/Hisingen/issues/new?template=feature_request.md).

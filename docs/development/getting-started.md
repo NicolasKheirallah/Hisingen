@@ -10,14 +10,14 @@ macOS 15 Sequoia or later, and full Xcode with Swift 6.0+ (CI pins the version i
 git clone https://github.com/NicolasKheirallah/hisingen.git
 cd hisingen
 make doctor   # verifies your toolchain is internally consistent
-make test     # runs the full Swift Testing suite
-make app      # builds an ad-hoc-signed releases/Hisingen.app
+make test     # runs the deterministic fixture suite (Live suites excluded)
+make app      # builds releases/Hisingen.app with your signing identity
 open releases/Hisingen.app
 ```
 
 `make doctor` runs `Scripts/doctor.sh`: resolves the active `xcode-select` developer directory, prints `swiftc --version`/SDK path, and does a `swift package dump-package` smoke test in an isolated module-cache directory to catch a mismatched compiler/SDK/SwiftPM combination early, with a clear error message if that fails.
 
-`make app` produces an **ad-hoc-signed local build**. Rebuilding changes its code-signing identity, which can cause macOS to re-prompt for Keychain access or Accessibility permission (needed for the global hotkey) on every rebuild; this is expected for local development, not a bug. Stable trust across rebuilds requires a Developer ID-signed release build; see [operations/releases.md](../operations/releases.md).
+`make app` signs with the identity `Scripts/signing-identity.sh` finds: a stable local developer certificate when one is installed (provisioned by `make setup-cert`), so Keychain and Accessibility permission survive rebuilds. Without an identity it falls back to an **ad-hoc-signed local build**, whose identity changes on every rebuild and can cause macOS to re-prompt for Keychain access or Accessibility permission (needed for the global hotkey); that is expected for local development, not a bug. Release builds sign with Developer ID and notarize; see [operations/releases.md](../operations/releases.md).
 
 ## Faster iteration: `swift run`
 
@@ -33,7 +33,7 @@ Runs unbundled: no `.app` wrapper and no launch-at-login registration. `Scripts/
 swift test --disable-xctest --enable-swift-testing --filter VehicleCapabilityTests
 ```
 
-`Scripts/test.sh` (what `make test` calls) forwards any extra arguments transparently, including `--filter`, and additionally handles a Command-Line-Tools-only toolchain quirk (Swift Testing ships outside the normal SDK search path under standalone CLT, so the script adds an extra `-F` framework search path in that case, mirrored by equivalent logic in `Package.swift`'s `testSwiftSettings`). See [testing/strategy.md](../testing/strategy.md).
+`Scripts/test.sh` forwards any extra arguments transparently, including `--filter`, so run it directly for filtered runs (`make test` wraps it with the fixed deterministic selection). It additionally handles a Command-Line-Tools-only toolchain quirk (Swift Testing ships outside the normal SDK search path under standalone CLT, so the script adds an extra `-F` framework search path in that case, mirrored by equivalent logic in `Package.swift`'s `testSwiftSettings`). See [testing/strategy.md](../testing/strategy.md).
 
 ## Signing into a real account for manual testing
 

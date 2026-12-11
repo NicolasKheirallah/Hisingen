@@ -6,7 +6,7 @@ bundle is, into `Hisingen.app/Contents/PlugIns/HisingenWidget.appex`.
 
 ## What ships
 
-- **Vehicle status widget**, `systemSmall` and `systemMedium`, on macOS 15 or later:
+- **Vehicle status widget**, `systemSmall`, `systemMedium` and `systemLarge`, on macOS 15 or later:
   battery, estimated range, charging state and the next reported departure, over the same
   flat canvas, typeface and figure-over-label grammar as the panel. The 2pt charge line is
   ink at rest and amber while the car charges.
@@ -15,15 +15,21 @@ bundle is, into `Hisingen.app/Contents/PlugIns/HisingenWidget.appex`.
   chosen car is WidgetKit-persisted per widget instance and keeps rendering even when the
   app's active car changes. An unconfigured widget follows the active car exactly as it
   always has, so existing installs see no change.
-- **Control Center controls**, macOS 26 or later: one Lock button and one Start Climate
-  button, each a separate control (WidgetKit's template builder takes one template per
-  control). Both are deep links, not commands.
+- **Control Center controls**, macOS 26 or later: thirteen buttons, each a separate control
+  (WidgetKit's template builder takes one template per control). Lock and Start Climate are
+  URL launchers on the existing `hisingen://` routes. Unlock, Honk and Flash, Charge Now,
+  Start Cabin Pre-Cleaning, Stop Climate, Open/Close Tailgate, Open/Close Windows and
+  Start/Stop Engine are App Intents from the shared `HisingenIntents` module. Every control
+  opens the app and asks for confirmation before anything is sent.
 
-The widget is display only. Tapping it opens the app on the existing `hisingen://` routes:
-`select-car?vin=…` for the car it renders, `status` when nothing is on file. The
-Control Center buttons open `lock?vin=…` and `climate/start?vin=…`, which the app treats
-as any other deep link and asks for confirmation before sending. Nothing in the extension
-talks to a vehicle backend.
+The widget body is display-only apart from navigation: tapping it opens the app on the
+existing `hisingen://` routes (`select-car?vin=…` for the car it renders, `status` when
+nothing is on file), and its action row carries Lock, Unlock, Climate and Refresh buttons
+backed by the shared intents. Those intents set `openAppWhenRun`, so the app performs them
+through its registered handler and its normal capability, confirmation and audit path. The
+Lock and Start Climate controls open `lock?vin=…` and `climate/start?vin=…`, which the app
+treats as any other deep link and asks for confirmation before sending. Nothing in the
+extension talks to a vehicle backend.
 
 ## How data reaches the widget
 
@@ -96,16 +102,20 @@ synced from the app's, `.lproj` copies), and signs the extension first with
 `--deep` applies every signing option to all nested content, which would stamp the app's
 entitlements over the extension's and re-sign Sparkle unnecessarily. Sparkle ships a valid
 signature of its own that the app build now preserves. `make universal` lipo's the widget
-binary beside the app's.
+binary beside the app's. `make app` also generates the extension's `Metadata.appintents`
+through `Scripts/generate-widget-appintents-metadata.sh` (see
+[app-intents-metadata.md](app-intents-metadata.md)), and release validation fails a bundle
+without populated metadata in either the app or the extension.
 
-## Widget configuration without App Intents metadata
+## Widget configuration and App Intents metadata
 
-`app-intents-metadata.md` records that a SwiftPM build cannot emit the const values
-`appintentsmetadataprocessor` needs, so no `Metadata.appintents` file can ship. That
-blocker is about **discovery**: Shortcuts, Siri and the Focus filter read that file to find
-intents from outside the app. A widget's Edit sheet is different — WidgetKit resolves the
-configuration intent **inside the extension's own process**, so the intent only needs to
-exist in the extension binary, and it does not need to be discoverable by anything else.
+`app-intents-metadata.md` describes the build step that produces `Metadata.appintents` for
+both bundles, because a SwiftPM build cannot emit the const values
+`appintentsmetadataprocessor` needs on its own. A widget's Edit sheet differs from system
+discovery in one respect: WidgetKit resolves the configuration intent **inside the
+extension's own process**, so the intent needs only to exist in the extension binary. The
+generation step additionally ships extension metadata, which is what lets the interactive
+widget buttons and the App Intent controls be discovered and run.
 
 This was settled empirically on 2026-11-22, Xcode 26.6 toolchain, macOS 26.5 SDK:
 
@@ -114,20 +124,23 @@ This was settled empirically on 2026-11-22, Xcode 26.6 toolchain, macOS 26.5 SDK
   no metadata step: `Linking HisingenWidget`, `Build complete!`, exit 0.
 - `make app IDENTITY=- NOTARIZE=never` assembles the `.appex` (binary, plist, all 15
   `.lproj` copies) and `codesign --verify --deep --strict` passes on the signed bundle.
-- The same release build still has no `Metadata.appintents`; the extractor's own words
-  (`Scripts/appintents-metadata-status.sh`) are unchanged: `warning: No swift const values
-  found. If SWIFT_ENABLE_EMIT_CONST_VALUES = NO, App Intents metadata cannot be extracted.`
-  / `Extracted no relevant App Intents symbols, skipping writing output`.
+- At the time, the release build had no `Metadata.appintents` from SwiftPM alone; the
+  extractor's own words (`Scripts/appintents-metadata-status.sh`) were: `warning: No swift
+  const values found. If SWIFT_ENABLE_EMIT_CONST_VALUES = NO, App Intents metadata cannot
+  be extracted.` / `Extracted no relevant App Intents symbols, skipping writing output`.
+  The Makefile generation step now produces both bundles, and release validation fails an
+  artifact without populated metadata in either.
 
-So the intent is deliberately **not** exposed to Shortcuts or Siri — the metadata gap
-still stands for that, and this design never needs it. What remains verified only by
-compilation is the live gallery round trip, tracked in the ledger below.
+`VehicleSelectionIntent` is a widget configuration intent, not a user shortcut: it resolves
+in the Edit sheet and is not listed among the app's `AppShortcut` phrases. What remains
+verified only by compilation is the live gallery round trip, tracked in the ledger below.
 
 ## Deliberate limits
 
-- **No interactive buttons in the widget.** App Intents metadata emission is not available
-  to a SwiftPM build (a separate work item), so interactive widget buttons cannot be
-  produced here; `widgetURL` deep links are the whole interaction model instead.
+- **Interactive buttons need the metadata build step.** `make app` generates both
+  `Metadata.appintents` bundles; `SKIP_APPINTENTS=1` leaves them out, and Shortcuts, Siri,
+  the Focus filter and interactive widget buttons then cannot discover the intents (the app
+  still runs).
 - **The live colour is amber, not the reader's theme accent.** Reader-made themes live in
   the app's database, which the App Group container does not carry.
 - **The car picker is gallery-only.** `VehicleSelectionIntent` resolves inside the widget's
@@ -150,10 +163,10 @@ Honesty ledger for what was verified against what was assumed:
    registry while a third-party widget installed there is listed — so the gallery round
    trip needs eyes on the machine either way. The pre-configuration widget behaves the
    same way, so nothing about this feature depends on that gap closing.
-2. **Control Center listing.** `StaticControlConfiguration` with the system
-   `OpenURLIntent` compiles and links against the macOS 26.5 SDK, and needs no custom
-   App Intents metadata. Live check: install a signed build on macOS 26 and confirm both
-   controls appear in Control Center's customization list and open the app.
+2. **Control Center listing.** The thirteen controls (two URL launchers, eleven App
+   Intents) compile and link against the macOS 26.5 SDK. Live check: install a signed
+   build on macOS 26 and confirm each control appears in Control Center's customization
+   list, opens the app, and asks for confirmation before sending.
 3. **App Group container access.** Both processes declare the group in entitlements;
    macOS also honours the container for unsandboxed processes. Live check: run the signed
    pair and confirm the widget renders the app's snapshot bytes.
