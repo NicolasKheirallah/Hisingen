@@ -389,6 +389,13 @@ All notable changes to Hisingen are documented in this file. The project follows
 
 - **Volvo sign-in now accepts its developer credentials on the sign-in page.** Choosing Volvo with either account type shows fields for the client ID, client secret and VCC API key from the Volvo Cars developer portal; saving them stores the registration on this PC and starts Volvo sign-in immediately, with no restart and no environment variables to set.
 
+- **A Volvo that cannot be reached now says why.** The availability reason and the reason
+  codes behind degraded readings are no longer dropped during decoding: the Now exceptions
+  card names the macOS reason (for example power-saving mode) instead of a generic
+  "Unavailable", and the Car provider section lists each degraded field with the provider's
+  own code. Unknown codes keep the generic wording, and readings without a reason behave
+  exactly as before.
+
 ### Changed
 
 - **Plan now names its groups, cards and disabled reasons for assistive technology and shows real loading, empty and no-control states.** Each card carries a state-aware accessible name, disabled controls explain why they cannot be used in the current car and account, the page has one keyboard order, the day ruler and price chart expose text descriptors, every open receipt is drawn, and retrying a read works without a command host.
@@ -1012,6 +1019,10 @@ All notable changes to Hisingen are documented in this file. The project follows
 - **The tailgate outline in the Doors & openings diagram no longer touches the rear lamp.** The
   refitted Polestar 2 tailgate point still landed on the lamp's outer edge in the drawn
   silhouette; the tip and its lower curve now sit inside the bodywork, clear of the lamp.
+
+- **The main tab strip now renders reliably in unpackaged builds.** The tab items' style target
+  now matches the derived item type, and a defensive guard logs and continues instead of aborting
+  tab creation if style application ever fails.
 
 ### Removed
 

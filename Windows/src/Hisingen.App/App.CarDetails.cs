@@ -728,6 +728,10 @@ public sealed partial class App
                 source, reading?.FetchedAt));
         }
 
+        // Degraded readings ride the same card: the provider's own status answer for a field
+        // that produced no value, shown through each row's reason channel.
+        rows.AddRange(Views.Car.VolvoDegradedReadings.Rows(reading, source, Localized));
+
         if (polestarCommandCapabilities is { } cached && cached.Scope == scope
             && cached.Profile.Backend is { } backend)
         {

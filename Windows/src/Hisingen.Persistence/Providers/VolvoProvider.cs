@@ -215,6 +215,11 @@ public readonly record struct VolvoTelemetryRead(
 {
     /// <summary>Preferred workshop and other string details last reported for this car.</summary>
     public VolvoVehicleDetails? Details { get; init; }
+
+    /// <summary>The sanitised availability reason code the car named alongside
+    /// <see cref="Availability"/>, or null when it named none. Display mapping stays with the
+    /// views; this carries the provider token only.</summary>
+    public string? AvailabilityReason { get; init; }
 }
 
 /// <summary>
@@ -712,26 +717,35 @@ public sealed class VolvoProvider
         var values = new Dictionary<string, double?>(StringComparer.Ordinal);
         var missing = new List<string>();
         var answered = new List<bool>();
+        var reasons = new Dictionary<string, string>(StringComparer.Ordinal);
         VolvoVehicleDetails? details = null;
-        AddNumber(values, missing, answered, BatteryChargeLevelKey,
+        AddNumber(values, missing, answered, reasons, BatteryChargeLevelKey, "batteryChargeLevel",
             WrappedNumber(energyPayload, "batteryChargeLevel"), VolvoTelemetry.ReadingUnitKind.None);
-        AddNumber(values, missing, answered, ElectricRangeKey,
+        AddNumber(values, missing, answered, reasons, ElectricRangeKey, "electricRange",
             WrappedNumber(energyPayload, "electricRange"), VolvoTelemetry.ReadingUnitKind.Length);
-        AddNumber(values, missing, answered, ChargingPowerKey,
+        AddNumber(values, missing, answered, reasons, ChargingPowerKey, "chargingPower",
             WrappedNumber(energyPayload, "chargingPower"), VolvoTelemetry.ReadingUnitKind.Power);
-        AddNumber(values, missing, answered, ChargingCurrentLimitKey,
+        AddNumber(values, missing, answered, reasons, ChargingCurrentLimitKey, "chargingCurrentLimit",
             WrappedNumber(energyPayload, "chargingCurrentLimit"), VolvoTelemetry.ReadingUnitKind.None);
         var chargeTarget = WrappedNumber(energyPayload, "targetBatteryChargeLevel");
-        AddNumber(values, missing, answered, TargetChargeLevelKey, chargeTarget.Value is not null
-            ? chargeTarget : WrappedNumber(energyPayload, "targetBatteryLevel"), VolvoTelemetry.ReadingUnitKind.None);
-        AddNumber(values, missing, answered, EstimatedChargingTimeKey,
+        var targetField = "targetBatteryChargeLevel";
+        if (chargeTarget.Value is null)
+        {
+            chargeTarget = WrappedNumber(energyPayload, "targetBatteryLevel");
+            targetField = "targetBatteryLevel";
+        }
+
+        AddNumber(values, missing, answered, reasons, TargetChargeLevelKey, targetField,
+            chargeTarget, VolvoTelemetry.ReadingUnitKind.None);
+        AddNumber(values, missing, answered, reasons, EstimatedChargingTimeKey,
+            "estimatedChargingTimeToTargetBatteryChargeLevel",
             WrappedNumber(energyPayload, "estimatedChargingTimeToTargetBatteryChargeLevel"),
             VolvoTelemetry.ReadingUnitKind.None);
-        AddNumber(values, missing, answered, OdometerKey,
+        AddNumber(values, missing, answered, reasons, OdometerKey, "odometer",
             WrappedNumber(statusPayload, "odometer"), VolvoTelemetry.ReadingUnitKind.Length);
-        AddNumber(values, missing, answered, FuelLevelKey,
+        AddNumber(values, missing, answered, reasons, FuelLevelKey, "fuelLevelPercent",
             WrappedNumber(statusPayload, "fuelLevelPercent"), VolvoTelemetry.ReadingUnitKind.None);
-        AddNumber(values, missing, answered, SpeedKey,
+        AddNumber(values, missing, answered, reasons, SpeedKey, "speed",
             WrappedNumber(statusPayload, "speed"), VolvoTelemetry.ReadingUnitKind.Speed);
 
         var systemChargingToken = WrappedString(energyPayload, "chargingSystemStatus");
@@ -833,11 +847,29 @@ public sealed class VolvoProvider
             }
         }
 
-        var availability = DecodeAvailability(statusPayload);
+        var (availability, availabilityReason) = DecodeAvailability(statusPayload);
         var completeness = requestFailed || (availability is null && values.Values.All(value => value is null))
             ? VolvoTelemetryCompleteness.Unavailable
             : rateLimited ? VolvoTelemetryCompleteness.Partial
                 : VolvoTelemetry.AssessCompleteness(false, false, [.. answered]);
+        // The availability answer rides the same numeric snapshot Polestar uses, so the Now
+        // exceptions card, the scheduler cadence and the Car connectivity row can all read it.
+        // It is added only after completeness, whose all-null test must not see it.
+        if (availability is { } available)
+        {
+            values[NowTelemetry.VehicleAvailable] = available ? 1d : 0d;
+        }
+
+        if (WrappedTime(statusPayload, NowTelemetry.AvailabilityStatusField) is { } availabilityAt)
+        {
+            values[NowTelemetry.AvailabilityReportedAt] = availabilityAt;
+        }
+
+        if (availabilityReason is not null)
+        {
+            reasons[NowTelemetry.AvailabilityStatusField] = availabilityReason;
+        }
+
         var snapshot = new ReadingSnapshot(clock(), values, missing)
         {
             Acquisition = completeness switch
@@ -845,13 +877,15 @@ public sealed class VolvoProvider
                 VolvoTelemetryCompleteness.Unavailable => ReadingAcquisition.Unavailable,
                 VolvoTelemetryCompleteness.Partial => ReadingAcquisition.Degraded,
                 _ => ReadingAcquisition.Normal
-            }
+            },
+            Reasons = reasons
         };
         return new VolvoTelemetryRead(
             completeness, snapshot, chargingState, availability,
             retryAfter, errorCode)
         {
-            Details = details
+            Details = details,
+            AvailabilityReason = availabilityReason
         };
     }
 
@@ -2029,7 +2063,8 @@ public sealed class VolvoProvider
 
     private static void AddNumber(
         Dictionary<string, double?> values, List<string> missing, List<bool> answered,
-        string key, (double? Value, string? Status, string? Unit) reading,
+        Dictionary<string, string> reasons,
+        string key, string field, (double? Value, string? Status, string? Unit, string? Reason) reading,
         VolvoTelemetry.ReadingUnitKind unitKind)
     {
         var usable = VolvoTelemetry.ReadNumber(reading.Value, reading.Status, reading.Unit, unitKind);
@@ -2039,24 +2074,61 @@ public sealed class VolvoProvider
         {
             missing.Add(key);
         }
+
+        if (reading.Reason is { } reason)
+        {
+            reasons[field] = reason;
+        }
     }
 
-    private static (double? Value, string? Status, string? Unit) WrappedNumber(
+    private static (double? Value, string? Status, string? Unit, string? Reason) WrappedNumber(
         JsonElement parent, string name)
     {
         var element = Property(parent, name);
         if (element is null)
         {
-            return (null, null, null);
+            return (null, null, null, null);
         }
 
         if (element is { ValueKind: JsonValueKind.Object } wrapped)
         {
             return (FiniteNumber(Property(wrapped, "value")),
-                ReadString(wrapped, "status"), ReadString(wrapped, "unit"));
+                ReadString(wrapped, "status"), ReadString(wrapped, "unit"),
+                UnavailableReasonOf(wrapped));
         }
 
-        return (FiniteNumber(element), null, null);
+        return (FiniteNumber(element), null, null, null);
+    }
+
+    /// <summary>The reason a wrapped field carries instead of a value, following macOS
+    /// <c>VolvoField</c>: an explicit <c>unavailableReason</c> wins, and an error-state field
+    /// (a present non-OK <c>status</c>) falls back to its <c>code</c>.</summary>
+    private static string? UnavailableReasonOf(JsonElement wrapped)
+    {
+        if (SanitizedReasonCode(ReadString(wrapped, "unavailableReason")) is { } explicitReason)
+        {
+            return explicitReason;
+        }
+
+        var status = ReadString(wrapped, "status");
+        var isErrorState = status is not null
+            && !string.Equals(status.Trim(), "OK", StringComparison.OrdinalIgnoreCase);
+        return isErrorState ? SanitizedReasonCode(ReadString(wrapped, "code")) : null;
+    }
+
+    /// <summary>Reason codes are enum-like tokens. Anything outside that class (free text,
+    /// markup, an over-long token) is dropped rather than carried toward a view or a log.</summary>
+    private static string? SanitizedReasonCode(string? raw)
+    {
+        var meaningful = VolvoTelemetry.Meaningful(raw);
+        if (meaningful is null || meaningful.Length > 64)
+        {
+            return null;
+        }
+
+        var upper = meaningful.ToUpperInvariant();
+        return upper.All(character => character is >= 'A' and <= 'Z' or >= '0' and <= '9' or '_')
+            ? upper : null;
     }
 
     private static string? WrappedString(JsonElement parent, string name)
@@ -2070,25 +2142,45 @@ public sealed class VolvoProvider
         return element is { } scalar ? ReadString(scalar) : null;
     }
 
-    private static bool? DecodeAvailability(JsonElement parent)
+    private static (bool? Available, string? Reason) DecodeAvailability(JsonElement parent)
     {
         var element = Property(parent, "availabilityStatus");
         var value = element is { ValueKind: JsonValueKind.Object } wrapped
             ? Property(wrapped, "value")
             : element;
+        bool? available;
         if (value is { ValueKind: JsonValueKind.String } text)
         {
             // VolvoCommandAccessibilityDTO sends AVAILABLE/UNAVAILABLE, not a JSON boolean. An
             // unrecognised token stays null rather than being reported as a refusal.
-            return VolvoTelemetry.Meaningful(text.GetString())?.ToUpperInvariant() switch
+            available = VolvoTelemetry.Meaningful(text.GetString())?.ToUpperInvariant() switch
             {
                 "AVAILABLE" => true,
                 "UNAVAILABLE" => false,
                 _ => null
             };
         }
+        else
+        {
+            available = Bool(value);
+        }
 
-        return Bool(value);
+        // macOS suppresses the reason on an error-state field: its code describes a failed
+        // read, not why the car is unavailable (VolvoCommandAccessibilityDTO.reason).
+        string? reason = null;
+        if (element is { ValueKind: JsonValueKind.Object } availability)
+        {
+            var status = ReadString(availability, "status");
+            var isErrorState = status is not null
+                && !string.Equals(status.Trim(), "OK", StringComparison.OrdinalIgnoreCase);
+            if (!isErrorState)
+            {
+                var code = SanitizedReasonCode(ReadString(availability, "unavailableReason"));
+                reason = code is "UNSPECIFIED" ? null : code;
+            }
+        }
+
+        return (available, reason);
     }
 
     public Task<VolvoHttpResponse> ReadCommandListAsync(VolvoRequestScope scope, CancellationToken cancellationToken = default) =>

@@ -11,7 +11,8 @@
 <ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:controls="using:Microsoft.UI.Xaml.Controls">
+    xmlns:controls="using:Microsoft.UI.Xaml.Controls"
+    xmlns:local="using:Hisingen.App.Views">
 
     <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
@@ -787,7 +788,7 @@
       Tab strip item for SelectorBar. Same template parts and visual states as the default
       SelectorBarItem; the pill becomes a 2px ink underline the width of the label.
     -->
-    <Style x:Key="HisTabStripItemStyle" TargetType="controls:SelectorBarItem">
+    <Style x:Key="HisTabStripItemStyle" TargetType="local:MainTabItem">
         <Setter Property="Foreground" Value="{ThemeResource HisingenMutedBrush}" />
         <Setter Property="Background" Value="Transparent" />
         <!-- Item is 56 DIP tall: text centred in the upper part, underline on the header rule. Margin gives the 24 DIP gap; no horizontal padding keeps the underline the width of the label. -->
@@ -803,7 +804,7 @@
         <Setter Property="FocusVisualMargin" Value="-8,-2,-8,-2" />
         <Setter Property="Template">
             <Setter.Value>
-                <ControlTemplate TargetType="controls:SelectorBarItem">
+                <ControlTemplate TargetType="local:MainTabItem">
                     <Grid x:Name="PART_ContainerRoot" Background="{TemplateBinding Background}"
                         Padding="{TemplateBinding Padding}" RowDefinitions="Auto, Auto">
                         <VisualStateManager.VisualStateGroups>

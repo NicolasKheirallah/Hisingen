@@ -855,6 +855,146 @@ public sealed class VolvoProviderTests
     }
 
     [TestMethod]
+    public async Task AvailabilityReasonRidesTheSnapshotAlongsideTheBool()
+    {
+        var provider = NewProvider(out var transport, out _, out _);
+        transport.Set("/energy", Ok(EnergyJson));
+        transport.Set("/status", Ok(RealAvailabilityJson));
+
+        var read = await provider.ReadTelemetryDetailedAsync(
+            new VolvoRequestScope(Account, FixtureVin));
+
+        Assert.AreEqual(false, read.Availability);
+        Assert.AreEqual("POWER_SAVING_MODE", read.AvailabilityReason);
+        Assert.AreEqual(0d, read.Snapshot.Values[NowTelemetry.VehicleAvailable]);
+        Assert.AreEqual("POWER_SAVING_MODE",
+            read.Snapshot.Reasons[NowTelemetry.AvailabilityStatusField]);
+        Assert.AreEqual("POWER_SAVING_MODE", NowTelemetry.AvailabilityReason(read.Snapshot));
+        Assert.IsNotNull(read.Snapshot.Values[NowTelemetry.AvailabilityReportedAt]);
+    }
+
+    [TestMethod]
+    public async Task AvailabilityReasonAbsentUnknownUnspecifiedAndErrorStateKeepTheBool()
+    {
+        var provider = NewProvider(out var transport, out _, out _);
+        transport.Set("/energy", Ok(EnergyJson));
+
+        transport.Set("/status", Ok("""
+            { "data": { "availabilityStatus": { "value": "UNAVAILABLE" } } }
+            """));
+        var absent = await provider.ReadTelemetryDetailedAsync(
+            new VolvoRequestScope(Account, FixtureVin));
+        Assert.AreEqual(false, absent.Availability);
+        Assert.IsNull(absent.AvailabilityReason);
+        Assert.AreEqual(0d, absent.Snapshot.Values[NowTelemetry.VehicleAvailable]);
+        Assert.IsFalse(absent.Snapshot.Reasons.ContainsKey(NowTelemetry.AvailabilityStatusField));
+
+        transport.Set("/status", Ok("""
+            { "data": { "availabilityStatus": { "value": "UNAVAILABLE", "unavailableReason": "SOME_FUTURE_REASON" } } }
+            """));
+        var unknown = await provider.ReadTelemetryDetailedAsync(
+            new VolvoRequestScope(Account, FixtureVin));
+        Assert.AreEqual(false, unknown.Availability);
+        Assert.AreEqual("SOME_FUTURE_REASON", unknown.AvailabilityReason);
+
+        transport.Set("/status", Ok("""
+            { "data": { "availabilityStatus": { "value": "UNAVAILABLE", "unavailableReason": "UNSPECIFIED" } } }
+            """));
+        var unspecified = await provider.ReadTelemetryDetailedAsync(
+            new VolvoRequestScope(Account, FixtureVin));
+        Assert.AreEqual(false, unspecified.Availability);
+        Assert.IsNull(unspecified.AvailabilityReason);
+
+        // An error-state field's code describes a failed read, not why the car is
+        // unavailable, so macOS suppresses it as an availability reason.
+        transport.Set("/status", Ok("""
+            { "data": { "availabilityStatus": { "value": "UNAVAILABLE", "status": "ERROR", "code": "PROPERTY_NOT_FOUND", "unavailableReason": "POWER_SAVING_MODE" } } }
+            """));
+        var errorState = await provider.ReadTelemetryDetailedAsync(
+            new VolvoRequestScope(Account, FixtureVin));
+        Assert.AreEqual(false, errorState.Availability);
+        Assert.IsNull(errorState.AvailabilityReason);
+
+        transport.Set("/status", Ok("""
+            { "data": { "availabilityStatus": { "value": "UNAVAILABLE", "unavailableReason": "<script>alert(1)</script>" } } }
+            """));
+        var unsanitized = await provider.ReadTelemetryDetailedAsync(
+            new VolvoRequestScope(Account, FixtureVin));
+        Assert.AreEqual(false, unsanitized.Availability);
+        Assert.IsNull(unsanitized.AvailabilityReason);
+
+        transport.Set("/status", Ok(StatusJson));
+        var available = await provider.ReadTelemetryDetailedAsync(
+            new VolvoRequestScope(Account, FixtureVin));
+        Assert.AreEqual(true, available.Availability);
+        Assert.IsNull(available.AvailabilityReason);
+        Assert.AreEqual(1d, available.Snapshot.Values[NowTelemetry.VehicleAvailable]);
+        Assert.AreEqual(0, available.Snapshot.Reasons.Count);
+    }
+
+    [TestMethod]
+    public async Task DegradedWrappedFieldsCarryTheirReasonCodesWithoutInventingValues()
+    {
+        var provider = NewProvider(out var transport, out _, out _);
+        transport.Set("/energy", Ok("""
+            {
+              "data": {
+                "batteryChargeLevel": { "status": "ERROR", "code": "PROPERTY_NOT_FOUND" },
+                "electricRange": { "value": 210, "unit": "km", "status": "OK" },
+                "chargingStatus": { "value": "CHARGING", "status": "OK" },
+                "chargingPower": { "status": "ERROR", "code": "IGNORED_CODE", "unavailableReason": "POWER_SAVING_MODE" },
+                "chargingCurrentLimit": { "value": 16.0, "unit": "ampere", "status": "OK" },
+                "targetBatteryChargeLevel": { "value": 90, "unit": "percentage", "status": "OK" },
+                "estimatedChargingTimeToTargetBatteryChargeLevel": { "value": 95, "unit": "minutes", "status": "OK" }
+              }
+            }
+            """));
+        transport.Set("/status", Ok("""
+            {
+              "data": {
+                "availabilityStatus": { "value": true, "status": "OK" },
+                "odometer": { "status": "ERROR", "code": "PROPERTY_NOT_SUPPORTED" },
+                "fuelLevelPercent": { "value": 42.0, "unit": "percentage", "status": "OK" },
+                "speed": { "value": 10, "unit": "km/h", "status": "OK" }
+              }
+            }
+            """));
+
+        var read = await provider.ReadTelemetryDetailedAsync(
+            new VolvoRequestScope(Account, FixtureVin));
+
+        Assert.AreEqual(VolvoTelemetryCompleteness.Partial, read.Completeness);
+        Assert.IsNull(read.Snapshot.Values[VolvoProvider.BatteryChargeLevelKey]);
+        Assert.IsNull(read.Snapshot.Values[VolvoProvider.ChargingPowerKey]);
+        Assert.IsNull(read.Snapshot.Values[VolvoProvider.OdometerKey]);
+        Assert.AreEqual("PROPERTY_NOT_FOUND", read.Snapshot.Reasons["batteryChargeLevel"]);
+        Assert.AreEqual("POWER_SAVING_MODE", read.Snapshot.Reasons["chargingPower"]);
+        Assert.AreEqual("PROPERTY_NOT_SUPPORTED", read.Snapshot.Reasons["odometer"]);
+        Assert.AreEqual(3, read.Snapshot.Reasons.Count);
+        Assert.AreEqual(210d, read.Snapshot.Values[VolvoProvider.ElectricRangeKey]);
+    }
+
+    [TestMethod]
+    public async Task HealthyFieldsCarryNoReasonsAndUntokenisedReasonsAreDropped()
+    {
+        var provider = NewProvider(out var transport, out _, out _);
+        transport.Set("/energy", Ok(EnergyJson));
+        transport.Set("/status", Ok(StatusJson));
+
+        var healthy = await provider.ReadTelemetryDetailedAsync(
+            new VolvoRequestScope(Account, FixtureVin));
+        Assert.AreEqual(0, healthy.Snapshot.Reasons.Count);
+        Assert.AreEqual(true, healthy.Availability);
+
+        transport.Set("/energy", Ok(PartialEnergyJson));
+        var read = await provider.ReadTelemetryDetailedAsync(
+            new VolvoRequestScope(Account, FixtureVin));
+        Assert.IsNull(read.Snapshot.Values[VolvoProvider.BatteryChargeLevelKey]);
+        Assert.IsFalse(read.Snapshot.Reasons.ContainsKey("batteryChargeLevel"),
+            "\"not reporting\" is free text, not a reason token, so it is not carried.");
+    }
+
+    [TestMethod]
     public async Task AnErroredFieldAndAMissingFieldMakeTelemetryPartialWithoutInventingValues()
     {
         var provider = NewProvider(out var transport, out _, out _);

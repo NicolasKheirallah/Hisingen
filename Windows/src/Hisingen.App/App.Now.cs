@@ -546,6 +546,12 @@ public sealed partial class App
 
     private static bool IsOpen(DomainOpeningState state) => state is DomainOpeningState.Open or DomainOpeningState.Ajar;
 
+    /// <summary>The Volvo availability reason sentence for this reading, when the car named a
+    /// known code. Polestar connectivity wording wins where a car-data read supplied it; an
+    /// unknown or absent code stays null so the generic unavailable text carries the row.</summary>
+    private static string? VolvoConnectivityReason(ReadingSnapshot? reading) =>
+        VolvoAvailabilityReasonText.ForCode(NowTelemetry.AvailabilityReason(reading));
+
     private IReadOnlyList<string> NowWarningsOf(
         ReadingSnapshot? reading, IReadOnlySet<NowFeatureFlag> features, CarHealth? health)
     {
@@ -561,7 +567,7 @@ public sealed partial class App
 
         if (NowTelemetry.Flag(reading, NowTelemetry.VehicleAvailable) == false)
         {
-            var reason = carData?.Connectivity?.State;
+            var reason = carData?.Connectivity?.State ?? VolvoConnectivityReason(reading);
             warnings.Add(string.IsNullOrWhiteSpace(reason)
                 ? Localized("NowExceptionConnectivity", "Cloud connectivity")
                 : Localized("NowExceptionConnectivity", "Cloud connectivity") + " · " + reason);
@@ -991,7 +997,8 @@ public sealed partial class App
             AlarmTriggered: features.Contains(NowFeatureFlag.ExteriorStatus)
                 && NowTelemetry.Flag(reading, TraySignals.AlarmTriggeredKey) == true,
             VehicleAvailable: NowTelemetry.Flag(reading, NowTelemetry.VehicleAvailable),
-            ConnectivityReason: carData?.Connectivity?.WakeReason ?? carData?.Connectivity?.State,
+            ConnectivityReason: carData?.Connectivity?.WakeReason ?? carData?.Connectivity?.State
+                ?? VolvoConnectivityReason(reading),
             ServiceWarning: healthWarningsEnabled
                 && NowTelemetry.Flag(reading, "serviceWarning") == true,
             FluidWarnings: healthWarningsEnabled

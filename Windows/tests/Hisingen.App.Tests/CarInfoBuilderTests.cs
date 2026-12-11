@@ -1,6 +1,8 @@
 using Hisingen.App.Views.Car;
 using Hisingen.Domain;
 using Hisingen.Persistence.Commands;
+using Hisingen.Persistence.Providers;
+using Hisingen.Persistence.Refresh;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Hisingen.App.Tests;
@@ -35,6 +37,48 @@ public sealed class CarInfoBuilderTests
             format: Format,
             age: Age,
             text: Text);
+
+    [TestMethod]
+    public void DegradedVolvoReadingsBecomeReasonRowsOnlyWhereTheValueIsMissing()
+    {
+        var reading = new ReadingSnapshot(Now,
+            new Dictionary<string, double?>
+            {
+                [VolvoProvider.BatteryChargeLevelKey] = null,
+                [VolvoProvider.ChargingPowerKey] = null,
+                [VolvoProvider.OdometerKey] = 42317d,
+                [NowTelemetry.VehicleAvailable] = 0d
+            },
+            new[] { "batteryChargeLevelPercent" })
+        {
+            Reasons = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["batteryChargeLevel"] = "PROPERTY_NOT_FOUND",
+                ["chargingPower"] = "<script>alert(1)</script>",
+                ["odometer"] = "PROPERTY_NOT_SUPPORTED",
+                ["availabilityStatus"] = "POWER_SAVING_MODE"
+            }
+        };
+
+        var rows = VolvoDegradedReadings.Rows(reading, "Volvo cloud", Text);
+
+        Assert.AreEqual("Battery charge level|Availability",
+            string.Join("|", rows.Select(row => row.Label)));
+        Assert.IsTrue(rows.All(row => !row.HasValue));
+        Assert.AreEqual("PROPERTY_NOT_FOUND", rows[0].Reason);
+        StringAssert.Contains(rows[0].DetailTextValue, "PROPERTY_NOT_FOUND");
+        Assert.AreEqual("POWER_SAVING_MODE", rows[1].Reason);
+    }
+
+    [TestMethod]
+    public void NoDegradedVolvoReadingLeavesNoRows()
+    {
+        Assert.AreEqual(0, VolvoDegradedReadings.Rows(null, "Volvo cloud", Text).Count);
+        var healthy = new ReadingSnapshot(Now,
+            new Dictionary<string, double?> { [VolvoProvider.BatteryChargeLevelKey] = 68d },
+            Array.Empty<string>());
+        Assert.AreEqual(0, VolvoDegradedReadings.Rows(healthy, "Volvo cloud", Text).Count);
+    }
 
     [TestMethod]
     public void IdentityOffHidesIdentityButNotWeather()

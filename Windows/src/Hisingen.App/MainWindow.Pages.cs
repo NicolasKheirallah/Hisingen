@@ -42,6 +42,7 @@ public sealed partial class MainWindow
     {
         LoadTabComposition();
         ComposeTabBar();
+        startupMilestoneProbe?.Invoke("startup-window-tabbar");
         if (!tabStripSizeHooked)
         {
             tabStripSizeHooked = true;
@@ -75,6 +76,7 @@ public sealed partial class MainWindow
             StartupLog.Write("page-settings", exception);
         }
 
+        startupMilestoneProbe?.Invoke("startup-window-settings-page");
         SelectInitialSurface();
         UpdateTitleBarLayout();
     }
@@ -255,6 +257,7 @@ public sealed partial class MainWindow
 
                 builtInPages[surface] = page;
                 WirePage(page);
+                startupMilestoneProbe?.Invoke("startup-window-page-" + ViewSurfaces.Token(surface));
             }
 
             if (page is PlanPage plan)
@@ -301,14 +304,28 @@ public sealed partial class MainWindow
                 : title,
             Tag = ViewSurfaces.Token(surface)
         };
+        ApplyTabStripStyle(item);
+        AutomationProperties.SetName(item, ViewSurfaces.AccessibleName(surface));
+        return item;
+    }
+
+    // The keyed strip style targets SelectorBarItem; WinUI can reject applying it in
+    // code to the MainTabItem runtime type (0x800F1000 in unpackaged builds). A rejected
+    // style must never abort tab creation: the item keeps the default style instead.
+    private static void ApplyTabStripStyle(SelectorBarItem item)
+    {
         if (Application.Current.Resources.TryGetValue("HisTabStripItemStyle", out var style)
             && style is Style tabStyle)
         {
-            item.Style = tabStyle;
+            try
+            {
+                item.Style = tabStyle;
+            }
+            catch (Exception exception)
+            {
+                StartupLog.Write("tab-item-style", exception);
+            }
         }
-
-        AutomationProperties.SetName(item, ViewSurfaces.AccessibleName(surface));
-        return item;
     }
 
     private void TryAddCustomTab(TabRuntimeTab tab)
@@ -324,12 +341,7 @@ public sealed partial class MainWindow
                 Text = tab.Title,
                 Tag = tab.Ref.StorageKey
             };
-            if (Application.Current.Resources.TryGetValue("HisTabStripItemStyle", out var style)
-                && style is Style tabStyle)
-            {
-                item.Style = tabStyle;
-            }
-
+            ApplyTabStripStyle(item);
             AutomationProperties.SetName(item, tab.Title);
             MainTabs.Items.Add(item);
             tabPages[item] = page;

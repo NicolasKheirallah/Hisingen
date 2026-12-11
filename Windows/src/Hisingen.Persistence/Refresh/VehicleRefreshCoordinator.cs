@@ -25,6 +25,12 @@ public readonly record struct ReadingSnapshot(
 {
     public ReadingAcquisition Acquisition { get; init; }
     public TimeSpan? RetryAfter { get; init; }
+
+    /// <summary>Per-field provider reason codes (sanitised enum-like tokens such as
+    /// <c>POWER_SAVING_MODE</c>), keyed by the provider's wire field name. Empty when the
+    /// provider named no reason; a missing entry never changes the numeric readings.</summary>
+    public IReadOnlyDictionary<string, string> Reasons { get; init; } =
+        new Dictionary<string, string>(StringComparer.Ordinal);
 }
 
 public readonly record struct CachedReading(

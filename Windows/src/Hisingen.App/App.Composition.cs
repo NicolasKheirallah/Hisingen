@@ -581,10 +581,18 @@ public sealed partial class App
     {
         try
         {
+            var startupProbeActive = true;
             var created = new MainWindow(
                 preferences, signIn, session, interactiveSignIn: interactiveSignIn,
                 launchAtLogin: launchAtLogin, diagnostics: fileLog, volvoSignIn: volvoSignIn,
-                remoteSignIn: polestarProvider is { } provider ? new InteractiveSignInHost(provider) : null);
+                remoteSignIn: polestarProvider is { } provider ? new InteractiveSignInHost(provider) : null,
+                startupMilestone: stage =>
+                {
+                    if (startupProbeActive)
+                    {
+                        LogStartupMilestone(stage);
+                    }
+                });
             window = created;
             created.ConnectDataPortalAsync = ConnectPolestarDataPortalAsync;
             created.SaveVolvoCredentialsHandler = SaveVolvoCredentials;
@@ -594,6 +602,8 @@ public sealed partial class App
             {
                 _ = CheckForUpdateInBackgroundAsync(updater);
             }
+
+            LogStartupMilestone("startup-window-construct");
             created.AttachSettingsServices(new MainWindow.SettingsHostServices(
                 accounts?.Accounts ?? Array.Empty<ConnectedAccount>(), providers?.Fleet.Vehicles ?? Array.Empty<FleetVehicle>(), automationRules,
                 // Database statistics remain host-supplied; the API inspector reads the live
@@ -612,6 +622,7 @@ public sealed partial class App
                 HomeAssistant: homeAssistantSession,
                 DiagnosticsSnapshot: BuildDiagnosticsSnapshot(),
                 ApplyHotkeys: ApplyConfiguredHotkeys));
+            LogStartupMilestone("startup-window-attach-settings");
             // Give Log its real trip/history store. A store the guard refused stays null, so Log
             // keeps its explicit unavailable state instead of inventing persisted rows.
             if (history is { } historyStore)
@@ -643,6 +654,8 @@ public sealed partial class App
             {
                 created.AttachCommandPath(router, verifier, sink);
             }
+
+            LogStartupMilestone("startup-window-attach-command");
             created.Closed += OnWindowClosed;
             taskbarProgress = new TaskbarProgressService();
             created.TaskbarProgress = taskbarProgress;
@@ -662,6 +675,7 @@ public sealed partial class App
             // The planner owns its minute tick, persisted window and keep-awake assertion once
             // these services exist; no panel has to be open for a window to start.
             StartChargingPlannerController();
+            LogStartupMilestone("startup-window-services");
 
             // Two distinct Window instances: the expanded app and its transient tray panel.
             var panelWindow = new CompactPanelWindow();
@@ -690,6 +704,7 @@ public sealed partial class App
                 ShowExpanded();
                 window?.OpenTab(key);
             });
+            LogStartupMilestone("startup-window-compact-panel");
             // The floating charge readout is always-on-top and remembers its own frame. The host
             // owns only its creation, auto-show preference and the live charging feed.
             var floating = new FloatingChargingPanel();
@@ -720,6 +735,7 @@ public sealed partial class App
                 StartupLog.Write("floating-panel-frame", exception);
             }
 
+            LogStartupMilestone("startup-window-floating-panel");
             panelController.FloatingPanelCloseRequested += () => Enqueue(() =>
             {
                 try
@@ -748,6 +764,7 @@ public sealed partial class App
             TrackAnimationSetting();
 
             WireTray(created, updater);
+            LogStartupMilestone("startup-window-tray-wire");
             created.ExplorerRestarted += () => Enqueue(() =>
             {
                 panelController?.OnExplorerRestart();
@@ -790,18 +807,23 @@ public sealed partial class App
 
             // MainWindow sizes itself from its own monitor before it is first shown.
             created.Start();
+            startupProbeActive = false;
+            LogStartupMilestone("startup-window-started");
             PresentUnavailable();
+            LogStartupMilestone("startup-window-present-unavailable");
 
             // A cold launch opens the expanded surface through the shell controller so its
             // state matches the visible window, tray icon or not. The tray keeps the app
             // resident only after a close-to-tray, never instead of the first window.
             panelController.OpenExpanded();
+            LogStartupMilestone("startup-window-open-expanded");
 
             RegisterPanelHotkey(created);
             StartRefreshSchedule();
             startupAccountRestore = RestoreAccountsAsync();
             startupHomeAssistantRestore = RestoreHomeAssistantAsync();
             startupEnergyProvidersRestore = RestoreEnergyProvidersAsync();
+            LogStartupMilestone("startup-window-restores-started");
         }
         catch (Exception exception)
         {

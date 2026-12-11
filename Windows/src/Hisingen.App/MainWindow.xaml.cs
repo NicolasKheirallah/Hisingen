@@ -73,6 +73,7 @@ public sealed partial class MainWindow : Window
     private bool trayRestartHooked;
     private bool quitting;
     private bool panelHideAfterCloseNoted;
+    private Action<string>? startupMilestoneProbe;
 
     // The last Now snapshot shown and the quick-control results it carries. A tap replaces its own
     // receipt; the Now page shows it in place of the control's state.
@@ -175,9 +176,12 @@ public sealed partial class MainWindow : Window
         LaunchAtLoginController? launchAtLogin = null,
         FileLog? diagnostics = null,
         VolvoSignInHost? volvoSignIn = null,
-        InteractiveSignInHost? remoteSignIn = null)
+        InteractiveSignInHost? remoteSignIn = null,
+        Action<string>? startupMilestone = null)
     {
+        startupMilestoneProbe = startupMilestone;
         InitializeComponent();
+        startupMilestoneProbe?.Invoke("startup-window-xaml");
         ShellNoticeBanner.Dismissed += OnShellNoticeDismissed;
         ShellNoticeBanner.HelpRequested += OnShellNoticeHelpRequested;
         this.launchAtLogin = launchAtLogin;
@@ -222,6 +226,7 @@ public sealed partial class MainWindow : Window
             StartupLog.Write("tray", exception);
         }
 
+        startupMilestoneProbe?.Invoke("startup-window-tray");
         if (Application.Current is App host)
         {
             host.SetupPassRequested += OnSetupPassRequested;
@@ -237,6 +242,7 @@ public sealed partial class MainWindow : Window
         EnsureSessionEndHook();
         ConfigureTitleBar();
         InstallShortcuts();
+        startupMilestoneProbe?.Invoke("startup-window-ctor-tail");
 
         // No theme work here. The palette is applied by Start() once XAML construction succeeds,
         // so a resource lookup failure cannot stop the window from opening.
@@ -297,11 +303,13 @@ public sealed partial class MainWindow : Window
     {
         // Size first, so the first Activate shows the finished window instead of a jump.
         ApplyInitialSizeFromMonitor();
+        startupMilestoneProbe?.Invoke("startup-window-size");
 
         // XAML uses static fallback colours so construction cannot fail on a resource lookup.
         // Apply the system palette only now that the window exists and appearance is tracked.
         SubscribeAppearanceChanges();
         ApplyTheme();
+        startupMilestoneProbe?.Invoke("startup-window-theme");
 
         // The host injected one PreferencesStore; reuse it for the first-launch decision.
         var needsOnboarding = preferences?.Get(PreferenceKeys.OnboardingComplete) is not true;
@@ -314,6 +322,7 @@ public sealed partial class MainWindow : Window
             ComposePages();
         }
 
+        startupMilestoneProbe?.Invoke("startup-window-pages");
         UpdateTrayStatus();
 
         // An explicit cold launch always shows the window. Tray residency begins only when the
@@ -327,6 +336,8 @@ public sealed partial class MainWindow : Window
         {
             StartupLog.Write("tray-fallback", exception);
         }
+
+        startupMilestoneProbe?.Invoke("startup-window-show-queued");
     }
 
     private string Localized(string key, string fallback)

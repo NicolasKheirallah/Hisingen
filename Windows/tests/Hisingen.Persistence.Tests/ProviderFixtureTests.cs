@@ -223,7 +223,14 @@ public sealed class ProviderFixtureTests
         Assert.IsNull(values[VolvoProvider.SpeedKey]);
         CollectionAssert.Contains(read.Snapshot.Missing.ToArray(), VolvoProvider.FuelLevelKey);
         CollectionAssert.Contains(read.Snapshot.Missing.ToArray(), VolvoProvider.SpeedKey);
-        Assert.IsFalse(values.Values.Any(value => value == 0d), "A missing reading must never become zero.");
+        // The availability flag is a reported false (the car is unavailable), not a missing
+        // numeric reading turned into zero, so it is the one zero this snapshot may carry.
+        Assert.IsFalse(values
+            .Where(pair => pair.Key != NowTelemetry.VehicleAvailable)
+            .Select(pair => pair.Value)
+            .Any(value => value == 0d), "A missing reading must never become zero.");
+        Assert.AreEqual(0d, values[NowTelemetry.VehicleAvailable]);
+        Assert.AreEqual("POWER_SAVING_MODE", read.AvailabilityReason);
         Assert.AreEqual(VolvoChargingStateKind.Charging, read.ChargingState.Kind);
         Assert.AreEqual(false, read.Availability, "The UNAVAILABLE string token decodes to false.");
         Assert.AreEqual(Now, read.Snapshot.FetchedAt);

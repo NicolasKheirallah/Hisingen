@@ -5,8 +5,8 @@
 > evidence and remaining blockers are in
 > [WINDOWS-PARITY-STATUS.md](../../WINDOWS-PARITY-STATUS.md); this matrix's status column is the
 > earlier pass and a row marked In progress is only current when the status file says so.
-> Verification: x64 Release build 0 warnings/0 errors; App 567/567, Domain 1015/1015,
-> Persistence 1680 passed + 5 skipped; format, changelog, docs links and shell
+> Verification: x64 Release build 0 warnings/0 errors; App 571/571, Domain 1015/1015,
+> Persistence 1684 passed + 5 skipped; format, changelog, docs links and shell
 > resources pass. L10N-01/02/04..06, live Volvo/Home Assistant, signed MSIX and ARM64 hardware
 > remain open or blocked.
 >

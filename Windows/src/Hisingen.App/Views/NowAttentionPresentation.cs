@@ -346,6 +346,25 @@ public static class NowExceptionPresentation
 }
 
 /// <summary>
+/// The macOS <c>VolvoCommandAccessibilityDTO.reason</c> sentences for the four codes Volvo
+/// names for an unavailable car. An unrecognised code maps to null, so the caller keeps its
+/// existing generic unavailable wording instead of showing an invented or raw token.
+/// </summary>
+public static class VolvoAvailabilityReasonText
+{
+    public static string? ForCode(string? code) => code?.Trim().ToUpperInvariant() switch
+    {
+        "NO_INTERNET" => Text("VolvoAvailabilityReason.NoInternet", "Vehicle has no internet connection"),
+        "POWER_SAVING_MODE" => Text("VolvoAvailabilityReason.PowerSavingMode", "Vehicle is in power-saving mode"),
+        "CAR_IN_USE" => Text("VolvoAvailabilityReason.CarInUse", "Vehicle is currently in use"),
+        "OTA_INSTALLATION_IN_PROGRESS" => Text("VolvoAvailabilityReason.OtaInProgress", "Software update in progress"),
+        _ => null
+    };
+
+    private static string Text(string key, string fallback) => NowResources.Get(key, fallback);
+}
+
+/// <summary>
 /// Tyre pressure temperature scaling, ported from the source domain helper. A gauge reading is
 /// adjusted through standard atmosphere; the card only writes the note when the air is 10 °C or
 /// more from the 20 °C reference and at least one tyre supplied a pressure.

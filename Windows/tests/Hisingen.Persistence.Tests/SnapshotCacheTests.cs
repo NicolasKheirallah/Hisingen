@@ -55,6 +55,22 @@ public sealed class SnapshotCacheTests
         CollectionAssert.AreEqual(new[] { "temperature" }, restored.Value.Missing.ToArray());
         Assert.AreEqual(ReadingAcquisition.Degraded, restored.Value.Acquisition);
         Assert.AreEqual(TimeSpan.FromSeconds(90), restored.Value.RetryAfter);
+        Assert.AreEqual(0, restored.Value.Reasons.Count);
+
+        cache.Write(Vehicle, new ReadingSnapshot(Now,
+            new Dictionary<string, double?> { ["battery"] = null },
+            ["battery"])
+        {
+            Reasons = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["batteryChargeLevel"] = "PROPERTY_NOT_FOUND",
+                ["availabilityStatus"] = "POWER_SAVING_MODE"
+            }
+        });
+        var withReasons = cache.Read(Vehicle);
+        Assert.IsNotNull(withReasons);
+        Assert.AreEqual("PROPERTY_NOT_FOUND", withReasons.Value.Reasons["batteryChargeLevel"]);
+        Assert.AreEqual("POWER_SAVING_MODE", withReasons.Value.Reasons["availabilityStatus"]);
     }
 
     [TestMethod]

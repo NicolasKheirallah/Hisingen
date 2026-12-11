@@ -271,6 +271,7 @@ public sealed partial class App : Application
             }
 
             await StartCliCommandHostAsync();
+            LogStartupMilestone("startup-cli-host");
             CreateWindow();
             LogStartupMilestone("startup-window");
             StartUiStallWatchdog();

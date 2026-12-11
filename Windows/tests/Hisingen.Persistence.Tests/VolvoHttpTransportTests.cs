@@ -92,7 +92,8 @@ public sealed class VolvoHttpTransportTests
         Assert.AreEqual(1, summary.VehicleCount);
         Assert.AreEqual(1, summary.VehicleDetailRequests);
         Assert.AreEqual(2, summary.TelemetryHttpRequests);
-        Assert.AreEqual(9, summary.AnsweredReadingCount);
+        // Nine numeric readings plus the availability flag the snapshot now carries.
+        Assert.AreEqual(10, summary.AnsweredReadingCount);
         Assert.AreEqual(0, summary.MissingReadingCount);
         Assert.AreEqual(VolvoTelemetryCompleteness.Complete, summary.Completeness);
         Assert.IsTrue(summary.IsComplete);

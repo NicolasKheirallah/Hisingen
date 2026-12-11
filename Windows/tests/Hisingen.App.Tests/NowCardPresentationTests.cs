@@ -51,6 +51,42 @@ public sealed class NowCardPresentationTests
     }
 
     [TestMethod]
+    public void VolvoAvailabilityKnownCodesMapToTheMacOsSentences()
+    {
+        Assert.AreEqual("Vehicle has no internet connection",
+            VolvoAvailabilityReasonText.ForCode("NO_INTERNET"));
+        Assert.AreEqual("Vehicle is in power-saving mode",
+            VolvoAvailabilityReasonText.ForCode("power_saving_mode"));
+        Assert.AreEqual("Vehicle is currently in use",
+            VolvoAvailabilityReasonText.ForCode("CAR_IN_USE"));
+        Assert.AreEqual("Software update in progress",
+            VolvoAvailabilityReasonText.ForCode("OTA_INSTALLATION_IN_PROGRESS"));
+    }
+
+    [TestMethod]
+    public void VolvoAvailabilityUnknownCodesStayGeneric()
+    {
+        Assert.IsNull(VolvoAvailabilityReasonText.ForCode("SOME_FUTURE_REASON"));
+        Assert.IsNull(VolvoAvailabilityReasonText.ForCode("UNSPECIFIED"));
+        Assert.IsNull(VolvoAvailabilityReasonText.ForCode(null));
+        Assert.IsNull(VolvoAvailabilityReasonText.ForCode("  "));
+        Assert.IsNull(VolvoAvailabilityReasonText.ForCode("<b>later</b>"));
+
+        var unknown = NowExceptionPresentation.Rows(new NowExceptionInputs(
+            VehicleAvailable: false,
+            ConnectivityReason: VolvoAvailabilityReasonText.ForCode("SOME_FUTURE_REASON")));
+        Assert.HasCount(1, unknown);
+        StringAssert.Contains(unknown[0].Text, "Unavailable");
+        Assert.IsFalse(unknown[0].Text.Contains("SOME_FUTURE_REASON", StringComparison.Ordinal));
+
+        var known = NowExceptionPresentation.Rows(new NowExceptionInputs(
+            VehicleAvailable: false,
+            ConnectivityReason: VolvoAvailabilityReasonText.ForCode("POWER_SAVING_MODE")));
+        Assert.HasCount(1, known);
+        StringAssert.Contains(known[0].Text, "power-saving");
+    }
+
+    [TestMethod]
     public void NoReportedExceptionLeavesTheCardEmpty()
     {
         Assert.AreEqual(0, NowExceptionPresentation.Rows(new NowExceptionInputs()).Count);
