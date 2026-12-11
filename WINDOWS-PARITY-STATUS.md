@@ -158,9 +158,9 @@ providers PASS (deterministic), changelog/docs PASS.
 | Check | Result |
 | --- | --- |
 | Release x64 build via `validate-ci.ps1 -Unsigned` (fixture configuration) | 0 warnings, 0 errors; ARM64 app compile also 0/0 |
-| App tests | 548/548 passed |
+| App tests | 567/567 passed |
 | Domain tests | 1015/1015 passed |
-| Persistence tests | 1673 passed, 5 skipped (4 live probes + Volvo interactive probe, inconclusive without live code vars), 0 failed |
+| Persistence tests | 1680 passed, 5 skipped (4 live probes + Volvo interactive probe, inconclusive without live code vars), 0 failed |
 | Changelog fragments | 294 assembled into `## [3.1.3] - 2026-12-11`; checker OK (1 other-writer fragment pending) |
 | Docs links | `python Scripts/check-docs-links.py`: 107 files OK |
 | Localization resources | `python Scripts/check-localization.py`: key parity, uniqueness and untranslated ratchet passed |
@@ -193,14 +193,14 @@ providers PASS (deterministic), changelog/docs PASS.
   stays raw English.
 - **REL-01 PASS, now executed locally:** `.github/workflows/windows.yml` runs `validate-ci.ps1 -Unsigned`,
   which runs the fixture build, `dotnet format --verify-no-changes`, all three test assemblies
-  including `Hisingen.App.Tests` at enforced succeeded-test floors (App 548, Domain 1015,
-  Persistence 1673), executes the P0 parity gate (55/212) against the just-built binaries, publishes
+  including `Hisingen.App.Tests` at enforced succeeded-test floors (App 567, Domain 1015,
+  Persistence 1680), executes the P0 parity gate (55/212) against the just-built binaries, publishes
   the x64 standalone package (help/launch smoke passed) and compiles the app for ARM64. The ARM64
   step restores/builds `Hisingen.App.csproj` only: the x64-only test projects' lock files carry no
   win-arm64 RID, so a whole-solution ARM64 locked restore fails NU1004. A full local
   `validate-ci.ps1 -Unsigned` run exited 0 on the 2026-12-11 07:10 tree; on the final tree the
   identical sequence minus publish/launch-smoke (stopped per user live-testing order) passes:
-  build 0/0, format clean, App 548, Domain 1015, Persistence 1673+5 skipped, parity 55/212,
+  build 0/0, format clean, App 567, Domain 1015, Persistence 1680+5 skipped, parity 55/212,
   ARM64 build 0/0, SBOM generated. The hosted run is REL-02 (green, run 48834939557).
 - **REL-02 PASS:** hosted `windows.yml` dispatch run 48834939557 completed **success** on `b9e556be`
   (2026-12-11; manual dispatch, so the push-triggered auto-release chain was not engaged). Earlier
@@ -217,7 +217,7 @@ providers PASS (deterministic), changelog/docs PASS.
   FEATURE-PARITY's 26 stale “In progress” rows are now `Tested` or `Blocked`, and
   IMPLEMENTATION-STATUS/PORT-PLAN open with the final-wave note and the authoritative status link.
   A release-time consolidation of the historical sub-task rows is housekeeping, not a stale claim.
-- **REL-09 PASS:** 309 fragments assembled into `[3.1.3]`; 1 other-writer fragment remains pending validation.
+- **REL-09 PASS:** 312 fragments assembled into `[3.1.3]`; 1 other-writer fragment remains pending validation.
 - **REL-10 PASS for the deterministic scope:** every audited row has a PASS/FAIL/BLOCKED entry
   with evidence, and the final read-only review of `04ceac91` returned PASS with no blocking
   findings. The manual Narrator/DPI/keyboard rows and the external live accounts remain blocked,
@@ -249,31 +249,40 @@ providers PASS (deterministic), changelog/docs PASS.
 - **Heap-corruption P0 root-caused (agent 76):** WinUI `RadioButton::UnregisterFromGroup` double-free
   driven by PlanPage preset rebuild churn on every Present; fixed by signature-gated preset reuse plus a
   compact-tab `IsChecked` guard. Evidence: full-memory dump analysis (`BlockNotBusy_DOUBLE_FREE`,
-  `%TEMP%\opencode\live76\`), two completed 300 s crash-free watchdog runs (load condition per agent run notes, not in log tails); a third run and any
-  post-fix live soak remain blocked by the user live-testing stop order.
+  `%TEMP%\opencode\live76\`), two completed 300 s crash-free watchdog runs (load condition per agent run notes, not in log tails).
+  Post-fix user/agent sessions show zero new ERROR-level log lines (the only 3 remain pre-wave
+  2026-11-29 entries). The dump-artifact gate item is retired: dump retention is test-proven
+  (`FreezeObservabilityTests`) and the hook is wired, and no post-fix crash has produced an artifact
+  to inspect — no artifact is expected absent a crash.
 - **Origin parity:** the three `origin/main` commits ahead of the former local HEAD (`52778a1d`, merge
   `08b898f4`, `d8cca26c`) were verified already present or superseded in this tree (Volvo sign-out
   count test, ThemeService startup-label logic, rewritten history parser); merged at `b25bf678` with
   keep-ours resolution in `ThemeService.cs`/`VehicleHistoryStore.cs` (merged tree identical to the
   wave commit) and pushed to `origin/main`.
-- **Live matrix (partial, stopped per user order):** cold/second launch, Now, Plan, Log and Car passed on
-  the 07:10 artifacts binary; tray/compact, graph hover, timed crash-watch and deep Settings were not
-  executed. That matrix found two defects, both fixed code-side with tests: invisible status text from
+- **Live matrix (agent 86 partial, then agent 108 + user sessions):** cold/second launch, Now, Plan,
+  Log and Car passed on the 07:10 artifacts binary. Agent 108 later executed tray close/single-click
+  (689 ms) /double-click (473 ms), compact in-panel tab switching, second-launch single-instance and a
+  no-vehicle soak on the lane build, and verified the cancel/retry behaviour live; graph hover, deep
+  Settings and vehicle-state rows remain for the follow-up vehicle session. That matrix found two
+  defects, both fixed code-side with tests: invisible status text from
   `Foreground = null` assignments in `NowPage.xaml.cs` (openings/tyres verdicts, tyre-pill statuses) and
-  raw-field tofu from blind UTF-8 decoding of binary capability payloads. Pixel re-verification is
-  pending a resumed live session.
+  raw-field tofu from blind UTF-8 decoding of binary capability payloads.
 - **Security re-review (agent 94, independent, final tree):** first verdict FAIL with one blocking
   finding — the database-backup Restore zip path had no size gate (zip-bomb/OOM via a shared backup
   file). Fixed (agent 95: 50 MB archive / 1 MB manifest / 100 MB entry / 200 MB total caps at caller
   and inside `Restore`, bounded manifest read, per-entry pre-flight before extraction; plus generated-
   secrets audit names and dumps-aware log erase). Re-review of the fix: **SECURITY RE-REVIEW: PASS**
   (runtime `ZipArchiveEntry` output is hard-capped at declared length on net10.0; fail-closed through
-  SQLite validation). Secret-pattern grep on the current on-disk log (pre-final binary) counts 0 for
-  bearer/token/password/client_secret patterns (Authorization key-name mentions = 4, redacted);
-  a final-binary log grep remains live-blocked.
-  Non-blocking residuals recorded by the reviewer: bare unkeyed-token masking gap in `FileLog`,
-  `DiagnosticExporter` without an audit gate, Polestar token read outside its gate (adoption remains
-  epoch-gated), and dump retention across a settings-only erase (fixed for full erase). Silent-catch
+  SQLite validation). Secret-pattern grep on the current on-disk log — which now carries
+  `startup-version` lines from lane/user sessions including the Volvo completions — counts 0 for
+  bearer/token/password/client_secret/access_token/refresh_token patterns (Authorization key-name
+  mentions = 4, redacted), re-checked 2026-12-11 evening.
+  Reviewer residuals closed 2026-12-11: bare unkeyed-token masking added to `FileLog.SanitizeLine`
+  (letter+digit runs ≥20 masked; the diagnostics exporter re-sanitizes with the same pass — an audit
+  gate there would reject legitimate exception names, so producer exports keep the audit gate while
+  diagnostics keep the sanitizer), and settings-only/vehicle erases now also delete crash dumps.
+  Remaining recorded residual: Polestar token read outside its gate (adoption and persistence remain
+  epoch-gated; a design decision, not a leak). Silent-catch
   audit: the audited catch sites now route through `StartupLog`/diagnostic callbacks (agents 81/83),
   pinned by `AppLayerSilentCatchLoggingTests`.
 - **Volvo credential entry (user-confirmed 2026-12-11):** first-run Volvo sign-in
@@ -299,6 +308,13 @@ providers PASS (deterministic), changelog/docs PASS.
   `expired_token` dead-grant purge, bare-array command list. User-cancel of the embedded sign-in
   window now returns to a clean sign-in state (selections preserved, Connect enabled) instead of
   presenting as a failure.
+- **Live-session defects fixed (agents 117/118, from the vehicle-state session):** Now controls grid
+  no longer intermittently blanks on return from Log/Settings (entrance opacity committed/restored);
+  compact-panel bottom row no longer clips (density bottom inset); panel idle rewrites are now
+  data-change-only and stashed while hidden (was 11% of one core); Settings diagnostics derive
+  Polestar/Volvo connected state from the same account-health outcome as the Accounts banner; the
+  stale-reading banner age now advances with each projection; programmatic tab selection dismisses
+  the Settings overlay like a click; PanelRoot automation name follows the active compact tab.
 
 ## Known non-blocking follow-ups
 

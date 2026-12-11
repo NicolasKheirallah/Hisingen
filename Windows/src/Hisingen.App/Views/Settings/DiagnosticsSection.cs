@@ -20,7 +20,22 @@ public enum DiagnosticsAvailability
 }
 
 /// <summary>One provider as the host knows it. No token, account id or VIN crosses this boundary.</summary>
-public sealed record DiagnosticsProviderStatus(string Name, bool Connected, bool SignedIn);
+public sealed record DiagnosticsProviderStatus(string Name, bool Connected, bool SignedIn)
+{
+    /// <summary>
+    /// The provider line's connection truth, taken from the same account-health outcome the
+    /// Accounts destination banners with (<c>ReadSettingsAccountHealth</c>): a provider is
+    /// connected when any of its accounts is Connected or Connected read-only. Deriving this
+    /// from fleet discovery instead read "Not connected" for an account whose banner said
+    /// "Connected" whenever its cars were not (yet) in the discovered fleet.
+    /// </summary>
+    internal static DiagnosticsProviderStatus FromAccountHealth(
+        string name, bool signedIn, IEnumerable<SettingsAccountHealthState> healths) =>
+        new(name,
+            healths.Any(state => state is SettingsAccountHealthState.Connected
+                or SettingsAccountHealthState.ReadOnly),
+            signedIn);
+}
 
 /// <summary>
 /// Read-only diagnostics the host fills from its own services. Empty collections and null times

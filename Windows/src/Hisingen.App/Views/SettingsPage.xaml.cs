@@ -6,6 +6,7 @@ using System.Text.Json;
 using Hisingen.App.Platform;
 using Hisingen.App.Views.Settings;
 using Hisingen.Domain;
+using Hisingen.Persistence.Diagnostics;
 using Hisingen.Persistence.Export;
 using Hisingen.Persistence.Lifecycle;
 using Hisingen.Persistence.Preferences;
@@ -1604,7 +1605,24 @@ public sealed partial class SettingsPage : UserControl
                 return;
             }
 
-            viewModel.CompleteReset(await Task.Run(() => preferences.ResetTransferable()));
+            viewModel.CompleteReset(await Task.Run(() =>
+            {
+                var removed = preferences.ResetTransferable();
+                // A settings reset is a reader-requested erase: crash dumps beside the logs
+                // can carry process memory, so they go with the reset even though the log
+                // files stay. A dump-erase failure is reported, not allowed to contradict
+                // the completed reset.
+                try
+                {
+                    new FileLog(AppDataDirectory.Combine("Logs")).EraseCrashDumps();
+                }
+                catch (Exception exception)
+                {
+                    StartupLog.Write("settings-reset-dumps", exception);
+                }
+
+                return removed;
+            }));
             RebuildDestinationPanel();
             PreferencesChanged?.Invoke();
         }

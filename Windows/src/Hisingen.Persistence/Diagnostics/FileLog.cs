@@ -78,6 +78,13 @@ public sealed class FileLog
         @"(?i)((?:access_|refresh_|id_)?token|password|client_secret|api[_-]?key|(?:oauth|authorization|device)[_-]?code|code[_-]?verifier)([""']?\s*[:=]\s*[""']?)(?:\\(?![rn])|[^\s""',;}\\])+",
         RegexOptions.CultureInvariant);
 
+    // Same charset and floor as DiagnosticRedaction's bare-token mask. A run only counts as a
+    // token when it carries both letters and digits, so long words, dotted type names and pure
+    // numbers in a log line stay readable.
+    private static readonly Regex BareToken = new(
+        @"[A-Za-z0-9_+./=-]{20,}",
+        RegexOptions.CultureInvariant);
+
     private readonly object gate = new();
     private readonly long maxFileBytes;
     private readonly int rotatedFileCount;
@@ -136,8 +143,32 @@ public sealed class FileLog
     }
 
     /// <summary>
+    /// Deletes every file in the crash-dump subfolder and returns how many were removed,
+    /// leaving the log files themselves untouched. For reader-requested erases that clear
+    /// settings without erasing the logs: a dump can carry process memory, so it must not
+    /// survive one. The folder itself stays.
+    /// </summary>
+    public int EraseCrashDumps()
+    {
+        lock (gate)
+        {
+            // Same gate-then-mutex order as Write and EraseAll.
+            if (TryAcquireCrossProcessLock(out var crossLock) == CrossProcessLockStatus.TimedOut)
+            {
+                throw new TimeoutException("Timed out waiting for the log lock; the crash dumps were not erased.");
+            }
+
+            using (crossLock)
+            {
+                return DeleteDumpFiles();
+            }
+        }
+    }
+
+    /// <summary>
     /// Deletes every file in the crash-dump subfolder and returns how many were removed.
     /// The folder itself stays; the dump hook recreates it when it is missing anyway.
+    /// Must be called while holding <see cref="gate"/> and the cross-process lock.
     /// </summary>
     private int DeleteDumpFiles()
     {
@@ -279,9 +310,18 @@ public sealed class FileLog
 
     /// <summary>
     /// Scrubs one line for disk or export: escapes line breaks, removes control characters,
-    /// masks VIN-shaped tokens and masks bearer tokens and keyed secrets. Idempotent.
+    /// masks VIN-shaped tokens, bearer tokens, keyed secrets and long unkeyed token-shaped
+    /// values. Idempotent.
     /// </summary>
-    internal static string SanitizeLine(string? text)
+    internal static string SanitizeLine(string? text) => SanitizeLine(text, maskBareTokens: true);
+
+    /// <param name="maskBareTokens">
+    /// Whether the bare-token pass runs. The export audit's fixed-point check passes
+    /// <see langword="false"/>: producer documents legitimately carry schema names and URLs
+    /// that the bare pass would flag, and the audit's own opaque-token rule is its bare-token
+    /// authority for producer content.
+    /// </param>
+    internal static string SanitizeLine(string? text, bool maskBareTokens)
     {
         if (string.IsNullOrEmpty(text))
         {
@@ -301,7 +341,29 @@ public sealed class FileLog
         // established regex after it preserves compatibility for older unquoted spellings if the
         // parser cannot classify a value.
         masked = DiagnosticRedaction.RedactCredentialValues(masked, "<redacted>");
-        return KeyedSecret.Replace(masked, "$1$2<redacted>");
+        masked = KeyedSecret.Replace(masked, "$1$2<redacted>");
+        return maskBareTokens
+            ? BareToken.Replace(masked, match => IsBareToken(match) ? "<redacted>" : match.Value)
+            : masked;
+    }
+
+    private static bool IsBareToken(Match match)
+    {
+        var hasLetter = false;
+        var hasDigit = false;
+        foreach (var character in match.Value)
+        {
+            if (character is >= '0' and <= '9')
+            {
+                hasDigit = true;
+            }
+            else if (character is >= 'a' and <= 'z' or >= 'A' and <= 'Z')
+            {
+                hasLetter = true;
+            }
+        }
+
+        return hasLetter && hasDigit;
     }
 
     private enum CrossProcessLockStatus

@@ -82,7 +82,18 @@ public sealed partial class CompactPanelWindow : Window
         Button Button,
         TextBlock Title,
         TextBlock State,
-        TextBlock Foot);
+        TextBlock Foot)
+    {
+        // Last applied values (agent 77 pattern from NowControlCard): a projection that
+        // hands this card identical inputs must not rewrite text, foreground or the
+        // automation name/help, each of which invalidates layout or UIA on the panel.
+        public string? AppliedTitle { get; set; }
+        public string? AppliedState { get; set; }
+        public bool? AppliedStateMissing { get; set; }
+        public string? AppliedFoot { get; set; }
+        public string? AppliedName { get; set; }
+        public string? AppliedHelp { get; set; }
+    }
 
     private CompactReadouts readouts = CompactReadoutProjection.Project(null);
     private CompactTabData? tabData;
@@ -177,17 +188,26 @@ public sealed partial class CompactPanelWindow : Window
         // selectedControls is retained for host compatibility; drawing always uses the
         // snapshot's full Now catalog (see CompactCatalogFor), never the tray subset.
         _ = selectedControls;
-        Render();
+        // While hidden the values are only stashed: ShowNear renders the latest stash,
+        // so a hidden panel pays no layout/render pass per projection.
+        if (shown)
+        {
+            Render();
+        }
     }
 
     /// <summary>Supplies the read-only Plan/Log/Car models; a missing model draws Unavailable.</summary>
     public void SetTabData(CompactTabData? data)
     {
         tabData = data;
-        planSignature = string.Empty;
-        logSignature = string.Empty;
-        carSignature = string.Empty;
-        Render();
+        // The Plan/Log/Car signatures are deliberately NOT reset here: each renderer
+        // already rebuilds only when its signature changes, so resetting on every
+        // projection forced full line-stack rebuilds (and a full Render) per Present
+        // even when the tab data was identical. Hidden panels only stash, as above.
+        if (shown)
+        {
+            Render();
+        }
     }
 
     /// <summary>The in-panel content for a built-in tab; Settings/custom fall back to Now.</summary>
@@ -202,6 +222,30 @@ public sealed partial class CompactPanelWindow : Window
     private CompactTabContent ActiveContent => ContentFor(
         compactTabs.FirstOrDefault(tab =>
             string.Equals(tab.Ref.StorageKey, activeTabKey, StringComparison.Ordinal))?.Ref.BuiltIn);
+
+    /// <summary>
+    /// The UIA name PanelRoot announces: the active tab's own title, so the panel root does
+    /// not keep announcing "Now" while Plan, Log or Car content is showing. With no active
+    /// tab title, the rendered content's heading names it. The automation id stays the
+    /// stable <c>PanelRoot</c> element name.
+    /// </summary>
+    internal static string PanelRootNameFor(CompactTabContent content, string? activeTabTitle) =>
+        !string.IsNullOrWhiteSpace(activeTabTitle)
+            ? activeTabTitle
+            : content switch
+            {
+                CompactTabContent.Plan => Text("CompactPlanHeading", "Plan"),
+                CompactTabContent.Log => Text("CompactLogHeading", "Log"),
+                CompactTabContent.Car => Text("CompactCarHeading", "Car"),
+                _ => NowResources.Get("Tab.Now.Header", "Now")
+            };
+
+    private void UpdatePanelRootName()
+    {
+        var activeTitle = compactTabs.FirstOrDefault(tab =>
+            string.Equals(tab.Ref.StorageKey, activeTabKey, StringComparison.Ordinal))?.Title;
+        AutomationProperties.SetName(PanelRoot, PanelRootNameFor(ActiveContent, activeTitle));
+    }
 
     internal void SetTrayActions(Func<IReadOnlyList<TrayAccessibilityActionDescriptor>> source)
     {
@@ -219,7 +263,10 @@ public sealed partial class CompactPanelWindow : Window
         }
 
         updateAvailable = available;
-        Render();
+        if (shown)
+        {
+            Render();
+        }
     }
 
     /// <summary>P1-64: the stored panel content density, applied to the panel's own spacing.</summary>
@@ -233,7 +280,10 @@ public sealed partial class CompactPanelWindow : Window
 
         contentDensity = normalized;
         ApplyContentDensity();
-        Render();
+        if (shown)
+        {
+            Render();
+        }
     }
 
     /// <summary>
@@ -290,7 +340,10 @@ public sealed partial class CompactPanelWindow : Window
         // tab always matches the tab whose content is rendered.
         SyncCompactTabCheckedState();
         CompactTabs.Visibility = ToVisibility(compactTabs.Count > 1);
-        Render();
+        if (shown)
+        {
+            Render();
+        }
     }
 
     private void CompactTabClick(object sender, RoutedEventArgs e)
@@ -367,6 +420,9 @@ public sealed partial class CompactPanelWindow : Window
 
         CarPanel.Margin = new Thickness(padding, gap, padding, 0);
         CarPanel.Spacing = gap;
+        // Bottom inset inside the scroll extent, so the last row scrolls fully clear
+        // of the foot's Open bar instead of ending flush under its hairline.
+        PanelScrollContent.Margin = new Thickness(0, 0, 0, padding);
         FreshnessLine.Margin = new Thickness(padding, gap, padding, 0);
         ControlsGrid.Margin = new Thickness(0, gap + 4, 0, 0);
         ControlsGrid.RowSpacing = gap;
@@ -465,6 +521,7 @@ public sealed partial class CompactPanelWindow : Window
             var figureBrush = current.IsLastKnown ? Muted : Ink;
 
             var content = ActiveContent;
+            UpdatePanelRootName();
             NoCarPanel.Visibility = ToVisibility(!hasCar);
             CarPanel.Visibility = ToVisibility(hasCar && content == CompactTabContent.Now);
             PlanTabPanel.Visibility = ToVisibility(hasCar && content == CompactTabContent.Plan);
@@ -477,7 +534,11 @@ public sealed partial class CompactPanelWindow : Window
             RenderHeader(current);
             RenderFooter(current);
             var freshness = hasCar ? FreshnessText(current) : string.Empty;
-            FreshnessLine.Text = freshness;
+            if (!string.Equals(FreshnessLine.Text, freshness, StringComparison.Ordinal))
+            {
+                FreshnessLine.Text = freshness;
+            }
+
             FreshnessLine.Visibility = ToVisibility(freshness.Length > 0);
             if (!hasCar)
             {
@@ -491,10 +552,29 @@ public sealed partial class CompactPanelWindow : Window
             RenderLogTab();
             RenderCarTab();
 
-            BatteryFigure.Text = Show(current.Battery);
-            RangeFigure.Text = Show(current.Range);
-            BatteryFigure.Foreground = figureBrush;
-            RangeFigure.Foreground = figureBrush;
+            // Data-change only: rewriting identical text/brushes on every projection
+            // invalidated the figures even when nothing about the car had changed.
+            var batteryText = Show(current.Battery);
+            if (!string.Equals(BatteryFigure.Text, batteryText, StringComparison.Ordinal))
+            {
+                BatteryFigure.Text = batteryText;
+            }
+
+            var rangeText = Show(current.Range);
+            if (!string.Equals(RangeFigure.Text, rangeText, StringComparison.Ordinal))
+            {
+                RangeFigure.Text = rangeText;
+            }
+
+            if (!ReferenceEquals(BatteryFigure.Foreground, figureBrush))
+            {
+                BatteryFigure.Foreground = figureBrush;
+            }
+
+            if (!ReferenceEquals(RangeFigure.Foreground, figureBrush))
+            {
+                RangeFigure.Foreground = figureBrush;
+            }
 
             RenderChargeLine(current);
             RenderSpecs(current, figureBrush);
@@ -517,7 +597,11 @@ public sealed partial class CompactPanelWindow : Window
         var chips = current.HasCar && current.Cars.Count > 1;
         CarChips.Visibility = ToVisibility(chips);
         ModelText.Visibility = ToVisibility(!chips && current.HasCar && !string.IsNullOrEmpty(current.ModelName));
-        ModelText.Text = current.ModelName ?? string.Empty;
+        var modelName = current.ModelName ?? string.Empty;
+        if (!string.Equals(ModelText.Text, modelName, StringComparison.Ordinal))
+        {
+            ModelText.Text = modelName;
+        }
         if (!chips)
         {
             chipSignature = string.Empty;
@@ -569,20 +653,42 @@ public sealed partial class CompactPanelWindow : Window
     /// muted when the readings are last known. With no reported percentage only the track draws.
     /// A 1px tick marks the charge target while charging.
     /// </summary>
+    private double? appliedChargeFraction;
+    private double? appliedTickGoal;
+
     private void RenderChargeLine(CompactReadouts current)
     {
         var fraction = current.BatteryPercent is { } percent ? Math.Clamp(percent, 0d, 100d) / 100d : 0d;
-        ChargeDoneColumn.Width = new GridLength(fraction, GridUnitType.Star);
-        ChargeRestColumn.Width = new GridLength(1d - fraction, GridUnitType.Star);
-        ChargeLine.Fill = current.IsLastKnown ? Muted : current.IsLiveCharging ? Live : Ink;
+        // Star widths drive an arrange of the line grid; only rewrite them when the
+        // fraction actually moved (an unchanged projection used to re-arrange it).
+        if (appliedChargeFraction != fraction)
+        {
+            appliedChargeFraction = fraction;
+            ChargeDoneColumn.Width = new GridLength(fraction, GridUnitType.Star);
+            ChargeRestColumn.Width = new GridLength(1d - fraction, GridUnitType.Star);
+        }
+
+        var fill = current.IsLastKnown ? Muted : current.IsLiveCharging ? Live : Ink;
+        if (!ReferenceEquals(ChargeLine.Fill, fill))
+        {
+            ChargeLine.Fill = fill;
+        }
 
         var tick = current.IsLiveCharging && current.TargetPercent is not null;
         TickGrid.Visibility = ToVisibility(tick);
         if (tick)
         {
             var goal = Math.Clamp(current.TargetPercent!.Value, 0d, 100d) / 100d;
-            TickBeforeColumn.Width = new GridLength(goal, GridUnitType.Star);
-            TickAfterColumn.Width = new GridLength(1d - goal, GridUnitType.Star);
+            if (appliedTickGoal != goal)
+            {
+                appliedTickGoal = goal;
+                TickBeforeColumn.Width = new GridLength(goal, GridUnitType.Star);
+                TickAfterColumn.Width = new GridLength(1d - goal, GridUnitType.Star);
+            }
+        }
+        else
+        {
+            appliedTickGoal = null;
         }
     }
 
@@ -625,9 +731,20 @@ public sealed partial class CompactPanelWindow : Window
 
     private static void SetSpec(TextBlock value, TextBlock label, string text, string caption, Brush brush)
     {
-        value.Text = text;
-        value.Foreground = brush;
-        label.Text = caption;
+        if (!string.Equals(value.Text, text, StringComparison.Ordinal))
+        {
+            value.Text = text;
+        }
+
+        if (!ReferenceEquals(value.Foreground, brush))
+        {
+            value.Foreground = brush;
+        }
+
+        if (!string.Equals(label.Text, caption, StringComparison.Ordinal))
+        {
+            label.Text = caption;
+        }
     }
 
     private UIElement TabLineElement(CompactTabLine line)
@@ -1019,16 +1136,36 @@ public sealed partial class CompactPanelWindow : Window
                             ? Text("CompactFlyoutOpenNow", "Open Now") + " →"
                             : CompactFallbackVerb(current, control);
 
-        parts.Title.Text = title;
-        parts.State.Text = state;
-        parts.State.ClearValue(TextBlock.ForegroundProperty);
-        if (missing)
+        // Data-change only, per card: identical projections must not churn text,
+        // foreground or automation on every Present (see CompactControlCardParts).
+        if (!string.Equals(parts.AppliedTitle, title, StringComparison.Ordinal))
         {
-            parts.State.Foreground = Muted;
+            parts.AppliedTitle = title;
+            parts.Title.Text = title;
         }
 
-        parts.Foot.Text = foot;
-        parts.Foot.Visibility = ToVisibility(foot.Length > 0);
+        if (!string.Equals(parts.AppliedState, state, StringComparison.Ordinal))
+        {
+            parts.AppliedState = state;
+            parts.State.Text = state;
+        }
+
+        if (parts.AppliedStateMissing != missing)
+        {
+            parts.AppliedStateMissing = missing;
+            parts.State.ClearValue(TextBlock.ForegroundProperty);
+            if (missing)
+            {
+                parts.State.Foreground = Muted;
+            }
+        }
+
+        if (!string.Equals(parts.AppliedFoot, foot, StringComparison.Ordinal))
+        {
+            parts.AppliedFoot = foot;
+            parts.Foot.Text = foot;
+            parts.Foot.Visibility = ToVisibility(foot.Length > 0);
+        }
 
         var style = StyleFor(active
             ? AppStrings.Get(
@@ -1041,14 +1178,21 @@ public sealed partial class CompactPanelWindow : Window
         }
 
         var name = $"{title}, {state}";
-        AutomationProperties.SetName(
-            parts.Button,
-            foot.Length > 0 ? $"{name}, {foot.TrimEnd(' ', '→')}" : name);
-        AutomationProperties.SetHelpText(
-            parts.Button,
-            executable
-                ? Text("NowControlHelp.reported", "Available to use")
-                : blockedReason ?? Text("CompactFlyoutOpenHisingen", "Open Hisingen"));
+        var appliedName = foot.Length > 0 ? $"{name}, {foot.TrimEnd(' ', '→')}" : name;
+        if (!string.Equals(parts.AppliedName, appliedName, StringComparison.Ordinal))
+        {
+            parts.AppliedName = appliedName;
+            AutomationProperties.SetName(parts.Button, appliedName);
+        }
+
+        var appliedHelp = executable
+            ? Text("NowControlHelp.reported", "Available to use")
+            : blockedReason ?? Text("CompactFlyoutOpenHisingen", "Open Hisingen");
+        if (!string.Equals(parts.AppliedHelp, appliedHelp, StringComparison.Ordinal))
+        {
+            parts.AppliedHelp = appliedHelp;
+            AutomationProperties.SetHelpText(parts.Button, appliedHelp);
+        }
     }
 
     /// <summary>
@@ -1253,7 +1397,7 @@ public sealed partial class CompactPanelWindow : Window
             var refresh = Text("CompactFlyoutRefresh", "Refresh");
             AutomationProperties.SetName(RefreshButton, refresh);
             ToolTipService.SetToolTip(RefreshButton, refresh);
-            AutomationProperties.SetName(PanelRoot, NowResources.Get("Tab.Now.Header", "Now"));
+            UpdatePanelRootName();
 
             NoCarTitle.Text = Text("CompactFlyoutNoCar", "No car yet");
             NoCarDetail.Text = Text(
@@ -1509,10 +1653,21 @@ public sealed partial class CompactPanelWindow : Window
 
     private void OnAgeTick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
     {
-        if (shown)
+        if (!shown)
         {
-            Render();
+            return;
         }
+
+        // The freshness line is the only time-dependent text in the panel, so the
+        // 30 s age tick updates just it instead of re-rendering every figure, spec
+        // and card. Data changes still arrive promptly through Present/SetReadouts.
+        var freshness = readouts.HasCar ? FreshnessText(readouts) : string.Empty;
+        if (!string.Equals(FreshnessLine.Text, freshness, StringComparison.Ordinal))
+        {
+            FreshnessLine.Text = freshness;
+        }
+
+        FreshnessLine.Visibility = ToVisibility(freshness.Length > 0);
     }
 
     private void ApplyTheme(AppearanceSnapshot? snapshot = null)
@@ -1537,7 +1692,12 @@ public sealed partial class CompactPanelWindow : Window
                 PanelCanvasFill.Opacity = AcrylicCanvasOpacity;
             }
 
-            Render();
+            // ShowNear applies the theme and renders explicitly; an appearance flip
+            // while hidden only restyles the stash for the next show.
+            if (shown)
+            {
+                Render();
+            }
         }
         catch (Exception exception)
         {

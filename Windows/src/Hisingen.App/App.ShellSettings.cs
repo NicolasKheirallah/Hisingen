@@ -46,17 +46,34 @@ public sealed partial class App
             return DiagnosticsSnapshot.Unavailable(DiagnosticsAvailability.NoServices);
         }
 
-        // Connected and SignedIn are distinct signals: SignedIn is the account session state
-        // (a remembered account), Connected is the session host having discovered cars for the
-        // provider (the registry fleet it populated). A remembered account whose discovery
-        // failed or found no car therefore reads "Not connected, Signed in".
+        // Connected and SignedIn are distinct signals, but Connected is the Accounts
+        // destination's own outcome (ReadSettingsAccountHealth), not fleet discovery: the
+        // two surfaces must never disagree about one provider in the same session. SignedIn
+        // stays the remembered-account list. Accounts restored from a grant stored before
+        // that list existed are not remembered, so their fleet account ids are consulted
+        // through the same health outcome too; fleet presence alone never marks Connected.
         var signedInAccounts = accounts.Accounts;
         var discoveredVehicles = providers.Fleet.Vehicles;
         var statuses = providers.Providers.Select(provider =>
-            new DiagnosticsProviderStatus(
-                provider,
-                discoveredVehicles.Any(vehicle => string.Equals(vehicle.Provider, provider, StringComparison.OrdinalIgnoreCase)),
-                signedInAccounts.Any(account => string.Equals(account.Provider, provider, StringComparison.OrdinalIgnoreCase))))
+        {
+            var listed = signedInAccounts
+                .Where(account => string.Equals(
+                    account.Provider, provider, StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+            var fleetAccountIds = discoveredVehicles
+                .Where(vehicle => string.Equals(
+                    vehicle.Provider, provider, StringComparison.OrdinalIgnoreCase))
+                .Select(vehicle => vehicle.AccountId)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Where(accountId => listed.All(account => !string.Equals(
+                    account.AccountId, accountId, StringComparison.OrdinalIgnoreCase)));
+            var healths = listed
+                .Select(account => ReadSettingsAccountHealth(account.Provider, account.AccountId).State)
+                .Concat(fleetAccountIds.Select(
+                    accountId => ReadSettingsAccountHealth(provider, accountId).State));
+            return DiagnosticsProviderStatus.FromAccountHealth(
+                provider, listed.Length > 0, healths);
+        })
             .ToList();
         var retryAt = lastSnapshot?.Result.Reading?.RetryAt;
         var remaining = retryAt - DateTimeOffset.UtcNow;

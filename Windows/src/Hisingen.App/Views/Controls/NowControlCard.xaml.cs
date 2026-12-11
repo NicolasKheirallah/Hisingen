@@ -152,6 +152,16 @@ public sealed partial class NowControlCard : UserControl
 
         if (wasShown)
         {
+            // Already shown: a later projection must not replay the entrance, but it must
+            // also not leave the card at the entrance's starting opacity. The entrance
+            // holds its end value through the storyboard alone; once that entrance is
+            // finished (or was stopped), the local value is the only thing left, so
+            // restore it here instead of trusting a later Loaded replay.
+            if (entranceIndex is null && entranceMotion is null)
+            {
+                MotionRoot.Opacity = 1d;
+            }
+
             return;
         }
 
@@ -361,6 +371,12 @@ public sealed partial class NowControlCard : UserControl
         ambientMotion = null;
         entranceMotion?.Stop();
         entranceMotion = null;
+        // Stopping the entrance reverts Opacity to its local value, which PlayEntrance
+        // set to 0. A card swapped out of the tree (tab switch, panel rebuild) must not
+        // come back invisible, so the unload restores the resting value and drops the
+        // pending entrance instead of relying on the next Loaded to replay it.
+        entranceIndex = null;
+        MotionRoot.Opacity = 1d;
         symbolMotion?.Stop();
         symbolMotion = null;
         valueMotion?.Stop();
@@ -370,6 +386,9 @@ public sealed partial class NowControlCard : UserControl
         SendingRing.IsActive = false;
         PreviousStateText.Visibility = Visibility.Collapsed;
         StateMotion.Y = 0d;
+        // Same revert-on-stop as the entrance: a value-change fade stopped here must
+        // not leave the state text at its animated-from opacity.
+        StateText.Opacity = stateOpacity;
         StateIcon.Opacity = 1d;
         StateIconRotation.Angle = 0d;
     }
@@ -480,6 +499,19 @@ public sealed partial class NowControlCard : UserControl
 
         MotionRoot.Opacity = 0d;
         var storyboard = NowMotion.CreateEntrance(MotionRoot, entranceIndex.Value);
+        // Commit the resting value when the entrance finishes. Until now completion
+        // was held only by the storyboard's fill, so any later Stop (unload, tab
+        // swap, rebuild) reverted the card to the local 0 and left it blank while
+        // its layout and UIA stayed correct.
+        storyboard.Completed += (_, _) =>
+        {
+            if (ReferenceEquals(entranceMotion, storyboard))
+            {
+                entranceMotion = null;
+                entranceIndex = null;
+                MotionRoot.Opacity = 1d;
+            }
+        };
         entranceMotion = storyboard;
         storyboard.Begin();
     }

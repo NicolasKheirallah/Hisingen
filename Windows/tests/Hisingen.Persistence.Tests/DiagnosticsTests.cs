@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO.Compression;
 using Hisingen.Domain;
 using Hisingen.Persistence.Diagnostics;
+using Hisingen.Persistence.Preferences;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Hisingen.Persistence.Tests;
@@ -11,6 +12,9 @@ public sealed class DiagnosticsTests
 {
     // A well-formed VIN in the ISO 3779 alphabet. It must never appear in logs or exports.
     private const string SampleVin = "YV1RS61R5N1234567";
+
+    // A bare, unkeyed token-shaped value: letters and digits, no key naming it a secret.
+    private const string BareToken = "Ab3dEf7hIjKlMnOpQrStUv";
 
     [TestMethod]
     public void FileLogRedactsVinsAndSecretsAndWritesOneLinePerEntry()
@@ -76,6 +80,19 @@ public sealed class DiagnosticsTests
     }
 
     [TestMethod]
+    public void FileLogMasksBareUnkeyedTokensBeforeWriting()
+    {
+        using var temp = new TempDirectory();
+        var log = new FileLog(temp.Root);
+
+        log.Info("sync", "caller " + BareToken + " done");
+
+        var line = File.ReadAllLines(log.FilePath).Single();
+        Assert.IsFalse(line.Contains(BareToken, StringComparison.Ordinal));
+        Assert.IsTrue(line.Contains("caller <redacted> done", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
     public void ErasingTheLogRemovesTheCurrentAndRotatedFiles()
     {
         using var temp = new TempDirectory();
@@ -120,6 +137,55 @@ public sealed class DiagnosticsTests
             "Erase removes the dump contents; the folder stays for the next crash.");
 
         log.Info("sync", "after erase");
+        Assert.IsTrue(File.Exists(log.FilePath));
+    }
+
+    [TestMethod]
+    public void ErasingCrashDumpsRemovesOnlyTheDumpFiles()
+    {
+        using var temp = new TempDirectory();
+        var log = new FileLog(temp.Root);
+        log.Info("sync", "kept");
+
+        var dumps = Path.Combine(temp.Root, FileLog.DumpsDirectoryName);
+        Directory.CreateDirectory(dumps);
+        var first = Path.Combine(dumps, "hisingen-20260101-000000000-1.dmp");
+        var second = Path.Combine(dumps, "hisingen-20260102-000000000-1.dmp");
+        File.WriteAllText(first, "dump one");
+        File.WriteAllText(second, "dump two");
+
+        Assert.AreEqual(2, log.EraseCrashDumps());
+        Assert.IsFalse(File.Exists(first));
+        Assert.IsFalse(File.Exists(second));
+        Assert.IsTrue(File.Exists(log.FilePath), "The log files themselves stay.");
+        Assert.IsTrue(Directory.Exists(dumps), "Only the contents go; the folder stays.");
+        Assert.AreEqual(0, log.EraseCrashDumps(), "A second erase finds nothing left.");
+    }
+
+    [TestMethod]
+    public void SettingsOnlyEraseRemovesDumpsAndPreservesKeptSettings()
+    {
+        using var temp = new TempDirectory();
+        var preferences = new PreferencesStore(Path.Combine(temp.Root, "preferences.sqlite3"));
+        preferences.Set(PreferenceKeys.TimeFormat, "12h");
+        preferences.Set(PreferenceKeys.PersistLocationHistory, true);
+
+        var log = new FileLog(Path.Combine(temp.Root, "logs"));
+        log.Info("sync", "kept");
+        var dumps = Path.Combine(temp.Root, "logs", FileLog.DumpsDirectoryName);
+        Directory.CreateDirectory(dumps);
+        var dump = Path.Combine(dumps, "hisingen-20260101-000000000-1.dmp");
+        File.WriteAllText(dump, "dump one");
+
+        // The settings-reset composition the Settings page runs: transferable settings
+        // back to their defaults, kept settings untouched, dumps gone, logs kept.
+        Assert.AreEqual(1, preferences.ResetTransferable());
+        Assert.AreEqual(1, log.EraseCrashDumps());
+
+        Assert.AreEqual("24h", preferences.Get(PreferenceKeys.TimeFormat));
+        Assert.IsTrue(preferences.Get(PreferenceKeys.PersistLocationHistory),
+            "Location consent is not transferable and must survive a settings reset.");
+        Assert.IsFalse(File.Exists(dump));
         Assert.IsTrue(File.Exists(log.FilePath));
     }
 
@@ -281,6 +347,69 @@ public sealed class DiagnosticsTests
             var content = reader.ReadToEnd();
             Assert.IsFalse(content.Contains(SampleVin, StringComparison.Ordinal), "VIN leaked into " + entry.FullName);
         }
+    }
+
+    [TestMethod]
+    public void TextExportMasksBareTokensInLogFilesAndMetadata()
+    {
+        using var temp = new TempDirectory();
+        var log = SeedLogWithBareToken(temp);
+        var destination = Path.Combine(temp.Root, "bundle.txt");
+        var metadata = new Dictionary<string, string>
+        {
+            ["appVersion"] = "1.2.3",
+            ["session"] = BareToken,
+        };
+
+        DiagnosticExporter.Export(destination, DiagnosticExportFormat.Text, log, metadata);
+
+        var text = File.ReadAllText(destination);
+        Assert.IsFalse(text.Contains(BareToken, StringComparison.Ordinal));
+        Assert.IsTrue(text.Contains("caller <redacted> done", StringComparison.Ordinal));
+        Assert.IsTrue(text.Contains("session: <redacted>", StringComparison.Ordinal));
+        Assert.IsTrue(text.Contains("appVersion: 1.2.3", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public void ZipExportMasksBareTokensInLogFiles()
+    {
+        using var temp = new TempDirectory();
+        var log = SeedLogWithBareToken(temp);
+        var destination = Path.Combine(temp.Root, "bundle.zip");
+        var metadata = new Dictionary<string, string>
+        {
+            ["appVersion"] = "1.2.3",
+            ["session"] = BareToken,
+        };
+
+        DiagnosticExporter.Export(destination, DiagnosticExportFormat.Zip, log, metadata);
+
+        using var archive = ZipFile.OpenRead(destination);
+        foreach (var entry in archive.Entries)
+        {
+            using var reader = new StreamReader(entry.Open());
+            var content = reader.ReadToEnd();
+            Assert.IsFalse(content.Contains(BareToken, StringComparison.Ordinal),
+                "Bare token leaked into " + entry.FullName);
+        }
+
+        var logEntry = archive.GetEntry("logs/hisingen.log");
+        Assert.IsNotNull(logEntry);
+        using var logReader = new StreamReader(logEntry!.Open());
+        Assert.IsTrue(logReader.ReadToEnd()
+            .Contains("caller <redacted> done", StringComparison.Ordinal));
+    }
+
+    // A log file holding a bare token as written before masking reached disk: the exporter
+    // re-sanitizes every line, so the token must not survive into the bundle either way.
+    private static FileLog SeedLogWithBareToken(TempDirectory temp)
+    {
+        var log = new FileLog(Path.Combine(temp.Root, "logs"));
+        Directory.CreateDirectory(log.LogDirectory);
+        File.WriteAllText(log.FilePath,
+            "2026-01-01T00:00:00.0000000+00:00 INFO [sync] caller " + BareToken + " done"
+            + Environment.NewLine);
+        return log;
     }
 
     /// <summary>A throwaway folder under the system temp path, removed after the test.</summary>

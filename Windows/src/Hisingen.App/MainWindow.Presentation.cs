@@ -423,6 +423,17 @@ public sealed partial class MainWindow
 
         if (shellNoticeKey == key && ShellNoticeBanner.IsVisible)
         {
+            // The same notice is still showing, but its detail carries the reading's age
+            // (FreshnessText): refresh it in place so the banner ages on this projection
+            // cadence, exactly like Now's FreshnessLine, instead of freezing at the age
+            // the notice first appeared with. Record equality keeps an unchanged notice
+            // (the static sign-in text) a no-op.
+            if (shellNoticeContent != content)
+            {
+                shellNoticeContent = content;
+                ShellNoticeBanner.UpdateContent(content);
+            }
+
             return;
         }
 

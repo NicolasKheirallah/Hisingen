@@ -994,6 +994,21 @@ All notable changes to Hisingen are documented in this file. The project follows
   project directly when the apphost is absent and names the expected path if it is
   still missing.
 
+- **Diagnostic logs now mask bare token-shaped values.** A long unkeyed value carrying both
+  letters and digits is replaced with `<redacted>` when a log line is written and again when a
+  diagnostics bundle is exported, while long letter-only identifiers, exception type names and
+  pure numbers stay readable. Resetting transferable settings, or erasing one vehicle's
+  settings, now also deletes the crash dumps beside the logs; the log files themselves are
+  still removed only by the full erase.
+
+- **Now's control cards could stay blank after a tab switch, the compact panel's last row was clipped under its Open bar, and the panel used far more CPU than the main window while open.** The card entrance fade held its end value only in the storyboard, so stopping it on unload left the local opacity at zero and the cards invisible until some paths repainted them; the panel's scroll content had no bottom inset, so its last row ended flush under the foot bar; and the panel re-rendered and rebuilt its tab stacks on every projection, even while hidden. The entrance now commits its resting opacity and restores it on unload, the scroll content carries a density-matched bottom inset, and the panel writes only changed values, updates just the freshness line on its age tick, and defers rendering while hidden.
+
+- **Settings, notices and tabs no longer contradict each other.** Diagnostics now derives a
+  provider's connected state from the same account health as the Accounts banner, the
+  "Reading is out of date" notice ages with each new projection instead of freezing, a
+  programmatic (UI Automation) tab selection activates the tab and dismisses Settings
+  like a click, and the compact panel root announces the tab it is showing.
+
 ### Removed
 
 - **Preference settings that nothing read have been removed.** The Volvo session-identity and notification-convenience descriptors, the unreachable demo-vehicle persist guard, and the never-used unconfigured Home Assistant client had no consumers; removing them keeps the settings catalog honest about what a switch or key does.

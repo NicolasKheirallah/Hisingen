@@ -76,7 +76,9 @@ public static class ExportAudit
         @"(?i)\b(?:password|passwd|secret|client[_-]?secret|access[_-]?token|refresh[_-]?token|id[_-]?token|token|api[_-]?key|(?:oauth|authorization|device)[_-]?code|oauth[_-]?code|code[_-]?verifier|authorization)\b\s*[""']?\s*[:=]\s*[""']?(?:\\(?![rn])|[^\s""',;}\]]+)",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    // FileLog.SanitizeLine masks keyed and bearer secrets but not a bare opaque token.
+    // The audit's fixed-point check uses FileLog's keyed/bearer mask only, without its
+    // bare-token pass: producer documents legitimately carry schema names and URLs that pass
+    // would flag. This ≥32 rule is the audit's bare-token authority for producer content.
     private static readonly Regex OpaqueToken = new(
         @"(?<![A-Za-z0-9])[A-Za-z0-9_+./=-]{32,}(?![A-Za-z0-9])",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -346,7 +348,7 @@ public static class ExportAudit
         // A safe line is a fixed point of the log sanitizer: masking it again changes nothing.
         // Normalize DiagnosticRedaction's own marker first so already-masked lines stay clean.
         var normalized = line.Replace(DiagnosticMarker, RedactedMarker, StringComparison.Ordinal);
-        var sanitized = FileLog.SanitizeLine(normalized);
+        var sanitized = FileLog.SanitizeLine(normalized, maskBareTokens: false);
         if (!string.Equals(sanitized, normalized, StringComparison.Ordinal)
             && sanitized.Contains(RedactedMarker, StringComparison.Ordinal))
         {

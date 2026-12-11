@@ -112,7 +112,10 @@
             Grid.Row="2"
             HorizontalScrollMode="Disabled"
             VerticalScrollBarVisibility="Auto">
-            <StackPanel>
+            <!-- Bottom margin keeps the last row clear of the foot hairline at full scroll:
+                 without it the final cards (or the Car tab's Parking line) sit flush under
+                 the Open bar, clipped to a sliver at the viewport edge. -->
+            <StackPanel x:Name="PanelScrollContent" Margin="0,0,0,16">
                 <TextBlock
                     x:Name="FreshnessLine"
                     Margin="16,8,16,0"

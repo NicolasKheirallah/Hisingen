@@ -292,8 +292,9 @@ public sealed partial class MainWindow
 
     private SelectorBarItem TabItem(ViewSurface surface, string title)
     {
-        var item = new SelectorBarItem
+        var item = new MainTabItem
         {
+            SelectionRequested = OnTabAutomationSelected,
             Text = string.IsNullOrWhiteSpace(title)
                 ? Localized("Tab." + ViewSurfaces.Token(surface) + ".Header",
                     BuiltInTabs.Title(ViewSurfaces.Tab(surface)))
@@ -317,8 +318,9 @@ public sealed partial class MainWindow
             var page = new ComposedTabPage();
             page.Apply(tab);
             page.OpenSourceRequested += (_, surface) => SelectSurface(surface);
-            var item = new SelectorBarItem
+            var item = new MainTabItem
             {
+                SelectionRequested = OnTabAutomationSelected,
                 Text = tab.Title,
                 Tag = tab.Ref.StorageKey
             };
@@ -348,6 +350,41 @@ public sealed partial class MainWindow
         if (sender.SelectedItem is SelectorBarItem item && tabPages.TryGetValue(item, out var page))
         {
             ShowPage(page, settings: false);
+        }
+    }
+
+    /// <summary>
+    /// A UIA SelectionItem Select() on a tab (MainTabItem's peer): activate the tab and
+    /// dismiss the Settings surface exactly like a click. The stock peer's Select only
+    /// sets the item's IsSelected flag, which does not raise SelectionChanged when the
+    /// bar has no selection (Settings open), so without this the overlay stayed while
+    /// automation reported success. Pointer input is untouched: it still arrives
+    /// through OnTabSelectionChanged above.
+    /// </summary>
+    private void OnTabAutomationSelected(SelectorBarItem item)
+    {
+        try
+        {
+            if (suppressTabSelection || !tabPages.TryGetValue(item, out var page))
+            {
+                return;
+            }
+
+            suppressTabSelection = true;
+            try
+            {
+                MainTabs.SelectedItem = item;
+            }
+            finally
+            {
+                suppressTabSelection = false;
+            }
+
+            ShowPage(page, settings: false);
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("tab-automation-select", exception);
         }
     }
 

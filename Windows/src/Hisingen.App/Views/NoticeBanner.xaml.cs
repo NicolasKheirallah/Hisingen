@@ -133,32 +133,7 @@ public sealed partial class NoticeBanner : UserControl
             active = null;
             dismissing = false;
 
-            TitleText.Text = content.Title;
-            DetailText.Text = content.Detail ?? string.Empty;
-            FootnoteText.Text = content.Footnote ?? string.Empty;
-            DetailText.Visibility = string.IsNullOrEmpty(content.Detail)
-                ? Visibility.Collapsed : Visibility.Visible;
-            FootnoteText.Visibility = string.IsNullOrEmpty(content.Footnote)
-                ? Visibility.Collapsed : Visibility.Visible;
-            IconGlyph.Glyph = string.IsNullOrEmpty(content.Glyph) ? "\uE7BA" : content.Glyph;
-
-            DismissButton.Content = content.DismissActionName ?? string.Empty;
-            var name = content.DismissActionName ?? string.Empty;
-            AutomationProperties.SetName(DismissButton, name);
-            AutomationProperties.SetHelpText(DismissButton, content.HelpText);
-            HelpButton.Visibility = string.IsNullOrEmpty(content.HelpActionName)
-                ? Visibility.Collapsed : Visibility.Visible;
-            if (content.HelpActionName is { Length: > 0 } helpName)
-            {
-                AutomationProperties.SetName(HelpButton, helpName);
-                AutomationProperties.SetHelpText(HelpButton, content.HelpText);
-            }
-
-            var accessible = content.Title
-                + (string.IsNullOrEmpty(content.Detail) ? string.Empty : ", " + content.Detail)
-                + (string.IsNullOrEmpty(content.Footnote) ? string.Empty : ", " + content.Footnote);
-            AutomationProperties.SetName(TextStack, accessible);
-            AutomationProperties.SetName(BannerRoot, accessible);
+            ApplyContent(content);
 
             BannerRoot.Visibility = Visibility.Visible;
             Reveal();
@@ -167,6 +142,54 @@ public sealed partial class NoticeBanner : UserControl
         {
             StartupLog.Write("notice-content", exception);
         }
+    }
+
+    /// <summary>
+    /// Refreshes the showing notice's text in place: no reveal replay and no dismiss-state
+    /// reset. The host calls this when the same notice's live detail (the reading's age)
+    /// changes underneath it, so the banner ages on the projection cadence like the page.
+    /// </summary>
+    public void UpdateContent(NoticeContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        try
+        {
+            ApplyContent(content);
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("notice-content-update", exception);
+        }
+    }
+
+    private void ApplyContent(NoticeContent content)
+    {
+        TitleText.Text = content.Title;
+        DetailText.Text = content.Detail ?? string.Empty;
+        FootnoteText.Text = content.Footnote ?? string.Empty;
+        DetailText.Visibility = string.IsNullOrEmpty(content.Detail)
+            ? Visibility.Collapsed : Visibility.Visible;
+        FootnoteText.Visibility = string.IsNullOrEmpty(content.Footnote)
+            ? Visibility.Collapsed : Visibility.Visible;
+        IconGlyph.Glyph = string.IsNullOrEmpty(content.Glyph) ? "\uE7BA" : content.Glyph;
+
+        DismissButton.Content = content.DismissActionName ?? string.Empty;
+        var name = content.DismissActionName ?? string.Empty;
+        AutomationProperties.SetName(DismissButton, name);
+        AutomationProperties.SetHelpText(DismissButton, content.HelpText);
+        HelpButton.Visibility = string.IsNullOrEmpty(content.HelpActionName)
+            ? Visibility.Collapsed : Visibility.Visible;
+        if (content.HelpActionName is { Length: > 0 } helpName)
+        {
+            AutomationProperties.SetName(HelpButton, helpName);
+            AutomationProperties.SetHelpText(HelpButton, content.HelpText);
+        }
+
+        var accessible = content.Title
+            + (string.IsNullOrEmpty(content.Detail) ? string.Empty : ", " + content.Detail)
+            + (string.IsNullOrEmpty(content.Footnote) ? string.Empty : ", " + content.Footnote);
+        AutomationProperties.SetName(TextStack, accessible);
+        AutomationProperties.SetName(BannerRoot, accessible);
     }
 
     /// <summary>Dismisses with the same transition used to reveal, or immediately under Reduce Motion.</summary>

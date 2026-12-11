@@ -272,6 +272,10 @@ public sealed partial class App
 
                         receipts?.Erase(target);
                         store.EraseVehicle(target.Vin);
+                        // Erasing a vehicle's settings is a reader-requested erase: crash
+                        // dumps beside the logs can carry process memory, so they go too
+                        // even though the log files stay (only Everything erases those).
+                        fileLog?.EraseCrashDumps();
                         carImageCache?.Remove(target.Vin);
                         return true;
                     case SettingsDataWipeScope.Account when scope is not null && scope.Provider == args.Provider

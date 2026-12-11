@@ -81,6 +81,36 @@ public sealed class DiagnosticRedactionTests
     }
 
     [TestMethod]
+    public void BareTokenMaskingMasksUnkeyedDigitCarryingTokens()
+    {
+        Assert.AreEqual("caller <redacted> done",
+            FileLog.SanitizeLine("caller Ab3dEf7hIjKlMnOpQrStUv done"));
+        Assert.AreEqual("<redacted>",
+            FileLog.SanitizeLine("a1b2c3d4e5f6g7h8i9j0"));
+        Assert.AreEqual("key <redacted> done",
+            FileLog.SanitizeLine("key Ab3dEf7h+QwErTyUiOp1234 done"));
+
+        // Masking is a fixed point, which the export audit's safe-line check relies on.
+        var masked = FileLog.SanitizeLine("caller Ab3dEf7hIjKlMnOpQrStUv done");
+        Assert.AreEqual(masked, FileLog.SanitizeLine(masked));
+    }
+
+    [TestMethod]
+    public void BareTokenMaskingLeavesLongIdentifiersAndNumbersAlone()
+    {
+        // Exception type names appear in every logged exception; they carry no digit and
+        // are identifiers, not credentials.
+        Assert.AreEqual("fault InvalidOperationException again",
+            FileLog.SanitizeLine("fault InvalidOperationException again"));
+        Assert.AreEqual("fault System.InvalidOperationException again",
+            FileLog.SanitizeLine("fault System.InvalidOperationException again"));
+        Assert.AreEqual("count 123456789012345678901234 done",
+            FileLog.SanitizeLine("count 123456789012345678901234 done"));
+        Assert.AreEqual("caller a1b2c3d4e5f6g7h8i9j done",
+            FileLog.SanitizeLine("caller a1b2c3d4e5f6g7h8i9j done"));
+    }
+
+    [TestMethod]
     public void CredentialParserStillMasksQuotedValuesAndKeepsTrailingText()
     {
         // Success path of the structured parser (its failure path has no test seam and is
