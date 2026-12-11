@@ -32,7 +32,7 @@ public sealed class SettingsCatalogTests
         "charging_stat_order", "floating_charging_panel", "privacy_redaction_enabled",
         "statusbar_display_option", "panel_size", "content_density",
         "custom_panel_size_enabled", "custom_panel_width", "custom_panel_height",
-        "wide_card_layout", "panel_close_behavior", "car_render_angle",
+        "panel_close_behavior", "car_render_angle",
         "vehicle_model_badge_position", "registration_badge_position", "now_readings_position",
         "now_first_reading", "now_quick_controls", "now_limit_step", "custom_themes_v1",
         "vehicle_label_format", "distance_unit", "temperature_unit", "pressure_unit",
@@ -216,7 +216,7 @@ public sealed class SettingsCatalogTests
     [TestMethod]
     public void TransferableKeysMirrorTheSourceAllowlist()
     {
-        Assert.AreEqual(44, SettingsResetPolicy.TransferableKeys.Count);
+        Assert.AreEqual(43, SettingsResetPolicy.TransferableKeys.Count);
         CollectionAssert.AreEqual(CanonicalTransferableKeys, SettingsResetPolicy.TransferableKeys.ToArray());
 
         foreach (var key in new[]

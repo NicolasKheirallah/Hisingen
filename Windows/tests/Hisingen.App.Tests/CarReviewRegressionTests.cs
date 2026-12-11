@@ -450,6 +450,67 @@ public sealed class CarReviewRegressionTests
     }
 
     [TestMethod]
+    public async Task HeroImageCacheEvictsOldestFilesPastTheCountCap()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(), "hisingen-hero-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var cache = new CarHeroImageCache(
+                _ => Task.FromResult(new byte[] { 1, 2, 3 }),
+                directory,
+                maxCachedFiles: 2,
+                maxCachedBytes: CarHeroImageCache.MaxCachedBytes);
+            var first = await cache.ResolveAsync(new Uri("https://images.example.invalid/first.jpg"));
+            var second = await cache.ResolveAsync(new Uri("https://images.example.invalid/second.jpg"));
+            var third = await cache.ResolveAsync(new Uri("https://images.example.invalid/third.jpg"));
+
+            Assert.IsNotNull(first);
+            Assert.IsFalse(File.Exists(first), "The oldest hero file must be evicted.");
+            Assert.IsTrue(File.Exists(second));
+            Assert.IsTrue(File.Exists(third));
+            Assert.AreEqual(2, Directory.GetFiles(directory, "hero-*").Length);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [TestMethod]
+    public async Task HeroImageCacheEvictsOldestFilesPastTheByteCap()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(), "hisingen-hero-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var cache = new CarHeroImageCache(
+                _ => Task.FromResult(new byte[10]),
+                directory,
+                maxCachedFiles: CarHeroImageCache.MaxCachedFiles,
+                maxCachedBytes: 25);
+            var first = await cache.ResolveAsync(new Uri("https://images.example.invalid/first.png"));
+            var second = await cache.ResolveAsync(new Uri("https://images.example.invalid/second.png"));
+            var third = await cache.ResolveAsync(new Uri("https://images.example.invalid/third.png"));
+
+            Assert.IsNotNull(first);
+            Assert.IsFalse(File.Exists(first), "The oldest hero file must be evicted to fit the byte cap.");
+            Assert.IsTrue(File.Exists(second));
+            Assert.IsTrue(File.Exists(third));
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [TestMethod]
     public async Task AFileHeroImageStaysLocalAndSkipsTheDownloader()
     {
         var path = Path.Combine(

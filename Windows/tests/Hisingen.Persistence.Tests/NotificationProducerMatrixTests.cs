@@ -455,7 +455,6 @@ public sealed class NotificationProducerMatrixTests
         policy.ChargerConnection = false;
         policy.ClimateChanges = false;
         policy.DailySummary = false;
-        policy.UsageConvenience = false;
         policy.PriceThreshold = false;
         policy.PlannerPricesPublished = false;
     }

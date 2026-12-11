@@ -1,1 +1,0 @@
-- **Portable launches no longer log a package-identity failure while building the jump list.** The packaged AppInfo lookup is only attempted when the process actually has a package identity; unpackaged builds keep their stable development AppUserModelID.

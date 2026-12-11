@@ -1,1 +1,0 @@
-- **Command schemas now match what each provider accepts, and a charge-target change can be undone.** The global timer advertises start/stop without weekdays, the climate timer advertises a ready time and weekdays without a stop time, saved-place current limits accept 0–64 A, and undo restores the target captured before dispatch instead of guessing.

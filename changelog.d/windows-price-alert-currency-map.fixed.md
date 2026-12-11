@@ -1,1 +1,0 @@
-- **Keep a separate price alert level for each currency.** A euro spot price is compared with the level entered for euros instead of the SEK level.

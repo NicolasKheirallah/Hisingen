@@ -1,7 +1,9 @@
 # Hisingen Windows parity — implementation status
 
-Updated: 2026-12-10 (main, P1 wave 1 checkpoint `0a465169`, wave 2 checkpoint `36f6290c`,
-unit/locale checkpoint `2bce1815`, review fixes `cb44c910`, caption finish `931da2de`)
+Updated: 2026-12-11 (main, P1 wave 1 checkpoint `0a465169`, wave 2 checkpoint `36f6290c`,
+unit/locale checkpoint `2bce1815`, review fixes `cb44c910`, caption finish `931da2de`;
+hardening wave: startup/window, planner races, history caches, page data repair, diagnostics
+dumps, Volvo embedded sign-in — `validate-ci.ps1 -Unsigned` exit 0 on the assembled tree)
 
 Plan: `WINDOWS-PARITY-IMPLEMENTATION-PLAN.md`
 Audit evidence: `C:\Users\Nicol\AppData\Local\Temp\opencode\hisingen-windows-parity-audit-2026-12-09.md`
@@ -15,7 +17,7 @@ working checkpoint, not a release claim.
 - P1 wave 2 is committed at `36f6290c`; review fixes and live-account probes are included.
 - Build lane: `Windows/scripts/build-lane.ps1 -WaitSeconds 1800 -Command dotnet -CommandArguments @(...)`.
 - Local SDK note: the system `dotnet` currently resolves an incomplete 11.0.100 while `Windows/global.json` pins it. Use `C:\Users\Nicol\.dotnet\dotnet.exe` (10.0.404) from a directory outside the repository, or temporarily point `global.json` at 10.0.404 with `"test": {"runner": "Microsoft.Testing.Platform"}`, then restore it. Do not commit the temporary pin.
-- P0 gate: `Windows/scripts/parity-regression.ps1` (55 Domain + 193 Persistence vectors at this checkpoint).
+- P0 gate: `Windows/scripts/parity-regression.ps1` (55 Domain + 199 Persistence vectors at this checkpoint).
 
 ## P0 — verified at the checkpoint
 
@@ -56,7 +58,7 @@ pass's English literals; L10N-01 remains open.
 | SET-04/05/11/12/13/15/16 | Remote families start off; inert wide-card control removed; Now control order follows the saved order; tray list reduced to four real styles; macOS language/pressure values normalize; distance changes cascade kPa→psi; all update intervals and the updates page are reachable; panel defaults (floating off, keep-open) and reset action. Price alert level is stored per currency (`notify_price_threshold_by_currency`) and selected from the active price unit. Source review PASS; focused tests added for the cascade and currency map. |
 | LOG-10/13 | Warning episodes and lifetime battery health; review fixes closed (unknown plugged/odometer, cleared-state parity, exterior-light warnings, calculated SoH label). 32/32 focused at the checkpoint. |
 | LOG-02..19 | History wave implemented: session curves, summary/insight cards, driving/emissions/extras, battery/tyre/air quality, fuel/maintenance editors, audit/report/exports, units, localization, composition and filter scoping. Agent evidence: build 0/0, Domain 946/946, App 82/82, Persistence 1495 passed + 4 live skipped. Focused manual UI spot-checks remain. |
-| PROV-03/11..17 | Portal golden snapshot; C3 TTL/single-flight/fallbacks; HA writes/session import; NexBlue repeat days/measurements; Tibber totals/live/HA prices; Perific restore/phase load; solar surplus. Agent evidence: Domain 946/946, App 82/82, Persistence 1495 passed, live probes 4/4. UI consumers for Tibber live/Perific history/solar selection remain follow-ups. |
+| PROV-03/11..17 | Portal golden snapshot; C3 TTL/single-flight/fallbacks; HA writes/session import; NexBlue repeat days/measurements; Tibber totals/live/HA prices; Perific restore/phase load; solar surplus. Agent evidence: Domain 946/946, App 82/82, Persistence 1495 passed, live probes 4/4. Tibber live and solar selection have since gained UI consumers (Now home-charger card; Settings solar picker — see FEATURE-PARITY ENERGY-02); Perific live/history presents in the Settings provider status. |
 | SET-07/09/10/14/20..23 | Grid tariff rules, overstay precedence, Polestar mode/portal controls, direct feature toggles, ICE references, weather consent, reset placement, settings availability tests. Agent evidence: App build 0/0; settings tests updated. Manual UI walk-through pending. |
 | SHELL-07/08/09/11/12 | Garage add/reconcile proof; explicit demo-unsupported state with non-persisting demo model; distribution strategy record; notification audibility; shell regression matrix. Signed install/DPI/Narrator manual rows remain blocked. |
 | SHELL-02/03 | Seven palette remote commands through the shared router; typed deep links for car/refresh/settings/status/climate/locks/windows/tailgate/charging/timers/OTA/locations; packaged/unpackaged behavior explicit. Review PASS on source: every command resolves a visible VIN and reaches `RequestRemoteCommand`; parser validates ranges and rejects unknown/duplicate queries. Deep-link 46/46, App 29/29. |
@@ -72,9 +74,9 @@ pass's English literals; L10N-01 remains open.
 | PROV-11/12 | C3 optional reads now use 5/30/90-minute TTLs, single-flight coalescing, and an empty/refusal stand-down; static equipment is read once across refreshes. Location, weather and air-quality ladders try their documented spellings, while a permission refusal stops the ladder. `PolestarOptionalReadCacheTests` 8/8 (cache, coalescing, request counts, fallbacks, permission stop). PASS. |
 | PROV-13 | Home Assistant keeps `return_response` on the POST query, reads cable-lock/enabled/vehicle-battery fields into the normalized snapshot, writes a current limit through `number.set_value`, and imports captured sessions through `hisingen_home_charging.get_sessions` with hourly intervals. Plan ownership/status/pricing tests remain green. PASS; `/api/history` fallback is not separately implemented because the component path is available. |
 | PROV-14 | NexBlue command `result`, refresh-token rotation and restart persistence were already covered; the wave adds repeat-day parsing, a timer write through the schedule command, display-name enrichment, and the hourly measurement profile attached to sessions. Fixture/provider tests pass. PASS. |
-| PROV-15 | Tibber reads hourly/daily/monthly consumption and production totals with paged backfill, decodes live-stream metadata and `next` frames, implements the graphql-transport-ws subscription client, and keeps the Home Assistant `tibber.get_prices` path. Provider tests pass. PASS at provider layer; no Now card consumer was added because this wave is restricted from Now UI files. |
+| PROV-15 | Tibber reads hourly/daily/monthly consumption and production totals with paged backfill, decodes live-stream metadata and `next` frames, implements the graphql-transport-ws subscription client, and keeps the Home Assistant `tibber.get_prices` path. Provider tests pass. PASS at provider layer; a Now home-charger-card consumer now exists in the tree (see FEATURE-PARITY ENERGY-02). |
 | PROV-16 | Perific restores its saved token and meters at startup, exposes live phase/net import/export load, and keeps the register history priced from real slots. `RestoreAsync`/latest/register tests pass. PASS at provider/startup layer. |
-| PROV-17 | Solar forecasts can target a saved charge-location id (falling back to the car's position), and the domain carries panel-size estimates, current/next-hour surplus advice, and the existing live grid-carbon line. Domain/provider tests pass. PASS at provider/domain layer; no new Settings picker or Now card line was added because those UI files are out of scope for this wave. |
+| PROV-17 | Solar forecasts can target a saved charge-location id (falling back to the car's position), and the domain carries panel-size estimates, current/next-hour surplus advice, and the existing live grid-carbon line. Domain/provider tests pass. PASS at provider/domain layer; the Settings solar-location picker and Now solar line consumers now exist in the tree. |
 | NOW-02/03/04 | Unknown-state quick controls, complete climate parameters, capability-derived target/current bounds. Focused vectors passed. Review PASS earlier; wave-2 Now cards are still in progress. |
 | NOW-05..10 | Charging card (all stat rows, schedule/curve/energy/cost), attention/exceptions, every opening, tyre schematic/iTPMS, location and full weather. Agent evidence: App 0/0, App 56/56, focused Now 6/6, Domain 68/68, Persistence 79/79. One documented platform gap: no “Add Reminder” action because Windows has no EventKit-equivalent path. |
 | PLAN-01/02/03 | Live cards in composed tabs; Plan composition/order/portable cards; correct default Plan sections; explicit unavailable cards instead of blank sections. Review PASS; live Plan heading and schedule/routine editors verified. |
@@ -155,17 +157,17 @@ providers PASS (deterministic), changelog/docs PASS.
 
 | Check | Result |
 | --- | --- |
-| Release x64 build (SDK 10.0.404, `EnableWinUIDesignTimeGeneratedXamlCompileItems=false`) | 0 warnings, 0 errors |
-| App tests | 105/105 passed |
-| Domain tests | 969/969 passed |
-| Persistence tests | 1516 passed, 4 live probes skipped, 0 failed |
-| Changelog fragments | `python Scripts/changelog.py check`: 256 OK |
+| Release x64 build via `validate-ci.ps1 -Unsigned` (fixture configuration) | 0 warnings, 0 errors; ARM64 app compile also 0/0 |
+| App tests | 507/507 passed |
+| Domain tests | 1015/1015 passed |
+| Persistence tests | 1645 passed, 5 skipped (4 live probes + Volvo interactive probe, inconclusive without live code vars), 0 failed |
+| Changelog fragments | 294 assembled into `## [3.1.3] - 2026-12-11`; checker OK (1 other-writer fragment pending) |
 | Docs links | `python Scripts/check-docs-links.py`: 107 files OK |
 | Localization resources | `python Scripts/check-localization.py`: key parity, uniqueness and untranslated ratchet passed |
 | Literal audit | `python Scripts/verify-windows-l10n.py`: **PASS**, 339 discovered literals are all in the reviewed baseline, 0 new; the new copy is keyed and the baseline only shrank |
 | Formatting | `dotnet format --verify-no-changes --severity warn`: pass (workspace-load warning only) |
-| P0 gate | Domain 55/55, Persistence 193/193 |
-| Live probes | Polestar, Tibber, NexBlue and Perific 4/4 passed |
+| P0 gate | Domain 55/55, Persistence 199/199 |
+| Live probes | Polestar, Tibber, NexBlue and Perific 4/4 passed; Volvo interactive probe inconclusive without live PKCE code/verifier inputs |
 
 ## Remaining, blocked and reviewed
 
@@ -189,9 +191,17 @@ providers PASS (deterministic), changelog/docs PASS.
   baseline. The final review also verified the warning-state display mapping (`Active`/`Cleared`)
   uses the resolved warning sense in all 14 non-English locales while the persisted comparison
   stays raw English.
-- **REL-01 PASS by configuration review:** `.github/workflows/windows.yml` runs the fixture build,
-  `dotnet format --verify-no-changes`, all three test assemblies including `Hisingen.App.Tests`,
-  the P0 gate and the ARM64 compile, and exposes the required `windows-required` job.
+- **REL-01 PASS, now executed locally:** `.github/workflows/windows.yml` runs `validate-ci.ps1 -Unsigned`,
+  which runs the fixture build, `dotnet format --verify-no-changes`, all three test assemblies
+  including `Hisingen.App.Tests` at enforced succeeded-test floors (App 507, Domain 1015,
+  Persistence 1645), executes the P0 parity gate (55/199) against the just-built binaries, publishes
+  the x64 standalone package (help/launch smoke passed) and compiles the app for ARM64. The ARM64
+  step restores/builds `Hisingen.App.csproj` only: the x64-only test projects' lock files carry no
+  win-arm64 RID, so a whole-solution ARM64 locked restore fails NU1004. A full local
+  `validate-ci.ps1 -Unsigned` run exited 0 on the 2026-12-11 07:10 tree; on the final tree the
+  identical sequence minus publish/launch-smoke (stopped per user live-testing order) passes:
+  build 0/0, format clean, App 507, Domain 1015, Persistence 1645+5 skipped, parity 55/199,
+  ARM64 build 0/0, SBOM generated. The hosted run remains REL-02.
 - **REL-02 BLOCKED on a hosted run:** the workflow is configured, but no push/CI run exists for
   this working-tree SHA in this environment.
 - **REL-03/05/06/08 BLOCKED on external inputs:** no production certificate, timestamp/feed host,
@@ -204,7 +214,7 @@ providers PASS (deterministic), changelog/docs PASS.
   FEATURE-PARITY's 26 stale “In progress” rows are now `Tested` or `Blocked`, and
   IMPLEMENTATION-STATUS/PORT-PLAN open with the final-wave note and the authoritative status link.
   A release-time consolidation of the historical sub-task rows is housekeeping, not a stale claim.
-- **REL-09 PASS:** 255 changelog fragments validate.
+- **REL-09 PASS:** 298 fragments assembled into `[3.1.3]`; 1 other-writer fragment remains pending validation.
 - **REL-10 PASS for the deterministic scope:** every audited row has a PASS/FAIL/BLOCKED entry
   with evidence, and the final read-only review of `04ceac91` returned PASS with no blocking
   findings. The manual Narrator/DPI/keyboard rows and the external live accounts remain blocked,
@@ -216,15 +226,60 @@ providers PASS (deterministic), changelog/docs PASS.
   translation review below.
 - **Live accounts:** interactive Volvo OAuth and a live Home Assistant endpoint/token are still
   required; Polestar, Tibber, NexBlue and Perific pass.
+- **Heap-corruption P0 root-caused (agent 76):** WinUI `RadioButton::UnregisterFromGroup` double-free
+  driven by PlanPage preset rebuild churn on every Present; fixed by signature-gated preset reuse plus a
+  compact-tab `IsChecked` guard. Evidence: full-memory dump analysis (`BlockNotBusy_DOUBLE_FREE`,
+  `%TEMP%\opencode\live76\`), two completed 300 s crash-free watchdog runs (load condition per agent run notes, not in log tails); a third run and any
+  post-fix live soak remain blocked by the user live-testing stop order.
+- **Origin parity:** the three `origin/main` commits ahead of local HEAD (`52778a1d`, merge `08b898f4`,
+  `d8cca26c`) are verified already present or superseded in this tree (Volvo sign-out count test,
+  ThemeService startup-label logic, rewritten history parser); a git merge commit is still pending
+  commit authorization, with keep-ours resolution expected in `ThemeService.cs`.
+- **Live matrix (partial, stopped per user order):** cold/second launch, Now, Plan, Log and Car passed on
+  the 07:10 artifacts binary; tray/compact, graph hover, timed crash-watch and deep Settings were not
+  executed. That matrix found two defects, both fixed code-side with tests: invisible status text from
+  `Foreground = null` assignments in `NowPage.xaml.cs` (openings/tyres verdicts, tyre-pill statuses) and
+  raw-field tofu from blind UTF-8 decoding of binary capability payloads. Pixel re-verification is
+  pending a resumed live session.
+- **Security re-review (agent 94, independent, final tree):** first verdict FAIL with one blocking
+  finding — the database-backup Restore zip path had no size gate (zip-bomb/OOM via a shared backup
+  file). Fixed (agent 95: 50 MB archive / 1 MB manifest / 100 MB entry / 200 MB total caps at caller
+  and inside `Restore`, bounded manifest read, per-entry pre-flight before extraction; plus generated-
+  secrets audit names and dumps-aware log erase). Re-review of the fix: **SECURITY RE-REVIEW: PASS**
+  (runtime `ZipArchiveEntry` output is hard-capped at declared length on net10.0; fail-closed through
+  SQLite validation). Secret-pattern grep on the current on-disk log (pre-final binary) counts 0 for
+  bearer/token/password/client_secret patterns (Authorization key-name mentions = 4, redacted);
+  a final-binary log grep remains live-blocked.
+  Non-blocking residuals recorded by the reviewer: bare unkeyed-token masking gap in `FileLog`,
+  `DiagnosticExporter` without an audit gate, Polestar token read outside its gate (adoption remains
+  epoch-gated), and dump retention across a settings-only erase (fixed for full erase). Silent-catch
+  audit: the audited catch sites now route through `StartupLog`/diagnostic callbacks (agents 81/83),
+  pinned by `AppLayerSilentCatchLoggingTests`.
 
 ## Known non-blocking follow-ups
 
-- History export is full-range but in-memory; SQLite row streaming is a performance follow-up.
+- History export streams delimited/JSON/text/GPX rows through audited writers (audit completes
+  before the picked file opens); XLSX/PDF still return `byte[]` documents. SQLite row streaming
+  behind those writers remains a performance follow-up.
 - `kr` normalizes to SEK; old NOK/DKK sessions labelled `kr` cannot be distinguished.
-- P0-03 reads full history before segmenting; caching or bounds is a performance follow-up.
+- P0-03 trip reads are fingerprint-cached (steady-state hits skip the scan); a cache miss still
+  pages and segments the full retained range, and incremental re-segmentation is unsafe with the
+  current segmenter state/backdated samples (documented at the miss site).
 - P0-05 `RecordCharging` does not reconcile a pre-existing direct row if no later import runs; the
   normal refresh path imports the charger report immediately after recording.
 - P0-06 historical price fetch still uses the cached 7-day series; older days are not fetched.
 - P1 notification body keys and some new Car/Settings strings fall back to English until L10N-01.
 - The tray text styles are the four distinct Windows behaviors; legacy stored styles coerce to
   `battery`.
+- `EvaluateStoredRules` is single-flight guarded at entry (plain-drop coalescing; next refresh
+  re-evaluates) and the manual-refresh bypass is gated the same way. Residual: a scheduled attempt
+  finishing across a sleep/offline transition can still briefly overlap a bypass pass; revision/
+  cancellation discard covers presentation, enrichment side-effects are the residual risk.
+- `StartupLog.Write` formatting is now wrapped never-throw with a literal fallback line, and an
+  INFO sink exists: successful command outcomes log at INFO, failures keep the exception channel.
+- Volvo onboarding has no in-app credential-entry step: first-time sign-in relies on build-time
+  embedded client registration (or environment variables in dev builds); Settings credential
+  editing exists only on existing account cards.
+- Log/Persistence history reads still materialise full retained sets on cache misses (families,
+  core kinds and trips are fingerprint-cached in steady state; warning/health reads remain
+  unbounded by design for episode/trend completeness).

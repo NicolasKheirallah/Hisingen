@@ -36,7 +36,6 @@ public sealed class NotificationAuthorityTests
         // Swift d.bool: absent means off.
         Assert.IsFalse(policy.DailySummary);
         Assert.IsFalse(policy.PlannerPricesPublished);
-        Assert.IsFalse(policy.UsageConvenience);
         Assert.IsFalse(policy.PriceThreshold);
         Assert.IsFalse(policy.QuietHours);
         Assert.IsFalse(policy.ShowWarningBadge);

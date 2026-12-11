@@ -1,1 +1,0 @@
-- **Add direct Notifications and Update Checks switches to Vehicle Data.** Both feature gates can now be turned on from Settings instead of only through an imported archive, and their destinations stay reachable.

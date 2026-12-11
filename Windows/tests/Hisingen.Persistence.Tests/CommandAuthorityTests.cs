@@ -355,6 +355,85 @@ public sealed class CommandAuthorityTests
     }
 
     [TestMethod]
+    public async Task ANoProfileFallbackWriteCannotEraseAdvertisedBounds()
+    {
+        var authority = Ready(out var transport);
+        authority.SetChargeBounds(Vehicle, VehicleChargeBounds.From(20, 6, 64, 60));
+        // The Now projection re-records bounds on every pass; without a fresh profile it
+        // supplies the pure fallback. That must not narrow the car back to 40 % / 32 A.
+        authority.SetChargeBounds(Vehicle, VehicleChargeBounds.From(null, null, null));
+
+        var bounds = authority.ChargeBoundsFor(Vehicle);
+        Assert.AreEqual(20, bounds.TargetRange.Lower);
+        Assert.AreEqual(64, bounds.AmperageRange.Upper);
+        Assert.AreEqual(60, bounds.DailyTarget);
+
+        var target = Request(CommandCase.SetChargeTarget,
+            new Dictionary<string, string> { ["percent"] = "20" });
+        var current = Request(CommandCase.SetAmpLimit,
+            new Dictionary<string, string> { ["amps"] = "64" });
+        Assert.AreEqual(CommandStatus.Delivered,
+            (await authority.ExecuteAsync(target, new Verifier(true), transport)).Status);
+        Assert.AreEqual(CommandStatus.Delivered,
+            (await authority.ExecuteAsync(current, new Verifier(true), transport)).Status);
+
+        var availability = authority.Describe(target);
+        Assert.AreEqual(20, availability.Parameters.Single(spec => spec.Name == "percent").Minimum);
+    }
+
+    [TestMethod]
+    public void AdvertisedBoundsApplyToTheSameCarUnderAnotherAccountAndUnknownCarsFallBack()
+    {
+        var authority = Authority(out _);
+        var polestar = new TripHistoryScope("polestar", "account-a", "VIN-P1");
+        authority.SetChargeBounds(polestar, VehicleChargeBounds.From(20, 6, 64, 60));
+
+        // Bounds are a property of the car: a request scoped through another sign-in
+        // account for the same VIN still resolves the advertised range.
+        var sameCar = authority.ChargeBoundsFor(new TripHistoryScope("polestar", "account-b", "VIN-P1"));
+        Assert.AreEqual(20, sameCar.TargetRange.Lower);
+        Assert.AreEqual(64, sameCar.AmperageRange.Upper);
+
+        // A fallback recorded under the other account's key must not shadow the advertised
+        // range when that account's scope is queried.
+        authority.SetChargeBounds(new TripHistoryScope("polestar", "account-b", "VIN-P1"),
+            VehicleChargeBounds.Fallback);
+        var afterFallbackWrite = authority.ChargeBoundsFor(new TripHistoryScope("polestar", "account-b", "VIN-P1"));
+        Assert.AreEqual(20, afterFallbackWrite.TargetRange.Lower);
+        Assert.AreEqual(64, afterFallbackWrite.AmperageRange.Upper);
+
+        // No bounds source has advertised for this car (Volvo discovery carries command
+        // names only, no charge ranges), so the documented conservative fallback applies.
+        var unknownVolvo = authority.ChargeBoundsFor(new TripHistoryScope("volvo", "account-a", "VIN-V1"));
+        Assert.AreEqual(VehicleChargeBounds.Fallback, unknownVolvo);
+        Assert.AreEqual(40, unknownVolvo.TargetRange.Lower);
+        Assert.AreEqual(32, unknownVolvo.AmperageRange.Upper);
+
+        var unknownPolestar = authority.ChargeBoundsFor(new TripHistoryScope("polestar", "account-a", "VIN-P9"));
+        Assert.AreEqual(VehicleChargeBounds.Fallback, unknownPolestar);
+    }
+
+    [TestMethod]
+    public void TheMostRecentlyStoredBoundsWinAmongSameProviderEntriesForTheSameCar()
+    {
+        var authority = Authority(out _);
+        var accountA = new TripHistoryScope("polestar", "account-a", "VIN-P1");
+        var accountB = new TripHistoryScope("polestar", "account-b", "VIN-P1");
+        authority.SetChargeBounds(accountA, VehicleChargeBounds.From(20, 6, 64, 60));
+        authority.SetChargeBounds(accountB, VehicleChargeBounds.From(30, 6, 32));
+
+        // Updating account-a's entry in place must make it the most recently stored entry;
+        // Dictionary enumeration order does not move on update, so without the stamped
+        // sequence the resolver would still pick account-b's older bounds for account-c.
+        authority.SetChargeBounds(accountA, VehicleChargeBounds.From(25, 6, 48, 55));
+
+        var resolved = authority.ChargeBoundsFor(new TripHistoryScope("polestar", "account-c", "VIN-P1"));
+        Assert.AreEqual(25, resolved.TargetRange.Lower);
+        Assert.AreEqual(48, resolved.AmperageRange.Upper);
+        Assert.AreEqual(55, resolved.DailyTarget);
+    }
+
+    [TestMethod]
     public void AllThirtyThreeCommandCasesAreCataloged()
     {
         Assert.AreEqual(33, Enum.GetValues<CommandCase>().Length);

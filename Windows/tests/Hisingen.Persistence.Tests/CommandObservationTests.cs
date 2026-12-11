@@ -94,13 +94,78 @@ public sealed class CommandObservationTests
     [TestMethod]
     public void CommandsWithNoReadingAreNeverAwaitingProof()
     {
-        Assert.IsFalse(CommandObservation.CanObserve(CommandCase.HonkAndFlash));
-        Assert.IsFalse(CommandObservation.CanObserve(CommandCase.UnlockTrunk));
+        // Honk & Flash, trunk unlock and stopping a charge override are observable receipts:
+        // each has a proof rule below, so none is hidden any more.
+        Assert.IsTrue(CommandObservation.CanObserve(CommandCase.HonkAndFlash));
+        Assert.IsTrue(CommandObservation.CanObserve(CommandCase.UnlockTrunk));
+        Assert.IsTrue(CommandObservation.CanObserve(CommandCase.StopChargingOverride));
+        Assert.IsFalse(CommandObservation.CanObserve(CommandCase.SetClimateTimer));
         Assert.IsTrue(CommandObservation.CanObserve(CommandCase.SetChargeTarget));
         Assert.AreEqual(90, CommandObservation.RequestedValue(CommandCase.SetChargeTarget,
             new Dictionary<string, string> { ["percent"] = "90" }));
         Assert.IsNull(CommandObservation.RequestedValue(CommandCase.Lock,
             new Dictionary<string, string> { ["percent"] = "90" }));
+    }
+
+    [TestMethod]
+    public void UnlockTrunkIsProvedByTheTailgateLockReportedAfterIssue()
+    {
+        var receipt = Receipt(CommandCase.UnlockTrunk);
+        var fetched = Issued.AddMinutes(2);
+        var reported = Issued.AddMinutes(1);
+        double Seconds(DateTimeOffset at) => at.ToUnixTimeSeconds();
+
+        Assert.AreEqual(reported, CommandObservation.ProofTime(receipt, Reading(fetched,
+            ("tailgateLocked", 0), ("locksReportedAtUnixSeconds", Seconds(reported)))));
+        // Central unlocking is not trunk unlocking: trunk-only unlock leaves it engaged.
+        Assert.IsNull(CommandObservation.ProofTime(receipt, Reading(fetched,
+            ("isLocked", 0), ("tailgateLocked", 1), ("locksReportedAtUnixSeconds", Seconds(reported)))));
+        Assert.IsNull(CommandObservation.ProofTime(receipt, Reading(fetched,
+            ("tailgateLocked", 0), ("locksReportedAtUnixSeconds", Seconds(Issued.AddSeconds(-1))))));
+        // No tailgate lock flag: an open tailgate reported after the command proves it.
+        Assert.AreEqual(reported, CommandObservation.ProofTime(receipt, Reading(fetched,
+            ("tailgate", (int)DomainOpeningState.Open), ("locksReportedAtUnixSeconds", Seconds(reported)))));
+    }
+
+    [TestMethod]
+    public void StopChargingOverrideIsProvedByAClearedOverrideOrAScheduledState()
+    {
+        var receipt = Receipt(CommandCase.StopChargingOverride);
+        var later = Issued.AddSeconds(30);
+
+        Assert.AreEqual(later, CommandObservation.ProofTime(receipt,
+            Reading(later, (NowTelemetry.ChargingOverride, 0))));
+        Assert.IsNull(CommandObservation.ProofTime(receipt,
+            Reading(later, (NowTelemetry.ChargingOverride, 1))));
+        // Providers without the override flag: scheduled is not override charging.
+        Assert.AreEqual(later, CommandObservation.ProofTime(receipt,
+            Reading(later, (VehicleReadouts.ChargingStateKey, (int)DomainChargingState.Scheduled))));
+        Assert.IsNull(CommandObservation.ProofTime(receipt,
+            Reading(later, (VehicleReadouts.ChargingStateKey, (int)DomainChargingState.Charging))));
+        Assert.IsNull(CommandObservation.ProofTime(receipt, Reading(later)));
+        Assert.IsNull(CommandObservation.ProofTime(receipt,
+            Reading(Issued.AddSeconds(-1), (NowTelemetry.ChargingOverride, 0))));
+    }
+
+    [TestMethod]
+    public void HonkAndFlashIsProvedOnlyByACompletedProviderStage()
+    {
+        var later = Issued.AddSeconds(30);
+        var completed = Receipt(CommandCase.HonkAndFlash) with
+        {
+            ProviderStage = ProviderCommandStage.Completed
+        };
+
+        Assert.AreEqual(later, CommandObservation.ProofTime(completed, Reading(later)));
+        Assert.IsNull(CommandObservation.ProofTime(completed,
+            Reading(Issued.AddSeconds(-1))));
+        Assert.IsNull(CommandObservation.ProofTime(
+            Receipt(CommandCase.HonkAndFlash) with { ProviderStage = ProviderCommandStage.Accepted },
+            Reading(later)));
+        Assert.IsNull(CommandObservation.ProofTime(Receipt(CommandCase.HonkAndFlash), Reading(later)));
+        Assert.AreEqual("Completed", CommandObservation.AuditOutcome(completed));
+        Assert.AreEqual("Accepted", CommandObservation.AuditOutcome(
+            completed with { ProviderStage = ProviderCommandStage.Accepted }));
     }
 
     [TestMethod]
@@ -116,8 +181,9 @@ public sealed class CommandObservationTests
             [pending], pending.ConfirmationDeadline));
         Assert.IsNull(CommandObservation.ConfirmationPollDelay(
             [pending with { State = CommandReceiptStatus.Confirmed, ObservedAt = Issued }], Issued));
-        Assert.IsNull(CommandObservation.ConfirmationPollDelay(
-            [Receipt(CommandCase.HonkAndFlash)], Issued.AddSeconds(1)));
+        Assert.AreEqual(CommandObservation.ConfirmationPollInterval,
+            CommandObservation.ConfirmationPollDelay(
+                [Receipt(CommandCase.HonkAndFlash)], Issued.AddSeconds(1)));
     }
 
     [TestMethod]

@@ -213,6 +213,44 @@ public sealed class CompactReadoutProjectionTests
     }
 
     [TestMethod]
+    public void StaleByAgeReadingIsLastKnownNeverLiveAndNamesReportedState()
+    {
+        var stale = CompactReadoutProjection.Project(new CompactVehicleReading(
+            50d, DomainChargingState.Charging, 80d, 11_000d, IsStale: true, CheckedAt: Checked,
+            MinutesToTarget: 30d, IsLocked: true, ClimateActive: false));
+
+        Assert.IsTrue(stale.IsStale);
+        Assert.IsTrue(stale.IsLastKnown);
+        Assert.IsFalse(stale.IsLiveCharging);
+        Assert.IsFalse(stale.Power.HasValue);
+        Assert.IsFalse(stale.Finish.HasValue);
+        Assert.AreEqual("Charging", stale.Charge.DisplayText);
+        Assert.AreEqual(CompactControlVerb.None, stale.LockVerb);
+        Assert.AreEqual(CompactControlVerb.None, stale.ClimateVerb);
+        Assert.AreEqual(CompactControlVerb.None, stale.ChargingVerb);
+    }
+
+    [TestMethod]
+    public void StaleSmartChargingNamesSmartChargingButIsNotLive()
+    {
+        var stale = CompactReadoutProjection.Project(new CompactVehicleReading(
+            50d, DomainChargingState.SmartCharging, 80d, 7_400d, IsStale: true));
+
+        Assert.IsFalse(stale.IsLiveCharging);
+        Assert.AreEqual("Smart charging", stale.Charge.DisplayText);
+    }
+
+    [TestMethod]
+    public void StaleChargingWithoutPowerStaysUnavailable()
+    {
+        var stale = CompactReadoutProjection.Project(new CompactVehicleReading(
+            50d, DomainChargingState.Charging, 80d, null, IsStale: true));
+
+        Assert.IsFalse(stale.IsLiveCharging);
+        Assert.IsFalse(stale.Charge.HasValue);
+    }
+
+    [TestMethod]
     public void ControlVerbsFollowReportedState()
     {
         var locked = CompactReadoutProjection.Project(new CompactVehicleReading(

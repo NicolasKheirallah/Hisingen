@@ -1,1 +1,0 @@
-- **Offer Now quick commands when the car has not reported a state, send every supported climate parameter, and derive charge target/current ranges from the vehicle profile.** The conservative 40–100% and 6–32 A fallback still applies before discovery.

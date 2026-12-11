@@ -1,1 +1,0 @@
-- **Count acknowledged commands as successes in the command audit.** Commands the car cannot prove from telemetry, such as timers, no longer show as permanent failures.

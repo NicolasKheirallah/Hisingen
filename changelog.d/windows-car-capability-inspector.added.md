@@ -1,1 +1,0 @@
-- **Car capability inspection now shows account linking, equipment serials and backend control limits.** The values come from GetMyCars beside the existing command flags; a raw row is labelled as raw instead of being presented as a decoded reading.

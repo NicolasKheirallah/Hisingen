@@ -1,1 +1,0 @@
-- **Cascade the tyre pressure unit when the distance unit changes.** Miles starts on psi and kilometres starts on kPa, as in the Mac app.

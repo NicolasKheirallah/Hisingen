@@ -97,17 +97,15 @@ public sealed class SettingsSearchBridgeTests
     }
 
     [TestMethod]
-    public void TransferResetRemovesAllowlistedGlobalsAndKeepsConsentIdentityAndScopedValues()
+    public void TransferResetRemovesAllowlistedGlobalsAndKeepsConsentAndScopedValues()
     {
         var store = new PreferencesStore(filePath);
-        var account = PreferenceScope.Account("volvo", "account-1");
         var vehicle = PreferenceScope.Vehicle("TEST-VIN");
 
         store.Set(PreferenceKeys.TimeFormat, "12h");
         store.Set(PreferenceKeys.PrivacyRedactionEnabled, true);
         store.Set(PreferenceKeys.PersistLocationHistory, true);
         store.Set(PreferenceKeys.RequireBiometricsForRemoteControls, true);
-        store.Set(PreferenceKeys.VolvoSessionIdentity, "volvoID", account);
         store.Set(PreferenceKeys.AppTheme, "charcoal-gold", vehicle);
         WriteRaw(PreferenceScope.Global, "notify_low_battery", "true");
         WriteRaw(PreferenceScope.Global, "privacy_consent_v1", "true");
@@ -119,7 +117,6 @@ public sealed class SettingsSearchBridgeTests
         Assert.IsFalse(store.Get(PreferenceKeys.PrivacyRedactionEnabled));
         Assert.IsTrue(store.Get(PreferenceKeys.PersistLocationHistory));
         Assert.IsTrue(store.Get(PreferenceKeys.RequireBiometricsForRemoteControls));
-        Assert.AreEqual("volvoID", store.Get(PreferenceKeys.VolvoSessionIdentity, account));
         Assert.AreEqual("charcoal-gold", store.Get(PreferenceKeys.AppTheme, vehicle));
 
         var globals = store.Keys(PreferenceScope.Global);

@@ -296,14 +296,46 @@ public sealed class VehicleReadinessTests
 
         Assert.AreEqual(ReadinessStatus.Reported,
             StatusFor(Readiness(openings: [DomainOpeningState.Closed]), "openings"));
+        Assert.AreEqual(ReadinessStatus.Reported,
+            StatusFor(Readiness(openings:
+                [DomainOpeningState.Closed, DomainOpeningState.Closed]), "openings"));
         Assert.AreEqual(ReadinessStatus.Attention,
             StatusFor(Readiness(openings: [DomainOpeningState.Closed, DomainOpeningState.Ajar]), "openings"));
         Assert.AreEqual(ReadinessStatus.Attention,
             StatusFor(Readiness(openings: [DomainOpeningState.Open]), "openings"));
-        Assert.AreEqual(ReadinessStatus.Unknown,
+        // A reported subset that is all closed passes as Partial, mirroring
+        // NowOpeningsVerdict.PartiallyReported: unreported panels neither poison the verdict
+        // into Unknown nor let it read as a complete pass. (This assertion replaced the old
+        // Unknown expectation, which encoded the defect where one unreported panel hid every
+        // reported one.)
+        Assert.AreEqual(ReadinessStatus.Partial,
             StatusFor(Readiness(openings: [DomainOpeningState.Closed, DomainOpeningState.Unknown]), "openings"));
+        Assert.AreEqual(ReadinessStatus.Partial,
+            StatusFor(Readiness(openings:
+            [
+                DomainOpeningState.Closed, DomainOpeningState.Closed,
+                DomainOpeningState.Unknown, DomainOpeningState.Unknown
+            ]), "openings"));
+        // Any reported open panel needs attention even when others are unreported.
+        Assert.AreEqual(ReadinessStatus.Attention,
+            StatusFor(Readiness(openings: [DomainOpeningState.Open, DomainOpeningState.Unknown]), "openings"));
+        Assert.AreEqual(ReadinessStatus.Attention,
+            StatusFor(Readiness(openings:
+            [
+                DomainOpeningState.Closed, DomainOpeningState.Ajar, DomainOpeningState.Unknown
+            ]), "openings"));
+        // Nothing reported at all stays Unknown.
+        Assert.AreEqual(ReadinessStatus.Unknown,
+            StatusFor(Readiness(openings: [DomainOpeningState.Unknown]), "openings"));
+        Assert.AreEqual(ReadinessStatus.Unknown,
+            StatusFor(Readiness(openings:
+                [DomainOpeningState.Unknown, DomainOpeningState.Unknown]), "openings"));
+        // Staleness still outranks every reported state, including a partial report.
         Assert.AreEqual(ReadinessStatus.Unknown,
             StatusFor(Readiness(openings: [DomainOpeningState.Open],
+                openingsAt: Now.AddMinutes(-11)), "openings"));
+        Assert.AreEqual(ReadinessStatus.Unknown,
+            StatusFor(Readiness(openings: [DomainOpeningState.Closed, DomainOpeningState.Unknown],
                 openingsAt: Now.AddMinutes(-11)), "openings"));
     }
 

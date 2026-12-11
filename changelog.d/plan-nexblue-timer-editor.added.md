@@ -1,1 +1,0 @@
-- **Plan now previews and saves a NexBlue one-time charger timer.** The charger-timer section offers an explicit editor with start and end times, repeat days and an enabled state, previews the exact timer before saving, writes it through the provider's own timer contract, and reloads the list from the charger afterwards instead of assuming the write landed.

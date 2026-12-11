@@ -1,1 +1,0 @@
-- **Record the charging price, tariff and currency context with a session, and normalise currency codes before comparing or totalling costs.** Covered by the focused regression tests and review.

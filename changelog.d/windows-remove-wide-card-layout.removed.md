@@ -1,1 +1,0 @@
-- **Remove the inert "Wide card layout" control.** It wrote a preference that no Windows surface read; the wide panel uses its own responsive card layout.

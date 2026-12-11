@@ -210,6 +210,101 @@ public sealed class VolvoProviderTests
     }
 
     [TestMethod]
+    public async Task AnExpiredRejectionForgetsThePendingSignInOnBothSides()
+    {
+        var transport = new FakeTransport();
+        var credentials = new InMemoryCredentialStore();
+        var lifecycle = new TokenLifecycle(new TokenLifecycle.Policy(_ => 300, TimeSpan.Zero));
+        var clock = Now;
+        var authority = new OAuthCallbackAuthority(() => clock);
+        var provider = new VolvoProvider(
+            transport, credentials, lifecycle, () => clock, fixtureMode: true, authority: authority);
+        var signIn = provider.BeginSignIn(Account, Redirect, VolvoScopes.CoreReadScopes);
+        Assert.AreEqual(1, provider.PendingSignInCount);
+
+        clock = clock.AddMinutes(11);
+        var failure = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            async () => await provider.CompleteSignIn(
+                $"{Redirect}?code=fixture-code&state={signIn.State}", signIn.Verifier));
+
+        StringAssert.Contains(failure.Message, "expired");
+        Assert.AreEqual(0, provider.PendingSignInCount);
+        Assert.IsFalse(provider.IsSignInPending(signIn.State));
+        Assert.AreEqual(0, PendingFlowMirrorCount(provider));
+        Assert.AreEqual(0, transport.Calls.Count);
+    }
+
+    [TestMethod]
+    public async Task AnExpiredFlowRejectedForAFragmentForgetsThePendingMirror()
+    {
+        // P3-2: the authority prunes the expired flow at Complete entry and then refuses the
+        // callback for its fragment, never reaching the expiry check. The mirror must follow
+        // the authority's eviction whatever the reason, or a retry would be answered from a
+        // stale mirror instead of the precise unknown-or-replayed-state.
+        var transport = new FakeTransport();
+        var credentials = new InMemoryCredentialStore();
+        var lifecycle = new TokenLifecycle(new TokenLifecycle.Policy(_ => 300, TimeSpan.Zero));
+        var clock = Now;
+        var authority = new OAuthCallbackAuthority(() => clock);
+        var provider = new VolvoProvider(
+            transport, credentials, lifecycle, () => clock, fixtureMode: true, authority: authority);
+        var signIn = provider.BeginSignIn(Account, Redirect, VolvoScopes.CoreReadScopes);
+
+        clock = clock.AddMinutes(11);
+        var failure = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            async () => await provider.CompleteSignIn(
+                $"{Redirect}?code=fixture-code&state={signIn.State}#fragment", signIn.Verifier));
+
+        StringAssert.Contains(failure.Message, "fragment");
+        Assert.AreEqual(0, provider.PendingSignInCount);
+        Assert.AreEqual(0, PendingFlowMirrorCount(provider));
+        Assert.AreEqual(0, transport.Calls.Count);
+
+        var retry = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            async () => await provider.CompleteSignIn(
+                $"{Redirect}?code=fixture-code&state={signIn.State}", signIn.Verifier));
+        StringAssert.Contains(retry.Message, "unknown-or-replayed-state");
+    }
+
+    [TestMethod]
+    public async Task ALiveFlowRejectedForAWrongVerifierKeepsTheMirrorForRetry()
+    {
+        var transport = new FakeTransport();
+        var credentials = new InMemoryCredentialStore();
+        var lifecycle = new TokenLifecycle(new TokenLifecycle.Policy(_ => 300, TimeSpan.Zero));
+        var clock = Now;
+        var authority = new OAuthCallbackAuthority(() => clock);
+        var provider = new VolvoProvider(
+            transport, credentials, lifecycle, () => clock, fixtureMode: true, authority: authority);
+        var signIn = provider.BeginSignIn(Account, Redirect, VolvoScopes.CoreReadScopes);
+
+        var failure = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            async () => await provider.CompleteSignIn(
+                $"{Redirect}?code=fixture-code&state={signIn.State}", "not-the-verifier"));
+
+        StringAssert.Contains(failure.Message, "pkce-mismatch");
+        Assert.IsTrue(provider.IsSignInPending(signIn.State));
+        Assert.AreEqual(1, PendingFlowMirrorCount(provider));
+
+        transport.Set("/oauth/token", new VolvoHttpResponse(200,
+            """{"access_token":"access","refresh_token":"refresh","expires_in":3600}"""));
+        await provider.CompleteSignIn(
+            $"{Redirect}?code=fixture-code&state={signIn.State}", signIn.Verifier);
+        Assert.AreEqual("refresh",
+            credentials.Read(new CredentialScope("volvo", Account, CredentialGrant.Read)));
+        Assert.AreEqual(0, PendingFlowMirrorCount(provider));
+    }
+
+    /// <summary>The pendingFlows mirror has no public count; read it to prove eviction.</summary>
+    private static int PendingFlowMirrorCount(VolvoProvider provider)
+    {
+        var field = typeof(VolvoProvider).GetField(
+            "pendingFlows", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        Assert.IsNotNull(field);
+        return ((System.Collections.IDictionary)field!.GetValue(provider)!).Count;
+    }
+
+    [TestMethod]
     public async Task CompleteSignInStoresTheNegotiatedGrantAndAdoptsIt()
     {
         var provider = NewProvider(out var transport, out var store, out var lifecycle);

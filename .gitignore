@@ -58,6 +58,9 @@ exported_logs/
 # committed copy publishes the live credentials.
 Sources/Hisingen/Services/API/GeneratedVolvoSecrets.swift
 Sources/Hisingen/Services/API/GeneratedPolestarSecrets.swift
+# Windows embeds the same Volvo registration at build time (Hisingen.App.csproj); a generated
+# source copy would carry the same live values and must never be tracked either.
+Windows/src/Hisingen.App/GeneratedVolvoSecrets.cs
 
 Hisingen.dmg.sha256
 # Reverse-engineering deep-dives — internal only, never upload

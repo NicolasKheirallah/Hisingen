@@ -1,1 +1,0 @@
-- **Stop silently truncating large history ranges and show the command-audit success rate from the recorded outcomes.** Covered by the focused regression tests and review.

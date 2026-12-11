@@ -1,1 +1,0 @@
-- **Polestar connection mode can be switched in Settings.** Polestar accounts expose an interactive/Data Portal/augmented mode picker, portal credentials remain in protected storage, and the Data Portal budget remains visible.

@@ -1,1 +1,0 @@
-- **Read Polestar Data Portal charge settings from the `/charging/` endpoints, and keep successful battery, odometer, climate and location readings when one optional domain fails.** Covered by the focused regression tests and review.

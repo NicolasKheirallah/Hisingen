@@ -1,1 +1,0 @@
-- **Grid tariff month, weekday and region rules are adjustable.** Custom tariffs now keep their selected months and weekday rule, and published presets are filtered by the chosen grid market.

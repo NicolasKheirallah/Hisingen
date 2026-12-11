@@ -1,1 +1,0 @@
-- **Car keeps parity for cards, fields and diagnostics.** The header and VIN follow the Overview card and filter, the jump menu lists command cards, provider interior images and Volvo fuel, gearbox and steering fields flow through, usage mode is separate from availability, and unreported battery diagnostics rows are omitted.

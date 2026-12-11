@@ -354,6 +354,115 @@ public sealed class ProviderWaveTests
     }
 
     [TestMethod]
+    public async Task TibberHandshakeWithoutAckIsBoundedByFrameBudget()
+    {
+        var socket = new FakeTibberSocket();
+        for (var index = 0; index < 100; index++)
+        {
+            socket.Frames.Enqueue("""{"type":"ping"}""");
+        }
+
+        await Assert.ThrowsExactlyAsync<PriceProviderException>(() =>
+            TibberLiveClient.OpenAsync(
+                new Uri("wss://api.tibber.com/v1-beta/gql/subscriptions"), "fixture-token", "home-1",
+                new FakeTibberConnector(socket), default));
+
+        // connection_init plus at most the bounded pong replies: the subscribe is never sent.
+        Assert.IsTrue(socket.Sent.Count <= 17, $"Sent {socket.Sent.Count} frames.");
+        Assert.IsFalse(socket.Sent.Any(frame => frame.Contains("subscribe", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public async Task TibberReadAsyncRefusesAStreamThatNeverYieldsAMeasurement()
+    {
+        var socket = new FakeTibberSocket();
+        socket.Frames.Enqueue("""{"type":"connection_ack"}""");
+        for (var index = 0; index < 100; index++)
+        {
+            socket.Frames.Enqueue("""{"type":"ping"}""");
+        }
+
+        socket.Frames.Enqueue("""
+            {"type":"next","payload":{"data":{"liveMeasurement":{
+              "timestamp":"2026-12-09T12:00:00Z","power":900,"currency":"SEK"}}}}
+            """);
+        using var live = await TibberLiveClient.OpenAsync(
+            new Uri("wss://api.tibber.com/v1-beta/gql/subscriptions"), "fixture-token", "home-1",
+            new FakeTibberConnector(socket), default);
+
+        var refused = await Assert.ThrowsExactlyAsync<PriceProviderException>(() => live.ReadAsync());
+        Assert.AreEqual(PriceFailure.Unreachable, refused.Error.Kind);
+        // The cap bounds the pongs: connection_init + subscribe + at most the bounded pongs.
+        Assert.IsTrue(socket.Sent.Count(frame => frame.Contains("pong", StringComparison.Ordinal)) <= 16,
+            $"Sent {socket.Sent.Count} frames.");
+        Assert.AreEqual(84, socket.Frames.Count,
+            "Only the capped pings are consumed; the rest of the flood stays queued.");
+        StringAssert.Contains(socket.Frames.ToArray()[^1], "liveMeasurement",
+            "The measurement queued behind the ping flood must not be consumed.");
+    }
+
+    [TestMethod]
+    public async Task TibberReadAsyncAnswersPingLightStreamsUntilTheMeasurement()
+    {
+        var socket = new FakeTibberSocket();
+        socket.Frames.Enqueue("""{"type":"connection_ack"}""");
+        for (var index = 0; index < 3; index++)
+        {
+            socket.Frames.Enqueue("""{"type":"ping"}""");
+        }
+
+        socket.Frames.Enqueue("""
+            {"type":"next","payload":{"data":{"liveMeasurement":{
+              "timestamp":"2026-12-09T12:00:00Z","power":900,"currency":"SEK"}}}}
+            """);
+        using var live = await TibberLiveClient.OpenAsync(
+            new Uri("wss://api.tibber.com/v1-beta/gql/subscriptions"), "fixture-token", "home-1",
+            new FakeTibberConnector(socket), default);
+
+        var measurement = await live.ReadAsync();
+
+        Assert.IsNotNull(measurement);
+        Assert.AreEqual(0.9, measurement.ImportKw, 1e-9);
+        Assert.AreEqual(3, socket.Sent.Count(frame => frame.Contains("pong", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public async Task TibberOversizedFramesAreRejectedInHandshakeAndStream()
+    {
+        var handshakeSocket = new FakeTibberSocket();
+        handshakeSocket.Frames.Enqueue(new string('x', TibberLiveClient.MaxFrameBytes + 1));
+
+        await Assert.ThrowsExactlyAsync<PriceProviderException>(() =>
+            TibberLiveClient.OpenAsync(
+                new Uri("wss://api.tibber.com/v1-beta/gql/subscriptions"), "fixture-token", "home-1",
+                new FakeTibberConnector(handshakeSocket), default));
+        Assert.AreEqual(1, handshakeSocket.Sent.Count);
+
+        var streamSocket = new FakeTibberSocket();
+        streamSocket.Frames.Enqueue("""{"type":"connection_ack"}""");
+        streamSocket.Frames.Enqueue(new string('x', TibberLiveClient.MaxFrameBytes + 1));
+        using var live = await TibberLiveClient.OpenAsync(
+            new Uri("wss://api.tibber.com/v1-beta/gql/subscriptions"), "fixture-token", "home-1",
+            new FakeTibberConnector(streamSocket), default);
+
+        await Assert.ThrowsExactlyAsync<PriceProviderException>(() => live.ReadAsync());
+    }
+
+    [TestMethod]
+    public async Task TibberOpenAsyncHonoursCallerCancellation()
+    {
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        var socket = new FakeTibberSocket();
+        socket.Frames.Enqueue("""{"type":"connection_ack"}""");
+
+        await Assert.ThrowsExactlyAsync<OperationCanceledException>(() =>
+            TibberLiveClient.OpenAsync(
+                new Uri("wss://api.tibber.com/v1-beta/gql/subscriptions"), "fixture-token", "home-1",
+                new FakeTibberConnector(socket), cancellation.Token));
+    }
+
+    [TestMethod]
     public async Task PerificRestoreReadsTheStoredGrantAndLatestPhaseLoad()
     {
         var store = new InMemoryCredentialStore();
@@ -479,12 +588,16 @@ public sealed class ProviderWaveTests
 
         public Task SendAsync(string text, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             Sent.Add(text);
             return Task.CompletedTask;
         }
 
-        public Task<string?> ReceiveAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(Frames.Count > 0 ? Frames.Dequeue() : null);
+        public Task<string?> ReceiveAsync(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(Frames.Count > 0 ? Frames.Dequeue() : null);
+        }
 
         public void Dispose()
         {

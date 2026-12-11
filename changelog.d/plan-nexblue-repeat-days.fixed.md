@@ -1,1 +1,0 @@
-- **Plan now carries NexBlue repeat days through the charger schedule model.** The parser reads repeat-day lists from charger timer rows, and the row model preserves them so the Plan surface and retries can show and restore the saved schedule instead of dropping its days.

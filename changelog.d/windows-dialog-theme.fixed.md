@@ -1,1 +1,0 @@
-- **Dialogs opened in the system theme with the stock accent while the app was light and monochrome.** Every ContentDialog created by the shell, Settings sections or the main window now takes the window's current theme and the app's primary and outlined button styles through one shared helper.

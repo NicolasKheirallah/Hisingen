@@ -1,1 +1,0 @@
-- **Match the Mac panel defaults and add a Reset panel sizes action.** A fresh install keeps the panel open when focus moves and leaves the floating charging panel off; reset restores the standard size, density and dimensions.

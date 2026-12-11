@@ -1,1 +1,0 @@
-- **Windows local data includes notification claims in statistics, backup and restore.** Restore also verifies each store's schema version before replacing it.

@@ -1,1 +1,0 @@
-- **Price completed home charging sessions from their own samples and the stored market series, so a price change inside one session is not flattened to the last captured rate.** Covered by the focused regression tests and review.

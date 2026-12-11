@@ -98,6 +98,32 @@ public sealed class DiagnosticsTests
     }
 
     [TestMethod]
+    public void ErasingTheLogAlsoRemovesCrashDumps()
+    {
+        using var temp = new TempDirectory();
+        var log = new FileLog(temp.Root, maxFileBytes: 2048, rotatedFileCount: 2);
+        log.Info("sync", "before erase");
+
+        var dumps = Path.Combine(temp.Root, FileLog.DumpsDirectoryName);
+        Directory.CreateDirectory(dumps);
+        var first = Path.Combine(dumps, "hisingen-20260101-000000000-1.dmp");
+        var second = Path.Combine(dumps, "hisingen-20260102-000000000-1.dmp");
+        File.WriteAllText(first, "dump one");
+        File.WriteAllText(second, "dump two");
+
+        // The current log file plus the two dumps; no rotated files were written.
+        Assert.AreEqual(3, log.EraseAll());
+        Assert.IsFalse(File.Exists(log.FilePath));
+        Assert.IsFalse(File.Exists(first));
+        Assert.IsFalse(File.Exists(second));
+        Assert.IsTrue(Directory.Exists(dumps),
+            "Erase removes the dump contents; the folder stays for the next crash.");
+
+        log.Info("sync", "after erase");
+        Assert.IsTrue(File.Exists(log.FilePath));
+    }
+
+    [TestMethod]
     public void FileLogRotatesAndKeepsDiskUseBounded()
     {
         using var temp = new TempDirectory();
@@ -144,6 +170,65 @@ public sealed class DiagnosticsTests
         var lines = File.ReadAllLines(log.FilePath);
         Assert.AreEqual(800, lines.Length);
         Assert.IsTrue(lines.All(line => line.Contains("[parallel] entry ", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public void TwoFileLogsSharingADirectoryRotateSequentiallyWithoutLossOrDuplication()
+    {
+        using var temp = new TempDirectory();
+        // Two instances, one folder, small cap: rotation fires repeatedly while both write.
+        // The retained span (17 files of 2 KB) still covers every line written here.
+        var first = new FileLog(temp.Root, maxFileBytes: 2048, rotatedFileCount: 16);
+        var second = new FileLog(temp.Root, maxFileBytes: 2048, rotatedFileCount: 16);
+
+        for (var sequence = 0; sequence < 300; sequence++)
+        {
+            var writer = sequence % 2 == 0 ? first : second;
+            writer.Info("multi", "entry seq-" + sequence.ToString("D6", CultureInfo.InvariantCulture));
+        }
+
+        Assert.IsTrue(Directory.GetFiles(temp.Root).Length > 2, "Rotation should have produced rotated files.");
+
+        var lines = ReadAllLogLines(first);
+        Assert.AreEqual(300, lines.Length);
+        var sequences = lines.Select(SequenceOf).ToArray();
+        CollectionAssert.AreEqual(Enumerable.Range(0, 300).ToArray(), sequences);
+        Assert.AreEqual(300, sequences.Distinct().Count());
+        foreach (var file in Directory.GetFiles(temp.Root))
+        {
+            Assert.IsTrue(new FileInfo(file).Length <= 2048, "A log file exceeded its size cap: " + file);
+        }
+    }
+
+    [TestMethod]
+    public void TwoFileLogsSharingADirectoryRotateInParallelWithoutLossOrDuplication()
+    {
+        using var temp = new TempDirectory();
+        var first = new FileLog(temp.Root, maxFileBytes: 2048, rotatedFileCount: 16);
+        var second = new FileLog(temp.Root, maxFileBytes: 2048, rotatedFileCount: 16);
+
+        Parallel.For(0, 400, index =>
+        {
+            var writer = index % 2 == 0 ? first : second;
+            writer.Info("multi", "entry seq-" + index.ToString("D6", CultureInfo.InvariantCulture));
+        });
+
+        var lines = ReadAllLogLines(first);
+        Assert.AreEqual(400, lines.Length);
+        var sequences = lines.Select(SequenceOf).ToHashSet();
+        Assert.AreEqual(400, sequences.Count);
+        CollectionAssert.AreEquivalent(Enumerable.Range(0, 400).ToArray(), sequences.ToArray());
+    }
+
+    private static string[] ReadAllLogLines(FileLog log) =>
+        log.LogFiles().SelectMany(File.ReadAllLines).ToArray();
+
+    private static int SequenceOf(string line)
+    {
+        Assert.IsTrue(line.Contains("[multi] entry seq-", StringComparison.Ordinal), "Malformed log line: " + line);
+        var marker = line.LastIndexOf("seq-", StringComparison.Ordinal);
+        Assert.IsTrue(marker >= 0, "Log line without a sequence marker: " + line);
+        return int.Parse(line.AsSpan(marker + 4), CultureInfo.InvariantCulture);
     }
 
     [TestMethod]
@@ -196,24 +281,6 @@ public sealed class DiagnosticsTests
             var content = reader.ReadToEnd();
             Assert.IsFalse(content.Contains(SampleVin, StringComparison.Ordinal), "VIN leaked into " + entry.FullName);
         }
-    }
-
-    [TestMethod]
-    public void DemoVehicleIsMarkedAndMayNotBePersisted()
-    {
-        var now = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
-
-        var demo = DemoVehicle.Create(now);
-
-        Assert.IsTrue(demo.IsDemo);
-        Assert.IsTrue(demo.Title.Contains("demo", StringComparison.OrdinalIgnoreCase));
-        Assert.AreEqual(DemoVehicle.Vin, demo.Vin);
-        Assert.IsTrue(DemoVehicle.IsDemoVin(demo.Vin));
-        Assert.IsFalse(DemoVehicle.MayPersist(demo.Vin));
-        Assert.IsTrue(DemoVehicle.MayPersist(SampleVin));
-        Assert.IsFalse(DemoVehicle.IsDemoVin(null));
-        // The demo VIN is VIN-shaped, so the shared redactor masks it like a real one.
-        Assert.AreEqual("[vin]", DiagnosticRedactor.RedactVins(DemoVehicle.Vin));
     }
 
     /// <summary>A throwaway folder under the system temp path, removed after the test.</summary>

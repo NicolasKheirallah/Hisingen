@@ -1,1 +1,0 @@
-- **Read NexBlue command results from `result`, persist every rotated refresh token before use, and stop signing in again just to list chargers.** Covered by the focused regression tests and review.

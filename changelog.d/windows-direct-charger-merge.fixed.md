@@ -1,1 +1,0 @@
-- **Merge a direct-charger report into the vehicle's charging session instead of dropping its metered energy or inserting a duplicate row.** Covered by the focused regression tests and review.

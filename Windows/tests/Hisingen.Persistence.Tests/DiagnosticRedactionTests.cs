@@ -1,3 +1,4 @@
+using Hisingen.Domain;
 using Hisingen.Persistence.Diagnostics;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -38,5 +39,54 @@ public sealed class DiagnosticRedactionTests
     {
         Assert.AreEqual("[redacted]",
             DiagnosticRedaction.SingleLine("abcdefghijklmnopqrstuvwxyz012345"));
+    }
+
+    [TestMethod]
+    public void VinMaskingLeavesCamelCaseIdentifiersAlone()
+    {
+        // Regression: the VIN-shaped pattern used to cut "RefusedFutureVersion" at 17
+        // characters because the following "i" was not in the VIN alphabet, so the negative
+        // lookahead passed mid-word. The boundary must be any letter or digit.
+        Assert.AreEqual("RefusedFutureVersion",
+            DiagnosticRedactor.RedactVins("RefusedFutureVersion"));
+        Assert.AreEqual("RefusedFutureVersion",
+            DiagnosticRedaction.Label("RefusedFutureVersion"));
+        Assert.AreEqual("action RefusedFutureVersion refused",
+            FileLog.SanitizeLine("action RefusedFutureVersion refused"));
+
+        // A mixed-case identifier of exactly 17 VIN-alphabet letters and no digit is a label,
+        // not a VIN, so it stays visible; case alone no longer decides the mask.
+        Assert.AreEqual("DeleteSavedStates",
+            DiagnosticRedactor.RedactVins("DeleteSavedStates"));
+        Assert.AreEqual("DeleteSavedStates",
+            DiagnosticRedaction.Label("DeleteSavedStates"));
+    }
+
+    [TestMethod]
+    public void VinMaskingStillMasksUpperAndLowerCaseVins()
+    {
+        Assert.AreEqual("car [vin] ok",
+            DiagnosticRedactor.RedactVins("car YV1FAKE0000000001 ok"));
+        Assert.AreEqual("[vin]",
+            DiagnosticRedactor.RedactVins("yv1fake0000000001"));
+        // Any case mixture carrying a digit masks too, in both copies of the pattern.
+        Assert.AreEqual("car [vin] ok",
+            DiagnosticRedactor.RedactVins("car Yv1Fake0000000001 ok"));
+        Assert.AreEqual("[vin]",
+            DiagnosticRedaction.Label("Yv1Fake0000000001"));
+        Assert.AreEqual("[vin]",
+            DiagnosticRedaction.Label("YV1RS61R5N1234567"));
+        Assert.AreEqual("car [vin] ok",
+            FileLog.SanitizeLine("car YV1FAKE0000000001 ok"));
+    }
+
+    [TestMethod]
+    public void CredentialParserStillMasksQuotedValuesAndKeepsTrailingText()
+    {
+        // Success path of the structured parser (its failure path has no test seam and is
+        // source-verified fail-closed): quoted credential values are consumed whole.
+        Assert.AreEqual("password: \"[redacted]\" owner=visible",
+            DiagnosticRedaction.RedactCredentialValues(
+                "password: \"hello world\" owner=visible", "[redacted]"));
     }
 }

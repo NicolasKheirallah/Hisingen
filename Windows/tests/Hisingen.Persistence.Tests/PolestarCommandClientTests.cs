@@ -184,6 +184,37 @@ public sealed class PolestarCommandClientTests
     }
 
     [TestMethod]
+    public async Task RawCapabilityFieldsRenderBinaryAsHexStringsAsTextAndScalarsAsNumbers()
+    {
+        // Unknown fields must never be blind-decoded as UTF-8: a binary length-delimited
+        // payload renders as hex instead of replacement-char tofu, while a valid string
+        // and a varint keep their readable rendering.
+        var car = new ProtoWriter()
+            .String(1, Vin)
+            .Bytes(92, [0xFF, 0x00, 0xFE, 0x80])
+            .String(93, "raw-label")
+            .Int(94, 42)
+            .Bytes(95, [0x01, 0x02])
+            .Float(97, 1.5f);
+        var myCar = new ProtoWriter().Message(1, car);
+        var handler = new Handler(request => request.Method == HttpMethod.Get
+            ? Discovery()
+            : Reply(new ProtoWriter().Message(1, myCar).ToArray()));
+
+        var profile = await Client(handler).ReadCommandProfileAsync(Vin, Tokens.AccessToken);
+        var raw = profile.Backend!.RawFields!;
+
+        Assert.IsNotNull(raw);
+        CollectionAssert.Contains(raw.ToArray(), "92: FF00FE80");
+        CollectionAssert.Contains(raw.ToArray(), "93: raw-label");
+        CollectionAssert.Contains(raw.ToArray(), "94: 42");
+        CollectionAssert.Contains(raw.ToArray(), "95: 0102");
+        CollectionAssert.Contains(raw.ToArray(), "97: 1.5");
+        Assert.IsFalse(raw.Any(field => field.Contains('\uFFFD')),
+            "A binary raw field rendered replacement-char tofu instead of hex.");
+    }
+
+    [TestMethod]
     public async Task ScheduleCommandsEncodeTheirValuesAndUseReadGrant()
     {
         var handler = new Handler(request => Reply(request.RequestUri!.AbsolutePath.Contains("SetGlobalChargeTimer")

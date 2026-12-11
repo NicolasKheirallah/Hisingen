@@ -1,1 +1,0 @@
-- **Startup diagnostics keep their stage name and exception type.** The redactor now treats those as labels while still removing paths, VINs and credential values, and COM failures also record their HRESULT, so a support log identifies the failing surface.

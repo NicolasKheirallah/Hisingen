@@ -1,1 +1,0 @@
-- **Sign in to NexBlue with the account-type enum the live API expects.** The login body now sends the integer value instead of a string.

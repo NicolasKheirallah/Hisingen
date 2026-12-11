@@ -166,6 +166,55 @@ public sealed class SecurityTests
     }
 
     [TestMethod]
+    public async Task ACancelledJoinerLeavesPromptlyWhileTheOwnersGrantStillCompletes()
+    {
+        var lifecycle = new TokenLifecycle(Policy);
+        var release = new TaskCompletionSource<TokenLifecycle.Grant>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        Task<TokenLifecycle.Grant> Grant()
+        {
+            Interlocked.Increment(ref calls);
+            entered.TrySetResult();
+            return release.Task;
+        }
+
+        var owner = lifecycle.Refresh(TokenLifecycle.Reason.RenewalWindow, Now, () => true, Grant);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        using var joinerCancellation = new CancellationTokenSource();
+        var joiner = lifecycle.Refresh(
+            TokenLifecycle.Reason.RenewalWindow, Now, () => true, Grant,
+            cancellationToken: joinerCancellation.Token);
+
+        joinerCancellation.Cancel();
+
+        // The cancelled joiner observes prompt cancellation (bounded by the test
+        // guard, so a regression cannot hang the suite until release) without
+        // cancelling the shared flight or clearing its slot.
+        OperationCanceledException? cancelled = null;
+        try
+        {
+            await joiner.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        catch (OperationCanceledException exception)
+        {
+            cancelled = exception;
+        }
+
+        Assert.IsNotNull(cancelled);
+        Assert.IsFalse(owner.IsCompleted);
+
+        // A caller arriving after the joiner left still joins the owner's flight.
+        var lateJoiner = lifecycle.Refresh(TokenLifecycle.Reason.RenewalWindow, Now, () => true, Grant);
+        release.SetResult(new TokenLifecycle.Grant("access-1", "refresh-1", 3600));
+
+        var outcomes = await Task.WhenAll(owner, lateJoiner).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.IsTrue(outcomes.All(outcome => outcome == TokenLifecycle.Outcome.Refreshed));
+        Assert.AreEqual(1, calls);
+        Assert.AreEqual("access-1", lifecycle.AccessToken);
+    }
+
+    [TestMethod]
     public async Task ARejectedTokenAlreadyReplacedDoesNotSpendAnotherGrant()
     {
         var lifecycle = new TokenLifecycle(Policy);
@@ -227,6 +276,44 @@ public sealed class SecurityTests
 
         await Assert.ThrowsExactlyAsync<OperationCanceledException>(async () => await task);
         Assert.IsNull(lifecycle.AccessToken);
+    }
+
+    [TestMethod]
+    public async Task CancellingAnInFlightGrantDisposesItsSourceWithoutShieldingTheNextRefresh()
+    {
+        var lifecycle = new TokenLifecycle(Policy);
+        var release = new TaskCompletionSource<TokenLifecycle.Grant>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var flight = lifecycle.Refresh(TokenLifecycle.Reason.RenewalWindow, Now, () => true,
+            async () => await release.Task);
+        await Task.Delay(50);
+
+        lifecycle.CancelInFlightGrant();
+        release.SetResult(new TokenLifecycle.Grant("stale", "stale-refresh", 3600));
+
+        // The cancelled flight must fault as a plain cancellation, never as an
+        // ObjectDisposedException from its source being disposed under a late Cancel.
+        await Assert.ThrowsExactlyAsync<OperationCanceledException>(async () => await flight);
+        Assert.IsNull(lifecycle.AccessToken);
+
+        Assert.AreEqual(TokenLifecycle.Outcome.Refreshed,
+            await lifecycle.Refresh(TokenLifecycle.Reason.RenewalWindow, Now, () => true,
+                () => Task.FromResult(new TokenLifecycle.Grant("fresh", "fresh-refresh", 3600))));
+        Assert.AreEqual("fresh", lifecycle.AccessToken);
+        Assert.AreEqual("fresh-refresh", lifecycle.RefreshToken);
+
+        // A reset racing a second flight behaves the same way.
+        var secondRelease = new TaskCompletionSource<TokenLifecycle.Grant>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondFlight = lifecycle.Refresh(TokenLifecycle.Reason.ServerRefused, Now.AddSeconds(1), () => true,
+            async () => await secondRelease.Task, rejectedToken: "fresh");
+        await Task.Delay(50);
+        lifecycle.Reset();
+        secondRelease.SetResult(new TokenLifecycle.Grant("stale-2", "stale-2-refresh", 3600));
+
+        await Assert.ThrowsExactlyAsync<OperationCanceledException>(async () => await secondFlight);
+        Assert.AreEqual(TokenLifecycle.Outcome.Refreshed,
+            await lifecycle.Refresh(TokenLifecycle.Reason.RenewalWindow, Now.AddSeconds(2), () => true,
+                () => Task.FromResult(new TokenLifecycle.Grant("fresh-2", "fresh-2-refresh", 3600))));
+        Assert.AreEqual("fresh-2", lifecycle.AccessToken);
     }
 
     [TestMethod]

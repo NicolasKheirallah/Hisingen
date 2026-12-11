@@ -1,4 +1,5 @@
 using Hisingen.Domain;
+using Hisingen.Persistence.Auth;
 using Hisingen.Persistence.Commands;
 using Hisingen.Persistence.Providers;
 using Hisingen.Persistence.Refresh;
@@ -47,6 +48,141 @@ public sealed class VolvoP1ParityTests
         CollectionAssert.AreEquivalent(record.GrantedScopes.ToArray(), reloaded!.GrantedScopes.ToArray());
         Assert.AreEqual(record.Tier, reloaded.Tier);
         Assert.AreEqual(record.GrantedAt, reloaded.GrantedAt);
+    }
+
+    [TestMethod]
+    public async Task AppSchemeCallbackCompletesThroughTheHostAndPreservesCommandScopes()
+    {
+        // The embedded browser captures either the hosted redirect navigation or the app-scheme
+        // forward; the host rewrites the app form to the registered hosted redirect and the
+        // exchange repeats that exact redirect_uri with the PKCE verifier.
+        var transport = new FakeVolvoTransport();
+        var credentials = new InMemoryCredentialStore();
+        var provider = NewProvider(transport, credentials, new InMemoryVolvoScopeStore());
+        var host = new VolvoSignInHost(provider);
+        var url = host.Begin(Account);
+        transport.Set("/oauth/token", Ok("""
+            {"access_token":"access","refresh_token":"refresh-1","expires_in":3600,
+             "scope":"openid conve:commands conve:climatization_start_stop"}
+            """));
+
+        var result = await host.CompleteAsync(
+            new Uri($"hisingen://oauth/volvo/callback?code=code-1&state={StateOf(url)}"));
+
+        Assert.IsTrue(result.Accepted, result.Reason);
+        Assert.AreEqual("refresh-1",
+            credentials.Read(new CredentialScope("volvo", Account, CredentialGrant.Read)));
+        var record = provider.ScopeRecord(Account);
+        Assert.IsNotNull(record);
+        // P0-16: a plain read sign-in still asks for the command-adjacent scopes (Standard
+        // tier), so a later command authorization does not start from a stripped grant.
+        CollectionAssert.Contains(record!.RequestedScopes.ToArray(), "conve:commands");
+        CollectionAssert.Contains(record.GrantedScopes.ToArray(), "conve:commands");
+        Assert.AreEqual(VolvoScopeTier.Standard, record.Tier);
+        Assert.IsFalse(host.HasPending);
+
+        var exchange = transport.Calls.Single(call => call.Path == "/oauth/token");
+        StringAssert.Contains(exchange.Body!,
+            "redirect_uri=" + Uri.EscapeDataString(VolvoHttpTransport.DefaultRedirectUri));
+        StringAssert.Contains(exchange.Body!, "code_verifier=");
+        StringAssert.Contains(exchange.Body!, "code=code-1");
+    }
+
+    [TestMethod]
+    public async Task AReadReSignInPreservesTheCommandGrantAndIdentity()
+    {
+        var transport = new FakeVolvoTransport();
+        var credentials = new InMemoryCredentialStore();
+        var provider = NewProvider(transport, credentials, new InMemoryVolvoScopeStore());
+        await AuthorizeCommandsAsync(provider, transport);
+        var writeBefore = credentials.Read(new CredentialScope("volvo", Account, CredentialGrant.Write));
+        Assert.IsNotNull(writeBefore);
+
+        transport.Set("/oauth/token", Ok("""
+            {"access_token":"read-access-2","refresh_token":"read-refresh-2","expires_in":3600,
+             "scope":"openid conve:commands conve:lock"}
+            """));
+        transport.Set("/oauth/userinfo", Ok("""{"sub":"subject-one"}"""));
+        var host = new VolvoSignInHost(provider);
+        var url = host.Begin(Account);
+
+        var result = await host.CompleteAsync(
+            new Uri($"hisingen://oauth/volvo/callback?code=code-2&state={StateOf(url)}"));
+
+        Assert.IsTrue(result.Accepted, result.Reason);
+        Assert.AreEqual("read-refresh-2",
+            credentials.Read(new CredentialScope("volvo", Account, CredentialGrant.Read)));
+        // The separately authorized command grant and the identity it is bound to survive an
+        // ordinary read sign-in untouched.
+        Assert.AreEqual(writeBefore,
+            credentials.Read(new CredentialScope("volvo", Account, CredentialGrant.Write)));
+        Assert.AreEqual("subject-one",
+            credentials.Read(new CredentialScope("volvo", Account, CredentialGrant.Identity)));
+    }
+
+    [TestMethod]
+    public async Task AHostStateMismatchKeepsThePendingFlowForTheGenuineCallback()
+    {
+        var transport = new FakeVolvoTransport();
+        var credentials = new InMemoryCredentialStore();
+        var provider = NewProvider(transport, credentials, new InMemoryVolvoScopeStore());
+        var host = new VolvoSignInHost(provider);
+        var url = host.Begin(Account);
+        transport.Set("/oauth/token", Ok("""
+            {"access_token":"access","refresh_token":"refresh","expires_in":3600}
+            """));
+
+        var forged = await host.CompleteAsync(
+            new Uri("hisingen://oauth/volvo/callback?code=evil&state=bogus-state"));
+        Assert.IsFalse(forged.Accepted);
+        Assert.AreEqual("state-mismatch", forged.Reason);
+        Assert.IsTrue(host.HasPending);
+
+        var genuine = await host.CompleteAsync(
+            new Uri($"hisingen://oauth/volvo/callback?code=code&state={StateOf(url)}"));
+        Assert.IsTrue(genuine.Accepted, genuine.Reason);
+        Assert.IsFalse(host.HasPending);
+        Assert.AreEqual(1, transport.Calls.Count(call => call.Path == "/oauth/token"),
+            "Only the genuine callback may reach the token endpoint.");
+    }
+
+    [TestMethod]
+    public async Task AnExpiredHostFlowIsRefusedAndTheNextBeginPrunesIt()
+    {
+        var transport = new FakeVolvoTransport();
+        var credentials = new InMemoryCredentialStore();
+        var clock = Now;
+        var authority = new OAuthCallbackAuthority(() => clock);
+        var provider = new VolvoProvider(
+            transport, credentials,
+            new TokenLifecycle(new TokenLifecycle.Policy(_ => 300, TimeSpan.FromSeconds(10))),
+            () => clock, fixtureMode: true, authority: authority,
+            scopeStore: new InMemoryVolvoScopeStore());
+        var host = new VolvoSignInHost(provider, now: () => clock);
+        var url = host.Begin(Account);
+        var state = StateOf(url);
+
+        clock = clock.AddMinutes(11);
+        var expired = await host.CompleteAsync(
+            new Uri($"hisingen://oauth/volvo/callback?code=code&state={state}"));
+        Assert.IsFalse(expired.Accepted);
+        Assert.AreEqual("expired-sign-in", expired.Reason);
+        Assert.IsFalse(host.HasPending);
+        Assert.AreEqual(0, transport.Calls.Count);
+
+        // Agent 3's prune runs inside the authority's Begin: the fresh request drops the
+        // expired flow (and its verifier) instead of colliding with it.
+        _ = host.Begin(Account);
+        Assert.AreEqual(1, provider.PendingSignInCount);
+        Assert.IsFalse(provider.IsSignInPending(state));
+    }
+
+    private static string StateOf(Uri url)
+    {
+        var value = url.Query.TrimStart('?').Split('&')
+            .FirstOrDefault(part => part.StartsWith("state=", StringComparison.Ordinal));
+        Assert.IsNotNull(value);
+        return Uri.UnescapeDataString(value!["state=".Length..]);
     }
 
     [TestMethod]

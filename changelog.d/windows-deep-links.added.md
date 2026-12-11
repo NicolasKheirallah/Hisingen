@@ -1,1 +1,0 @@
-- **Handle the full set of Hisingen deep links on Windows.** Car selection, refresh, settings, status, climate, locks, windows, tailgate, charging limits, timers, OTA and charge locations parse into the same typed command path; malformed or unregistered links fail without sending anything.

@@ -1,1 +1,0 @@
-- **Mount live cards in reader-built tabs and honor the Plan tab's composition, order and portable cards.** Composed tabs now render the same Now/Plan/charger/receipt cards instead of placeholders, and default Plan no longer leaks Access, OTA, openings, tyres or location cards.

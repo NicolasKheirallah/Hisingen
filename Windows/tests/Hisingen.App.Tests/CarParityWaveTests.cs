@@ -269,7 +269,7 @@ public sealed class CarParityWaveTests
         Assert.IsFalse(report.Contains("ABC 123", StringComparison.Ordinal));
         Assert.IsFalse(report.Contains("Home street", StringComparison.Ordinal));
         Assert.IsFalse(report.Contains("59.32932", StringComparison.Ordinal));
-        StringAssert.Contains(report, "Privacy redaction: on");
+        StringAssert.Contains(report, "Privacy redaction: On");
     }
 
     [TestMethod]

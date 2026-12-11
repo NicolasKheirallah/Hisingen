@@ -1,1 +1,0 @@
-- **Plan had no page heading and its disabled "Add this place" button explained itself only in the accessibility help.** Plan now opens under a Plan heading, and the saved-locations note gives the same visible reason for a disabled add action, including a vehicle that has no create operation.

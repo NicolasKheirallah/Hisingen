@@ -1,1 +1,0 @@
-- **The live-provider validation matrix and Polestar polling decision are recorded.** The matrix names Polestar, Tibber, NexBlue and Perific passes, the Volvo interactive and Home Assistant live blockers, and the deterministic evidence for Volvo transport, charging history and command parameters.

@@ -1,1 +1,0 @@
-- **Log charts keep their existing cards when a refresh repeats.** The page attaches each chart card only when it is not already hosted, so a second projection cannot reparent a live element and abort the Log update.

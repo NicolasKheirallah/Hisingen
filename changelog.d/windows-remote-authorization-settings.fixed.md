@@ -1,1 +1,0 @@
-- **Make the Settings Remote Command Permissions destination real, reachable from search and from the Remote Controls button.** Covered by the focused regression tests and review.

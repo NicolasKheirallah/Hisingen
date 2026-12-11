@@ -1,3 +1,4 @@
+using System.Globalization;
 using Hisingen.App.Views;
 using Hisingen.Domain;
 using Hisingen.Persistence.Refresh;
@@ -53,6 +54,112 @@ public sealed class NowCardPresentationTests
     public void NoReportedExceptionLeavesTheCardEmpty()
     {
         Assert.AreEqual(0, NowExceptionPresentation.Rows(new NowExceptionInputs()).Count);
+    }
+
+    private static NowExceptionInputs DuplicationInputs() => new(
+        AlarmTriggered: true,
+        ServiceWarning: true,
+        Openings: new[] { new NowOpeningAttention("Front left door", true) },
+        TyresNeedingAttention: 2,
+        HealthWarnings: new[]
+        {
+            new NowHealthWarning("Low-voltage battery warning", "battery-health")
+        },
+        ClimateError: "Reported by the car",
+        SoftwareFailed: true);
+
+    private static readonly NowAttentionKind[] RepresentedKinds =
+        [NowAttentionKind.Alarm, NowAttentionKind.Tyres, NowAttentionKind.Software];
+
+    [TestMethod]
+    public void BothCardsPlacedSuppressTyreAndSoftwareDuplicatesButKeepDistinctFacts()
+    {
+        var rows = NowExceptionPresentation.Rows(
+            DuplicationInputs(), RepresentedKinds, attentionPlaced: true, exceptionsPlaced: true);
+
+        // Open-door and low-voltage rows share anchors with Alarm/LowBattery but are distinct
+        // facts, so (kind, target) identity keeps them; tyres and software are represented.
+        CollectionAssert.AreEqual(
+            new[] { "service", "openings", "battery-health", "climate" },
+            rows.Select(row => row.AnchorId!).ToArray());
+        Assert.IsFalse(rows.Any(row => row.AnchorId == "tyres" || row.AnchorId == "ota"));
+    }
+
+    [TestMethod]
+    public void AlarmStaysSingleAcrossBothCards()
+    {
+        var full = NowExceptionPresentation.Rows(DuplicationInputs());
+        var deduped = NowExceptionPresentation.Rows(
+            DuplicationInputs(), RepresentedKinds, attentionPlaced: true, exceptionsPlaced: true);
+
+        Assert.AreEqual(1, full.Count(row => row.AnchorId == "openings"
+            && row.Text.Contains(NowAttentionPresentation.Label(NowAttentionKind.Alarm))));
+        Assert.AreEqual(0, deduped.Count(row => row.AnchorId == "openings"
+            && row.Text.Contains(NowAttentionPresentation.Label(NowAttentionKind.Alarm))));
+        // The one remaining alarm row is the Attention row, with the same "openings" target.
+        Assert.AreEqual("openings", new NowAttentionFinding(NowAttentionKind.Alarm).CarAnchorId);
+    }
+
+    [TestMethod]
+    public void SingleCardPlacementShowsExceptionsInFull()
+    {
+        var full = NowExceptionPresentation.Rows(DuplicationInputs());
+        CollectionAssert.AreEqual(
+            full.Select(row => row.AnchorId).ToArray(),
+            NowExceptionPresentation.Rows(
+                DuplicationInputs(), RepresentedKinds, attentionPlaced: true, exceptionsPlaced: false)
+                .Select(row => row.AnchorId).ToArray());
+        CollectionAssert.AreEqual(
+            full.Select(row => row.AnchorId).ToArray(),
+            NowExceptionPresentation.Rows(
+                DuplicationInputs(), RepresentedKinds, attentionPlaced: false, exceptionsPlaced: true)
+                .Select(row => row.AnchorId).ToArray());
+    }
+
+    [TestMethod]
+    public void DedupeThatWouldEmptyExceptionsReturnsNoRowsSoTheCardCollapses()
+    {
+        var rows = NowExceptionPresentation.Rows(new NowExceptionInputs(
+                AlarmTriggered: true, TyresNeedingAttention: 1, SoftwareFailed: true),
+            RepresentedKinds, attentionPlaced: true, exceptionsPlaced: true);
+
+        Assert.AreEqual(0, rows.Count);
+    }
+
+    [TestMethod]
+    public void SoftwareWarningFlagRoutesToOtaWithoutDuplicatingASoftwareFailure()
+    {
+        var warningOnly = NowExceptionPresentation.Rows(new NowExceptionInputs(SoftwareWarning: true));
+        Assert.AreEqual(1, warningOnly.Count(row => row.AnchorId == "ota"));
+
+        var both = NowExceptionPresentation.Rows(new NowExceptionInputs(
+            SoftwareFailed: true, SoftwareWarning: true));
+        Assert.AreEqual(1, both.Count(row => row.AnchorId == "ota"));
+    }
+
+    [TestMethod]
+    public void FallbackPlainLinesKeepTheirRoutingTargets()
+    {
+        // Lines are built through the same resource keys the producer writes, so the
+        // vectors hold under any UI culture, not only English.
+        string Text(string key, string fallback) => NowResources.Get(key, fallback);
+        var rows = NowExceptionPresentation.FallbackRows(new[]
+        {
+            Text("NowWarning.serviceWarning", "Service due"),
+            Text("NowWarning.lowVoltageBatteryWarning", "Low-voltage battery warning"),
+            Text("NowWarning.softwareWarning", "Software warning"),
+            Text("NowExceptionTyres", "Tyre pressure") + " · 1 tyre(s) need attention",
+            string.Format(CultureInfo.CurrentCulture,
+                Text("NowWarning.FailedLights", "Lamp failure: {0}"), "left lamp"),
+            Text("NowExceptionTimerSync", "Timer sync"),
+            "A future warning"
+        });
+
+        CollectionAssert.AreEqual(
+            new string?[] { "service", "battery-health", "ota", "tyres", "lighting", "controls-ota", null },
+            rows.Select(row => row.AnchorId).ToArray());
+        Assert.AreEqual(ViewSurface.Plan, rows[5].Destination);
+        Assert.IsTrue(rows.All(row => row.IsWarning));
     }
 
     [TestMethod]
@@ -116,5 +223,137 @@ public sealed class NowCardPresentationTests
         Assert.AreEqual("250 kPa", measured.ReferenceText);
         Assert.IsTrue(itpms.NeedsAttention);
         Assert.IsTrue(fault.NeedsAttention);
+    }
+
+    [TestMethod]
+    public void ProducerRowsDedupeWhenBothCardsPlacedAndIgnorePlainLines()
+    {
+        var rows = App.ExceptionRowsOf(
+            DuplicationInputs(), new[] { "A future warning" }, RepresentedKinds,
+            attentionPlaced: true, exceptionsPlaced: true);
+
+        CollectionAssert.AreEqual(
+            new[] { "service", "openings", "battery-health", "climate" },
+            rows.Select(row => row.AnchorId!).ToArray());
+        Assert.IsFalse(rows.Any(row => row.Text.Contains("A future warning", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public void ProducerRowsStayEmptyWhenDedupeEmptiesThemDespitePlainWarnings()
+    {
+        var warnings = new[]
+        {
+            Text("NowExceptionTyres", "Tyre pressure") + " · 1 tyre(s) need attention",
+            Text("NowWarning.softwareWarning", "Software warning")
+        };
+        var rows = App.ExceptionRowsOf(
+            new NowExceptionInputs(
+                AlarmTriggered: true, TyresNeedingAttention: 1, SoftwareFailed: true),
+            warnings, RepresentedKinds, attentionPlaced: true, exceptionsPlaced: true);
+
+        Assert.AreEqual(0, rows.Count);
+    }
+
+    [TestMethod]
+    public void ProducerRowsShowInFullWhenEitherCardIsUnplaced()
+    {
+        var full = NowExceptionPresentation.Rows(DuplicationInputs());
+        foreach (var (attentionPlaced, exceptionsPlaced) in new[]
+        {
+            (true, false), (false, true), (false, false)
+        })
+        {
+            var rows = App.ExceptionRowsOf(
+                DuplicationInputs(), Array.Empty<string>(), RepresentedKinds,
+                attentionPlaced, exceptionsPlaced);
+            CollectionAssert.AreEqual(
+                full.Select(row => row.AnchorId).ToArray(),
+                rows.Select(row => row.AnchorId).ToArray());
+        }
+    }
+
+    [TestMethod]
+    public void ProducerFallbackRowsRoutePlainLinesAndStillDedupe()
+    {
+        var warnings = new[]
+        {
+            Text("NowWarning.serviceWarning", "Service due"),
+            Text("NowWarning.softwareWarning", "Software warning"),
+            Text("NowExceptionTyres", "Tyre pressure") + " · 1 tyre(s) need attention"
+        };
+
+        var deduped = App.ExceptionRowsOf(
+            new NowExceptionInputs(), warnings, RepresentedKinds,
+            attentionPlaced: true, exceptionsPlaced: true);
+        CollectionAssert.AreEqual(
+            new[] { "service" }, deduped.Select(row => row.AnchorId!).ToArray());
+
+        var unplaced = App.ExceptionRowsOf(
+            new NowExceptionInputs(), warnings, RepresentedKinds,
+            attentionPlaced: false, exceptionsPlaced: false);
+        CollectionAssert.AreEqual(
+            new[] { "service", "ota", "tyres" },
+            unplaced.Select(row => row.AnchorId!).ToArray());
+    }
+
+    [TestMethod]
+    public void ProducerGatesHealthRowsAndPlacesAttentionBeforeTheCards()
+    {
+        var now = ReadSource("Windows", "src", "Hisingen.App", "App.Now.cs");
+        StringAssert.Contains(now, "ServiceWarning: healthWarningsEnabled");
+        StringAssert.Contains(now, "FluidWarnings: healthWarningsEnabled");
+        StringAssert.Contains(now, "HealthWarnings: healthWarningsEnabled");
+        StringAssert.Contains(now,
+            "SoftwareWarning: NowTelemetry.Flag(reading, \"softwareWarning\") == true");
+        // The plain-lines fallback is gone from the card construction: an emptied
+        // dedupe must collapse the card, not resurrect duplicates as bare text.
+        Assert.IsFalse(now.Contains(
+            "exceptionRows.Count > 0 ? exceptionRows.Select(row => row.Text) : warnings",
+            StringComparison.Ordinal));
+
+        var projection = ReadSource("Windows", "src", "Hisingen.App", "App.Projection.cs");
+        var attentionAt = projection.IndexOf(
+            "var attention = AttentionTextOf(signals, checks);", StringComparison.Ordinal);
+        var cardsAt = projection.IndexOf("var cards = NowDetailCards(", StringComparison.Ordinal);
+        Assert.IsTrue(attentionAt >= 0 && cardsAt > attentionAt,
+            "Attention must be computed before the detail cards dedupe against it.");
+        StringAssert.Contains(projection,
+            "attentionPlaced: nowItems.Contains(TabItemId.VehicleAttention)");
+        StringAssert.Contains(projection,
+            "exceptionsPlaced: nowItems.Contains(TabItemId.VehicleExceptions)");
+    }
+
+    private static string Text(string key, string fallback) => NowResources.Get(key, fallback);
+
+    private static string ReadSource(params string[] parts)
+    {
+        var path = Path.Combine([RepositoryRoot(), .. parts]);
+        Assert.IsTrue(File.Exists(path), $"Expected source file at {path}.");
+        return File.ReadAllText(path);
+    }
+
+    private static string RepositoryRoot()
+    {
+        var roots = new List<string?>
+        {
+            Environment.GetEnvironmentVariable("HISINGEN_REPO_ROOT"),
+            AppContext.BaseDirectory
+        };
+        foreach (var start in roots)
+        {
+            var directory = start is null ? null : new DirectoryInfo(start);
+            while (directory is not null)
+            {
+                if (Directory.Exists(Path.Combine(
+                        directory.FullName, "Windows", "src", "Hisingen.App")))
+                {
+                    return directory.FullName;
+                }
+
+                directory = directory.Parent;
+            }
+        }
+
+        throw new InvalidOperationException("Repository root not found from the test assembly.");
     }
 }

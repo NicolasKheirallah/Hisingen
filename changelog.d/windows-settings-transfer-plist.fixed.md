@@ -1,1 +1,0 @@
-- **Import macOS settings property lists and export a reciprocal plist the Mac app can read.** Theme, tab-layout and overstay data payloads are decoded, malformed payloads skip with a note, and the JSON export remains available for Windows-to-Windows transfer.

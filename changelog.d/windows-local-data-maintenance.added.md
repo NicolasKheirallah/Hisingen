@@ -1,1 +1,0 @@
-- **Inspect, maintain and export local data per dataset.** Settings shows real SQLite page and row statistics, adds vacuum and WAL checkpoint actions, exports trips, sessions, telemetry, health and other stored kinds as CSV or JSON, and includes the notification-claims store in backup and restore.

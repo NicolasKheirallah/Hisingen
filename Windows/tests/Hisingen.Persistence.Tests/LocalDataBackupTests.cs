@@ -118,6 +118,144 @@ public sealed class LocalDataBackupTests
     }
 
     [TestMethod]
+    public void RestoreRefusesAnOversizedEntryBeforeWritingIt()
+    {
+        var history = new VehicleHistoryStore(historyPath);
+        history.Append(Scope, HistoryKind.Health, DateTimeOffset.UtcNow, """{"battery":90}""");
+        var stores = new Dictionary<string, string>
+        {
+            ["history.sqlite3"] = historyPath
+        };
+        var backupPath = Path.Combine(root, "oversized-entry-backup.zip");
+        using (var archive = ZipFile.Open(backupPath, ZipArchiveMode.Create))
+        {
+            WriteManifest(archive, new LocalBackupEntry("history.sqlite3", "0", 0));
+            WriteZeroEntry(archive, "history.sqlite3", LocalDataBackup.MaximumEntryBytes + 1);
+        }
+
+        Assert.IsTrue(new FileInfo(backupPath).Length < LocalDataBackup.MaximumArchiveBytes,
+            "The crafted archive is a zip bomb shape: tiny on disk, oversized uncompressed.");
+        var liveLength = new FileInfo(historyPath).Length;
+
+        var error = Assert.ThrowsExactly<InvalidDataException>(
+            () => LocalDataBackup.Restore(backupPath, stores));
+
+        StringAssert.Contains(error.Message, "too large");
+        Assert.AreEqual(liveLength, new FileInfo(historyPath).Length,
+            "A refused restore must not write the oversized entry over the live store.");
+        Assert.IsFalse(File.Exists(historyPath + ".pre-restore"));
+        Assert.AreEqual(1L, new VehicleHistoryStore(historyPath).Count(Scope, HistoryKind.Health));
+    }
+
+    [TestMethod]
+    public void RestoreRefusesAnOversizedManifest()
+    {
+        var history = new VehicleHistoryStore(historyPath);
+        history.Append(Scope, HistoryKind.Health, DateTimeOffset.UtcNow, """{"battery":90}""");
+        var stores = new Dictionary<string, string>
+        {
+            ["history.sqlite3"] = historyPath
+        };
+        var backupPath = Path.Combine(root, "oversized-manifest-backup.zip");
+        using (var archive = ZipFile.Open(backupPath, ZipArchiveMode.Create))
+        {
+            var manifestEntry = archive.CreateEntry("manifest.json", CompressionLevel.Optimal);
+            using var writer = new StreamWriter(manifestEntry.Open());
+            writer.Write(new string('x', checked((int)LocalDataBackup.MaximumManifestBytes + 1)));
+        }
+
+        var error = Assert.ThrowsExactly<InvalidDataException>(
+            () => LocalDataBackup.Restore(backupPath, stores));
+
+        StringAssert.Contains(error.Message, "manifest is too large");
+        Assert.IsFalse(File.Exists(historyPath + ".pre-restore"));
+        Assert.AreEqual(1L, new VehicleHistoryStore(historyPath).Count(Scope, HistoryKind.Health),
+            "A refused restore must not touch the live store.");
+    }
+
+    [TestMethod]
+    public void RestoreRefusesEntriesWhoseTotalDeclaredSizeExceedsTheTotalCap()
+    {
+        var history = new VehicleHistoryStore(historyPath);
+        history.Append(Scope, HistoryKind.Health, DateTimeOffset.UtcNow, """{"battery":90}""");
+        var stores = new Dictionary<string, string>
+        {
+            ["history.sqlite3"] = historyPath
+        };
+        // Each listing is under the per-entry cap, but the declared lengths accumulate past
+        // the total cap, so the cumulative gate fires before any extraction.
+        var entryLength = LocalDataBackup.MaximumTotalExtractedBytes / 3 + 1;
+        Assert.IsTrue(entryLength <= LocalDataBackup.MaximumEntryBytes);
+        var backupPath = Path.Combine(root, "oversized-total-backup.zip");
+        using (var archive = ZipFile.Open(backupPath, ZipArchiveMode.Create))
+        {
+            var declared = new LocalBackupEntry("history.sqlite3", "0", 0);
+            WriteManifest(archive, declared, declared, declared);
+            WriteZeroEntry(archive, "history.sqlite3", entryLength);
+        }
+
+        var error = Assert.ThrowsExactly<InvalidDataException>(
+            () => LocalDataBackup.Restore(backupPath, stores));
+
+        StringAssert.Contains(error.Message, "total size");
+        Assert.IsFalse(File.Exists(historyPath + ".pre-restore"));
+        Assert.AreEqual(1L, new VehicleHistoryStore(historyPath).Count(Scope, HistoryKind.Health),
+            "A refused restore must not touch the live store.");
+    }
+
+    [TestMethod]
+    public void RestoreRefusesAnArchiveLargerThanTheArchiveCap()
+    {
+        var history = new VehicleHistoryStore(historyPath);
+        history.Append(Scope, HistoryKind.Health, DateTimeOffset.UtcNow, """{"battery":90}""");
+        var stores = new Dictionary<string, string>
+        {
+            ["history.sqlite3"] = historyPath
+        };
+        var backupPath = Path.Combine(root, "oversized-archive-backup.zip");
+        using (var stream = new FileStream(backupPath, FileMode.CreateNew, FileAccess.Write))
+        {
+            stream.Write([(byte)'P', (byte)'K'], 0, 2);
+            stream.SetLength(LocalDataBackup.MaximumArchiveBytes + 1);
+        }
+
+        var error = Assert.ThrowsExactly<InvalidDataException>(
+            () => LocalDataBackup.Restore(backupPath, stores));
+
+        StringAssert.Contains(error.Message, "archive is too large");
+        Assert.IsFalse(File.Exists(historyPath + ".pre-restore"));
+        Assert.AreEqual(1L, new VehicleHistoryStore(historyPath).Count(Scope, HistoryKind.Health),
+            "A refused restore must not touch the live store.");
+    }
+
+    [TestMethod]
+    public void RestoreRefusesAManifestWithoutFiles()
+    {
+        var history = new VehicleHistoryStore(historyPath);
+        history.Append(Scope, HistoryKind.Health, DateTimeOffset.UtcNow, """{"battery":90}""");
+        var stores = new Dictionary<string, string>
+        {
+            ["history.sqlite3"] = historyPath
+        };
+        var backupPath = Path.Combine(root, "manifest-without-files-backup.zip");
+        using (var archive = ZipFile.Open(backupPath, ZipArchiveMode.Create))
+        {
+            var manifestEntry = archive.CreateEntry("manifest.json", CompressionLevel.Optimal);
+            using var writer = new StreamWriter(manifestEntry.Open());
+            writer.Write("{\"Format\":\"" + LocalDataBackup.Format
+                + "\",\"Version\":1,\"ExportedAt\":\"2026-05-02T00:00:00Z\"}");
+        }
+
+        var error = Assert.ThrowsExactly<InvalidDataException>(
+            () => LocalDataBackup.Restore(backupPath, stores));
+
+        StringAssert.Contains(error.Message, "unreadable");
+        Assert.IsFalse(File.Exists(historyPath + ".pre-restore"));
+        Assert.AreEqual(1L, new VehicleHistoryStore(historyPath).Count(Scope, HistoryKind.Health),
+            "A refused restore must not touch the live store.");
+    }
+
+    [TestMethod]
     public void AMacBackupImportsSessionsTelemetryAndSamplesWithoutSettings()
     {
         var history = new VehicleHistoryStore(historyPath);
@@ -561,6 +699,29 @@ public sealed class LocalDataBackupTests
         Assert.AreEqual(1L, history.Count(Scope, HistoryKind.CabinClimate));
         Assert.AreEqual(1L, history.Count(Scope, HistoryKind.Fuel));
         Assert.AreEqual(1L, history.Count(Scope, HistoryKind.Maintenance));
+    }
+
+    private static void WriteManifest(ZipArchive archive, params LocalBackupEntry[] files)
+    {
+        var manifest = new LocalBackupManifest(
+            LocalDataBackup.Format, LocalDataBackup.CurrentVersion, DateTimeOffset.UtcNow, files);
+        var entry = archive.CreateEntry("manifest.json", CompressionLevel.Optimal);
+        using var writer = new StreamWriter(entry.Open());
+        writer.Write(JsonSerializer.Serialize(manifest));
+    }
+
+    private static void WriteZeroEntry(ZipArchive archive, string name, long bytes)
+    {
+        var entry = archive.CreateEntry(name, CompressionLevel.Optimal);
+        using var stream = entry.Open();
+        var zeros = new byte[1024 * 1024];
+        var remaining = bytes;
+        while (remaining > 0)
+        {
+            var chunk = (int)Math.Min(zeros.Length, remaining);
+            stream.Write(zeros, 0, chunk);
+            remaining -= chunk;
+        }
     }
 
     private static void RewriteManifestUserVersion(string backupPath, string name, long version)

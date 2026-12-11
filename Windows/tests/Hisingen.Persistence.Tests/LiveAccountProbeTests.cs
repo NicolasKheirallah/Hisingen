@@ -113,6 +113,49 @@ public sealed class LiveAccountProbeTests
             "A reported meter register must not be negative.");
     }
 
+    // Volvo has no non-interactive grant this client may use: the production flow is
+    // authorization_code + PKCE (VolvoProvider.ExchangeCodeAsync via VolvoHttpTransport), so a
+    // human must complete the browser sign-in and supply one fresh code, its PKCE verifier and
+    // the redirect it was issued for. client_credentials and password grants are rejected for
+    // this client and every rejection counts towards a per-client lockout (see the macOS
+    // LiveVolvoIntegrationTests note), so this probe never tries them, and never spends a
+    // stored refresh token whose rotation an in-memory store would discard.
+    [TestMethod]
+    public async Task Volvo_interactive_code_discovers_the_car_and_reads_vehicle_state()
+    {
+        if (!Enabled)
+        {
+            Assert.Inconclusive($"Set {EnableVariable}=1 to run live account probes.");
+        }
+
+        string[] requiredVariables =
+        [
+            "VOLVO_CLIENT_ID", "VOLVO_CLIENT_SECRET", "VOLVO_VCC_API_KEY",
+            "VOLVO_LIVE_AUTH_CODE", "VOLVO_LIVE_CODE_VERIFIER", "VOLVO_LIVE_REDIRECT_URI"
+        ];
+        var missing = requiredVariables
+            .Where(name => string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(name)))
+            .ToArray();
+        if (missing.Length > 0)
+        {
+            Assert.Inconclusive(
+                "Volvo live read needs one interactive PKCE sign-in: set " + string.Join(", ", missing)
+                + " from the browser callback (code and verifier are one-time and minutes-lived)."
+                + " VOLVO_CLIENT_ID/VOLVO_CLIENT_SECRET/VOLVO_VCC_API_KEY come from .env.secrets.");
+        }
+
+        var summary = await LiveVolvoVerifier.VerifyAsync(
+            Required("VOLVO_LIVE_AUTH_CODE").Trim(),
+            Required("VOLVO_LIVE_CODE_VERIFIER").Trim(),
+            Required("VOLVO_LIVE_REDIRECT_URI").Trim(),
+            allowLive: true);
+
+        Assert.AreEqual(1, summary.LoginCount, "The authorization-code exchange should produce one login.");
+        Assert.IsTrue(summary.VehicleCount > 0, "Discovery should list at least one car.");
+        Assert.IsTrue(summary.AnsweredReadingCount > 0,
+            $"Vehicle state should carry readings; completeness={summary.Completeness}, error={summary.ErrorCode ?? "none"}.");
+    }
+
     private sealed class HttpClientPriceTransport : IPriceTransport, IDisposable
     {
         private readonly HttpClient client = new() { Timeout = TimeSpan.FromSeconds(30) };

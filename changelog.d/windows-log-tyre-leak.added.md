@@ -1,1 +1,0 @@
-- **Tyre history now keeps one series per wheel, converts pressure units and flags a slow leak without blaming a cold snap.** A refresh only adds a tyre row when a wheel changes by at least 1 kPa or an hour has passed, the read keeps a full year of hourly rows, and the Log shows a possible slow leak only when the other three wheels stay steady across the same window.

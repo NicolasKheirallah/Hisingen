@@ -1,1 +1,0 @@
-- **Volvo unlock acknowledgements no longer read as an unknown outcome.** A `readyToUnlock` reply is recorded as a delivered timed unlock, and a returned `failureReason` is kept as a safe rejection detail instead of being flattened to a generic refusal.

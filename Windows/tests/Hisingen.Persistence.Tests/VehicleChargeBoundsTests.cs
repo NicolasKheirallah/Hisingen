@@ -59,6 +59,19 @@ public sealed class VehicleChargeBoundsTests
     }
 
     [TestMethod]
+    public void OnlyThePureFallbackCountsAsUnadvertised()
+    {
+        Assert.IsTrue(VehicleChargeBounds.Fallback.IsFallback);
+        Assert.IsTrue(VehicleChargeBounds.From(null, null, null).IsFallback);
+        // A profile that advertises exactly the fallback ranges carries no distinguishing
+        // information either; anything wider or with a daily target is advertised.
+        Assert.IsTrue(VehicleChargeBounds.From(40, 6, 32).IsFallback);
+        Assert.IsFalse(VehicleChargeBounds.From(20, 6, 64, 60).IsFallback);
+        Assert.IsFalse(VehicleChargeBounds.From(null, 6, 64).IsFallback);
+        Assert.IsFalse(VehicleChargeBounds.From(40, 6, 32, 80).IsFallback);
+    }
+
+    [TestMethod]
     public void AnInvertedOrImpossibleCurrentRangeStaysUsable()
     {
         var bounds = VehicleChargeBounds.From(null, 64, 6);

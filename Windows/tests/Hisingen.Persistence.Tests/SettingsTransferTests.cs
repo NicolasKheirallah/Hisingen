@@ -282,6 +282,28 @@ public sealed class SettingsTransferTests
     }
 
     [TestMethod]
+    public void ImportRefusesDeeplyNestedPropertyListsInsteadOfOverflowingTheStack()
+    {
+        var nested = "<string>x</string>";
+        for (var depth = 0; depth < 200; depth++)
+        {
+            nested = "<array>" + nested + "</array>";
+        }
+
+        var plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            + "<plist version=\"1.0\"><dict>"
+            + "<key>distance_unit</key><string>miles</string>"
+            + "<key>history_page_sizes</key>" + nested
+            + "</dict></plist>";
+        var target = new Dictionary<string, string>(StringComparer.Ordinal) { ["distance_unit"] = "kilometers" };
+
+        var error = Assert.ThrowsExactly<InvalidDataException>(() => SettingsTransfer.Import(plist, target));
+
+        StringAssert.Contains(error.Message, "nested too deeply");
+        Assert.AreEqual("kilometers", target["distance_unit"]);
+    }
+
+    [TestMethod]
     public void ImportReadsMacPropertyListDataForThemesLayoutAndOverstayRules()
     {
         const string themeJson = """
@@ -415,8 +437,7 @@ public sealed class SettingsTransferTests
         {
             ["interface_language"] = "nn",
             ["pressure_unit"] = "bar",
-            ["update_check_interval"] = "manual",
-            ["wide_card_layout"] = "two-columns"
+            ["update_check_interval"] = "manual"
         };
 
         var plist = SettingsTransfer.ExportPropertyList(prefs);
@@ -425,7 +446,6 @@ public sealed class SettingsTransferTests
         StringAssert.Contains(plist, "<string>norwegian</string>");
         StringAssert.Contains(plist, "<string>kilopascals</string>");
         StringAssert.Contains(plist, "<string>daily</string>");
-        StringAssert.Contains(plist, "<string>twoColumns</string>");
     }
 
     [TestMethod]
@@ -442,17 +462,18 @@ public sealed class SettingsTransferTests
     }
 
     [TestMethod]
-    public void MacCardLayoutNamesImportAsWindowsValues()
+    public void WideCardLayoutIsNotExportedToAPropertyList()
     {
-        const string plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-            + "<plist version=\"1.0\"><dict>"
-            + "<key>wide_card_layout</key><string>twoColumns</string>"
-            + "</dict></plist>";
-        var target = new Dictionary<string, string>(StringComparer.Ordinal);
+        // The wide-card layout had no reader on Windows, so it left the macOS allowlist:
+        // a property-list export no longer carries the key at all.
+        var prefs = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["wide_card_layout"] = "two-columns"
+        };
 
-        SettingsTransfer.Import(plist, target);
+        var plist = SettingsTransfer.ExportPropertyList(prefs);
 
-        Assert.AreEqual("two-columns", target["wide_card_layout"]);
+        Assert.IsFalse(plist.Contains("wide_card_layout", StringComparison.Ordinal));
     }
 
     [TestMethod]

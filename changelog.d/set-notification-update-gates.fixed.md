@@ -1,1 +1,0 @@
-- **Notification and update permission pages stay reachable.** Direct controls for notifications and update checks remain available when either feature is currently disabled.

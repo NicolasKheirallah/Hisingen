@@ -1,1 +1,0 @@
-- **Settings search and availability rules are covered.** The settings catalog keeps destinations searchable, including permission pages that can re-enable a feature.

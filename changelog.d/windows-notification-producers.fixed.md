@@ -1,1 +1,0 @@
-- **Give every visible notification switch a real producer and wire the missing thresholds.** Plug-in, software, openings, service, slow charging, rain, evening-unlocked, charger, climate and warning notices now fire under the same master consent, and tomorrow-prices fires once per local day.

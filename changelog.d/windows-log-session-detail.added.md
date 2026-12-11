@@ -1,1 +1,0 @@
-- **Selected sessions now show wallbox energy and cost, start and end SoC, provenance and confidence.** Each row is added only when the stored session or its samples supply the value; an unknown reading is left out instead of shown as zero.

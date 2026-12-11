@@ -1,1 +1,0 @@
-- **The Now hero now follows every Appearance choice.** The title format, model and registration badges, reading placement, first reading and tray icon tint are consumed by the running surfaces instead of being stored without effect.

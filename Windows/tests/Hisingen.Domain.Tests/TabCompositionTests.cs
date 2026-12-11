@@ -39,10 +39,12 @@ public sealed class TabCompositionTests
             new[] { ViewSurface.Now, ViewSurface.Plan, ViewSurface.Log, ViewSurface.Car },
             shipped.Select(tab => tab.Surface!.Value).ToArray());
         Assert.AreEqual(BuiltInTab.Vehicle, shipped[0].Ref.BuiltIn);
-        CollectionAssert.AreEqual(
-            TabCatalog.DefaultItems(BuiltInTab.Vehicle).Where(item =>
-                composition.Shows(item, TabRef.Vehicle)).ToArray(),
-            shipped[0].Items.ToArray());
+        // The plan draws through VisibleItems, which injects Tyres into Now between
+        // Openings and Location; the stored shipped list itself stays Tyres-free.
+        var expectedNow = TabCatalog.DefaultItems(BuiltInTab.Vehicle)
+            .Where(item => composition.Shows(item, TabRef.Vehicle)).ToList();
+        expectedNow.Insert(expectedNow.IndexOf(TabItemId.VehicleOpenings) + 1, TabItemId.VehicleTyres);
+        CollectionAssert.AreEqual(expectedNow.ToArray(), shipped[0].Items.ToArray());
 
         composition.HiddenTabs.Add(BuiltInTab.Controls);
         composition.MoveTab(TabRef.Info, -3);
@@ -332,6 +334,215 @@ public sealed class TabCompositionTests
             new[] { TabItemId.VehicleCharging, TabItemId.VehicleHomeCharger, TabItemId.VehicleHero },
             upgraded.Items(TabRef.Custom("mine")).ToArray());
         Assert.AreEqual(TabComposition.CurrentVersion, upgraded.Version);
+    }
+
+    [TestMethod]
+    public void NowVisibleItemsInjectTyresBetweenOpeningsAndLocation()
+    {
+        // The stored shipped list stays Tyres-free (the shared cross-platform vector reads
+        // it); Tyres is drawn on Now by injection into VisibleItems only.
+        CollectionAssert.DoesNotContain(
+            TabCatalog.DefaultItems(BuiltInTab.Vehicle).ToArray(), TabItemId.VehicleTyres);
+        Assert.IsTrue(TabCatalog.NowInlineItems.Contains(TabItemId.VehicleTyres));
+
+        var composition = TabComposition.Default;
+        var visible = composition.VisibleItems(TabRef.Vehicle);
+
+        CollectionAssert.AreEqual(
+            new[]
+            {
+                TabItemId.VehicleSwitcher, TabItemId.VehicleHero, TabItemId.VehicleReadiness,
+                TabItemId.VehicleReceipts, TabItemId.VehicleAttention, TabItemId.VehicleExceptions,
+                TabItemId.VehicleWeather, TabItemId.VehicleCharging, TabItemId.VehicleHomeCharger,
+                TabItemId.ControlsChargingPlanner, TabItemId.VehicleFuelEngine, TabItemId.VehicleOpenings,
+                TabItemId.VehicleTyres, TabItemId.VehicleLocation
+            },
+            visible.ToArray());
+        CollectionAssert.Contains(composition.VisibleCards(TabRef.Vehicle).ToArray(),
+            TabItemId.VehicleTyres);
+
+        // Injection shapes only the returned list: stored items and the renderable list
+        // are untouched, so nothing Tyres-shaped can be saved back by accident.
+        CollectionAssert.DoesNotContain(
+            composition.Items(TabRef.Vehicle).ToArray(), TabItemId.VehicleTyres);
+        CollectionAssert.DoesNotContain(
+            composition.RenderableItems(TabRef.Vehicle).ToArray(), TabItemId.VehicleTyres);
+    }
+
+    [TestMethod]
+    public void SavedNowLayoutKeepsItsOrderAndGainsInjectedTyres()
+    {
+        // A rearranged saved layout keeps the reader's relative order, with Tyres injected
+        // in its slot after Openings, through the same FromJson path a stored layout takes.
+        var rearranged = TabComposition.Default;
+        rearranged.TabContents[TabRef.Vehicle.StorageKey] =
+        [
+            TabItemId.VehicleSwitcher, TabItemId.VehicleCharging, TabItemId.VehicleHero,
+            TabItemId.VehicleReadiness, TabItemId.VehicleReceipts, TabItemId.VehicleAttention,
+            TabItemId.VehicleExceptions, TabItemId.VehicleWeather, TabItemId.VehicleHomeCharger,
+            TabItemId.ControlsChargingPlanner, TabItemId.VehicleFuelEngine, TabItemId.VehicleOpenings,
+            TabItemId.VehicleLocation
+        ];
+        var storedOrder = rearranged.Items(TabRef.Vehicle).ToArray();
+
+        var loaded = TabComposition.FromJson(rearranged.ToJson());
+
+        CollectionAssert.AreEqual(storedOrder, loaded.Items(TabRef.Vehicle).ToArray());
+        CollectionAssert.AreEqual(
+            new[]
+            {
+                TabItemId.VehicleSwitcher, TabItemId.VehicleCharging, TabItemId.VehicleHero,
+                TabItemId.VehicleReadiness, TabItemId.VehicleReceipts, TabItemId.VehicleAttention,
+                TabItemId.VehicleExceptions, TabItemId.VehicleWeather, TabItemId.VehicleHomeCharger,
+                TabItemId.ControlsChargingPlanner, TabItemId.VehicleFuelEngine, TabItemId.VehicleOpenings,
+                TabItemId.VehicleTyres, TabItemId.VehicleLocation
+            },
+            loaded.VisibleItems(TabRef.Vehicle).ToArray());
+
+        // Without Openings drawn, Tyres takes the slot before Location.
+        var withoutOpenings = TabComposition.Default;
+        withoutOpenings.TabContents[TabRef.Vehicle.StorageKey] =
+        [
+            TabItemId.VehicleHero, TabItemId.VehicleLocation
+        ];
+        CollectionAssert.AreEqual(
+            new[] { TabItemId.VehicleHero, TabItemId.VehicleTyres, TabItemId.VehicleLocation },
+            withoutOpenings.VisibleItems(TabRef.Vehicle).ToArray());
+
+        // With neither neighbour drawn, Tyres is appended after the reader's items.
+        var paredDown = TabComposition.Default;
+        paredDown.TabContents[TabRef.Vehicle.StorageKey] =
+        [
+            TabItemId.VehicleHero, TabItemId.VehicleCharging
+        ];
+        CollectionAssert.AreEqual(
+            new[] { TabItemId.VehicleHero, TabItemId.VehicleCharging, TabItemId.VehicleTyres },
+            paredDown.VisibleItems(TabRef.Vehicle).ToArray());
+
+        // A layout that did place Tyres keeps the reader's stored position, exactly once.
+        var placed = TabComposition.Default;
+        placed.TabContents[TabRef.Vehicle.StorageKey] =
+        [
+            TabItemId.VehicleHero, TabItemId.VehicleTyres, TabItemId.VehicleLocation
+        ];
+        CollectionAssert.AreEqual(
+            new[] { TabItemId.VehicleHero, TabItemId.VehicleTyres, TabItemId.VehicleLocation },
+            placed.VisibleItems(TabRef.Vehicle).ToArray());
+    }
+
+    [TestMethod]
+    public void ExplicitlyHiddenTyresStayHiddenAndUnhideReappears()
+    {
+        // Switch path: Tyres was never stored, but the card's own switch records the
+        // deliberate hide in HiddenItems; injection must honour it across a save/reload,
+        // and clearing the switch brings the injected card back.
+        var switchedOff = TabComposition.Default;
+        switchedOff.SetItem(TabItemId.VehicleTyres, false);
+
+        var reloadedSwitchedOff = TabComposition.FromJson(switchedOff.ToJson());
+
+        Assert.IsTrue(reloadedSwitchedOff.IsHidden(TabItemId.VehicleTyres, TabRef.Vehicle));
+        CollectionAssert.DoesNotContain(
+            reloadedSwitchedOff.VisibleItems(TabRef.Vehicle).ToArray(), TabItemId.VehicleTyres);
+
+        reloadedSwitchedOff.SetItem(TabItemId.VehicleTyres, true);
+        CollectionAssert.Contains(
+            reloadedSwitchedOff.VisibleItems(TabRef.Vehicle).ToArray(), TabItemId.VehicleTyres);
+
+        // Remove-placement path: place Tyres, take it off through the editor (which
+        // records the removal in HiddenItems), save/reload — still hidden. Placing it
+        // again through the editor shows it again, now as a stored placement.
+        var removed = TabComposition.Default;
+        removed.AddItem(TabItemId.VehicleTyres, TabRef.Vehicle);
+        CollectionAssert.Contains(
+            removed.VisibleItems(TabRef.Vehicle).ToArray(), TabItemId.VehicleTyres);
+        Assert.IsTrue(new TabEditor(removed).SetPlaced(TabItemId.VehicleTyres, TabRef.Vehicle, false));
+
+        var reloadedRemoved = TabComposition.FromJson(removed.ToJson());
+
+        Assert.IsTrue(reloadedRemoved.IsHidden(TabItemId.VehicleTyres, TabRef.Vehicle));
+        CollectionAssert.DoesNotContain(
+            reloadedRemoved.Items(TabRef.Vehicle).ToArray(), TabItemId.VehicleTyres);
+        CollectionAssert.DoesNotContain(
+            reloadedRemoved.VisibleItems(TabRef.Vehicle).ToArray(), TabItemId.VehicleTyres);
+
+        Assert.IsTrue(new TabEditor(reloadedRemoved)
+            .SetPlaced(TabItemId.VehicleTyres, TabRef.Vehicle, true));
+        CollectionAssert.Contains(
+            reloadedRemoved.VisibleItems(TabRef.Vehicle).ToArray(), TabItemId.VehicleTyres);
+        CollectionAssert.Contains(
+            reloadedRemoved.Items(TabRef.Vehicle).ToArray(), TabItemId.VehicleTyres);
+
+        // A hidden placement recorded directly on the vehicle tab also suppresses
+        // injection while that in-memory state is what is drawn.
+        var placementHidden = TabComposition.Default;
+        placementHidden.HiddenPlacements[TabRef.Vehicle.StorageKey] = [TabItemId.VehicleTyres];
+        CollectionAssert.DoesNotContain(
+            placementHidden.VisibleItems(TabRef.Vehicle).ToArray(), TabItemId.VehicleTyres);
+    }
+
+    [TestMethod]
+    public void TyresInjectionAppliesOnlyToTheVehicleTab()
+    {
+        var composition = TabComposition.Default;
+
+        CollectionAssert.DoesNotContain(
+            composition.VisibleItems(TabRef.Controls).ToArray(), TabItemId.VehicleTyres);
+        CollectionAssert.DoesNotContain(
+            composition.VisibleItems(TabRef.Info).ToArray(), TabItemId.VehicleTyres);
+        CollectionAssert.DoesNotContain(
+            composition.VisibleItems(TabRef.History).ToArray(), TabItemId.VehicleTyres);
+
+        // A reader-built tab gains Tyres only when the reader places it there.
+        var custom = composition.AddCustomTab("Mine");
+        composition.AddItem(TabItemId.VehicleCharging, custom);
+        CollectionAssert.DoesNotContain(
+            composition.VisibleItems(custom).ToArray(), TabItemId.VehicleTyres);
+        composition.AddItem(TabItemId.VehicleTyres, custom);
+        Assert.AreEqual(1, composition.VisibleItems(custom)
+            .Count(item => item == TabItemId.VehicleTyres));
+
+        // A hidden Now tab draws nothing, injected or not.
+        var hiddenNow = TabComposition.Default;
+        hiddenNow.SetTab(BuiltInTab.Vehicle, false);
+        Assert.AreEqual(0, hiddenNow.VisibleItems(TabRef.Vehicle).Count);
+    }
+
+    [TestMethod]
+    public void InjectionDoesNotPolluteSavedLayoutsThroughEditorSaves()
+    {
+        // Load a saved layout, draw Now (Tyres injected), then save through editor paths
+        // that rewrite the vehicle tab from Items(): the injected card must not be
+        // persisted, duplicated, or moved into a stored slot.
+        var saved = TabComposition.Default;
+        saved.TabContents[TabRef.Vehicle.StorageKey] =
+        [
+            TabItemId.VehicleSwitcher, TabItemId.VehicleCharging, TabItemId.VehicleHero,
+            TabItemId.VehicleReadiness, TabItemId.VehicleReceipts, TabItemId.VehicleAttention,
+            TabItemId.VehicleExceptions, TabItemId.VehicleWeather, TabItemId.VehicleHomeCharger,
+            TabItemId.ControlsChargingPlanner, TabItemId.VehicleFuelEngine, TabItemId.VehicleOpenings,
+            TabItemId.VehicleLocation
+        ];
+        var loaded = TabComposition.FromJson(saved.ToJson());
+        CollectionAssert.Contains(
+            loaded.VisibleItems(TabRef.Vehicle).ToArray(), TabItemId.VehicleTyres);
+
+        var editor = new TabEditor(loaded);
+        Assert.IsTrue(editor.MoveCard(TabItemId.VehicleHero, TabRef.Vehicle, 1).Applied);
+        Assert.IsTrue(editor.SetShown(TabItemId.VehicleWeather, TabRef.Vehicle, false));
+        Assert.IsTrue(editor.SetShown(TabItemId.VehicleWeather, TabRef.Vehicle, true));
+
+        var resaved = loaded.ToJson();
+        var reloaded = TabComposition.FromJson(resaved);
+
+        CollectionAssert.DoesNotContain(
+            reloaded.Items(TabRef.Vehicle).ToArray(), TabItemId.VehicleTyres);
+        Assert.AreEqual(1, reloaded.VisibleItems(TabRef.Vehicle)
+            .Count(item => item == TabItemId.VehicleTyres));
+        var visible = reloaded.VisibleItems(TabRef.Vehicle);
+        Assert.AreEqual(TabItemId.VehicleTyres,
+            visible[visible.ToList().IndexOf(TabItemId.VehicleOpenings) + 1]);
+        Assert.AreEqual(resaved, reloaded.ToJson());
     }
 
     [TestMethod]

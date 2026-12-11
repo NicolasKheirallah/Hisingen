@@ -1,1 +1,0 @@
-- **Plan now anchors Plan receipt retry in its matching control.** Climate, window, tailgate, charging and engine commands retry through their card instead of being masked as lock commands, and engine stop stays disabled until the car reports the engine running.

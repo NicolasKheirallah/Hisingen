@@ -1,1 +1,0 @@
-- **Windows banners now offer the full quick-action set and keep the right car.** Lock, Unlock, Start climate, Resume schedule and Mute join Open and Dismiss; command actions route through the shared authority, and a press on a cold start rebuilds the car from an opaque reference without carrying a VIN.

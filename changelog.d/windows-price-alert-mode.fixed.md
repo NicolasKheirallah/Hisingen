@@ -1,1 +1,0 @@
-- **Show and produce the electricity price alert only in automatic-price mode.** A fixed or night tariff no longer exposes a threshold that could never move.

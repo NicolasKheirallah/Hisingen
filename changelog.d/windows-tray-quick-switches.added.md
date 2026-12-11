@@ -1,1 +1,0 @@
-- **Switch the tray label, panel size, density and animation from the tray menu.** The four shipped label styles preview in Settings, hidden figures are omitted instead of shown as dashes, and charge or remote-operation glyphs animate.

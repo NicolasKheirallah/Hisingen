@@ -1,1 +1,0 @@
-- **Overstay fee rules keep per-rule currency and charger precedence.** A charger-specific rule is applied in preference to a location rule, and each rule round-trips its own currency symbol.

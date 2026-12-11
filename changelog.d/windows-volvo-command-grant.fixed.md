@@ -1,1 +1,0 @@
-- **Keep the separately authorized Volvo command grant when an ordinary read sign-in is repeated.** Covered by the focused regression tests and review.

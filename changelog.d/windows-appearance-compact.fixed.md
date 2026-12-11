@@ -1,1 +1,0 @@
-- **The custom-theme editor filled the Appearance page with three full colour planes and pushed Save below the fold.** The editor is now a collapsed "Custom theme" expander; each colour is a label, hex field, live swatch and a Pick button that opens the plane in a flyout. Off toggles also gained a visible track and knob instead of relying on knob position alone.

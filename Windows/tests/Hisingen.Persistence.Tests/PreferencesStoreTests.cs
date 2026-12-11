@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Hisingen.Domain;
 using Hisingen.Persistence.Preferences;
 using Hisingen.Persistence.Trips;
 using Microsoft.Data.Sqlite;
@@ -160,14 +161,12 @@ public sealed class PreferencesStoreTests
     }
 
     [TestMethod]
-    public void TransferResetKeepsPrivacyConsentAndIdentity()
+    public void TransferResetKeepsPrivacyConsent()
     {
         var store = new PreferencesStore(filePath);
-        var account = PreferenceScope.Account("volvo", "account-1");
         store.Set(PreferenceKeys.TimeFormat, "12h");
         store.Set(PreferenceKeys.PersistLocationHistory, true);
         store.Set(PreferenceKeys.PrivacyRedactionEnabled, true);
-        store.Set(PreferenceKeys.VolvoSessionIdentity, "volvoID", account);
 
         Assert.IsTrue(store.ResetTransferable() > 0);
         Assert.AreEqual("24h", store.Get(PreferenceKeys.TimeFormat));
@@ -175,7 +174,6 @@ public sealed class PreferencesStoreTests
         // Redaction and private notification details travel in the source transfer format,
         // so a transfer reset returns them to defaults. Location consent never does.
         Assert.IsFalse(store.Get(PreferenceKeys.PrivacyRedactionEnabled));
-        Assert.AreEqual("volvoID", store.Get(PreferenceKeys.VolvoSessionIdentity, account));
     }
 
     [TestMethod]
@@ -285,6 +283,31 @@ public sealed class PreferencesStoreTests
         Assert.AreEqual(exported, keys.Count(key => PreferenceKeys.IsTransferable(key)));
         Assert.AreEqual(2, keys.Count - exported);
         Assert.AreEqual("12h", store.Get(PreferenceKeys.TimeFormat));
+    }
+
+    [TestMethod]
+    public void ResetPromptCountEqualsActualDeletedCount()
+    {
+        var store = new PreferencesStore(filePath);
+        store.Set(PreferenceKeys.TimeFormat, "12h");
+        WriteRaw("notify_charge_complete", "true");
+        // Transferable by the store's remote_ prefix union, but carrying "consent", so the
+        // narrower Domain-only prompt scope used to understate this deletion.
+        WriteRaw("remote_consent_probe", "true");
+        store.Set(PreferenceKeys.PersistLocationHistory, true);
+
+        Assert.IsTrue(PreferenceKeys.IsTransferable("remote_consent_probe"));
+        Assert.IsTrue(SettingsResetPolicy.IsTransferable("remote_consent_probe"));
+
+        // The exact expression the reset prompt in SettingsPage.xaml.cs now uses.
+        var promptCount = store.Keys(PreferenceScope.Global)
+            .Count(key => PreferenceKeys.IsTransferable(key));
+        Assert.AreEqual(3, promptCount);
+
+        Assert.AreEqual(promptCount, store.ResetTransferable());
+        var remaining = store.Keys(PreferenceScope.Global);
+        Assert.AreEqual(1, remaining.Count);
+        Assert.AreEqual(PreferenceKeys.PersistLocationHistory.Key, remaining[0]);
     }
 
     [TestMethod]

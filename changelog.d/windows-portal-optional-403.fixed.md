@@ -1,1 +1,0 @@
-- **Keep battery and odometer readings when one Data Portal domain refuses access.** A per-endpoint 403 marks that domain failed instead of discarding the whole refresh.

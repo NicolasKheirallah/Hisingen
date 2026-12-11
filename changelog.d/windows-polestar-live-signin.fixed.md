@@ -1,1 +1,0 @@
-- **Complete Polestar sign-in and Data Portal reads against the live service.** A trusted HTTPS upgrade now handles the identity hop, and the M2M grant accepts the camelCase token response the portal actually returns.
