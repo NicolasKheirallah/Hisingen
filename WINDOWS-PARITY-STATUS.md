@@ -201,11 +201,12 @@ providers PASS (deterministic), changelog/docs PASS.
   `validate-ci.ps1 -Unsigned` run exited 0 on the 2026-12-11 07:10 tree; on the final tree the
   identical sequence minus publish/launch-smoke (stopped per user live-testing order) passes:
   build 0/0, format clean, App 548, Domain 1015, Persistence 1673+5 skipped, parity 55/212,
-  ARM64 build 0/0, SBOM generated. The hosted run remains REL-02.
-- **REL-02 BLOCKED on a hosted run:** the hardening wave was pushed to `origin/main` at `b25bf678`
-  (wave commits `7e42038a`, `8b110505`, `3519be58`) with `[skip ci]` in the head commit per maintainer
-  request to not trigger a build, so no hosted Windows workflow run exists for this SHA yet; a later
-  non-skip push or manual dispatch is still required.
+  ARM64 build 0/0, SBOM generated. The hosted run is REL-02 (green, run 48834939557).
+- **REL-02 PASS:** hosted `windows.yml` dispatch run 48834939557 completed **success** on `b9e556be`
+  (2026-12-11; manual dispatch, so the push-triggered auto-release chain was not engaged). Earlier
+  dispatched runs 48821148146 (localization literals) and 48823225920 (parity x64 host) failed on the
+  defects those runs exposed; both are fixed and covered by the green run. (Run 48831133525 was
+  cancelled by the lead mid-packaging after its validate step had already passed.)
 - **REL-03/05/06/08 BLOCKED on external inputs:** no production certificate, timestamp/feed host,
   ARM64 hardware or real Store/winget identity is available. README has the Windows build section
   and names the signed package as pending.
