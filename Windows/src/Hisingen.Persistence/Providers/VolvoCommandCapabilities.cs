@@ -12,11 +12,22 @@ public static class VolvoCommandCapabilities
         {
             using var document = JsonDocument.Parse(json);
             var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("data", out var data)
-                || data.ValueKind != JsonValueKind.Array) return null;
+            // macOS accepts either the {data:[...]} envelope or a bare root array; any
+            // other shape stays unreadable so the caller can refuse a garbage 200 body.
+            JsonElement items;
+            if (root.ValueKind == JsonValueKind.Array)
+            {
+                items = root;
+            }
+            else if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("data", out var data)
+                && data.ValueKind == JsonValueKind.Array)
+            {
+                items = data;
+            }
+            else return null;
 
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var item in data.EnumerateArray())
+            foreach (var item in items.EnumerateArray())
             {
                 if (item.ValueKind != JsonValueKind.Object) continue;
                 string? value = null;

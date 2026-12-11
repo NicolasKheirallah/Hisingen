@@ -43,6 +43,15 @@ public sealed partial class MainWindow
     /// <summary>Swaps in the Volvo sign-in host the host rebuilt after a credentials save.</summary>
     internal void SetVolvoSignIn(VolvoSignInHost? host) => volvoSignIn = host;
 
+    // Retry-collision guards. AbandonSignIn bumps the generation, which makes every handler the
+    // previous embedded window captured stale; the superseded-state list classifies a callback
+    // from an older flow (a retained system-browser tab, a paste of the prior attempt's URL) so
+    // it drains instead of failing the fresh attempt. State values stay memory-only, never logged.
+    private int signInGeneration;
+    private Task? signInBrowserTeardown;
+    private string currentSignInState = string.Empty;
+    private readonly List<string> supersededSignInStates = [];
+
     private void OnSignInRequested(object? sender, WelcomePage.VehicleBrandChoice brand) =>
         OnSignInRequested(sender, brand, null);
 
@@ -167,6 +176,7 @@ public sealed partial class MainWindow
                 pendingPolestarVin = vin;
                 polestar.Begin(account, PolestarMode.Consumer, CredentialGrant.Read);
                 var url = polestar.AuthorizationUrl!;
+                TrackSignInState(StateOf(url));
                 signInPage?.ShowCallbackState(
                     StateOf(url), polestar.ExpiresAt ?? DateTimeOffset.UtcNow.AddMinutes(10),
                     DateTimeOffset.UtcNow);
@@ -187,6 +197,7 @@ public sealed partial class MainWindow
             }
 
             var volvoUrl = volvo.Begin(account);
+            TrackSignInState(StateOf(volvoUrl));
             signInPage?.ShowCallbackState(
                 StateOf(volvoUrl), volvo.ExpiresAt ?? DateTimeOffset.UtcNow.AddMinutes(10),
                 DateTimeOffset.UtcNow);
@@ -256,24 +267,62 @@ public sealed partial class MainWindow
     /// and the paste field. The callback is never logged or stored here.</summary>
     private async void TryOpenEmbeddedSignIn(Uri url, bool isVolvo = false)
     {
+        var generation = signInGeneration;
+        SignInBrowserWindow? browser = null;
         try
         {
             // Logged before construction so a failure before the window exists is
             // distinguishable in the diagnostic log from a WebView2 load failure after it.
             LogSignIn(isVolvo ? "opening embedded volvo sign-in window" : "opening embedded sign-in window");
+            // Serialize behind the previous window's teardown: its browser process holds the
+            // profile files until it exits, and preparing against them races the pending erase
+            // the close just queued (the rapid-retry profile-lock failure).
+            if (signInBrowserTeardown is { } teardown)
+            {
+                signInBrowserTeardown = null;
+                await teardown;
+            }
+
+            var previous = signInBrowser;
+            if (previous is not null)
+            {
+                signInBrowser = null;
+                await CloseSignInBrowserAsync(previous);
+            }
+
+            if (generation != signInGeneration)
+            {
+                LogSignIn("stale sign-in window ignored");
+                return;
+            }
+
             var redirect = isVolvo
                 ? new Uri(VolvoHttpTransport.DefaultRedirectUri)
                 : new Uri(PolestarFlows.Read.RedirectUri);
-            var browser = new SignInBrowserWindow(url, redirect);
+            browser = new SignInBrowserWindow(url, redirect);
             browser.Navigating += (_, address) => LogSignIn("page " + PageOf(address));
             browser.CallbackCaptured += (_, callback) =>
             {
+                if (generation != signInGeneration
+                    || !ReferenceEquals(signInBrowser, browser))
+                {
+                    LogSignIn("stale callback ignored");
+                    return;
+                }
+
                 signInBrowser = null;
                 LogSignIn("callback captured");
-                _ = CompleteSignInAsync(callback);
+                _ = CompleteSignInAsync(callback, generation);
             };
             browser.BrowserUnavailable += async (_, _) =>
             {
+                if (generation != signInGeneration
+                    || !ReferenceEquals(signInBrowser, browser))
+                {
+                    LogSignIn("stale browser failure ignored");
+                    return;
+                }
+
                 signInBrowser = null;
                 LogSignIn("embedded browser unavailable");
                 try
@@ -294,25 +343,20 @@ public sealed partial class MainWindow
             };
             browser.Cancelled += (_, _) =>
             {
-                if (!ReferenceEquals(signInBrowser, browser))
+                if (generation != signInGeneration
+                    || !ReferenceEquals(signInBrowser, browser))
                 {
                     return;
                 }
 
+                // Clear the field before abandoning so AbandonSignIn does not close this window
+                // again: its CancelFlow/OnClosed path already owns that close, and the next
+                // attempt's bounded prepare wait covers the profile erase that close queues.
+                // AbandonSignIn still supersedes the pending state, bumps the generation and
+                // cancels the provider hosts, exactly as a fresh Connect does.
                 signInBrowser = null;
-                if (isVolvo)
-                {
-                    volvoSignIn?.Cancel();
-                }
-                else
-                {
-                    interactiveSignIn?.Cancel();
-                }
-
-                LogSignIn("sign-in window closed before a callback");
-                signInPage?.ReportFailure(WelcomePage.OnboardingFailure.SignInFailed);
-                ShowOnboardingNotice(Localized("OnboardingWindowClosed",
-                    "The sign-in window closed before sign-in finished."));
+                AbandonSignIn();
+                ReportSignInCancelled();
             };
             signInBrowser = browser;
             browser.Show();
@@ -320,7 +364,10 @@ public sealed partial class MainWindow
         catch (Exception exception)
         {
             StartupLog.Write("signin-browser", exception);
-            signInBrowser = null;
+            if (browser is not null && ReferenceEquals(signInBrowser, browser))
+            {
+                signInBrowser = null;
+            }
             try
             {
                 if (!await uriLauncher.Open(url))
@@ -353,8 +400,27 @@ public sealed partial class MainWindow
             : false;
     }
 
-    private async Task<bool> CompleteSignInAsync(Uri callback)
+    private async Task<bool> CompleteSignInAsync(Uri callback, int? generation = null)
     {
+        // A completion already in flight when a newer attempt abandoned this generation must
+        // not validate against the newer attempt's pending state.
+        if (generation is { } expectedGeneration && expectedGeneration != signInGeneration)
+        {
+            LogSignIn("stale callback ignored");
+            return true;
+        }
+
+        // A callback for a superseded flow (a retained system-browser tab completing its older
+        // authorization URL, or a paste of the prior attempt's callback) drains here: its state
+        // was cancelled when this attempt began, so the provider could never accept it, and the
+        // live flow stays pending for its own callback. This changes only the reporting; the
+        // provider's state validation for the live flow is untouched.
+        if (IsSupersededSignInState(StateOf(callback), currentSignInState, supersededSignInStates))
+        {
+            LogSignIn("stale callback ignored");
+            return true;
+        }
+
         if (remoteAuthorizationInProgress && volvoSignIn?.Handles(callback) == true)
         {
             return false;
@@ -371,6 +437,7 @@ public sealed partial class MainWindow
                 if (result.RetryUrl is { } retry)
                 {
                     LogSignIn("volvo asks for narrower scopes");
+                    TrackSignInState(StateOf(retry));
                     signInPage?.ShowCallbackState(
                         StateOf(retry), volvo.ExpiresAt ?? DateTimeOffset.UtcNow.AddMinutes(10),
                         DateTimeOffset.UtcNow);
@@ -406,7 +473,10 @@ public sealed partial class MainWindow
                     var garage = await ChoosePolestarCarAsync(polestar, account);
                     if (garage.Cancelled)
                     {
-                        FailSignIn("garage-cancelled");
+                        // Choosing no car is the reader cancelling, not a provider refusal:
+                        // same clean SignIn presentation as closing the embedded window.
+                        AbandonSignIn();
+                        ReportSignInCancelled();
                         return true;
                     }
 
@@ -534,6 +604,18 @@ public sealed partial class MainWindow
             + " (" + (reason ?? "unknown") + ")");
     });
 
+    /// <summary>An explicit user cancel is not a failure: log the stage only and return the flow
+    /// to a clean SignIn stage. MarkDisconnected clears only the requested/waiting state (and the
+    /// callback countdown), so the brand, variant and account label the reader chose stay
+    /// selected and Connect is enabled again; no failure banner, live-region announcement or
+    /// Retry is presented. Genuine refusals keep <see cref="FailSignIn"/> above.</summary>
+    private void ReportSignInCancelled() => DispatcherQueue.TryEnqueue(() =>
+    {
+        LogSignIn("sign-in cancelled");
+        signInPage?.MarkDisconnected();
+        HideOnboardingNotice();
+    });
+
     private async void OnCallbackPasteRequested(object? sender, string callback)
     {
         if (!Uri.TryCreate(callback.Trim(), UriKind.Absolute, out var uri))
@@ -559,15 +641,95 @@ public sealed partial class MainWindow
         HideOnboardingNotice();
     }
 
-    /// <summary>Drops any started flow, so the next attempt gets a fresh request.</summary>
+    /// <summary>Drops any started flow, so the next attempt gets a fresh request. The generation
+    /// bump invalidates the previous window's handlers before its teardown even starts, and the
+    /// current state becomes superseded so a late callback for it drains as stale.</summary>
     private void AbandonSignIn()
     {
+        signInGeneration++;
+        SupersedeCurrentSignInState();
         pendingPolestarVin = null;
         interactiveSignIn?.Cancel();
         remoteSignIn?.Cancel();
         volvoSignIn?.Cancel();
         var browser = signInBrowser;
         signInBrowser = null;
-        browser?.Close();
+        if (browser is not null)
+        {
+            // Stored, not awaited here (callers stay synchronous): the next embedded window
+            // awaits this teardown before preparing its profile.
+            signInBrowserTeardown = CloseSignInBrowserAsync(browser);
+        }
     }
+
+    /// <summary>Closes a sign-in window and waits bounded for its close to land. The window's own
+    /// profile erase runs inside that close; the browser process it releases can outlive it,
+    /// which the next prepare's bounded wait covers. Never throws.</summary>
+    private async Task CloseSignInBrowserAsync(SignInBrowserWindow browser)
+    {
+        try
+        {
+            browser.Close();
+        }
+        catch (Exception)
+        {
+            // Already closed; its WhenClosed completion is already set in that case.
+        }
+
+        try
+        {
+            await browser.WhenClosed.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        catch (TimeoutException)
+        {
+            LogSignIn("previous sign-in window still closing");
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("signin-browser-close", exception);
+        }
+    }
+
+    /// <summary>Records the live attempt's state, superseding the one it replaces.</summary>
+    private void TrackSignInState(string state)
+    {
+        if (state.Length == 0)
+        {
+            return;
+        }
+
+        SupersedeCurrentSignInState();
+        currentSignInState = state;
+        supersededSignInStates.Remove(state);
+    }
+
+    private void SupersedeCurrentSignInState()
+    {
+        if (currentSignInState.Length == 0)
+        {
+            return;
+        }
+
+        if (!supersededSignInStates.Contains(currentSignInState))
+        {
+            supersededSignInStates.Add(currentSignInState);
+        }
+
+        while (supersededSignInStates.Count > 8)
+        {
+            supersededSignInStates.RemoveAt(0);
+        }
+
+        currentSignInState = string.Empty;
+    }
+
+    /// <summary>True when a callback's state belongs to a superseded flow rather than the live
+    /// one. A superseded state can never be accepted by the provider (its flow was cancelled
+    /// when the superseding attempt began), so classifying it here changes only the reporting,
+    /// never the validation. Pure seam for the retry-collision tests.</summary>
+    internal static bool IsSupersededSignInState(
+        string callbackState, string currentState, IReadOnlyList<string> supersededStates) =>
+        callbackState.Length > 0
+        && !string.Equals(callbackState, currentState, StringComparison.Ordinal)
+        && supersededStates.Contains(callbackState, StringComparer.Ordinal);
 }

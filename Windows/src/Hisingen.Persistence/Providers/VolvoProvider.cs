@@ -244,7 +244,12 @@ public sealed class VolvoProvider
     public const string SpeedKey = "speedKmh";
     public const string PremiumSubscriptionKey = "hasPremiumSubscription";
     public const string SubscriptionPath = "/voc-subscription";
+    public const string RevokePath = "/oauth/revoke";
     public static readonly TimeSpan CommandListFreshness = TimeSpan.FromMinutes(15);
+
+    // Sign-out revocation is best-effort: it runs in the background after the local purge,
+    // bounded by this timeout without ever delaying sign-out.
+    private static readonly TimeSpan RevocationTimeout = TimeSpan.FromSeconds(5);
 
     private static readonly (VolvoScopeTier Tier, bool DropsLocation)[] CascadeSteps =
     [
@@ -989,9 +994,7 @@ public sealed class VolvoProvider
                 AddEnergyCapabilities(values, payload);
                 break;
             case "voc-subscription":
-                var premium = Bool(Property(payload, "hasPremiumSubscription"))
-                    ?? Bool(Property(Payload(payload), "hasPremiumSubscription"));
-                if (premium is { } subscribed)
+                if (DecodePremiumSubscription(payload) is { } subscribed)
                 {
                     values[PremiumSubscriptionKey] = subscribed ? 1d : 0d;
                 }
@@ -1001,6 +1004,27 @@ public sealed class VolvoProvider
                 break;
         }
     }
+
+    /// <summary>
+    /// The premium flag from a voc-subscription payload. The flat
+    /// <c>hasPremiumSubscription</c> at the root or under a <c>data</c> object wins when
+    /// present (the shape Windows has always read); the nested <c>vocSubscription</c> object
+    /// macOS decodes is the fallback, at the root or under <c>data</c>. Absent everywhere
+    /// stays unknown.
+    /// </summary>
+    private static bool? DecodePremiumSubscription(JsonElement payload)
+    {
+        var unwrapped = Payload(payload);
+        return Bool(Property(payload, "hasPremiumSubscription"))
+            ?? Bool(Property(unwrapped, "hasPremiumSubscription"))
+            ?? NestedPremium(payload)
+            ?? NestedPremium(unwrapped);
+    }
+
+    private static bool? NestedPremium(JsonElement parent) =>
+        Nested(parent, "vocSubscription") is { } subscription
+            ? Bool(subscription, "hasPremiumSubscription")
+            : null;
 
     private static void AddNowStatistics(Dictionary<string, double?> values, JsonElement stats)
     {
@@ -1359,13 +1383,24 @@ public sealed class VolvoProvider
             ? instant.ToUnixTimeSeconds() : null;
     }
 
-    /// <summary>Purges every stored grant for the account and clears the in-memory session.</summary>
+    /// <summary>
+    /// Captures the account's refresh tokens, clears the in-memory session and purges every
+    /// stored grant, then fires a bounded background revocation (Volvo ID clients only) with
+    /// the captured token strings. Sign-out never waits on the network, and the returned
+    /// count is the purge's alone; if the app exits before the background work finishes, the
+    /// tokens simply stay unrevoked, as on macOS.
+    /// </summary>
     public int SignOut(string accountId)
     {
         accountId = CanonicalAccount(accountId);
+        List<string> refreshTokens;
+        int removed;
         lock (gate)
         {
             epoch++;
+            // Capture the tokens to revoke before the session is cleared. The epoch bump
+            // stops a grant already in flight from landing a replacement token afterwards.
+            refreshTokens = RevocationTokens(accountId);
             tokens.CancelInFlightGrant();
             tokens.Reset();
             tokenOwner = null;
@@ -1385,8 +1420,126 @@ public sealed class VolvoProvider
             {
                 pendingFlows.Remove(state);
             }
+        }
 
-            return credentials.DeleteAccount(options.ProviderName, accountId);
+        lock (gate)
+        {
+            // A sign-in begun while the session was being cleared must not resurrect a
+            // stored grant after the purge; the background revocation below only ever
+            // touches the token strings captured above, never the credential store.
+            epoch++;
+            removed = credentials.DeleteAccount(options.ProviderName, accountId);
+        }
+
+        RevokeBestEffortInBackground(refreshTokens);
+        return removed;
+    }
+
+    private bool IsVolvoIdClient =>
+        options.ClientId.Trim().StartsWith("vid-", StringComparison.Ordinal);
+
+    /// <summary>
+    /// The refresh tokens sign-out should revoke, read grant first. Empty for legacy clients,
+    /// which have no documented revocation endpoint (the macOS condition). Windows splits its
+    /// grants where macOS keeps one session token, so both stored tokens are revoked.
+    /// Caller holds <see cref="gate"/>.
+    /// </summary>
+    private List<string> RevocationTokens(string accountId)
+    {
+        var captured = new List<string>(2);
+        if (!IsVolvoIdClient)
+        {
+            return captured;
+        }
+
+        // An unstored read token is newer than its slot copy: the store refused the rotation.
+        var read = unstored.GetValueOrDefault(accountId)
+            ?? StoredRefreshToken(new CredentialScope(options.ProviderName, accountId, CredentialGrant.Read));
+        if (!string.IsNullOrWhiteSpace(read))
+        {
+            captured.Add(read);
+        }
+
+        var writeRaw = credentials.Read(
+            new CredentialScope(options.ProviderName, accountId, CredentialGrant.Write));
+        string? write = null;
+        if (!string.IsNullOrWhiteSpace(writeRaw))
+        {
+            try { write = JsonSerializer.Deserialize<VolvoCommandGrant>(writeRaw)?.RefreshToken; }
+            catch (JsonException) { }
+        }
+
+        if (!string.IsNullOrWhiteSpace(write))
+        {
+            captured.Add(write);
+        }
+
+        return captured;
+    }
+
+    /// <summary>
+    /// Sends one revocation per captured token off the caller's thread, each independent and
+    /// bounded by <see cref="RevocationTimeout"/> in total. Sign-out does not wait on it.
+    /// Failures are reported stage-only (HTTP status or exception type, never a token value).
+    /// </summary>
+    private void RevokeBestEffortInBackground(IReadOnlyList<string> refreshTokens)
+    {
+        if (refreshTokens.Count == 0)
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var timeout = new CancellationTokenSource(RevocationTimeout);
+                await RevokeStoredTokensAsync(refreshTokens, timeout.Token).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                ReportRevokeFailure(new InvalidOperationException(
+                    $"Volvo token revocation failed ({exception.GetType().Name})."));
+            }
+        });
+    }
+
+    private async Task RevokeStoredTokensAsync(
+        IReadOnlyList<string> refreshTokens, CancellationToken cancellationToken)
+    {
+        foreach (var refreshToken in refreshTokens)
+        {
+            try
+            {
+                var body = string.Join('&',
+                    $"token={Uri.EscapeDataString(refreshToken)}",
+                    "token_type_hint=refresh_token");
+                var response = await SendRawAsync(RevokePath, TokenHeaders(), body, cancellationToken)
+                    .ConfigureAwait(false);
+                if (!IsSuccess(response))
+                {
+                    ReportRevokeFailure(new InvalidOperationException(
+                        $"Volvo token revocation failed (HTTP {response.StatusCode})."));
+                }
+            }
+            catch (Exception exception)
+            {
+                // Stage-only reporting: the caught message is never forwarded, so no token
+                // value a transport might echo can reach the report callback or a log.
+                ReportRevokeFailure(new InvalidOperationException(
+                    $"Volvo token revocation failed ({exception.GetType().Name})."));
+            }
+        }
+    }
+
+    private void ReportRevokeFailure(Exception failure)
+    {
+        try
+        {
+            report?.Invoke(failure);
+        }
+        catch (Exception)
+        {
         }
     }
 
@@ -1493,8 +1646,11 @@ public sealed class VolvoProvider
             $"client_id={Uri.EscapeDataString(options.ClientId)}");
         var response = await SendRawAsync(options.TokenPath, TokenHeaders(), body, cancellationToken)
             .ConfigureAwait(false);
+        // Dead grants (invalid_grant / expired_token, the macOS OAuthErrorBody set) purge
+        // the stored read grant; other token errors keep it and surface generically below.
         if (!IsSuccess(response)
-            && response.JsonBody?.Contains("invalid_grant", StringComparison.OrdinalIgnoreCase) == true)
+            && (response.JsonBody?.Contains("invalid_grant", StringComparison.OrdinalIgnoreCase) == true
+                || response.JsonBody?.Contains("expired_token", StringComparison.OrdinalIgnoreCase) == true))
         {
             lock (gate)
             {
@@ -2199,7 +2355,7 @@ public sealed class VolvoProvider
     }
 
     private static bool IsFixturePath(string path) =>
-        path is VehiclesPath or EnergyPath or StatusPath or "/oauth/token" or "/oauth/userinfo"
+        path is VehiclesPath or EnergyPath or StatusPath or "/oauth/token" or RevokePath or "/oauth/userinfo"
             or "/command-list" or SubscriptionPath
         || (path.StartsWith("/command/", StringComparison.Ordinal)
             && VolvoCommandSink.AllowedEndpoint(path[9..], VolvoCommandSink.KnownEndpoints))

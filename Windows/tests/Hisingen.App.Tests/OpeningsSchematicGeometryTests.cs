@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Hisingen.App.Views;
 using Hisingen.App.Views.Car;
 using Hisingen.Domain;
@@ -20,7 +22,10 @@ namespace Hisingen.App.Tests;
 /// centres/radius ringing the drawn tires. These tests pin the port at the source/geometry
 /// seam (no live WinUI host exists here) plus the Car section's zone visibility rules: a
 /// zone answers for both sides of the car, draws only when a mapped panel was reported, and
-/// fills only when one is open.
+/// fills only when one is open. Agent 104 refit the Polestar 2 hood, tailgate and sunroof
+/// contour fractions to that asset's silhouette (Windows outlines every reported panel where
+/// macOS shows only open zones) and added the content-box, asset-identity and wheel-centre
+/// invariants pinning both schematics to the one drawn body.
 /// </summary>
 [TestClass]
 public sealed class OpeningsSchematicGeometryTests
@@ -68,6 +73,20 @@ public sealed class OpeningsSchematicGeometryTests
         StringAssert.Contains(schematic, "0.2304");
         StringAssert.Contains(schematic, "0.13135");
 
+        // The refit contour fractions and sunroof height (agent 104): the hood curve follows
+        // the nose slope, the tailgate point and bottom edge stay on the bodywork and clear
+        // the rear wheel, and the sunroof frame uses its traced height.
+        StringAssert.Contains(schematic, "height, 0.65, 0.25");
+        StringAssert.Contains(schematic, "height, 1, 0.80");
+        StringAssert.Contains(schematic, "height, 0.04, 0.55");
+        StringAssert.Contains(schematic, "height, 0.25, 0.23");
+        StringAssert.Contains(schematic, "height, 0.75, 0.05");
+        StringAssert.Contains(schematic, "Frame(0.4246, 0.1850, 0.3240, 0.0468)");
+        Assert.IsFalse(schematic.Contains("height, 1, 0.58", StringComparison.Ordinal),
+            "The pre-refit hood endpoint came back.");
+        Assert.IsFalse(schematic.Contains("height, 0, 0.55", StringComparison.Ordinal),
+            "The pre-refit tailgate point came back.");
+
         // Semantics survive the port: only reported panels draw, only open ones fill, and
         // the container keeps its raw view, its joined name and the scaling Viewbox.
         StringAssert.Contains(schematic, "byKey.TryGetValue");
@@ -103,8 +122,17 @@ public sealed class OpeningsSchematicGeometryTests
         StringAssert.Contains(schematic, "Height=\"92\"");
 
         // The converted contour data, spot-checked at the hood, front door and a wheel ring.
-        StringAssert.Contains(schematic, "M 167.58,33.26 Q 197.88,34.69 214.20,38.81");
+        // The hood and tailgate literals carry the refit fractions (see
+        // EveryZoneAndWheelStaysInsideItsSpecsContentBox): the hood's top curve ends lower at
+        // the nose and the tailgate's bottom edge stops above the rear tire.
+        StringAssert.Contains(schematic, "M 167.58,33.26 Q 197.88,35.65 214.20,40.91");
+        StringAssert.Contains(schematic, "M 79.13,20.02 L 79.13,48.77 L 46.63,48.77 Q 40.13,48.77 40.13,39.78");
+        StringAssert.Contains(schematic, "M 85.43,14.87");
         StringAssert.Contains(schematic, "M 124.85,35.53 L 167.82,35.53 L 167.82,60.69");
+        Assert.IsFalse(schematic.Contains("214.20,38.81", StringComparison.Ordinal),
+            "The pre-refit hood curve came back.");
+        Assert.IsFalse(schematic.Contains("79.13,55.95", StringComparison.Ordinal),
+            "The pre-refit tailgate bottom edge came back.");
         StringAssert.Contains(schematic, "Canvas.Left=\"177.66\"");
         StringAssert.Contains(schematic, "Canvas.Top=\"49.65\"");
         StringAssert.Contains(schematic, "Width=\"24.17\"");
@@ -200,6 +228,202 @@ public sealed class OpeningsSchematicGeometryTests
         {
             StringAssert.Contains(macOs, constant);
         }
+    }
+
+    [TestMethod]
+    public void EveryZoneAndWheelStaysInsideItsSpecsContentBox()
+    {
+        // Content boxes from macOS VehicleOutlineSpec (VehicleOutline.swift), in asset space.
+        // Every zone's bounds and every wheel centre must lie inside its model's box: a zone
+        // outside it is drawn over empty canvas, past the bodywork the asset actually draws.
+        // The Polestar 2 sunroof height is the refit traced height (agent 104); every other
+        // number here is the macOS spec's own.
+        var polestar2Content = (MinX: 0.0267, MinY: 0.1619, MaxX: 0.0267 + 0.9411, MaxY: 0.1619 + 0.6738);
+        var polestar2Frames = new[]
+        {
+            (0.8094, 0.4135, 0.2369, 0.1040), // hood
+            (0.1383, 0.4129, 0.2064, 0.3906), // tailgate
+            (0.5830, 0.5416, 0.2183, 0.3108), // front door
+            (0.3632, 0.5299, 0.2075, 0.3181), // rear door
+            (0.5638, 0.2900, 0.2401, 0.1820), // front window
+            (0.3565, 0.2776, 0.2097, 0.1599), // rear window
+            (0.4246, 0.1850, 0.3240, 0.0468), // sunroof
+            (0.2040, 0.3979, 0.0553, 0.0650)  // charge lid
+        };
+        foreach (var (centreU, centreV, widthFraction, heightFraction) in polestar2Frames)
+        {
+            AssertZoneInside(
+                centreU - widthFraction / 2, centreV - heightFraction / 2,
+                centreU + widthFraction / 2, centreV + heightFraction / 2,
+                polestar2Content, "Polestar 2 frame zone");
+        }
+
+        // Polestar 2 wheels ring the drawn tires: centres and radius fraction of the image
+        // height, the u radius following from the 1645/769 fitted aspect. Full circles fit.
+        var polestar2RadiusU = 0.13135 * 769d / 1645d;
+        foreach (var (wheelU, wheelV) in new[] { (0.8036, 0.6710), (0.2304, 0.6710) })
+        {
+            AssertZoneInside(
+                wheelU - polestar2RadiusU, wheelV - 0.13135,
+                wheelU + polestar2RadiusU, wheelV + 0.13135,
+                polestar2Content, "Polestar 2 wheel");
+        }
+
+        // Polestar 3/4 traced bounds (endpoints and controls, read off VehicleOutline.swift)
+        // and their charge-lid frames, against each model's own content box. Wheel centres
+        // are asserted, not full circles: the Polestar 3 tire bottom sits 0.005 past its
+        // declared box bottom, inside macOS's own 0.01 ink tolerance for that box.
+        var polestar3Content = (MinX: 0.0344, MinY: 0.0267, MaxX: 0.0344 + 0.9245, MaxY: 0.0267 + 0.9266);
+        foreach (var (minU, maxU, minV, maxV) in new[]
+        {
+            (0.6822, 0.9506, 0.3067, 0.4733), // hood
+            (0.0389, 0.1506, 0.0950, 0.4617), // tailgate
+            (0.4722, 0.6956, 0.3083, 0.6917), // front door
+            (0.2528, 0.4678, 0.2900, 0.6917), // rear door
+            (0.4544, 0.6294, 0.0800, 0.2967), // front window
+            (0.1833, 0.4417, 0.0733, 0.2933), // rear window
+            (0.2600, 0.5750, 0.0407, 0.1260)  // sunroof
+        })
+        {
+            AssertZoneInside(minU, minV, maxU, maxV, polestar3Content, "Polestar 3 traced zone");
+        }
+
+        AssertZoneInside(0.1791 - 0.0491 / 2, 0.3593 - 0.0715 / 2,
+            0.1791 + 0.0491 / 2, 0.3593 + 0.0715 / 2, polestar3Content, "Polestar 3 charge lid");
+        foreach (var (wheelU, wheelV) in new[] { (0.8178, 0.7167), (0.2089, 0.7167) })
+        {
+            AssertZoneInside(wheelU, wheelV, wheelU, wheelV, polestar3Content, "Polestar 3 wheel centre");
+        }
+
+        var polestar4Content = (MinX: 0.0289, MinY: 0.0719, MaxX: 0.0289 + 0.9533, MaxY: 0.0719 + 0.8250);
+        foreach (var (minU, maxU, minV, maxV) in new[]
+        {
+            (0.7175, 0.9237, 0.3111, 0.4200), // hood
+            (0.0338, 0.1319, 0.2953, 0.5202), // tailgate
+            (0.4881, 0.7238, 0.3163, 0.7575), // front door
+            (0.2531, 0.4925, 0.2689, 0.7575), // rear door
+            (0.4894, 0.6994, 0.1142, 0.3023), // front window
+            (0.2169, 0.4612, 0.1002, 0.3005), // rear window
+            (0.2500, 0.6000, 0.0877, 0.1797)  // sunroof
+        })
+        {
+            AssertZoneInside(minU, minV, maxU, maxV, polestar4Content, "Polestar 4 traced zone");
+        }
+
+        AssertZoneInside(0.1714 - 0.0519 / 2, 0.3670 - 0.0822 / 2,
+            0.1714 + 0.0519 / 2, 0.3670 + 0.0822 / 2, polestar4Content, "Polestar 4 charge lid");
+        foreach (var (wheelU, wheelV) in new[] { (0.8400, 0.6819), (0.2019, 0.6819) })
+        {
+            AssertZoneInside(wheelU, wheelV, wheelU, wheelV, polestar4Content, "Polestar 4 wheel centre");
+        }
+
+        // The refit keeps the macOS contour command shapes on both pipelines: hood
+        // move-quad-line-line-close, tailgate move-line-line-quad-quad-close. The Now
+        // geometries' segment counts and the Car literals' command letters must agree.
+        var nowPage = AppSource("Views/NowPage.xaml.cs");
+        var hoodContour = Slice(nowPage, "HoodContourGeometry(double left", "TailgateContourGeometry(double left");
+        Assert.AreEqual(3, CountOccurrences(hoodContour, "Segments.Add"),
+            "The hood contour changed shape.");
+        var tailgateContour = Slice(nowPage, "TailgateContourGeometry(double left", "FrontDoorContourGeometry(double left");
+        Assert.AreEqual(4, CountOccurrences(tailgateContour, "Segments.Add"),
+            "The tailgate contour changed shape.");
+
+        var xaml = AppSource("Views/CarPage.xaml");
+        Assert.AreEqual("MQLLZ", PathCommands(xaml, "M 167.58,33.26"), "The Car hood path changed shape.");
+        Assert.AreEqual("MLLQQZ", PathCommands(xaml, "M 79.13,20.02"), "The Car tailgate path changed shape.");
+    }
+
+    [TestMethod]
+    public void SchematicBodyAssetAndFitMatchEachMacOsSpec()
+    {
+        // Which file each spec draws: macOS VehicleOutlineSpec.assetName, resolved through the
+        // same PolestarOutlines rule CarArtwork uses, shipped from Sources/Hisingen/Resources.
+        // The schematic body and its zones share this one asset; no hero render sits under them.
+        foreach (var (spec, file) in new[]
+        {
+            (OpeningsSchematicSpec.Polestar2, "polestar_outline.svg"),
+            (OpeningsSchematicSpec.Polestar3, "Polestar3silhouette.svg"),
+            (OpeningsSchematicSpec.Polestar4, "Polestar4silhouette.svg")
+        })
+        {
+            var (naturalWidth, naturalHeight, contentHeight, artworkName) =
+                OpeningsSchematicSpecs.Geometry(spec);
+            Assert.AreEqual(file, PolestarOutlines.AssetFor(artworkName),
+                $"Spec {spec} artwork name '{artworkName}' resolved to the wrong asset.");
+
+            var svgPath = Path.Combine(RepositoryRoot(), "Sources", "Hisingen", "Resources", file);
+            Assert.IsTrue(File.Exists(svgPath), $"Shipped outline asset missing: {file}");
+            var viewBox = Regex.Match(File.ReadAllText(svgPath), @"viewBox\s*=\s*""[^""]*""").Value;
+            var numbers = Regex.Matches(viewBox, @"-?[\d.]+")
+                .Select(match => double.Parse(match.Value, CultureInfo.InvariantCulture))
+                .ToArray();
+            Assert.AreEqual(4, numbers.Length, $"{file} declares no four-number viewBox.");
+            Assert.AreEqual(naturalWidth, numbers[2], 0.001, $"{file} viewBox width drifted from the spec.");
+            Assert.AreEqual(naturalHeight, numbers[3], 0.001, $"{file} viewBox height drifted from the spec.");
+
+            // Undistorted, centred contain-fit (macOS OutlineGeometry), and every model's ink
+            // presenting at the reference height through its contentScale.
+            var fit = OpeningsSchematicSpecs.Fit(spec);
+            Assert.AreEqual(naturalWidth / naturalHeight, fit.ImageWidth / fit.ImageHeight, 0.0001,
+                $"Spec {spec} would stretch its asset.");
+            Assert.AreEqual((260d - fit.ImageWidth) / 2, fit.OriginX, 0.0001,
+                $"Spec {spec} image is not centred horizontally.");
+            Assert.AreEqual((92d - fit.ImageHeight) / 2, fit.OriginY, 0.0001,
+                $"Spec {spec} image is not centred vertically.");
+            var contentScale = Math.Min(1, OpeningsSchematicSpecs.ReferenceContentHeight / contentHeight);
+            Assert.AreEqual(OpeningsSchematicSpecs.ReferenceContentHeight, contentHeight * contentScale, 0.001,
+                $"Spec {spec} ink presents at a different height from the others.");
+        }
+
+        // Wheel centres are the asset tire centres: Polestar 3/4 spec fractions are their
+        // interactive-overlay coordinates over the overlay size (1800x600 and 1600x569),
+        // Polestar 2's are its spec centres. The Now wheel tuples carry those same numbers.
+        foreach (var (overlayFraction, specValue) in new[]
+        {
+            ("1472/1800", 0.8178), ("430/600", 0.7167), ("376/1800", 0.2089), ("145/600", 0.24167),
+            ("1344/1600", 0.8400), ("388/569", 0.6819), ("323/1600", 0.2019), ("115/569", 0.20211)
+        })
+        {
+            var parts = overlayFraction.Split('/');
+            var overlayValue = double.Parse(parts[0], CultureInfo.InvariantCulture)
+                / double.Parse(parts[1], CultureInfo.InvariantCulture);
+            Assert.AreEqual(specValue, overlayValue, 0.0001,
+                $"Overlay fraction {overlayFraction} is not the spec value {specValue}.");
+        }
+
+        var nowPage = AppSource("Views/NowPage.xaml.cs");
+        StringAssert.Contains(nowPage, "(0.8036, 0.6710, 0.2304, 0.13135)");
+        StringAssert.Contains(nowPage, "(0.8178, 0.7167, 0.2089, 0.24167)");
+        StringAssert.Contains(nowPage, "(0.8400, 0.6819, 0.2019, 0.20211)");
+        var macOs = File.ReadAllText(Path.Combine(
+            RepositoryRoot(), "Sources", "Hisingen", "UI", "Vehicle", "VehicleOutline.swift"));
+        foreach (var constant in new[] { "0.8036", "0.2304", "0.6710", "0.13135" })
+        {
+            StringAssert.Contains(macOs, constant);
+        }
+    }
+
+    private static void AssertZoneInside(
+        double minU, double minV, double maxU, double maxV,
+        (double MinX, double MinY, double MaxX, double MaxY) contentBox, string label)
+    {
+        const double tolerance = 0.001;
+        Assert.IsTrue(
+            minU >= contentBox.MinX - tolerance && maxU <= contentBox.MaxX + tolerance
+            && minV >= contentBox.MinY - tolerance && maxV <= contentBox.MaxY + tolerance,
+            $"{label} bounds ({minU:F4},{minV:F4})-({maxU:F4},{maxV:F4}) leave the content box " +
+            $"({contentBox.MinX:F4},{contentBox.MinY:F4})-({contentBox.MaxX:F4},{contentBox.MaxY:F4}).");
+    }
+
+    /// <summary>The command letters of the first Car path whose data starts with <paramrefparamref name="pathStart"/>.</summary>
+    private static string PathCommands(string xaml, string pathStart)
+    {
+        var start = xaml.IndexOf($"Data=\"{pathStart}", StringComparison.Ordinal);
+        Assert.IsTrue(start >= 0, $"Car path starting '{pathStart}' not found.");
+        var end = xaml.IndexOf('"', start + 6);
+        var data = xaml[(start + 6)..end];
+        return string.Concat(data.Split(' ')
+            .Where(token => token is "M" or "L" or "Q" or "C" or "Z"));
     }
 
     [TestMethod]

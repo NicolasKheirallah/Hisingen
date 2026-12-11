@@ -43,6 +43,9 @@ public sealed partial class SignInBrowserWindow : Window
     private bool resumedAuthorization;
     private bool loadStarted;
     private bool browserClosed;
+    private readonly CancellationTokenSource loadCancellation = new();
+    private readonly TaskCompletionSource closedCompletion =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>The full callback URI, raised before the window closes. Never logged or stored.</summary>
     public event EventHandler<Uri>? CallbackCaptured;
@@ -56,6 +59,11 @@ public sealed partial class SignInBrowserWindow : Window
 
     /// <summary>The reader cancelled, including closing the window from its title bar.</summary>
     public event EventHandler? Cancelled;
+
+    /// <summary>Completes when the window has closed and its profile erase was attempted, so a
+    /// host opening the next sign-in window can serialize behind this window's teardown instead
+    /// of racing its still-exiting browser process.</summary>
+    internal Task WhenClosed => closedCompletion.Task;
 
     public SignInBrowserWindow(Uri authorizationUrl, Uri redirectUri)
     {
@@ -112,12 +120,21 @@ public sealed partial class SignInBrowserWindow : Window
     {
         try
         {
-            if (!WebView2Profile.Prepare())
+            // Bounded wait first: the previous sign-in window's browser process can hold the
+            // profile for a few seconds after its window closed, and preparing against it at
+            // once made a retry that arrived that fast fall back to the system browser.
+            if (!await WebView2Profile.PrepareAsync(loadCancellation.Token))
             {
-                // A pending profile erase could not finish (its files are still locked, for
-                // example by a WebView2 process orphaned from a killed earlier run). Log it:
-                // silently falling back made a locked profile indistinguishable from a
-                // missing browser runtime when sign-in never opened a window.
+                if (completed)
+                {
+                    return;
+                }
+
+                // A pending profile erase could not finish even after the wait (its files are
+                // still locked, for example by a WebView2 process orphaned from a killed
+                // earlier run). Log it: silently falling back made a locked profile
+                // indistinguishable from a missing browser runtime when sign-in never opened
+                // a window.
                 ReportBrowserPrepareFailure();
                 FailBrowserSafely();
                 return;
@@ -134,6 +151,12 @@ public sealed partial class SignInBrowserWindow : Window
             }
 
             Browser.Source = authorizationUrl;
+        }
+        catch (OperationCanceledException) when (loadCancellation.IsCancellationRequested)
+        {
+            // The reader closed the window while the profile prepare waited; OnClosed has
+            // already run its profile erase, so there is no failure to report.
+            return;
         }
         catch (Exception exception)
         {
@@ -315,6 +338,7 @@ public sealed partial class SignInBrowserWindow : Window
 
     private void OnClosed(object sender, WindowEventArgs args)
     {
+        loadCancellation.Cancel();
         Detach();
         // A closed sign-in window must not leave provider cookies for a later sign-in to reuse.
         try
@@ -326,13 +350,18 @@ public sealed partial class SignInBrowserWindow : Window
             StartupLog.Write("signin-profile-close", exception);
         }
 
-        if (completed)
+        try
         {
-            return;
+            if (!completed)
+            {
+                completed = true;
+                Cancelled?.Invoke(this, EventArgs.Empty);
+            }
         }
-
-        completed = true;
-        Cancelled?.Invoke(this, EventArgs.Empty);
+        finally
+        {
+            closedCompletion.TrySetResult();
+        }
     }
 
     private void Detach()

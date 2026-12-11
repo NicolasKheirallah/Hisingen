@@ -1440,7 +1440,7 @@ public sealed partial class NowPage : Page
             var rearWindow = Frame(0.3565, 0.2776, 0.2097, 0.1599);
             Zone(["rearLeftWindow", "rearRightWindow"],
                 RearWindowContourGeometry(rearWindow.Left, rearWindow.Top, rearWindow.Width, rearWindow.Height));
-            var sunroof = Frame(0.4246, 0.1850, 0.3240, 0.0600);
+            var sunroof = Frame(0.4246, 0.1850, 0.3240, 0.0468);
             Zone(["sunroof"], RoundedRectGeometry(sunroof.Left, sunroof.Top, sunroof.Width, sunroof.Height, 4));
             var chargeLid = Frame(0.2040, 0.3979, 0.0553, 0.0650);
             Zone(["tankLid"], RoundedRectGeometry(chargeLid.Left, chargeLid.Top, chargeLid.Width, chargeLid.Height, 3));
@@ -1528,6 +1528,11 @@ public sealed partial class NowPage : Page
     // zone's frame rectangle: the front of the car is at the right, as macOS draws it. The Car
     // page XAML carries the same paths as literal data converted into the same 260x92 canvas.
     // The Polestar 3/4 zones are absolute traced commands instead; see TracedGeometry below.
+    // Windows outlines every reported panel where macOS shows only open or hovered zones, so the
+    // hood, tailgate and sunroof fractions are refit to the Polestar 2 asset's own silhouette
+    // (measured from polestar_outline.svg): macOS's approximations protruded past the nose slope,
+    // the rear bodywork and the wheel arch, which only shows once every panel is outlined. Hood
+    // and tailgate frames, doors, windows and wheels keep the macOS spec numbers exactly.
 
     private static Windows.Foundation.Point ContourPoint(
         double left, double top, double width, double height, double fractionX, double fractionY) =>
@@ -1549,8 +1554,8 @@ public sealed partial class NowPage : Page
         };
         figure.Segments.Add(new QuadraticBezierSegment
         {
-            Point1 = ContourPoint(left, top, width, height, 0.65, 0.15),
-            Point2 = ContourPoint(left, top, width, height, 1, 0.58)
+            Point1 = ContourPoint(left, top, width, height, 0.65, 0.25),
+            Point2 = ContourPoint(left, top, width, height, 1, 0.80)
         });
         figure.Segments.Add(new LineSegment { Point = ContourPoint(left, top, width, height, 1, 1) });
         figure.Segments.Add(new LineSegment { Point = ContourPoint(left, top, width, height, 0, 1) });
@@ -1564,17 +1569,17 @@ public sealed partial class NowPage : Page
             StartPoint = ContourPoint(left, top, width, height, 1, 0),
             IsClosed = true
         };
-        figure.Segments.Add(new LineSegment { Point = ContourPoint(left, top, width, height, 1, 1) });
-        figure.Segments.Add(new LineSegment { Point = ContourPoint(left, top, width, height, 0.20, 1) });
+        figure.Segments.Add(new LineSegment { Point = ContourPoint(left, top, width, height, 1, 0.80) });
+        figure.Segments.Add(new LineSegment { Point = ContourPoint(left, top, width, height, 0.20, 0.80) });
         figure.Segments.Add(new QuadraticBezierSegment
         {
-            Point1 = ContourPoint(left, top, width, height, 0, 0.80),
-            Point2 = ContourPoint(left, top, width, height, 0, 0.55)
+            Point1 = ContourPoint(left, top, width, height, 0.04, 0.80),
+            Point2 = ContourPoint(left, top, width, height, 0.04, 0.55)
         });
         figure.Segments.Add(new QuadraticBezierSegment
         {
-            Point1 = ContourPoint(left, top, width, height, 0.35, 0.15),
-            Point2 = ContourPoint(left, top, width, height, 0.75, 0)
+            Point1 = ContourPoint(left, top, width, height, 0.25, 0.23),
+            Point2 = ContourPoint(left, top, width, height, 0.75, 0.05)
         });
         return ClosedGeometry(figure);
     }

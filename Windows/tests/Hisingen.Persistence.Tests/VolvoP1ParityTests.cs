@@ -335,6 +335,71 @@ public sealed class VolvoP1ParityTests
     }
 
     [TestMethod]
+    public async Task NestedVocSubscriptionShapeReadsPremiumAndNonPremium()
+    {
+        var premium = await ReadSubscriptionAsync(
+            """{"vocSubscription":{"hasPremiumSubscription":true}}""");
+        Assert.AreEqual(1d, premium.Snapshot.Values[VolvoProvider.PremiumSubscriptionKey]);
+
+        var plain = await ReadSubscriptionAsync(
+            """{"vocSubscription":{"hasPremiumSubscription":false}}""");
+        Assert.AreEqual(0d, plain.Snapshot.Values[VolvoProvider.PremiumSubscriptionKey]);
+    }
+
+    [TestMethod]
+    public async Task FlatVocSubscriptionShapesReadAndFlatWinsOverNested()
+    {
+        var rootFlat = await ReadSubscriptionAsync("""{"hasPremiumSubscription":true}""");
+        Assert.AreEqual(1d, rootFlat.Snapshot.Values[VolvoProvider.PremiumSubscriptionKey]);
+
+        var dataNested = await ReadSubscriptionAsync(
+            """{"data":{"vocSubscription":{"hasPremiumSubscription":true}}}""");
+        Assert.AreEqual(1d, dataNested.Snapshot.Values[VolvoProvider.PremiumSubscriptionKey]);
+
+        var both = await ReadSubscriptionAsync(
+            """{"hasPremiumSubscription":false,"vocSubscription":{"hasPremiumSubscription":true}}""");
+        Assert.AreEqual(0d, both.Snapshot.Values[VolvoProvider.PremiumSubscriptionKey],
+            "The flat shape Windows has always read keeps precedence over the nested one.");
+    }
+
+    [TestMethod]
+    public async Task AbsentVocSubscriptionStaysUnknown()
+    {
+        foreach (var body in new[]
+        {
+            """{}""",
+            """{"vocSubscription":{}}""",
+            """{"data":{"vocSubscription":{}}}"""
+        })
+        {
+            var read = await ReadSubscriptionAsync(body);
+            Assert.IsFalse(
+                read.Snapshot.Values.TryGetValue(VolvoProvider.PremiumSubscriptionKey, out var value)
+                    && value is not null,
+                $"No premium flag may be invented for {body}.");
+        }
+    }
+
+    private static async Task<VolvoTelemetryRead> ReadSubscriptionAsync(string subscriptionJson)
+    {
+        var transport = new FakeVolvoTransport();
+        var provider = NewProvider(transport, new InMemoryCredentialStore(), new InMemoryVolvoScopeStore());
+        transport.Set("/vehicles", Ok($$"""
+            {"data":[{"vin":"{{Vin}}"}]}
+            """));
+        transport.Set($"/vehicles/{Vin}", Ok("""
+            {"data":{"vin":"YV1TESTVIN0000001","fuelType":"PHEV"}}
+            """));
+        transport.Set("/energy", Ok("""{"data":{"batteryChargeLevel":{"value":55}}}"""));
+        transport.Set("/status", Ok("""{"data":{"odometer":{"value":1234}}}"""));
+        transport.Set("/voc-subscription", Ok(subscriptionJson));
+
+        await provider.DiscoverAsync(new VolvoRequestScope(Account));
+        return await provider.ReadTelemetryDetailedAsync(
+            new VolvoRequestScope(Account, Vin), features: new HashSet<string>());
+    }
+
+    [TestMethod]
     public async Task CommandStagesAnd422DetailReachTheReceipt()
     {
         var transport = new FakeVolvoTransport();

@@ -25,6 +25,35 @@ public sealed class VolvoCommandDiscoveryTests
     }
 
     [TestMethod]
+    public async Task DiscoveryAcceptsABareRootCommandArray()
+    {
+        var transport = new FakeTransport(new VolvoHttpResponse(200, """
+            [{"command":"UNLOCK","href":"/commands/lock"},
+             {"command":"HONK_AND_FLASH"}, {"command":"FUTURE_COMMAND"}]
+            """));
+        var provider = Provider(transport);
+        var commands = await provider.DiscoverCommandsAsync(new VolvoRequestScope("account", "VIN1"));
+
+        Assert.IsTrue(commands.SetEquals(new[] { CommandCase.Lock, CommandCase.HonkAndFlash }));
+        Assert.AreEqual("/command-list", transport.Path);
+
+        var empty = Provider(new FakeTransport(new VolvoHttpResponse(200, "[]")));
+        Assert.AreEqual(0, (await empty.DiscoverCommandsAsync(
+            new VolvoRequestScope("account", "VIN1"))).Count);
+    }
+
+    [TestMethod]
+    public async Task GarbageCommandListsStillNeverLookLikeSuccessfulEmptyDiscovery()
+    {
+        foreach (var body in new[] { "{\"data\":{}}", "123", "\"garbage\"", "not json" })
+        {
+            var provider = Provider(new FakeTransport(new VolvoHttpResponse(200, body)));
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(() =>
+                provider.DiscoverCommandsAsync(new VolvoRequestScope("account", "VIN1")));
+        }
+    }
+
+    [TestMethod]
     public async Task UnreadableAndRefusedListsNeverLookLikeSuccessfulEmptyDiscovery()
     {
         var malformed = Provider(new FakeTransport(new VolvoHttpResponse(200, "{}")));

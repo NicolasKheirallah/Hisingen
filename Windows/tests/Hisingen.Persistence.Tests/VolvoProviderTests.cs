@@ -923,6 +923,66 @@ public sealed class VolvoProviderTests
     }
 
     [TestMethod]
+    public async Task ExpiredTokenOnRefreshPurgesTheStoredReadGrant()
+    {
+        var provider = NewProvider(out var transport, out var credentials, out _);
+        var readSlot = new CredentialScope("volvo", Account, CredentialGrant.Read);
+        credentials.Write(readSlot, "fixture-refresh-token-not-real");
+        transport.Set("/oauth/token", new VolvoHttpResponse(400, """{"error":"expired_token"}"""));
+
+        await Assert.ThrowsExactlyAsync<VolvoSignInRequiredException>(() =>
+            provider.ReadTelemetryDetailedAsync(new VolvoRequestScope(Account, FixtureVin)));
+
+        Assert.IsNull(credentials.Read(readSlot),
+            "expired_token is a dead grant, like invalid_grant, and must purge the stored token.");
+    }
+
+    [TestMethod]
+    public async Task InvalidGrantOnRefreshStillPurgesTheStoredReadGrant()
+    {
+        var provider = NewProvider(out var transport, out var credentials, out _);
+        var readSlot = new CredentialScope("volvo", Account, CredentialGrant.Read);
+        credentials.Write(readSlot, "fixture-refresh-token-not-real");
+        transport.Set("/oauth/token", new VolvoHttpResponse(400, """{"error":"invalid_grant"}"""));
+
+        await Assert.ThrowsExactlyAsync<VolvoSignInRequiredException>(() =>
+            provider.ReadTelemetryDetailedAsync(new VolvoRequestScope(Account, FixtureVin)));
+
+        Assert.IsNull(credentials.Read(readSlot));
+    }
+
+    [TestMethod]
+    public async Task TemporarilyUnavailableOnRefreshKeepsTheStoredReadGrant()
+    {
+        var provider = NewProvider(out var transport, out var credentials, out _);
+        var readSlot = new CredentialScope("volvo", Account, CredentialGrant.Read);
+        credentials.Write(readSlot, "fixture-refresh-token-not-real");
+        transport.Set("/oauth/token",
+            new VolvoHttpResponse(400, """{"error":"temporarily_unavailable"}"""));
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            provider.ReadTelemetryDetailedAsync(new VolvoRequestScope(Account, FixtureVin)));
+
+        Assert.IsNotNull(credentials.Read(readSlot),
+            "A transient token error is not a dead grant and must not purge the stored token.");
+    }
+
+    [TestMethod]
+    public async Task ServerErrorOnRefreshKeepsTheStoredReadGrant()
+    {
+        var provider = NewProvider(out var transport, out var credentials, out _);
+        var readSlot = new CredentialScope("volvo", Account, CredentialGrant.Read);
+        credentials.Write(readSlot, "fixture-refresh-token-not-real");
+        transport.Set("/oauth/token",
+            new VolvoHttpResponse(503, """{"error":"temporarily_unavailable"}""", null, "server_error"));
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            provider.ReadTelemetryDetailedAsync(new VolvoRequestScope(Account, FixtureVin)));
+
+        Assert.IsNotNull(credentials.Read(readSlot));
+    }
+
+    [TestMethod]
     public async Task AReadOnlyVolvoSignInDiscoversAndSendsClimateWithoutACommandGrant()
     {
         var provider = NewProvider(out var transport, out var store, out _);

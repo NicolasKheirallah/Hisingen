@@ -962,6 +962,26 @@ All notable changes to Hisingen are documented in this file. The project follows
   backup caps, so a small file that expands to an enormous archive can no longer fill the
   restore staging folder; a legitimate backup written by the app is unaffected.
 
+- **The openings schematic's hood and tailgate outlines overshot the car body.** macOS's hand-drawn Polestar 2 contours protruded past the nose slope, the rear bodywork and over the rear wheel, which only shows in Windows because every reported panel is outlined there; the hood, tailgate and sunroof contours now follow the drawn silhouette, while doors, windows and wheels keep the macOS geometry.
+
+- **Cancelling the embedded sign-in window no longer shows as a failure.** Closing or cancelling
+  the in-app sign-in window (or choosing no car afterwards) now returns to the sign-in page with
+  the brand and account choices kept and Connect enabled again, instead of showing "Sign-in
+  failed. Try again." with Connect greyed out until Retry; genuine sign-in refusals still show
+  the failure banner and Retry.
+
+- **Rapid sign-in retries no longer collide with the previous attempt.** A new embedded sign-in
+  window now waits bounded for the previous window's profile erase to finish instead of falling
+  back to the system browser while the old browser process was still exiting, and a callback from
+  a superseded window or flow is drained as stale instead of failing the fresh attempt.
+
+- **Volvo sign-out no longer waits on token revocation, and three payload gaps are closed.** Sign-out
+  purges the local grants first and revokes the captured Volvo ID refresh tokens in the
+  background within five seconds, matching macOS; the premium subscription read also accepts
+  macOS's nested `vocSubscription` shape, an `expired_token` refresh refusal now purges a
+  dead read grant like `invalid_grant`, and the command list also accepts a bare root array
+  instead of only the `data` envelope.
+
 ### Removed
 
 - **Preference settings that nothing read have been removed.** The Volvo session-identity and notification-convenience descriptors, the unreachable demo-vehicle persist guard, and the never-used unconfigured Home Assistant client had no consumers; removing them keeps the settings catalog honest about what a switch or key does.
@@ -971,6 +991,11 @@ All notable changes to Hisingen are documented in this file. The project follows
 ### Security
 
 - **Expired sign-in flows are evicted, including their PKCE verifiers.** Rejected or abandoned OAuth callbacks previously retained the flow in memory past its expiry; expired flows are now pruned at sign-in start and on callback, while a live flow still survives a rejected attempt for genuine retry.
+
+- **Signing out of Volvo now revokes the stored refresh tokens.** For Volvo ID (`vid-`) clients,
+  sign-out sends a best-effort background revocation request for the read and command grants as the
+  local copies are deleted, matching macOS; a failed or timed-out revocation never blocks
+  sign-out, and legacy clients are unchanged because their identity system has no revocation endpoint.
 
 ## [3.1.2] - 2026-12-07
 

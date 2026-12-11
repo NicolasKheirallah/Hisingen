@@ -21,6 +21,7 @@ public sealed class VolvoHttpTransport : IVolvoTransport, IDisposable
     public const string VinVariable = "VOLVO_VIN";
 
     public const string TokenPath = "/oauth/token";
+    public const string RevokePath = "/oauth/revoke";
     public const string VehiclesPath = "/vehicles";
     public const string EnergyPath = "/energy";
     public const string StatusPath = "/status";
@@ -36,6 +37,8 @@ public sealed class VolvoHttpTransport : IVolvoTransport, IDisposable
         "https://auth.volvocars.com/realms/volvocars/protocol/openid-connect/auth";
     private const string VolvoIdTokenUrl =
         "https://auth.volvocars.com/realms/volvocars/protocol/openid-connect/token";
+    private const string VolvoIdRevokeUrl =
+        "https://auth.volvocars.com/realms/volvocars/protocol/openid-connect/revoke";
     private const string UserAgent = "Hisingen-Windows/1.0";
 
     private readonly HttpClient client;
@@ -46,10 +49,13 @@ public sealed class VolvoHttpTransport : IVolvoTransport, IDisposable
     private readonly string? vin;
     private readonly Uri authorizationEndpoint;
     private readonly Uri tokenEndpoint;
+    private readonly Uri? revocationEndpoint;
+    private readonly bool isVolvoId;
     private readonly object gate = new();
     private TokenSet? tokens;
     private int requestCount;
     private int loginCount;
+    private int revocationCount;
     private int vehicleListCount;
     private int detailCount;
     private int telemetryCount;
@@ -98,8 +104,10 @@ public sealed class VolvoHttpTransport : IVolvoTransport, IDisposable
         this.vin = string.IsNullOrWhiteSpace(vin) ? null : vin.Trim().ToUpperInvariant();
 
         var volvoId = this.clientId.StartsWith("vid-", StringComparison.Ordinal);
+        isVolvoId = volvoId;
         authorizationEndpoint = new Uri(volvoId ? VolvoIdAuthorizeUrl : LegacyAuthorizeUrl, UriKind.Absolute);
         tokenEndpoint = new Uri(volvoId ? VolvoIdTokenUrl : LegacyTokenUrl, UriKind.Absolute);
+        revocationEndpoint = volvoId ? new Uri(VolvoIdRevokeUrl, UriKind.Absolute) : null;
         client = new HttpClient(handler, disposeHandler: true) { Timeout = timeout };
         ownsClient = true;
     }
@@ -120,13 +128,18 @@ public sealed class VolvoHttpTransport : IVolvoTransport, IDisposable
         this.vin = string.IsNullOrWhiteSpace(vin) ? null : vin.Trim().ToUpperInvariant();
 
         var volvoId = this.clientId.StartsWith("vid-", StringComparison.Ordinal);
+        isVolvoId = volvoId;
         authorizationEndpoint = new Uri(volvoId ? VolvoIdAuthorizeUrl : LegacyAuthorizeUrl, UriKind.Absolute);
         tokenEndpoint = new Uri(volvoId ? VolvoIdTokenUrl : LegacyTokenUrl, UriKind.Absolute);
+        revocationEndpoint = volvoId ? new Uri(VolvoIdRevokeUrl, UriKind.Absolute) : null;
     }
 
     public Uri AuthorizationEndpoint => authorizationEndpoint;
 
     public Uri TokenEndpoint => tokenEndpoint;
+
+    /// <summary>The revocation endpoint for Volvo ID clients; null for legacy clients, which have none.</summary>
+    public Uri? RevocationEndpoint => revocationEndpoint;
 
     public string ClientId => clientId;
 
@@ -135,6 +148,8 @@ public sealed class VolvoHttpTransport : IVolvoTransport, IDisposable
     public int HttpRequestCount => Volatile.Read(ref requestCount);
 
     public int LoginCount => Volatile.Read(ref loginCount);
+
+    public int RevocationCount => Volatile.Read(ref revocationCount);
 
     public int VehicleListRequests => Volatile.Read(ref vehicleListCount);
 
@@ -212,6 +227,11 @@ public sealed class VolvoHttpTransport : IVolvoTransport, IDisposable
         if (string.Equals(path, TokenPath, StringComparison.Ordinal))
         {
             return await SendTokenAsync(body, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (string.Equals(path, RevokePath, StringComparison.Ordinal))
+        {
+            return await SendRevokeAsync(body, cancellationToken).ConfigureAwait(false);
         }
 
         var requestVin = FindHeader(headers, "vin") ?? vin;
@@ -345,6 +365,32 @@ public sealed class VolvoHttpTransport : IVolvoTransport, IDisposable
         }
 
         return response with { ErrorCode = "malformed_json" };
+    }
+
+    /// <summary>
+    /// Best-effort refresh-token revocation for Volvo ID clients, mirroring the macOS sign-out:
+    /// the same Basic client credentials as the token endpoint, the form body the caller built.
+    /// Legacy clients have no documented revocation endpoint, so none is guessed or called.
+    /// </summary>
+    private async Task<VolvoHttpResponse> SendRevokeAsync(string? body, CancellationToken cancellationToken)
+    {
+        if (!isVolvoId || revocationEndpoint is null)
+        {
+            return new VolvoHttpResponse(400, null, null, "revocation_unsupported");
+        }
+
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return new VolvoHttpResponse(400, null, null, "missing_revoke_request");
+        }
+
+        Interlocked.Increment(ref revocationCount);
+        using var request = new HttpRequestMessage(HttpMethod.Post, revocationEndpoint)
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/x-www-form-urlencoded")
+        };
+        ApplyHeaders(request.Headers, vin: null, basic: true);
+        return await ExchangeAsync(request, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<VolvoHttpResponse> GetStatusAsync(
