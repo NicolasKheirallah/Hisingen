@@ -988,6 +988,12 @@ All notable changes to Hisingen are documented in this file. The project follows
 
 - **A dead Volvo or Polestar grant is now matched on the OAuth error field and reported by code only.** The Volvo refresh purge no longer treats a dead-grant code mentioned anywhere in the response body as fatal, matching the field-exact macOS classification, and both providers now report a purged grant with its validated OAuth error code and nothing from the response body or the stored token.
 
+- **The P0 parity gate now finds its Persistence test host on a clean checkout.** The solution
+  build emits that test project to `bin/Release`, while `dotnet test -p:Platform=x64
+  --no-build` starts the x64 apphost under `bin/x64/Release`; the gate now builds that
+  project directly when the apphost is absent and names the expected path if it is
+  still missing.
+
 ### Removed
 
 - **Preference settings that nothing read have been removed.** The Volvo session-identity and notification-convenience descriptors, the unreachable demo-vehicle persist guard, and the never-used unconfigured Home Assistant client had no consumers; removing them keeps the settings catalog honest about what a switch or key does.

@@ -216,7 +216,7 @@ providers PASS (deterministic), changelog/docs PASS.
   FEATURE-PARITY's 26 stale “In progress” rows are now `Tested` or `Blocked`, and
   IMPLEMENTATION-STATUS/PORT-PLAN open with the final-wave note and the authoritative status link.
   A release-time consolidation of the historical sub-task rows is housekeeping, not a stale claim.
-- **REL-09 PASS:** 308 fragments assembled into `[3.1.3]`; 1 other-writer fragment remains pending validation.
+- **REL-09 PASS:** 309 fragments assembled into `[3.1.3]`; 1 other-writer fragment remains pending validation.
 - **REL-10 PASS for the deterministic scope:** every audited row has a PASS/FAIL/BLOCKED entry
   with evidence, and the final read-only review of `04ceac91` returned PASS with no blocking
   findings. The manual Narrator/DPI/keyboard rows and the external live accounts remain blocked,
@@ -232,8 +232,9 @@ providers PASS (deterministic), changelog/docs PASS.
   are the agent-101 robustness follow-up). The completed sign-in used the Regular account variant
   (user-confirmed 2026-12-11). Developer variant live-tested 2026-12-11 on the lane build: Connect
   enabled from the stored registration (no credential panel), embedded Volvo window reaches the
-  Volvo ID login form (no session-cookie auto-complete; agents entered no credentials) — completion
-  needs the user's Volvo password in that window. Read-only live probes re-run 2026-12-11 on the
+  Volvo ID login form (no session-cookie auto-complete; agents entered no credentials) — completed
+  minutes later in that same handed-off window (callback captured → accepted → account Connected,
+  16:05:29Z; password typed by the user only). Read-only live probes re-run 2026-12-11 on the
   copied store session: Polestar/Tibber/NexBlue/Perific 4/4 PASS (Volvo probe inconclusive without
   interactive vars; manual evidence above covers it). Real-store coverage on a read-only copy
   (same session): 3 charging sessions (0 with stored energy/cost fields; UI estimates derive from
