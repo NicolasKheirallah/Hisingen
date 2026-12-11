@@ -202,8 +202,10 @@ providers PASS (deterministic), changelog/docs PASS.
   identical sequence minus publish/launch-smoke (stopped per user live-testing order) passes:
   build 0/0, format clean, App 507, Domain 1015, Persistence 1645+5 skipped, parity 55/199,
   ARM64 build 0/0, SBOM generated. The hosted run remains REL-02.
-- **REL-02 BLOCKED on a hosted run:** the workflow is configured, but no push/CI run exists for
-  this working-tree SHA in this environment.
+- **REL-02 BLOCKED on a hosted run:** the hardening wave was pushed to `origin/main` at `b25bf678`
+  (wave commits `7e42038a`, `8b110505`, `3519be58`) with `[skip ci]` in the head commit per maintainer
+  request to not trigger a build, so no hosted Windows workflow run exists for this SHA yet; a later
+  non-skip push or manual dispatch is still required.
 - **REL-03/05/06/08 BLOCKED on external inputs:** no production certificate, timestamp/feed host,
   ARM64 hardware or real Store/winget identity is available. README has the Windows build section
   and names the signed package as pending.
@@ -231,10 +233,11 @@ providers PASS (deterministic), changelog/docs PASS.
   compact-tab `IsChecked` guard. Evidence: full-memory dump analysis (`BlockNotBusy_DOUBLE_FREE`,
   `%TEMP%\opencode\live76\`), two completed 300 s crash-free watchdog runs (load condition per agent run notes, not in log tails); a third run and any
   post-fix live soak remain blocked by the user live-testing stop order.
-- **Origin parity:** the three `origin/main` commits ahead of local HEAD (`52778a1d`, merge `08b898f4`,
-  `d8cca26c`) are verified already present or superseded in this tree (Volvo sign-out count test,
-  ThemeService startup-label logic, rewritten history parser); a git merge commit is still pending
-  commit authorization, with keep-ours resolution expected in `ThemeService.cs`.
+- **Origin parity:** the three `origin/main` commits ahead of the former local HEAD (`52778a1d`, merge
+  `08b898f4`, `d8cca26c`) were verified already present or superseded in this tree (Volvo sign-out
+  count test, ThemeService startup-label logic, rewritten history parser); merged at `b25bf678` with
+  keep-ours resolution in `ThemeService.cs`/`VehicleHistoryStore.cs` (merged tree identical to the
+  wave commit) and pushed to `origin/main`.
 - **Live matrix (partial, stopped per user order):** cold/second launch, Now, Plan, Log and Car passed on
   the 07:10 artifacts binary; tray/compact, graph hover, timed crash-watch and deep Settings were not
   executed. That matrix found two defects, both fixed code-side with tests: invisible status text from
