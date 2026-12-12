@@ -1,5 +1,6 @@
 using Hisingen.App.Platform;
 using Hisingen.App.Views;
+using Hisingen.App.Views.History;
 using Hisingen.App.Views.Settings;
 using Hisingen.Domain;
 using Hisingen.Persistence.Auth;
@@ -201,5 +202,30 @@ public sealed class KnownGapRegressionTests
         }
 
         throw new FileNotFoundException(string.Join('/', parts));
+    }
+}
+
+[TestClass]
+public sealed class ScorerFindingRegressionTests
+{
+    [TestMethod]
+    [DataRow(ClockCycle.TwelveHour, "h:mm tt")]
+    [DataRow(ClockCycle.TwentyFourHour, "HH:mm")]
+    public void ChartReadoutUsesTheReadersHourCycle(ClockCycle clock, string pattern)
+    {
+        var previous = HistoryChartRendering.DisplayClock;
+        var zone = HistoryChartRendering.DisplayZone;
+        try
+        {
+            HistoryChartRendering.DisplayClock = clock;
+            HistoryChartRendering.DisplayZone = TimeZoneInfo.Utc;
+            var at = new DateTimeOffset(2026, 12, 12, 17, 5, 0, TimeSpan.Zero);
+            StringAssert.EndsWith(HistoryChartRendering.ReadoutTime(at), at.ToString(pattern));
+        }
+        finally
+        {
+            HistoryChartRendering.DisplayClock = previous;
+            HistoryChartRendering.DisplayZone = zone;
+        }
     }
 }

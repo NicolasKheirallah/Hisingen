@@ -817,8 +817,7 @@ public sealed class HistoryChart : Canvas
 
     private string ReadoutPrefix(HistoryChartPoint point) =>
         point.Timestamp is { } timestamp
-            ? HistoryChartRendering.InZone(timestamp, HistoryChartRendering.DisplayZone)
-                .ToString("g", System.Globalization.CultureInfo.CurrentCulture)
+            ? HistoryChartRendering.ReadoutTime(timestamp)
             : spec!.FormatX(point.X);
 
     private void HideCursor()

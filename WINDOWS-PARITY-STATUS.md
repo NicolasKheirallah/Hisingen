@@ -160,7 +160,7 @@ providers PASS (deterministic), changelog/docs PASS.
 | Check | Result |
 | --- | --- |
 | Release x64 build via `validate-ci.ps1 -Unsigned` (fixture configuration) | 0 warnings, 0 errors; ARM64 app compile also 0/0 |
-| App tests | 796/796 passed |
+| App tests | 798/798 passed |
 | Domain tests | 1019/1019 passed |
 | Persistence tests | 1705 passed, 5 skipped (4 live probes + Volvo interactive probe, inconclusive without live code vars), 0 failed |
 | Changelog fragments | 321 assembled into `## [3.1.3] - 2026-12-11`; 12 pending in `changelog.d/` (11 Windows, 1 other-writer Home Assistant); checker OK |
@@ -195,14 +195,14 @@ providers PASS (deterministic), changelog/docs PASS.
   stays raw English.
 - **REL-01 PASS, now executed locally:** `.github/workflows/windows.yml` runs `validate-ci.ps1 -Unsigned`,
   which runs the fixture build, `dotnet format --verify-no-changes`, all three test assemblies
-  including `Hisingen.App.Tests` at enforced succeeded-test floors (App 796, Domain 1019,
+  including `Hisingen.App.Tests` at enforced succeeded-test floors (App 798, Domain 1019,
   Persistence 1705), executes the P0 parity gate (55/216) against the just-built binaries, publishes
   the x64 standalone package (help/launch smoke passed) and compiles the app for ARM64. The ARM64
   step restores/builds `Hisingen.App.csproj` only: the x64-only test projects' lock files carry no
   win-arm64 RID, so a whole-solution ARM64 locked restore fails NU1004. A full local
   `validate-ci.ps1 -Unsigned` run exited 0 on the 2026-12-11 07:10 tree; on the final tree the
   identical sequence minus publish/launch-smoke (stopped per user live-testing order) passes:
-  build 0/0, format clean, App 796, Domain 1019, Persistence 1705+5 skipped, parity 55/216,
+  build 0/0, format clean, App 798, Domain 1019, Persistence 1705+5 skipped, parity 55/216,
   ARM64 build 0/0, SBOM generated. The hosted run is REL-02 (green, run 48834939557).
 - **REL-02 PASS:** hosted `windows.yml` dispatch run 48834939557 completed **success** on `b9e556be`
   (2026-12-11; manual dispatch, so the push-triggered auto-release chain was not engaged). Earlier

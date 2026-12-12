@@ -1,4 +1,5 @@
 using Hisingen.App.Platform;
+using Hisingen.Domain;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -537,6 +538,17 @@ internal static class HistoryChartRendering
     /// convert before printing a time, matching the lists beside them.
     /// </summary>
     public static TimeZoneInfo? DisplayZone { get; set; }
+
+    /// <summary>The reader's hour cycle, so chart readouts match the lists.</summary>
+    public static ClockCycle DisplayClock { get; set; } = ClockCycle.TwentyFourHour;
+
+    public static string ReadoutTime(DateTimeOffset timestamp)
+    {
+        var local = InZone(timestamp, DisplayZone);
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        var clock = DisplayClock == ClockCycle.TwelveHour ? "h:mm tt" : "HH:mm";
+        return local.ToString("d", culture) + " " + local.ToString(clock, culture);
+    }
 
     /// <summary>An instant in the given zone; unchanged when there is none.</summary>
     public static DateTimeOffset InZone(DateTimeOffset instant, TimeZoneInfo? zone) =>

@@ -175,10 +175,9 @@ public sealed partial class LogPage
         panel.Children.Add(odometer);
         panel.Children.Add(station);
         panel.Children.Add(note);
-        var result = await ShowEditorResultAsync(Text("LogEditFuelTitle", "Edit fill-up"), panel);
-        if (result == ContentDialogResult.None
-            || (result == ContentDialogResult.Secondary && !await ConfirmEntryDeleteAsync(
-                Text("LogFuelDeleteTitle", "Delete this fill-up?"))))
+        var result = await ShowEditorUntilSettledAsync(
+            Text("LogEditFuelTitle", "Edit fill-up"), panel, Text("LogFuelDeleteTitle", "Delete this fill-up?"));
+        if (result == ContentDialogResult.None)
         {
             return;
         }
@@ -339,10 +338,9 @@ public sealed partial class LogPage
         panel.Children.Add(odometer);
         panel.Children.Add(cost);
         panel.Children.Add(note);
-        var result = await ShowEditorResultAsync(Text("LogEditMaintenanceTitle", "Edit maintenance"), panel);
-        if (result == ContentDialogResult.None
-            || (result == ContentDialogResult.Secondary && !await ConfirmEntryDeleteAsync(
-                Text("LogMaintenanceDeleteTitle", "Delete this maintenance entry?"))))
+        var result = await ShowEditorUntilSettledAsync(
+            Text("LogEditMaintenanceTitle", "Edit maintenance"), panel, Text("LogMaintenanceDeleteTitle", "Delete this maintenance entry?"));
+        if (result == ContentDialogResult.None)
         {
             return;
         }
@@ -426,7 +424,24 @@ public sealed partial class LogPage
             dialog.SecondaryButtonText = Text("LogEditDelete", "Delete");
         }
 
-        return await dialog.ShowAsync();
+        var result = await dialog.ShowAsync();
+        // Release the fields so the same ones can be shown again with what was typed.
+        ((ScrollViewer)dialog.Content).Content = null;
+        return result;
+    }
+
+    /// <summary>Backing out of the delete confirmation returns to the editor, edits intact.</summary>
+    private async Task<ContentDialogResult> ShowEditorUntilSettledAsync(
+        string title, UIElement content, string deleteTitle)
+    {
+        while (true)
+        {
+            var result = await ShowEditorResultAsync(title, content);
+            if (result != ContentDialogResult.Secondary || await ConfirmEntryDeleteAsync(deleteTitle))
+            {
+                return result;
+            }
+        }
     }
 
     /// <summary>Delete is a second dialog so one press in the editor cannot remove a record.</summary>
