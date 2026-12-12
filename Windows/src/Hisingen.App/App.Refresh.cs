@@ -28,6 +28,8 @@ using Hisingen.Persistence.Trips;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Net.Http;
 using System.Net.NetworkInformation;
 using Windows.Graphics;
@@ -54,6 +56,24 @@ public sealed partial class App
     // Plain-drop single-flight for the manual bypass below: while one bypass pass runs,
     // further manual requests spawn nothing (the scheduled path has its own single-flight).
     private readonly SingleFlightGate manualRefreshGate = new();
+
+    // Present gate (agent 135): the fingerprint of the last snapshot PresentCurrent actually
+    // presented, and that snapshot itself. Both are touched only on the UI thread
+    // (PresentCurrent is enqueued there, and the window-activation invalidation below is
+    // raised there), so no lock is needed. A null fingerprint forces the next present.
+    private string? lastPresentFingerprint;
+    private ShellSnapshot? lastPresentGateSnapshot;
+
+    /// <summary>
+    /// Forgets the last presented fingerprint so the next refresh projects and presents in
+    /// full. Called when the window is shown/activated again: whatever was skipped while it
+    /// was hidden must be on screen now, not at the next minute rollover.
+    /// </summary>
+    internal void InvalidatePresentGate()
+    {
+        lastPresentFingerprint = null;
+        lastPresentGateSnapshot = null;
+    }
 
     private void StartRefreshSchedule()
     {
@@ -160,9 +180,58 @@ public sealed partial class App
                 }
 
                 var previous = lastSnapshot;
-                var snapshot = Project(result, previous is not null && ReferenceEquals(previous.Result, result)
-                    ? previous.History : refreshedHistory);
+                var historyForPresent = previous is not null && ReferenceEquals(previous.Result, result)
+                    ? previous.History : refreshedHistory;
+
+                // Present gate (agent 135): when everything a projection consumes is unchanged
+                // since the last Refresh present — reading values (reportedAt included, fetch
+                // stamps excluded), history content, fleet generation, feature/format/preference
+                // probes and every enrich output — projecting and presenting again would only
+                // re-render the same snapshot, which is the residual idle UI cost. The loading
+                // copy published at the start of this refresh is the one intervening present
+                // allowed: it changes nothing but IsLoading, so the skip clears that flag
+                // through the window surface alone. Any other intervening present (settings,
+                // failure, image, history) fails the reference check and presents in full, and
+                // a null fingerprint (over budget or a failed probe) always presents. The
+                // fingerprint carries the current minute, so ages still advance at least once
+                // a minute and time-based notices are evaluated then. Snapshot notifications
+                // are skipped with the present: the reading values they compare are unchanged
+                // by construction, and time-based conditions are re-evaluated at the next
+                // present. The result-level refresh notice and the settings account list are
+                // still published, as before.
+                var fingerprint = BuildPresentFingerprint(result, historyForPresent);
+                if (!ShouldPresent(lastPresentFingerprint, fingerprint)
+                    && previous is not null
+                    && lastPresentGateSnapshot is not null
+                    && (ReferenceEquals(previous, lastPresentGateSnapshot) || previous.Now.IsLoading))
+                {
+                    if (previous.Now.IsLoading)
+                    {
+                        var cleared = previous with { Now = previous.Now with { IsLoading = false } };
+                        Volatile.Write(ref publishedSnapshot, cleared);
+                        lastPresentGateSnapshot = cleared;
+                        window?.PresentSession(cleared);
+                    }
+
+                    try
+                    {
+                        StartupLog.Info("present-gate", "skipped unchanged present");
+                    }
+                    catch (Exception)
+                    {
+                        // Gate diagnostics must never change presentation behavior.
+                    }
+
+                    PublishRefreshNotice(result);
+                    window?.UpdateSettingsAccounts(accounts?.Accounts ?? Array.Empty<ConnectedAccount>(),
+                        providers?.Fleet.Vehicles ?? Array.Empty<FleetVehicle>());
+                    return;
+                }
+
+                var snapshot = Project(result, historyForPresent);
                 Present(snapshot);
+                lastPresentFingerprint = fingerprint;
+                lastPresentGateSnapshot = snapshot;
                 PublishRefreshNotice(result);
                 PublishSnapshotNotifications(snapshot);
                 window?.UpdateSettingsAccounts(accounts?.Accounts ?? Array.Empty<ConnectedAccount>(),
@@ -345,6 +414,130 @@ public sealed partial class App
             ShowRefreshFailure();
             return RefreshOutcome.Failed();
         }
+    }
+
+    /// <summary>Node budget for one present fingerprint. History lists are the large input;
+    /// the budget stays far above a realistic history while still refusing a runaway graph.</summary>
+    internal const int PresentFingerprintNodeBudget = 4_000_000;
+
+    /// <summary>
+    /// Fingerprints everything <see cref="Project"/> consumes beyond the result and history it
+    /// is handed, plus the current minute: the fleet generation, the enabled feature set, the
+    /// format policy, composition, rate policy and fixed price, privacy and sign-in probes,
+    /// and each enrich output (weather record, planner price slots, parking address, the home
+    /// charger view model exactly as Project builds it, the command-capability sets, pending
+    /// receipts, provider car data and the car image URI). Fetch stamps
+    /// (<c>FetchedAt</c>/<c>CheckedAt</c>) are excluded by <see cref="ContentFingerprint"/>, so
+    /// re-fetching the same vehicle report fingerprints identically, while a new reportedAt
+    /// value in the reading always changes the fingerprint. Returns null when a probe fails or
+    /// the node budget is exceeded, which the gate treats as "always present".
+    /// </summary>
+    private string? BuildPresentFingerprint(SessionRefreshResult result, ShellHistoryData history)
+    {
+        try
+        {
+            var scope = result.Scope;
+            var selected = providers?.Fleet.Selected;
+            var modelName = selected is { } vehicle && vehicle.Scope == scope
+                ? VehicleDisplayName(vehicle) : null;
+            object? parking = scope is not null
+                && nowParkingAddresses.TryGetValue(scope, out var savedParking) ? savedParking : null;
+            var probes = new object?[]
+            {
+                providers?.Fleet.Generation ?? -1L,
+                scope,
+                EnabledFeaturesOf(),
+                PrivacyRedactionEnabled,
+                AppDisplayPreferences.CreateFormatPolicy(preferences),
+                TryGetPreference(TabLayoutSection.CompositionKey, string.Empty),
+                CurrentRatePolicy(),
+                TryGetPreference(PreferenceKeys.ElectricityPricePerKwh, 0d),
+                TryGetPreference(PreferenceKeys.ElectricityCurrencySymbol, "SEK"),
+                IsSignedIn(),
+                shell?.ReducedMotion ?? false,
+                nowWeather,
+                PlannerMarketSlots(),
+                PriceSlotsAreAllIn,
+                parking,
+                HomeChargerViewModelOf(scope, modelName, DateTimeOffset.UtcNow),
+                CapabilityProbe(scope),
+                scope is null ? null : NowReceiptsOf(scope),
+                CarDataOf(scope),
+                CarImageOf(scope)?.AbsoluteUri,
+            };
+            return PresentFingerprint(result, history, DateTimeOffset.UtcNow, probes);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The present-gate fingerprint of one projection input set: the current minute, the
+    /// refresh result and history by content, then each probe by content, hashed to a short
+    /// stable string. Returns null over budget or on any failure, so callers fail open to
+    /// presenting exactly as they did before the gate existed.
+    /// </summary>
+    internal static string? PresentFingerprint(
+        SessionRefreshResult result, ShellHistoryData history, DateTimeOffset nowUtc,
+        IReadOnlyList<object?> probes, int budget = PresentFingerprintNodeBudget)
+    {
+        try
+        {
+            var builder = new StringBuilder();
+            builder.Append("minute:").Append(nowUtc.UtcTicks - nowUtc.UtcTicks % TimeSpan.TicksPerMinute);
+            if (!ContentFingerprint.Append(builder, result, 0, ref budget)
+                || !ContentFingerprint.Append(builder, history, 0, ref budget))
+            {
+                return null;
+            }
+
+            foreach (var probe in probes)
+            {
+                if (!ContentFingerprint.Append(builder, probe, 0, ref budget))
+                {
+                    return null;
+                }
+            }
+
+            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString())));
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Whether a present must run: always when either fingerprint is missing (nothing was
+    /// presented yet, or the new one could not be built), and whenever the fingerprint moved.
+    /// </summary>
+    internal static bool ShouldPresent(string? lastFingerprint, string? fingerprint) =>
+        lastFingerprint is null || fingerprint is null
+        || !string.Equals(lastFingerprint, fingerprint, StringComparison.Ordinal);
+
+    /// <summary>
+    /// The command-capability probe for the present fingerprint: the scope and the supported
+    /// command set only. The snapshot stamp is deliberately excluded — a re-read of the same
+    /// capabilities must not look like new content — while the executability expiry it governs
+    /// is bounded by the fingerprint's minute bucket.
+    /// </summary>
+    private object? CapabilityProbe(TripHistoryScope? scope)
+    {
+        if (scope is null)
+        {
+            return null;
+        }
+
+        if (scope.Provider == ProviderRegistry.PolestarProviderName)
+        {
+            return polestarCommandCapabilities is { } cached && cached.Scope == scope
+                ? (cached.Scope, cached.Profile) : null;
+        }
+
+        return volvoCommandCapabilities is { } volvo && volvo.Scope == scope
+            ? (volvo.Scope, volvo.Commands) : null;
     }
 
     /// <summary>

@@ -282,6 +282,19 @@ public sealed partial class TabLayoutSection : UserControl
 
     private async void OnDeleteTabClick(object sender, RoutedEventArgs e)
     {
+        try
+        {
+            await OnDeleteTabClickCoreAsync(sender, e);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-delete-tab-click", exception,
+                () => ShowStatus(Localized("TabLayout.ActionFailed", "That did not finish. Your tabs were not changed. Details are in the log.")));
+        }
+    }
+
+    private async Task OnDeleteTabClickCoreAsync(object sender, RoutedEventArgs e)
+    {
         if (editor is not { } current || loadFailed || selectedTab.CustomId is not { } id)
         {
             return;
@@ -348,6 +361,19 @@ public sealed partial class TabLayoutSection : UserControl
     }
 
     private async void OnRenameTabClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await OnRenameTabClickCoreAsync(sender, e);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-rename-tab-click", exception,
+                () => ShowStatus(Localized("TabLayout.ActionFailed", "That did not finish. Your tabs were not changed. Details are in the log.")));
+        }
+    }
+
+    private async Task OnRenameTabClickCoreAsync(object sender, RoutedEventArgs e)
     {
         if (editor is not { } current || loadFailed || selectedTab.CustomId is not { } id
             || current.Composition.CustomTab(id) is not { } tab)
@@ -448,6 +474,19 @@ public sealed partial class TabLayoutSection : UserControl
     }
 
     private async void OnCardOptionsClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await OnCardOptionsClickCoreAsync(sender, e);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-card-options-click", exception,
+                () => ShowStatus(Localized("TabLayout.ActionFailed", "That did not finish. Your tabs were not changed. Details are in the log.")));
+        }
+    }
+
+    private async Task OnCardOptionsClickCoreAsync(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { Tag: TabCardRow row }
             || editor is not { } current || loadFailed || store is not { } preferences)

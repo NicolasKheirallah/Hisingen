@@ -116,7 +116,7 @@ public sealed partial class App
             compactPanel?.UpdateRequested += () =>
                 Enqueue(() => _ = CheckForUpdateFromTrayAsync(main, updater, showExpanded: true));
             compactPanel?.SetUpdateAvailable(UpdateNoticeShown);
-            _ = CheckForTrayUpdateStateAsync(updater, explicitCheck: false);
+            AsyncFaults.FireAndForget("check-for-tray-update-state", () => CheckForTrayUpdateStateAsync(updater, explicitCheck: false));
         }
     }
 

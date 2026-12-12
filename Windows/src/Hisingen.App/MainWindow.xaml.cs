@@ -273,11 +273,14 @@ public sealed partial class MainWindow : Window
                 // Ambient motion belongs to the focused window; an inactive window is not a
                 // reason to keep animating. Minimized and merely unfocused both stop it.
                 FindPage<NowPage>()?.SetAmbientMotionAllowed(false);
+                UpdateWindowMotion(active: false);
                 WindowDeactivated?.Invoke();
             }
             else
             {
                 FindPage<NowPage>()?.SetAmbientMotionAllowed(true);
+                UpdateWindowMotion(shown: true, active: true);
+                FlushHiddenPresent();
                 WindowActivated?.Invoke();
                 UpdateTrayStatus();
             }

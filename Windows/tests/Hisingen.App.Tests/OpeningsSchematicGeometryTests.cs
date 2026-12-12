@@ -102,7 +102,11 @@ public sealed class OpeningsSchematicGeometryTests
         StringAssert.Contains(schematic, "if (!anyReported)");
         StringAssert.Contains(schematic, "NowOpeningsPresentation.IsOpen");
         StringAssert.Contains(schematic, "AutomationProperties.SetName(view,");
-        StringAssert.Contains(schematic, "MaxWidth = 340");
+        // Agent 134: the Viewbox stretches Uniform to the card width (no 340 cap), so the
+        // fixed 260x92 canvas fills its card instead of sitting small inside it.
+        StringAssert.Contains(schematic, "HorizontalAlignment = HorizontalAlignment.Stretch");
+        Assert.IsFalse(schematic.Contains("MaxWidth = 340", StringComparison.Ordinal),
+            "The schematic is capped below card width again.");
         StringAssert.Contains(schematic, "Width = 260");
         StringAssert.Contains(schematic, "Height = 92");
 

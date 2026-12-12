@@ -14,8 +14,12 @@ using ShapePath = Microsoft.UI.Xaml.Shapes.Path;
 namespace Hisingen.App.Views.Controls;
 
 /// <summary>
-/// The car picture: the downloaded render when there is one, otherwise the outline of a Polestar
-/// 2, 3 or 4. The outline paths come from the same SVG files the macOS app ships and take the
+/// The car picture: the downloaded render when there is one, otherwise the model's outline.
+/// A reported model with no Polestar outline of its own (every Volvo, Polestar 1/5/6 and any
+/// other name) falls back to the outline its openings-schematic spec selects — the Polestar 2
+/// silhouette macOS draws for every other model — so the hero is never blank for a known car.
+/// No model name at all (the Car page's interior placeholder, or a hidden picture) still draws
+/// nothing. The outline paths come from the same SVG files the macOS app ships and take the
 /// theme's muted ink, so they follow light, dark and high contrast. It fills whatever its parent
 /// gives it, and collapses when there is neither a render nor an outline.
 /// </summary>
@@ -70,6 +74,16 @@ public sealed class CarArtwork : UserControl
 
     private string? drawnKey;
 
+    /// <summary>
+    /// A draw was requested while this artwork had no size to draw into (not loaded yet, or an
+    /// explicitly sized box inside a collapsed parent). It flushes on the first SizeChanged
+    /// that gives the sized dimensions a non-zero extent. The Car page's openings section
+    /// carries all three model schematic grids in XAML and only the selected spec's grid is
+    /// visible, so the other two artworks used to parse their SVG outlines and materialize
+    /// geometries on every page load for a drawing nobody could see.
+    /// </summary>
+    private bool drawPending;
+
     public static readonly DependencyProperty ModelNameProperty = DependencyProperty.Register(
         nameof(ModelName), typeof(string), typeof(CarArtwork),
         new PropertyMetadata(null, (sender, _) => ((CarArtwork)sender).Draw()));
@@ -84,6 +98,59 @@ public sealed class CarArtwork : UserControl
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         VerticalContentAlignment = VerticalAlignment.Stretch;
         Visibility = Visibility.Collapsed;
+        SizeChanged += OnArtworkSizeChanged;
+        Loaded += (_, _) =>
+        {
+            if (drawPending && IsSizedForDraw(Width, Height, ActualWidth, ActualHeight))
+            {
+                drawPending = false;
+                Draw();
+            }
+        };
+    }
+
+    private void OnArtworkSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (drawPending && IsSizedForDraw(Width, Height, ActualWidth, ActualHeight))
+        {
+            drawPending = false;
+            Draw();
+        }
+    }
+
+    /// <summary>
+    /// True when the dimensions this artwork was explicitly sized with have a non-zero actual
+    /// extent. An auto-sized artwork (both NaN) is sized by any non-zero extent: its size
+    /// comes from its content, so reporting it ready lets the pending draw create that content.
+    /// </summary>
+    internal static bool IsSizedForDraw(double width, double height, double actualWidth, double actualHeight)
+    {
+        var explicitWidth = !double.IsNaN(width);
+        var explicitHeight = !double.IsNaN(height);
+        return (actualWidth > 0 || actualHeight > 0)
+            && (!explicitWidth || actualWidth > 0)
+            && (!explicitHeight || actualHeight > 0);
+    }
+
+    /// <summary>
+    /// True when a draw must wait for layout: always before the artwork is loaded, and after
+    /// that only for an explicitly sized artwork whose actual extent is still zero (collapsed
+    /// parent). A loaded auto-sized artwork draws at once, exactly as before this deferral.
+    /// </summary>
+    internal static bool ShouldDeferDraw(
+        bool isLoaded, double width, double height, double actualWidth, double actualHeight)
+    {
+        if (!isLoaded)
+        {
+            return true;
+        }
+
+        if (double.IsNaN(width) && double.IsNaN(height))
+        {
+            return false;
+        }
+
+        return !IsSizedForDraw(width, height, actualWidth, actualHeight);
     }
 
     /// <summary>The downloaded render, or null while there is none.</summary>
@@ -107,14 +174,50 @@ public sealed class CarArtwork : UserControl
     internal static string DrawKey(Uri? image, string? modelName) =>
         (image?.AbsoluteUri ?? string.Empty) + "\u001f" + (modelName ?? string.Empty);
 
+    /// <summary>
+    /// The outline asset a reported model name draws when there is no usable render: the
+    /// model's own Polestar asset when it has one, otherwise the asset its openings-schematic
+    /// spec selects (<see cref="OpeningsSchematicSpecs.ForModel"/> maps every other model —
+    /// Volvo included — to the Polestar 2 spec). A missing or blank model name selects
+    /// nothing, so the Car page's interior placeholder and a switched-off picture keep
+    /// drawing no exterior outline. Pure seam for the hero-fallback tests.
+    /// </summary>
+    internal static string? OutlineAssetFor(string? modelName)
+    {
+        if (string.IsNullOrWhiteSpace(modelName))
+        {
+            return null;
+        }
+
+        if (PolestarOutlines.AssetFor(modelName) is { } own)
+        {
+            return own;
+        }
+
+        var artworkName = OpeningsSchematicSpecs.Geometry(
+            OpeningsSchematicSpecs.ForModel(modelName)).ArtworkModelName;
+        return PolestarOutlines.AssetFor(artworkName);
+    }
+
     private void Draw()
     {
         var key = DrawKey(Image, ModelName);
         if (string.Equals(key, drawnKey, StringComparison.Ordinal))
         {
+            drawPending = false;
             return;
         }
 
+        if (ShouldDeferDraw(IsLoaded, Width, Height, ActualWidth, ActualHeight))
+        {
+            // No size to draw into yet. The key is deliberately not recorded: the flush on
+            // SizeChanged re-runs Draw and compares again, and a collapsed artwork must not
+            // report itself drawn when its spec grid becomes visible with a new model.
+            drawPending = true;
+            return;
+        }
+
+        drawPending = false;
         drawnKey = key;
         Content = null;
         Visibility = Visibility.Collapsed;
@@ -142,7 +245,7 @@ public sealed class CarArtwork : UserControl
     {
         Content = null;
         Visibility = Visibility.Collapsed;
-        if (PolestarOutlines.AssetFor(ModelName) is not { } asset)
+        if (OutlineAssetFor(ModelName) is not { } asset)
         {
             return;
         }
@@ -163,10 +266,9 @@ public sealed class CarArtwork : UserControl
 
             var (width, height, paths) = outline;
             var canvas = new Canvas { Width = width, Height = height };
-            var ink = Application.Current.Resources["HisingenMutedBrush"] as Brush;
             foreach (var geometry in MaterializeGeometries(paths, CreateGeometry))
             {
-                canvas.Children.Add(new ShapePath { Data = geometry, Fill = ink });
+                canvas.Children.Add(OutlineShape(geometry));
             }
 
             Content = new Viewbox { Child = canvas, Stretch = Stretch.Uniform };
@@ -181,6 +283,32 @@ public sealed class CarArtwork : UserControl
             {
                 StartupLog.Write("car-outline", exception);
             }
+        }
+    }
+
+    /// <summary>
+    /// The outline's ink as a theme resource, so a Light, Dark or High Contrast change repaints
+    /// the drawing in place. A brush read once from the application resources went stale at the
+    /// first theme change and, before the palette was applied, resolved to no brush at all and
+    /// drew an invisible outline.
+    /// </summary>
+    private const string OutlineShapeMarkup =
+        "<Path xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" "
+        + "Fill=\"{ThemeResource HisingenMutedBrush}\" />";
+
+    private static ShapePath OutlineShape(Geometry geometry)
+    {
+        try
+        {
+            var shape = (ShapePath)XamlReader.Load(OutlineShapeMarkup);
+            shape.Data = geometry;
+            return shape;
+        }
+        catch (Exception)
+        {
+            // The resource is not parseable yet (palette not applied): draw with the live
+            // fallback colour rather than a shape with no fill.
+            return new ShapePath { Data = geometry, Fill = ThemeFallbackColors.Brush("HisingenMutedBrush") };
         }
     }
 

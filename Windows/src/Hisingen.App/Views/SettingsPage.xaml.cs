@@ -1572,6 +1572,19 @@ public sealed partial class SettingsPage : UserControl
 
     private async void OnResetClick(object sender, RoutedEventArgs e)
     {
+        try
+        {
+            await OnResetClickCoreAsync(sender, e);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-reset-click", exception,
+                () => viewModel.FailReset());
+        }
+    }
+
+    private async Task OnResetClickCoreAsync(object sender, RoutedEventArgs e)
+    {
         if (resetDialogOpen || !SettingsResetScope.HasTransferableKeys || XamlRoot is null)
         {
             return;
@@ -1626,8 +1639,9 @@ public sealed partial class SettingsPage : UserControl
             RebuildDestinationPanel();
             PreferencesChanged?.Invoke();
         }
-        catch (Exception)
+        catch (Exception exception)
         {
+            StartupLog.Write("settings-reset", exception);
             viewModel.FailReset();
         }
         finally

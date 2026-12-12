@@ -117,17 +117,17 @@ internal sealed class HomeChargingSection
         var connect = SettingsUi.Button(
             SettingsUi.Loc("Settings.HomeCharging.Connect", "Connect…"),
             SettingsUi.Loc("Settings.HomeCharging.ConnectHelp", "Validate the address and token, then discover chargers."));
-        connect.Click += (_, _) => _ = SendConnectAsync(forceStoredToken: false);
+        connect.Click += (_, _) => AsyncFaults.FireAndForget("send-connect", () => SendConnectAsync(forceStoredToken: false));
 
         reconnect = SettingsUi.Button(
             SettingsUi.Loc("Settings.HomeCharging.Reconnect", "Reconnect with saved token…"),
             SettingsUi.Loc("Settings.HomeCharging.ReconnectHelp", "Use the token already in protected storage."));
-        reconnect.Click += (_, _) => _ = SendConnectAsync(forceStoredToken: true);
+        reconnect.Click += (_, _) => AsyncFaults.FireAndForget("send-connect", () => SendConnectAsync(forceStoredToken: true));
 
         discover = SettingsUi.Button(
             SettingsUi.Loc("Settings.HomeCharging.Discover", "Refresh discovery…"),
             SettingsUi.Loc("Settings.HomeCharging.DiscoverHelp", "Ask the configured session for its charger list."));
-        discover.Click += (_, _) => _ = SendHomeAsync(SettingsHomeAssistantAction.RefreshDiscovery);
+        discover.Click += (_, _) => AsyncFaults.FireAndForget("send-home", () => SendHomeAsync(SettingsHomeAssistantAction.RefreshDiscovery));
 
         pair = SettingsUi.Button(
             SettingsUi.Loc("Settings.HomeCharging.Pair", "Pair charger…"),

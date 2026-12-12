@@ -11,6 +11,19 @@ public sealed partial class LogPage
     /// <summary>Adds a fill-up. Volume and price are entered in the reader's chosen fuel units.</summary>
     private async void OnAddFuelClick(object sender, RoutedEventArgs e)
     {
+        try
+        {
+            await OnAddFuelClickCoreAsync(sender, e);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-add-fuel-click", exception,
+                () => Notice(Text("LogActionFailed", "That did not finish. Nothing was changed. Details are in the log.")));
+        }
+    }
+
+    private async Task OnAddFuelClickCoreAsync(object sender, RoutedEventArgs e)
+    {
         var now = DateTimeOffset.Now;
         var date = new DatePicker
         {
@@ -70,6 +83,19 @@ public sealed partial class LogPage
 
     /// <summary>Edits or deletes one stored fill-up; the picker makes the target explicit.</summary>
     private async void OnEditFuelClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await OnEditFuelClickCoreAsync(sender, e);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-edit-fuel-click", exception,
+                () => Notice(Text("LogActionFailed", "That did not finish. Nothing was changed. Details are in the log.")));
+        }
+    }
+
+    private async Task OnEditFuelClickCoreAsync(object sender, RoutedEventArgs e)
     {
         var fills = context.FuelFills.OrderByDescending(fill => fill.Date).ToArray();
         if (fills.Length == 0)
@@ -178,6 +204,19 @@ public sealed partial class LogPage
 
     private async void OnAddMaintenanceClick(object sender, RoutedEventArgs e)
     {
+        try
+        {
+            await OnAddMaintenanceClickCoreAsync(sender, e);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-add-maintenance-click", exception,
+                () => Notice(Text("LogActionFailed", "That did not finish. Nothing was changed. Details are in the log.")));
+        }
+    }
+
+    private async Task OnAddMaintenanceClickCoreAsync(object sender, RoutedEventArgs e)
+    {
         var now = DateTimeOffset.Now;
         var date = new DatePicker { Header = Text("LogMaintenanceDate", "Date"), SelectedDate = now };
         var kind = MaintenanceKindBox(MaintenanceKind.Service);
@@ -221,6 +260,19 @@ public sealed partial class LogPage
     }
 
     private async void OnEditMaintenanceClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await OnEditMaintenanceClickCoreAsync(sender, e);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-edit-maintenance-click", exception,
+                () => Notice(Text("LogActionFailed", "That did not finish. Nothing was changed. Details are in the log.")));
+        }
+    }
+
+    private async Task OnEditMaintenanceClickCoreAsync(object sender, RoutedEventArgs e)
     {
         var entries = context.Maintenance.OrderByDescending(entry => entry.Date)
             .Where(entry => entry.Id is not null).ToArray();

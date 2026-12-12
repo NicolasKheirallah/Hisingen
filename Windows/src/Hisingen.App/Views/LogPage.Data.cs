@@ -324,37 +324,37 @@ public sealed partial class LogPage
             var builder = new StringBuilder();
             var now = DateTimeOffset.Now;
             builder.Append("minute:").Append(now.UtcTicks - now.UtcTicks % TimeSpan.TicksPerMinute).Append(';');
-            AppendList(builder, "samples", samples);
+            AppendList(builder, "log-samples", samples);
             AppendList(builder, "trips", trips);
             AppendList(builder, "sessions", sessions);
-            builder.Append("period:").Append(period).Append(";group:").Append(group);
-            builder.Append(";custom:").Append(customStart?.UtcTicks).Append('/').Append(customEnd?.UtcTicks);
-            builder.Append(";pages:").Append(tripPageSize).Append('/').Append(sessionPageSize);
-            builder.Append(";unreadable:").Append(storeUnreadable).Append(";loading:").Append(isLoading);
-            builder.Append(";retention:").Append(historyRetentionDays?.ToString(invariant) ?? "-");
-            builder.Append(";refcap:").Append(referenceCapacityKwh?.ToString("R", invariant) ?? "-");
-            builder.Append(";search:").Append(sessionSearch).Append('|').Append(tripSearch)
+            builder.Append("period:").Append(period).Append(';').Append("group:").Append(group);
+            builder.Append(';').Append("custom:").Append(customStart?.UtcTicks).Append('/').Append(customEnd?.UtcTicks);
+            builder.Append(';').Append("pages:").Append(tripPageSize).Append('/').Append(sessionPageSize);
+            builder.Append(';').Append("unreadable:").Append(storeUnreadable).Append(';').Append("loading:").Append(isLoading);
+            builder.Append(';').Append("retention:").Append(historyRetentionDays?.ToString(invariant) ?? "-");
+            builder.Append(';').Append("refcap:").Append(referenceCapacityKwh?.ToString("R", invariant) ?? "-");
+            builder.Append(';').Append("search:").Append(sessionSearch).Append('|').Append(tripSearch)
                 .Append('|').Append(placeFilter).Append('|').Append(monthFilter).Append('|')
                 .Append(timeFilter).Append('|').Append(peakFilter).Append('|').Append(activityFilter);
-            builder.Append(";sort:").Append(tripSort).Append(";granularity:").Append(distanceGranularity);
-            builder.Append(";hidden:").Append(hiddenTripIds.Count).Append(':');
+            builder.Append(';').Append("sort:").Append(tripSort).Append(';').Append("granularity:").Append(distanceGranularity);
+            builder.Append(';').Append("hidden:").Append(hiddenTripIds.Count).Append(':');
             foreach (var id in hiddenTripIds.OrderBy(candidate => candidate, StringComparer.Ordinal))
             {
                 builder.Append(id).Append(',');
             }
 
-            builder.Append(";purposes:").Append(tripPurposes.Count).Append(':');
+            builder.Append(';').Append("purposes:").Append(tripPurposes.Count).Append(':');
             foreach (var pair in tripPurposes.OrderBy(candidate => candidate.Key, StringComparer.Ordinal))
             {
                 builder.Append(pair.Key).Append('=').Append(pair.Value).Append(',');
             }
 
-            builder.Append(";vin:").Append(context.Vin).Append(";name:").Append(context.VehicleName);
-            builder.Append(";loc:").Append(context.LocationConsent).Append(";offline:").Append(context.Offline);
-            builder.Append(";stale:").Append(context.StaleReason).Append(";power:").Append(context.Powertrain);
-            builder.Append(";odo:").Append(context.OdometerKm?.ToString("R", invariant) ?? "-");
-            builder.Append(";conf:").Append(context.DataConfidenceNote);
-            builder.Append(";refreshedMinute:");
+            builder.Append(';').Append("vin:").Append(context.Vin).Append(';').Append("name:").Append(context.VehicleName);
+            builder.Append(';').Append("loc:").Append(context.LocationConsent).Append(';').Append("offline:").Append(context.Offline);
+            builder.Append(';').Append("stale:").Append(context.StaleReason).Append(';').Append("power:").Append(context.Powertrain);
+            builder.Append(';').Append("odo:").Append(context.OdometerKm?.ToString("R", invariant) ?? "-");
+            builder.Append(';').Append("conf:").Append(context.DataConfidenceNote);
+            builder.Append(';').Append("refreshedMinute:");
             if (context.LastRefreshAt is { } refreshedAt)
             {
                 builder.Append(refreshedAt.UtcTicks - refreshedAt.UtcTicks % TimeSpan.TicksPerMinute);
@@ -389,7 +389,7 @@ public sealed partial class LogPage
                 return null;
             }
 
-            builder.Append(";price:").Append(fallbackPricePerKwh.ToString("R", invariant))
+            builder.Append(';').Append("price:").Append(fallbackPricePerKwh.ToString("R", invariant))
                 .Append('|').Append(costCurrency).Append('|').Append(priceSlotsAreAllIn);
             AppendList(builder, "priceSlots", priceSlots);
             return builder.ToString();

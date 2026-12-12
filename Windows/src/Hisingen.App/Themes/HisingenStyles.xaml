@@ -20,11 +20,13 @@
             <SolidColorBrush x:Key="HisingenInkBrush" Color="#FF000000" />
             <SolidColorBrush x:Key="HisingenStudioBrush" Color="#FFEFEFEF" />
             <SolidColorBrush x:Key="HisingenLiveBrush" Color="#FFB5770F" />
+            <SolidColorBrush x:Key="HisingenLiveTextBrush" Color="#FF8F5C00" />
             <SolidColorBrush x:Key="HisingenMutedBrush" Color="#FF666666" />
             <SolidColorBrush x:Key="HisingenHairlineBrush" Color="#1F000000" />
             <SolidColorBrush x:Key="HisingenLiveOnBrush" Color="#FF000000" />
             <SolidColorBrush x:Key="HisingenLiveWashBrush" Color="#1FB5770F" />
             <SolidColorBrush x:Key="HisingenWarningBrush" Color="#FF8A4B08" />
+            <SolidColorBrush x:Key="HisingenWarningWashBrush" Color="#1F8A4B08" />
             <SolidColorBrush x:Key="HisingenCriticalBrush" Color="#FFB3261E" />
             <SolidColorBrush x:Key="HisingenChartPositiveBrush" Color="#FF15965F" />
             <SolidColorBrush x:Key="HisingenChartInfoBrush" Color="#FF063270" />
@@ -112,11 +114,13 @@
             <SolidColorBrush x:Key="HisingenInkBrush" Color="#FFFFFFFF" />
             <SolidColorBrush x:Key="HisingenStudioBrush" Color="#FF1A1A1A" />
             <SolidColorBrush x:Key="HisingenLiveBrush" Color="#FFE8A93A" />
+            <SolidColorBrush x:Key="HisingenLiveTextBrush" Color="#FFE8A93A" />
             <SolidColorBrush x:Key="HisingenMutedBrush" Color="#FFA3A3A3" />
             <SolidColorBrush x:Key="HisingenHairlineBrush" Color="#1FFFFFFF" />
             <SolidColorBrush x:Key="HisingenLiveOnBrush" Color="#FF000000" />
             <SolidColorBrush x:Key="HisingenLiveWashBrush" Color="#1FE8A93A" />
             <SolidColorBrush x:Key="HisingenWarningBrush" Color="#FFF0B429" />
+            <SolidColorBrush x:Key="HisingenWarningWashBrush" Color="#1FF0B429" />
             <SolidColorBrush x:Key="HisingenCriticalBrush" Color="#FFFF6B62" />
             <SolidColorBrush x:Key="HisingenChartPositiveBrush" Color="#FF37B862" />
             <SolidColorBrush x:Key="HisingenChartInfoBrush" Color="#FFFFFFFF" />
@@ -204,11 +208,13 @@
             <SolidColorBrush x:Key="HisingenInkBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <SolidColorBrush x:Key="HisingenStudioBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="HisingenLiveBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="HisingenLiveTextBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <SolidColorBrush x:Key="HisingenMutedBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <SolidColorBrush x:Key="HisingenHairlineBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <SolidColorBrush x:Key="HisingenLiveOnBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
             <SolidColorBrush x:Key="HisingenLiveWashBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="HisingenWarningBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="HisingenWarningWashBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="HisingenCriticalBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <SolidColorBrush x:Key="HisingenChartPositiveBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <SolidColorBrush x:Key="HisingenChartInfoBrush" Color="{ThemeResource SystemColorWindowTextColor}" />

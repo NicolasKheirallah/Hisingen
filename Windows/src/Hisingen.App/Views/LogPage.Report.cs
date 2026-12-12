@@ -73,6 +73,19 @@ public sealed partial class LogPage
 
     private async void OnReportCopyClick(object sender, RoutedEventArgs e)
     {
+        try
+        {
+            await OnReportCopyClickCoreAsync(sender, e);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-report-copy-click", exception,
+                () => Notice(Text("LogActionFailed", "That did not finish. Nothing was changed. Details are in the log.")));
+        }
+    }
+
+    private async Task OnReportCopyClickCoreAsync(object sender, RoutedEventArgs e)
+    {
         var input = BuildReportInput(CurrentReportPeriod);
         var (done, error) = await HistoryExportService.CopyAsync(
             VehiclePeriodReport.Text(input, ReportLabels()));

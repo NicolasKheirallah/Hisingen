@@ -209,9 +209,18 @@ public sealed partial class CommandReceiptCard : UserControl
     private static void OnReducedMotionChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
         ((CommandReceiptCard)d).UpdateMotion();
 
-    private void OnLoaded(object sender, RoutedEventArgs e) => UpdateMotion();
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        NowMotion.WindowMotionChanged -= UpdateMotion;
+        NowMotion.WindowMotionChanged += UpdateMotion;
+        UpdateMotion();
+    }
 
-    private void OnUnloaded(object sender, RoutedEventArgs e) => statusPulse?.Stop();
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        NowMotion.WindowMotionChanged -= UpdateMotion;
+        statusPulse?.Stop();
+    }
 
     /// <summary>The pending cue breathes only while motion is allowed; reduced motion keeps it still.</summary>
     private void UpdateMotion()
@@ -224,7 +233,7 @@ public sealed partial class CommandReceiptCard : UserControl
         }
 
         cue.Opacity = 1d;
-        if (ReducedMotion || !IsLoaded)
+        if (!NowMotion.AllowsContinuousMotion(ReducedMotion) || !IsLoaded)
         {
             return;
         }
@@ -264,7 +273,7 @@ public sealed partial class CommandReceiptCard : UserControl
         CommandReceiptState.Failed =>
             NowResources.Get("CommandReceiptFailed", "Text", "Command outcome not confirmed"),
         CommandReceiptState.Uncertain =>
-            NowResources.Get("QuickControlUnknown", "The command may have reached the car. Check the car before sending it again."),
+            NowResources.Get("CommandReceiptUncertain", "Text", "The command may have reached the car. Check the car before sending it again."),
         _ => NowResources.Get("CommandReceiptSent", "Text", "Command sent: waiting for the vehicle")
     };
 

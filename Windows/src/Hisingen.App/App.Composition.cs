@@ -600,7 +600,7 @@ public sealed partial class App
             packageUpdater = updater;
             if (updater is not null)
             {
-                _ = CheckForUpdateInBackgroundAsync(updater);
+                AsyncFaults.FireAndForget("check-for-update-in-background", () => CheckForUpdateInBackgroundAsync(updater));
             }
 
             LogStartupMilestone("startup-window-construct");
@@ -791,7 +791,7 @@ public sealed partial class App
             created.AccountSignedIn += (provider, account, polestarVin) =>
             {
                 accountPresent = true;
-                _ = ConnectAccountAsync(provider, account, polestarVin);
+                AsyncFaults.FireAndForget("connect-account", () => ConnectAccountAsync(provider, account, polestarVin));
             };
 
             // Start() freezes its onboarding decision from OnboardingComplete alone, before

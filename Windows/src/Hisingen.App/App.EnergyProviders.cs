@@ -80,7 +80,7 @@ public sealed partial class App
             };
             if (result.Succeeded)
             {
-                _ = RefreshEnergySettingsAsync();
+                AsyncFaults.FireAndForget("refresh-energy-settings", () => RefreshEnergySettingsAsync());
             }
 
             return result;
@@ -114,7 +114,7 @@ public sealed partial class App
 
                 if (isTibber)
                 {
-                    _ = RefreshEnergySettingsAsync();
+                    AsyncFaults.FireAndForget("refresh-energy-settings", () => RefreshEnergySettingsAsync());
                 }
                 return new(true, Localized("Settings.Electricity.ProviderDisconnected", "Disconnected."), []);
             }
@@ -198,7 +198,7 @@ public sealed partial class App
                     }
 
                     ClearEnergyPrices(EnergyPriceKinds.Tibber);
-                    _ = RefreshEnergySettingsAsync();
+                    AsyncFaults.FireAndForget("refresh-energy-settings", () => RefreshEnergySettingsAsync());
                 }
             }
 

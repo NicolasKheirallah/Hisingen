@@ -1,3 +1,4 @@
+using Hisingen.App.Platform;
 using System.Globalization;
 using Hisingen.Domain;
 using Microsoft.UI;
@@ -48,8 +49,17 @@ public sealed partial class NowChargingCard : UserControl
         CurveCanvas.PointerExited += OnCurvePointerExited;
         CurveCanvas.PointerCanceled += OnCurvePointerExited;
         CurveCanvas.KeyDown += OnCurveKeyDown;
-        Loaded += (_, _) => SyncPulse();
-        Unloaded += (_, _) => StopPulse();
+        Loaded += (_, _) =>
+        {
+            NowMotion.WindowMotionChanged -= SyncPulse;
+            NowMotion.WindowMotionChanged += SyncPulse;
+            SyncPulse();
+        };
+        Unloaded += (_, _) =>
+        {
+            NowMotion.WindowMotionChanged -= SyncPulse;
+            StopPulse();
+        };
     }
 
     public event RoutedEventHandler? OpenRequested;
@@ -106,7 +116,7 @@ public sealed partial class NowChargingCard : UserControl
 
         active = isActive;
         this.reducedMotion = reducedMotion;
-        var accent = Brush("HisingenLiveBrush", Windows.UI.Color.FromArgb(0xFF, 0xB5, 0x77, 0x0F));
+        var accent = Brush("HisingenLiveBrush", Colors.Goldenrod);
         var ink = Brush("HisingenInkBrush", Colors.Black);
         var muted = Brush("HisingenMutedBrush", Colors.Gray);
         var current = isStale ? muted : isActive ? accent : ink;
@@ -158,7 +168,25 @@ public sealed partial class NowChargingCard : UserControl
             TargetAfterColumn.Width = new GridLength(100d - mark, GridUnitType.Star);
         }
 
-        AutomationProperties.SetName(ProgressTrack, progressName);
+        AutomationProperties.SetName(ProgressTrack, ProgressAutomationName(
+            progressName, BatteryValue.Text, TargetValue.Text));
+    }
+
+    /// <summary>The track's reader name carries the reading, not only the word "progress".</summary>
+    internal static string ProgressAutomationName(string progressName, string? battery, string? target)
+    {
+        var parts = new List<string> { progressName };
+        if (!string.IsNullOrWhiteSpace(battery))
+        {
+            parts.Add(battery.Trim());
+        }
+
+        if (!string.IsNullOrWhiteSpace(target))
+        {
+            parts.Add(target.Trim());
+        }
+
+        return string.Join(", ", parts);
     }
 
     private void ApplyMetrics(IReadOnlyList<NowChargingMetric> metrics, bool summary)
@@ -243,6 +271,8 @@ public sealed partial class NowChargingCard : UserControl
 
     private void ApplyCurve(IReadOnlyList<NowChargingCurvePoint>? points)
     {
+        // A sample without a finite charge cannot be drawn or read out; it is dropped, never plotted at 0.
+        points = FiniteCurve(points);
         curve = points;
         orderedCurve = points?.OrderBy(point => point.At).ToArray();
         curveScrubIndex = -1;
@@ -272,6 +302,12 @@ public sealed partial class NowChargingCard : UserControl
         DrawCurve();
     }
 
+    internal static IReadOnlyList<NowChargingCurvePoint>? FiniteCurve(
+        IReadOnlyList<NowChargingCurvePoint>? points) =>
+        points is null || points.All(point => double.IsFinite(point.BatteryPercentage))
+            ? points
+            : points.Where(point => double.IsFinite(point.BatteryPercentage)).ToArray();
+
     private void DrawCurve()
     {
         CurveCanvas.Children.Clear();
@@ -291,7 +327,7 @@ public sealed partial class NowChargingCard : UserControl
         var span = Math.Max(1d, (end - start).TotalSeconds);
         var width = CurveCanvas.ActualWidth;
         var height = CurveCanvas.ActualHeight;
-        var stroke = Brush("HisingenLiveBrush", Windows.UI.Color.FromArgb(0xFF, 0xB5, 0x77, 0x0F));
+        var stroke = Brush("HisingenLiveBrush", Colors.Goldenrod);
         var polyline = new Polyline
         {
             Stroke = stroke,
@@ -521,13 +557,17 @@ public sealed partial class NowChargingCard : UserControl
         NowChargingMetric? metric)
     {
         panel.Visibility = metric is not null ? Visibility.Visible : Visibility.Collapsed;
-        value.Text = metric?.Value ?? string.Empty;
+        value.Text = FigureValue(metric?.Value);
         label.Text = metric?.Label ?? string.Empty;
     }
 
+    /// <summary>An empty reading is an unknown one: a dash, never a blank that reads as zero.</summary>
+    internal static string FigureValue(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? "\u2014" : value.Trim();
+
     private void SyncPulse()
     {
-        if (!active || reducedMotion || !NowMotion.AnimationsEnabled || !IsLoaded)
+        if (!active || !NowMotion.AllowsContinuousMotion(reducedMotion) || !IsLoaded)
         {
             StopPulse();
             return;
@@ -555,5 +595,5 @@ public sealed partial class NowChargingCard : UserControl
     private static Brush Brush(string key, Windows.UI.Color fallback) =>
         Application.Current.Resources.TryGetValue(key, out var value) && value is Brush brush
             ? brush
-            : new SolidColorBrush(fallback);
+            : ThemeFallbackColors.Brush(key, fallback);
 }

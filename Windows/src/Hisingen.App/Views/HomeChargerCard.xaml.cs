@@ -314,11 +314,14 @@ public sealed partial class HomeChargerCard : UserControl
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         AttachViewModel(ViewModel);
+        NowMotion.WindowMotionChanged -= UpdateMotion;
+        NowMotion.WindowMotionChanged += UpdateMotion;
         UpdateMotion();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        NowMotion.WindowMotionChanged -= UpdateMotion;
         if (observedViewModel is not null)
         {
             observedViewModel.PropertyChanged -= OnViewModelPropertyChanged;
@@ -367,7 +370,7 @@ public sealed partial class HomeChargerCard : UserControl
         }
 
         mark.Opacity = 1d;
-        if (ReducedMotion || !IsLoaded || !ViewModel.IsCharging)
+        if (!NowMotion.AllowsContinuousMotion(ReducedMotion) || !IsLoaded || !ViewModel.IsCharging)
         {
             return;
         }

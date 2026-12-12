@@ -787,7 +787,7 @@ internal sealed class CliCommandHost : IDisposable
                     continue;
                 }
 
-                _ = DispatchAsync(request);
+                AsyncFaults.FireAndForget("dispatch-cli-request", () => DispatchAsync(request));
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)

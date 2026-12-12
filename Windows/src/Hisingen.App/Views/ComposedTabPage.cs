@@ -85,6 +85,12 @@ namespace Hisingen.App.Views
         private ShellSnapshot? snapshot;
         private TabComposition composition = TabComposition.Default;
 
+        /// <summary>Cadence of the shell-snapshot poll while the host window is visible.</summary>
+        internal static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(4);
+
+        /// <summary>The poll runs only while the hosting window can be seen.</summary>
+        internal static bool ShouldPoll(bool hostVisible) => hostVisible;
+
         public ComposedTabPage()
         {
             cards = new StackPanel { Spacing = 12 };
@@ -102,9 +108,17 @@ namespace Hisingen.App.Views
             };
 
             refreshTimer = DispatcherQueue.CreateTimer();
-            refreshTimer.Interval = TimeSpan.FromSeconds(2);
+            refreshTimer.Interval = PollInterval;
             refreshTimer.IsRepeating = true;
-            refreshTimer.Tick += (_, _) => RefreshFromShell(force: false);
+            refreshTimer.Tick += (_, _) =>
+            {
+                // A hidden or minimized host has nothing to repaint; the next Loaded or
+                // visible tick catches up from the shell's current snapshot.
+                if (ShouldPoll(XamlRoot?.IsHostVisible ?? true))
+                {
+                    RefreshFromShell(force: false);
+                }
+            };
             Loaded += (_, _) =>
             {
                 RefreshFromShell(force: false);
@@ -851,7 +865,7 @@ namespace Hisingen.App
             if (lastNowSnapshot?.SelectedCarId is { } selected
                 && Application.Current is App app)
             {
-                _ = app.RequestNowChargerActionAsync(selected, action);
+                AsyncFaults.FireAndForget("request-now-charger-action", () => app.RequestNowChargerActionAsync(selected, action));
             }
         }
     }

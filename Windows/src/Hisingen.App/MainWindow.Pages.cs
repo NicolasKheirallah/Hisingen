@@ -740,6 +740,19 @@ public sealed partial class MainWindow
     /// dispatched through the same router, verifier and sink as a Now card or the tray.</summary>
     private async void ShowCommandPalette()
     {
+        try
+        {
+            await ShowCommandPaletteCoreAsync();
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("show-command-palette", exception,
+                () => ShowFailureNotice("show-command-palette", Localized("AsyncActionFailed", "That did not finish. Check the car's status before trying again. Details are in the log.")));
+        }
+    }
+
+    private async Task ShowCommandPaletteCoreAsync()
+    {
         if (onboardingActive || RootPanel.XamlRoot is not { } root)
         {
             return;
@@ -1010,7 +1023,7 @@ public sealed partial class MainWindow
                 OnRemoteAuthorizationRequested();
                 break;
             case NowReceiptAction.Undo when receipt?.ReceiptId is { } undoId:
-                _ = UndoReceiptAsync(undoId);
+                AsyncFaults.FireAndForget("undo-receipt", () => UndoReceiptAsync(undoId));
                 break;
             case NowReceiptAction.DismissFeedback:
                 ShowCommandNotice(null);

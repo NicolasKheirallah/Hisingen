@@ -574,9 +574,20 @@ public sealed partial class MainWindow
     {
         // Every show path funnels through here, including tray recovery and taskbar activation
         // that this file does not own: a stranded window is pulled back on screen as it appears.
-        if (args.DidVisibilityChange && sender.IsVisible)
+        if (args.DidVisibilityChange)
         {
-            EnsureWindowOnScreen();
+            UpdateWindowMotion(shown: sender.IsVisible);
+            if (sender.IsVisible)
+            {
+                EnsureWindowOnScreen();
+                // The pages skipped while hidden catch up once the show has been issued.
+                DispatcherQueue.TryEnqueue(FlushHiddenPresent);
+            }
+        }
+        else if (args.DidPresenterChange)
+        {
+            UpdateWindowMotion();
+            DispatcherQueue.TryEnqueue(FlushHiddenPresent);
         }
 
         if (!args.DidPositionChange && !args.DidSizeChange)

@@ -627,6 +627,19 @@ public sealed class RefreshScheduler : IDisposable
                 RequestRefreshLocked();
             }
         }
+        catch (Exception exception)
+        {
+            // This task is discarded by ArmLocked, so a fault here would otherwise go unobserved.
+            try
+            {
+                report?.Invoke(exception);
+            }
+            catch (Exception reportFailure)
+            {
+                System.Diagnostics.Debug.WriteLine(
+                    "RefreshScheduler: timer fault report failed (" + reportFailure.GetType().Name + ")");
+            }
+        }
         finally
         {
             // FireAsync owns the timer source from ArmLocked. Disposing under the

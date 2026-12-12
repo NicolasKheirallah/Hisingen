@@ -192,6 +192,19 @@ public sealed partial class LogPage
 
     private async void OnTripMapClick(object sender, RoutedEventArgs e)
     {
+        try
+        {
+            await OnTripMapClickCoreAsync(sender, e);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-trip-map-click", exception,
+                () => Notice(Text("LogActionFailed", "That did not finish. Nothing was changed. Details are in the log.")));
+        }
+    }
+
+    private async Task OnTripMapClickCoreAsync(object sender, RoutedEventArgs e)
+    {
         if (!context.LocationConsent
             || filteredTrips.FirstOrDefault(trip => trip.Id == selectedTripId) is not
             { StartLatitude: { } latitude, StartLongitude: { } longitude })

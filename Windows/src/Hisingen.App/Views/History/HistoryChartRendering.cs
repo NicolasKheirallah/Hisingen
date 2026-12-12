@@ -1,3 +1,4 @@
+using Hisingen.App.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -571,8 +572,7 @@ internal static class HistoryChartRendering
             // Drawing can run before a window applies the application theme.
         }
 
-        return new SolidColorBrush(
-            Windows.UI.Color.FromArgb(fallbackAlpha, 102, 102, 102));
+        return ThemeFallbackColors.Brush(key, fallbackAlpha);
     }
 
     private static TimeSpan? InferredTimeGap(IReadOnlyList<HistoryChartPoint> points)

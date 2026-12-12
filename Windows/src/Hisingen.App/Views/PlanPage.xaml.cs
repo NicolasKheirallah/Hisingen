@@ -4018,7 +4018,7 @@ public sealed partial class PlanPage : Page
             return;
         }
 
-        _ = OpenScheduleEditorAsync(ScheduleKind.Climate, null);
+        AsyncFaults.FireAndForget("open-schedule-editor", () => OpenScheduleEditorAsync(ScheduleKind.Climate, null));
     }
 
     private static string NotReported() =>
@@ -4410,11 +4410,11 @@ public sealed partial class PlanPage : Page
     }
 
     private void AddScheduleClick(object sender, RoutedEventArgs e) =>
-        _ = OpenScheduleEditorAsync(
+        AsyncFaults.FireAndForget("open-schedule-editor", () => OpenScheduleEditorAsync(
             scheduleAuthoring.Kinds.Contains(ScheduleKind.Departure)
                 ? ScheduleKind.Departure
                 : scheduleAuthoring.Kinds.FirstOrDefault(),
-            null);
+            null));
 
     private void RetryClick(object sender, RoutedEventArgs e)
     {
@@ -4437,11 +4437,11 @@ public sealed partial class PlanPage : Page
 
         if (row.IsEdit)
         {
-            _ = OpenScheduleEditorAsync(schedule.Kind, schedule);
+            AsyncFaults.FireAndForget("open-schedule-editor", () => OpenScheduleEditorAsync(schedule.Kind, schedule));
             return;
         }
 
-        _ = ShowDetailsAsync(schedule);
+        AsyncFaults.FireAndForget("show-details", () => ShowDetailsAsync(schedule));
     }
 
     /// <summary>
@@ -4555,7 +4555,7 @@ public sealed partial class PlanPage : Page
             return;
         }
 
-        _ = DispatchAsync(command, schedule);
+        AsyncFaults.FireAndForget("dispatch-plan-command", () => DispatchAsync(command, schedule));
     }
 
     private async Task DispatchAsync(PlanCommand command, PlanSchedule? schedule)

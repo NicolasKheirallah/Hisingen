@@ -132,10 +132,10 @@ internal sealed class LocalDataSection : IDisposable
             status.Text = SettingsUi.Loc("Settings.LocalData.StatsRefreshed",
                 "Database statistics refreshed.");
         };
-        vacuum.Click += (_, _) => _ = RunMaintenanceAsync(
-            SettingsBackupAction.Vacuum, actions);
-        checkpoint.Click += (_, _) => _ = RunMaintenanceAsync(
-            SettingsBackupAction.Checkpoint, actions);
+        vacuum.Click += (_, _) => AsyncFaults.FireAndForget("run-maintenance", () => RunMaintenanceAsync(
+            SettingsBackupAction.Vacuum, actions));
+        checkpoint.Click += (_, _) => AsyncFaults.FireAndForget("run-maintenance", () => RunMaintenanceAsync(
+            SettingsBackupAction.Checkpoint, actions));
 
         var buttons = new NowWrapPanel { Children = { refresh, vacuum, checkpoint } };
         panel.Children.Add(buttons);
@@ -322,8 +322,8 @@ internal sealed class LocalDataSection : IDisposable
         var json = SettingsUi.Button("JSON…", SettingsUi.Loc("Settings.LocalData.ExportJsonHelp",
             "Export the selected dataset as JSON."));
         Button[] actions = [csv, json];
-        csv.Click += (_, _) => _ = ExportAsync(HistoryExportFormat.Csv, actions);
-        json.Click += (_, _) => _ = ExportAsync(HistoryExportFormat.Json, actions);
+        csv.Click += (_, _) => AsyncFaults.FireAndForget("export", () => ExportAsync(HistoryExportFormat.Csv, actions));
+        json.Click += (_, _) => AsyncFaults.FireAndForget("export", () => ExportAsync(HistoryExportFormat.Json, actions));
         var buttons = new NowWrapPanel();
         buttons.Children.Add(csv);
         buttons.Children.Add(json);

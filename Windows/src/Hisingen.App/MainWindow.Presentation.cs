@@ -57,12 +57,40 @@ public sealed partial class MainWindow
         candidateScope is not null && lastScope == candidateScope
             && candidateFetchedAt is { } candidate && lastFetchedAt is { } last && candidate < last;
 
+    private bool presentGateWindowHooked;
+
+    /// <summary>
+    /// Subscribes once to window activation so the host's present gate (agent 135) forgets its
+    /// last fingerprint when the window is shown or restored: a present skipped while the
+    /// window was hidden must not leave that content stale on screen now that it is visible.
+    /// Lazily hooked from the first present because this partial class owns no constructor.
+    /// </summary>
+    private void EnsurePresentGateWindowHook()
+    {
+        if (presentGateWindowHooked)
+        {
+            return;
+        }
+
+        presentGateWindowHooked = true;
+        WindowActivated += OnWindowActivatedInvalidatesPresentGate;
+    }
+
+    private void OnWindowActivatedInvalidatesPresentGate()
+    {
+        if (Application.Current is App app)
+        {
+            app.InvalidatePresentGate();
+        }
+    }
+
     /// <summary>
     /// Applies the host's one projection to every read surface. No page derives a value from the
     /// reading here: a missing field stays null and draws as Unavailable.
     /// </summary>
     internal void PresentSession(ShellSnapshot snapshot)
     {
+        EnsurePresentGateWindowHook();
         try
         {
             var candidateScope = snapshot.Result.Scope;
@@ -121,31 +149,126 @@ public sealed partial class MainWindow
                 return;
             }
 
-            if (FindPage<NowPage>() is { } now)
+            // A window nobody can see (hidden to the tray, behind the compact panel, minimized)
+            // keeps only the latest snapshot. The pages are applied from it the moment the
+            // window is shown or restored, so no page work runs per refresh while hidden and
+            // nothing is lost: the stash is replaced by every newer present and consumed once.
+            // Until the window has been shown once the pages are applied as before, so the
+            // first paint never waits on a visibility event.
+            var visibleNow = IsExpandedWindowVisible();
+            windowEverShown |= visibleNow;
+            if (windowEverShown && ShouldDeferPagePresent(visibleNow, IsExpandedWindowMinimized()))
             {
-                ApplyNow(now, snapshot.Now);
-            }
-
-            if (!deferredProjection.Offer(CaptureDeferredProjection(snapshot)))
-            {
-                // A drain is already queued and will apply this latest snapshot when it runs.
+                hiddenPendingSnapshot = snapshot;
                 return;
             }
 
-            var queued = DispatcherQueue is { } queue
-                && queue.TryEnqueue(
-                    Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
-                    DrainDeferredProjection);
-            if (!queued)
-            {
-                // No dispatcher to defer to (design time/tests): apply inline, as before.
-                deferredProjection.Clear();
-                DrainDeferredProjection();
-            }
+            hiddenPendingSnapshot = null;
+            ApplyPages(snapshot);
         }
         catch (Exception exception)
         {
             StartupLog.Write("session-projection", exception);
+        }
+    }
+
+    private ShellSnapshot? hiddenPendingSnapshot;
+    private bool windowEverShown;
+    private bool windowShownForMotion = true;
+    private bool windowActiveForMotion = true;
+
+    /// <summary>
+    /// Whether the page projection must wait: the expanded window is hidden or minimized, so
+    /// applying the pages would only spend UI-thread time on pixels nobody sees.
+    /// </summary>
+    internal static bool ShouldDeferPagePresent(bool windowVisible, bool minimized) =>
+        !windowVisible || minimized;
+
+    private bool IsExpandedWindowVisible()
+    {
+        try
+        {
+            return AppWindow.IsVisible;
+        }
+        catch (Exception)
+        {
+            return true;
+        }
+    }
+
+    private bool IsExpandedWindowMinimized()
+    {
+        try
+        {
+            return expandedPresenter.State == OverlappedPresenterState.Minimized;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Applies a snapshot stashed while the window was hidden. Runs when the window becomes
+    /// visible, is restored or is activated; a no-op when nothing is pending or the window
+    /// is still hidden.
+    /// </summary>
+    private void FlushHiddenPresent()
+    {
+        if (hiddenPendingSnapshot is not { } pending
+            || ShouldDeferPagePresent(IsExpandedWindowVisible(), IsExpandedWindowMinimized()))
+        {
+            return;
+        }
+
+        hiddenPendingSnapshot = null;
+        try
+        {
+            ApplyPages(pending);
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("session-projection", exception);
+        }
+    }
+
+    /// <summary>
+    /// Publishes whether continuous cue motion may run: only while the window is both visible
+    /// (not hidden or minimized) and active. Looping pulses on a hidden window keep waking the
+    /// UI thread for nothing.
+    /// </summary>
+    private void UpdateWindowMotion(bool? shown = null, bool? active = null)
+    {
+        windowShownForMotion = shown ?? windowShownForMotion;
+        windowEverShown |= shown == true;
+        windowActiveForMotion = active ?? windowActiveForMotion;
+        NowMotion.SetWindowMotionAllowed(
+            windowShownForMotion && windowActiveForMotion && !IsExpandedWindowMinimized());
+    }
+
+    /// <summary>The Now page applies immediately; Car, Plan and Log drain at low priority.</summary>
+    private void ApplyPages(ShellSnapshot snapshot)
+    {
+        if (FindPage<NowPage>() is { } now)
+        {
+            ApplyNow(now, snapshot.Now);
+        }
+
+        if (!deferredProjection.Offer(CaptureDeferredProjection(snapshot)))
+        {
+            // A drain is already queued and will apply this latest snapshot when it runs.
+            return;
+        }
+
+        var queued = DispatcherQueue is { } queue
+            && queue.TryEnqueue(
+                Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+                DrainDeferredProjection);
+        if (!queued)
+        {
+            // No dispatcher to defer to (design time/tests): apply inline, as before.
+            deferredProjection.Clear();
+            DrainDeferredProjection();
         }
     }
 
@@ -376,6 +499,33 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
+    /// <summary>
+    /// True while the sign-in/onboarding surface is the hosted content: onboarding is
+    /// active and the onboarding host is showing a page (Welcome, SignInPage or the
+    /// setup pass). The shell notice gate keys to this actual hosted surface, not the
+    /// flag alone, so a stale banner can never sit over the sign-in page.
+    /// </summary>
+    private bool SignInSurfaceShowing =>
+        onboardingActive
+        && OnboardingHost.Visibility == Visibility.Visible
+        && OnboardingHost.Content is not null;
+
+    /// <summary>
+    /// Hides a showing stale-reading banner at the moment the sign-in/onboarding surface
+    /// becomes visible, so a projection cadence gap cannot leave it frozen over that
+    /// surface. Other notices and the dismissal record are untouched; the next projection
+    /// re-evaluates through <see cref="ApplyShellNotice"/>.
+    /// </summary>
+    private void HideStaleShellNoticeForSignInSurface()
+    {
+        if (shellNoticeKey == "stale")
+        {
+            ShellNoticeBanner.Hide();
+            ShellNoticeBanner.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    /// <summary>
     /// Shows or hides the shell notice for the current reading. A dismissed condition stays
     /// dismissed until it clears and a different condition replaces it.
     /// </summary>
@@ -383,11 +533,12 @@ public sealed partial class MainWindow
     {
         var key = string.Empty;
         NoticeContent? content = null;
-        var kind = onboardingActive
-            ? ShellNoticeKind.None
-            : ShellNoticePolicy.Choose(
-                snapshot.Selected, snapshot.SignedIn,
-                snapshot.Now.IsCached, snapshot.Now.IsStale, snapshot.Now.IsOffline);
+        // Only the stale-reading notice is suppressed while the sign-in/onboarding
+        // surface is showing; expired-sign-in and retained-data notices are unaffected.
+        var kind = ShellNoticePolicy.Choose(
+            snapshot.Selected, snapshot.SignedIn,
+            snapshot.Now.IsCached, snapshot.Now.IsStale, snapshot.Now.IsOffline,
+            suppressStaleReading: SignInSurfaceShowing);
         switch (kind)
         {
             case ShellNoticeKind.SignInExpired:
@@ -452,6 +603,19 @@ public sealed partial class MainWindow
     }
 
     private async void OnShellNoticeHelpRequested()
+    {
+        try
+        {
+            await OnShellNoticeHelpRequestedCoreAsync();
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-shell-notice-help-requested", exception,
+                () => ShowFailureNotice("on-shell-notice-help-requested", Localized("AsyncActionFailed", "That did not finish. Check the car's status before trying again. Details are in the log.")));
+        }
+    }
+
+    private async Task OnShellNoticeHelpRequestedCoreAsync()
     {
         if (shellNoticeContent?.HelpText is not { Length: > 0 } help)
         {
@@ -608,6 +772,19 @@ public sealed partial class MainWindow
     /// method re-checks the host and command before dispatch, so a stale card cannot bypass either.
     /// </summary>
     private async void OnCarCommandRequested(object? sender, CarCommandAction action)
+    {
+        try
+        {
+            await OnCarCommandRequestedCoreAsync(sender, action);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-car-command-requested", exception,
+                () => ShowFailureNotice("on-car-command-requested", Localized("AsyncActionFailed", "That did not finish. Check the car's status before trying again. Details are in the log.")));
+        }
+    }
+
+    private async Task OnCarCommandRequestedCoreAsync(object? sender, CarCommandAction action)
     {
         var car = sender as CarPage ?? FindPage<CarPage>();
         if (car is null)

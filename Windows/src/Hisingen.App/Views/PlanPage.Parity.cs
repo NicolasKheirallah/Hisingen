@@ -364,7 +364,7 @@ public sealed partial class PlanPage
         CancelPlanCalendarSync();
         var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         planCalendarSyncCancellation = cancellation;
-        _ = SyncPlanCalendarAsync(desired, cancellation);
+        AsyncFaults.FireAndForget("sync-plan-calendar", () => SyncPlanCalendarAsync(desired, cancellation));
     }
 
     private async Task SyncPlanCalendarAsync(
@@ -646,7 +646,7 @@ public sealed partial class PlanPage
     }
 
     private void NewRoutineClick(object sender, RoutedEventArgs e) =>
-        _ = OpenRoutineEditorAsync(null);
+        AsyncFaults.FireAndForget("open-routine-editor", () => OpenRoutineEditorAsync(null));
 
     private void RoutineEditClick(object sender, RoutedEventArgs e)
     {
@@ -664,7 +664,7 @@ public sealed partial class PlanPage
             return;
         }
 
-        _ = OpenRoutineEditorAsync(draft);
+        AsyncFaults.FireAndForget("open-routine-editor", () => OpenRoutineEditorAsync(draft));
     }
 
     private void RoutineDuplicateClick(object sender, RoutedEventArgs e)
@@ -1046,6 +1046,19 @@ public sealed partial class PlanPage
 
     private async void RoutineRunClick(object sender, RoutedEventArgs e)
     {
+        try
+        {
+            await RoutineRunClickCoreAsync(sender, e);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("routine-run-click", exception,
+                () => ApplyCommandFeedback(Localized("PlanActionFailed", "That did not finish. Check the car's status before trying again. Details are in the log."), false));
+        }
+    }
+
+    private async Task RoutineRunClickCoreAsync(object sender, RoutedEventArgs e)
+    {
         if (planRoutineBusy
             || (sender as FrameworkElement)?.DataContext is not PlanRoutineRow row
             || XamlRoot is not { } root)
@@ -1110,7 +1123,7 @@ public sealed partial class PlanPage
 
         if (Application.Current is App app)
         {
-            _ = app.RunPlanRoutineAsync(this, row.Id);
+            AsyncFaults.FireAndForget("run-plan-routine", () => app.RunPlanRoutineAsync(this, row.Id));
         }
         else
         {

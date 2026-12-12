@@ -397,8 +397,8 @@ internal sealed class ElectricityRateSection
             SettingsUi.Loc("Settings.Electricity.EraseKey", "Erase key"),
             SettingsUi.Loc("Settings.Electricity.EraseKeyHelp", "Remove the stored key."));
         Button[] actions = [save, erase];
-        save.Click += (_, _) => _ = SendCarbonKeyAsync(erase: false, actions);
-        erase.Click += (_, _) => _ = SendCarbonKeyAsync(erase: true, actions);
+        save.Click += (_, _) => AsyncFaults.FireAndForget("send-carbon-key", () => SendCarbonKeyAsync(erase: false, actions));
+        erase.Click += (_, _) => AsyncFaults.FireAndForget("send-carbon-key", () => SendCarbonKeyAsync(erase: true, actions));
         var buttons = new NowWrapPanel();
         buttons.Children.Add(save);
         buttons.Children.Add(erase);
@@ -716,23 +716,23 @@ internal sealed class ElectricityRateSection
         {
             var value = secret.Password;
             secret.Password = string.Empty;
-            _ = SendProviderAsync(provider, SettingsProviderAction.Connect, status, sources, providerActions,
-                login: tibber ? null : login.Text, secret: value);
+            AsyncFaults.FireAndForget("send-provider", () => SendProviderAsync(provider, SettingsProviderAction.Connect, status, sources, providerActions,
+                login: tibber ? null : login.Text, secret: value));
         };
         var refresh = SettingsUi.Button(
             SettingsUi.Loc("Settings.Electricity.Refresh", "Refresh status…"),
             SettingsUi.Loc("Settings.Electricity.RefreshHelp", "Ask the host for the current connection state."));
-        refresh.Click += (_, _) => _ = SendProviderAsync(
-            provider, SettingsProviderAction.Refresh, status, sources, providerActions);
+        refresh.Click += (_, _) => AsyncFaults.FireAndForget("send-provider", () => SendProviderAsync(
+            provider, SettingsProviderAction.Refresh, status, sources, providerActions));
         var disconnect = SettingsUi.Button(
             SettingsUi.Loc("Settings.Electricity.Disconnect", "Disconnect…"),
             SettingsUi.Loc("Settings.Electricity.DisconnectHelp", "Ask the host to remove the connection."));
-        disconnect.Click += (_, _) => _ = SendProviderAsync(
-            provider, SettingsProviderAction.Disconnect, status, sources, providerActions);
+        disconnect.Click += (_, _) => AsyncFaults.FireAndForget("send-provider", () => SendProviderAsync(
+            provider, SettingsProviderAction.Disconnect, status, sources, providerActions));
         var useSource = SettingsUi.Button(SettingsUi.Loc("Settings.Electricity.UseSource", "Use selected source"), sourceLabel);
-        useSource.Click += (_, _) => _ = SendProviderAsync(
+        useSource.Click += (_, _) => AsyncFaults.FireAndForget("send-provider", () => SendProviderAsync(
             provider, SettingsProviderAction.Select, status, sources, providerActions,
-            sourceId: sources.SelectedValue as string);
+            sourceId: sources.SelectedValue as string));
         providerActions.AddRange((Button[])[connect, refresh, disconnect, useSource]);
         var buttons = new NowWrapPanel();
         buttons.Children.Add(connect);

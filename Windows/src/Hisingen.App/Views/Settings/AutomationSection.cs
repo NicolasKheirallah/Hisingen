@@ -143,7 +143,7 @@ internal sealed class AutomationSection
             rules,
             editor,
             status);
-        _ = LoadCalendarsAsync();
+        AsyncFaults.FireAndForget("load-calendars", () => LoadCalendarsAsync());
     }
 
     public event EventHandler<AutomationRunArgs>? RunRequested;
@@ -715,7 +715,7 @@ internal sealed class AutomationSection
                 SettingsUi.Loc("Settings.Automation.RunNow", "Run now…"),
                 SettingsUi.Loc("Settings.Automation.RunNowHelp",
                     "Dispatch this rule once now, even outside its schedule."));
-            run.Click += (_, _) => _ = RunAsync(rule, run);
+            run.Click += (_, _) => AsyncFaults.FireAndForget("run-automation-rule", () => RunAsync(rule, run));
 
             var row = new StackPanel { Spacing = 2 };
             row.Children.Add(SettingsUi.Label(DescribeRule(rule)));

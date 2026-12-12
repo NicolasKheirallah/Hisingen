@@ -48,6 +48,8 @@
                 <Button
                     x:Uid="CommandReceiptDismissButton"
                     Grid.Column="2"
+                    MinWidth="32"
+                    MinHeight="32"
                     Style="{StaticResource HisTextButtonStyle}"
                     VerticalAlignment="Top"
                     Click="DismissClick">
@@ -122,6 +124,8 @@
                         <Button
                             x:Uid="CommandReceiptDismissFeedbackButton"
                             Grid.Column="1"
+                            MinWidth="32"
+                            MinHeight="32"
                             Style="{StaticResource HisTextButtonStyle}"
                             VerticalAlignment="Top"
                             Click="DismissFeedbackClick">

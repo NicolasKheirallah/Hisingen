@@ -89,6 +89,7 @@ public sealed partial class MainWindow
 
             HideOnboardingNotice();
             OnboardingHost.Content = signInPage;
+            HideStaleShellNoticeForSignInSurface();
         }
         catch (Exception exception)
         {
@@ -267,6 +268,19 @@ public sealed partial class MainWindow
     /// and the paste field. The callback is never logged or stored here.</summary>
     private async void TryOpenEmbeddedSignIn(Uri url, bool isVolvo = false)
     {
+        try
+        {
+            await TryOpenEmbeddedSignInCoreAsync(url, false);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("try-open-embedded-sign-in", exception,
+                () => signInPage?.ReportFailure(WelcomePage.OnboardingFailure.ConnectionUnavailable));
+        }
+    }
+
+    private async Task TryOpenEmbeddedSignInCoreAsync(Uri url, bool isVolvo = false)
+    {
         var generation = signInGeneration;
         SignInBrowserWindow? browser = null;
         try
@@ -312,7 +326,7 @@ public sealed partial class MainWindow
 
                 signInBrowser = null;
                 LogSignIn("callback captured");
-                _ = CompleteSignInAsync(callback, generation);
+                AsyncFaults.FireAndForget("complete-sign-in", () => CompleteSignInAsync(callback, generation));
             };
             browser.BrowserUnavailable += async (_, _) =>
             {
@@ -617,6 +631,19 @@ public sealed partial class MainWindow
     });
 
     private async void OnCallbackPasteRequested(object? sender, string callback)
+    {
+        try
+        {
+            await OnCallbackPasteRequestedCoreAsync(sender, callback);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-callback-paste-requested", exception,
+                () => signInPage?.ReportFailure(WelcomePage.OnboardingFailure.ConnectionUnavailable));
+        }
+    }
+
+    private async Task OnCallbackPasteRequestedCoreAsync(object? sender, string callback)
     {
         if (!Uri.TryCreate(callback.Trim(), UriKind.Absolute, out var uri))
         {

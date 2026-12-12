@@ -158,8 +158,8 @@ providers PASS (deterministic), changelog/docs PASS.
 | Check | Result |
 | --- | --- |
 | Release x64 build via `validate-ci.ps1 -Unsigned` (fixture configuration) | 0 warnings, 0 errors; ARM64 app compile also 0/0 |
-| App tests | 614/614 passed |
-| Domain tests | 1015/1015 passed |
+| App tests | 660/660 passed |
+| Domain tests | 1016/1016 passed |
 | Persistence tests | 1687 passed, 5 skipped (4 live probes + Volvo interactive probe, inconclusive without live code vars), 0 failed |
 | Changelog fragments | 294 assembled into `## [3.1.3] - 2026-12-11`; checker OK (1 other-writer fragment pending) |
 | Docs links | `python Scripts/check-docs-links.py`: 107 files OK |
@@ -193,21 +193,22 @@ providers PASS (deterministic), changelog/docs PASS.
   stays raw English.
 - **REL-01 PASS, now executed locally:** `.github/workflows/windows.yml` runs `validate-ci.ps1 -Unsigned`,
   which runs the fixture build, `dotnet format --verify-no-changes`, all three test assemblies
-  including `Hisingen.App.Tests` at enforced succeeded-test floors (App 614, Domain 1015,
+  including `Hisingen.App.Tests` at enforced succeeded-test floors (App 660, Domain 1016,
   Persistence 1687), executes the P0 parity gate (55/216) against the just-built binaries, publishes
   the x64 standalone package (help/launch smoke passed) and compiles the app for ARM64. The ARM64
   step restores/builds `Hisingen.App.csproj` only: the x64-only test projects' lock files carry no
   win-arm64 RID, so a whole-solution ARM64 locked restore fails NU1004. A full local
   `validate-ci.ps1 -Unsigned` run exited 0 on the 2026-12-11 07:10 tree; on the final tree the
   identical sequence minus publish/launch-smoke (stopped per user live-testing order) passes:
-  build 0/0, format clean, App 614, Domain 1015, Persistence 1687+5 skipped, parity 55/216,
+  build 0/0, format clean, App 660, Domain 1016, Persistence 1687+5 skipped, parity 55/216,
   ARM64 build 0/0, SBOM generated. The hosted run is REL-02 (green, run 48834939557).
 - **REL-02 PASS:** hosted `windows.yml` dispatch run 48834939557 completed **success** on `b9e556be`
   (2026-12-11; manual dispatch, so the push-triggered auto-release chain was not engaged). Earlier
   dispatched runs 48821148146 (localization literals) and 48823225920 (parity x64 host) failed on the
   defects those runs exposed; both are fixed and covered by the green run. A re-dispatch on the
-  tailgate-fix HEAD `dde0c27d` (run 48882700327) also completed **success**, covering the current
-  code tree exactly. (Run 48831133525 was cancelled by the lead mid-packaging after its validate
+  tailgate-fix HEAD `dde0c27d` (run 48882700327), on `2324819e` (run 48911766583) and on the
+  idle-CPU-fix HEAD `5805ffc5` (run 48918746566) also completed **success** — the latest covers the
+  current code tree exactly (only docs commits since). (Run 48831133525 was cancelled by the lead mid-packaging after its validate
   step had already passed.)
 - **REL-03/05/06/08 BLOCKED on external inputs:** no production certificate, timestamp/feed host,
   ARM64 hardware or real Store/winget identity is available. README has the Windows build section
@@ -352,7 +353,15 @@ providers PASS (deterministic), changelog/docs PASS.
   ~50 MB-per-Car-visit growth); Car rebuilds are deferred while the page is inactive (was untimed
   UI-thread work on every projection drain, the tab-switch stall source); compact-panel renders
   are coalesced by data signature (was two full renders per present). Live re-measures on the
-  fixed build are the remaining evidence step.
+  the fixed build are the remaining evidence step.
+- **Additional metrics UX / UI (added 2026-12-12, independent scorer):** UX **8/10 BLOCKED**
+  (strengths: plain blocked reasons everywhere, layered freshness communication, forgiving
+  cancel/retry recovery; outstanding: Narrator + keyboard-only traversal never exercised, sign-in
+  surface banner friction, dead-grant recovery copy not yet seen live by a returning user).
+  UI **8/10 BLOCKED** (strengths: DESIGN.md grammar realized on main surfaces, macOS silhouette
+  geometry fitted, chart chrome clean post-fix; outstanding: hero canvas blank for render-less
+  vehicles, openings schematic undersized in its card, dark appearance entirely unevidenced,
+  compact-panel reason truncation — fixes in flight, captures pending).
 - **Fixed-binary session (agent 131):** warm cold starts 1.81–2.20 s external first-visible,
   panel open ~0.79 s, hover dedupe + `HH:mm` axes visually confirmed, Now-return blanking absent,
   ~31 min vehicle soak survived (0 ERRORs, drains ≤683 ms in-window, median ~14 ms after
@@ -364,6 +373,12 @@ providers PASS (deterministic), changelog/docs PASS.
   serves those reads (mutators invalidate). Car rebuilds and Log recomputes are likewise gated on
   content fingerprints instead of running full rebuilds/recomputes per drain. Live re-measure on
   the fixed binary is the remaining check.
+- **UI polish (agent 134):** render-less vehicles (e.g. XC40) now draw the per-spec outline
+  artwork as the Now/Car hero instead of a blank canvas (render-present path unchanged); the
+  openings schematic stretches to card width on both pages; compact-panel card reasons wrap to
+  two lines instead of ellipsizing; the stale-reading banner is suppressed (and hidden on entry)
+  while the sign-in/onboarding surface shows, with other notices unaffected. Dark-theme captures
+  and visual re-checks remain for the next live session.
 - **Fixed-binary live session (agent 129):** warm cold starts 1.81–2.20 s external first-visible
   (first-after-build outlier 2.75 s), panel open ~0.79 s, hover dedupe + `HH:mm` axes visually
   confirmed, Now-return blanking absent across 7 returns, ~31 min vehicle-state soak survived with

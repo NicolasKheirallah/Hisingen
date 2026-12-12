@@ -1,3 +1,4 @@
+using Hisingen.App.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -106,6 +107,6 @@ public sealed class LogSummaryCard : StackPanel
             // A page can be constructed before the theme service applies its brushes.
         }
 
-        return new SolidColorBrush(Windows.UI.Color.FromArgb(255, 102, 102, 102));
+        return ThemeFallbackColors.Brush(key);
     }
 }

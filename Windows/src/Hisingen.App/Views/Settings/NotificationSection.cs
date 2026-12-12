@@ -84,7 +84,7 @@ internal sealed class NotificationSection
         var test = SettingsUi.Button(
             SettingsUi.Loc("Settings.Notifications.Test", "Send test notification…"),
             SettingsUi.Loc("Settings.Notifications.TestHelp", "Ask the native publisher to post a test banner."));
-        test.Click += (_, _) => _ = SendTestAsync(test);
+        test.Click += (_, _) => AsyncFaults.FireAndForget("send-test", () => SendTestAsync(test));
 
         var events = new StackPanel { Spacing = 8 };
         // "Convenience mode" is intentionally absent: Windows provider readings expose

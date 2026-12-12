@@ -139,6 +139,7 @@ public sealed partial class CarPage : Page
         UpdateSegmentVisuals();
         SizeChanged += OnPageSizeChanged;
         Loaded += OnPageLoaded;
+        Unloaded += (_, _) => noticeTimer?.Stop();
         Rebuild();
     }
 
@@ -774,10 +775,16 @@ public sealed partial class CarPage : Page
 
     public bool HasHeroPhoto => CanExposeIdentity && HeroImageUri() is not null;
 
+    /// <summary>
+    /// A photograph is named by its angle; the model outline drawn for a render-less car is named
+    /// by the model, because calling a drawing a "studio render" tells a screen reader a lie.
+    /// </summary>
     public string HeroPictureAutomationName =>
         heroView == "interior"
             ? Text("Car.Info.InteriorView.Name", "Interior view of the vehicle")
-            : Text("Car.Info.RenderAutomation", "{0} studio render", SelectedAngleLabel());
+            : HasHeroPhoto
+                ? Text("Car.Info.RenderAutomation", "{0} studio render", SelectedAngleLabel())
+                : ModelNameText;
 
     public string HeroPictureHelpText =>
         Text("Car.Info.HeroHelp", "Activate to open the full-size image");
@@ -1623,6 +1630,62 @@ public sealed partial class CarPage : Page
                 Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
                 HeaderColumns.InvalidateMeasure);
         }
+
+        ArmNoticeExpiry();
+    }
+
+    /// <summary>How long an action outcome ("VIN copied", "Maps link opened") stays on the page.</summary>
+    internal static readonly TimeSpan NoticeLifetime = TimeSpan.FromSeconds(12);
+
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? noticeTimer;
+    private string armedNotice = string.Empty;
+
+    /// <summary>
+    /// An outcome line is feedback for one action, not page content. Left alone it outlived the
+    /// action, the vehicle and the session of reading, so a "Vehicle report saved" line was still
+    /// on a different car's page. It clears itself once its lifetime ends, and a new outcome
+    /// restarts the clock. A screen reader hears it through the live region meanwhile.
+    /// </summary>
+    private void ArmNoticeExpiry()
+    {
+        if (reportNoticeText.Length == 0)
+        {
+            armedNotice = string.Empty;
+            noticeTimer?.Stop();
+            return;
+        }
+
+        if (string.Equals(armedNotice, reportNoticeText, StringComparison.Ordinal)
+            && noticeTimer is { IsRunning: true })
+        {
+            return;
+        }
+
+        if (DispatcherQueue is not { } queue)
+        {
+            return;
+        }
+
+        armedNotice = reportNoticeText;
+        if (noticeTimer is null)
+        {
+            noticeTimer = queue.CreateTimer();
+            noticeTimer.IsRepeating = false;
+            noticeTimer.Interval = NoticeLifetime;
+            noticeTimer.Tick += (_, _) =>
+            {
+                noticeTimer?.Stop();
+                armedNotice = string.Empty;
+                if (reportNoticeText.Length > 0)
+                {
+                    reportNoticeText = string.Empty;
+                    Refresh();
+                }
+            };
+        }
+
+        noticeTimer.Stop();
+        noticeTimer.Start();
     }
 
     private void OnCardContentLoaded(object sender, RoutedEventArgs e)
@@ -1798,10 +1861,18 @@ public sealed partial class CarPage : Page
             return;
         }
 
+        var wasExterior = heroView == "exterior";
         heroView = "exterior";
         heroAngleCode = code;
         CarGallery.Choose?.Invoke(code);
-        RebuildHeroAngles();
+        if (!wasExterior)
+        {
+            // Coming back from the interior view the angle list must redraw its selection.
+            RebuildHeroAngles();
+        }
+
+        // Within the exterior view the radio group already shows the new choice. Rebuilding the
+        // list here replaced the focused button and dropped keyboard focus out of the list.
         ShowHeroImage();
         Refresh();
     }
@@ -1974,28 +2045,57 @@ public sealed partial class CarPage : Page
         CopyToClipboard(value, Text("Car.Info.CopyVin.Notice", "VIN copied to clipboard"));
     }
 
-    private void HeroPictureTapped(object sender, TappedRoutedEventArgs e)
+    /// <summary>
+    /// Click, Enter and Space on the picture button all land here, so the keyboard and the
+    /// pointer open the same full-size image. A render-less car has no photo and the button is
+    /// disabled, but the guard stays for a click that raced a rebuild.
+    /// </summary>
+    private void HeroPictureClick(object sender, RoutedEventArgs e)
     {
         if (HasHeroPhoto)
         {
-            _ = OpenHeroImageFullSizeAsync();
+            AsyncFaults.FireAndForget("open-hero-image-full-size", () => OpenHeroImageFullSizeAsync());
         }
     }
 
-    private void HeroPictureKeyDown(object sender, KeyRoutedEventArgs e)
+    private async void HeroCopyImageClick(object sender, RoutedEventArgs e)
     {
-        if (e.Key is VirtualKey.Enter or VirtualKey.Space && HasHeroPhoto)
+        try
         {
-            e.Handled = true;
-            _ = OpenHeroImageFullSizeAsync();
+            await CopyHeroImageAsync();
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("car-hero-copy-click", exception,
+                () => ShowReportNotice(Text("Car.ActionFailed", "That did not finish. Nothing was changed. Details are in the log.")));
         }
     }
 
-    private async void HeroCopyImageClick(object sender, RoutedEventArgs e) => await CopyHeroImageAsync();
+    private async void HeroSaveImageClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await SaveHeroImageAsync();
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("car-hero-save-click", exception,
+                () => ShowReportNotice(Text("Car.ActionFailed", "That did not finish. Nothing was changed. Details are in the log.")));
+        }
+    }
 
-    private async void HeroSaveImageClick(object sender, RoutedEventArgs e) => await SaveHeroImageAsync();
-
-    private async void HeroOpenImageClick(object sender, RoutedEventArgs e) => await OpenHeroImageFullSizeAsync();
+    private async void HeroOpenImageClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await OpenHeroImageFullSizeAsync();
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("car-hero-open-click", exception,
+                () => ShowReportNotice(Text("Car.ActionFailed", "That did not finish. Nothing was changed. Details are in the log.")));
+        }
+    }
 
     private async Task CopyHeroImageAsync()
     {
@@ -2275,6 +2375,19 @@ public sealed partial class CarPage : Page
 
     private async void SaveReportClick(object sender, RoutedEventArgs e)
     {
+        try
+        {
+            await SaveReportClickCoreAsync(sender, e);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("save-report-click", exception,
+                () => ShowReportNotice(Text("Car.ActionFailed", "That did not finish. Nothing was changed. Details are in the log.")));
+        }
+    }
+
+    private async Task SaveReportClickCoreAsync(object sender, RoutedEventArgs e)
+    {
         if (!CanExposeIdentity)
         {
             ShowReportNotice(Text("Car.Info.Identity.Unavailable",
@@ -2367,6 +2480,19 @@ public sealed partial class CarPage : Page
 
     private async void ExportHandoverClick(object sender, RoutedEventArgs e)
     {
+        try
+        {
+            await ExportHandoverClickCoreAsync(sender, e);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("export-handover-click", exception,
+                () => ShowReportNotice(Text("Car.ActionFailed", "That did not finish. Nothing was changed. Details are in the log.")));
+        }
+    }
+
+    private async Task ExportHandoverClickCoreAsync(object sender, RoutedEventArgs e)
+    {
         if (!CanExposeIdentity)
         {
             ShowReportNotice(Text("Car.Info.Identity.Unavailable",
@@ -2433,7 +2559,7 @@ public sealed partial class CarPage : Page
             if (service.DaysToService is { } days)
             {
                 rows.Add(new CarHandoverMaintenance(
-                    supplied.Service.Trigger ?? "Service due",
+                    supplied.Service.Trigger ?? Text("Car.Info.ServiceDue", "Service due"),
                     PerformedAt: null,
                     OdometerKm: null,
                     Source: string.Format(CultureInfo.CurrentCulture,
@@ -2442,7 +2568,8 @@ public sealed partial class CarPage : Page
 
             if (service.PreferredWorkshopName is { } workshop)
             {
-                rows.Add(new CarHandoverMaintenance("Preferred workshop", Source: workshop));
+                rows.Add(new CarHandoverMaintenance(
+                    Text("Car.Info.Workshop", "Preferred workshop"), Source: workshop));
             }
         }
 
@@ -2450,7 +2577,8 @@ public sealed partial class CarPage : Page
         {
             if (warranty.InServiceDate is { } inService)
             {
-                rows.Add(new CarHandoverMaintenance("In-service date", inService));
+                rows.Add(new CarHandoverMaintenance(
+                    Text("Car.Info.InServiceDate", "In-service date"), inService));
             }
 
             if (warranty.PlanName is { } plan)
@@ -2482,6 +2610,19 @@ public sealed partial class CarPage : Page
     }
 
     private async void SavePassportClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await SavePassportClickCoreAsync(sender, e);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("save-passport-click", exception,
+                () => ShowReportNotice(Text("Car.ActionFailed", "That did not finish. Nothing was changed. Details are in the log.")));
+        }
+    }
+
+    private async Task SavePassportClickCoreAsync(object sender, RoutedEventArgs e)
     {
         if (!CanExposeIdentity)
         {
@@ -2607,8 +2748,9 @@ public sealed partial class CarPage : Page
                 ? Text("Car.Info.Maps.Opened", "Maps link opened")
                 : Text("Car.Info.Maps.Rejected", "The operating system did not open the maps link");
         }
-        catch (Exception)
+        catch (Exception exception)
         {
+            StartupLog.Write("car-maps-launch", exception);
             reportNoticeText = Text("Car.Info.Maps.Failed", "The maps link could not be opened");
         }
 

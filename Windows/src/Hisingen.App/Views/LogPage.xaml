@@ -696,6 +696,7 @@
                         Text="Distance over time" />
                     <ComboBox
                         x:Name="DistanceGranularityBox"
+                        x:Uid="LogDistanceGranularityBox"
                         Grid.Column="1"
                         MinWidth="110"
                         SelectionChanged="OnDistanceGranularityChanged" />

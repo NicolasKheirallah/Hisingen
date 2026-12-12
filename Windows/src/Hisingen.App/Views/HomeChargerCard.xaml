@@ -122,7 +122,8 @@
                         x:Name="ChargerStateValue"
                         Style="{StaticResource HisValueTextStyle}"
                         FontSize="{x:Bind StateFontSize(IsSummary), Mode=OneWay}"
-                        Text="{x:Bind ViewModel.ChargerStateText, Mode=OneWay}"
+                        Text="{x:Bind Figure(ViewModel.ChargerStateText), Mode=OneWay}"
+                        Opacity="{x:Bind FigureOpacity(ViewModel.ChargerStateText), Mode=OneWay}"
                         TextWrapping="Wrap"
                         Visibility="{x:Bind Not(ViewModel.IsTibberLiveOnly), Mode=OneWay}"
                         AutomationProperties.Name="{x:Bind ViewModel.ChargerAutomationName, Mode=OneWay}" />

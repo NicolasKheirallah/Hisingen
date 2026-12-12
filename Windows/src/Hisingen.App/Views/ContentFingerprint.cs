@@ -33,7 +33,7 @@ internal static class ContentFingerprint
         switch (value)
         {
             case null:
-                builder.Append("null;");
+                builder.Append('\0').Append(';');
                 return true;
             case string text:
                 builder.Append(text.Length).Append(':').Append(text).Append(';');

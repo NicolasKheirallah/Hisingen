@@ -354,6 +354,16 @@ public static class CarInfoText
     public static readonly IReadOnlyList<string> Groups =
         (string[])["Specifications", "Access", "Service", "Battery"];
 
+    /// <summary>The on-screen heading for one workflow group; an unknown group keeps its own name.</summary>
+    public static string GroupHeading(string? group) => group switch
+    {
+        "Specifications" => CarPage.Text("Car.Info.Group.Specifications", "Specifications"),
+        "Access" => CarPage.Text("Car.Info.Group.Access", "Access"),
+        "Service" => CarPage.Text("Car.Info.Group.Service", "Service"),
+        "Battery" => CarPage.Text("Car.Info.Group.Battery", "Battery"),
+        _ => group ?? string.Empty
+    };
+
     public static bool IsKnownGroup(string? group) =>
         group is not null && Groups.Any(candidate => string.Equals(candidate, group, StringComparison.Ordinal));
 
@@ -829,6 +839,12 @@ public sealed class CarInfoSection
     public Microsoft.UI.Xaml.Visibility GroupHeadingVisibility =>
         ShowsGroupHeading ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
 
+    /// <summary>
+    /// The group heading in the reader's language. <see cref="Group"/> stays the stable English
+    /// workflow key the ordering and exports compare against; only this text reaches the screen.
+    /// </summary>
+    public string GroupHeadingText => CarInfoText.GroupHeading(Group);
+
     /// <summary>A maps handoff, only ever supplied when the reader consented to location use.</summary>
     public Uri? Link { get; set; }
 
@@ -929,6 +945,21 @@ public sealed class CarInfoSection
     public IReadOnlyList<CarConnectivitySample> ConnectivitySamples { get; set; } =
         Array.Empty<CarConnectivitySample>();
 
+    /// <summary>
+    /// One name for the whole signal history: its heading and the latest sample. The bars are
+    /// a drawing, so they stay out of the accessibility tree instead of reading twenty stops.
+    /// </summary>
+    public string SignalChartAutomationName
+    {
+        get
+        {
+            var heading = CarPage.Text("ParityXaml.SignalHistory.Text", "Signal history");
+            return ConnectivitySamples.Count == 0
+                ? heading
+                : heading + ": " + ConnectivitySamples[^1].AutomationName;
+        }
+    }
+
     public Microsoft.UI.Xaml.Visibility SignalChartVisibility =>
         ConnectivitySamples.Count >= 2
             ? Microsoft.UI.Xaml.Visibility.Visible
@@ -941,6 +972,13 @@ public sealed class CarInfoSection
 
     /// <summary>Explanation behind the section's info button. Empty when the section has none.</summary>
     public string InfoText { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The info button's short accessible name. The explanation itself is the help text and the
+    /// flyout, so a screen reader does not read the whole note as the button's name.
+    /// </summary>
+    public string InfoButtonAutomationName =>
+        CarPage.Text("Car.Info.AboutSection", "About {0}", HeadingText);
 
     public Microsoft.UI.Xaml.Visibility InfoVisibility =>
         InfoText.Length > 0 ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;

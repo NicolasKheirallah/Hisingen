@@ -298,8 +298,8 @@ internal sealed class AccountSection : IDisposable
                 "Open the sign-in window for this account without changing its saved cars."));
         AutomationProperties.SetName(reSignIn,
             SettingsUi.Loc("Settings.Account.ReSignIn", "Re-sign in") + ": " + displayName);
-        reSignIn.Click += (_, _) => _ = SendAsync(
-            SettingsAccountAction.ReSignIn, account.Provider, account.AccountId);
+        reSignIn.Click += (_, _) => AsyncFaults.FireAndForget("send", () => SendAsync(
+            SettingsAccountAction.ReSignIn, account.Provider, account.AccountId));
         accountActions.Add(reSignIn);
         row.Children.Add(reSignIn);
 
@@ -319,8 +319,8 @@ internal sealed class AccountSection : IDisposable
                 "Ask the provider for this account's car list. The selected car does not change."));
         AutomationProperties.SetName(test,
             SettingsUi.Loc("Settings.Account.TestConnection", "Test connection") + ": " + displayName);
-        test.Click += (_, _) => _ = SendAsync(
-            SettingsAccountAction.TestConnection, account.Provider, account.AccountId);
+        test.Click += (_, _) => AsyncFaults.FireAndForget("send", () => SendAsync(
+            SettingsAccountAction.TestConnection, account.Provider, account.AccountId));
         accountActions.Add(test);
         row.Children.Add(test);
 
@@ -331,8 +331,8 @@ internal sealed class AccountSection : IDisposable
                 SettingsUi.Loc("Settings.Account.SetActiveHelp", "Use this account for the selected car."));
             AutomationProperties.SetName(setActive,
                 SettingsUi.Loc("Settings.Account.SetActive", "Set active") + ": " + displayName);
-            setActive.Click += (_, _) => _ = SendAsync(
-                SettingsAccountAction.SetActive, account.Provider, account.AccountId);
+            setActive.Click += (_, _) => AsyncFaults.FireAndForget("send", () => SendAsync(
+                SettingsAccountAction.SetActive, account.Provider, account.AccountId));
             accountActions.Add(setActive);
             row.Children.Add(setActive);
         }

@@ -435,14 +435,28 @@ public sealed partial class SignInPage : Page
             VolvoCredentialsSaveRequested?.Invoke(this, request);
         lastFailure = flow.Flow.Failure;
 
-        // Escape leaves the page the same way the Back button does.
+        // Escape leaves the page the same way the Back button does. While a browser sign-in is
+        // pending it cancels that attempt first, so the callback listener is not left running.
         var back = new KeyboardAccelerator { Key = VirtualKey.Escape };
         back.Invoked += (_, args) =>
         {
             args.Handled = true;
+            if (viewModel.IsWaiting)
+            {
+                OnDisconnectClick(this, new RoutedEventArgs());
+                return;
+            }
+
             OnBackClick(this, new RoutedEventArgs());
         };
         KeyboardAccelerators.Add(back);
+
+        // Enter in an entry field submits that field's step, as its primary button would.
+        VolvoClientIdBox.KeyDown += OnSaveFieldKeyDown;
+        VolvoClientSecretBox.KeyDown += OnSaveFieldKeyDown;
+        VolvoApiKeyBox.KeyDown += OnSaveFieldKeyDown;
+        CallbackPasteBox.KeyDown += OnCallbackFieldKeyDown;
+        PolestarVinBox.KeyDown += OnVinFieldKeyDown;
 
         expiryTimer.Tick += (_, _) =>
         {
@@ -538,6 +552,33 @@ public sealed partial class SignInPage : Page
 
     private void OnCompleteSignInClick(object sender, RoutedEventArgs e) =>
         CallbackPasteRequested?.Invoke(this, CallbackPasteBox.Text);
+
+    private void OnSaveFieldKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Enter && viewModel.CanSaveVolvoCredentials)
+        {
+            e.Handled = true;
+            viewModel.RequestSaveVolvoCredentials();
+        }
+    }
+
+    private void OnCallbackFieldKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Enter && viewModel.CanComplete)
+        {
+            e.Handled = true;
+            OnCompleteSignInClick(sender, e);
+        }
+    }
+
+    private void OnVinFieldKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Enter && viewModel.CanConnect)
+        {
+            e.Handled = true;
+            OnConnectClick(sender, e);
+        }
+    }
 
     private void OnSaveVolvoCredentialsClick(object sender, RoutedEventArgs e) =>
         viewModel.RequestSaveVolvoCredentials();

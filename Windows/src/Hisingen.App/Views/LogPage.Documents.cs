@@ -150,6 +150,19 @@ public sealed partial class LogPage
     /// </summary>
     private async void OnExportBackupClick(object sender, RoutedEventArgs e)
     {
+        try
+        {
+            await OnExportBackupClickCoreAsync(sender, e);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-export-backup-click", exception,
+                () => Notice(Text("LogActionFailed", "That did not finish. Nothing was changed. Details are in the log.")));
+        }
+    }
+
+    private async Task OnExportBackupClickCoreAsync(object sender, RoutedEventArgs e)
+    {
         if (Application.Current is not App app || WindowHandle == 0)
         {
             // The host contract that owns the same action: MainWindow.OnSettingsRequested

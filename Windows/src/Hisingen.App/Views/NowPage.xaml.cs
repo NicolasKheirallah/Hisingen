@@ -879,6 +879,7 @@ public sealed partial class NowPage : Page
             var button = new Button
             {
                 Style = NowStyle("HisTextButtonStyle"),
+                MinHeight = 32,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Content = content
@@ -1238,6 +1239,7 @@ public sealed partial class NowPage : Page
             var button = new Button
             {
                 Style = NowStyle("HisTextButtonStyle"),
+                MinHeight = 32,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Content = content
@@ -1514,8 +1516,7 @@ public sealed partial class NowPage : Page
         var view = new Viewbox
         {
             Stretch = Stretch.Uniform,
-            MaxWidth = 340,
-            HorizontalAlignment = HorizontalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             Child = canvas
         };
         AutomationProperties.SetName(view,
@@ -2098,7 +2099,9 @@ public sealed partial class NowPage : Page
         {
             Content = new FontIcon { Glyph = "\uE8C8", FontSize = 14 },
             Style = NowStyle("HisTextButtonStyle"),
-            Padding = new Thickness(6, 2, 6, 2)
+            Padding = new Thickness(6, 2, 6, 2),
+            MinWidth = 32,
+            MinHeight = 32
         };
         AutomationProperties.SetName(copy, Text("NowLocationCopyCoordinates", "Copy coordinates"));
         AutomationProperties.SetHelpText(copy, Text("NowLocationCopyCoordinates", "Copy coordinates"));
@@ -2285,6 +2288,7 @@ public sealed partial class NowPage : Page
                 Foreground = isSelected ? BrushFor("HisingenInkBrush", Colors.Black)
                     : BrushFor("HisingenMutedBrush", Colors.Gray),
                 Padding = new Thickness(0, 8, 0, 6),
+                MinWidth = 32,
                 CornerRadius = new CornerRadius(0),
                 FontSize = 14,
                 FontWeight = Microsoft.UI.Text.FontWeights.Normal
@@ -2373,9 +2377,7 @@ public sealed partial class NowPage : Page
         ChargeFill.Fill = BrushFor(
             stale ? "HisingenMutedBrush"
                 : current.ChargingState.IsActivelyCharging() ? "HisingenLiveBrush" : "HisingenInkBrush",
-            stale ? Colors.Gray : current.ChargingState.IsActivelyCharging()
-                ? Windows.UI.Color.FromArgb(0xFF, 0xB5, 0x77, 0x0F)
-                : Colors.Black);
+            Colors.Transparent);
 
         var target = current.ChargeTargetPercentage;
         // The target tick is drawn only while the car is charging towards it.
@@ -2952,7 +2954,7 @@ public sealed partial class NowPage : Page
             && app.Resources.TryGetValue(key, out var value)
             && value is Brush brush
             ? brush
-            : new SolidColorBrush(fallback);
+            : ThemeFallbackColors.Brush(key, fallback);
 
     /// <summary>One refresh presents several times (first paint plus each enrich); the cue must not restart inside that burst.</summary>
     internal static bool RefreshCueDue(long lastTick, long nowTick) =>

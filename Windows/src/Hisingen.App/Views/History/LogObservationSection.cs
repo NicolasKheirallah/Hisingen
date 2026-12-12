@@ -118,6 +118,6 @@ public sealed class LogObservationSection : StackPanel
             // The theme service may not have applied brushes yet.
         }
 
-        return new SolidColorBrush(Windows.UI.Color.FromArgb(255, 102, 102, 102));
+        return ThemeFallbackColors.Brush(key);
     }
 }

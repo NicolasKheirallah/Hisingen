@@ -1500,7 +1500,12 @@ public sealed class VolvoProvider
         if (!string.IsNullOrWhiteSpace(writeRaw))
         {
             try { write = JsonSerializer.Deserialize<VolvoCommandGrant>(writeRaw)?.RefreshToken; }
-            catch (JsonException) { }
+            catch (JsonException)
+            {
+                // A corrupt write grant has no token to revoke. Only the type is logged: the
+                // stored text is a credential and never reaches a log.
+                System.Diagnostics.Debug.WriteLine("Volvo: write grant unreadable during revocation (JsonException)");
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(write))

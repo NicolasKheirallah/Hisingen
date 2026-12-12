@@ -59,6 +59,19 @@ public sealed partial class MainWindow
     /// <summary>The tray only requests work; the same authority and sink handle it as a Now tap.</summary>
     private async void OnTrayCommandRequested(TrayCommandRequest request)
     {
+        try
+        {
+            await OnTrayCommandRequestedCoreAsync(request);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-tray-command-requested", exception,
+                () => ShowFailureNotice("on-tray-command-requested", Localized("AsyncActionFailed", "That did not finish. Check the car's status before trying again. Details are in the log.")));
+        }
+    }
+
+    private async Task OnTrayCommandRequestedCoreAsync(TrayCommandRequest request)
+    {
         if (!request.IsEnabled)
         {
             if (request.DisabledReason is { Length: > 0 } reason)

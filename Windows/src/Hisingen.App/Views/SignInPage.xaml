@@ -147,6 +147,7 @@
                 </StackPanel>
 
                 <TextBox
+                    x:Name="PolestarVinBox"
                     x:Uid="SignInPolestarVinBox"
                     AutomationProperties.Name="VIN"
                     Header="VIN"

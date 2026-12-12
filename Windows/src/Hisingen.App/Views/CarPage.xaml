@@ -17,6 +17,33 @@
         <Style x:Key="CarModelTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource HisTitleTextStyle}">
             <Setter Property="FontSize" Value="26" />
         </Style>
+        <!-- Chrome-free button around the hero picture: it only supplies focus, Enter/Space and a
+             focus rectangle, so the picture looks the same as before. -->
+        <Style x:Key="CarHeroPictureButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+            <Setter Property="UseSystemFocusVisuals" Value="True" />
+            <Setter Property="FocusVisualMargin" Value="-3" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <ContentPresenter
+                            x:Name="ContentPresenter"
+                            Background="{TemplateBinding Background}"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                            Padding="{TemplateBinding Padding}" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="CarKvValueStyle" TargetType="TextBlock" BasedOn="{StaticResource HisBodyTextStyle}">
             <Setter Property="Margin" Value="0,0,2,0" />
             <!-- A long value wraps inside its column instead of pushing the label away. -->
@@ -27,9 +54,9 @@
                         <StackPanel Spacing="8">
                             <TextBlock
                                 Style="{StaticResource HisBodyStrongTextStyle}"
-                                Text="{Binding Group}"
+                                Text="{x:Bind GroupHeadingText}"
                                 TextWrapping="Wrap"
-                                Visibility="{Binding GroupHeadingVisibility}"
+                                Visibility="{x:Bind GroupHeadingVisibility}"
                                 AutomationProperties.HeadingLevel="Level2" />
                             <Grid ColumnSpacing="8">
                                 <Grid.ColumnDefinitions>
@@ -54,9 +81,13 @@
                                 <Button
                                     Grid.Column="1"
                                     VerticalAlignment="Center"
+                                    MinWidth="32"
+                                    MinHeight="32"
                                     Style="{StaticResource HisTextButtonStyle}"
+                                    ToolTipService.ToolTip="{x:Bind InfoButtonAutomationName}"
                                     Visibility="{x:Bind InfoVisibility}"
-                                    AutomationProperties.Name="{x:Bind InfoText}">
+                                    AutomationProperties.Name="{x:Bind InfoButtonAutomationName}"
+                                    AutomationProperties.HelpText="{x:Bind InfoText}">
                                     <FontIcon Glyph="&#xE946;" FontSize="16" />
                                     <Button.Flyout>
                                         <Flyout>
@@ -95,7 +126,10 @@
                                     Style="{StaticResource CarDetailStyle}"
                                     Text="Signal history" x:Uid="ParityXaml.SignalHistory"
                                     TextWrapping="Wrap" />
-                                <ItemsControl IsTabStop="False" ItemsSource="{x:Bind ConnectivitySamples}">
+                                <ItemsControl
+                                    IsTabStop="False"
+                                    ItemsSource="{x:Bind ConnectivitySamples}"
+                                    AutomationProperties.Name="{x:Bind SignalChartAutomationName}">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
                                             <local:NowWrapPanel HorizontalSpacing="4" VerticalSpacing="0" />
@@ -108,7 +142,7 @@
                                                 Height="{x:Bind BarHeight}"
                                                 VerticalAlignment="Bottom"
                                                 Fill="{ThemeResource HisingenInkBrush}"
-                                                AutomationProperties.Name="{x:Bind AutomationName}" />
+                                                AutomationProperties.AccessibilityView="Raw" />
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
@@ -118,7 +152,9 @@
                                  3/4 draw their own SVG body with their traced panel zones, every
                                  other model the Polestar 2 fallback spec (macOS spec(for:)), all
                                  fitted into the same 260x92 canvas the Now schematic builds in
-                                 code. The section's model name picks one drawing below. A zone
+                                 code, stretched Uniform to the section width by a Viewbox so the
+                                 drawing fills its card instead of sitting at canvas size. The
+                                 section's model name picks one drawing below. A zone
                                  outline appears only when the car reported one of its panels, so
                                  an older car never claims a flap it does not have, and the
                                  warning fill only where a panel is open. -->
@@ -126,11 +162,11 @@
                                 Visibility="{x:Bind DoorsSchematicVisibility}"
                                 AutomationProperties.Name="{x:Bind DoorsSchematicAutomationName}">
                                 <Grid Visibility="{x:Bind Polestar2SchematicVisibility}">
-                                    <Canvas
-                                        Width="260"
-                                        Height="92"
-                                        HorizontalAlignment="Left"
-                                        AutomationProperties.AccessibilityView="Raw">
+                                    <Viewbox Stretch="Uniform" HorizontalAlignment="Stretch">
+                                        <Canvas
+                                            Width="260"
+                                            Height="92"
+                                            AutomationProperties.AccessibilityView="Raw">
                                         <artwork:CarArtwork
                                             ModelName="Polestar 2"
                                             Width="196.8"
@@ -158,13 +194,14 @@
                                         <Ellipse Canvas.Left="177.66" Canvas.Top="49.65" Width="24.17" Height="24.17" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1.5" />
                                         <Ellipse Canvas.Left="64.86" Canvas.Top="49.65" Width="24.17" Height="24.17" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1.5" />
                                     </Canvas>
+                                    </Viewbox>
                                 </Grid>
                                 <Grid Visibility="{x:Bind Polestar3SchematicVisibility}">
-                                    <Canvas
-                                        Width="260"
-                                        Height="92"
-                                        HorizontalAlignment="Left"
-                                        AutomationProperties.AccessibilityView="Raw">
+                                    <Viewbox Stretch="Uniform" HorizontalAlignment="Stretch">
+                                        <Canvas
+                                            Width="260"
+                                            Height="92"
+                                            AutomationProperties.AccessibilityView="Raw">
                                         <artwork:CarArtwork
                                             ModelName="Polestar 3"
                                             Width="189.07"
@@ -192,13 +229,14 @@
                                         <Ellipse Canvas.Left="174.85" Canvas.Top="44.43" Width="30.46" Height="30.46" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1.5" />
                                         <Ellipse Canvas.Left="59.73" Canvas.Top="44.43" Width="30.46" Height="30.46" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1.5" />
                                     </Canvas>
+                                    </Viewbox>
                                 </Grid>
                                 <Grid Visibility="{x:Bind Polestar4SchematicVisibility}">
-                                    <Canvas
-                                        Width="260"
-                                        Height="92"
-                                        HorizontalAlignment="Left"
-                                        AutomationProperties.AccessibilityView="Raw">
+                                    <Viewbox Stretch="Uniform" HorizontalAlignment="Stretch">
+                                        <Canvas
+                                            Width="260"
+                                            Height="92"
+                                            AutomationProperties.AccessibilityView="Raw">
                                         <artwork:CarArtwork
                                             ModelName="Polestar 4"
                                             Width="211.25"
@@ -226,6 +264,7 @@
                                         <Ellipse Canvas.Left="186.64" Canvas.Top="44.48" Width="30.37" Height="30.37" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1.5" />
                                         <Ellipse Canvas.Left="51.84" Canvas.Top="44.48" Width="30.37" Height="30.37" Stroke="{ThemeResource HisingenInkBrush}" StrokeThickness="1.5" />
                                     </Canvas>
+                                    </Viewbox>
                                 </Grid>
                             </Grid>
                             <TextBlock
@@ -643,7 +682,9 @@
                 x:Name="ReportNotice"
                 Style="{StaticResource CarDetailStyle}"
                 Text="{x:Bind ReportNoticeText, Mode=OneTime}"
-                Visibility="{x:Bind ReportNoticeVisibility, Mode=OneTime}" />
+                TextWrapping="Wrap"
+                Visibility="{x:Bind ReportNoticeVisibility, Mode=OneTime}"
+                AutomationProperties.LiveSetting="Polite" />
 
             <!-- Freshness is named only for an offline copy, a stale check or an old reading. -->
             <StackPanel
@@ -687,7 +728,11 @@
                 Orientation="Horizontal"
                 Spacing="12"
                 Visibility="{x:Bind LoadingVisibility, Mode=OneTime}">
-                <ProgressRing Width="20" Height="20" IsActive="True" />
+                <ProgressRing
+                    Width="20"
+                    Height="20"
+                    IsActive="True"
+                    AutomationProperties.AccessibilityView="Raw" />
                 <TextBlock
                     x:Uid="CarLoading"
                     Style="{StaticResource CarMutedBodyStyle}"
@@ -766,15 +811,18 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <Grid>
-                    <Grid
+                    <!-- A Button, not a Grid: a Grid takes no keyboard focus, so Enter and Space on
+                         the picture never reached it. The button is enabled only when a downloaded
+                         photo exists; the model outline is a drawing with nothing to open. -->
+                    <Button
                         x:Name="HeroPictureHost"
-                        IsTabStop="True"
-                        Tapped="HeroPictureTapped"
-                        KeyDown="HeroPictureKeyDown"
+                        Click="HeroPictureClick"
+                        IsEnabled="{x:Bind HasHeroPhoto, Mode=OneTime}"
+                        Style="{StaticResource CarHeroPictureButtonStyle}"
                         Visibility="{x:Bind HeroPictureHostVisibility, Mode=OneTime}"
                         AutomationProperties.Name="{x:Bind HeroPictureAutomationName, Mode=OneTime}"
                         AutomationProperties.HelpText="{x:Bind HeroPictureHelpText, Mode=OneTime}">
-                        <Grid.ContextFlyout>
+                        <Button.ContextFlyout>
                             <MenuFlyout>
                                 <MenuFlyoutItem
                                     Click="HeroCopyImageClick"
@@ -787,9 +835,9 @@
                                     Click="HeroOpenImageClick"
                                     Text="View full size" x:Uid="ParityXaml.ViewFullSize" />
                             </MenuFlyout>
-                        </Grid.ContextFlyout>
+                        </Button.ContextFlyout>
                         <artwork:CarArtwork x:Name="CarPicture" Height="260" />
-                    </Grid>
+                    </Button>
                     <!-- The interior view is page-owned when the service has no interior image. It
                          is a drawing, not a control: it takes no focus, pointer or keyboard action. -->
                     <Border
@@ -970,7 +1018,8 @@
                 Style="{StaticResource CarDetailStyle}"
                 Text="{x:Bind CommandFeedbackText, Mode=OneTime}"
                 TextWrapping="Wrap"
-                Visibility="{x:Bind CommandFeedbackVisibility, Mode=OneTime}" />
+                Visibility="{x:Bind CommandFeedbackVisibility, Mode=OneTime}"
+                AutomationProperties.LiveSetting="Polite" />
 
             <!-- Sections in the order the car page reads: parking and access, tyres, service with software,
                  battery, the remaining specifications, then reading times. -->

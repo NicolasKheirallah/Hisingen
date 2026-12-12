@@ -109,8 +109,7 @@ public sealed partial class LogPage
             // A page can be built before the theme service applies its brushes.
         }
 
-        return new Microsoft.UI.Xaml.Media.SolidColorBrush(
-            Windows.UI.Color.FromArgb(255, 102, 102, 102));
+        return ThemeFallbackColors.Brush(key);
     }
 
     private static UIElement DetailBlock(LogValueRow row)
@@ -805,6 +804,19 @@ public sealed partial class LogPage
     /// </summary>
     private async void OnSessionEditClick(object sender, RoutedEventArgs e)
     {
+        try
+        {
+            await OnSessionEditClickCoreAsync(sender, e);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-session-edit-click", exception,
+                () => Notice(Text("LogActionFailed", "That did not finish. Nothing was changed. Details are in the log.")));
+        }
+    }
+
+    private async Task OnSessionEditClickCoreAsync(object sender, RoutedEventArgs e)
+    {
         if (filteredSessions.FirstOrDefault(item => item.Id == selectedSessionId) is not { } session)
         {
             return;
@@ -931,6 +943,19 @@ public sealed partial class LogPage
     /// reader's zone; the stored row is UTC and the same Log then treats it like any other session.
     /// </summary>
     private async void OnAddSessionClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await OnAddSessionClickCoreAsync(sender, e);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-add-session-click", exception,
+                () => Notice(Text("LogActionFailed", "That did not finish. Nothing was changed. Details are in the log.")));
+        }
+    }
+
+    private async Task OnAddSessionClickCoreAsync(object sender, RoutedEventArgs e)
     {
         var now = DateTimeOffset.Now;
         var startDate = new DatePicker

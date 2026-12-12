@@ -191,20 +191,20 @@ public sealed partial class App
         {
             if (TryProtocolUri(activation, out var callback))
             {
-                Enqueue(() => _ = HandleProtocolActivationAsync(callback));
+                Enqueue(() => AsyncFaults.FireAndForget("handle-protocol-activation", () => HandleProtocolActivationAsync(callback)));
             }
             else if (TryCommandUri(activation, out var command))
             {
-                Enqueue(() => _ = HandleShellLinkAsync(
-                    new ShellDeepLink(ShellDeepLinkAction.Command, command)));
+                Enqueue(() => AsyncFaults.FireAndForget("handle-shell-link", () => HandleShellLinkAsync(
+                    new ShellDeepLink(ShellDeepLinkAction.Command, command))));
             }
             else if (TryShellUri(activation, out var shellLink))
             {
-                Enqueue(() => _ = HandleShellLinkAsync(shellLink));
+                Enqueue(() => AsyncFaults.FireAndForget("handle-shell-link", () => HandleShellLinkAsync(shellLink)));
             }
             else if (TryNavigationUri(activation, out var action, out var link))
             {
-                Enqueue(() => _ = HandleNavigationLinkAsync(action, link));
+                Enqueue(() => AsyncFaults.FireAndForget("handle-navigation-link", () => HandleNavigationLinkAsync(action, link)));
             }
             else
             {
@@ -227,12 +227,12 @@ public sealed partial class App
             var jumpToken = raw.FirstOrDefault(token => JumpListTokens.TryParseToken(token, out _));
             if (jumpToken is not null)
             {
-                Enqueue(() => _ = HandleJumpActivationAsync(jumpToken));
+                Enqueue(() => AsyncFaults.FireAndForget("handle-jump-activation", () => HandleJumpActivationAsync(jumpToken)));
                 return;
             }
         }
 
-        Enqueue(() => _ = HandleLaunchActivationAsync());
+        Enqueue(() => AsyncFaults.FireAndForget("handle-launch-activation", () => HandleLaunchActivationAsync()));
     }
 
     /// <summary>
@@ -445,7 +445,7 @@ public sealed partial class App
     }
 
     private void OnNotificationActivated(ActivationRequest request) =>
-        Enqueue(() => _ = RouteNotificationActivationAsync(request));
+        Enqueue(() => AsyncFaults.FireAndForget("route-notification-activation", () => RouteNotificationActivationAsync(request)));
 
     private async Task RouteNotificationActivationAsync(ActivationRequest request)
     {
@@ -717,7 +717,7 @@ public sealed partial class App
                 {
                     if (deferredReady)
                     {
-                        _ = HandleProtocolActivationWhenReadyAsync(deferredCallback);
+                        AsyncFaults.FireAndForget("handle-protocol-activation-when-ready", () => HandleProtocolActivationWhenReadyAsync(deferredCallback));
                     }
                     else
                     {

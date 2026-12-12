@@ -21,6 +21,9 @@ public static class ThemeService
     public const string StudioKey = "HisingenStudioBrush";
     public const string LiveKey = "HisingenLiveBrush";
 
+    /// <summary>The live accent darkened until it reads as text; <see cref="LiveKey"/> stays for fills and strokes.</summary>
+    public const string LiveTextKey = "HisingenLiveTextBrush";
+
     public const string MutedKey = "HisingenMutedBrush";
     public const string HairlineKey = "HisingenHairlineBrush";
     public const string LiveOnKey = "HisingenLiveOnBrush";
@@ -34,7 +37,7 @@ public static class ThemeService
 
     public static IReadOnlyList<string> ResourceKeys { get; } = new[]
     {
-        CanvasKey, InkKey, StudioKey, LiveKey, MutedKey, HairlineKey,
+        CanvasKey, InkKey, StudioKey, LiveKey, LiveTextKey, MutedKey, HairlineKey,
         LiveOnKey, LiveWashKey, WarningKey, CriticalKey,
         ChartPositiveKey, ChartInfoKey, ChartAttentionKey, ChartHealthKey
     };
@@ -94,6 +97,7 @@ public static class ThemeService
             Set(resources, InkKey, Brush(ink));
             Set(resources, StudioKey, Brush(studio));
             Set(resources, LiveKey, Brush(live));
+            Set(resources, LiveTextKey, Brush(ReaderLiveText(live, ink, canvas, studio)));
             Set(resources, MutedKey, Brush(muted));
             Set(resources, HairlineKey, Brush(ink.Mix(canvas, 0.88)));
             Set(resources, LiveOnKey, Brush(ThemeContrast.ReadableOn(live)));
@@ -123,6 +127,7 @@ public static class ThemeService
         Set(resources, InkKey, new SolidColorBrush(foreground));
         Set(resources, StudioKey, new SolidColorBrush(background));
         Set(resources, LiveKey, new SolidColorBrush(accent));
+        Set(resources, LiveTextKey, new SolidColorBrush(foreground));
         Set(resources, MutedKey, new SolidColorBrush(foreground));
         Set(resources, HairlineKey, new SolidColorBrush(foreground));
         Set(resources, LiveOnKey, Brush(onAccent));
@@ -155,6 +160,22 @@ public static class ThemeService
     private static ThemeRgb ReaderMuted(ThemeRgb ink, ThemeRgb canvas, ThemeRgb studio)
     {
         var text = ink.Mix(canvas, 0.4);
+        for (var i = 0; i < 40
+            && (!ThemeContrast.IsReadable(text, canvas) || !ThemeContrast.IsReadable(text, studio)); i++)
+        {
+            text = text.Mix(ink, 0.08);
+        }
+
+        return text;
+    }
+
+    /// <summary>
+    /// The live accent as text: unchanged when it already reads on the canvas and studio
+    /// surfaces, otherwise pulled toward the ink until it does.
+    /// </summary>
+    internal static ThemeRgb ReaderLiveText(ThemeRgb live, ThemeRgb ink, ThemeRgb canvas, ThemeRgb studio)
+    {
+        var text = live;
         for (var i = 0; i < 40
             && (!ThemeContrast.IsReadable(text, canvas) || !ThemeContrast.IsReadable(text, studio)); i++)
         {

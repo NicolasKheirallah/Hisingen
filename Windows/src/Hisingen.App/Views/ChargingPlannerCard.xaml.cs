@@ -366,11 +366,14 @@ public sealed partial class ChargingPlannerCard : UserControl
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         AttachViewModel(ViewModel);
+        NowMotion.WindowMotionChanged -= UpdateMotion;
+        NowMotion.WindowMotionChanged += UpdateMotion;
         UpdateMotion();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        NowMotion.WindowMotionChanged -= UpdateMotion;
         if (observedViewModel is not null)
         {
             observedViewModel.PropertyChanged -= OnViewModelPropertyChanged;
@@ -878,7 +881,7 @@ public sealed partial class ChargingPlannerCard : UserControl
         }
 
         cue.Opacity = 1d;
-        if (ReducedMotion || !IsLoaded || !ViewModel.IsWindowLive)
+        if (!NowMotion.AllowsContinuousMotion(ReducedMotion) || !IsLoaded || !ViewModel.IsWindowLive)
         {
             return;
         }
@@ -907,7 +910,7 @@ public sealed partial class ChargingPlannerCard : UserControl
 
     /// <summary>An estimated cost the host did not report reads "Unavailable", never zero.</summary>
     private string CostFigure(string text) =>
-        string.IsNullOrWhiteSpace(text) ? NowResources.Get("PlanFigureUnavailable", "Text", "Unavailable") : text;
+        string.IsNullOrWhiteSpace(text) ? NowResources.Get("PlanFigureUnavailable", "Unavailable") : text;
 
     private string FigureName(string text, string automationName, string label) =>
         string.IsNullOrWhiteSpace(text)

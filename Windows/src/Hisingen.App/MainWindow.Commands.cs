@@ -45,6 +45,19 @@ public sealed partial class MainWindow
     /// </summary>
     private async void OnPlanChargingCommandRequested(object? sender, PlanChargingRequest request)
     {
+        try
+        {
+            await OnPlanChargingCommandRequestedCoreAsync(sender, request);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-plan-charging-command-requested", exception,
+                () => ShowFailureNotice("on-plan-charging-command-requested", Localized("AsyncActionFailed", "That did not finish. Check the car's status before trying again. Details are in the log.")));
+        }
+    }
+
+    private async Task OnPlanChargingCommandRequestedCoreAsync(object? sender, PlanChargingRequest request)
+    {
         var plan = sender as PlanPage ?? FindPage<PlanPage>();
         if (plan is null)
         {
@@ -236,8 +249,19 @@ public sealed partial class MainWindow
     /// Preferred quick-control path. A value the reader still has to choose is never guessed; every
     /// other intent goes through the same authority, verifier and sink as the tray and CLI.
     /// </summary>
-    private async void OnCommandRequested(object? sender, NowCommandRequest request) =>
-        await DispatchRemoteCommandAsync(request, trackControl: true);
+    private async void OnCommandRequested(object? sender, NowCommandRequest request)
+    {
+        try
+        {
+            await DispatchRemoteCommandAsync(request, trackControl: true);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("now-command-requested", exception,
+                () => ShowFailureNotice("now-command-requested", Localized("AsyncActionFailed",
+                    "That did not finish. Check the car's status before trying again. Details are in the log.")));
+        }
+    }
 
     /// <summary>
     /// A command from the palette or a protocol link. It uses the same router, verifier, provider
@@ -245,7 +269,7 @@ public sealed partial class MainWindow
     /// of painting a control card the command did not come from.
     /// </summary>
     internal void RequestRemoteCommand(NowCommandRequest request) =>
-        _ = DispatchRemoteCommandAsync(request, trackControl: false);
+        AsyncFaults.FireAndForget("dispatch-remote-command", () => DispatchRemoteCommandAsync(request, trackControl: false));
 
     private async Task DispatchRemoteCommandAsync(NowCommandRequest request, bool trackControl)
     {
@@ -362,6 +386,19 @@ public sealed partial class MainWindow
         string.Join((char)31, scope.Provider, scope.AccountId, scope.Vin);
 
     private async void OnNowLimitEditRequested(object? sender, NowQuickControl control)
+    {
+        try
+        {
+            await OnNowLimitEditRequestedCoreAsync(sender, control);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-now-limit-edit-requested", exception,
+                () => ShowFailureNotice("on-now-limit-edit-requested", Localized("AsyncActionFailed", "That did not finish. Check the car's status before trying again. Details are in the log.")));
+        }
+    }
+
+    private async Task OnNowLimitEditRequestedCoreAsync(object? sender, NowQuickControl control)
     {
         if (lastNowSnapshot is not { SelectedCarId: { } vehicleId } snapshot
             || snapshot.CommandIntents?.GetValueOrDefault(control) is not { NumericRange: { } limits } request)

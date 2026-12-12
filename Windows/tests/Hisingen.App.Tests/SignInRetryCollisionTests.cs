@@ -177,7 +177,8 @@ public sealed class SignInRetryCollisionTests
             "Every embedded handler and the post-teardown recheck test the captured generation.");
         StringAssert.Contains(tryOpen, "LogSignIn(\"stale callback ignored\")");
         StringAssert.Contains(tryOpen, "LogSignIn(\"stale browser failure ignored\")");
-        StringAssert.Contains(tryOpen, "_ = CompleteSignInAsync(callback, generation);");
+        StringAssert.Contains(tryOpen,
+            "AsyncFaults.FireAndForget(\"complete-sign-in\", () => CompleteSignInAsync(callback, generation));");
 
         // The stale callback branch returns before any completion or field write.
         var callbackHandler = Slice(tryOpen,

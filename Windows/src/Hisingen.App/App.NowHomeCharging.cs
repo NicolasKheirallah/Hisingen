@@ -390,7 +390,7 @@ public sealed partial class App
         TryAddDirectProvider("nexblue", settings.Get(DirectNexBlueAccount), store);
         if (directChargerProviders.Count > 0)
         {
-            _ = LoadDirectChargerCatalogAsync();
+            AsyncFaults.FireAndForget("load-direct-charger-catalog", () => LoadDirectChargerCatalogAsync());
         }
     }
 

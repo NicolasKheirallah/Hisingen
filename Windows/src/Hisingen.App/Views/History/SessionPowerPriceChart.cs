@@ -829,12 +829,7 @@ public sealed class SessionPowerPriceChart : Canvas
             // The page can be hosted before theme brushes are applied; use a neutral fallback.
         }
 
-        return new SolidColorBrush(
-            Windows.UI.Color.FromArgb(
-                (byte)Math.Clamp(opacity * 255, 0, 255),
-                102,
-                102,
-                102));
+        return ThemeFallbackColors.Brush(key, opacity);
     }
 
     private static string Text(string key, string fallback) =>

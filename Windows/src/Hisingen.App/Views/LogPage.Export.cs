@@ -613,8 +613,9 @@ public sealed partial class LogPage
             Notice(Text("LogExportReadFailed",
                 "The stored history could not be read for this export. Refresh history and try again."));
         }
-        catch (Exception)
+        catch (Exception exception)
         {
+            StartupLog.Write("log-export-save", exception);
             Notice(Text("LogExportFailed", "The export could not be written."));
         }
     }
@@ -698,8 +699,9 @@ public sealed partial class LogPage
                 ? Text("LogSummaryCopied", "Period summary copied.")
                 : Text("LogSummaryCopyFailed", "The summary could not be copied.")));
         }
-        catch (Exception)
+        catch (Exception exception)
         {
+            StartupLog.Write("log-export-copy", exception);
             Notice(Text("LogSummaryCopyFailed", "The summary could not be copied."));
         }
     }
@@ -746,6 +748,19 @@ public sealed partial class LogPage
     }
 
     private async void OnShareClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await OnShareClickCoreAsync(sender, e);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-share-click", exception,
+                () => Notice(Text("LogActionFailed", "That did not finish. Nothing was changed. Details are in the log.")));
+        }
+    }
+
+    private async Task OnShareClickCoreAsync(object sender, RoutedEventArgs e)
     {
         shareLocationCheck = null;
         if (XamlRoot is null || WindowHandle == 0)

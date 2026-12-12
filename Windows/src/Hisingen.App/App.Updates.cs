@@ -69,7 +69,7 @@ public sealed partial class App
         // first tick after resume sees the wall-clock gap and re-evaluates the interval against
         // the persisted last completed check, so sleep never triggers a second download.
         automaticUpdateTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
-        automaticUpdateTimer.Tick += (_, _) => _ = RunAutomaticUpdateTickAsync();
+        automaticUpdateTimer.Tick += (_, _) => AsyncFaults.FireAndForget("run-automatic-update-tick", () => RunAutomaticUpdateTickAsync());
         automaticUpdateTimer.Start();
     }
 

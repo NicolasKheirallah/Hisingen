@@ -109,6 +109,9 @@ public sealed partial class CompactPanelWindow : Window
     private string chipSignature = string.Empty;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? ageTimer;
     private bool renderQueued;
+    private bool renderStale = true;
+    private bool presenterApplied;
+    private AppearanceSnapshot? appliedAppearance;
     private string? renderedSignature;
     private bool reducedMotion;
     private bool shown;
@@ -497,21 +500,21 @@ public sealed partial class CompactPanelWindow : Window
     private static Visibility ToVisibility(bool condition) =>
         condition ? Visibility.Visible : Visibility.Collapsed;
 
-    private static Brush BrushFor(string key, Windows.UI.Color fallback) =>
+    private static Brush BrushFor(string key) =>
         Application.Current is { } app
             && app.Resources.TryGetValue(key, out var value)
             && value is Brush brush
             ? brush
-            : new SolidColorBrush(fallback);
+            : ThemeFallbackColors.Brush(key);
 
     private static Style? StyleFor(string key) =>
         Application.Current.Resources.TryGetValue(key, out var value) ? value as Style : null;
 
-    private static Brush Ink => BrushFor("HisingenInkBrush", Microsoft.UI.Colors.Black);
+    private static Brush Ink => BrushFor("HisingenInkBrush");
 
-    private static Brush Muted => BrushFor("HisingenMutedBrush", Microsoft.UI.Colors.Gray);
+    private static Brush Muted => BrushFor("HisingenMutedBrush");
 
-    private static Brush Live => BrushFor("HisingenLiveBrush", Microsoft.UI.Colors.Goldenrod);
+    private static Brush Live => BrushFor("HisingenLiveBrush");
 
     /// <summary>
     /// Redraws every field from the current readouts, then records the data signature just
@@ -523,7 +526,23 @@ public sealed partial class CompactPanelWindow : Window
     {
         RenderNow();
         renderedSignature = CurrentRenderSignature();
+        renderStale = false;
     }
+
+    /// <summary>
+    /// Whether a show must redraw: always until the first render under the current theme,
+    /// otherwise only when the stashed data signature differs from the drawn one.
+    /// </summary>
+    internal static bool ShowNeedsRender(bool renderStale, string currentSignature, string? renderedSignature) =>
+        renderStale || !string.Equals(currentSignature, renderedSignature, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Whether an appearance snapshot needs the theme/backdrop work: only when it differs from
+    /// the one already applied. Recreating the acrylic backdrop on every show was a large
+    /// share of the panel-open time.
+    /// </summary>
+    internal static bool AppearanceNeedsApply(AppearanceSnapshot? applied, AppearanceSnapshot next) =>
+        applied is not { } current || current != next;
 
     /// <summary>
     /// Coalesces host projections into one low-priority render. A single Present used to run
@@ -1246,18 +1265,24 @@ public sealed partial class CompactPanelWindow : Window
         head.Children.Add(title);
         head.Children.Add(icon);
 
+        // State and the foot's reason/verb wrap to two lines at compact card widths
+        // instead of ellipsizing on one line; trimming only past the second line. The
+        // card keeps its fixed height and the content grid's star row absorbs the
+        // wrapped lines, so the grid rows and scroll extent are unchanged.
         var state = new TextBlock
         {
             FontSize = 16,
+            MaxLines = 2,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            TextWrapping = TextWrapping.NoWrap,
+            TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Center
         };
         var foot = new TextBlock
         {
             FontSize = 12,
+            MaxLines = 2,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            TextWrapping = TextWrapping.NoWrap
+            TextWrapping = TextWrapping.Wrap
         };
 
         var content = new Grid { RowSpacing = 6 };
@@ -1648,16 +1673,33 @@ public sealed partial class CompactPanelWindow : Window
     {
         try
         {
+            // The window is pre-created hidden and reused, so a show only does what changed
+            // since the last one: the theme/backdrop when the appearance moved, the render when
+            // the stashed data or theme differ from what is already drawn, and the presenter
+            // exactly once. Everything else stays as the previous show left it.
             ApplyTheme();
-            Render();
-            var presenter = OverlappedPresenter.Create();
-            presenter.SetBorderAndTitleBar(false, false);
-            presenter.IsResizable = false;
-            presenter.IsMaximizable = false;
-            presenter.IsMinimizable = false;
-            presenter.IsAlwaysOnTop = true;
-            AppWindow.SetPresenter(presenter);
-            AppWindow.IsShownInSwitchers = false;
+            if (ShowNeedsRender(renderStale, CurrentRenderSignature(), renderedSignature))
+            {
+                Render();
+            }
+            else
+            {
+                UpdateFreshnessLine();
+            }
+
+            if (!presenterApplied)
+            {
+                var presenter = OverlappedPresenter.Create();
+                presenter.SetBorderAndTitleBar(false, false);
+                presenter.IsResizable = false;
+                presenter.IsMaximizable = false;
+                presenter.IsMinimizable = false;
+                presenter.IsAlwaysOnTop = true;
+                AppWindow.SetPresenter(presenter);
+                AppWindow.IsShownInSwitchers = false;
+                presenterApplied = true;
+            }
+
             ApplyToolWindowStyle();
             AppWindow.MoveAndResize(bounds);
             AppWindow.Show();
@@ -1863,13 +1905,22 @@ public sealed partial class CompactPanelWindow : Window
         // The freshness line is the only time-dependent text in the panel, so the
         // 30 s age tick updates just it instead of re-rendering every figure, spec
         // and card. Data changes still arrive promptly through Present/SetReadouts.
+        UpdateFreshnessLine();
+    }
+
+    private void UpdateFreshnessLine()
+    {
         var freshness = readouts.HasCar ? FreshnessText(readouts) : string.Empty;
         if (!string.Equals(FreshnessLine.Text, freshness, StringComparison.Ordinal))
         {
             FreshnessLine.Text = freshness;
         }
 
-        FreshnessLine.Visibility = ToVisibility(freshness.Length > 0);
+        var visibility = ToVisibility(freshness.Length > 0);
+        if (FreshnessLine.Visibility != visibility)
+        {
+            FreshnessLine.Visibility = visibility;
+        }
     }
 
     private void ApplyTheme(AppearanceSnapshot? snapshot = null)
@@ -1880,6 +1931,13 @@ public sealed partial class CompactPanelWindow : Window
             // the app. The brushes themselves are the shared ones the main window keeps current;
             // the requested theme switches the theme dictionaries under this root.
             var appearance = snapshot ?? AppearanceService.Published;
+            if (!AppearanceNeedsApply(appliedAppearance, appearance))
+            {
+                return;
+            }
+
+            appliedAppearance = appearance;
+            renderStale = true;
             PanelRoot.RequestedTheme = appearance.HighContrast
                 ? ElementTheme.Default
                 : appearance.Dark ? ElementTheme.Dark : ElementTheme.Light;

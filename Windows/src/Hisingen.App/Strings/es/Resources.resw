@@ -5136,6 +5136,18 @@
   <data name="CompactFlyoutRefresh.Text" xml:space="preserve">
     <value>Actualizar</value>
   </data>
+  <data name="CompactFlyoutRefreshButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Actualizar</value>
+  </data>
+  <data name="CompactFlyoutRefreshButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Reads the latest vehicle data now.</value>
+  </data>
+  <data name="CompactFlyoutSettingsButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Ajustes</value>
+  </data>
+  <data name="CompactFlyoutSettingsButton.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Opens Hisingen settings.</value>
+  </data>
   <data name="CompactFlyoutChecked.Text" xml:space="preserve">
     <value>Checked {0}</value>
   </data>
@@ -5279,6 +5291,198 @@
   </data>
   <data name="NowOpeningsHeading" xml:space="preserve">
     <value>Doors &amp; openings</value>
+  </data>
+  <data name="NowObserved" xml:space="preserve">
+    <value>Reported {0}</value>
+  </data>
+  <data name="NowExceptionReported" xml:space="preserve">
+    <value>Reported by the car</value>
+  </data>
+  <data name="NowOpeningsOpenCount" xml:space="preserve">
+    <value>{0} open</value>
+  </data>
+  <data name="NowOpeningsPartial" xml:space="preserve">
+    <value>{0} closed · some not reported</value>
+  </data>
+  <data name="NowOpeningsAllLocked" xml:space="preserve">
+    <value>All closed &amp; locked</value>
+  </data>
+  <data name="NowOpeningsAllClosed" xml:space="preserve">
+    <value>All closed</value>
+  </data>
+  <data name="NowTailgateLocked" xml:space="preserve">
+    <value>Portón bloqueado</value>
+  </data>
+  <data name="NowTailgateUnlocked" xml:space="preserve">
+    <value>Portón desbloqueado</value>
+  </data>
+  <data name="NowOpeningOpen" xml:space="preserve">
+    <value>Abierto</value>
+  </data>
+  <data name="NowOpeningClosed" xml:space="preserve">
+    <value>Cerrado</value>
+  </data>
+  <data name="NowOpeningAjar" xml:space="preserve">
+    <value>Ajar</value>
+  </data>
+  <data name="NowTyreITpmsNote" xml:space="preserve">
+    <value>El TPMS indirecto de este vehículo informa de un nivel de aviso por neumático, no de una lectura exacta de presión.</value>
+  </data>
+  <data name="NowTyrePillTarget" xml:space="preserve">
+    <value>Target {0}</value>
+  </data>
+  <data name="NowLocationWithheld" xml:space="preserve">
+    <value>Hidden by screenshot privacy</value>
+  </data>
+  <data name="NowLocationLastSeen" xml:space="preserve">
+    <value>Last seen here</value>
+  </data>
+  <data name="NowLocationMoving" xml:space="preserve">
+    <value>En movimiento ahora</value>
+  </data>
+  <data name="NowLocationParked" xml:space="preserve">
+    <value>Aparcado aquí</value>
+  </data>
+  <data name="NowLocationGoogleMaps" xml:space="preserve">
+    <value>Google Maps</value>
+  </data>
+  <data name="NowLocationCopyCoordinates" xml:space="preserve">
+    <value>Copy coordinates</value>
+  </data>
+  <data name="NowLocationSpeedLabel" xml:space="preserve">
+    <value>Speed {0}</value>
+  </data>
+  <data name="NowLocationHeadingLabel" xml:space="preserve">
+    <value>Heading {0}</value>
+  </data>
+  <data name="NowLocationAltitudeLabel" xml:space="preserve">
+    <value>Altitude {0}</value>
+  </data>
+  <data name="NowLocationAccuracyLabel" xml:space="preserve">
+    <value>Accuracy {0}</value>
+  </data>
+  <data name="NowLocationBrakeSet" xml:space="preserve">
+    <value>Parking brake set</value>
+  </data>
+  <data name="NowLocationGear" xml:space="preserve">
+    <value>Gear {0}</value>
+  </data>
+  <data name="NowVehicleLabel" xml:space="preserve">
+    <value>Vehículo</value>
+  </data>
+  <data name="NowVehicleSelected" xml:space="preserve">
+    <value>Seleccionado</value>
+  </data>
+  <data name="NowControlCommandPending" xml:space="preserve">
+    <value>Another vehicle command is still pending. Check its status before trying again.</value>
+  </data>
+  <data name="NowStatusPartial.Text" xml:space="preserve">
+    <value>Some readings are missing</value>
+  </data>
+  <data name="NowWeatherLastKnown" xml:space="preserve">
+    <value>Últimas lecturas conocidas</value>
+  </data>
+  <data name="NowControlHelp.reading-only" xml:space="preserve">
+    <value>Shows the reported state</value>
+  </data>
+  <data name="NowChargingLastKnown" xml:space="preserve">
+    <value>Últimas lecturas conocidas</value>
+  </data>
+  <data name="NowChargingTargetSource" xml:space="preserve">
+    <value>Target source · {0}</value>
+  </data>
+  <data name="NowChargingTimeToFull" xml:space="preserve">
+    <value>Time to full {0}</value>
+  </data>
+  <data name="NowChargingEnergyBreakdown" xml:space="preserve">
+    <value>Energy since charge · {0}</value>
+  </data>
+  <data name="NowChargingCurveLabel" xml:space="preserve">
+    <value>Charging curve · {0} samples</value>
+  </data>
+  <data name="NowChargingCurvePeak" xml:space="preserve">
+    <value>Peak {0} kW</value>
+  </data>
+  <data name="NowChargingCurveName" xml:space="preserve">
+    <value>Charging curve, {0} samples</value>
+  </data>
+  <data name="NowChargingHistoryLabelSingular" xml:space="preserve">
+    <value>Charging history · 1 session</value>
+  </data>
+  <data name="NowChargingHistoryLabel" xml:space="preserve">
+    <value>Charging history · {0} sessions</value>
+  </data>
+  <data name="NoticeRetainedDataTitle.Text" xml:space="preserve">
+    <value>Últimas lecturas conocidas</value>
+  </data>
+  <data name="NoticeRetainedDataDetail.Text" xml:space="preserve">
+    <value>The car has not reported a newer value.</value>
+  </data>
+  <data name="NoticeRetainedDataFootnote.Text" xml:space="preserve">
+    <value>Figures stay labelled until a fresh check arrives.</value>
+  </data>
+  <data name="NoticeDismiss.Text" xml:space="preserve">
+    <value>Cerrar</value>
+  </data>
+  <data name="NoticeHelp.Text" xml:space="preserve">
+    <value>What this means</value>
+  </data>
+  <data name="NoticeRetainedDataHelp.Text" xml:space="preserve">
+    <value>A reading the car reported earlier, kept so the panel is not empty.</value>
+  </data>
+  <data name="NoticeStaleReadingTitle.Text" xml:space="preserve">
+    <value>Reading is out of date</value>
+  </data>
+  <data name="NoticeStaleReadingDetail.Text" xml:space="preserve">
+    <value>Refresh to check whether the car has answered.</value>
+  </data>
+  <data name="NoticeStaleReadingFootnote.Text" xml:space="preserve">
+    <value>The figures below are not current.</value>
+  </data>
+  <data name="NoticeStaleReadingHelp.Text" xml:space="preserve">
+    <value>A reading grows stale when the car stops reporting.</value>
+  </data>
+  <data name="NoticeSignInExpiredTitle.Text" xml:space="preserve">
+    <value>Sign-in has expired</value>
+  </data>
+  <data name="NoticeSignInExpiredDetail.Text" xml:space="preserve">
+    <value>Sign in again to restore live readings and controls.</value>
+  </data>
+  <data name="NoticeSignInExpiredFootnote.Text" xml:space="preserve">
+    <value>Existing data stays on this device.</value>
+  </data>
+  <data name="NoticeSignInExpiredHelp.Text" xml:space="preserve">
+    <value>The saved session is no longer accepted by the car service.</value>
+  </data>
+  <data name="ChargingPlannerStatusTomorrowPending.Text" xml:space="preserve">
+    <value>Tomorrow's prices are not published yet</value>
+  </data>
+  <data name="ChargingPlannerStatusTomorrowAt.Text" xml:space="preserve">
+    <value>Tomorrow's prices arrive after {0}</value>
+  </data>
+  <data name="ChargingPlannerStatusNotConfigured.Text" xml:space="preserve">
+    <value>Turn on the Smart Charging Planner and choose a price source to see a charging window.</value>
+  </data>
+  <data name="ChargingPlannerStatusSpotNotConfigured.Text" xml:space="preserve">
+    <value>Add an ENTSO-E token and day-ahead zone in Settings to use spot prices in this market.</value>
+  </data>
+  <data name="ChargingPlannerStatusDemandCap.Text" xml:space="preserve">
+    <value>No window fits the household cap with the meter data available.</value>
+  </data>
+  <data name="ChargingPlannerStatusAtTarget.Text" xml:space="preserve">
+    <value>Battery is already at the charge target — no charge needed</value>
+  </data>
+  <data name="ChargingPlannerStatusDetailsOff.Text" xml:space="preserve">
+    <value>Turn on Charging details in Settings to see a charging window.</value>
+  </data>
+  <data name="ChargingPlannerStatusHomeAssistantOwns.Text" xml:space="preserve">
+    <value>Home Assistant is running this car's charging plan — the local planner is paused.</value>
+  </data>
+  <data name="CommandReceiptCompleted.Text" xml:space="preserve">
+    <value>The vehicle completed the command</value>
+  </data>
+  <data name="CommandReceiptUncertain.Text" xml:space="preserve">
+    <value>The command may have reached the car. Check the car before sending it again.</value>
   </data>
   <data name="ChargingEstimatedCostLabel.Text" xml:space="preserve">
     <value>Estimated cost</value>
@@ -5537,6 +5741,12 @@
   </data>
   <data name="LogDistanceSummaryLabel.Text" xml:space="preserve">
     <value>Distance driven</value>
+  </data>
+  <data name="LogDistanceGranularityBox.AutomationProperties.Name" xml:space="preserve">
+    <value>Distance chart interval</value>
+  </data>
+  <data name="LogDistanceGranularityBox.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Choose whether the distance chart groups readings by day or by week.</value>
   </data>
   <data name="LogEditsLoading" xml:space="preserve">
     <value>History is still loading. Editing is available when the read finishes.</value>
@@ -5939,6 +6149,15 @@
   </data>
   <data name="LogSessionElectricalCaption" xml:space="preserve">
     <value>Only the values reported during this charging session are drawn.</value>
+  </data>
+  <data name="LogSessionEdit.Content" xml:space="preserve">
+    <value>Edit session</value>
+  </data>
+  <data name="LogSessionEdit.AutomationProperties.Name" xml:space="preserve">
+    <value>Edit charging session</value>
+  </data>
+  <data name="LogSessionEdit.AutomationProperties.HelpText" xml:space="preserve">
+    <value>Change the details recorded for this charging session.</value>
   </data>
   <data name="LogSessionMeasuredOnly.Text" xml:space="preserve">
     <value>Measured by the charger</value>
@@ -6872,6 +7091,36 @@
   </data>
   <data name="QuickControlNotConfirmed" xml:space="preserve">
     <value>The car did not confirm this. Check the car before sending it again.</value>
+  </data>
+  <data name="Car.Filter.Specs" xml:space="preserve">
+    <value>Especificaciones</value>
+  </data>
+  <data name="Car.Filter.Status" xml:space="preserve">
+    <value>Estado</value>
+  </data>
+  <data name="Car.Info.Segment.Specs" xml:space="preserve">
+    <value>Specifications</value>
+  </data>
+  <data name="Car.Info.Segment.Status" xml:space="preserve">
+    <value>Estado</value>
+  </data>
+  <data name="Car.Info.Group.Specifications" xml:space="preserve">
+    <value>Specifications</value>
+  </data>
+  <data name="Car.Info.Group.Access" xml:space="preserve">
+    <value>Access</value>
+  </data>
+  <data name="Car.Info.Group.Service" xml:space="preserve">
+    <value>Servicio</value>
+  </data>
+  <data name="Car.Info.Group.Battery" xml:space="preserve">
+    <value>Batería</value>
+  </data>
+  <data name="Car.Info.AboutSection" xml:space="preserve">
+    <value>About {0}</value>
+  </data>
+  <data name="Car.Info.ServiceDue" xml:space="preserve">
+    <value>Service due</value>
   </data>
   <data name="Settings.Updates.NoChannel" xml:space="preserve">
     <value>Install Hisingen through its App Installer update channel to check for updates here.</value>

@@ -111,7 +111,7 @@ public sealed class LogChartCard : StackPanel
             // A page can be constructed before the theme service applies its brushes.
         }
 
-        return new SolidColorBrush(Windows.UI.Color.FromArgb(255, 102, 102, 102));
+        return ThemeFallbackColors.Brush(key);
     }
 
     private static Style? ResolveStyle(string key)

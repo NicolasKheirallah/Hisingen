@@ -177,6 +177,7 @@
             <Button
                 x:Name="PriceChartTextButton"
                 x:Uid="ChargingPlannerViewText"
+                MinHeight="32"
                 Style="{StaticResource HisTextButtonStyle}"
                 HorizontalAlignment="Left"
                 Content="View as text"

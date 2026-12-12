@@ -122,7 +122,7 @@ public sealed partial class MainWindow
         if (Application.Current is App app)
         {
             context.ApplyGarageVisibility = app.ApplyGarageVisibility;
-            context.RefreshEnergyPrices = () => _ = app.RefreshEnergySettingsAsync();
+            context.RefreshEnergyPrices = () => AsyncFaults.FireAndForget("refresh-energy-settings", () => app.RefreshEnergySettingsAsync());
             context.ApplyGaragePreferences = () =>
             {
                 ApplyTheme();
