@@ -158,7 +158,7 @@ providers PASS (deterministic), changelog/docs PASS.
 | Check | Result |
 | --- | --- |
 | Release x64 build via `validate-ci.ps1 -Unsigned` (fixture configuration) | 0 warnings, 0 errors; ARM64 app compile also 0/0 |
-| App tests | 599/599 passed |
+| App tests | 602/602 passed |
 | Domain tests | 1015/1015 passed |
 | Persistence tests | 1684 passed, 5 skipped (4 live probes + Volvo interactive probe, inconclusive without live code vars), 0 failed |
 | Changelog fragments | 294 assembled into `## [3.1.3] - 2026-12-11`; checker OK (1 other-writer fragment pending) |
@@ -193,14 +193,14 @@ providers PASS (deterministic), changelog/docs PASS.
   stays raw English.
 - **REL-01 PASS, now executed locally:** `.github/workflows/windows.yml` runs `validate-ci.ps1 -Unsigned`,
   which runs the fixture build, `dotnet format --verify-no-changes`, all three test assemblies
-  including `Hisingen.App.Tests` at enforced succeeded-test floors (App 599, Domain 1015,
+  including `Hisingen.App.Tests` at enforced succeeded-test floors (App 602, Domain 1015,
   Persistence 1684), executes the P0 parity gate (55/216) against the just-built binaries, publishes
   the x64 standalone package (help/launch smoke passed) and compiles the app for ARM64. The ARM64
   step restores/builds `Hisingen.App.csproj` only: the x64-only test projects' lock files carry no
   win-arm64 RID, so a whole-solution ARM64 locked restore fails NU1004. A full local
   `validate-ci.ps1 -Unsigned` run exited 0 on the 2026-12-11 07:10 tree; on the final tree the
   identical sequence minus publish/launch-smoke (stopped per user live-testing order) passes:
-  build 0/0, format clean, App 599, Domain 1015, Persistence 1684+5 skipped, parity 55/216,
+  build 0/0, format clean, App 602, Domain 1015, Persistence 1684+5 skipped, parity 55/216,
   ARM64 build 0/0, SBOM generated. The hosted run is REL-02 (green, run 48834939557).
 - **REL-02 PASS:** hosted `windows.yml` dispatch run 48834939557 completed **success** on `b9e556be`
   (2026-12-11; manual dispatch, so the push-triggered auto-release chain was not engaged). Earlier
@@ -219,7 +219,7 @@ providers PASS (deterministic), changelog/docs PASS.
   FEATURE-PARITY's 26 stale “In progress” rows are now `Tested` or `Blocked`, and
   IMPLEMENTATION-STATUS/PORT-PLAN open with the final-wave note and the authoritative status link.
   A release-time consolidation of the historical sub-task rows is housekeeping, not a stale claim.
-- **REL-09 PASS:** 315 fragments assembled into `[3.1.3]`; 1 other-writer fragment remains pending validation.
+- **REL-09 PASS:** 316 fragments assembled into `[3.1.3]`; 1 other-writer fragment remains pending validation.
 - **REL-10 PASS for the deterministic scope:** every audited row has a PASS/FAIL/BLOCKED entry
   with evidence, and the final read-only review of `04ceac91` returned PASS with no blocking
   findings. The manual Narrator/DPI/keyboard rows and the external live accounts remain blocked,
@@ -252,10 +252,14 @@ providers PASS (deterministic), changelog/docs PASS.
   driven by PlanPage preset rebuild churn on every Present; fixed by signature-gated preset reuse plus a
   compact-tab `IsChecked` guard. Evidence: full-memory dump analysis (`BlockNotBusy_DOUBLE_FREE`,
   `%TEMP%\opencode\live76\`), two completed 300 s crash-free watchdog runs (load condition per agent run notes, not in log tails).
-  Post-fix user/agent sessions show zero new ERROR-level log lines (the only 3 remain pre-wave
+  Post-fix user/agent sessions showed no new ERROR-level log lines until the tab-strip intermediate
+  build below (the only later ERROR is that attributed crash; the remaining 3 are pre-wave
   2026-11-29 entries). The dump-artifact gate item is retired: dump retention is test-proven
-  (`FreezeObservabilityTests`) and the hook is wired, and no post-fix crash has produced an artifact
-  to inspect — no artifact is expected absent a crash.
+  (`FreezeObservabilityTests`) and the hook is wired, and no post-fix crash on shipped code has
+  produced an artifact to inspect — no artifact is expected absent a crash. The one post-fix dump
+  (PID 18612) is attributed by offline forensics to an intermediate guard-only tab-strip build
+  (WinUI stowed `0x800F1000` style exception at first layout); HEAD carries the retarget + guard
+  fix and its segment is clean.
 - **Origin parity:** the three `origin/main` commits ahead of the former local HEAD (`52778a1d`, merge
   `08b898f4`, `d8cca26c`) were verified already present or superseded in this tree (Volvo sign-out
   count test, ThemeService startup-label logic, rewritten history parser); merged at `b25bf678` with

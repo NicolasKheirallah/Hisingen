@@ -11,7 +11,8 @@ they are not findings. Calls to local ``(key, fallback)`` wrappers are detected 
 declarations in the same file, or in the other partial files of the same class, and masked too.
 A method returning a named ``(string Key, string Fallback)`` tuple carries the same contract
 indirectly to its Localized caller, so its tuple-element literals are masked as key/fallback
-pairs. SQL condition fragments, ``key=value`` diagnostic payloads and ``$parameter`` names are
+pairs, as are the Field/Key/Fallback elements of a named-tuple table handed to a localizer
+delegate in the same file. SQL condition fragments, ``key=value`` diagnostic payloads and ``$parameter`` names are
 machine-readable shapes, not copy, and join the value allowlist below.
 Everything else with two or more word characters and a space is a user-visible literal. XAML
 uses ``x:Uid`` with an English fallback for the same purpose: ``Text``, ``Content`` and ``Header``
@@ -276,6 +277,27 @@ SQL_ANCHORS = frozenset({"typeof", "coalesce", "json_extract", "json_valid", "ju
 KEY_FALLBACK_TUPLE_RE = re.compile(
     r"\(\s*string\s+Key\s*,\s*string\s+Fallback\s*\)\s+[A-Za-z_]\w*\s*\("
 )
+
+# A named-tuple table whose elements are (Field, Key, Fallback, ...), with its rows handed to a
+# Func<string, string, string> localizer as (key, fallback) in the same file, carries the same
+# contract as a (Key, Fallback) producer above: the Field element is a wire token and the Key and
+# Fallback elements are the resource key and its English fallback. VolvoDegradedReadings.Fields is
+# the instance. tuple_table_segments only masks when that delegate call shape is present.
+TUPLE_TABLE_RE = re.compile(r"\(\s*((?:string\??\s+\w+\s*,?\s*)+)\)[\w\[\]?\s]*=\s*\[")
+
+# CompactPanelWindow's render-signature builders: these tokens are joined into a string that is
+# only ever equality-compared against the previous signature (CompactPanelWindow.xaml.cs:562),
+# never assigned to a text surface, so they can never reach a locale. Masking requires the exact
+# file, one of the three signature methods, and an exact token from this set.
+SIGNATURE_TOKEN_FILE = "Windows/src/Hisingen.App/Views/CompactPanelWindow.xaml.cs"
+SIGNATURE_METHODS = ("RenderSignature", "TabDataSignature", "ControlsSignature")
+SIGNATURE_TOKENS = frozenset({"update", "last", "offline", "null", "null|"})
+
+# Startup milestone stages are kebab identifiers fed only to LogStartupMilestone (StartupLog).
+# The one form the kebab check cannot see is a concatenated prefix ending in "-"
+# ("startup-window-page-" + surface token); it is masked only inside the probe invocation.
+KEBAB_FRAGMENT_RE = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)+-?\Z")
+STARTUP_PROBE_RE = re.compile(r"startupMilestoneProbe\s*\?\.\s*Invoke\s*\(")
 
 # A format string may contain only placeholders, numbers, punctuation and unit tokens.
 UNIT_TOKENS = frozenset({
@@ -555,6 +577,114 @@ def key_fallback_producer_spans(syntax: str):
     return spans
 
 
+def method_body_spans(syntax: str, names):
+    """Brace ranges of the named method declarations (call sites are rejected: the token
+    after their parameter list is not ``{``)."""
+    spans = []
+    declaration = re.compile(r"\b(?:" + "|".join(names) + r")\s*\(")
+    for match in declaration.finditer(syntax):
+        opening = syntax.find("(", match.start())
+        depth = 0
+        index = opening
+        while index < len(syntax):
+            if syntax[index] == "(":
+                depth += 1
+            elif syntax[index] == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            index += 1
+        index += 1
+        while index < len(syntax) and syntax[index].isspace():
+            index += 1
+        if index >= len(syntax) or syntax[index] != "{":
+            continue
+        brace = index
+        depth = 0
+        index = brace
+        while index < len(syntax):
+            if syntax[index] == "{":
+                depth += 1
+            elif syntax[index] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            index += 1
+        spans.append((brace, index))
+    return spans
+
+
+def tuple_table_segments(syntax: str):
+    """Element ranges of Field/Key/Fallback literals in a named-tuple table (see the regex note).
+
+    Anchored on the file also calling a ``Func<string, string, string>`` delegate with the
+    destructured ``(key, fallback)`` variables, so a tuple table that is merely data is not masked.
+    """
+    segments = []
+    for match in TUPLE_TABLE_RE.finditer(syntax):
+        elements = re.findall(r"string\??\s+([A-Za-z_]\w*)", match.group(1))
+        lowered = [name.casefold() for name in elements]
+        if "key" not in lowered or "fallback" not in lowered:
+            continue
+
+        def variable(name: str) -> str:
+            return name[0].lower() + name[1:]
+
+        key_var = variable(elements[lowered.index("key")])
+        fallback_var = variable(elements[lowered.index("fallback")])
+        delegates = LOCALIZER_DELEGATE_RE.findall(syntax)
+        if not any(
+            re.search(rf"\b{re.escape(name)}\s*\(\s*{key_var}\s*,\s*{fallback_var}\s*\)", syntax)
+            for name in delegates
+        ):
+            continue
+        opening = match.end() - 1  # the collection "[" the regex ends on
+        depth = 0
+        closing = opening
+        while closing < len(syntax):
+            if syntax[closing] == "[":
+                depth += 1
+            elif syntax[closing] == "]":
+                depth -= 1
+                if depth == 0:
+                    break
+            closing += 1
+        index = opening + 1
+        while index < closing:
+            if syntax[index] != "(":
+                index += 1
+                continue
+            depth = 0
+            end = index
+            while end < closing:
+                if syntax[end] == "(":
+                    depth += 1
+                elif syntax[end] == ")":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                end += 1
+            parts = []
+            part_start = index + 1
+            depth = 0
+            for position in range(index + 1, end):
+                if syntax[position] == "(":
+                    depth += 1
+                elif syntax[position] == ")":
+                    depth -= 1
+                elif syntax[position] == "," and depth == 0:
+                    parts.append((part_start, position))
+                    part_start = position + 1
+            parts.append((part_start, end))
+            for name, segment in zip(elements, parts):
+                if name.casefold() in {"field", "key", "fallback"}:
+                    segments.append(segment)
+            index = end + 1
+        if segments:
+            return segments
+    return segments
+
+
 def partial_group(path: Path) -> list[Path]:
     """The files that declare one partial class: same folder, same name before the first dot.
 
@@ -586,6 +716,11 @@ def audit_csharp(path: Path, findings: dict[str, list[str]]) -> None:
     spans.extend(call_spans(syntax, set(NON_COPY_IDENTIFIER_CALLS)))
     producer_spans = key_fallback_producer_spans(syntax)
     relative = path.relative_to(ROOT).as_posix()
+    tuple_segments = tuple_table_segments(syntax)
+    signature_spans = (
+        method_body_spans(syntax, SIGNATURE_METHODS) if relative == SIGNATURE_TOKEN_FILE else []
+    )
+    probe_spans = paren_spans(syntax, STARTUP_PROBE_RE)
     for value, line, start, end in literals:
         if not candidate(value):
             continue
@@ -603,6 +738,16 @@ def audit_csharp(path: Path, findings: dict[str, list[str]]) -> None:
         if re.search(r"\bcase\s*$", prefix) or suffix.startswith("=>"):
             continue
         if any(opening <= start <= closing for opening, closing in spans):
+            continue
+        if any(opening <= start < closing for opening, closing in tuple_segments):
+            continue
+        if value in SIGNATURE_TOKENS and any(
+            opening <= start <= closing for opening, closing in signature_spans
+        ):
+            continue
+        if KEBAB_FRAGMENT_RE.fullmatch(value.strip()) and any(
+            opening <= start <= closing for opening, closing in probe_spans
+        ):
             continue
         findings.setdefault(value, []).append(f"{relative}:{line}")
 

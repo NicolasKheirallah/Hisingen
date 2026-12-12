@@ -35,13 +35,38 @@ public sealed class CarArtwork : UserControl
     private static readonly BoundedLruCache<BitmapImage> HeroImages = new(MaxCachedHeroImages);
 
     /// <summary>
-    /// Parsed model outlines by asset. Parsing an SVG and converting every path through the
-    /// XAML converter costs real UI-thread time, and the same outline is redrawn on every
-    /// page realization (hero fallback plus the three openings diagrams), so each asset is
-    /// parsed once and its geometries are shared. The asset set is the shipped models only.
+    /// One cached outline path: the XAML geometry markup ("F0 …"/"F1 …" plus the SVG path
+    /// data) and its baked group transform as plain numbers. The markup is what is cached,
+    /// never a Geometry: a WinUI Geometry is a DependencyObject that can be parented to only
+    /// one Shape, so assigning one shared instance to a second drawing throws E_INVALIDARG
+    /// on the second assignment. Every assignment therefore parses a fresh Geometry (and a
+    /// fresh transform) from the cached spec; the SVG read, XML walk and transform parse
+    /// happen once per asset, which is the part worth caching. WinUI has no
+    /// PathGeometry.Parse, StreamGeometry or Geometry.Clone, so the XAML type converter is
+    /// the native string parse used for that fresh geometry.
     /// </summary>
-    private static readonly Dictionary<string, (double Width, double Height, IReadOnlyList<Geometry> Paths)>
+    internal readonly record struct OutlinePathSpec(string Markup, OutlineMatrix? Transform);
+
+    /// <summary>A baked group transform as matrix numbers, mirroring <see cref="Matrix"/>.</summary>
+    internal readonly record struct OutlineMatrix(
+        double M11, double M12, double M21, double M22, double OffsetX, double OffsetY);
+
+    /// <summary>
+    /// Parsed model outlines by asset (markup specs, not geometries). The same outline is
+    /// redrawn on every page realization (hero fallback plus the three openings diagrams),
+    /// so each asset's SVG is read and parsed once and its path specs are shared read-only.
+    /// Bounded by construction: keys come only from <see cref="PolestarOutlines.AssetFor"/>,
+    /// the three shipped model assets.
+    /// </summary>
+    private static readonly Dictionary<string, (double Width, double Height, IReadOnlyList<OutlinePathSpec> Paths)>
         OutlineCache = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Assets whose outline failure has already been logged. A malformed asset is redrawn
+    /// on every realization, so logging per draw floods the log; once per asset is enough.
+    /// Bounded by the same three shipped assets as <see cref="OutlineCache"/>.
+    /// </summary>
+    private static readonly HashSet<string> LoggedOutlineFailures = new(StringComparer.Ordinal);
 
     private string? drawnKey;
 
@@ -139,7 +164,7 @@ public sealed class CarArtwork : UserControl
             var (width, height, paths) = outline;
             var canvas = new Canvas { Width = width, Height = height };
             var ink = Application.Current.Resources["HisingenMutedBrush"] as Brush;
-            foreach (var geometry in paths)
+            foreach (var geometry in MaterializeGeometries(paths, CreateGeometry))
             {
                 canvas.Children.Add(new ShapePath { Data = geometry, Fill = ink });
             }
@@ -150,24 +175,85 @@ public sealed class CarArtwork : UserControl
         catch (Exception exception)
         {
             // A missing or unreadable outline leaves the space empty; the readings still show.
-            StartupLog.Write("car-outline", exception);
+            // Logged once per asset, not per draw: realizations recur on every projection, so
+            // per-draw logging of a malformed asset flooded the log.
+            if (LoggedOutlineFailures.Add(asset))
+            {
+                StartupLog.Write("car-outline", exception);
+            }
         }
     }
 
     /// <summary>
-    /// Parses one shipped outline asset into shared geometries (group transforms baked in at
-    /// parse time, the only mutation a cached geometry ever sees). Returns null when the asset
-    /// is missing or has no usable viewBox; failures are not cached, so a later draw can retry.
+    /// Creates one fresh geometry per cached path spec by calling <paramref name="create"/>
+    /// once per spec, in order. This is the ownership seam: whatever the factory returns, no
+    /// two shapes in one draw share an instance, and two draws of the same cached outline
+    /// never reuse an earlier draw's instance — a geometry parented to one Shape cannot be
+    /// assigned to another (E_INVALIDARG). Generic so the rule is testable with a fake
+    /// factory, without a WinUI host.
     /// </summary>
-    private static (double Width, double Height, IReadOnlyList<Geometry> Paths)? ParseOutline(string asset)
+    internal static TGeometry[] MaterializeGeometries<TGeometry>(
+        IReadOnlyList<OutlinePathSpec> paths, Func<OutlinePathSpec, TGeometry> create)
+        where TGeometry : class
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        ArgumentNullException.ThrowIfNull(create);
+        var geometries = new TGeometry[paths.Count];
+        for (var i = 0; i < paths.Count; i++)
+        {
+            geometries[i] = create(paths[i]);
+        }
+
+        return geometries;
+    }
+
+    /// <summary>
+    /// Parses one fresh geometry (and a fresh transform, when the spec carries one) from a
+    /// cached path spec. The XAML type converter is WinUI's native markup-to-geometry parse;
+    /// caching the markup keeps the SVG read, XML walk and transform regex off the per-draw
+    /// path, but the parse itself must run per assignment because the result instance is
+    /// single-use.
+    /// </summary>
+    private static Geometry CreateGeometry(OutlinePathSpec spec)
+    {
+        var geometry = (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), spec.Markup);
+        if (spec.Transform is { } transform)
+        {
+            geometry.Transform = new MatrixTransform
+            {
+                Matrix = new Matrix(
+                    transform.M11, transform.M12, transform.M21, transform.M22,
+                    transform.OffsetX, transform.OffsetY)
+            };
+        }
+
+        return geometry;
+    }
+
+    /// <summary>
+    /// Reads one shipped outline asset into cached path specs (group transforms baked in as
+    /// numbers at parse time). Returns null when the asset is missing or has no usable
+    /// viewBox; failures are not cached, so a later draw can retry.
+    /// </summary>
+    private static (double Width, double Height, IReadOnlyList<OutlinePathSpec> Paths)? ParseOutline(string asset)
     {
         var svg = XDocument.Load(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Cars", asset)).Root;
-        if (svg is null || ViewSize(svg) is not var (width, height))
+        return svg is null ? null : OutlineFromSvg(svg);
+    }
+
+    /// <summary>
+    /// Extracts the view size and path specs (markup plus baked transform numbers) from one
+    /// shipped outline document. Pure: no geometry is created here, so the cached result is
+    /// safe to share across drawings.
+    /// </summary>
+    internal static (double Width, double Height, IReadOnlyList<OutlinePathSpec> Paths)? OutlineFromSvg(XElement svg)
+    {
+        if (ViewSize(svg) is not var (width, height))
         {
             return null;
         }
 
-        var paths = new List<Geometry>();
+        var paths = new List<OutlinePathSpec>();
         foreach (var element in svg.Descendants().Where(node => node.Name.LocalName == "path"))
         {
             if (element.Attribute("d")?.Value is not { Length: > 0 } data)
@@ -176,13 +262,7 @@ public sealed class CarArtwork : UserControl
             }
 
             var rule = element.Attribute("fill-rule")?.Value == "evenodd" ? "F0 " : "F1 ";
-            var geometry = (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), rule + data);
-            if (TransformOf(element.Parent) is { } transform)
-            {
-                geometry.Transform = transform;
-            }
-
-            paths.Add(geometry);
+            paths.Add(new OutlinePathSpec(rule + data, TransformOf(element.Parent)));
         }
 
         return (width, height, paths);
@@ -197,7 +277,7 @@ public sealed class CarArtwork : UserControl
     }
 
     /// <summary>The traced files wrap their paths in one "translate(x,y) scale(sx,sy)" group.</summary>
-    private static MatrixTransform? TransformOf(XElement? group)
+    private static OutlineMatrix? TransformOf(XElement? group)
     {
         if (group?.Attribute("transform")?.Value is not { } text)
         {
@@ -208,12 +288,9 @@ public sealed class CarArtwork : UserControl
             text, @"translate\(([-\d.]+),([-\d.]+)\)\s*scale\(([-\d.]+),([-\d.]+)\)",
             RegexOptions.CultureInvariant);
         return match.Success
-            ? new MatrixTransform
-            {
-                Matrix = new Matrix(
-                    Number(match.Groups[3].Value), 0, 0, Number(match.Groups[4].Value),
-                    Number(match.Groups[1].Value), Number(match.Groups[2].Value))
-            }
+            ? new OutlineMatrix(
+                Number(match.Groups[3].Value), 0, 0, Number(match.Groups[4].Value),
+                Number(match.Groups[1].Value), Number(match.Groups[2].Value))
             : null;
     }
 

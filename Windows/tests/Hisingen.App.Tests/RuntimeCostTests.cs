@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Xml.Linq;
 using Hisingen.App.Views;
 using Hisingen.App.Views.Controls;
 using Hisingen.Domain;
@@ -100,6 +101,91 @@ public sealed class RuntimeCostTests
         StringAssert.Contains(source, "ParseOutline");
         Assert.IsFalse(source.Contains("new BitmapImage(render)", StringComparison.Ordinal),
             "The hero must not mint a fresh full-resolution decode for the same URI.");
+    }
+
+    // Agent 128: the outline cache must hold markup specs, never shared Geometry instances.
+    // A WinUI Geometry is a DependencyObject parented to a single Shape, so agent 124's
+    // shared geometries threw E_INVALIDARG on the second drawing's assignment and the catch
+    // logged a WARN per draw (~210/min live126). Each assignment parses a fresh geometry
+    // from the cached spec instead.
+
+    [TestMethod]
+    public void OutlineMaterializationCreatesFreshInstancePerSpecPerDraw()
+    {
+        var matrix = new CarArtwork.OutlineMatrix(0.1, 0, 0, -0.1, 10, 20);
+        var specs = new[]
+        {
+            new CarArtwork.OutlinePathSpec("F1 M0 0 L1 1", null),
+            new CarArtwork.OutlinePathSpec("F0 M2 2 L3 3", matrix)
+        };
+        var requested = new List<CarArtwork.OutlinePathSpec>();
+
+        object Create(CarArtwork.OutlinePathSpec spec)
+        {
+            requested.Add(spec);
+            return new object();
+        }
+
+        // Two draws of the same cached outline (hero fallback, then an openings diagram).
+        var firstDraw = CarArtwork.MaterializeGeometries(specs, Create);
+        var secondDraw = CarArtwork.MaterializeGeometries(specs, Create);
+
+        Assert.AreEqual(4, requested.Count, "The factory runs once per spec per draw.");
+        CollectionAssert.AreEqual(
+            new[] { specs[0], specs[1], specs[0], specs[1] }, requested,
+            "Both draws are served from the same cached specs, in order.");
+        var all = firstDraw.Concat(secondDraw).ToList();
+        Assert.AreEqual(4, new HashSet<object>(all, ReferenceEqualityComparer.Instance).Count,
+            "No two shapes share a geometry instance, within a draw or across draws.");
+    }
+
+    [TestMethod]
+    public void OutlineFromSvgCachesMarkupAndTransformNumbers()
+    {
+        var svg = XDocument.Parse("""
+            <svg viewBox="0 0 100 50">
+              <g transform="translate(10,20) scale(0.1,-0.1)">
+                <path fill-rule="evenodd" d="M0 0 L1 1" />
+                <path d="M2 2 L3 3" />
+              </g>
+              <path d="" />
+            </svg>
+            """).Root!;
+
+        var outline = CarArtwork.OutlineFromSvg(svg);
+
+        Assert.IsNotNull(outline);
+        var (width, height, paths) = outline!.Value;
+        Assert.AreEqual(100.0, width);
+        Assert.AreEqual(50.0, height);
+        Assert.AreEqual(2, paths.Count, "The empty path carries no ink and is skipped.");
+        Assert.AreEqual("F0 M0 0 L1 1", paths[0].Markup);
+        Assert.AreEqual("F1 M2 2 L3 3", paths[1].Markup);
+        var expected = new CarArtwork.OutlineMatrix(0.1, 0, 0, -0.1, 10, 20);
+        Assert.AreEqual(expected, paths[0].Transform);
+        Assert.AreEqual(expected, paths[1].Transform, "Both paths sit in the traced group.");
+        Assert.IsNull(CarArtwork.OutlineFromSvg(XDocument.Parse("<svg />").Root!),
+            "No usable viewBox means no outline, as before.");
+    }
+
+    [TestMethod]
+    public void OutlineDrawsFreshGeometriesFromCachedMarkupAndLogsOncePerAsset()
+    {
+        var source = ReadSource("Windows", "src", "Hisingen.App", "Views", "Controls", "CarArtwork.cs");
+
+        StringAssert.Contains(source, "IReadOnlyList<OutlinePathSpec> Paths");
+        Assert.IsFalse(source.Contains("IReadOnlyList<Geometry> Paths", StringComparison.Ordinal),
+            "The cache must not retain Geometry instances: a shared instance throws on assignment.");
+
+        var draw = Slice(source, "private void DrawOutline()", "Creates one fresh geometry per cached path spec");
+        StringAssert.Contains(draw, "MaterializeGeometries(paths, CreateGeometry)");
+        StringAssert.Contains(draw, "if (LoggedOutlineFailures.Add(asset))");
+        Assert.AreEqual(1, CountOccurrences(source, "StartupLog.Write(\"car-outline\", exception);"),
+            "The one remaining log is the deduped per-asset failure log.");
+
+        var create = Slice(source, "private static Geometry CreateGeometry(", "Reads one shipped outline asset");
+        StringAssert.Contains(create, "XamlBindingHelper.ConvertValue(typeof(Geometry), spec.Markup)");
+        StringAssert.Contains(create, "new MatrixTransform");
     }
 
     [TestMethod]

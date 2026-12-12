@@ -1028,6 +1028,15 @@ All notable changes to Hisingen are documented in this file. The project follows
 
 - **The Car page no longer grows memory on every visit, tab switches no longer rebuild it from scratch, and the open compact panel no longer re-renders unchanged figures.** The vehicle hero was re-decoded at full resolution and the model outlines re-parsed on every visit; both are now decoded once at display size, cached within a hard bound, and reused across visits. Car rebuilds queued while the page is off-screen stay pending and run once when it returns, instead of rebuilding on every background refresh and again at the switch. The compact panel now coalesces each refresh burst into a single render and skips it entirely when every figure it draws is unchanged, so an idle open panel sits quiescent while live charging still updates at the usual cadence.
 
+- **Degraded Volvo readings now show their labels in the selected language.** The labels for a
+  reading the car service answered without a value (battery charge level, charge target, charging
+  power, odometer, speed and the rest) were always shown in English; the rows now resolve through
+  the same resource entries as their healthy counterparts, the fuel-level label gained its missing
+  resource entry, and the literal audit recognizes the label table, the compact panel's render
+  signatures and the startup milestone stages as the non-copy or keyed strings they are.
+
+- **The car outline no longer floods the log with a warning on every redraw.** The cached outline geometries were shared between drawings, but a WinUI geometry can belong to only one shape, so every drawing after the first threw and logged; the outline cache now keeps the parsed path markup and creates a fresh geometry for each drawing, and a genuinely unreadable outline is logged once per car instead of once per draw.
+
 ### Removed
 
 - **Preference settings that nothing read have been removed.** The Volvo session-identity and notification-convenience descriptors, the unreachable demo-vehicle persist guard, and the never-used unconfigured Home Assistant client had no consumers; removing them keeps the settings catalog honest about what a switch or key does.

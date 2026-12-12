@@ -95,6 +95,7 @@
   "Car.Info.ForecastBasisSource": "Derived from reported odometer samples",
   "Car.Info.ForecastBasisValue": "{0} per day over the last 30 days",
   "Car.Info.FrontBrakePads": "Front brake pads",
+  "Car.Info.FuelLevel": "Fuel level",
   "Car.Info.FullChargeRange": "Full-charge range",
   "Car.Info.GpsAccuracy": "GPS accuracy",
   "Car.Info.GpsCoordinates": "GPS coordinates",

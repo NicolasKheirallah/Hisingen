@@ -6321,6 +6321,9 @@
   <data name="Car.Info.FrontBrakePads" xml:space="preserve">
     <value>Front brake pads</value>
   </data>
+  <data name="Car.Info.FuelLevel" xml:space="preserve">
+    <value>Fuel level</value>
+  </data>
   <data name="Car.Info.FullChargeRange" xml:space="preserve">
     <value>Full-charge range</value>
   </data>

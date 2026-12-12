@@ -12,26 +12,29 @@ namespace Hisingen.App.Views.Car;
 /// </summary>
 public static class VolvoDegradedReadings
 {
+    // Keys reuse the Car/Settings rows already carrying the identical English label, so the
+    // degraded label resolves from the same resource entry as its healthy counterpart.
     private static readonly (string Field, string Key, string Fallback, string? SnapshotKey)[] Fields =
     [
-        ("batteryChargeLevel", "Car.Info.Degraded.BatteryChargeLevel", "Battery charge level",
+        ("batteryChargeLevel", "Settings.Capability.Row.batteryChargeLevel", "Battery charge level",
             VolvoProvider.BatteryChargeLevelKey),
-        ("electricRange", "Car.Info.Degraded.ElectricRange", "Electric range",
+        ("electricRange", "Settings.Capability.Row.electricRange", "Electric range",
             VolvoProvider.ElectricRangeKey),
-        ("chargingPower", "Car.Info.Degraded.ChargingPower", "Charging power",
+        ("chargingPower", "Car.Info.ChargingPower", "Charging power",
             VolvoProvider.ChargingPowerKey),
-        ("chargingCurrentLimit", "Car.Info.Degraded.ChargingCurrentLimit", "Charging current limit",
+        ("chargingCurrentLimit", "Settings.Capability.Row.chargingCurrentLimit", "Charging current limit",
             VolvoProvider.ChargingCurrentLimitKey),
-        ("targetBatteryChargeLevel", "Car.Info.Degraded.ChargeTarget", "Charge target",
+        ("targetBatteryChargeLevel", "Car.Info.ChargeTarget", "Charge target",
             VolvoProvider.TargetChargeLevelKey),
-        ("targetBatteryLevel", "Car.Info.Degraded.ChargeTarget", "Charge target",
+        ("targetBatteryLevel", "Car.Info.ChargeTarget", "Charge target",
             VolvoProvider.TargetChargeLevelKey),
-        ("estimatedChargingTimeToTargetBatteryChargeLevel", "Car.Info.Degraded.EstimatedChargingTime",
+        ("estimatedChargingTimeToTargetBatteryChargeLevel",
+            "Settings.Capability.Row.estimatedChargingTimeToTarget",
             "Estimated charging time to target", VolvoProvider.EstimatedChargingTimeKey),
-        ("odometer", "Car.Info.Degraded.Odometer", "Odometer", VolvoProvider.OdometerKey),
-        ("fuelLevelPercent", "Car.Info.Degraded.FuelLevel", "Fuel level", VolvoProvider.FuelLevelKey),
-        ("speed", "Car.Info.Degraded.Speed", "Speed", VolvoProvider.SpeedKey),
-        (NowTelemetry.AvailabilityStatusField, "Car.Info.Degraded.Availability", "Availability", null)
+        ("odometer", "Car.Info.Odometer", "Odometer", VolvoProvider.OdometerKey),
+        ("fuelLevelPercent", "Car.Info.FuelLevel", "Fuel level", VolvoProvider.FuelLevelKey),
+        ("speed", "Car.Info.Speed", "Speed", VolvoProvider.SpeedKey),
+        (NowTelemetry.AvailabilityStatusField, "Settings.VehicleData.Availability", "Availability", null)
     ];
 
     public static IReadOnlyList<CarInfoReading> Rows(
