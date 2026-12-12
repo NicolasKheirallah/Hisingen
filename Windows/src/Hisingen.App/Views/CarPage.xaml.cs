@@ -1,5 +1,6 @@
-using Hisingen.App.Platform;
+﻿using Hisingen.App.Platform;
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -7,6 +8,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Text;
 using System.Threading.Tasks;
 using Hisingen.App.Views.Car;
 using Hisingen.App.Views.Controls;
@@ -63,6 +65,7 @@ public sealed partial class CarPage : Page
     private bool isLoading;
     private bool reduceMotion;
     private bool rebuildQueued;
+    private string? lastBuiltSignature;
     private DateTimeOffset? nowOverride;
     private FormatPolicy format = CreateFormat();
     private string reportNoticeText = string.Empty;
@@ -916,6 +919,20 @@ public sealed partial class CarPage : Page
     /// <summary>Rebuilds the bound rows and sections, then refreshes every page binding once.</summary>
     private void Rebuild()
     {
+        // Every drain re-applies Car inputs the projection rebuilt from scratch (fresh
+        // specification, details and feature-set instances each present), and a full rebuild
+        // re-materializes every section, diagram and the hero. At the 30 s live cadence that
+        // churn stepped the working set ~100 MB per minute of dwell. The signature covers
+        // everything Rebuild reads below, so an unchanged signature means the cards already
+        // drawn are exactly what would be drawn now; reading ages still advance because the
+        // signature carries the current minute bucket.
+        var signature = BuildSignature();
+        if (signature is not null
+            && string.Equals(signature, lastBuiltSignature, StringComparison.Ordinal))
+        {
+            return;
+        }
+
         RebuildRows();
         // OrderBy is stable, so sections keep their builder order inside a presentation rank.
         var features = EffectiveFeatures();
@@ -1036,7 +1053,83 @@ public sealed partial class CarPage : Page
         RebuildMenu();
         ShowHeroImage();
         Refresh();
+        lastBuiltSignature = signature;
     }
+
+    /// <summary>
+    /// A content fingerprint of everything <see cref="Rebuild"/> reads: the dependency
+    /// properties, the specification/build/details records deep-compared by value, the
+    /// format policy, composition, segment, hero state and the current minute (so age
+    /// texts still advance). Fetch stamps are excluded — a re-fetch of the same reading
+    /// must not force a rebuild. Returns null when the fingerprint cannot be built, which
+    /// the gate treats as "always rebuild".
+    /// </summary>
+    private string? BuildSignature()
+    {
+        try
+        {
+            var budget = ContentFingerprint.MaximumNodes;
+            var builder = new StringBuilder();
+            var now = Now;
+            builder.Append("minute:").Append(now.UtcTicks - now.UtcTicks % TimeSpan.TicksPerMinute);
+            builder.Append("|segment:").Append(segment);
+            builder.Append("|hero:").Append(heroView).Append('/').Append(heroAngleCode?.ToString() ?? "-");
+            builder.Append("|loading:").Append(isLoading);
+            builder.Append("|reduceMotion:").Append(reduceMotion);
+            builder.Append("|commandHost:").Append(commandHostAvailable);
+            builder.Append("|displayModel:").Append(displayModel ?? "-");
+            builder.Append("|signedIn:").Append(SignedIn);
+            builder.Append("|featuresEnabled:").Append(FeaturesEnabled);
+            builder.Append("|capabilitySupported:").Append(CapabilitySupported);
+            builder.Append("|vehicleSleeping:").Append(VehicleSleeping);
+            builder.Append("|privacy:").Append(PrivacyRedactionEnabled);
+            builder.Append("|locationConsent:").Append(LocationConsentEnabled);
+            AppendNameSet(builder, "enabledFeatures", EnabledFeatures?.Select(feature => feature.ToString()));
+            AppendNameSet(builder, "supportedCategories", SupportedCategories?.Select(category => category.ToString()));
+            if (!AppendFingerprint(builder, "format", format, ref budget)
+                || !AppendFingerprint(builder, "composition", composition, ref budget)
+                || !AppendFingerprint(builder, "specifications", Specifications, ref budget)
+                || !AppendFingerprint(builder, "build", Build, ref budget)
+                || !AppendFingerprint(builder, "details", details, ref budget)
+                || !AppendFingerprint(builder, "gallery", galleryRenders, ref budget))
+            {
+                // Over budget: a fingerprint that stopped early could collide for different
+                // content, so force the rebuild instead of trusting a partial one.
+                return null;
+            }
+
+            return builder.ToString();
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static void AppendNameSet(StringBuilder builder, string name, IEnumerable<string>? values)
+    {
+        builder.Append('|').Append(name).Append(':');
+        if (values is null)
+        {
+            builder.Append("-");
+            return;
+        }
+
+        foreach (var value in values.OrderBy(candidate => candidate, StringComparer.Ordinal))
+        {
+            builder.Append(value).Append(',');
+        }
+    }
+
+    private static bool AppendFingerprint(StringBuilder builder, string name, object? value, ref int budget)
+    {
+        builder.Append('|').Append(name).Append(':');
+        return DeepAppend(builder, value, 0, ref budget);
+    }
+
+    /// <summary>Forwards to <see cref="ContentFingerprint.Append"/> under the CarPage-local name.</summary>
+    internal static bool DeepAppend(StringBuilder builder, object? value, int depth, ref int budget) =>
+        ContentFingerprint.Append(builder, value, depth, ref budget);
 
     /// <summary>
     /// Builds the control cards from the host's command context. The composition decides whether

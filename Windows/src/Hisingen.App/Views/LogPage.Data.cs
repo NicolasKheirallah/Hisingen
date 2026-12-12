@@ -2,6 +2,8 @@ using Hisingen.App.Platform;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text;
 using Hisingen.App.Views.History;
 using Hisingen.Domain;
 using Hisingen.Domain.Trips;
@@ -129,6 +131,7 @@ internal sealed class LogTrendMemo
 public sealed partial class LogPage
 {
     private readonly LogTrendMemo trendMemo = new();
+    private string? lastRecomputeSignature;
     private bool historyRefreshQueued;
     private int historyRefreshGeneration;
 
@@ -265,10 +268,25 @@ public sealed partial class LogPage
     /// <summary>Times <see cref="RecomputeCore"/>; over-threshold runs are logged, never thrown from.</summary>
     private void Recompute()
     {
+        // A drain applies the same history four times over (samples/trips/sessions, then the
+        // format, cost, price-slot and context applies each recompute synchronously), and the
+        // queued refresh recomputes a fifth time — all for inputs the core reader usually
+        // hands back unchanged. The signature covers every input RecomputeCore reads (list
+        // references and counts like the trend memo, policies deep-compared, the filters and
+        // page sizes, plus the current minute so ranges and ages still advance), so an
+        // unchanged signature means the cached filtered state is already the recompute result.
+        var signature = BuildRecomputeSignature();
+        if (signature is not null
+            && string.Equals(signature, lastRecomputeSignature, StringComparison.Ordinal))
+        {
+            return;
+        }
+
         var stopwatch = Stopwatch.StartNew();
         try
         {
             RecomputeCore();
+            lastRecomputeSignature = signature;
         }
         finally
         {
@@ -288,6 +306,110 @@ public sealed partial class LogPage
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// A fingerprint of everything <see cref="RecomputeCore"/> reads. Lists contribute their
+    /// reference identity and count (the same key the trend memo uses); policies, coverage,
+    /// warranty and service are deep-compared by value; the current minute and the context's
+    /// last-refresh minute are included at minute granularity so period ranges and freshness
+    /// ages still advance. Returns null on any failure, which the gate treats as "always
+    /// recompute".
+    /// </summary>
+    private string? BuildRecomputeSignature()
+    {
+        try
+        {
+            var invariant = CultureInfo.InvariantCulture;
+            var builder = new StringBuilder();
+            var now = DateTimeOffset.Now;
+            builder.Append("minute:").Append(now.UtcTicks - now.UtcTicks % TimeSpan.TicksPerMinute).Append(';');
+            AppendList(builder, "samples", samples);
+            AppendList(builder, "trips", trips);
+            AppendList(builder, "sessions", sessions);
+            builder.Append("period:").Append(period).Append(";group:").Append(group);
+            builder.Append(";custom:").Append(customStart?.UtcTicks).Append('/').Append(customEnd?.UtcTicks);
+            builder.Append(";pages:").Append(tripPageSize).Append('/').Append(sessionPageSize);
+            builder.Append(";unreadable:").Append(storeUnreadable).Append(";loading:").Append(isLoading);
+            builder.Append(";retention:").Append(historyRetentionDays?.ToString(invariant) ?? "-");
+            builder.Append(";refcap:").Append(referenceCapacityKwh?.ToString("R", invariant) ?? "-");
+            builder.Append(";search:").Append(sessionSearch).Append('|').Append(tripSearch)
+                .Append('|').Append(placeFilter).Append('|').Append(monthFilter).Append('|')
+                .Append(timeFilter).Append('|').Append(peakFilter).Append('|').Append(activityFilter);
+            builder.Append(";sort:").Append(tripSort).Append(";granularity:").Append(distanceGranularity);
+            builder.Append(";hidden:").Append(hiddenTripIds.Count).Append(':');
+            foreach (var id in hiddenTripIds.OrderBy(candidate => candidate, StringComparer.Ordinal))
+            {
+                builder.Append(id).Append(',');
+            }
+
+            builder.Append(";purposes:").Append(tripPurposes.Count).Append(':');
+            foreach (var pair in tripPurposes.OrderBy(candidate => candidate.Key, StringComparer.Ordinal))
+            {
+                builder.Append(pair.Key).Append('=').Append(pair.Value).Append(',');
+            }
+
+            builder.Append(";vin:").Append(context.Vin).Append(";name:").Append(context.VehicleName);
+            builder.Append(";loc:").Append(context.LocationConsent).Append(";offline:").Append(context.Offline);
+            builder.Append(";stale:").Append(context.StaleReason).Append(";power:").Append(context.Powertrain);
+            builder.Append(";odo:").Append(context.OdometerKm?.ToString("R", invariant) ?? "-");
+            builder.Append(";conf:").Append(context.DataConfidenceNote);
+            builder.Append(";refreshedMinute:");
+            if (context.LastRefreshAt is { } refreshedAt)
+            {
+                builder.Append(refreshedAt.UtcTicks - refreshedAt.UtcTicks % TimeSpan.TicksPerMinute);
+            }
+            else
+            {
+                builder.Append('-');
+            }
+
+            builder.Append(';');
+            AppendList(builder, "observations", context.Observations);
+            AppendList(builder, "sessionDetails", context.SessionDetails);
+            AppendList(builder, "odometerSamples", context.OdometerSamples);
+            AppendList(builder, "fuelFills", context.FuelFills);
+            AppendList(builder, "batteryHealth", context.BatteryHealthReadings);
+            AppendList(builder, "commandAudit", context.CommandAudit);
+            AppendList(builder, "maintenance", context.Maintenance);
+            AppendList(builder, "airQuality", context.AirQualityReadings);
+            AppendList(builder, "tyrePressures", context.TyrePressureReadings);
+            AppendList(builder, "batteryLevels", context.BatteryLevels);
+            AppendList(builder, "softwareChanges", context.SoftwareChanges);
+            AppendList(builder, "savedLocations", context.SavedLocations);
+            AppendList(builder, "energyBreakdowns", context.EnergyBreakdowns);
+            var budget = 50_000;
+            if (!ContentFingerprint.Append(builder, context.Coverage, 0, ref budget)
+                || !ContentFingerprint.Append(builder, context.Warranty, 0, ref budget)
+                || !ContentFingerprint.Append(builder, context.Service, 0, ref budget)
+                || !ContentFingerprint.Append(builder, format, 0, ref budget)
+                || !ContentFingerprint.Append(builder, ratePolicy, 0, ref budget)
+                || !ContentFingerprint.Append(builder, composition, 0, ref budget))
+            {
+                return null;
+            }
+
+            builder.Append(";price:").Append(fallbackPricePerKwh.ToString("R", invariant))
+                .Append('|').Append(costCurrency).Append('|').Append(priceSlotsAreAllIn);
+            AppendList(builder, "priceSlots", priceSlots);
+            return builder.ToString();
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static void AppendList<T>(StringBuilder builder, string name, IReadOnlyList<T>? list)
+    {
+        builder.Append(name).Append(':');
+        if (list is null)
+        {
+            builder.Append("-;");
+            return;
+        }
+
+        builder.Append(RuntimeHelpers.GetHashCode(list)).Append(':').Append(list.Count).Append(';');
     }
 
     /// <summary>

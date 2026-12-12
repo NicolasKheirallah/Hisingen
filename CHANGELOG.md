@@ -1043,6 +1043,16 @@ All notable changes to Hisingen are documented in this file. The project follows
   results and Plan values now coalesce into one present and one Plan refresh per turn, drawing
   the same latest state.
 
+- **The Windows app no longer burns CPU or memory while idle.** Every preference read opened a
+  fresh database connection and the projection reads preferences hundreds of times per refresh,
+  so at the 30-second live cadence roughly two seconds of processor time per minute went to
+  re-reading unchanged settings; preference values are now cached in memory (validated against
+  the database file, and coherent across store instances). The Car page also rebuilt all of its
+  sections, diagrams and hero image on every projection even when nothing on it had changed,
+  stepping memory up by over 100 MB per minute of dwell, and the Log page recomputed its history
+  several times per drain for the same unchanged data; both now skip the rebuild when their
+  inputs fingerprint identically to the last drawn state.
+
 ### Removed
 
 - **Preference settings that nothing read have been removed.** The Volvo session-identity and notification-convenience descriptors, the unreachable demo-vehicle persist guard, and the never-used unconfigured Home Assistant client had no consumers; removing them keeps the settings catalog honest about what a switch or key does.

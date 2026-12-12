@@ -1,3 +1,7 @@
+using System.Buffers;
+using System.Buffers.Binary;
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Hisingen.Persistence.Storage;
 using Microsoft.Data.Sqlite;
@@ -16,6 +20,29 @@ public sealed class PreferencesStore
     private const int SchemaVersion = 2;
     private const int MaximumArchiveBytes = 1_000_000;
     private readonly string connectionString;
+    private readonly string fullPath;
+
+    /// <summary>
+    /// Process-wide raw-value cache, one entry per database file. The projection path reads
+    /// preferences hundreds of times per present, and every uncached read opened a fresh
+    /// unpooled SQLite connection; at the 30 s live cadence that screening alone cost roughly
+    /// two seconds of UI-thread time per minute. All instances on the same file share the
+    /// cache, so a write through any of them is visible to the rest. Entries are validated
+    /// against the database and WAL file stamps on every read: a file replaced or written by
+    /// another process moves the stamp and drops the cache, so a stale value can never outlive
+    /// the file it came from. A null entry is a proven miss (the row does not exist).
+    /// </summary>
+    private sealed class PathCache
+    {
+        public readonly object Gate = new();
+        public readonly Dictionary<string, string?> Values = new(StringComparer.Ordinal);
+        public string Stamp = string.Empty;
+    }
+
+    private static readonly ConcurrentDictionary<string, PathCache> PathCaches =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private PathCache Cache => PathCaches.GetOrAdd(fullPath, static _ => new PathCache());
 
     public PreferencesStore(string filePath)
     {
@@ -53,6 +80,103 @@ public sealed class PreferencesStore
 
         options.Mode = SqliteOpenMode.ReadWrite;
         connectionString = options.ToString();
+        fullPath = Path.GetFullPath(filePath);
+        // Migration may have inserted defaults; never trust entries another instance cached
+        // against the pre-migration file.
+        InvalidateCache();
+    }
+
+    /// <summary>
+    /// Change stamp for one database file: a hash of the database and WAL contents. Neither
+    /// mtime+length (an in-place update can land in the same timestamp quantum at the same
+    /// file length) nor the SQLite header change counter (it does not move for WAL
+    /// checkpoints on this platform) distinguishes every content change, so the stamp is
+    /// the content itself. The preferences file is small (a few hundred rows), so hashing
+    /// it per validation is still orders of magnitude cheaper than opening a connection
+    /// and querying per read.
+    /// </summary>
+    private static string StampOf(string path)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        AppendFileHash(hash, path);
+        AppendFileHash(hash, path + "-wal");
+        return Convert.ToHexString(hash.GetCurrentHash());
+    }
+
+    private static void AppendFileHash(IncrementalHash hash, string path)
+    {
+        byte[]? buffer = null;
+        try
+        {
+            using var stream = new FileStream(
+                path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            Span<byte> length = stackalloc byte[8];
+            BinaryPrimitives.WriteInt64LittleEndian(length, stream.Length);
+            hash.AppendData(length);
+            buffer = ArrayPool<byte>.Shared.Rent(8192);
+            int read;
+            while ((read = stream.Read(buffer)) > 0)
+            {
+                hash.AppendData(buffer.AsSpan(0, read));
+            }
+        }
+        catch (FileNotFoundException)
+        {
+            hash.AppendData("absent"u8);
+        }
+        catch (IOException)
+        {
+            // An unreadable file must not serve stale values: fold in a marker no real
+            // content produces, so the next readable stamp invalidates the cache.
+            hash.AppendData("unreadable"u8);
+        }
+        finally
+        {
+            if (buffer is not null)
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
+        }
+    }
+
+    private static string EntryKey(PreferenceScope scope, string key) =>
+        (int)scope.Kind + "\u001f" + (scope.Key ?? string.Empty) + "\u001f" + key;
+
+    /// <summary>Drops cached raw values for this file and re-baselines the stamp.</summary>
+    private void InvalidateCache()
+    {
+        var cache = Cache;
+        lock (cache.Gate)
+        {
+            cache.Values.Clear();
+            cache.Stamp = StampOf(fullPath);
+        }
+    }
+
+    private void InvalidateCacheForScope(PreferenceScope scope)
+    {
+        var cache = Cache;
+        var prefix = (int)scope.Kind + "\u001f" + (scope.Key ?? string.Empty) + "\u001f";
+        lock (cache.Gate)
+        {
+            foreach (var entry in cache.Values.Keys.Where(
+                         candidate => candidate.StartsWith(prefix, StringComparison.Ordinal)).ToArray())
+            {
+                cache.Values.Remove(entry);
+            }
+
+            cache.Stamp = StampOf(fullPath);
+        }
+    }
+
+    private void StoreCached(PreferenceScope scope, string key, string? value)
+    {
+        var cache = Cache;
+        lock (cache.Gate)
+        {
+            cache.Values[EntryKey(scope, key)] = value;
+            cache.Stamp = StampOf(fullPath);
+        }
     }
 
     public DatabaseGuardResult GuardResult { get; }
@@ -92,7 +216,9 @@ public sealed class PreferencesStore
             DELETE FROM preferences WHERE scope_kind = $kind AND scope_key = $key
             """;
         BindScope(command, scope);
-        return command.ExecuteNonQuery();
+        var removed = command.ExecuteNonQuery();
+        InvalidateCacheForScope(scope);
+        return removed;
     }
 
     /// <summary>
@@ -119,6 +245,7 @@ public sealed class PreferencesStore
             }
 
             transaction.Commit();
+            InvalidateCache();
             return removed;
         }
     }
@@ -216,6 +343,7 @@ public sealed class PreferencesStore
         }
 
         transaction.Commit();
+        InvalidateCache();
     }
 
     /// <summary>Removes one vehicle's preferences. Derived mirrors go before reader-authored ones.</summary>
@@ -236,7 +364,9 @@ public sealed class PreferencesStore
             command.Parameters.AddWithValue($"$key{index}", keys[index]);
         }
 
-        return command.ExecuteNonQuery();
+        var removed = command.ExecuteNonQuery();
+        InvalidateCache();
+        return removed;
     }
 
     /// <summary>
@@ -269,6 +399,7 @@ public sealed class PreferencesStore
             throw new IOException("Vehicle preferences were erased, but the SQLite journal could not be truncated.");
         }
 
+        InvalidateCache();
         return removed;
     }
 
@@ -280,14 +411,45 @@ public sealed class PreferencesStore
 
     private string? Read(PreferenceScope scope, string key)
     {
-        using var connection = OpenConnection(connectionString);
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT value FROM preferences WHERE scope_kind = $kind AND scope_key = $key AND key = $name
-            """;
-        BindScope(command, scope);
-        command.Parameters.AddWithValue("$name", key);
-        return command.ExecuteScalar() as string;
+        var cache = Cache;
+        var entryKey = EntryKey(scope, key);
+        lock (cache.Gate)
+        {
+            var stamp = StampOf(fullPath);
+            if (stamp != cache.Stamp)
+            {
+                cache.Values.Clear();
+                cache.Stamp = stamp;
+            }
+            else if (cache.Values.TryGetValue(entryKey, out var hit))
+            {
+                return hit;
+            }
+        }
+
+        string? raw;
+        using (var connection = OpenConnection(connectionString))
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                SELECT value FROM preferences WHERE scope_kind = $kind AND scope_key = $key AND key = $name
+                """;
+            BindScope(command, scope);
+            command.Parameters.AddWithValue("$name", key);
+            raw = command.ExecuteScalar() as string;
+        }
+
+        lock (cache.Gate)
+        {
+            // Cache only against the stamp the read started from: a write landing mid-read
+            // moves the file stamp, and the next call re-reads instead of trusting this value.
+            if (StampOf(fullPath) == cache.Stamp)
+            {
+                cache.Values[entryKey] = raw;
+            }
+        }
+
+        return raw;
     }
 
     private void Write(PreferenceScope scope, string key, string value)
@@ -303,6 +465,7 @@ public sealed class PreferencesStore
         command.Parameters.AddWithValue("$name", key);
         command.Parameters.AddWithValue("$value", value);
         command.ExecuteNonQuery();
+        StoreCached(scope, key, value);
     }
 
     private static IReadOnlyList<string> ReadGlobalKeys(

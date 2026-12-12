@@ -158,9 +158,9 @@ providers PASS (deterministic), changelog/docs PASS.
 | Check | Result |
 | --- | --- |
 | Release x64 build via `validate-ci.ps1 -Unsigned` (fixture configuration) | 0 warnings, 0 errors; ARM64 app compile also 0/0 |
-| App tests | 608/608 passed |
+| App tests | 614/614 passed |
 | Domain tests | 1015/1015 passed |
-| Persistence tests | 1684 passed, 5 skipped (4 live probes + Volvo interactive probe, inconclusive without live code vars), 0 failed |
+| Persistence tests | 1687 passed, 5 skipped (4 live probes + Volvo interactive probe, inconclusive without live code vars), 0 failed |
 | Changelog fragments | 294 assembled into `## [3.1.3] - 2026-12-11`; checker OK (1 other-writer fragment pending) |
 | Docs links | `python Scripts/check-docs-links.py`: 107 files OK |
 | Localization resources | `python Scripts/check-localization.py`: key parity, uniqueness and untranslated ratchet passed |
@@ -193,14 +193,14 @@ providers PASS (deterministic), changelog/docs PASS.
   stays raw English.
 - **REL-01 PASS, now executed locally:** `.github/workflows/windows.yml` runs `validate-ci.ps1 -Unsigned`,
   which runs the fixture build, `dotnet format --verify-no-changes`, all three test assemblies
-  including `Hisingen.App.Tests` at enforced succeeded-test floors (App 608, Domain 1015,
-  Persistence 1684), executes the P0 parity gate (55/216) against the just-built binaries, publishes
+  including `Hisingen.App.Tests` at enforced succeeded-test floors (App 614, Domain 1015,
+  Persistence 1687), executes the P0 parity gate (55/216) against the just-built binaries, publishes
   the x64 standalone package (help/launch smoke passed) and compiles the app for ARM64. The ARM64
   step restores/builds `Hisingen.App.csproj` only: the x64-only test projects' lock files carry no
   win-arm64 RID, so a whole-solution ARM64 locked restore fails NU1004. A full local
   `validate-ci.ps1 -Unsigned` run exited 0 on the 2026-12-11 07:10 tree; on the final tree the
   identical sequence minus publish/launch-smoke (stopped per user live-testing order) passes:
-  build 0/0, format clean, App 608, Domain 1015, Persistence 1684+5 skipped, parity 55/216,
+  build 0/0, format clean, App 614, Domain 1015, Persistence 1687+5 skipped, parity 55/216,
   ARM64 build 0/0, SBOM generated. The hosted run is REL-02 (green, run 48834939557).
 - **REL-02 PASS:** hosted `windows.yml` dispatch run 48834939557 completed **success** on `b9e556be`
   (2026-12-11; manual dispatch, so the push-triggered auto-release chain was not engaged). Earlier
@@ -219,7 +219,7 @@ providers PASS (deterministic), changelog/docs PASS.
   FEATURE-PARITY's 26 stale “In progress” rows are now `Tested` or `Blocked`, and
   IMPLEMENTATION-STATUS/PORT-PLAN open with the final-wave note and the authoritative status link.
   A release-time consolidation of the historical sub-task rows is housekeeping, not a stale claim.
-- **REL-09 PASS:** 320 fragments assembled into `[3.1.3]` (counted); 1 other-writer fragment remains pending validation.
+- **REL-09 PASS:** 321 fragments assembled into `[3.1.3]` (counted); 1 other-writer fragment remains pending validation.
 - **REL-10 PASS for the deterministic scope:** every audited row has a PASS/FAIL/BLOCKED entry
   with evidence, and the final read-only review of `04ceac91` returned PASS with no blocking
   findings. The manual Narrator/DPI/keyboard rows and the external live accounts remain blocked,
@@ -353,6 +353,17 @@ providers PASS (deterministic), changelog/docs PASS.
   UI-thread work on every projection drain, the tab-switch stall source); compact-panel renders
   are coalesced by data signature (was two full renders per present). Live re-measures on the
   fixed build are the remaining evidence step.
+- **Fixed-binary session (agent 131):** warm cold starts 1.81–2.20 s external first-visible,
+  panel open ~0.79 s, hover dedupe + `HH:mm` axes visually confirmed, Now-return blanking absent,
+  ~31 min vehicle soak survived (0 ERRORs, drains ≤683 ms in-window, median ~14 ms after
+  coalescing), `car-outline` lines **0** (128 fix effective), Explorer-restart tray row passes.
+  Remaining perf residuals under investigation (agent 132): sustained ~4–13% idle CPU per refresh
+  cycle outside drains, and Car-dwell working-set steps (~+100 MB per 60 s dwell before plateau).
+- **Idle-CPU root fix (agent 132):** stack sampling traced ~90% of idle CPU to uncached
+  `PreferencesStore.Get` SQLite opens on every present; a per-file content-validated cache now
+  serves those reads (mutators invalidate). Car rebuilds and Log recomputes are likewise gated on
+  content fingerprints instead of running full rebuilds/recomputes per drain. Live re-measure on
+  the fixed binary is the remaining check.
 - **Fixed-binary live session (agent 129):** warm cold starts 1.81–2.20 s external first-visible
   (first-after-build outlier 2.75 s), panel open ~0.79 s, hover dedupe + `HH:mm` axes visually
   confirmed, Now-return blanking absent across 7 returns, ~31 min vehicle-state soak survived with

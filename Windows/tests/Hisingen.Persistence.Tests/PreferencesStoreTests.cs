@@ -230,6 +230,49 @@ public sealed class PreferencesStoreTests
     }
 
     [TestMethod]
+    public void WritesThroughOneInstanceAreVisibleThroughAnotherOnTheSameFile()
+    {
+        // The app keeps one store, but erase/restore flows open second instances on the same
+        // file; the shared raw-value cache must stay coherent across them.
+        var reader = new PreferencesStore(filePath);
+        Assert.AreEqual("24h", reader.Get(PreferenceKeys.TimeFormat));
+
+        var writer = new PreferencesStore(filePath);
+        writer.Set(PreferenceKeys.TimeFormat, "12h");
+
+        Assert.AreEqual("12h", reader.Get(PreferenceKeys.TimeFormat));
+    }
+
+    [TestMethod]
+    public void ResetAndEraseAllVehiclesInvalidateCachedValues()
+    {
+        var store = new PreferencesStore(filePath);
+        var car = PreferenceScope.Vehicle("cache-vin");
+        store.Set(PreferenceKeys.AppTheme, "nordic-night", car);
+        Assert.AreEqual("nordic-night", store.Get(PreferenceKeys.AppTheme, car));
+
+        Assert.AreEqual(1, store.Reset(car));
+        Assert.AreEqual("hisingen", store.Get(PreferenceKeys.AppTheme, car));
+
+        store.Set(PreferenceKeys.AppTheme, "nordic-light", car);
+        Assert.AreEqual("nordic-light", store.Get(PreferenceKeys.AppTheme, car));
+
+        store.EraseAllVehicles();
+        Assert.AreEqual("hisingen", store.Get(PreferenceKeys.AppTheme, car));
+    }
+
+    [TestMethod]
+    public void AnExternalWriteIsPickedUpOnTheNextRead()
+    {
+        var store = new PreferencesStore(filePath);
+        Assert.AreEqual(5, store.Get(PreferenceKeys.NowLimitStep));
+
+        WriteRaw("now_limit_step", "10");
+
+        Assert.AreEqual(10, store.Get(PreferenceKeys.NowLimitStep));
+    }
+
+    [TestMethod]
     public void OnboardingCompleteIsExcludedFromTransferAndSurvivesIt()
     {
         var store = new PreferencesStore(filePath);
