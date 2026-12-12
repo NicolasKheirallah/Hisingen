@@ -213,7 +213,7 @@ public sealed class PreferencesStore
         {
             hash.AppendData("absent"u8);
         }
-        catch (IOException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             // An unreadable file must not serve stale values: fold in a marker no real
             // content produces, so the next readable stamp invalidates the cache.
@@ -267,13 +267,15 @@ public sealed class PreferencesStore
         }
     }
 
-    private void StoreCached(PreferenceScope scope, string key, string? value)
+    private void ForgetCached(PreferenceScope scope, string key)
     {
         var cache = Cache;
         var stamp = ComputeStamp(cache);
         lock (cache.Gate)
         {
-            cache.Values[EntryKey(scope, key)] = value;
+            // Drop rather than publish the value: two concurrent writers can reach this point
+            // in the reverse of their commit order, and the next read takes the committed row.
+            cache.Values.Remove(EntryKey(scope, key));
             PublishStampLocked(cache, stamp);
             cache.Generation++;
         }
@@ -615,7 +617,7 @@ public sealed class PreferencesStore
         command.Parameters.AddWithValue("$name", key);
         command.Parameters.AddWithValue("$value", value);
         command.ExecuteNonQuery();
-        StoreCached(scope, key, value);
+        ForgetCached(scope, key);
     }
 
     private static IReadOnlyList<string> ReadGlobalKeys(

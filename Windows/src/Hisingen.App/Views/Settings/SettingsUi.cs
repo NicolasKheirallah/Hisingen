@@ -209,23 +209,34 @@ internal static class SettingsUi
             return false;
         }
 
-        const System.Globalization.NumberStyles plain =
-            System.Globalization.NumberStyles.AllowLeadingSign
-            | System.Globalization.NumberStyles.AllowDecimalPoint;
-        var ok = double.TryParse(trimmed, plain, culture, out value);
-        if (!ok && !trimmed.Contains(',')
-            && double.TryParse(trimmed, plain, System.Globalization.CultureInfo.InvariantCulture, out value))
+        // "." and "," are each either the culture's decimal mark or the other one. The other one
+        // is a thousands separator only when the digits are grouped in threes; a lone one that is
+        // not grouped that way is read as a decimal mark ("1.5" in de-DE, "1,5" in en-US).
+        var format = culture.NumberFormat;
+        var decimalMark = format.NumberDecimalSeparator;
+        var other = decimalMark == "," ? "." : ",";
+        if (trimmed.Contains(other, StringComparison.Ordinal))
         {
-            ok = true;
+            var grouped = format.NumberGroupSeparator == other
+                && System.Text.RegularExpressions.Regex.IsMatch(
+                    trimmed,
+                    @"^[+-]?[1-9][0-9]{0,2}(" + System.Text.RegularExpressions.Regex.Escape(other)
+                        + @"[0-9]{3})+(" + System.Text.RegularExpressions.Regex.Escape(decimalMark) + @"[0-9]*)?$");
+            if (!grouped)
+            {
+                if (trimmed.Contains(decimalMark, StringComparison.Ordinal)
+                    || trimmed.IndexOf(other, StringComparison.Ordinal)
+                        != trimmed.LastIndexOf(other, StringComparison.Ordinal))
+                {
+                    return false;
+                }
+
+                trimmed = trimmed.Replace(other, decimalMark, StringComparison.Ordinal);
+            }
         }
 
-        if (!ok
-            && culture.NumberFormat.NumberDecimalSeparator != culture.NumberFormat.NumberGroupSeparator)
-        {
-            ok = double.TryParse(trimmed, System.Globalization.NumberStyles.Number, culture, out value);
-        }
-
-        return ok && double.IsFinite(value);
+        return double.TryParse(trimmed, System.Globalization.NumberStyles.Number, culture, out value)
+            && double.IsFinite(value);
     }
 
     public static string Format(double value) =>
