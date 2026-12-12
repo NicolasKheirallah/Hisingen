@@ -546,10 +546,10 @@ public sealed class OpeningsSchematicGeometryTests
         StringAssert.Contains(schematic, "Canvas.Left=\"186.64\"");
         StringAssert.Contains(schematic, "Width=\"30.37\"");
 
-        // Every spec's zones keep the reported/open bindings: three drawings, one semantics.
-        Assert.AreEqual(3, CountOccurrences(schematic, "HoodReportedVisibility"));
-        Assert.AreEqual(3, CountOccurrences(schematic, "FrontDoorOpenVisibility"));
-        Assert.AreEqual(3, CountOccurrences(schematic, "FuelFlapReportedVisibility"));
+        // Every drawing keeps the reported/open bindings: three specs and the utility body, one semantics.
+        Assert.AreEqual(4, CountOccurrences(schematic, "HoodReportedVisibility"));
+        Assert.AreEqual(4, CountOccurrences(schematic, "FrontDoorOpenVisibility"));
+        Assert.AreEqual(4, CountOccurrences(schematic, "FuelFlapReportedVisibility"));
     }
 
     [TestMethod]
@@ -567,7 +567,7 @@ public sealed class OpeningsSchematicGeometryTests
         var schematicStart = xaml.IndexOf("DoorsSchematicVisibility", StringComparison.Ordinal);
         Assert.IsTrue(schematicStart >= 0, "The doors schematic left the Car page.");
         var schematic = xaml[schematicStart..xaml.IndexOf("TyreSensorNote", schematicStart, StringComparison.Ordinal)];
-        Assert.AreEqual(3, CountOccurrences(schematic, "StretchDirection=\"Both\""),
+        Assert.AreEqual(4, CountOccurrences(schematic, "StretchDirection=\"Both\""),
             "Every Car schematic Viewbox must scale in both directions.");
 
         const double canvasWidth = 260d;
@@ -605,7 +605,8 @@ public sealed class OpeningsSchematicGeometryTests
             OpeningsSchematicSpecs.ForModel(unmodelled.ModelName));
 
         // Car: the builder carries the factory build's model name onto the openings section,
-        // and the section's per-spec visibility follows it (absent/Volvo stays Polestar 2).
+        // and the section's per-spec visibility follows it (absent stays Polestar 2; upright-tailed
+        // Volvos keep that spec but draw their own body).
         var polestar3 = OpeningsSection(new FactoryBuild("VIN", ModelName: "Polestar 3"));
         Assert.AreEqual("Polestar 3", polestar3.ModelName);
         Assert.AreEqual(OpeningsSchematicSpec.Polestar3, polestar3.SchematicSpec);
@@ -619,7 +620,8 @@ public sealed class OpeningsSchematicGeometryTests
 
         var volvo = OpeningsSection(new FactoryBuild("VIN", ModelName: "Volvo EX30"));
         Assert.AreEqual(OpeningsSchematicSpec.Polestar2, volvo.SchematicSpec);
-        Assert.AreEqual(Microsoft.UI.Xaml.Visibility.Visible, volvo.Polestar2SchematicVisibility);
+        Assert.AreEqual(Microsoft.UI.Xaml.Visibility.Collapsed, volvo.Polestar2SchematicVisibility);
+        Assert.AreEqual(Microsoft.UI.Xaml.Visibility.Visible, volvo.UtilitySchematicVisibility);
     }
 
     private static CarInfoSection OpeningsSection(FactoryBuild? build)

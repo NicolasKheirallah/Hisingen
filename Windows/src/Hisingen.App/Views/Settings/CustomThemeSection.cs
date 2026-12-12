@@ -159,6 +159,12 @@ internal sealed class CustomThemeSection
                     "Shipped palettes and themes saved on this machine.")),
             editorExpander);
 
+        // The header is a stack of two lines, which gives the expander no name of its own.
+        AutomationProperties.SetName(editorExpander,
+            SettingsUi.Loc("Settings.Appearance.CustomTheme", "Custom theme"));
+        AutomationProperties.SetHelpText(editorExpander,
+            SettingsUi.Loc("Settings.Appearance.CustomThemeNote",
+                "Create a palette, or edit the theme selected above."));
         RefreshPreview();
 
         // A colour chosen in the picker lands in its hex box as text; the preview follows every

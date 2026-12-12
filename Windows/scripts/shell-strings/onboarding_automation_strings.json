@@ -37,7 +37,7 @@
   "SignInDataPortalChoice.AutomationProperties.Name": "Developer account",
   "SignInDataPortalChoice.AutomationProperties.HelpText": "Sign in with a developer-portal account.",
   "SignInCompleteButton.AutomationProperties.Name": "Complete sign-in",
-  "SignInCompleteButton.AutomationProperties.HelpText": "Send the pasted redirect URL to the shell to finish sign-in.",
+  "SignInCompleteButton.AutomationProperties.HelpText": "Finish sign-in with the address you pasted.",
   "SignInCancelButton.AutomationProperties.Name": "Cancel",
   "SignInCancelButton.AutomationProperties.HelpText": "Cancel sign-in and return to the welcome page without losing your choices.",
   "SignInBackButton.AutomationProperties.Name": "Back",

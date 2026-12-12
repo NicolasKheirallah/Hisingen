@@ -15,13 +15,13 @@ namespace Hisingen.App.Views.Controls;
 
 /// <summary>
 /// The car picture: the downloaded render when there is one, otherwise the model's outline.
-/// A reported model with no Polestar outline of its own (every Volvo, Polestar 1/5/6 and any
+/// A reported model with no Polestar outline of its own (Polestar 1/5/6, saloons and any
 /// other name) falls back to the outline its openings-schematic spec selects — the Polestar 2
 /// silhouette macOS draws for every other model — so the hero is never blank for a known car.
 /// No model name at all (the Car page's interior placeholder, or a hidden picture) still draws
 /// nothing. The outline paths come from the same SVG files the macOS app ships and take the
 /// theme's muted ink, so they follow light, dark and high contrast. It fills whatever its parent
-/// gives it, and collapses when there is neither a render nor an outline.
+/// gives it (upright-tailed Volvos draw <see cref="IsUtilityBody"/>'s line drawing), and collapses when there is neither a render nor an outline.
 /// </summary>
 public sealed class CarArtwork : UserControl
 {
@@ -101,13 +101,39 @@ public sealed class CarArtwork : UserControl
         SizeChanged += OnArtworkSizeChanged;
         Loaded += (_, _) =>
         {
-            if (drawPending && IsSizedForDraw(Width, Height, ActualWidth, ActualHeight))
+            if (!drawPending)
+            {
+                return;
+            }
+
+            if (IsSizedForDraw(Width, Height, ActualWidth, ActualHeight))
             {
                 drawPending = false;
                 Draw();
             }
+            else
+            {
+                RevealForLayout();
+            }
         };
     }
+
+    /// <summary>
+    /// An explicitly sized artwork waits for a non-zero actual size, and a collapsed element never
+    /// gets one. It must therefore be visible (and empty) while the draw is pending; the schematic
+    /// and Car hero outlines were never drawn without this. Inside a collapsed parent it still
+    /// measures zero, so hidden schematics stay unparsed.
+    /// </summary>
+    private void RevealForLayout()
+    {
+        if (NeedsRevealForLayout(Width, Height))
+        {
+            Visibility = Visibility.Visible;
+        }
+    }
+
+    internal static bool NeedsRevealForLayout(double width, double height) =>
+        !double.IsNaN(width) || !double.IsNaN(height);
 
     private void OnArtworkSizeChanged(object sender, SizeChangedEventArgs e)
     {
@@ -199,6 +225,35 @@ public sealed class CarArtwork : UserControl
         return PolestarOutlines.AssetFor(artworkName);
     }
 
+    /// <summary>
+    /// The upright-tailed cars (Volvo SUVs and estates) that the Polestar 2 saloon outline
+    /// misrepresents. Only the hero picture uses this; the openings schematic keeps the model
+    /// specs macOS uses, whose panel zones are traced for those assets.
+    /// </summary>
+    internal static bool IsUtilityBody(string? modelName) =>
+        !string.IsNullOrWhiteSpace(modelName)
+        && !modelName.Contains("Polestar", StringComparison.OrdinalIgnoreCase)
+        && modelName.Split(' ', '-').Any(word => UtilityModels.Contains(word, StringComparer.OrdinalIgnoreCase));
+
+    private static readonly string[] UtilityModels =
+        ["XC40", "XC60", "XC90", "EX30", "EX40", "EX90", "EC40", "C40", "V60", "V90"];
+
+    /// <summary>
+    /// The openings panels traced over the utility outline, in its 1000x410 space, each with the
+    /// reading keys it answers to (one side view speaks for both sides of the car).
+    /// </summary>
+    internal static readonly (string[] Keys, string Data)[] UtilityZones =
+    [
+        (["hood"], "M 706,149 C 778,156 866,166 920,187 C 934,192 944,199 950,206 C 870,194 780,188 712,187 Z"),
+        (["tailgate"], "M 122,66 C 92,92 68,134 62,174 L 55,238 C 54,252 55,264 57,274 L 108,274 L 122,152 C 126,120 134,90 148,72 C 140,66 130,62 122,66 Z"),
+        (["frontLeftDoor", "frontRightDoor"], "M 405,148 L 667,145 C 690,192 690,260 671,303 L 405,303 Z"),
+        (["rearLeftDoor", "rearRightDoor"], "M 253,149 L 405,148 L 405,303 L 331,303 C 264,260 240,191 253,149 Z"),
+        (["frontLeftWindow", "frontRightWindow"], "M 405,52 C 460,51 505,54 540,58 C 580,67 634,104 664,140 L 405,144 Z"),
+        (["rearLeftWindow", "rearRightWindow"], "M 242,59 C 290,53 350,50 405,52 L 405,144 L 252,145 C 252,118 249,90 242,59 Z M 180,64 C 195,61 215,60 232,59 C 241,90 245,118 245,145 L 130,147 C 136,110 151,76 180,64 Z"),
+        (["sunroof"], "M 262,41 C 340,34 455,35 535,45 L 530,51 C 450,44 345,43 262,49 Z"),
+        (["tankLid"], "M 138,188 L 162,188 Q 168,188 168,194 L 168,218 Q 168,224 162,224 L 138,224 Q 132,224 132,218 L 132,194 Q 132,188 138,188 Z"),
+    ];
+
     private void Draw()
     {
         var key = DrawKey(Image, ModelName);
@@ -214,6 +269,11 @@ public sealed class CarArtwork : UserControl
             // SizeChanged re-runs Draw and compares again, and a collapsed artwork must not
             // report itself drawn when its spec grid becomes visible with a new model.
             drawPending = true;
+            if (IsLoaded)
+            {
+                RevealForLayout();
+            }
+
             return;
         }
 
@@ -252,6 +312,13 @@ public sealed class CarArtwork : UserControl
 
         try
         {
+            if (IsUtilityBody(ModelName))
+            {
+                Content = new UtilityOutline();
+                Visibility = Visibility.Visible;
+                return;
+            }
+
             if (!OutlineCache.TryGetValue(asset, out var outline))
             {
                 var parsed = ParseOutline(asset);

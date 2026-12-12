@@ -5,7 +5,8 @@ using Windows.Graphics;
 
 namespace Hisingen.App.Platform;
 
-internal readonly record struct TrayAnchor(PointInt32 Point, RectInt32 Bounds);
+internal readonly record struct TrayAnchor(
+    PointInt32 Point, RectInt32 Bounds, DateTimeOffset? ClickedAt = null);
 
 /// <summary>What a tray Select notification should do: defer the toggle for one
 /// double-click interval, or open the main window because this Select completed it.</summary>
@@ -1149,7 +1150,8 @@ internal sealed class TrayIcon : IDisposable
     /// </summary>
     private void SchedulePendingSelect(TrayAnchor anchor, int doubleClickMs)
     {
-        pendingSelectAnchor = anchor;
+        // The toggle runs one double-click interval later; it is judged by when the click happened.
+        pendingSelectAnchor = anchor with { ClickedAt = DateTimeOffset.UtcNow };
         hasPendingSelect = true;
         try
         {

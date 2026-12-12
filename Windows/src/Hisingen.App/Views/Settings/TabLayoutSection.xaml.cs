@@ -275,10 +275,30 @@ public sealed partial class TabLayoutSection : UserControl
         Commit(() => editor!.MoveTab(selectedTab, 1));
 
     private void OnResetTabClick(object sender, RoutedEventArgs e) =>
-        Commit(() => editor!.ResetTab(selectedTab));
+        AsyncFaults.FireAndForget("tab-reset", async () =>
+        {
+            var tab = selectedTab;
+            if (editor is not null && await SettingsUi.ConfirmAsync(XamlRoot,
+                    Localized("TabLayout.ResetTitle", "Reset this tab?"),
+                    Localized("TabLayout.ResetBody",
+                        "The cards you added, removed and reordered on this tab return to the default."),
+                    Localized("TabLayout.ResetAccept", "Reset")))
+            {
+                Commit(() => editor!.ResetTab(tab));
+            }
+        });
 
     private void OnRestoreOrderClick(object sender, RoutedEventArgs e) =>
-        Commit(() => editor!.Composition.ResetTabOrder());
+        AsyncFaults.FireAndForget("tab-order-reset", async () =>
+        {
+            if (editor is not null && await SettingsUi.ConfirmAsync(XamlRoot,
+                    Localized("TabLayout.RestoreOrderTitle", "Restore the default tab order?"),
+                    Localized("TabLayout.RestoreOrderBody", "Your tab order is replaced. Cards are not changed."),
+                    Localized("TabLayout.RestoreOrderAccept", "Restore")))
+            {
+                Commit(() => editor!.Composition.ResetTabOrder());
+            }
+        });
 
     private async void OnDeleteTabClick(object sender, RoutedEventArgs e)
     {

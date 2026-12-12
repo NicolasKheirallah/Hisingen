@@ -252,15 +252,20 @@ public sealed class HistoryChart : Canvas
     private double MeasureYLabels(IReadOnlyList<double> ticks)
     {
         var widest = 0d;
-        foreach (var value in ticks)
+        foreach (var text in AxisTexts(ticks))
         {
-            var probe = new TextBlock { Text = spec!.FormatY(value), FontSize = 10, MaxLines = 1 };
+            var probe = new TextBlock { Text = text, FontSize = 10, MaxLines = 1 };
             probe.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             widest = Math.Max(widest, probe.DesiredSize.Width);
         }
 
         return widest;
     }
+
+    private IReadOnlyList<string> AxisTexts(IReadOnlyList<double> ticks) =>
+        HistoryChartRendering.TrimZeroDecimals(
+            ticks.Select(value => spec!.FormatY(value)).ToArray(),
+            System.Globalization.CultureInfo.CurrentCulture.NumberFormat.NumberDecimalSeparator);
 
     private void OnGotFocus(object sender, RoutedEventArgs args)
     {
@@ -340,6 +345,7 @@ public sealed class HistoryChart : Canvas
     {
         var labelsToShow = new HashSet<int>(
             HistoryChartRendering.LabelIndexesToShow(ticks.Select(Y).ToArray()));
+        var axisTexts = AxisTexts(ticks);
         for (var index = 0; index < ticks.Count; index++)
         {
             var value = ticks[index];
@@ -348,7 +354,7 @@ public sealed class HistoryChart : Canvas
             AddRule(plotLeft, y, plotLeft + plotWidth, y, major ? 1.25 : 1, major ? 0.42 : 0.18);
             if (labelsToShow.Contains(index))
             {
-                AddYAxisLabel(spec!.FormatY(value), y);
+                AddYAxisLabel(axisTexts[index], y);
             }
             var guide = plotTop + plotHeight * 0.5;
             if (Math.Abs(y - guide) < 1.5 || ticks.Count <= 4)
@@ -489,24 +495,26 @@ public sealed class HistoryChart : Canvas
     {
         if (xTicks.Count > 0)
         {
-            // Labels share the room between neighbouring ticks and trim with an ellipsis
-            // instead of printing over each other.
+            // Ticks sit on readings, which cluster: a label that would repeat its neighbour or
+            // crowd it is left out, and the gridline stays.
+            var texts = xTicks.Select(value => spec!.FormatX(value)).ToArray();
+            var positions = xTicks.Select(X).ToArray();
+            var shown = HistoryChartRendering.VisibleAxisLabels(positions, texts, 64);
             var spacing = double.PositiveInfinity;
-            for (var index = 1; index < xTicks.Count; index++)
+            for (var index = 1; index < shown.Count; index++)
             {
-                spacing = Math.Min(spacing, Math.Abs(X(xTicks[index]) - X(xTicks[index - 1])));
+                spacing = Math.Min(spacing, Math.Abs(positions[shown[index]] - positions[shown[index - 1]]));
             }
 
             var labelWidth = double.IsInfinity(spacing) ? 94 : Math.Clamp(spacing - 4, 32, 94);
-            for (var index = 0; index < xTicks.Count; index++)
+            foreach (var index in shown)
             {
-                var value = xTicks[index];
                 AddXLabel(
-                    spec!.FormatX(value),
+                    texts[index],
                     index == 0 ? TextAlignment.Left : index == xTicks.Count - 1
                         ? TextAlignment.Right
                         : TextAlignment.Center,
-                    X(value),
+                    positions[index],
                     labelWidth);
             }
         }
@@ -809,7 +817,8 @@ public sealed class HistoryChart : Canvas
 
     private string ReadoutPrefix(HistoryChartPoint point) =>
         point.Timestamp is { } timestamp
-            ? timestamp.ToString("g", System.Globalization.CultureInfo.CurrentCulture)
+            ? HistoryChartRendering.InZone(timestamp, HistoryChartRendering.DisplayZone)
+                .ToString("g", System.Globalization.CultureInfo.CurrentCulture)
             : spec!.FormatX(point.X);
 
     private void HideCursor()

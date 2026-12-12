@@ -50,7 +50,7 @@ public interface IPolestarTransport
 }
 
 /// <summary>A provider-level failure that names the HTTP status when there was one.</summary>
-public sealed class PolestarProviderException(string message, int statusCode = 0) : Exception(message)
+public sealed class PolestarProviderException(string message, int statusCode = 0) : Exception(message), ISignInFailure
 {
     public int StatusCode { get; } = statusCode;
 
@@ -1333,11 +1333,11 @@ public sealed class PolestarProvider
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
+            // Client credentials, not a user grant: an outage or throttle here must not be
+            // reported as an expired sign-in.
             throw new PolestarProviderException(
-                "The Polestar Data Portal token could not be minted.")
-            {
-                RequiresSignIn = true
-            };
+                "The Polestar Data Portal token could not be minted.",
+                (exception as PolestarProviderException)?.StatusCode ?? 0);
         }
 
         if (Volatile.Read(ref epoch) != capturedEpoch)
@@ -1422,7 +1422,10 @@ public sealed class PolestarProvider
 
         if (outcome == TokenLifecycle.Outcome.DeadGrant)
         {
-            throw new PolestarProviderException("The stored Polestar grant was rejected.");
+            throw new PolestarProviderException("The stored Polestar grant was rejected.")
+            {
+                RequiresSignIn = true
+            };
         }
 
         lock (gate)

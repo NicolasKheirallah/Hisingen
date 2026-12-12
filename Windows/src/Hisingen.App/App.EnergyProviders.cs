@@ -55,6 +55,9 @@ public sealed partial class App
     private bool energyPricesBackfilled;
     private GridCarbonReading? gridCarbonReading;
     private DateTimeOffset gridCarbonCheckedAt;
+    private string? gridCarbonZone;
+    // Set after a failed Tibber call so an outage is not retried on every refresh pass.
+    private DateTimeOffset tibberRetryAt;
     private sealed record SolarForecastReading(
         TripHistoryScope? Scope, string? PlaceId, SolarForecast Forecast);
     private SolarForecastReading? solarForecast;
@@ -89,6 +92,11 @@ public sealed partial class App
         await energySettingsGate.WaitAsync();
         try
         {
+            if (request.Provider == "tibber")
+            {
+                tibberRetryAt = default;
+            }
+
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             var token = timeout.Token;
             var isTibber = request.Provider == "tibber";
@@ -339,7 +347,35 @@ public sealed partial class App
         }
     }
 
+    /// <summary>A failure stays inside: the planner falls back to the spot series, which an
+    /// escaping exception would skip.</summary>
     private async Task RefreshTibberPricesAsync(CancellationToken token)
+    {
+        if (TibberIsBackingOff())
+        {
+            return;
+        }
+
+        try
+        {
+            await FetchTibberPricesAsync(token).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested
+            && exception is PriceProviderException or IOException or UnauthorizedAccessException
+                or System.Net.Http.HttpRequestException or OperationCanceledException)
+        {
+            tibberRetryAt = DateTimeOffset.UtcNow + EnergyFreshness.FailureRetry;
+            StartupLog.Write("tibber-prices", exception);
+        }
+    }
+
+    private bool TibberIsBackingOff()
+    {
+        var wait = tibberRetryAt - DateTimeOffset.UtcNow;
+        return wait > TimeSpan.Zero && wait <= EnergyFreshness.FailureRetry;
+    }
+
+    private async Task FetchTibberPricesAsync(CancellationToken token)
     {
         var id = TryGetPreference(TibberHomeId, string.Empty);
         if (id.Length == 0 || credentials is not { } store || preferences is not { } settings)
@@ -431,7 +467,7 @@ public sealed partial class App
             await energySettingsGate.WaitAsync(timeout.Token).ConfigureAwait(false);
             try
             {
-                if (tibber is null)
+                if (tibber is null && !TibberIsBackingOff())
                 {
                     await RestoreTibberAsync(store, timeout.Token).ConfigureAwait(false);
                 }
@@ -752,11 +788,19 @@ public sealed partial class App
 
     /// <summary>Live grid carbon for the active market. The reader's key lives in protected
     /// storage; without one, or without a zone this build maps, nothing is requested.</summary>
-    internal GridCarbonReading? LiveGridCarbon => gridCarbonReading;
+    internal GridCarbonReading? LiveGridCarbon =>
+        TryGetPreference(SettingsPreferences.HasGridCarbonKey, false)
+        && EnergyFreshness.GridCarbonIsCurrent(
+            gridCarbonCheckedAt, gridCarbonZone, SelectedGridCarbonZone(), DateTimeOffset.UtcNow)
+            ? gridCarbonReading : null;
 
     /// <summary>The last solar forecast fetched for the selected car, when the reader shares its
-    /// position with the vehicle weather feature.</summary>
-    internal SolarForecast? LiveSolarForecast => solarForecast?.Forecast;
+    /// position with the vehicle weather feature. Another car's forecast, one past its stale
+    /// lifetime, or one kept after location sharing was switched off reads as absent.</summary>
+    internal SolarForecast? LiveSolarForecast =>
+        solarForecast is { } held && held.Scope == session?.SelectedScope() && CanShareWeatherLocation()
+        && EnergyFreshness.SolarForecastIsCurrent(held.Forecast.FetchedAt, DateTimeOffset.UtcNow)
+            ? held.Forecast : null;
 
     /// <summary>The live home-power measurement consumed by the latest auxiliary refresh, when
     /// that refresh read one. A refresh that reads none clears it, so a shown figure is never
@@ -795,22 +839,11 @@ public sealed partial class App
         }
 
         var now = DateTimeOffset.UtcNow;
-        if (gridCarbonReading is not null && now - gridCarbonCheckedAt < TimeSpan.FromMinutes(10))
+        var zoneId = SelectedGridCarbonZone();
+        if (gridCarbonReading is not null && gridCarbonZone == zoneId
+            && now - gridCarbonCheckedAt < TimeSpan.FromMinutes(10))
         {
             return;
-        }
-
-        string? zoneId;
-        if (TryGetPreference(SettingsPreferences.MarketCountry, "sweden") == "sweden")
-        {
-            var zone = GridTariffZones.PriceZoneFor(TryGetPreference(SettingsPreferences.PriceZone, "SE3"))
-                ?? PlannerZone.Se3;
-            zoneId = ElectricityMapsClient.ZoneId(zone);
-        }
-        else
-        {
-            zoneId = EuropeanSpotZoneFromPreference() is { } european
-                ? ElectricityMapsClient.ZoneId(european) : null;
         }
 
         if (zoneId is null)
@@ -823,13 +856,28 @@ public sealed partial class App
         {
             gridCarbonReading = reading;
             gridCarbonCheckedAt = now;
+            gridCarbonZone = zoneId;
         }
+    }
+
+    private string? SelectedGridCarbonZone()
+    {
+        if (TryGetPreference(SettingsPreferences.MarketCountry, "sweden") == "sweden")
+        {
+            var zone = GridTariffZones.PriceZoneFor(TryGetPreference(SettingsPreferences.PriceZone, "SE3"))
+                ?? PlannerZone.Se3;
+            return ElectricityMapsClient.ZoneId(zone);
+        }
+
+        return EuropeanSpotZoneFromPreference() is { } european
+            ? ElectricityMapsClient.ZoneId(european) : null;
     }
 
     private async Task RefreshSolarForecastAsync(TripHistoryScope scope, CancellationToken token)
     {
         if (!CanShareWeatherLocation()
-            || lastSnapshot?.Result?.Reading?.Snapshot is not { } reading
+            || lastSnapshot?.Result is not { } shown || shown.Scope != scope
+            || shown.Reading?.Snapshot is not { } reading
             || WeatherLocation(reading) is not { } location)
         {
             return;

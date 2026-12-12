@@ -131,7 +131,8 @@ public sealed partial class MainWindow
             trayMenuInputs = snapshot.TrayMenu;
             UpdateTrayStatus(snapshot.Tray, snapshot.Result.Scope);
             ApplyShellNotice(snapshot);
-            if (lastNowSnapshot?.SelectedCarId != snapshot.Now.SelectedCarId)
+            var carChanged = lastNowSnapshot?.SelectedCarId != snapshot.Now.SelectedCarId;
+            if (carChanged)
             {
                 controlReceipts.Clear();
                 sendingControls.Clear();
@@ -140,8 +141,7 @@ public sealed partial class MainWindow
             lastNowSnapshot = snapshot.Now;
             if (settingsPage is { } settings)
             {
-                settings.SignedIn = snapshot.SignedIn;
-                settings.EnabledFeatures = snapshot.EnabledFeatures;
+                ApplySettingsContext(settings, snapshot.SignedIn, snapshot.EnabledFeatures, carChanged);
             }
 
             if (surfaceTabs.Count == 0)

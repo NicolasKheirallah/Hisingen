@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -995,6 +996,8 @@ public sealed partial class NowPage : Page
                 {
                     panel.Children.Add(new ItemsControl
                     {
+                        // A tab stop with no automation peer read as an unnamed window pane.
+                        IsTabStop = false,
                         ItemsSource = summary ? card.Lines.Take(1).ToArray() : card.Lines.ToArray(),
                         ItemsPanel = DetailLinesPanel("DetailLinesPanel", "detail lines panel"),
                         ItemTemplate = DetailLineTemplate("DetailLineTemplate", "detail line template")
@@ -1349,7 +1352,11 @@ public sealed partial class NowPage : Page
             byKey.TryAdd(reading.Key, reading);
         }
 
-        var ink = BrushFor("HisingenInkBrush", Colors.Black);
+        if (CarArtwork.IsUtilityBody(modelName))
+        {
+            return UtilityOpeningsSchematic(byKey, reported);
+        }
+
         var canvas = new Canvas
         {
             Width = 260,
@@ -1414,9 +1421,13 @@ public sealed partial class NowPage : Page
             canvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Path
             {
                 Data = geometry,
-                Stroke = ink,
-                StrokeThickness = 1,
-                Fill = anyOpen ? BrushFor("HisingenWarningBrush", Colors.DarkOrange) : null
+                // At rest a panel is only a faint outline over the car's own line art (macOS draws
+                // nothing); an open one takes the warning wash and edge.
+                Stroke = anyOpen
+                    ? BrushFor("HisingenWarningBrush", Colors.DarkOrange)
+                    : BrushFor("HisingenHairlineBrush", Colors.LightGray),
+                StrokeThickness = anyOpen ? 1.5 : 1,
+                Fill = anyOpen ? BrushFor("HisingenWarningWashBrush", Colors.Transparent) : null
             });
         }
 
@@ -1505,8 +1516,8 @@ public sealed partial class NowPage : Page
             {
                 Width = wheelRadius * 2,
                 Height = wheelRadius * 2,
-                Stroke = ink,
-                StrokeThickness = 1.5
+                Stroke = BrushFor("HisingenHairlineBrush", Colors.LightGray),
+                StrokeThickness = 1
             };
             Canvas.SetLeft(wheel, center.X - wheelRadius);
             Canvas.SetTop(wheel, center.Y - wheelRadius);
@@ -1522,6 +1533,49 @@ public sealed partial class NowPage : Page
         AutomationProperties.SetName(view,
             string.Join("; ", reported.Select(reading =>
                 reading.Label + ": " + OpeningStateText(reading.State))));
+        return view;
+    }
+
+    /// <summary>
+    /// The upright-tailed Volvos' schematic: their own body outline and panels, so the drawing
+    /// matches the hero picture instead of showing a saloon.
+    /// </summary>
+    private Viewbox UtilityOpeningsSchematic(
+        Dictionary<string, NowOpeningReading> byKey, IReadOnlyList<NowOpeningReading> reported)
+    {
+        var canvas = new Canvas { Width = 1000, Height = 410 };
+        AutomationProperties.SetAccessibilityView(canvas, AccessibilityView.Raw);
+        var body = new UtilityOutline { Width = 1000, Height = 410 };
+        AutomationProperties.SetAccessibilityView(body, AccessibilityView.Raw);
+        canvas.Children.Add(body);
+        foreach (var (keys, data) in CarArtwork.UtilityZones)
+        {
+            if (!keys.Any(byKey.ContainsKey))
+            {
+                continue;
+            }
+
+            var open = keys.Any(key => byKey.TryGetValue(key, out var reading)
+                && NowOpeningsPresentation.IsOpen(reading.State));
+            canvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Path
+            {
+                Data = (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), data),
+                Stroke = open
+                    ? BrushFor("HisingenWarningBrush", Colors.DarkOrange)
+                    : BrushFor("HisingenHairlineBrush", Colors.LightGray),
+                StrokeThickness = open ? 6 : 3,
+                Fill = open ? BrushFor("HisingenWarningWashBrush", Colors.Transparent) : null
+            });
+        }
+
+        var view = new Viewbox
+        {
+            Stretch = Stretch.Uniform,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Child = canvas
+        };
+        AutomationProperties.SetName(view,
+            string.Join("; ", reported.Select(reading => reading.Label + ": " + OpeningStateText(reading.State))));
         return view;
     }
 
@@ -1781,7 +1835,7 @@ public sealed partial class NowPage : Page
         var border = new Border
         {
             Padding = new Thickness(8, 6, 8, 6),
-            CornerRadius = new CornerRadius(4),
+            CornerRadius = new CornerRadius(0),
             BorderThickness = new Thickness(1),
             BorderBrush = open
                 ? BrushFor("HisingenWarningBrush", Colors.DarkOrange)
@@ -1885,8 +1939,8 @@ public sealed partial class NowPage : Page
         {
             BorderBrush = BrushFor("HisingenHairlineBrush", Colors.LightGray),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(20),
-            Background = BrushFor("HisingenLiveWashBrush", Colors.Transparent),
+            CornerRadius = new CornerRadius(0),
+            Background = BrushFor("HisingenStudioBrush", Colors.Transparent),
             MinHeight = 44,
             Margin = new Thickness(4, 2, 4, 2),
             Child = new FontIcon
@@ -1931,7 +1985,7 @@ public sealed partial class NowPage : Page
         var border = new Border
         {
             Padding = new Thickness(8, 6, 8, 6),
-            CornerRadius = new CornerRadius(4),
+            CornerRadius = new CornerRadius(0),
             BorderThickness = new Thickness(1),
             BorderBrush = attention
                 ? BrushFor("HisingenWarningBrush", Colors.DarkOrange)

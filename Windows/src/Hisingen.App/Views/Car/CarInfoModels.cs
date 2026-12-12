@@ -1099,8 +1099,14 @@ public sealed class CarInfoSection : System.ComponentModel.INotifyPropertyChange
     public Microsoft.UI.Xaml.Visibility Polestar2SchematicVisibility =>
         DoorsSchematicVisibility == Microsoft.UI.Xaml.Visibility.Visible
         && SchematicSpec == OpeningsSchematicSpec.Polestar2
+        && !Controls.CarArtwork.IsUtilityBody(ModelName)
             ? Microsoft.UI.Xaml.Visibility.Visible
             : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    /// <summary>Whether the upright-tailed Volvo drawing is this section's schematic.</summary>
+    public Microsoft.UI.Xaml.Visibility UtilitySchematicVisibility =>
+        VisibleWhen(DoorsSchematicVisibility == Microsoft.UI.Xaml.Visibility.Visible
+            && Controls.CarArtwork.IsUtilityBody(ModelName));
 
     /// <summary>Whether the Polestar 3 drawing is this section's schematic.</summary>
     public Microsoft.UI.Xaml.Visibility Polestar3SchematicVisibility =>

@@ -116,15 +116,27 @@ public sealed class ShellViewModel
         return true;
     }
 
+    /// <summary>The window closed to the tray: nothing is showing, so no later close restores it.</summary>
+    public bool NotifyExpandedHidden() => surface == ShellSurface.Expanded && Close();
+
+    /// <summary>
+    /// Puts the expanded window back after the compact panel closed. Unlike
+    /// <see cref="OpenExpanded"/> it is not a new activation, so the guard against the tray
+    /// click that dismissed the panel stays armed.
+    /// </summary>
+    public void RestoreExpanded() => surface = ShellSurface.Expanded;
+
     public bool OnFocusLost() => CloseTransient();
 
     public bool OnEscape() => CloseTransient();
 
-    public bool Toggle()
+    /// <param name="clickedAt">When the tray click happened, for a toggle that runs later than
+    /// the click (the double-click defer). Null means now.</param>
+    public bool Toggle(DateTimeOffset? clickedAt = null)
     {
         // A transient close can arrive before the tray click that caused it. Without this guard
         // that same click would toggle straight back open.
-        if (suppressToggleUntil is { } until && now() < until)
+        if (suppressToggleUntil is { } until && (clickedAt ?? now()) < until)
         {
             return false;
         }
@@ -211,8 +223,11 @@ public sealed class ShellViewModel
         }
 
         var (minimumWidth, minimumHeight) = MinimumWindowSize(dpi);
+        // A monitor smaller than the minimum enforces its own size, so a saved frame that filled
+        // it still counts as readable.
         ShellRect? saved = savedBounds is { } bounds
-            && bounds.Width >= minimumWidth && bounds.Height >= minimumHeight
+            && bounds.Width >= Math.Min(minimumWidth, workArea.Width)
+            && bounds.Height >= Math.Min(minimumHeight, workArea.Height)
             ? bounds
             : default(ShellRect?);
 
@@ -272,33 +287,75 @@ public sealed class ShellViewModel
     private static int Scaled(int dips, int dpi) =>
         (int)Math.Round(dips * ((dpi <= 0 ? BaselineDpi : dpi) / (double)BaselineDpi));
 
-    private static int AnchorX(ShellPoint anchor, ShellRect iconBounds, ShellRect workArea, int width)
+    private enum TaskbarEdge
     {
-        if (iconBounds.X + iconBounds.Width <= workArea.X)
-        {
-            return workArea.X;
-        }
-
-        if (iconBounds.X >= workArea.X + workArea.Width)
-        {
-            return workArea.X + workArea.Width - width;
-        }
-
-        return anchor.X - width / 2;
+        Bottom,
+        Top,
+        Right,
+        Left
     }
 
-    private static int AnchorY(ShellPoint anchor, ShellRect iconBounds, ShellRect workArea, int height)
+    /// <summary>
+    /// The screen edge the tray icon belongs to. An icon outside the work area names it directly;
+    /// an auto-hidden taskbar or the overflow flyout leaves the icon inside, so the nearest edge
+    /// wins, with the bottom preferred on a tie.
+    /// </summary>
+    private static (TaskbarEdge Edge, bool Docked) EdgeOf(ShellRect icon, ShellRect work)
     {
-        if (iconBounds.Y <= workArea.Y)
+        if (icon.Y >= work.Y + work.Height)
         {
-            return iconBounds.Y + iconBounds.Height + AnchorGap;
+            return (TaskbarEdge.Bottom, true);
         }
 
-        if (iconBounds.X + iconBounds.Width <= workArea.X || iconBounds.X >= workArea.X + workArea.Width)
+        if (icon.Y + icon.Height <= work.Y)
         {
-            return anchor.Y - height / 2;
+            return (TaskbarEdge.Top, true);
         }
 
-        return iconBounds.Y - height - AnchorGap;
+        if (icon.X + icon.Width <= work.X)
+        {
+            return (TaskbarEdge.Left, true);
+        }
+
+        if (icon.X >= work.X + work.Width)
+        {
+            return (TaskbarEdge.Right, true);
+        }
+
+        var x = icon.X + icon.Width / 2;
+        var y = icon.Y + icon.Height / 2;
+        var best = (Edge: TaskbarEdge.Bottom, Distance: work.Y + work.Height - y);
+        foreach (var candidate in new[]
+        {
+            (Edge: TaskbarEdge.Top, Distance: y - work.Y),
+            (Edge: TaskbarEdge.Right, Distance: work.X + work.Width - x),
+            (Edge: TaskbarEdge.Left, Distance: x - work.X)
+        })
+        {
+            if (candidate.Distance < best.Distance)
+            {
+                best = candidate;
+            }
+        }
+
+        return (best.Edge, false);
     }
+
+    private static int AnchorX(ShellPoint anchor, ShellRect iconBounds, ShellRect workArea, int width) =>
+        EdgeOf(iconBounds, workArea) switch
+        {
+            (TaskbarEdge.Left, true) => workArea.X,
+            (TaskbarEdge.Left, false) => iconBounds.X + iconBounds.Width + AnchorGap,
+            (TaskbarEdge.Right, true) => workArea.X + workArea.Width - width,
+            (TaskbarEdge.Right, false) => iconBounds.X - width - AnchorGap,
+            _ => anchor.X - width / 2
+        };
+
+    private static int AnchorY(ShellPoint anchor, ShellRect iconBounds, ShellRect workArea, int height) =>
+        EdgeOf(iconBounds, workArea).Edge switch
+        {
+            TaskbarEdge.Top => iconBounds.Y + iconBounds.Height + AnchorGap,
+            TaskbarEdge.Bottom => iconBounds.Y - height - AnchorGap,
+            _ => anchor.Y - height / 2
+        };
 }

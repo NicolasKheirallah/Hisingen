@@ -176,7 +176,9 @@ public sealed partial class LogPage
         panel.Children.Add(station);
         panel.Children.Add(note);
         var result = await ShowEditorResultAsync(Text("LogEditFuelTitle", "Edit fill-up"), panel);
-        if (result == ContentDialogResult.None)
+        if (result == ContentDialogResult.None
+            || (result == ContentDialogResult.Secondary && !await ConfirmEntryDeleteAsync(
+                Text("LogFuelDeleteTitle", "Delete this fill-up?"))))
         {
             return;
         }
@@ -338,7 +340,9 @@ public sealed partial class LogPage
         panel.Children.Add(cost);
         panel.Children.Add(note);
         var result = await ShowEditorResultAsync(Text("LogEditMaintenanceTitle", "Edit maintenance"), panel);
-        if (result == ContentDialogResult.None)
+        if (result == ContentDialogResult.None
+            || (result == ContentDialogResult.Secondary && !await ConfirmEntryDeleteAsync(
+                Text("LogMaintenanceDeleteTitle", "Delete this maintenance entry?"))))
         {
             return;
         }
@@ -423,6 +427,24 @@ public sealed partial class LogPage
         }
 
         return await dialog.ShowAsync();
+    }
+
+    /// <summary>Delete is a second dialog so one press in the editor cannot remove a record.</summary>
+    private async Task<bool> ConfirmEntryDeleteAsync(string title)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+            CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
+            Title = title,
+            Content = Text("LogDeleteBody", "This cannot be undone."),
+            PrimaryButtonText = Text("LogEditDelete", "Delete"),
+            CloseButtonText = Text("LogEditCancel", "Cancel"),
+            DefaultButton = ContentDialogButton.Close
+        };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }
 
     private static string ValidationMessage(HistoryEditValidationCode code) =>

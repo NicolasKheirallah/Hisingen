@@ -447,6 +447,11 @@ public sealed partial class MainWindow
             return 0;
         }
 
+        if (IsDisplayChangeMessage(message, wParam))
+        {
+            ScheduleDisplayChanged();
+        }
+
         if (trayRestartMessage != 0 && message == trayRestartMessage)
         {
             DispatcherQueue.TryEnqueue(() =>
@@ -469,6 +474,39 @@ public sealed partial class MainWindow
         }
 
         return result;
+    }
+
+    private const uint WmDisplayChange = 0x007E;
+    private const uint WmWorkAreaSettingChange = 0x001A;
+    private const nuint SpiSetWorkArea = 0x002F;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? displayChangeTimer;
+
+    /// <summary>Monitors, resolution, scale or the taskbar's reserved area changed.</summary>
+    internal event Action? DisplayChanged;
+
+    internal static bool IsDisplayChangeMessage(uint message, nuint wParam) =>
+        message == WmDisplayChange || (message == WmWorkAreaSettingChange && wParam == SpiSetWorkArea);
+
+    // Windows sends a burst while it rearranges monitors and moves windows itself; act once after.
+    private void ScheduleDisplayChanged()
+    {
+        try
+        {
+            if (displayChangeTimer is null)
+            {
+                displayChangeTimer = DispatcherQueue.CreateTimer();
+                displayChangeTimer.IsRepeating = false;
+                displayChangeTimer.Interval = TimeSpan.FromMilliseconds(600);
+                displayChangeTimer.Tick += (_, _) => DisplayChanged?.Invoke();
+            }
+
+            displayChangeTimer.Stop();
+            displayChangeTimer.Start();
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("display-changed", exception);
+        }
     }
 
     [DllImport("user32.dll", ExactSpelling = true)]

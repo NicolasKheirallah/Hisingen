@@ -532,6 +532,12 @@ public sealed partial class MainWindow
             suppressTabSelection = false;
         }
 
+        if (settingsReadingsStale && PageHost.Content is not SettingsPage)
+        {
+            settingsReadingsStale = false;
+            settingsPage.RefreshServices();
+        }
+
         ShowPage(settingsPage, settings: true);
     }
 

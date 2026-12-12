@@ -40,7 +40,7 @@
     <value>Select a setting to see its details.</value>
   </data>
   <data name="SettingsResetButton.Content" xml:space="preserve">
-    <value>Reset preferences</value>
+    <value>Réinitialiser les préférences</value>
   </data>
   <data name="SettingsResetNote.Text" xml:space="preserve">
     <value>Only transferable preferences are reset. Accounts and consent are kept.</value>
@@ -151,7 +151,7 @@
     <value>Chargement des prix…</value>
   </data>
   <data name="ChargingPlannerLoadingPanel.AutomationProperties.Name" xml:space="preserve">
-    <value>Loading prices</value>
+    <value>Chargement des prix</value>
   </data>
   <data name="ChargingPlannerOwnSchedules.Text" xml:space="preserve">
     <value>The car has its own charging schedules: the planner does not use them</value>
@@ -196,7 +196,7 @@
     <value>Run the authorization the refused command asked for</value>
   </data>
   <data name="CommandReceiptAuthorizeButton.AutomationProperties.Name" xml:space="preserve">
-    <value>Authorize remote commands</value>
+    <value>Autoriser les commandes à distance</value>
   </data>
   <data name="CommandReceiptAuthorizeLabel.Text" xml:space="preserve">
     <value>Autoriser…</value>
@@ -253,7 +253,7 @@
     <value>Réessayer</value>
   </data>
   <data name="CommandReceiptRetryButton.AutomationProperties.HelpText" xml:space="preserve">
-    <value>Ask again through the host's command gate</value>
+    <value>Send the command again. You may be asked to confirm it.</value>
   </data>
   <data name="CommandReceiptRetryButton.AutomationProperties.Name" xml:space="preserve">
     <value>Retry command</value>
@@ -295,7 +295,7 @@
     <value>Ask this charger to start charging</value>
   </data>
   <data name="HomeChargerChargeNowButton.AutomationProperties.Name" xml:space="preserve">
-    <value>Charge now</value>
+    <value>Recharger maintenant</value>
   </data>
   <data name="HomeChargerChargeNowLabel.Text" xml:space="preserve">
     <value>Recharger maintenant</value>
@@ -310,7 +310,7 @@
     <value>Modifier le programme</value>
   </data>
   <data name="HomeChargerEnergyEstimated.Text" xml:space="preserve">
-    <value>Estimated</value>
+    <value>Estimé</value>
   </data>
   <data name="HomeChargerEnergyMeasured.Text" xml:space="preserve">
     <value>Measured</value>
@@ -379,7 +379,7 @@
     <value>Véhicule</value>
   </data>
   <data name="HomeChargerWallEstimated.Text" xml:space="preserve">
-    <value>Estimated</value>
+    <value>Estimé</value>
   </data>
   <data name="HomeChargerWallMeasured.Text" xml:space="preserve">
     <value>Measured</value>
@@ -388,7 +388,7 @@
     <value>Wall power</value>
   </data>
   <data name="LogChargingSessionsHeading.AutomationProperties.Name" xml:space="preserve">
-    <value>Charging sessions</value>
+    <value>Sessions de recharge</value>
   </data>
   <data name="LogChargingSessionsHeading.Text" xml:space="preserve">
     <value>Sessions de recharge</value>
@@ -403,10 +403,10 @@
     <value>Du</value>
   </data>
   <data name="LogCustomRangeTitle.AutomationProperties.Name" xml:space="preserve">
-    <value>Custom range</value>
+    <value>Plage personnalisée</value>
   </data>
   <data name="LogCustomRangeTitle.Text" xml:space="preserve">
-    <value>Custom range</value>
+    <value>Plage personnalisée</value>
   </data>
   <data name="LogCustomTo.Header" xml:space="preserve">
     <value>Au</value>
@@ -475,7 +475,7 @@
     <value>Tous</value>
   </data>
   <data name="LogPeriodCustom.Text" xml:space="preserve">
-    <value>Custom…</value>
+    <value>Perso…</value>
   </data>
   <data name="LogPeriodFilterLabel.AutomationProperties.Name" xml:space="preserve">
     <value>Period filter label</value>
@@ -544,7 +544,7 @@
     <value>Afficher tout l'historique</value>
   </data>
   <data name="LogTripsHeading.AutomationProperties.Name" xml:space="preserve">
-    <value>Detected trips</value>
+    <value>Trajets détectés</value>
   </data>
   <data name="LogTripsHeading.Text" xml:space="preserve">
     <value>Trajets</value>
@@ -601,10 +601,10 @@
     <value>Recharge</value>
   </data>
   <data name="NowControlAirCleaning.Text" xml:space="preserve">
-    <value>Air cleaning</value>
+    <value>Purification de l'air</value>
   </data>
   <data name="NowControlChargeLimit.Text" xml:space="preserve">
-    <value>Charge limit</value>
+    <value>Limite de charge</value>
   </data>
   <data name="NowControlCharging.Text" xml:space="preserve">
     <value>Recharge</value>
@@ -688,7 +688,7 @@
     <value>État</value>
   </data>
   <data name="NowWeatherHeading.AutomationProperties.Name" xml:space="preserve">
-    <value>Ambient conditions</value>
+    <value>Conditions ambiantes</value>
   </data>
   <data name="NowWeatherObservedLabel.Text" xml:space="preserve">
     <value>Observé</value>
@@ -715,10 +715,10 @@
     <value>Ouvrir dans Programme</value>
   </data>
   <data name="PlanAddSchedule.AutomationProperties.HelpText" xml:space="preserve">
-    <value>Adding a schedule is unavailable until a host wires command dispatch</value>
+    <value>Adding a schedule needs a signed-in car that accepts remote commands</value>
   </data>
   <data name="PlanAddSchedule.AutomationProperties.Name" xml:space="preserve">
-    <value>Add schedule</value>
+    <value>Ajouter un horaire</value>
   </data>
   <data name="PlanAddSchedule.Content" xml:space="preserve">
     <value>Ajouter un horaire</value>
@@ -727,7 +727,7 @@
     <value>Limite de courant</value>
   </data>
   <data name="PlanChargeCurrentValue.AutomationProperties.Name" xml:space="preserve">
-    <value>Charge current limit</value>
+    <value>Limite d'intensité de recharge</value>
   </data>
   <data name="PlanChargeHeading.Text" xml:space="preserve">
     <value>Recharge</value>
@@ -745,7 +745,7 @@
     <value>Cheapest charging window</value>
   </data>
   <data name="PlanDeleteAccept.AutomationProperties.HelpText" xml:space="preserve">
-    <value>Deleting is unavailable until a host wires command dispatch</value>
+    <value>Deleting needs a signed-in car that accepts remote commands</value>
   </data>
   <data name="PlanDeleteAccept.AutomationProperties.Name" xml:space="preserve">
     <value>Confirm delete</value>
@@ -796,7 +796,7 @@
     <value>Planned average price</value>
   </data>
   <data name="PlanPlannerHeading.Text" xml:space="preserve">
-    <value>Charging planner</value>
+    <value>Planificateur de recharge</value>
   </data>
   <data name="PlanPriceNowLabel.Text" xml:space="preserve">
     <value>Price now</value>
@@ -811,7 +811,7 @@
     <value>Departure readiness</value>
   </data>
   <data name="PlanRetryButton.AutomationProperties.HelpText" xml:space="preserve">
-    <value>Retry is unavailable until a host wires command dispatch</value>
+    <value>Try again once a car is signed in</value>
   </data>
   <data name="PlanRetryButton.AutomationProperties.Name" xml:space="preserve">
     <value>Retry loading schedules</value>
@@ -844,10 +844,10 @@
     <value>Arrêter la climatisation</value>
   </data>
   <data name="RemoteCommand.StartPreCleaning" xml:space="preserve">
-    <value>Start pre-cleaning</value>
+    <value>Start air cleaning</value>
   </data>
   <data name="RemoteCommand.StopPreCleaning" xml:space="preserve">
-    <value>Stop pre-cleaning</value>
+    <value>Arrêter la purification de l'air</value>
   </data>
   <data name="RemoteCommand.Lock" xml:space="preserve">
     <value>Verrouiller</value>
@@ -868,10 +868,10 @@
     <value>Fermer le hayon</value>
   </data>
   <data name="RemoteCommand.OpenWindows" xml:space="preserve">
-    <value>Open windows</value>
+    <value>Ouvrir les vitres</value>
   </data>
   <data name="RemoteCommand.CloseWindows" xml:space="preserve">
-    <value>Close windows</value>
+    <value>Fermer les vitres</value>
   </data>
   <data name="RemoteCommand.FlashLights" xml:space="preserve">
     <value>Faire clignoter les feux</value>
@@ -883,22 +883,22 @@
     <value>Klaxonner</value>
   </data>
   <data name="RemoteCommand.SetChargeTarget" xml:space="preserve">
-    <value>Set charge target</value>
+    <value>Définir l'objectif de charge</value>
   </data>
   <data name="RemoteCommand.SetAmpLimit" xml:space="preserve">
     <value>Set amp limit</value>
   </data>
   <data name="RemoteCommand.StartChargingOverride" xml:space="preserve">
-    <value>Start charging override</value>
+    <value>Recharger maintenant</value>
   </data>
   <data name="RemoteCommand.StopChargingOverride" xml:space="preserve">
-    <value>Stop charging override</value>
+    <value>Stop charging</value>
   </data>
   <data name="RemoteCommand.SetGlobalChargeTimer" xml:space="preserve">
-    <value>Set global charge timer</value>
+    <value>Set charge timer</value>
   </data>
   <data name="RemoteCommand.SetClimateTimer" xml:space="preserve">
-    <value>Set climate timer</value>
+    <value>Définir la minuterie de climatisation</value>
   </data>
   <data name="RemoteCommand.DeleteClimateTimer" xml:space="preserve">
     <value>Supprimer le minuteur de climatisation</value>
@@ -907,13 +907,13 @@
     <value>Schedule software update</value>
   </data>
   <data name="RemoteCommand.InstallOtaNow" xml:space="preserve">
-    <value>Install software update now</value>
+    <value>Install software now</value>
   </data>
   <data name="RemoteCommand.CancelOta" xml:space="preserve">
-    <value>Cancel software update</value>
+    <value>Annuler la mise à jour logicielle</value>
   </data>
   <data name="RemoteCommand.CreateChargeLocationAtCar" xml:space="preserve">
-    <value>Create charge location at car</value>
+    <value>Enregistrer la position actuelle</value>
   </data>
   <data name="RemoteCommand.UpdateChargeLocationAlias" xml:space="preserve">
     <value>Update charge location alias</value>
@@ -931,7 +931,7 @@
     <value>Delete charge location</value>
   </data>
   <data name="RemoteCommand.StartEngine" xml:space="preserve">
-    <value>Start engine</value>
+    <value>Démarrer le moteur</value>
   </data>
   <data name="RemoteCommand.StopEngine" xml:space="preserve">
     <value>Arrêter le moteur</value>
@@ -988,13 +988,13 @@
     <value>Callback URL</value>
   </data>
   <data name="SignInCallbackPasteBox.PlaceholderText" xml:space="preserve">
-    <value>Paste the redirect URL from your browser</value>
+    <value>Paste the address your browser ended on</value>
   </data>
   <data name="SignInCallbackPasteBox.AutomationProperties.Name" xml:space="preserve">
     <value>Callback URL</value>
   </data>
   <data name="SignInCallbackPasteBox.AutomationProperties.HelpText" xml:space="preserve">
-    <value>Paste the redirect URL your browser showed after sign-in.</value>
+    <value>After signing in, copy the address from your browser and paste it here.</value>
   </data>
   <data name="SignInCompleteButton.Content" xml:space="preserve">
     <value>Complete sign-in</value>
@@ -1039,7 +1039,7 @@
     <value>Web loopback</value>
   </data>
   <data name="WelcomeAuthorizeRemoteButton.Content" xml:space="preserve">
-    <value>Authorize remote commands</value>
+    <value>Autoriser les commandes à distance</value>
   </data>
   <data name="WelcomeBrandHeader.Text" xml:space="preserve">
     <value>Choose a car brand</value>
@@ -1153,10 +1153,10 @@
     <value>Annuler</value>
   </data>
   <data name="Account" xml:space="preserve">
-    <value>Compte</value>
+    <value>Add a car in Account settings</value>
   </data>
   <data name="NowControlHelp.not-chosen" xml:space="preserve">
-    <value>Choose the setting in Car first. Nothing was sent.</value>
+    <value>Not in your chosen controls. Add it in Settings.</value>
   </data>
   <data name="NowControlHelp.unsupported" xml:space="preserve">
     <value>Not supported by this vehicle.</value>
@@ -1171,7 +1171,10 @@
     <value>This action needs a connected vehicle. Nothing was sent.</value>
   </data>
   <data name="PlanOwnerVerificationNeeded" xml:space="preserve">
-    <value>Confirm device ownership before sending this command.</value>
+    <value>Owner verification was not completed. Nothing was sent.</value>
+  </data>
+  <data name="AccountSignInRequired" xml:space="preserve">
+    <value>The sign-in has expired. Sign in again.</value>
   </data>
   <data name="NowPlannerMeasuredWallPower" xml:space="preserve">
     <value>Measured wall power</value>
@@ -1258,7 +1261,7 @@
     <value>Off by default. Requires automatic start and a displayed charge window.</value>
   </data>
   <data name="Settings.Automation.FloatingPanel" xml:space="preserve">
-    <value>Floating charging panel</value>
+    <value>Panneau de recharge flottant</value>
   </data>
   <data name="Settings.Automation.FloatingPanelNote" xml:space="preserve">
     <value>Shows charge state in a small always-on-top window.</value>
@@ -1291,7 +1294,7 @@
     <value>Maintenant</value>
   </data>
   <data name="NowWeatherHeading.Text" xml:space="preserve">
-    <value>Ambient conditions</value>
+    <value>Conditions ambiantes</value>
   </data>
   <data name="NowBatteryLabel.Text" xml:space="preserve">
     <value>Batterie</value>
@@ -1315,7 +1318,7 @@
     <value>Commandes dans Maintenant</value>
   </data>
   <data name="PlanActionsUnavailable" xml:space="preserve">
-    <value>Actions wait for a host to wire CommandAuthority.</value>
+    <value>Remote commands are not set up for this car. Turn them on in Settings.</value>
   </data>
   <data name="PlanAddScheduleHelp" xml:space="preserve">
     <value>Create a new schedule</value>
@@ -1354,13 +1357,13 @@
     <value>Next reported timer</value>
   </data>
   <data name="PlanFallbackUnknown" xml:space="preserve">
-    <value>unavailable</value>
+    <value>indisponible</value>
   </data>
   <data name="PlanFigureFallback" xml:space="preserve">
     <value>Fallback: {0}</value>
   </data>
   <data name="PlanFigureSourceFormat" xml:space="preserve">
-    <value>Source: {0}</value>
+    <value>Source : {0}</value>
   </data>
   <data name="PlanFigureSource.NotReported" xml:space="preserve">
     <value>Source: not reported</value>
@@ -1369,13 +1372,13 @@
     <value>Indisponible</value>
   </data>
   <data name="PlanPlannerStatus.ChargeLongerThanOutlook" xml:space="preserve">
-    <value>A {0} charge is longer than the price outlook</value>
+    <value>Une recharge de {0} est plus longue que les prévisions de prix.</value>
   </data>
   <data name="PlanPlannerStatus.NotReported" xml:space="preserve">
     <value>Planner status not reported.</value>
   </data>
   <data name="PlanPlannerStatus.PricesArriveLater" xml:space="preserve">
-    <value>Tomorrow's prices arrive after {0}</value>
+    <value>Les prix de demain arrivent après {0}</value>
   </data>
   <data name="PlanPlannerStatus.PricesUnavailable" xml:space="preserve">
     <value>Prix indisponibles pour le moment</value>
@@ -1414,7 +1417,7 @@
     <value>/kWh</value>
   </data>
   <data name="PlanStateReason.NoSchedules" xml:space="preserve">
-    <value>None reported. A host may still apply a snapshot.</value>
+    <value>No schedules reported. Refresh to check again.</value>
   </data>
   <data name="PlanStatusLoading" xml:space="preserve">
     <value>Loading</value>
@@ -1633,10 +1636,10 @@
     <value>Charging follows the car's schedule. Resume is available after a remote charge override.</value>
   </data>
   <data name="OnboardingConnectUnavailable" xml:space="preserve">
-    <value>Connect unavailable until the host wires sign-in.</value>
+    <value>Sign-in could not start. Restart Hisingen and try again.</value>
   </data>
   <data name="OnboardingRemoteUnavailable" xml:space="preserve">
-    <value>Remote authorization unavailable until the host wires sign-in.</value>
+    <value>Remote command permission could not be requested. Restart Hisingen and try again.</value>
   </data>
   <data name="Cancel" xml:space="preserve">
     <value>Annuler</value>
@@ -1708,13 +1711,13 @@
     <value>Remote commands can't be allowed from here yet. You can allow them later in Settings.</value>
   </data>
   <data name="NowTargetLabel.Text" xml:space="preserve">
-    <value>Target {0}%</value>
+    <value>Objectif {0} %</value>
   </data>
   <data name="NowReadingNotReported.Text" xml:space="preserve">
     <value>{0}, not reported</value>
   </data>
   <data name="NowEditLimit.Text" xml:space="preserve">
-    <value>Edit {0}</value>
+    <value>Modifier {0}</value>
   </data>
   <data name="PlanNoDeparture.Text" xml:space="preserve">
     <value>No departure reported by the car.</value>
@@ -1768,16 +1771,16 @@
     <value>Each line shows when the car last reported that reading. A reading marked offline copy was saved earlier and has not been confirmed since.</value>
   </data>
   <data name="CarAgeNow" xml:space="preserve">
-    <value>Just now</value>
+    <value>À l'instant</value>
   </data>
   <data name="CarAgeMinutes" xml:space="preserve">
-    <value>{0} min ago</value>
+    <value>il y a {0} min</value>
   </data>
   <data name="CarAgeHours" xml:space="preserve">
     <value>{0} h ago</value>
   </data>
   <data name="CarAgeDays" xml:space="preserve">
-    <value>{0} d ago</value>
+    <value>il y a {0} j</value>
   </data>
   <data name="CarSpecRegistration" xml:space="preserve">
     <value>Registration number</value>
@@ -1798,16 +1801,16 @@
     <value>Market</value>
   </data>
   <data name="CarSpecDriveType" xml:space="preserve">
-    <value>Drive type</value>
+    <value>Type de traction</value>
   </data>
   <data name="CarSpecEnginePower" xml:space="preserve">
-    <value>Engine power</value>
+    <value>Puissance moteur</value>
   </data>
   <data name="CarSpecGearbox" xml:space="preserve">
     <value>Gearbox</value>
   </data>
   <data name="CarSpecGrossWeight" xml:space="preserve">
-    <value>Gross weight</value>
+    <value>Poids total</value>
   </data>
   <data name="CarSpecColour" xml:space="preserve">
     <value>Exterior colour</value>
@@ -1912,19 +1915,19 @@
     <value>The client ID of your Volvo Cars developer portal app.</value>
   </data>
   <data name="SignInVolvoClientSecretBox.Header" xml:space="preserve">
-    <value>Client secret</value>
+    <value>Secret client</value>
   </data>
   <data name="SignInVolvoClientSecretBox.AutomationProperties.Name" xml:space="preserve">
-    <value>Client secret</value>
+    <value>Secret client</value>
   </data>
   <data name="SignInVolvoClientSecretBox.AutomationProperties.HelpText" xml:space="preserve">
     <value>The client secret of your Volvo Cars developer portal app.</value>
   </data>
   <data name="SignInVolvoApiKeyBox.Header" xml:space="preserve">
-    <value>VCC API key</value>
+    <value>Clé d'API VCC</value>
   </data>
   <data name="SignInVolvoApiKeyBox.AutomationProperties.Name" xml:space="preserve">
-    <value>VCC API key</value>
+    <value>Clé d'API VCC</value>
   </data>
   <data name="SignInVolvoApiKeyBox.AutomationProperties.HelpText" xml:space="preserve">
     <value>The VCC API key of your Volvo Cars developer portal app.</value>
@@ -1957,7 +1960,7 @@
     <value>Activé</value>
   </data>
   <data name="PlanLocalDepartureTime" xml:space="preserve">
-    <value>Departure time</value>
+    <value>Heure de départ</value>
   </data>
   <data name="PlanLocalDepartureTitle" xml:space="preserve">
     <value>Local departure</value>
@@ -2008,7 +2011,7 @@
     <value>Signing out removes the stored grants for every vehicle on this account.</value>
   </data>
   <data name="Settings.Account.ActionsUnavailable" xml:space="preserve">
-    <value>Account actions are not available in this build.</value>
+    <value>Account actions are unavailable right now. Restart Hisingen and try again.</value>
   </data>
   <data name="Settings.Account.Active" xml:space="preserve">
     <value>Actif</value>
@@ -2026,34 +2029,34 @@
     <value>ID client</value>
   </data>
   <data name="Settings.Account.ClientIdPlaceholder" xml:space="preserve">
-    <value>Provider client id</value>
+    <value>Client ID from the developer portal</value>
   </data>
   <data name="Settings.Account.ClientSecret" xml:space="preserve">
-    <value>Client secret</value>
+    <value>Secret client</value>
   </data>
   <data name="Settings.Account.CredentialsFailed" xml:space="preserve">
     <value>The credentials could not be saved. Nothing changed.</value>
   </data>
   <data name="Settings.Account.CredentialsIncomplete" xml:space="preserve">
-    <value>Enter the client id and secret. Volvo also needs its API key.</value>
+    <value>Enter the client ID and secret. Volvo also needs its API key.</value>
   </data>
   <data name="Settings.Account.CredentialsNotePolestar" xml:space="preserve">
-    <value>Polestar ID sign-in uses the interactive window. These developer keys are optional and only enable the Developer Portal data feed. They are stored with Windows DPAPI for this user and apply at the next launch.</value>
+    <value>Signing in with Polestar ID uses its own window. These developer keys are optional and only add the Developer Portal data. Windows encrypts them for your user account, and they apply the next time Hisingen starts.</value>
   </data>
   <data name="Settings.Account.CredentialsNoteVolvo" xml:space="preserve">
-    <value>Volvo Connected Vehicle needs a client id, client secret and API key. Values are stored with Windows DPAPI for this user and apply at the next launch.</value>
+    <value>Volvo Connected Vehicle needs a client ID, client secret and API key. Windows encrypts them for your user account, and they apply the next time Hisingen starts.</value>
   </data>
   <data name="Settings.Account.CredentialsSaved" xml:space="preserve">
     <value>Credentials saved. Restart Hisingen to apply them.</value>
   </data>
   <data name="Settings.Account.CredentialsUnavailable" xml:space="preserve">
-    <value>Protected credential storage is not available in this build.</value>
+    <value>Windows credential storage could not be opened. Restart Hisingen and try again.</value>
   </data>
   <data name="Settings.Account.EditCredentials" xml:space="preserve">
-    <value>Edit credentials…</value>
+    <value>Modifier les identifiants…</value>
   </data>
   <data name="Settings.Account.EditCredentialsHelp" xml:space="preserve">
-    <value>Store this provider's client id and secret for the next launch.</value>
+    <value>Save this car service's client ID and secret. They apply the next time Hisingen starts.</value>
   </data>
   <data name="Settings.Account.Failed" xml:space="preserve">
     <value>The account action could not be completed. Check its status before trying again.</value>
@@ -2065,7 +2068,7 @@
     <value>Connecté</value>
   </data>
   <data name="Settings.Account.HealthProviderUnavailableDetail" xml:space="preserve">
-    <value>This provider is not available in this build.</value>
+    <value>This car service is not supported on Windows yet.</value>
   </data>
   <data name="Settings.Account.HealthProviderUnavailableTitle" xml:space="preserve">
     <value>Provider unavailable</value>
@@ -2080,10 +2083,10 @@
     <value>The saved sign-in is no longer valid. Re-sign in to continue.</value>
   </data>
   <data name="Settings.Account.HealthSignInTitle" xml:space="preserve">
-    <value>Sign-in required</value>
+    <value>Connexion requise</value>
   </data>
   <data name="Settings.Account.HealthUnavailableDetail" xml:space="preserve">
-    <value>The host did not report a state for this account.</value>
+    <value>No status yet for this account. Use Test connection to check it.</value>
   </data>
   <data name="Settings.Account.HealthUnavailableTitle" xml:space="preserve">
     <value>Account status unavailable</value>
@@ -2101,7 +2104,7 @@
     <value>An account action is already pending. Check its status before trying again.</value>
   </data>
   <data name="Settings.Account.ReSignIn" xml:space="preserve">
-    <value>Re-sign in</value>
+    <value>Se reconnecter</value>
   </data>
   <data name="Settings.Account.ReSignInHelp" xml:space="preserve">
     <value>Open the sign-in window for this account without changing its saved cars.</value>
@@ -2113,16 +2116,16 @@
     <value>Save credentials</value>
   </data>
   <data name="Settings.Account.SetActive" xml:space="preserve">
-    <value>Set active</value>
+    <value>Définir comme actif</value>
   </data>
   <data name="Settings.Account.SetActiveHelp" xml:space="preserve">
     <value>Use this account for the selected car.</value>
   </data>
   <data name="Settings.Account.SignInUnavailable" xml:space="preserve">
-    <value>Account sign-in is not available in this build.</value>
+    <value>Sign-in is unavailable right now. Restart Hisingen and try again.</value>
   </data>
   <data name="Settings.Account.SignOut" xml:space="preserve">
-    <value>Sign out…</value>
+    <value>Se déconnecter…</value>
   </data>
   <data name="Settings.Account.SignOutAndErase" xml:space="preserve">
     <value>Sign out and erase saved history for every vehicle on this account? Erasure cannot be undone.</value>
@@ -2143,10 +2146,10 @@
     <value>Choose this vehicle or the whole account, and whether to erase saved history.</value>
   </data>
   <data name="Settings.Account.SignOutThisVehicle" xml:space="preserve">
-    <value>Sign out this vehicle</value>
+    <value>Déconnecter ce véhicule</value>
   </data>
   <data name="Settings.Account.SignOutTitle" xml:space="preserve">
-    <value>Sign out?</value>
+    <value>Se déconnecter?</value>
   </data>
   <data name="Settings.Account.SignOutVehicleName" xml:space="preserve">
     <value>Véhicule</value>
@@ -2155,7 +2158,7 @@
     <value>Connection checked: the account answered and lists at least one car.</value>
   </data>
   <data name="Settings.Account.TestConnection" xml:space="preserve">
-    <value>Test connection</value>
+    <value>Tester la connexion</value>
   </data>
   <data name="Settings.Account.TestConnectionHelp" xml:space="preserve">
     <value>Ask the provider for this account's car list. The selected car does not change.</value>
@@ -2170,13 +2173,13 @@
     <value>The saved sign-in is no longer valid. Re-sign in and try again.</value>
   </data>
   <data name="Settings.Account.TestUnavailable" xml:space="preserve">
-    <value>Account testing is not available in this build.</value>
+    <value>The connection cannot be tested right now. Restart Hisingen and try again.</value>
   </data>
   <data name="Settings.Account.TestUnavailableNow" xml:space="preserve">
     <value>The provider could not be reached. The saved sign-in was kept.</value>
   </data>
   <data name="Settings.Account.Unavailable" xml:space="preserve">
-    <value>Account actions are not available in this build.</value>
+    <value>Account actions are unavailable right now. Restart Hisingen and try again.</value>
   </data>
   <data name="Settings.Account.Updating" xml:space="preserve">
     <value>Updating this account…</value>
@@ -2221,7 +2224,7 @@
     <value>Create a palette, or edit the theme selected above.</value>
   </data>
   <data name="Settings.Appearance.DarkBackground" xml:space="preserve">
-    <value>Dark background</value>
+    <value>Fond sombre</value>
   </data>
   <data name="Settings.Appearance.DeleteTheme" xml:space="preserve">
     <value>Delete theme</value>
@@ -2236,10 +2239,10 @@
     <value>Colours are adjusted when needed so text stays readable in both appearances.</value>
   </data>
   <data name="Settings.Appearance.LightBackground" xml:space="preserve">
-    <value>Light background</value>
+    <value>Fond clair</value>
   </data>
   <data name="Settings.Appearance.Mode" xml:space="preserve">
-    <value>Appearance mode</value>
+    <value>Mode d'apparence</value>
   </data>
   <data name="Settings.Appearance.NewTheme" xml:space="preserve">
     <value>New theme</value>
@@ -2302,7 +2305,7 @@
     <value>Préconditionnement par calendrier</value>
   </data>
   <data name="Settings.Automation.CalendarPreconditionNote" xml:space="preserve">
-    <value>Saved. A calendar reader must be wired for a rule to fire.</value>
+    <value>Saved. This rule needs calendar access before it can fire.</value>
   </data>
   <data name="Settings.Automation.Calendars" xml:space="preserve">
     <value>Calendars (none means every readable calendar)</value>
@@ -2512,10 +2515,10 @@
     <value>Run now…</value>
   </data>
   <data name="Settings.Automation.RunNowHelp" xml:space="preserve">
-    <value>Ask the host to dispatch this rule once.</value>
+    <value>Run this rule once now.</value>
   </data>
   <data name="Settings.Automation.RunUnavailable" xml:space="preserve">
-    <value>Running a rule is not available in this build.</value>
+    <value>Rules cannot be run right now. Restart Hisingen and try again.</value>
   </data>
   <data name="Settings.Automation.SaveRule" xml:space="preserve">
     <value>Save rule</value>
@@ -2560,7 +2563,7 @@
     <value>Hebdomadaire</value>
   </data>
   <data name="Settings.Backup.Export" xml:space="preserve">
-    <value>Export settings…</value>
+    <value>Exporter les réglages…</value>
   </data>
   <data name="Settings.Backup.ExportFailed" xml:space="preserve">
     <value>Settings could not be exported.</value>
@@ -2575,10 +2578,10 @@
     <value>Exported {0} settings.</value>
   </data>
   <data name="Settings.Backup.FileType" xml:space="preserve">
-    <value>Hisingen settings</value>
+    <value>Réglages de Hisingen</value>
   </data>
   <data name="Settings.Backup.Import" xml:space="preserve">
-    <value>Import settings…</value>
+    <value>Importer les réglages…</value>
   </data>
   <data name="Settings.Backup.ImportConfirm" xml:space="preserve">
     <value>This replaces transferable preferences on this machine. Accounts, consent and credentials are never imported.</value>
@@ -2593,7 +2596,7 @@
     <value>Replaces the transferable settings in the file.</value>
   </data>
   <data name="Settings.Backup.ImportTitle" xml:space="preserve">
-    <value>Import settings?</value>
+    <value>Importer les réglages?</value>
   </data>
   <data name="Settings.Backup.Imported" xml:space="preserve">
     <value>Réglages importés.</value>
@@ -2614,10 +2617,10 @@
     <value>Connexion du chargeur</value>
   </data>
   <data name="Settings.ChargingOrder.Down" xml:space="preserve">
-    <value>Move down</value>
+    <value>Descendre</value>
   </data>
   <data name="Settings.ChargingOrder.Draw" xml:space="preserve">
-    <value>Current draw</value>
+    <value>Appel de courant</value>
   </data>
   <data name="Settings.ChargingOrder.Limit" xml:space="preserve">
     <value>Limite de courant</value>
@@ -2635,10 +2638,10 @@
     <value>Objectif de charge</value>
   </data>
   <data name="Settings.ChargingOrder.TimeToTarget" xml:space="preserve">
-    <value>Time to target</value>
+    <value>Temps jusqu'à l'objectif</value>
   </data>
   <data name="Settings.ChargingOrder.Up" xml:space="preserve">
-    <value>Move up</value>
+    <value>Monter</value>
   </data>
   <data name="Settings.ChargingOrder.Voltage" xml:space="preserve">
     <value>Tension</value>
@@ -2677,7 +2680,7 @@
     <value>Litres</value>
   </data>
   <data name="Settings.Choice.LitersPer100Km" xml:space="preserve">
-    <value>l/100 km</value>
+    <value>L/100 km</value>
   </data>
   <data name="Settings.Choice.Miles" xml:space="preserve">
     <value>Miles</value>
@@ -2692,7 +2695,7 @@
     <value>MPG (US)</value>
   </data>
   <data name="Settings.Choice.SystemDefault" xml:space="preserve">
-    <value>System default</value>
+    <value>Par défaut du système</value>
   </data>
   <data name="Settings.Common.Cancel" xml:space="preserve">
     <value>Annuler</value>
@@ -2737,7 +2740,7 @@
     <value>No diagnostic data is available.</value>
   </data>
   <data name="Settings.Diagnostics.NoLog" xml:space="preserve">
-    <value>No diagnostic log is available in this build.</value>
+    <value>The diagnostic log could not be opened.</value>
   </data>
   <data name="Settings.Diagnostics.NoProviders" xml:space="preserve">
     <value>No providers are connected on this PC.</value>
@@ -2746,7 +2749,7 @@
     <value>No limit reported</value>
   </data>
   <data name="Settings.Diagnostics.NoServices" xml:space="preserve">
-    <value>Diagnostic services are not available in this build.</value>
+    <value>Diagnostics are unavailable right now. Restart Hisingen and try again.</value>
   </data>
   <data name="Settings.Diagnostics.NoSnapshot" xml:space="preserve">
     <value>Provider status is not available yet.</value>
@@ -2797,7 +2800,7 @@
     <value>Connect…</value>
   </data>
   <data name="Settings.Electricity.ConnectHelp" xml:space="preserve">
-    <value>Ask the host to connect this supplier.</value>
+    <value>Connect this supplier with the login above.</value>
   </data>
   <data name="Settings.Electricity.Contract" xml:space="preserve">
     <value>Contract and price</value>
@@ -2818,7 +2821,7 @@
     <value>Disconnect…</value>
   </data>
   <data name="Settings.Electricity.DisconnectHelp" xml:space="preserve">
-    <value>Ask the host to remove the connection.</value>
+    <value>Remove this connection and its saved login.</value>
   </data>
   <data name="Settings.Electricity.EraseKey" xml:space="preserve">
     <value>Erase key</value>
@@ -2836,7 +2839,7 @@
     <value>Fixed price</value>
   </data>
   <data name="Settings.Electricity.Fuse" xml:space="preserve">
-    <value>Main fuse (A)</value>
+    <value>Disjoncteur principal (A)</value>
   </data>
   <data name="Settings.Electricity.GridApiKey" xml:space="preserve">
     <value>Clé API Electricity Maps</value>
@@ -2884,13 +2887,13 @@
     <value>Hourly</value>
   </data>
   <data name="Settings.Electricity.HouseMeterNote" xml:space="preserve">
-    <value>A meter connection is reported by the host. This page never claims live power.</value>
+    <value>Shows the connection state of your meter. This page does not show live power.</value>
   </data>
   <data name="Settings.Electricity.IncludesVat" xml:space="preserve">
     <value>Price includes VAT</value>
   </data>
   <data name="Settings.Electricity.KeyUnavailable" xml:space="preserve">
-    <value>Grid-carbon keys are not available in this build.</value>
+    <value>The grid-carbon key cannot be saved right now. Restart Hisingen and try again.</value>
   </data>
   <data name="Settings.Electricity.LiveFee" xml:space="preserve">
     <value>Live grid fee: not saved yet</value>
@@ -2905,7 +2908,7 @@
     <value>Supplier markup (öre/kWh)</value>
   </data>
   <data name="Settings.Electricity.Night" xml:space="preserve">
-    <value>Night tariff</value>
+    <value>Tarif de nuit</value>
   </data>
   <data name="Settings.Electricity.NightEnabled" xml:space="preserve">
     <value>Use a separate night price</value>
@@ -2947,7 +2950,7 @@
     <value>Autres</value>
   </data>
   <data name="Settings.Electricity.Overstay" xml:space="preserve">
-    <value>Idle and overstay fees</value>
+    <value>Frais d'inactivité et de dépassement</value>
   </data>
   <data name="Settings.Electricity.OverstayAmount" xml:space="preserve">
     <value>Frais</value>
@@ -2962,7 +2965,7 @@
     <value>Grace minutes</value>
   </data>
   <data name="Settings.Electricity.OverstayLocation" xml:space="preserve">
-    <value>Saved location</value>
+    <value>Lieu enregistré</value>
   </data>
   <data name="Settings.Electricity.OverstayScope" xml:space="preserve">
     <value>Applies to</value>
@@ -2992,7 +2995,7 @@
     <value>Meter last reported {0}.</value>
   </data>
   <data name="Settings.Electricity.PlannerAutoStart" xml:space="preserve">
-    <value>Auto-start charging in the window</value>
+    <value>Démarrer la recharge automatiquement dans la plage horaire</value>
   </data>
   <data name="Settings.Electricity.PlannerAutoStartNote" xml:space="preserve">
     <value>Sends the same start-charging command as Controls while the window runs. Hisingen does not send a stop command; use Controls to stop charging.</value>
@@ -3001,7 +3004,7 @@
     <value>Planificateur de charge intelligente</value>
   </data>
   <data name="Settings.Electricity.PlannerFeatureNote" xml:space="preserve">
-    <value>Show the cheapest charging window to your charge limit.</value>
+    <value>Affiche la plage de charge la moins chère jusqu’à votre limite.</value>
   </data>
   <data name="Settings.Electricity.PlannerKeepAwake" xml:space="preserve">
     <value>Keep this PC awake for the window</value>
@@ -3025,7 +3028,7 @@
     <value>Enter the connection credentials.</value>
   </data>
   <data name="Settings.Electricity.ProviderDisconnected" xml:space="preserve">
-    <value>Disconnected.</value>
+    <value>Déconnecté.</value>
   </data>
   <data name="Settings.Electricity.ProviderLogin" xml:space="preserve">
     <value>Adresse e-mail du compte</value>
@@ -3043,7 +3046,7 @@
     <value>The connection has not finished. Refresh its status.</value>
   </data>
   <data name="Settings.Electricity.ProviderUnavailable" xml:space="preserve">
-    <value>This connection is not available in the Windows build.</value>
+    <value>This connection is not supported on Windows yet.</value>
   </data>
   <data name="Settings.Electricity.QuarterHour" xml:space="preserve">
     <value>15 minutes</value>
@@ -3058,7 +3061,7 @@
     <value>Refresh status…</value>
   </data>
   <data name="Settings.Electricity.RefreshHelp" xml:space="preserve">
-    <value>Ask the host for the current connection state.</value>
+    <value>Check the connection again.</value>
   </data>
   <data name="Settings.Electricity.RemoveRule" xml:space="preserve">
     <value>Supprimer</value>
@@ -3121,7 +3124,7 @@
     <value>When on, the 25% rate is applied to the retail total.</value>
   </data>
   <data name="Settings.Electricity.Zone" xml:space="preserve">
-    <value>Price zone</value>
+    <value>Zone tarifaire</value>
   </data>
   <data name="Settings.Garage.Detached" xml:space="preserve">
     <value>Hide this car</value>
@@ -3136,22 +3139,22 @@
     <value>Use at most 40 characters.</value>
   </data>
   <data name="Settings.Garage.NoVehicles" xml:space="preserve">
-    <value>No cars have been discovered in this build.</value>
+    <value>No cars found. Sign in under Accounts, then refresh.</value>
   </data>
   <data name="Settings.Garage.Note" xml:space="preserve">
     <value>Names and themes are stored for each car. Detaching hides a car without removing its account.</value>
   </data>
   <data name="Settings.Garage.Reconnect" xml:space="preserve">
-    <value>Reconnect…</value>
+    <value>Se reconnecter…</value>
   </data>
   <data name="Settings.Garage.ReconnectHelp" xml:space="preserve">
-    <value>Ask the host to connect this car again.</value>
+    <value>Sign in again for this car.</value>
   </data>
   <data name="Settings.Garage.ReconnectUnavailable" xml:space="preserve">
-    <value>Reconnecting is not available in this build.</value>
+    <value>Reconnecting is unavailable right now. Restart Hisingen and try again.</value>
   </data>
   <data name="Settings.Garage.SetActive" xml:space="preserve">
-    <value>Set active</value>
+    <value>Définir comme actif</value>
   </data>
   <data name="Settings.Garage.SetActiveHelp" xml:space="preserve">
     <value>Select this car for the other tabs.</value>
@@ -3160,7 +3163,7 @@
     <value>Switch request sent.</value>
   </data>
   <data name="Settings.Garage.SwitchUnavailable" xml:space="preserve">
-    <value>Switching cars is not available in this build.</value>
+    <value>Switching cars is unavailable right now. Restart Hisingen and try again.</value>
   </data>
   <data name="Settings.Garage.Theme" xml:space="preserve">
     <value>Thème</value>
@@ -3283,7 +3286,7 @@
     <value>Not mapped</value>
   </data>
   <data name="Settings.HomeCharging.Pair" xml:space="preserve">
-    <value>Pair charger…</value>
+    <value>Associer le chargeur…</value>
   </data>
   <data name="Settings.HomeCharging.PairHelp" xml:space="preserve">
     <value>Save the selected entity mapping for this charger.</value>
@@ -3310,10 +3313,10 @@
     <value>Masked, never written to preferences, logs or diagnostics.</value>
   </data>
   <data name="Settings.HomeCharging.Unavailable" xml:space="preserve">
-    <value>Home Assistant actions are not available in this build.</value>
+    <value>Home Assistant is unavailable right now. Restart Hisingen and try again.</value>
   </data>
   <data name="Settings.HomeCharging.VehicleBattery" xml:space="preserve">
-    <value>Vehicle battery</value>
+    <value>Batterie du véhicule</value>
   </data>
   <data name="Settings.Hotkeys.Action.Car" xml:space="preserve">
     <value>Voiture</value>
@@ -3328,7 +3331,7 @@
     <value>Shortcut</value>
   </data>
   <data name="Settings.Hotkeys.Action.Panel" xml:space="preserve">
-    <value>Floating charging panel</value>
+    <value>Panneau de recharge flottant</value>
   </data>
   <data name="Settings.Hotkeys.Action.Plan" xml:space="preserve">
     <value>Programme</value>
@@ -3355,7 +3358,7 @@
     <value>Use a modifier and a letter, for example Ctrl+Alt+P.</value>
   </data>
   <data name="Settings.Hotkeys.Heading" xml:space="preserve">
-    <value>Keyboard shortcuts</value>
+    <value>Raccourcis clavier</value>
   </data>
   <data name="Settings.Hotkeys.Invalid" xml:space="preserve">
     <value>Use a modifier and one letter A-Z.</value>
@@ -3364,7 +3367,7 @@
     <value>Work while Hisingen runs. These shortcuts never send commands to a car. Use a modifier and a letter, for example Ctrl+Alt+P.</value>
   </data>
   <data name="Settings.Hotkeys.Unavailable" xml:space="preserve">
-    <value>Saved. Shortcuts are not available in this build.</value>
+    <value>Saved, but the shortcuts cannot be applied right now.</value>
   </data>
   <data name="Settings.LocalData.AccountConfirm" xml:space="preserve">
     <value>Erase local history for all vehicles in {0} ({1})? This cannot be undone.</value>
@@ -3397,7 +3400,7 @@
     <value>Erase</value>
   </data>
   <data name="Settings.LocalData.EraseEverything" xml:space="preserve">
-    <value>Erase all local vehicle data…</value>
+    <value>Effacer toutes les données locales des véhicules…</value>
   </data>
   <data name="Settings.LocalData.EraseOnSignOut" xml:space="preserve">
     <value>Erase local data on sign-out</value>
@@ -3415,7 +3418,7 @@
     <value>Erase saved history, cached car images, command receipts, logs, every per-vehicle setting and the sign-in browser profile on this PC? Connected accounts are kept. This cannot be undone.</value>
   </data>
   <data name="Settings.LocalData.ExportBackup" xml:space="preserve">
-    <value>Export database backup…</value>
+    <value>Exporter la sauvegarde…</value>
   </data>
   <data name="Settings.LocalData.ExportCsvHelp" xml:space="preserve">
     <value>Export the available history rows as CSV.</value>
@@ -3436,10 +3439,10 @@
     <value>Export recent trips</value>
   </data>
   <data name="Settings.LocalData.ExportRecentTripsNote" xml:space="preserve">
-    <value>Uses up to 12,000 recent readings and 3,000 trips for the selected vehicle; older trips may be missing. Precise locations are excluded.</value>
+    <value>Choose one dataset. Recent trips use up to 12,000 recent readings and 3,000 trips, so older trips may be missing; other datasets include every stored row for the selected vehicle. Precise locations are excluded.</value>
   </data>
   <data name="Settings.LocalData.ExportUnavailable" xml:space="preserve">
-    <value>History export is not available in this build.</value>
+    <value>History cannot be exported right now. Restart Hisingen and try again.</value>
   </data>
   <data name="Settings.LocalData.ImportMac" xml:space="preserve">
     <value>Import a macOS history backup…</value>
@@ -3460,7 +3463,7 @@
     <value>No API log entries are available.</value>
   </data>
   <data name="Settings.LocalData.NoStats" xml:space="preserve">
-    <value>Database statistics are not available in this build.</value>
+    <value>Database size and record counts are unavailable right now.</value>
   </data>
   <data name="Settings.LocalData.PruneConfirm" xml:space="preserve">
     <value>Delete charging and consumption samples older than your retention setting? This cannot be undone.</value>
@@ -3478,7 +3481,7 @@
     <value>Keep history for</value>
   </data>
   <data name="Settings.LocalData.RetentionDays" xml:space="preserve">
-    <value>{0} days</value>
+    <value>{0} jours</value>
   </data>
   <data name="Settings.LocalData.SelectVehicle" xml:space="preserve">
     <value>Select a vehicle first.</value>
@@ -3511,16 +3514,16 @@
     <value>Erase saved history for the vehicle ending {0}? This cannot be undone.</value>
   </data>
   <data name="Settings.LocalData.WipeUnavailable" xml:space="preserve">
-    <value>Erasing data is not available in this build.</value>
+    <value>Data cannot be erased right now. Restart Hisingen and try again.</value>
   </data>
   <data name="Settings.Note.LaunchAtLogin" xml:space="preserve">
     <value>Starts Hisingen when you sign in to Windows.</value>
   </data>
   <data name="Settings.Note.LaunchAtLoginUnavailable" xml:space="preserve">
-    <value>Not available in this build.</value>
+    <value>Windows does not allow this for this installation.</value>
   </data>
   <data name="Settings.Note.SavedOnly" xml:space="preserve">
-    <value>Saved.</value>
+    <value>Enregistré.</value>
   </data>
   <data name="Settings.Note.TakesEffectOnStart" xml:space="preserve">
     <value>Takes effect the next time Hisingen starts.</value>
@@ -3601,7 +3604,7 @@
     <value>Planned cheap window</value>
   </data>
   <data name="Settings.Notifications.PluginReminder" xml:space="preserve">
-    <value>Plug-in reminder</value>
+    <value>Rappel de branchement</value>
   </data>
   <data name="Settings.Notifications.PluginThreshold" xml:space="preserve">
     <value>Plug-in reminder below (%)</value>
@@ -3637,7 +3640,7 @@
     <value>Enter a value from {0} to {1}.</value>
   </data>
   <data name="Settings.Notifications.ServiceDue" xml:space="preserve">
-    <value>Service due</value>
+    <value>Entretien requis</value>
   </data>
   <data name="Settings.Notifications.SettingsUnavailable" xml:space="preserve">
     <value>Windows notification settings could not be opened.</value>
@@ -3652,10 +3655,10 @@
     <value>Sounds on urgent alerts</value>
   </data>
   <data name="Settings.Notifications.Stale" xml:space="preserve">
-    <value>Stale vehicle data</value>
+    <value>Données du véhicule périmées</value>
   </data>
   <data name="Settings.Notifications.Test" xml:space="preserve">
-    <value>Send test notification…</value>
+    <value>Envoyer une notification de test…</value>
   </data>
   <data name="Settings.Notifications.TestBody" xml:space="preserve">
     <value>This is a test notification.</value>
@@ -3664,7 +3667,7 @@
     <value>The test notification could not be sent.</value>
   </data>
   <data name="Settings.Notifications.TestHelp" xml:space="preserve">
-    <value>Ask the native publisher to post a test banner.</value>
+    <value>Show a test notification.</value>
   </data>
   <data name="Settings.Notifications.TestQuiet" xml:space="preserve">
     <value>Quiet hours are active; no test was sent.</value>
@@ -3679,7 +3682,7 @@
     <value>Hisingen notification test</value>
   </data>
   <data name="Settings.Notifications.TestUnavailable" xml:space="preserve">
-    <value>No notification publisher is available in this build.</value>
+    <value>Test notifications cannot be sent because Windows notifications are not registered.</value>
   </data>
   <data name="Settings.Notifications.Thresholds" xml:space="preserve">
     <value>Thresholds</value>
@@ -3700,7 +3703,7 @@
     <value>Hauteur</value>
   </data>
   <data name="Settings.Panel.CustomSize" xml:space="preserve">
-    <value>Custom size</value>
+    <value>Taille personnalisée</value>
   </data>
   <data name="Settings.Panel.CustomSizeNote" xml:space="preserve">
     <value>Overrides the preset with an exact width and height.</value>
@@ -3709,7 +3712,7 @@
     <value>Largeur</value>
   </data>
   <data name="Settings.Panel.Density" xml:space="preserve">
-    <value>Content density</value>
+    <value>Densité du contenu</value>
   </data>
   <data name="Settings.Panel.DensityCompact" xml:space="preserve">
     <value>Compact</value>
@@ -3727,16 +3730,16 @@
     <value>Keep the panel open</value>
   </data>
   <data name="Settings.Panel.Size" xml:space="preserve">
-    <value>Panel size</value>
+    <value>Taille du panneau</value>
   </data>
   <data name="Settings.Panel.SizeCompact" xml:space="preserve">
     <value>Compact</value>
   </data>
   <data name="Settings.Panel.SizeGrand" xml:space="preserve">
-    <value>Grand (wide and tall)</value>
+    <value>Grand (large et haut)</value>
   </data>
   <data name="Settings.Panel.SizeLarge" xml:space="preserve">
-    <value>Large (tall)</value>
+    <value>Grand (haut)</value>
   </data>
   <data name="Settings.Panel.SizeNote" xml:space="preserve">
     <value>The tray panel's size preset.</value>
@@ -3748,13 +3751,13 @@
     <value>Large</value>
   </data>
   <data name="Settings.Panel.WideFullWidth" xml:space="preserve">
-    <value>Full width</value>
+    <value>Pleine largeur</value>
   </data>
   <data name="Settings.Panel.WideLayout" xml:space="preserve">
     <value>Wide card layout</value>
   </data>
   <data name="Settings.Panel.WideTwoColumns" xml:space="preserve">
-    <value>Two columns</value>
+    <value>Deux colonnes</value>
   </data>
   <data name="Settings.Privacy.Diagnostics" xml:space="preserve">
     <value>Export diagnostics…</value>
@@ -3772,7 +3775,7 @@
     <value>Require owner authentication</value>
   </data>
   <data name="Settings.Privacy.OwnerAuthenticationNote" xml:space="preserve">
-    <value>Applies to remote commands. On Windows this uses Windows Hello when the host wires it.</value>
+    <value>Remote commands ask you to confirm with Windows Hello.</value>
   </data>
   <data name="Settings.Privacy.Redaction" xml:space="preserve">
     <value>Redact vehicle identifiers</value>
@@ -3781,7 +3784,7 @@
     <value>Where secrets are stored</value>
   </data>
   <data name="Settings.Privacy.StorageNote" xml:space="preserve">
-    <value>Windows uses DPAPI-protected files and SQLite databases. There is no Keychain copy; nothing here exports a credential.</value>
+    <value>Sign-ins are encrypted by Windows for your user account. History is stored in local database files. Nothing here exports a password or token.</value>
   </data>
   <data name="Settings.Privacy.WeatherLocation" xml:space="preserve">
     <value>Share vehicle location for weather</value>
@@ -3802,7 +3805,7 @@
     <value>Authorized scopes</value>
   </data>
   <data name="Settings.RemoteAuthorization.NoScopes" xml:space="preserve">
-    <value>No scope information is available in this build.</value>
+    <value>The car service did not report which permissions are granted.</value>
   </data>
   <data name="Settings.RemoteAuthorization.NotGranted" xml:space="preserve">
     <value>Non accordé</value>
@@ -3829,16 +3832,16 @@
     <value>Annuler</value>
   </data>
   <data name="Settings.RemoteFeatures.Charging" xml:space="preserve">
-    <value>Remote charging</value>
+    <value>Recharge à distance</value>
   </data>
   <data name="Settings.RemoteFeatures.ChargingNote" xml:space="preserve">
     <value>Set the charge target, current limit and charge now.</value>
   </data>
   <data name="Settings.RemoteFeatures.Climate" xml:space="preserve">
-    <value>Remote climate</value>
+    <value>Climatisation à distance</value>
   </data>
   <data name="Settings.RemoteFeatures.ClimateNote" xml:space="preserve">
-    <value>Start and stop cabin preconditioning.</value>
+    <value>Démarrer et arrêter le préconditionnement de l'habitacle.</value>
   </data>
   <data name="Settings.RemoteFeatures.Confirm" xml:space="preserve">
     <value>Activer les commandes à distance</value>
@@ -3847,16 +3850,16 @@
     <value>Les fonctions à distance peuvent modifier la recharge, la climatisation, les verrouillages, les vitres et le logiciel du véhicule. Chaque commande exige toujours une action explicite.</value>
   </data>
   <data name="Settings.RemoteFeatures.ConfirmTitle" xml:space="preserve">
-    <value>Enable remote controls?</value>
+    <value>Activer les commandes à distance?</value>
   </data>
   <data name="Settings.RemoteFeatures.HonkFlash" xml:space="preserve">
-    <value>Locate vehicle</value>
+    <value>Localiser le véhicule</value>
   </data>
   <data name="Settings.RemoteFeatures.HonkFlashNote" xml:space="preserve">
     <value>Flash the headlights and sound the horn.</value>
   </data>
   <data name="Settings.RemoteFeatures.Locks" xml:space="preserve">
-    <value>Remote locks</value>
+    <value>Verrouillage à distance</value>
   </data>
   <data name="Settings.RemoteFeatures.LocksNote" xml:space="preserve">
     <value>Central lock and unlock.</value>
@@ -3880,7 +3883,7 @@
     <value>Review the scopes the account granted.</value>
   </data>
   <data name="Settings.RemoteFeatures.PreCleaning" xml:space="preserve">
-    <value>Cabin air cleaning</value>
+    <value>Purification de l'air de l'habitacle</value>
   </data>
   <data name="Settings.RemoteFeatures.PreCleaningNote" xml:space="preserve">
     <value>Run PM2.5 pre-cleaning filtration.</value>
@@ -3889,16 +3892,16 @@
     <value>Requires approval</value>
   </data>
   <data name="Settings.RemoteFeatures.Schedules" xml:space="preserve">
-    <value>Charging and climate timers</value>
+    <value>Minuteurs de charge et climatisation</value>
   </data>
   <data name="Settings.RemoteFeatures.SchedulesNote" xml:space="preserve">
-    <value>Create and edit charge windows and departure timers.</value>
+    <value>Créer et modifier les plages de charge et les minuteurs de départ.</value>
   </data>
   <data name="Settings.RemoteFeatures.Software" xml:space="preserve">
     <value>Commandes logicielles du véhicule</value>
   </data>
   <data name="Settings.RemoteFeatures.SoftwareNote" xml:space="preserve">
-    <value>Install or cancel a pending software update.</value>
+    <value>Installer ou annuler une mise à jour logicielle en attente.</value>
   </data>
   <data name="Settings.RemoteFeatures.Windows" xml:space="preserve">
     <value>Commandes des vitres</value>
@@ -3922,25 +3925,25 @@
     <value>Tray label</value>
   </data>
   <data name="Settings.Tray.DisplayBattery" xml:space="preserve">
-    <value>Battery percentage</value>
+    <value>Niveau de batterie</value>
   </data>
   <data name="Settings.Tray.DisplayBatteryPower" xml:space="preserve">
-    <value>Battery and power</value>
+    <value>Batterie et puissance</value>
   </data>
   <data name="Settings.Tray.DisplayBatteryRange" xml:space="preserve">
-    <value>Battery and range</value>
+    <value>Batterie et autonomie</value>
   </data>
   <data name="Settings.Tray.DisplayCharging" xml:space="preserve">
-    <value>Charging aware</value>
+    <value>Prise en compte de la recharge</value>
   </data>
   <data name="Settings.Tray.DisplayCompactCharging" xml:space="preserve">
-    <value>Compact charging</value>
+    <value>Recharge compacte</value>
   </data>
   <data name="Settings.Tray.DisplayIconOnly" xml:space="preserve">
     <value>Icon only</value>
   </data>
   <data name="Settings.Tray.DisplayLockBattery" xml:space="preserve">
-    <value>Lock status and battery</value>
+    <value>État du verrouillage et batterie</value>
   </data>
   <data name="Settings.Tray.DisplayNote" xml:space="preserve">
     <value>The figures shown in the tray tooltip and menu.</value>
@@ -3964,19 +3967,19 @@
     <value>Check for updates automatically</value>
   </data>
   <data name="Settings.Updates.CheckNow" xml:space="preserve">
-    <value>Check now…</value>
+    <value>Vérifier maintenant…</value>
   </data>
   <data name="Settings.Updates.CheckNowHelp" xml:space="preserve">
-    <value>Ask the host to check the signed release feed.</value>
+    <value>Check for a new version now.</value>
   </data>
   <data name="Settings.Updates.NoChannelNote" xml:space="preserve">
-    <value>This unpackaged build has no signed update channel, so the automatic checks below are inert. Install the App Installer package to enable them.</value>
+    <value>This installation cannot check for updates by itself, so the automatic checks below do nothing. Install the App Installer package to turn them on.</value>
   </data>
   <data name="Settings.Updates.Note" xml:space="preserve">
     <value>Saved. Windows does not check for updates yet.</value>
   </data>
   <data name="Settings.Updates.Unavailable" xml:space="preserve">
-    <value>No updater is available in this Windows build.</value>
+    <value>Automatic updates are not available for this installation.</value>
   </data>
   <data name="Settings.VehicleData.Air" xml:space="preserve">
     <value>Qualité de l'air</value>
@@ -3985,7 +3988,7 @@
     <value>Cabin and outside particles.</value>
   </data>
   <data name="Settings.VehicleData.All" xml:space="preserve">
-    <value>Add all safe features</value>
+    <value>Ajouter toutes les fonctionnalités sûres</value>
   </data>
   <data name="Settings.VehicleData.AllHelp" xml:space="preserve">
     <value>Add every data permission that is not a remote command. Nothing is switched off.</value>
@@ -4045,7 +4048,7 @@
     <value>Studio images of this car.</value>
   </data>
   <data name="Settings.VehicleData.Locations" xml:space="preserve">
-    <value>Charge locations</value>
+    <value>Lieux de recharge</value>
   </data>
   <data name="Settings.VehicleData.LocationsNote" xml:space="preserve">
     <value>Places saved in the car.</value>
@@ -4066,7 +4069,7 @@
     <value>Show the account holder's first name.</value>
   </data>
   <data name="Settings.VehicleData.Parking" xml:space="preserve">
-    <value>Parking location</value>
+    <value>Lieu de stationnement</value>
   </data>
   <data name="Settings.VehicleData.ParkingNote" xml:space="preserve">
     <value>Where the car last reported being.</value>
@@ -4078,7 +4081,7 @@
     <value>Use live streaming when the car supports it, with polling as fallback.</value>
   </data>
   <data name="Settings.VehicleData.Recommended" xml:space="preserve">
-    <value>Add recommended</value>
+    <value>Ajouter les recommandées</value>
   </data>
   <data name="Settings.VehicleData.RecommendedHelp" xml:space="preserve">
     <value>Add the settings a new installation starts with. Nothing is switched off.</value>
@@ -4102,7 +4105,7 @@
     <value>Odometer, trip distances and speeds.</value>
   </data>
   <data name="Settings.VehicleData.Tyres" xml:space="preserve">
-    <value>Tyres and warnings</value>
+    <value>Pneus et alertes</value>
   </data>
   <data name="Settings.VehicleData.TyresNote" xml:space="preserve">
     <value>Tyre, fluid and lamp warnings.</value>
@@ -4120,7 +4123,7 @@
     <value>Inline with greeting</value>
   </data>
   <data name="Settings.VehicleImage.BadgeSubheadline" xml:space="preserve">
-    <value>Below the greeting</value>
+    <value>Sous la salutation</value>
   </data>
   <data name="Settings.VehicleImage.BadgeTopLeft" xml:space="preserve">
     <value>Over the image, top left</value>
@@ -4132,7 +4135,7 @@
     <value>Batterie</value>
   </data>
   <data name="Settings.VehicleImage.FirstRange" xml:space="preserve">
-    <value>Estimated range</value>
+    <value>Autonomie estimée</value>
   </data>
   <data name="Settings.VehicleImage.FirstReading" xml:space="preserve">
     <value>Première donnée</value>
@@ -4150,13 +4153,13 @@
     <value>Surnom</value>
   </data>
   <data name="Settings.VehicleImage.LabelNicknameRegistration" xml:space="preserve">
-    <value>Nickname and registration</value>
+    <value>Surnom et immatriculation</value>
   </data>
   <data name="Settings.VehicleImage.LabelRegistration" xml:space="preserve">
     <value>Immatriculation</value>
   </data>
   <data name="Settings.VehicleImage.LabelRegistrationModel" xml:space="preserve">
-    <value>Registration and model</value>
+    <value>Immatriculation et modèle</value>
   </data>
   <data name="Settings.VehicleImage.ModelBadge" xml:space="preserve">
     <value>Model badge</value>
@@ -4165,7 +4168,7 @@
     <value>Registration badge</value>
   </data>
   <data name="Settings.VehicleImage.PlateBelow" xml:space="preserve">
-    <value>Below the greeting</value>
+    <value>Sous la salutation</value>
   </data>
   <data name="Settings.VehicleImage.PlatePill" xml:space="preserve">
     <value>License plate style</value>
@@ -4186,7 +4189,7 @@
     <value>Readings position</value>
   </data>
   <data name="Settings.VehicleReferences.Capacity" xml:space="preserve">
-    <value>Usable battery capacity (kWh)</value>
+    <value>Capacité utile de la batterie (kWh)</value>
   </data>
   <data name="Settings.VehicleReferences.CapacityError" xml:space="preserve">
     <value>La capacité utilisable de la batterie doit être comprise entre 5 et 200 kWh.</value>
@@ -4219,7 +4222,7 @@
     <value>Off means no date is stored.</value>
   </data>
   <data name="Settings.VehicleReferences.Wltp" xml:space="preserve">
-    <value>WLTP reference range (km)</value>
+    <value>Autonomie de référence WLTP (km)</value>
   </data>
   <data name="Settings.VehicleReferences.WltpError" xml:space="preserve">
     <value>L'autonomie WLTP de référence doit être comprise entre 50 et 1 200 km.</value>
@@ -4297,7 +4300,7 @@
     <value>Continue without allowing remote commands.</value>
   </data>
   <data name="WelcomeAuthorizeRemoteButton.AutomationProperties.Name" xml:space="preserve">
-    <value>Authorize remote commands</value>
+    <value>Autoriser les commandes à distance</value>
   </data>
   <data name="WelcomeAuthorizeRemoteButton.AutomationProperties.HelpText" xml:space="preserve">
     <value>Open Settings to authorize remote commands.</value>
@@ -4354,7 +4357,7 @@
     <value>Complete sign-in</value>
   </data>
   <data name="SignInCompleteButton.AutomationProperties.HelpText" xml:space="preserve">
-    <value>Send the pasted redirect URL to the shell to finish sign-in.</value>
+    <value>Finish sign-in with the address you pasted.</value>
   </data>
   <data name="SignInCancelButton.AutomationProperties.Name" xml:space="preserve">
     <value>Annuler</value>
@@ -4384,7 +4387,7 @@
     <value>Actif</value>
   </data>
   <data name="Parity.AllowAutomationsAndRemoteConsentMustBeOnWithACur" xml:space="preserve">
-    <value>Allow automations and remote consent must be on, with a current vehicle snapshot.</value>
+    <value>Turn on Allow automations and remote commands, and refresh the car, first.</value>
   </data>
   <data name="Parity.AnotherVehicleCommandIsStillPendingCheckItsStatu" xml:space="preserve">
     <value>Another vehicle command is still pending. Check its status before trying again.</value>
@@ -4399,10 +4402,10 @@
     <value>Backed up {0} local databases.</value>
   </data>
   <data name="Parity.BroadcastIsNotAvailableInThisBuild" xml:space="preserve">
-    <value>Broadcast is not available in this build.</value>
+    <value>Broadcast is not available on Windows.</value>
   </data>
   <data name="Parity.BroadcastIsNotAvailableInThisBuild2" xml:space="preserve">
-    <value>Broadcast is not available in this build.</value>
+    <value>Broadcast is not available on Windows.</value>
   </data>
   <data name="Parity.BroadcastSent" xml:space="preserve">
     <value>Broadcast sent to {0} of {1} vehicles.</value>
@@ -4429,7 +4432,7 @@
     <value>The file could not be written.</value>
   </data>
   <data name="Parity.ChargeNow" xml:space="preserve">
-    <value>Charge now</value>
+    <value>Recharger maintenant</value>
   </data>
   <data name="Parity.Checkpointed" xml:space="preserve">
     <value>Checkpointed</value>
@@ -4441,7 +4444,7 @@
     <value>Compacted</value>
   </data>
   <data name="Parity.Copy" xml:space="preserve">
-    <value> copy</value>
+    <value>Copier</value>
   </data>
   <data name="Parity.DatabaseMaintenanceCouldNotBeCompleted" xml:space="preserve">
     <value>Database maintenance could not be completed.</value>
@@ -4456,7 +4459,7 @@
     <value>FL door</value>
   </data>
   <data name="Parity.FlWindow" xml:space="preserve">
-    <value>FL window</value>
+    <value>Vitre AV gauche</value>
   </data>
   <data name="Parity.Hisingen312Km" xml:space="preserve">
     <value>Hisingen · 312 km</value>
@@ -4477,7 +4480,7 @@
     <value>Klaxonner et faire clignoter</value>
   </data>
   <data name="Parity.InDays" xml:space="preserve">
-    <value>in {0} days</value>
+    <value>dans {0} jours</value>
   </data>
   <data name="Parity.JournalSuffix" xml:space="preserve">
     <value> · journal {0}</value>
@@ -4546,10 +4549,10 @@
     <value>Notifications</value>
   </data>
   <data name="Parity.NotificationsAreNotAvailableInThisBuild" xml:space="preserve">
-    <value>Notifications are not available in this build.</value>
+    <value>Notifications are not available on this PC.</value>
   </data>
   <data name="Parity.NotificationsAreNotAvailableInThisBuild2" xml:space="preserve">
-    <value>Notifications are not available in this build.</value>
+    <value>Notifications are not available on this PC.</value>
   </data>
   <data name="Parity.NowGps" xml:space="preserve">
     <value>GPS: {0:0.00000}, {1:0.00000}</value>
@@ -4567,46 +4570,46 @@
     <value>Set the charge target, current limit and charge now.</value>
   </data>
   <data name="Parity.RemoteChargingTitle" xml:space="preserve">
-    <value>Remote charging</value>
+    <value>Recharge à distance</value>
   </data>
   <data name="Parity.RemoteCleaningDetail" xml:space="preserve">
     <value>Run PM2.5 pre-cleaning filtration.</value>
   </data>
   <data name="Parity.RemoteCleaningTitle" xml:space="preserve">
-    <value>Cabin air cleaning</value>
+    <value>Purification de l'air de l'habitacle</value>
   </data>
   <data name="Parity.RemoteClimateDetail" xml:space="preserve">
-    <value>Start and stop cabin preconditioning.</value>
+    <value>Démarrer et arrêter le préconditionnement de l'habitacle.</value>
   </data>
   <data name="Parity.RemoteClimateTitle" xml:space="preserve">
-    <value>Remote climate</value>
+    <value>Climatisation à distance</value>
   </data>
   <data name="Parity.RemoteCommandsArenTConnectedInThisSessionNothing" xml:space="preserve">
-    <value>Remote commands aren't connected in this session. Nothing was sent.</value>
+    <value>Remote commands are not set up for this car. Nothing was sent.</value>
   </data>
   <data name="Parity.RemoteHonkDetail" xml:space="preserve">
     <value>Flash the headlights and sound the horn.</value>
   </data>
   <data name="Parity.RemoteHonkTitle" xml:space="preserve">
-    <value>Locate vehicle</value>
+    <value>Localiser le véhicule</value>
   </data>
   <data name="Parity.RemoteLocksDetail" xml:space="preserve">
     <value>Central lock and unlock.</value>
   </data>
   <data name="Parity.RemoteLocksTitle" xml:space="preserve">
-    <value>Remote locks</value>
+    <value>Verrouillage à distance</value>
   </data>
   <data name="Parity.RemoteOtaDetail" xml:space="preserve">
-    <value>Install or cancel a pending software update.</value>
+    <value>Installer ou annuler une mise à jour logicielle en attente.</value>
   </data>
   <data name="Parity.RemoteOtaTitle" xml:space="preserve">
     <value>Commandes logicielles du véhicule</value>
   </data>
   <data name="Parity.RemoteSchedulesDetail" xml:space="preserve">
-    <value>Create and edit charge windows and departure timers.</value>
+    <value>Créer et modifier les plages de charge et les minuteurs de départ.</value>
   </data>
   <data name="Parity.RemoteSchedulesTitle" xml:space="preserve">
-    <value>Charging and climate timers</value>
+    <value>Minuteurs de charge et climatisation</value>
   </data>
   <data name="Parity.RemoteWindowsDetail" xml:space="preserve">
     <value>Vent or close the windows.</value>
@@ -4636,7 +4639,7 @@
     <value>RL door</value>
   </data>
   <data name="Parity.RlWindow" xml:space="preserve">
-    <value>RL window</value>
+    <value>Vitre arrière gauche</value>
   </data>
   <data name="Parity.SelectACarFirstNothingWasSent" xml:space="preserve">
     <value>Select a car first. Nothing was sent.</value>
@@ -4657,7 +4660,7 @@
     <value>Démarrer la climatisation</value>
   </data>
   <data name="Parity.StartPreCleaning" xml:space="preserve">
-    <value>Start pre-cleaning</value>
+    <value>Démarrer le prénettoyage</value>
   </data>
   <data name="Parity.StopClimate" xml:space="preserve">
     <value>Arrêter la climatisation</value>
@@ -4765,16 +4768,16 @@
     <value>Charger timers</value>
   </data>
   <data name="ParityXaml.ChargingCurve.AutomationProperties.Name" xml:space="preserve">
-    <value>Charging curve</value>
+    <value>Courbe de charge</value>
   </data>
   <data name="ParityXaml.CleanCabinAir.Content" xml:space="preserve">
     <value>Clean cabin air</value>
   </data>
   <data name="ParityXaml.CloseWindows.Content" xml:space="preserve">
-    <value>Close windows</value>
+    <value>Fermer les vitres</value>
   </data>
   <data name="ParityXaml.CopyImage.Text" xml:space="preserve">
-    <value>Copy image</value>
+    <value>Copier l'image</value>
   </data>
   <data name="ParityXaml.FlashLights.Content" xml:space="preserve">
     <value>Faire clignoter les feux</value>
@@ -4807,7 +4810,7 @@
     <value>Chauffage max</value>
   </data>
   <data name="ParityXaml.NewRoutine.Content" xml:space="preserve">
-    <value>New routine</value>
+    <value>Nouveau scénario</value>
   </data>
   <data name="ParityXaml.ObservationsNotAForecast.Text" xml:space="preserve">
     <value>Observations, not a forecast.</value>
@@ -4816,7 +4819,7 @@
     <value>Scénarios</value>
   </data>
   <data name="ParityXaml.SaveImage.Text" xml:space="preserve">
-    <value>Save image…</value>
+    <value>Enregistrer l'image…</value>
   </data>
   <data name="ParityXaml.SaveTimer.Content" xml:space="preserve">
     <value>Enregistrer le minuteur</value>
@@ -4843,7 +4846,7 @@
     <value>Déverrouiller le coffre</value>
   </data>
   <data name="ParityXaml.ViewFullSize.Text" xml:space="preserve">
-    <value>View full size</value>
+    <value>Voir en taille réelle</value>
   </data>
   <data name="ParityXaml.WindowsHonkFlash.Text" xml:space="preserve">
     <value>Vitres, klaxon et feux</value>
@@ -4861,10 +4864,10 @@
     <value>Verrouiller</value>
   </data>
   <data name="Notification.Action.Mute" xml:space="preserve">
-    <value>Mute this vehicle</value>
+    <value>Couper le son de ce véhicule</value>
   </data>
   <data name="Notification.Action.Open" xml:space="preserve">
-    <value>View details</value>
+    <value>Afficher les détails</value>
   </data>
   <data name="Notification.Action.OpenCar" xml:space="preserve">
     <value>Open car</value>
@@ -4876,7 +4879,7 @@
     <value>Open plan</value>
   </data>
   <data name="Notification.Action.ResumeSchedule" xml:space="preserve">
-    <value>Resume schedule</value>
+    <value>Reprendre le programme</value>
   </data>
   <data name="Notification.Action.StartClimate" xml:space="preserve">
     <value>Démarrer la climatisation</value>
@@ -4918,22 +4921,22 @@
     <value>Alarme déclenchée</value>
   </data>
   <data name="Notification.DailySummaryBattery" xml:space="preserve">
-    <value>{0}% battery</value>
+    <value>{0}% de batterie</value>
   </data>
   <data name="Notification.DailySummaryBatteryNotReported" xml:space="preserve">
     <value>Batterie non signalée</value>
   </data>
   <data name="Notification.DailySummaryCharged" xml:space="preserve">
-    <value>{0} charged</value>
+    <value>{0} rechargés</value>
   </data>
   <data name="Notification.DailySummaryChargedAbout" xml:space="preserve">
-    <value>About {0} charged</value>
+    <value>Environ {0} rechargés</value>
   </data>
   <data name="Notification.DailySummaryEmpty" xml:space="preserve">
     <value>No new vehicle readings today.</value>
   </data>
   <data name="Notification.DailySummaryFailedCommands" xml:space="preserve">
-    <value>{0} failed commands in 24 h</value>
+    <value>{0} commandes échouées en 24 h</value>
   </data>
   <data name="Notification.DailySummaryNoWarnings" xml:space="preserve">
     <value>Aucune alerte</value>
@@ -4945,7 +4948,7 @@
     <value>1 alerte</value>
   </data>
   <data name="Notification.DailySummaryRange" xml:space="preserve">
-    <value>{0} range</value>
+    <value>Autonomie {0}</value>
   </data>
   <data name="Notification.DailySummaryRangeNotReported" xml:space="preserve">
     <value>Autonomie non signalée</value>
@@ -4960,7 +4963,7 @@
     <value>Your vehicle</value>
   </data>
   <data name="Notification.DailySummaryWarnings" xml:space="preserve">
-    <value>{0} warnings</value>
+    <value>{0} alertes</value>
   </data>
   <data name="Notification.DailySummaryWarningsNotReported" xml:space="preserve">
     <value>Alertes et entretien non signalés</value>
@@ -4996,7 +4999,7 @@
     <value>Rain was detected near the vehicle while a window is open.</value>
   </data>
   <data name="Notification.ServiceDays" xml:space="preserve">
-    <value>{0} days</value>
+    <value>{0} jours</value>
   </data>
   <data name="Notification.ServiceDistance" xml:space="preserve">
     <value>{0}</value>
@@ -5008,7 +5011,7 @@
     <value>Charging power is {0} kW.</value>
   </data>
   <data name="Notification.SlowChargingBodyPrivate" xml:space="preserve">
-    <value>Charging power is unusually low.</value>
+    <value>La puissance de charge est inhabituellement basse.</value>
   </data>
   <data name="Notification.SoftwareAvailableBody" xml:space="preserve">
     <value>Version {0} is available.</value>
@@ -5023,13 +5026,13 @@
     <value>The vehicle is downloading a software update.</value>
   </data>
   <data name="Notification.SoftwareFailedBody" xml:space="preserve">
-    <value>Update to {0} failed.</value>
+    <value>La mise à jour vers {0} a échoué.</value>
   </data>
   <data name="Notification.SoftwareFailedBodyGeneric" xml:space="preserve">
     <value>The vehicle reported that the software update failed.</value>
   </data>
   <data name="Notification.SoftwareInstallingBody" xml:space="preserve">
-    <value>Installing version {0}.</value>
+    <value>Installation de la version {0}.</value>
   </data>
   <data name="Notification.SoftwareInstallingBodyGeneric" xml:space="preserve">
     <value>The vehicle is installing a software update.</value>
@@ -5110,7 +5113,7 @@
     <value>On</value>
   </data>
   <data name="Settings.Tray.Preview" xml:space="preserve">
-    <value>Preview</value>
+    <value>Aperçu</value>
   </data>
   <data name="WelcomeChooseBrand" xml:space="preserve">
     <value>Choose a car brand first.</value>
@@ -5128,7 +5131,7 @@
     <value>{0} driven</value>
   </data>
   <data name="Notification.RecurringReportEnergy" xml:space="preserve">
-    <value>{0} charged</value>
+    <value>{0} rechargés</value>
   </data>
   <data name="Notification.RecurringReportCost" xml:space="preserve">
     <value>{0} estimated cost</value>
@@ -5137,7 +5140,7 @@
     <value>{0} trip</value>
   </data>
   <data name="Notification.RecurringReportTrips" xml:space="preserve">
-    <value>{0} trips</value>
+    <value>{0} trajets</value>
   </data>
   <data name="Notification.RecurringReportOneCharge" xml:space="preserve">
     <value>{0} charge</value>
@@ -5176,16 +5179,16 @@
     <value>à l'instant</value>
   </data>
   <data name="TrayMenuCheckedFormat" xml:space="preserve">
-    <value>Checked {0}</value>
+    <value>Vérifié {0}</value>
   </data>
   <data name="TrayMenuMinutesAgoFormat" xml:space="preserve">
-    <value>{0} min ago</value>
+    <value>il y a {0} min</value>
   </data>
   <data name="TrayMenuHoursAgoFormat" xml:space="preserve">
-    <value>{0} hr ago</value>
+    <value>il y a {0} h</value>
   </data>
   <data name="TrayMenuDaysAgoFormat" xml:space="preserve">
-    <value>{0} d ago</value>
+    <value>il y a {0} j</value>
   </data>
   <data name="TrayMenuChargingFinishFormat" xml:space="preserve">
     <value>Charging, finish {0}</value>
@@ -5218,7 +5221,7 @@
     <value>Opens Hisingen settings.</value>
   </data>
   <data name="CompactFlyoutChecked.Text" xml:space="preserve">
-    <value>Checked {0}</value>
+    <value>Vérifié {0}</value>
   </data>
   <data name="CompactFlyoutLastKnownAt.Text" xml:space="preserve">
     <value>Last known readings · {0}</value>
@@ -5314,7 +5317,7 @@
     <value>Alarme déclenchée</value>
   </data>
   <data name="NowAttentionBattery" xml:space="preserve">
-    <value>Battery is low</value>
+    <value>La batterie est faible</value>
   </data>
   <data name="NowAttentionTyres" xml:space="preserve">
     <value>Tyre pressure needs attention</value>
@@ -5329,7 +5332,7 @@
     <value>Stale reading</value>
   </data>
   <data name="NowWeatherFeelsLike" xml:space="preserve">
-    <value>Feels like {0}</value>
+    <value>Ressenti {0}</value>
   </data>
   <data name="NowWeatherHumidity" xml:space="preserve">
     <value>Humidity {0}%</value>
@@ -5353,31 +5356,31 @@
     <value>Air quality {0}</value>
   </data>
   <data name="NowTyresHeading" xml:space="preserve">
-    <value>Tyre status</value>
+    <value>État des pneus</value>
   </data>
   <data name="NowLocationHeading" xml:space="preserve">
-    <value>Parking location</value>
+    <value>Lieu de stationnement</value>
   </data>
   <data name="NowOpeningsHeading" xml:space="preserve">
-    <value>Doors &amp; openings</value>
+    <value>Portes et ouvertures</value>
   </data>
   <data name="NowObserved" xml:space="preserve">
-    <value>Reported {0}</value>
+    <value>Signalé {0}</value>
   </data>
   <data name="NowExceptionReported" xml:space="preserve">
     <value>Reported by the car</value>
   </data>
   <data name="NowOpeningsOpenCount" xml:space="preserve">
-    <value>{0} open</value>
+    <value>{0} ouvert</value>
   </data>
   <data name="NowOpeningsPartial" xml:space="preserve">
     <value>{0} closed · some not reported</value>
   </data>
   <data name="NowOpeningsAllLocked" xml:space="preserve">
-    <value>All closed &amp; locked</value>
+    <value>Tout fermé et verrouillé</value>
   </data>
   <data name="NowOpeningsAllClosed" xml:space="preserve">
-    <value>All closed</value>
+    <value>Tout fermé</value>
   </data>
   <data name="NowTailgateLocked" xml:space="preserve">
     <value>Hayon verrouillé</value>
@@ -5398,7 +5401,7 @@
     <value>Le TPMS indirect de ce véhicule signale un niveau d'avertissement par pneu, pas une lecture de pression exacte.</value>
   </data>
   <data name="NowTyrePillTarget" xml:space="preserve">
-    <value>Target {0}</value>
+    <value>Objectif {0}</value>
   </data>
   <data name="NowLocationWithheld" xml:space="preserve">
     <value>Hidden by screenshot privacy</value>
@@ -5416,7 +5419,7 @@
     <value>Google Maps</value>
   </data>
   <data name="NowLocationCopyCoordinates" xml:space="preserve">
-    <value>Copy coordinates</value>
+    <value>Copier les coordonnées</value>
   </data>
   <data name="NowLocationSpeedLabel" xml:space="preserve">
     <value>Speed {0}</value>
@@ -5527,7 +5530,7 @@
     <value>Tomorrow's prices are not published yet</value>
   </data>
   <data name="ChargingPlannerStatusTomorrowAt.Text" xml:space="preserve">
-    <value>Tomorrow's prices arrive after {0}</value>
+    <value>Les prix de demain arrivent après {0}</value>
   </data>
   <data name="ChargingPlannerStatusNotConfigured.Text" xml:space="preserve">
     <value>Turn on the Smart Charging Planner and choose a price source to see a charging window.</value>
@@ -5548,7 +5551,7 @@
     <value>Home Assistant is running this car's charging plan — the local planner is paused.</value>
   </data>
   <data name="CommandReceiptCompleted.Text" xml:space="preserve">
-    <value>The vehicle completed the command</value>
+    <value>Le véhicule a exécuté la commande</value>
   </data>
   <data name="CommandReceiptUncertain.Text" xml:space="preserve">
     <value>The command may have reached the car. Check the car before sending it again.</value>
@@ -5557,16 +5560,16 @@
     <value>Indisponible</value>
   </data>
   <data name="NowExceptionConnectivity" xml:space="preserve">
-    <value>Cloud connectivity</value>
+    <value>Connectivité cloud</value>
   </data>
   <data name="NowExceptionService" xml:space="preserve">
     <value>Service inspection</value>
   </data>
   <data name="NowExceptionActionRequired" xml:space="preserve">
-    <value>Action required</value>
+    <value>Action requise</value>
   </data>
   <data name="NowExceptionLowLevel" xml:space="preserve">
-    <value>Low level</value>
+    <value>Niveau faible</value>
   </data>
   <data name="NowExceptionOpen" xml:space="preserve">
     <value>Ouvert</value>
@@ -5575,19 +5578,19 @@
     <value>Pression des pneus</value>
   </data>
   <data name="NowExceptionTyreCount" xml:space="preserve">
-    <value>{0} tyre(s) need attention</value>
+    <value>{0} pneu(s) à vérifier</value>
   </data>
   <data name="NowExceptionWarning" xml:space="preserve">
     <value>Alerte</value>
   </data>
   <data name="NowExceptionClimate" xml:space="preserve">
-    <value>Climate system</value>
+    <value>Système de climatisation</value>
   </data>
   <data name="NowExceptionClimateWarning" xml:space="preserve">
     <value>Alerte climatisation</value>
   </data>
   <data name="NowExceptionTimerSync" xml:space="preserve">
-    <value>Timer sync</value>
+    <value>Synchronisation de la minuterie</value>
   </data>
   <data name="NowExceptionSoftware" xml:space="preserve">
     <value>Logiciel du véhicule</value>
@@ -5656,7 +5659,7 @@
     <value>Charging is at the car's current limit.</value>
   </data>
   <data name="ChargingEstimatedCostLabel.Text" xml:space="preserve">
-    <value>Estimated cost</value>
+    <value>Coût estimé</value>
   </data>
   <data name="ChargingEstimatedCostUnit.Text" xml:space="preserve">
     <value>kr</value>
@@ -5713,7 +5716,7 @@
     <value>Température</value>
   </data>
   <data name="PlanCommandsUnavailable" xml:space="preserve">
-    <value>Connect a command host to change charging or climate</value>
+    <value>Turn on remote commands in Settings to change charging or climate</value>
   </data>
   <data name="PlanCurrentLimitButton.AutomationProperties.Name" xml:space="preserve">
     <value>About the current limit</value>
@@ -5728,7 +5731,7 @@
     <value>Current limit presets</value>
   </data>
   <data name="PlanDriverSeatLabel.Text" xml:space="preserve">
-    <value>Driver seat</value>
+    <value>Siège conducteur</value>
   </data>
   <data name="PlanEstimatedCostTo" xml:space="preserve">
     <value>Estimated cost to {0}</value>
@@ -5767,7 +5770,7 @@
     <value>Nothing scheduled in the next 24 hours</value>
   </data>
   <data name="PlanRulerLegendCharging.Text" xml:space="preserve">
-    <value>Charging window</value>
+    <value>Plage de charge</value>
   </data>
   <data name="PlanRulerLegendClimate.Text" xml:space="preserve">
     <value>Climate timer</value>
@@ -5779,7 +5782,7 @@
     <value>Maintenant</value>
   </data>
   <data name="PlanSteeringLabel.Text" xml:space="preserve">
-    <value>Steering wheel</value>
+    <value>Volant</value>
   </data>
   <data name="PlanTemperatureLower.AutomationProperties.Name" xml:space="preserve">
     <value>Lower temperature</value>
@@ -5806,7 +5809,7 @@
     <value>Add a schedule</value>
   </data>
   <data name="PlanAddStep" xml:space="preserve">
-    <value>Add step</value>
+    <value>Ajouter une étape</value>
   </data>
   <data name="PlanCalendarVehicleFallback" xml:space="preserve">
     <value>My car</value>
@@ -5875,7 +5878,7 @@
     <value>This charger accepts a one-time timer from Hisingen.</value>
   </data>
   <data name="PlanChargerTimer" xml:space="preserve">
-    <value>Timer {0}</value>
+    <value>Programmation {0}</value>
   </data>
   <data name="PlanChargerTimerAdd" xml:space="preserve">
     <value>Add timer</value>
@@ -5959,7 +5962,7 @@
     <value>Rear seats</value>
   </data>
   <data name="PlanClimateCapSteering" xml:space="preserve">
-    <value>Steering wheel</value>
+    <value>Volant</value>
   </data>
   <data name="PlanClimateCapTemperature" xml:space="preserve">
     <value>Température</value>
@@ -5974,7 +5977,7 @@
     <value>Air cleaning active</value>
   </data>
   <data name="PlanClimateCurrent" xml:space="preserve">
-    <value>Cabin {0}</value>
+    <value>Habitacle {0}</value>
   </data>
   <data name="PlanClimateGroupName" xml:space="preserve">
     <value>Climate controls, cabin {0}, requested {1}</value>
@@ -5995,7 +5998,7 @@
     <value>Outside {0}</value>
   </data>
   <data name="PlanClimateRemaining" xml:space="preserve">
-    <value>{0} min remaining</value>
+    <value>{0} min restantes</value>
   </data>
   <data name="PlanClimateRequested" xml:space="preserve">
     <value>Requested {0}</value>
@@ -6025,7 +6028,7 @@
     <value>Software cancellation</value>
   </data>
   <data name="PlanCommandChargeNow" xml:space="preserve">
-    <value>Charge now</value>
+    <value>Recharger maintenant</value>
   </data>
   <data name="PlanCommandChargeTarget" xml:space="preserve">
     <value>Objectif de charge</value>
@@ -6040,7 +6043,7 @@
     <value>Reduced guard lock</value>
   </data>
   <data name="PlanCommandResumeSchedule" xml:space="preserve">
-    <value>Resume schedule</value>
+    <value>Reprendre le programme</value>
   </data>
   <data name="PlanCommandScheduleOta" xml:space="preserve">
     <value>Software schedule</value>
@@ -6055,7 +6058,7 @@
     <value>Timer update</value>
   </data>
   <data name="PlanCurrentLimitEntry" xml:space="preserve">
-    <value>Current limit (A)</value>
+    <value>Limite de courant (A)</value>
   </data>
   <data name="PlanDeleteLocationConfirm" xml:space="preserve">
     <value>Delete {0} from the car? This cannot be undone.</value>
@@ -6064,7 +6067,7 @@
     <value>Delete saved place</value>
   </data>
   <data name="PlanDeleteRoutine" xml:space="preserve">
-    <value>Delete routine</value>
+    <value>Supprimer le scénario</value>
   </data>
   <data name="PlanDetailsDays" xml:space="preserve">
     <value>Days</value>
@@ -6106,13 +6109,13 @@
     <value>Modifier</value>
   </data>
   <data name="PlanEditRoutineName" xml:space="preserve">
-    <value>Edit {0}</value>
+    <value>Modifier {0}</value>
   </data>
   <data name="PlanEditRoutineTitle" xml:space="preserve">
     <value>Modifier le scénario</value>
   </data>
   <data name="PlanEditScheduleTitle" xml:space="preserve">
-    <value>Edit schedule</value>
+    <value>Modifier l'horaire</value>
   </data>
   <data name="PlanEmptyReason" xml:space="preserve">
     <value>Departures, timers and the charging planner appear after the car reports them.</value>
@@ -6124,7 +6127,7 @@
     <value>No plan reported yet</value>
   </data>
   <data name="PlanEndTime" xml:space="preserve">
-    <value>End time</value>
+    <value>Heure de fin</value>
   </data>
   <data name="PlanEngineGroupName" xml:space="preserve">
     <value>Remote engine controls</value>
@@ -6142,7 +6145,7 @@
     <value>Moteur arrêté</value>
   </data>
   <data name="PlanEngineUnknown" xml:space="preserve">
-    <value>Status unavailable</value>
+    <value>État indisponible</value>
   </data>
   <data name="PlanLiveBandCarSource" xml:space="preserve">
     <value>Voiture</value>
@@ -6187,13 +6190,13 @@
     <value>Déplacer l'étape vers le haut</value>
   </data>
   <data name="PlanNewRoutine" xml:space="preserve">
-    <value>New routine</value>
+    <value>Nouveau scénario</value>
   </data>
   <data name="PlanNewRoutineHelp" xml:space="preserve">
     <value>Create a sequence of commands</value>
   </data>
   <data name="PlanNewRoutineTitle" xml:space="preserve">
-    <value>New routine</value>
+    <value>Nouveau scénario</value>
   </data>
   <data name="PlanNextClimateTemperature" xml:space="preserve">
     <value>Temperature for next climate start</value>
@@ -6229,7 +6232,7 @@
     <value>Software update controls</value>
   </data>
   <data name="PlanPassengerSeatLabel" xml:space="preserve">
-    <value>Passenger seat</value>
+    <value>Siège passager</value>
   </data>
   <data name="PlanPlannerCardName" xml:space="preserve">
     <value>Charging planner, {0}</value>
@@ -6241,7 +6244,7 @@
     <value>Charging planner, {0}</value>
   </data>
   <data name="PlanPlannerLoadingState" xml:space="preserve">
-    <value>loading prices</value>
+    <value>chargement des prix</value>
   </data>
   <data name="PlanPlannerPlannedState" xml:space="preserve">
     <value>{0}, {1}</value>
@@ -6316,7 +6319,7 @@
     <value>{0} finished. {1} of {2} steps were sent.</value>
   </data>
   <data name="PlanRoutineDeclined" xml:space="preserve">
-    <value>{0} was not started.</value>
+    <value>{0} n'a pas démarré.</value>
   </data>
   <data name="PlanRoutineDeleteFailed" xml:space="preserve">
     <value>The routine could not be deleted.</value>
@@ -6361,13 +6364,13 @@
     <value>{0} was saved.</value>
   </data>
   <data name="PlanRoutineSetChargeTarget" xml:space="preserve">
-    <value>Set charge target to {0}%</value>
+    <value>Définir l'objectif de charge à {0} %</value>
   </data>
   <data name="PlanRoutineStartClimate" xml:space="preserve">
     <value>Démarrer la climatisation (automatique)</value>
   </data>
   <data name="PlanRoutineStartEngine" xml:space="preserve">
-    <value>Start engine ({0} min)</value>
+    <value>Démarrer le moteur ({0} min)</value>
   </data>
   <data name="PlanRoutineStepUnsupported" xml:space="preserve">
     <value>This step is not available in a routine.</value>
@@ -6376,7 +6379,7 @@
     <value>Add at least one step.</value>
   </data>
   <data name="PlanRoutineStopped" xml:space="preserve">
-    <value>{0} stopped at step {1} of {2}. {3} steps were sent before it.</value>
+    <value>{0} s'est arrêté à l'étape {1} sur {2}. {3} étapes avaient été envoyées avant.</value>
   </data>
   <data name="PlanRoutineTargetOutOfRange" xml:space="preserve">
     <value>The charge target must be between {0} and {1} percent on this vehicle, in steps of 10.</value>
@@ -6409,19 +6412,19 @@
     <value>A step that unlocks the car, opens windows or the tailgate, or starts the engine asks for approval when its turn comes. A failed step stops the rest.</value>
   </data>
   <data name="PlanRunRoutineConfirm" xml:space="preserve">
-    <value>Run routine</value>
+    <value>Lancer le scénario</value>
   </data>
   <data name="PlanRunRoutineName" xml:space="preserve">
-    <value>Run {0}</value>
+    <value>Lancer {0}</value>
   </data>
   <data name="PlanRunRoutineSteps" xml:space="preserve">
     <value>Ces étapes sont envoyées au véhicule dans cet ordre :</value>
   </data>
   <data name="PlanRunRoutineTitle" xml:space="preserve">
-    <value>Run {0}?</value>
+    <value>Lancer {0} ?</value>
   </data>
   <data name="PlanSaveRoutine" xml:space="preserve">
-    <value>Save routine</value>
+    <value>Enregistrer le scénario</value>
   </data>
   <data name="PlanSavedLocationAmps" xml:space="preserve">
     <value>{0} A</value>
@@ -6433,7 +6436,7 @@
     <value>This vehicle does not advertise adding a saved charge location.</value>
   </data>
   <data name="PlanSavedLocationDelete" xml:space="preserve">
-    <value>Delete…</value>
+    <value>Supprimer…</value>
   </data>
   <data name="PlanSavedLocationDisableOptimised" xml:space="preserve">
     <value>Turn optimisation off</value>
@@ -6445,7 +6448,7 @@
     <value>Saved place</value>
   </data>
   <data name="PlanSavedLocationMinimum" xml:space="preserve">
-    <value>{0}% minimum</value>
+    <value>{0} % minimum</value>
   </data>
   <data name="PlanSavedLocationName" xml:space="preserve">
     <value>Nom</value>
@@ -6466,7 +6469,7 @@
     <value>Optimised charging on</value>
   </data>
   <data name="PlanSavedLocationRename" xml:space="preserve">
-    <value>Rename…</value>
+    <value>Renommer…</value>
   </data>
   <data name="PlanSavedLocationSavePosition" xml:space="preserve">
     <value>Saves the car's current position ({0:0.0000}, {1:0.0000}).</value>
@@ -6559,10 +6562,10 @@
     <value>Commande envoyée</value>
   </data>
   <data name="PlanSetChargeTarget" xml:space="preserve">
-    <value>Set charge target to {0}%</value>
+    <value>Définir l'objectif de charge à {0} %</value>
   </data>
   <data name="PlanSetClimatePreset" xml:space="preserve">
-    <value>Set target to {0}</value>
+    <value>Définir la cible à {0}</value>
   </data>
   <data name="PlanSoftwareDownloading" xml:space="preserve">
     <value>Téléchargement d'une mise à jour logicielle…</value>
@@ -6580,19 +6583,19 @@
     <value>Une mise à jour logicielle est prête à être installée.</value>
   </data>
   <data name="PlanSoftwareReadyVersion" xml:space="preserve">
-    <value>Software update {0} is ready to install.</value>
+    <value>La mise à jour logicielle {0} est prête à être installée.</value>
   </data>
   <data name="PlanSoftwareScheduled" xml:space="preserve">
     <value>Une installation est programmée.</value>
   </data>
   <data name="PlanSoftwareScheduledAt" xml:space="preserve">
-    <value>Installation is scheduled for {0}.</value>
+    <value>L'installation est programmée pour {0}.</value>
   </data>
   <data name="PlanSoftwareState" xml:space="preserve">
     <value>Software status: {0}.</value>
   </data>
   <data name="PlanSoftwareUnavailable" xml:space="preserve">
-    <value>Software status is unavailable for this car.</value>
+    <value>L'état du logiciel n'est pas disponible pour ce véhicule.</value>
   </data>
   <data name="PlanSoftwareUpToDate" xml:space="preserve">
     <value>The car reports its software is up to date.</value>
@@ -6601,13 +6604,13 @@
     <value>Clean cabin air</value>
   </data>
   <data name="PlanStartEngineButton" xml:space="preserve">
-    <value>Start engine ({0} min)</value>
+    <value>Démarrer le moteur ({0} min)</value>
   </data>
   <data name="PlanStartTime" xml:space="preserve">
-    <value>Start time</value>
+    <value>Heure de début</value>
   </data>
   <data name="PlanStopAirCleaning" xml:space="preserve">
-    <value>Stop air cleaning</value>
+    <value>Arrêter la purification de l'air</value>
   </data>
   <data name="PlanTimerSyncDiffers" xml:space="preserve">
     <value>The car's timers differ from this plan.</value>
@@ -6622,13 +6625,13 @@
     <value>No departure or charging timer on the car matches this plan.</value>
   </data>
   <data name="PlanTimerSyncQueued" xml:space="preserve">
-    <value>Timer update queued · applies when the car wakes.</value>
+    <value>Mise à jour du minuteur en attente · appliqué au réveil de la voiture.</value>
   </data>
   <data name="PlanTimerSyncUnknown" xml:space="preserve">
     <value>Timer sync is unavailable.</value>
   </data>
   <data name="PlanValueNotReported" xml:space="preserve">
-    <value>not reported</value>
+    <value>non signalé</value>
   </data>
   <data name="PlanWindowsGroupName" xml:space="preserve">
     <value>Windows and locate controls</value>
@@ -6638,6 +6641,15 @@
   </data>
   <data name="PlanWindowsLocateNoReading" xml:space="preserve">
     <value>No window state was reported by the car.</value>
+  </data>
+  <data name="PlanDeleteRoutineTitle" xml:space="preserve">
+    <value>Delete this routine?</value>
+  </data>
+  <data name="PlanChargeTargetName" xml:space="preserve">
+    <value>Objectif de charge</value>
+  </data>
+  <data name="PlanCurrentLimitName" xml:space="preserve">
+    <value>Limite de courant</value>
   </data>
   <data name="LogAllRecordedHistory" xml:space="preserve">
     <value>Tout l'historique enregistré</value>
@@ -6655,7 +6667,7 @@
     <value>Reported health and state-of-health readings over the selected period.</value>
   </data>
   <data name="LogBatteryHealthChartName" xml:space="preserve">
-    <value>Battery health trend</value>
+    <value>Tendance de santé de la batterie</value>
   </data>
   <data name="LogBatteryHealthChartTitle" xml:space="preserve">
     <value>État de la batterie</value>
@@ -6673,7 +6685,7 @@
     <value>Charging energy grouped into three-hour local-time windows.</value>
   </data>
   <data name="LogChargingTimeChartName" xml:space="preserve">
-    <value>Energy by time of day</value>
+    <value>Énergie selon l'heure de la journée</value>
   </data>
   <data name="LogChargingTimeChartTitle" xml:space="preserve">
     <value>When the car charges</value>
@@ -6730,7 +6742,7 @@
     <value>Non signalé par ce véhicule</value>
   </data>
   <data name="LogChartScrubHelp" xml:space="preserve">
-    <value>Use Left and Right arrows to inspect readings; Home and End jump to the edges.</value>
+    <value>Use Left, Right, PageUp and PageDown arrows to inspect readings; Home and End jump to the edges.</value>
   </data>
   <data name="LogChartViewChart" xml:space="preserve">
     <value>View as chart</value>
@@ -6757,7 +6769,7 @@
     <value>Consumption by temperature</value>
   </data>
   <data name="LogCostLabel.Text" xml:space="preserve">
-    <value>Charging cost</value>
+    <value>Coût de recharge</value>
   </data>
   <data name="LogDailyEnergyCaption.Text" xml:space="preserve">
     <value>Each bar is the energy charged that day. Days without a session are empty.</value>
@@ -6778,7 +6790,7 @@
     <value>History is still loading. Editing is available when the read finishes.</value>
   </data>
   <data name="LogEmissionsAssumptions" xml:space="preserve">
-    <value>Indicative only: assumes {0} g CO₂/kWh grid intensity and a {1} g CO₂/km petrol car, well-to-wheel. Set the grid figure in Settings → General → Grid Carbon Intensity.</value>
+    <value>Indicatif uniquement: suppose une intensité réseau de {0} g CO₂/kWh et une voiture essence à {1} g CO₂/km, du puits à la roue. Réglez la valeur réseau dans Réglages → Général → Grid Carbon Intensity.</value>
   </data>
   <data name="LogEmissionsHeading" xml:space="preserve">
     <value>Émissions par rapport à l'essence</value>
@@ -6808,7 +6820,7 @@
     <value>Charger Cost</value>
   </data>
   <data name="LogExport.ChargerEnergyKwh" xml:space="preserve">
-    <value>Charger Energy (kWh)</value>
+    <value>Énergie du chargeur (kWh)</value>
   </data>
   <data name="LogExport.ChargerEnergySource" xml:space="preserve">
     <value>Charger Energy Source</value>
@@ -6823,7 +6835,7 @@
     <value>Charger Session Key</value>
   </data>
   <data name="LogExport.ChargingSessions" xml:space="preserve">
-    <value>Charging sessions</value>
+    <value>Sessions de recharge</value>
   </data>
   <data name="LogExport.Command" xml:space="preserve">
     <value>Command</value>
@@ -6880,7 +6892,7 @@
     <value>Coût estimé</value>
   </data>
   <data name="LogExport.EstimatedEnergyAddedKwh" xml:space="preserve">
-    <value>Estimated Energy Added (kWh)</value>
+    <value>Énergie ajoutée estimée (kWh)</value>
   </data>
   <data name="LogExport.Failure" xml:space="preserve">
     <value>Failure</value>
@@ -6889,7 +6901,7 @@
     <value>Family</value>
   </data>
   <data name="LogExport.FuelFillUps" xml:space="preserve">
-    <value>Fuel fill-ups</value>
+    <value>Pleins de carburant</value>
   </data>
   <data name="LogExport.Kind" xml:space="preserve">
     <value>Type</value>
@@ -6934,7 +6946,7 @@
     <value>Observed Peak Power (kW)</value>
   </data>
   <data name="LogExport.OdometerKm" xml:space="preserve">
-    <value>Odometer (km)</value>
+    <value>Kilométrage (km)</value>
   </data>
   <data name="LogExport.Outcome" xml:space="preserve">
     <value>Résultat</value>
@@ -6943,19 +6955,19 @@
     <value>En pause</value>
   </data>
   <data name="LogExport.PeriodReport" xml:space="preserve">
-    <value>Period report</value>
+    <value>Rapport de période</value>
   </data>
   <data name="LogExport.Place" xml:space="preserve">
     <value>Place</value>
   </data>
   <data name="LogExport.PowerKw" xml:space="preserve">
-    <value>Power (kW)</value>
+    <value>Puissance (kW)</value>
   </data>
   <data name="LogExport.PricePerKwh" xml:space="preserve">
     <value>Prix par kWh</value>
   </data>
   <data name="LogExport.PricePerLiter" xml:space="preserve">
-    <value>Price per liter</value>
+    <value>Prix par litre</value>
   </data>
   <data name="LogExport.PriceSource" xml:space="preserve">
     <value>Price Source</value>
@@ -7084,7 +7096,7 @@
     <value>Positive changes between reported odometer readings, attributed to the later reading's local month.</value>
   </data>
   <data name="LogMonthlyMileageChartName" xml:space="preserve">
-    <value>Monthly mileage</value>
+    <value>Kilométrage mensuel</value>
   </data>
   <data name="LogMonthlyMileageChartTitle" xml:space="preserve">
     <value>Mileage by month</value>
@@ -7117,7 +7129,7 @@
     <value>Peak charging power</value>
   </data>
   <data name="LogPeakPowerChartTitle" xml:space="preserve">
-    <value>Peak power by session</value>
+    <value>Puissance maximale par recharge</value>
   </data>
   <data name="LogPer100Label.Text" xml:space="preserve">
     <value>Per 100 km</value>
@@ -7180,7 +7192,7 @@
     <value>Edit session</value>
   </data>
   <data name="LogSessionEdit.AutomationProperties.Name" xml:space="preserve">
-    <value>Edit charging session</value>
+    <value>Modifier la session de recharge</value>
   </data>
   <data name="LogSessionEdit.AutomationProperties.HelpText" xml:space="preserve">
     <value>Change the details recorded for this charging session.</value>
@@ -7216,7 +7228,7 @@
     <value>Lifetime cost per {0}</value>
   </data>
   <data name="LogSummaryAverageDailyDistance" xml:space="preserve">
-    <value>Average daily distance</value>
+    <value>Distance quotidienne moyenne</value>
   </data>
   <data name="LogSummaryColdPenalty" xml:space="preserve">
     <value>{0} % / {1} colder</value>
@@ -7225,7 +7237,7 @@
     <value>{0} / {1} days</value>
   </data>
   <data name="LogSummaryDays" xml:space="preserve">
-    <value>{0} days</value>
+    <value>{0} jours</value>
   </data>
   <data name="LogSummaryEnergySplit" xml:space="preserve">
     <value>{0} driving · {1} climate · {2} battery · {3} other</value>
@@ -7258,7 +7270,7 @@
     <value>Hisingen · Résumé de l'historique</value>
   </data>
   <data name="LogSummaryTrips" xml:space="preserve">
-    <value>{0} trips</value>
+    <value>{0} trajets</value>
   </data>
   <data name="LogSummaryTripsLabel" xml:space="preserve">
     <value>Trajets</value>
@@ -7267,7 +7279,7 @@
     <value>Fuel fill</value>
   </data>
   <data name="LogFuelEconomyRow" xml:space="preserve">
-    <value>Fuel economy</value>
+    <value>Consommation de carburant</value>
   </data>
   <data name="LogDistanceCoveredRow" xml:space="preserve">
     <value>Distance covered</value>
@@ -7276,7 +7288,7 @@
     <value>Average per day</value>
   </data>
   <data name="LogTripCountMany" xml:space="preserve">
-    <value>{0} trips</value>
+    <value>{0} trajets</value>
   </data>
   <data name="LogTripCountOne" xml:space="preserve">
     <value>1 trip</value>
@@ -7305,6 +7317,15 @@
   <data name="LogEnergyPartialNote" xml:space="preserve">
     <value>{0} of {1} sessions have no energy reading and are not in this total.</value>
   </data>
+  <data name="LogFuelDeleteTitle" xml:space="preserve">
+    <value>Supprimer ce plein ?</value>
+  </data>
+  <data name="LogMaintenanceDeleteTitle" xml:space="preserve">
+    <value>Delete this maintenance entry?</value>
+  </data>
+  <data name="LogDeleteBody" xml:space="preserve">
+    <value>This cannot be undone.</value>
+  </data>
   <data name="Car.Filter.Access" xml:space="preserve">
     <value>Access</value>
   </data>
@@ -7330,7 +7351,7 @@
     <value>Charging session</value>
   </data>
   <data name="Car.Info.ActivityMissing" xml:space="preserve">
-    <value>No activity history was supplied by the host</value>
+    <value>No activity has been recorded yet</value>
   </data>
   <data name="Car.Info.ActivityTrip" xml:space="preserve">
     <value>Trip</value>
@@ -7492,7 +7513,7 @@
     <value>Copy failed. Nothing was changed.</value>
   </data>
   <data name="Car.Info.CopyReport" xml:space="preserve">
-    <value>Copy vehicle report</value>
+    <value>Copier le rapport du véhicule</value>
   </data>
   <data name="Car.Info.CopyVin.Notice" xml:space="preserve">
     <value>VIN copied to clipboard</value>
@@ -7534,13 +7555,13 @@
     <value>Portes</value>
   </data>
   <data name="Car.Info.DriverSeatHeating" xml:space="preserve">
-    <value>Driver seat heating</value>
+    <value>Chauffage du siège conducteur</value>
   </data>
   <data name="Car.Info.EditVehicleReferences" xml:space="preserve">
-    <value>Edit vehicle references</value>
+    <value>Modifier les valeurs de référence du véhicule</value>
   </data>
   <data name="Car.Info.EngineHoursToService" xml:space="preserve">
-    <value>Engine hours to service</value>
+    <value>Heures moteur avant révision</value>
   </data>
   <data name="Car.Info.EngineOil" xml:space="preserve">
     <value>Engine oil</value>
@@ -7591,19 +7612,19 @@
     <value>{0} per day over the last 30 days</value>
   </data>
   <data name="Car.Info.FrontBrakePads" xml:space="preserve">
-    <value>Front brake pads</value>
+    <value>Plaquettes de frein avant</value>
   </data>
   <data name="Car.Info.FuelLevel" xml:space="preserve">
-    <value>Fuel level</value>
+    <value>Niveau de carburant</value>
   </data>
   <data name="Car.Info.FullChargeRange" xml:space="preserve">
     <value>Full-charge range</value>
   </data>
   <data name="Car.Info.GpsAccuracy" xml:space="preserve">
-    <value>GPS accuracy</value>
+    <value>Précision GPS</value>
   </data>
   <data name="Car.Info.GpsCoordinates" xml:space="preserve">
-    <value>GPS coordinates</value>
+    <value>Coordonnées GPS</value>
   </data>
   <data name="Car.Info.Handover.Copied" xml:space="preserve">
     <value>Handover pack copied to clipboard</value>
@@ -7618,16 +7639,16 @@
     <value>{0} ({1:0}°)</value>
   </data>
   <data name="Car.Info.Hero.Name" xml:space="preserve">
-    <value>Vehicle presentation</value>
+    <value>Présentation du véhicule</value>
   </data>
   <data name="Car.Info.HeroIdle" xml:space="preserve">
-    <value>Vehicle presentation</value>
+    <value>Présentation du véhicule</value>
   </data>
   <data name="Car.Info.IdentityMissing" xml:space="preserve">
     <value>The factory build record did not report identity fields for this category.</value>
   </data>
   <data name="Car.Info.InServiceDate" xml:space="preserve">
-    <value>In-service date</value>
+    <value>Date de mise en service</value>
   </data>
   <data name="Car.Info.InServiceSource" xml:space="preserve">
     <value>Entered by the reader; the vehicle API does not report this date</value>
@@ -7651,7 +7672,7 @@
     <value>The provider did not report when software was last checked</value>
   </data>
   <data name="Car.Info.Level" xml:space="preserve">
-    <value>Level {0:0}</value>
+    <value>Niveau {0:0}</value>
   </data>
   <data name="Car.Info.LightingMissing" xml:space="preserve">
     <value>No lighting diagnosis was supplied by the provider.</value>
@@ -7681,7 +7702,7 @@
     <value>Methodology</value>
   </data>
   <data name="Car.Info.MethodologySummary" xml:space="preserve">
-    <value>Hisingen estimates this value at 100% charge from vehicle-reported range divided by the configured WLTP range, and from high-confidence charging sessions when available. It is a range and energy estimate, not a battery-management-system measurement.</value>
+    <value>Hisingen estime cette valeur à 100 % de charge à partir de l'autonomie transmise par le véhicule, divisée par l'autonomie WLTP configurée, et, lorsqu'elles sont disponibles, à partir des sessions de recharge fiables. Il s'agit d'une estimation d'autonomie et d'énergie, et non d'une mesure du système de gestion de la batterie.</value>
   </data>
   <data name="Car.Info.Minutes" xml:space="preserve">
     <value>{0:0} min</value>
@@ -7720,22 +7741,22 @@
     <value>OpenStreetMap</value>
   </data>
   <data name="Car.Info.OpeningsClosed" xml:space="preserve">
-    <value>All closed</value>
+    <value>Tout fermé</value>
   </data>
   <data name="Car.Info.OpeningsClosedLocked" xml:space="preserve">
-    <value>All closed &amp; locked</value>
+    <value>Tout fermé et verrouillé</value>
   </data>
   <data name="Car.Info.OpeningsClosedUnlocked" xml:space="preserve">
     <value>All closed · Unlocked</value>
   </data>
   <data name="Car.Info.OpeningsOpen" xml:space="preserve">
-    <value>{0} open</value>
+    <value>{0} ouvert</value>
   </data>
   <data name="Car.Info.OrBy" xml:space="preserve">
     <value>Or by</value>
   </data>
   <data name="Car.Info.OutsideTemperature" xml:space="preserve">
-    <value>Outside temperature</value>
+    <value>Température extérieure</value>
   </data>
   <data name="Car.Info.Parked" xml:space="preserve">
     <value>Stationné</value>
@@ -7768,7 +7789,7 @@
     <value>Fraîcheur du relevé</value>
   </data>
   <data name="Car.Info.RearBrakePads" xml:space="preserve">
-    <value>Rear brake pads</value>
+    <value>Plaquettes de frein arrière</value>
   </data>
   <data name="Car.Info.RedactionNote" xml:space="preserve">
     <value>Privacy redaction is on. VIN, registration and precise location are withheld.</value>
@@ -7777,7 +7798,7 @@
     <value>Notes de version</value>
   </data>
   <data name="Car.Info.ReleaseNotesMissing" xml:space="preserve">
-    <value>Release notes are not available for this build</value>
+    <value>The car service did not report release notes</value>
   </data>
   <data name="Car.Info.Remembered" xml:space="preserve">
     <value>Remembered estimate</value>
@@ -7801,7 +7822,7 @@
     <value>Reported capacity</value>
   </data>
   <data name="Car.Info.RequestedTemperature" xml:space="preserve">
-    <value>Requested temperature</value>
+    <value>Température demandée</value>
   </data>
   <data name="Car.Info.RoadsideCover" xml:space="preserve">
     <value>Roadside cover</value>
@@ -7819,7 +7840,7 @@
     <value>No saved charge locations were supplied by the provider.</value>
   </data>
   <data name="Car.Info.Segment.Access" xml:space="preserve">
-    <value>Parking and access</value>
+    <value>Stationnement et accès</value>
   </data>
   <data name="Car.Info.Segment.All" xml:space="preserve">
     <value>All sections</value>
@@ -7855,7 +7876,7 @@
     <value>Service trigger</value>
   </data>
   <data name="Car.Info.ShareReport" xml:space="preserve">
-    <value>Share vehicle report</value>
+    <value>Partager le rapport du véhicule</value>
   </data>
   <data name="Car.Info.SoftwareMissing" xml:space="preserve">
     <value>No software build or update state was reported.</value>
@@ -7870,10 +7891,10 @@
     <value>State of charge</value>
   </data>
   <data name="Car.Info.StateOfHealth" xml:space="preserve">
-    <value>State of health</value>
+    <value>État de santé</value>
   </data>
   <data name="Car.Info.SteeringWheelHeating" xml:space="preserve">
-    <value>Steering wheel heating</value>
+    <value>Chauffage du volant</value>
   </data>
   <data name="Car.Info.SwitchedOffReason" xml:space="preserve">
     <value>This category is switched off</value>
@@ -7882,7 +7903,7 @@
     <value>Hayon</value>
   </data>
   <data name="Car.Info.TimeToFull" xml:space="preserve">
-    <value>Time to full</value>
+    <value>Temps jusqu'à la charge complète</value>
   </data>
   <data name="Car.Info.TimestampsMissing" xml:space="preserve">
     <value>The provider did not report any timestamps</value>
@@ -7900,7 +7921,7 @@
     <value>Aucun avertissement signalé</value>
   </data>
   <data name="Car.Info.TyreWarning" xml:space="preserve">
-    <value>Pressure warning</value>
+    <value>Alerte de pression</value>
   </data>
   <data name="Car.Info.TyresMissing" xml:space="preserve">
     <value>No tyre pressure or wear reading was supplied.</value>
@@ -7921,7 +7942,7 @@
     <value>{0} kWh of {1} kWh reference</value>
   </data>
   <data name="Car.Info.VehicleHeading" xml:space="preserve">
-    <value>Vehicle heading</value>
+    <value>Cap du véhicule</value>
   </data>
   <data name="Car.Info.Version" xml:space="preserve">
     <value>Version</value>
@@ -7930,7 +7951,7 @@
     <value>Exterior view</value>
   </data>
   <data name="Car.Info.View.Interior" xml:space="preserve">
-    <value>Interior view</value>
+    <value>Vue intérieure</value>
   </data>
   <data name="Car.Info.Vin" xml:space="preserve">
     <value>VIN</value>
@@ -8059,7 +8080,7 @@
     <value>Puissance</value>
   </data>
   <data name="CarFigureRatedBattery" xml:space="preserve">
-    <value>Battery capacity</value>
+    <value>Capacité de la batterie</value>
   </data>
   <data name="CarFigureRegistration.Text" xml:space="preserve">
     <value>Immatriculation</value>
@@ -8074,25 +8095,25 @@
     <value>Brake pads</value>
   </data>
   <data name="CarSectionCapabilities.Text" xml:space="preserve">
-    <value>Vehicle capabilities</value>
+    <value>Fonctionnalités du véhicule</value>
   </data>
   <data name="CarSectionClimate.Text" xml:space="preserve">
-    <value>Cabin climate</value>
+    <value>Climatisation de l'habitacle</value>
   </data>
   <data name="CarSectionConnectivity.Text" xml:space="preserve">
-    <value>Connectivity and wake</value>
+    <value>Connectivité et réveil</value>
   </data>
   <data name="CarSectionExterior.Text" xml:space="preserve">
-    <value>Exterior and styling</value>
+    <value>Extérieur et style</value>
   </data>
   <data name="CarSectionFluids.Text" xml:space="preserve">
     <value>Fluids</value>
   </data>
   <data name="CarSectionIdentity.Text" xml:space="preserve">
-    <value>Factory build &amp; identity</value>
+    <value>Construction et identité d'usine</value>
   </data>
   <data name="CarSectionInterior.Text" xml:space="preserve">
-    <value>Interior and cabin</value>
+    <value>Intérieur et habitacle</value>
   </data>
   <data name="CarSectionJump.HelpText" xml:space="preserve">
     <value>Choose a section to jump to</value>
@@ -8101,13 +8122,13 @@
     <value>Lighting</value>
   </data>
   <data name="CarSectionOpenings.Text" xml:space="preserve">
-    <value>Doors &amp; openings</value>
+    <value>Portes et ouvertures</value>
   </data>
   <data name="CarSectionParking.Text" xml:space="preserve">
-    <value>Parking and access</value>
+    <value>Stationnement et accès</value>
   </data>
   <data name="CarSectionPowertrain.Text" xml:space="preserve">
-    <value>Powertrain and specs</value>
+    <value>Groupe motopropulseur et caractéristiques</value>
   </data>
   <data name="CarSectionReadingTimes.Text" xml:space="preserve">
     <value>Reading times</value>
@@ -8122,13 +8143,13 @@
     <value>Pneus</value>
   </data>
   <data name="CarSectionWarranty.Text" xml:space="preserve">
-    <value>Warranty and protection</value>
+    <value>Garantie et protection</value>
   </data>
   <data name="CarSectionWeather.Text" xml:space="preserve">
-    <value>Ambient conditions</value>
+    <value>Conditions ambiantes</value>
   </data>
   <data name="CarTyreLow.Text" xml:space="preserve">
-    <value>low</value>
+    <value>faible</value>
   </data>
   <data name="NowDepartureDate" xml:space="preserve">
     <value>Departure {0}, {1}</value>
@@ -8167,13 +8188,13 @@
     <value>About {0}</value>
   </data>
   <data name="Car.Info.ServiceDue" xml:space="preserve">
-    <value>Service due</value>
+    <value>Entretien requis</value>
   </data>
   <data name="Car.Filter.Service" xml:space="preserve">
     <value>Entretien</value>
   </data>
   <data name="Car.Info.Segment.Service" xml:space="preserve">
-    <value>Service and protection</value>
+    <value>Entretien et protection</value>
   </data>
   <data name="Car.Empty.SignedOut" xml:space="preserve">
     <value>Sign in to see this car's specifications</value>
@@ -8188,34 +8209,34 @@
     <value>Se connecter</value>
   </data>
   <data name="Car.Empty.Retry" xml:space="preserve">
-    <value>Try again</value>
+    <value>Réessayer</value>
   </data>
   <data name="Car.Info.OpeningNotReported" xml:space="preserve">
     <value>{0}: not reported</value>
   </data>
   <data name="Car.Info.Panel.frontLeftDoor" xml:space="preserve">
-    <value>Front left door</value>
+    <value>Porte avant gauche</value>
   </data>
   <data name="Car.Info.Panel.frontRightDoor" xml:space="preserve">
-    <value>Front right door</value>
+    <value>Porte avant droite</value>
   </data>
   <data name="Car.Info.Panel.rearLeftDoor" xml:space="preserve">
-    <value>Rear left door</value>
+    <value>Porte arrière gauche</value>
   </data>
   <data name="Car.Info.Panel.rearRightDoor" xml:space="preserve">
-    <value>Rear right door</value>
+    <value>Porte arrière droite</value>
   </data>
   <data name="Car.Info.Panel.frontLeftWindow" xml:space="preserve">
-    <value>Front left window</value>
+    <value>Vitre avant gauche</value>
   </data>
   <data name="Car.Info.Panel.frontRightWindow" xml:space="preserve">
-    <value>Front right window</value>
+    <value>Vitre avant droite</value>
   </data>
   <data name="Car.Info.Panel.rearLeftWindow" xml:space="preserve">
-    <value>Rear left window</value>
+    <value>Vitre arrière gauche</value>
   </data>
   <data name="Car.Info.Panel.rearRightWindow" xml:space="preserve">
-    <value>Rear right window</value>
+    <value>Vitre arrière droite</value>
   </data>
   <data name="Car.Info.Panel.hood" xml:space="preserve">
     <value>Capot</value>
@@ -8251,13 +8272,13 @@
     <value>An update check is already running or the window is unavailable.</value>
   </data>
   <data name="Settings.Updates.Checking" xml:space="preserve">
-    <value>Checking for updates…</value>
+    <value>Recherche de mises à jour…</value>
   </data>
   <data name="Settings.Updates.Failed" xml:space="preserve">
     <value>Windows could not complete the update. Try again later.</value>
   </data>
   <data name="Settings.Updates.Current" xml:space="preserve">
-    <value>Hisingen is up to date.</value>
+    <value>Hisingen est à jour.</value>
   </data>
   <data name="Settings.Updates.Available" xml:space="preserve">
     <value>A Hisingen update is available</value>
@@ -8281,7 +8302,7 @@
     <value>Filtre de capacités</value>
   </data>
   <data name="Settings.Capability.Export" xml:space="preserve">
-    <value>Export matrix…</value>
+    <value>Exporter la matrice…</value>
   </data>
   <data name="Settings.Capability.ExportName" xml:space="preserve">
     <value>hisingen-capabilities</value>
@@ -8311,7 +8332,7 @@
     <value>Select a car to see its capabilities.</value>
   </data>
   <data name="Settings.Capability.Cached" xml:space="preserve">
-    <value>Reading evidence comes from the last saved snapshot.</value>
+    <value>Based on the last saved readings.</value>
   </data>
   <data name="Settings.Capability.Evidence" xml:space="preserve">
     <value>Unknown means Windows has no reading or command discovery result for this capability.</value>
@@ -8326,7 +8347,7 @@
     <value>Could not export the capability matrix.</value>
   </data>
   <data name="Settings.Capability.Row.climateStartStop" xml:space="preserve">
-    <value>Climate start and stop</value>
+    <value>Démarrage et arrêt de la climatisation</value>
   </data>
   <data name="Settings.Capability.Row.climateTemperature" xml:space="preserve">
     <value>Choix de la température de climatisation</value>
@@ -8335,7 +8356,7 @@
     <value>Seat heating</value>
   </data>
   <data name="Settings.Capability.Row.steeringWheelHeating" xml:space="preserve">
-    <value>Steering-wheel heating</value>
+    <value>Chauffage du volant</value>
   </data>
   <data name="Settings.Capability.Row.climateTimers" xml:space="preserve">
     <value>Minuteurs de climatisation</value>
@@ -8524,7 +8545,7 @@
     <value>Hisingen is independent and not affiliated with any car maker.</value>
   </data>
   <data name="Settings.General.TimeFormat" xml:space="preserve">
-    <value>Time format</value>
+    <value>Format de l’heure</value>
   </data>
   <data name="Settings.General.TimeFormat24" xml:space="preserve">
     <value>24 heures</value>
@@ -8564,6 +8585,39 @@
   </data>
   <data name="Settings.Appearance.DeleteThemeBody" xml:space="preserve">
     <value>Cars and brands that use it fall back to their next theme. This cannot be undone.</value>
+  </data>
+  <data name="Settings.Electricity.DisconnectTitle" xml:space="preserve">
+    <value>Disconnect this supplier?</value>
+  </data>
+  <data name="Settings.Electricity.DisconnectBody" xml:space="preserve">
+    <value>The saved login is removed and its prices stop updating. You can connect again later.</value>
+  </data>
+  <data name="Settings.Electricity.DisconnectAccept" xml:space="preserve">
+    <value>Disconnect</value>
+  </data>
+  <data name="Settings.Electricity.EraseKeyTitle" xml:space="preserve">
+    <value>Erase the saved key?</value>
+  </data>
+  <data name="Settings.Electricity.EraseKeyBody" xml:space="preserve">
+    <value>Grid carbon figures stop updating until you save a key again.</value>
+  </data>
+  <data name="TabLayout.ResetTitle" xml:space="preserve">
+    <value>Reset this tab?</value>
+  </data>
+  <data name="TabLayout.ResetBody" xml:space="preserve">
+    <value>The cards you added, removed and reordered on this tab return to the default.</value>
+  </data>
+  <data name="TabLayout.ResetAccept" xml:space="preserve">
+    <value>Réinitialiser</value>
+  </data>
+  <data name="TabLayout.RestoreOrderTitle" xml:space="preserve">
+    <value>Restore the default tab order?</value>
+  </data>
+  <data name="TabLayout.RestoreOrderBody" xml:space="preserve">
+    <value>Your tab order is replaced. Cards are not changed.</value>
+  </data>
+  <data name="TabLayout.RestoreOrderAccept" xml:space="preserve">
+    <value>Restaurer</value>
   </data>
   <data name="TrayTooltip" xml:space="preserve">
     <value>Hisingen</value>
@@ -8659,10 +8713,10 @@
     <value>Compteur de la maison</value>
   </data>
   <data name="Settings.tabLayout.Label" xml:space="preserve">
-    <value>Card layout</value>
+    <value>Disposition des cartes</value>
   </data>
   <data name="Settings.tabLayout.AutomationProperties.Name" xml:space="preserve">
-    <value>Card layout</value>
+    <value>Disposition des cartes</value>
   </data>
   <data name="Settings.nowControls.Label" xml:space="preserve">
     <value>Commandes dans Maintenant</value>

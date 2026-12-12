@@ -350,43 +350,30 @@ public sealed partial class MainWindow
         try
         {
             var hwnd = WindowNative.GetWindowHandle(this);
-            var saved = SavedMainWindowFrameRaw();
+            var saved = SavedMainWindowFrame();
 
             // A saved frame names its own monitor: sizing from the fresh window's monitor would
             // clamp a secondary-monitor placement onto the primary and read the wrong DPI.
-            // MONITOR_DEFAULTTONEAREST keeps a disconnected monitor's frame on the nearest
-            // surviving display instead of dropping the placement entirely.
-            var point = saved is { } frame
+            // The nearest surviving display takes a frame from a disconnected monitor.
+            var centre = saved is { } frame
                 ? new PointInt32(frame.Rect.X + frame.Rect.Width / 2, frame.Rect.Y + frame.Rect.Height / 2)
-                : default(PointInt32);
-            var monitor = saved is not null
-                ? MonitorFromPoint(new NativePoint { X = point.X, Y = point.Y }, 2)
-                : MonitorFromWindow(hwnd, 2);
-            if (monitor == 0)
-            {
-                monitor = MonitorFromWindow(hwnd, 2);
-            }
-
-            var info = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
-            if (monitor == 0 || !GetMonitorInfo(monitor, ref info))
+                : AppWindow.Position;
+            if (!MonitorProbe.TryAt(centre.X, centre.Y, out var work, out var dpi))
             {
                 return;
             }
 
-            var dpi = saved is not null
-                ? TrayIcon.GetAnchorDpi(point, hwnd)
-                : TrayIcon.GetWindowDpi(hwnd);
+            if (saved is null)
+            {
+                dpi = TrayIcon.GetWindowDpi(hwnd);
+            }
+
             ShellRect? scaled = saved is { } kept
                 ? ScaleSavedFrameForDpi(kept.Rect, kept.Dpi, dpi)
                 : null;
-            ApplyInitialSize(
-                new ShellRect(
-                    info.Work.Left,
-                    info.Work.Top,
-                    info.Work.Right - info.Work.Left,
-                    info.Work.Bottom - info.Work.Top),
-                dpi,
-                scaled);
+            // Set first: the move below raises Changed, which must not record a normal window.
+            maximizeOnFirstShow = saved?.Maximized == true;
+            ApplyInitialSize(work, dpi, scaled);
         }
         catch (Exception exception)
         {
@@ -407,7 +394,7 @@ public sealed partial class MainWindow
 
         try
         {
-            AppWindow.MoveAndResize(new RectInt32(bounds.X, bounds.Y, bounds.Width, bounds.Height));
+            MonitorProbe.MoveAndResize(AppWindow, new RectInt32(bounds.X, bounds.Y, bounds.Width, bounds.Height));
         }
         catch (Exception exception)
         {
@@ -417,10 +404,9 @@ public sealed partial class MainWindow
 
     private const string MainWindowFrameKey = "main_window_frame_v1";
 
-    // Physical pixels are meaningless across a DPI change: a frame saved at 150% restored at
-    // 100% would open half again too large (and its position scaled with it). The saved text
-    // carries the DPI it was written at as an optional fifth field; older four-field values
-    // keep their pixels unchanged and rely on the work-area clamp.
+    // A size in physical pixels changes meaning with the scale: one saved at 150% restored at
+    // 100% would open half again too large. Monitor origins do not move with scale, so the
+    // position is kept and the work-area clamp handles the rest.
     internal static ShellRect ScaleSavedFrameForDpi(ShellRect frame, int savedDpi, int currentDpi)
     {
         if (savedDpi <= 0 || currentDpi <= 0 || savedDpi == currentDpi)
@@ -430,13 +416,11 @@ public sealed partial class MainWindow
 
         var ratio = currentDpi / (double)savedDpi;
         int Scaled(int value) =>
-            (int)Math.Clamp(Math.Round(value * ratio), -4_000_000, 4_000_000);
-        return new ShellRect(
-            Scaled(frame.X), Scaled(frame.Y),
-            Math.Max(0, Scaled(frame.Width)), Math.Max(0, Scaled(frame.Height)));
+            (int)Math.Clamp(Math.Round(value * ratio), 0, 4_000_000);
+        return new ShellRect(frame.X, frame.Y, Scaled(frame.Width), Scaled(frame.Height));
     }
 
-    private (ShellRect Rect, int Dpi)? SavedMainWindowFrameRaw()
+    private SavedWindowFrame? SavedMainWindowFrame()
     {
         var text = preferences?.Get(PreferenceKeys.MainWindowFrame);
         if (string.IsNullOrWhiteSpace(text)
@@ -447,31 +431,15 @@ public sealed partial class MainWindow
             text = ReadPackagedMainWindowFrame();
         }
 
-        if (string.IsNullOrWhiteSpace(text))
+        if (!WindowGeometry.TryParseFrame(text, out var frame))
         {
             return null;
         }
 
-        var parts = text.Split(',');
-        if ((parts.Length == 4 || parts.Length == 5)
-            && int.TryParse(parts[0], out var x)
-            && int.TryParse(parts[1], out var y)
-            && int.TryParse(parts[2], out var width)
-            && int.TryParse(parts[3], out var height)
-            && width > 0 && height > 0)
-        {
-            var dpi = parts.Length == 5 && int.TryParse(parts[4], out var parsed) && parsed > 0
-                ? parsed
-                : 0;
-            // Seed the last-saved frame from the stored text itself: when the initial
-            // size applies this frame unchanged, the Changed handler compares equal and
-            // skips a redundant preferences write. A clamped or DPI-scaled initial
-            // frame generates different text, so its write still goes through.
-            lastSavedFrame = text;
-            return (new ShellRect(x, y, width, height), dpi);
-        }
-
-        return null;
+        // Seed the last-saved frame from the stored text itself, so applying it unchanged does
+        // not write it back.
+        lastSavedFrame = text;
+        return frame;
     }
 
     private static string? ReadPackagedMainWindowFrame()
@@ -490,6 +458,7 @@ public sealed partial class MainWindow
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? frameSaveTimer;
     private string? pendingFrame;
     private string? lastSavedFrame;
+    private bool maximizeOnFirstShow;
 
     // A window shown again at a stranded position (monitor disconnected while it sat in the
     // tray, dragged fully off-screen) is "visible" yet unreachable: nothing on the show path
@@ -515,27 +484,9 @@ public sealed partial class MainWindow
             }
 
             var current = new ShellRect(position.X, position.Y, size.Width, size.Height);
-            var centre = new NativePoint
-            {
-                X = current.X + current.Width / 2,
-                Y = current.Y + current.Height / 2
-            };
-            var monitor = MonitorFromPoint(centre, 2);
-            if (monitor == 0)
-            {
-                monitor = MonitorFromWindow(WindowNative.GetWindowHandle(this), 2);
-            }
-
-            var info = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
-            if (monitor == 0 || !GetMonitorInfo(monitor, ref info))
-            {
-                return;
-            }
-
-            var work = new ShellRect(
-                info.Work.Left, info.Work.Top,
-                info.Work.Right - info.Work.Left, info.Work.Bottom - info.Work.Top);
-            if (!NeedsRelocationToWorkArea(current, work))
+            if (!NeedsRelocation(current, MonitorProbe.WorkAreas())
+                || !MonitorProbe.TryAt(
+                    current.X + current.Width / 2, current.Y + current.Height / 2, out var work, out _))
             {
                 return;
             }
@@ -543,7 +494,8 @@ public sealed partial class MainWindow
             var clamped = ShellViewModel.ClampToWorkArea(current, work);
             if (clamped != current && clamped.Width > 0 && clamped.Height > 0)
             {
-                AppWindow.MoveAndResize(new RectInt32(clamped.X, clamped.Y, clamped.Width, clamped.Height));
+                MonitorProbe.MoveAndResize(
+                    AppWindow, new RectInt32(clamped.X, clamped.Y, clamped.Width, clamped.Height));
             }
         }
         catch (Exception exception)
@@ -553,21 +505,14 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// True when the window has no usable intersection with the work area: less than a title-bar
-    /// sliver overlaps, so the reader cannot grab or see it. Physical pixels throughout.
+    /// True when the title bar cannot be grabbed on any monitor, so the reader cannot move or
+    /// see the window. Unknown or degenerate geometry never relocates.
     /// </summary>
-    internal static bool NeedsRelocationToWorkArea(ShellRect window, ShellRect workArea)
+    internal static bool NeedsRelocation(ShellRect window, IReadOnlyList<ShellRect> workAreas)
     {
-        if (workArea.Width <= 0 || workArea.Height <= 0 || window.Width <= 0 || window.Height <= 0)
-        {
-            return false;
-        }
-
-        var overlapWidth = Math.Min(window.X + window.Width, workArea.X + workArea.Width)
-            - Math.Max(window.X, workArea.X);
-        var overlapHeight = Math.Min(window.Y + window.Height, workArea.Y + workArea.Height)
-            - Math.Max(window.Y, workArea.Y);
-        return overlapWidth < 64 || overlapHeight < 48;
+        var usable = workAreas.Where(work => work.Width > 0 && work.Height > 0).ToArray();
+        return usable.Length > 0 && window.Width > 0 && window.Height > 0
+            && !WindowGeometry.IsReachable(window, usable);
     }
 
     private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
@@ -604,14 +549,30 @@ public sealed partial class MainWindow
             // so the next launch lost the size it should have reopened with.
             if (size.Width <= 0 || size.Height <= 0
                 || (position.X == -32000 && position.Y == -32000)
-                || (expandedPresenter.State is OverlappedPresenterState.Minimized
-                    or OverlappedPresenterState.Maximized))
+                || maximizeOnFirstShow
+                || expandedPresenter.State == OverlappedPresenterState.Minimized)
             {
                 return;
             }
 
-            var dpi = TrayIcon.GetWindowDpi(WindowNative.GetWindowHandle(this));
-            var text = $"{position.X},{position.Y},{size.Width},{size.Height},{dpi}";
+            string text;
+            if (expandedPresenter.State == OverlappedPresenterState.Maximized)
+            {
+                // Keep the normal bounds to restore to; only record that it is maximized.
+                if (!WindowGeometry.TryParseFrame(pendingFrame ?? lastSavedFrame, out var normal))
+                {
+                    return;
+                }
+
+                text = WindowGeometry.FormatFrame(normal with { Maximized = true });
+            }
+            else
+            {
+                var dpi = TrayIcon.GetWindowDpi(WindowNative.GetWindowHandle(this));
+                text = WindowGeometry.FormatFrame(new SavedWindowFrame(
+                    new ShellRect(position.X, position.Y, size.Width, size.Height), dpi, false));
+            }
+
             if (string.Equals(text, pendingFrame, StringComparison.Ordinal)
                 || string.Equals(text, lastSavedFrame, StringComparison.Ordinal))
             {

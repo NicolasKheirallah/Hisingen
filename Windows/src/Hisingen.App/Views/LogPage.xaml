@@ -312,6 +312,7 @@
                      when its composed section reports real data; a missing reading hides it. -->
                 <ContentControl
                     x:Name="SummaryCards"
+                    IsTabStop="False"
                     local:AdaptiveColumns.FullSpan="True"
                     HorizontalContentAlignment="Stretch" />
 

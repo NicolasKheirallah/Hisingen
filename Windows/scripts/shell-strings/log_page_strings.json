@@ -29,7 +29,7 @@
   "LogChartLoading": "Loading chart…",
   "LogChartNoText": "No readings to list.",
   "LogChartNotReported": "Not reported by this vehicle",
-  "LogChartScrubHelp": "Use Left and Right arrows to inspect readings; Home and End jump to the edges.",
+  "LogChartScrubHelp": "Use Left, Right, PageUp and PageDown arrows to inspect readings; Home and End jump to the edges.",
   "LogChartViewChart": "View as chart",
   "LogChartViewText": "View as text",
   "LogCheapestBand": "Cheapest hours",
@@ -220,5 +220,8 @@
   "LogAddSessionEnergyRequired": "Enter the energy added, above 0 kWh.",
   "LogAddSessionEndBeforeStart": "The end is before the start. Check the times.",
   "LogAddSessionFailed": "The session could not be added. Check the energy and times.",
-  "LogEnergyPartialNote": "{0} of {1} sessions have no energy reading and are not in this total."
+  "LogEnergyPartialNote": "{0} of {1} sessions have no energy reading and are not in this total.",
+  "LogFuelDeleteTitle": "Delete this fill-up?",
+  "LogMaintenanceDeleteTitle": "Delete this maintenance entry?",
+  "LogDeleteBody": "This cannot be undone."
 }

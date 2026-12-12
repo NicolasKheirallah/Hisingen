@@ -66,9 +66,11 @@ internal enum CompactTabContent
 /// anywhere else) dismisses it. Theme and native-window work is deferred until Show so
 /// construction stays inert.
 /// </summary>
-public sealed partial class CompactPanelWindow : Window
+public sealed partial class CompactPanelWindow : Window, ICompactPanel
 {
     private const int GwlExStyle = -20;
+    private const uint WmKeyDown = 0x0100;
+    private const nuint EscapeSubclassId = 4;
     // A near-canvas fill keeps figures readable while the system material shows through.
     private const double AcrylicCanvasOpacity = 0.85;
     private static readonly nint WsExNoActivate = 0x08000000;
@@ -115,6 +117,7 @@ public sealed partial class CompactPanelWindow : Window
     private string? renderedSignature;
     private bool reducedMotion;
     private bool shown;
+    private SubclassProcedure? escapeProcedure;
     private bool updateAvailable;
     private string contentDensity = "standard";
     private readonly List<TabRuntimeTab> compactTabs = [];
@@ -178,6 +181,19 @@ public sealed partial class CompactPanelWindow : Window
             };
             root.KeyboardAccelerators.Add(escape);
         }
+
+        // Escape must close on the first press wherever focus sits in the panel: before the
+        // accelerator pass here, and on the top-level window in OnPanelMessage when keyboard
+        // focus has not reached the XAML content yet.
+        PanelRoot.PreviewKeyDown += (_, args) =>
+        {
+            if (args.Key == VirtualKey.Escape)
+            {
+                args.Handled = true;
+                CloseRequested?.Invoke();
+            }
+        };
+        PanelRoot.Loaded += (_, _) => FocusDefaultControl();
     }
 
     /// <summary>Supplies the projected readouts; an absent reading stays unavailable.</summary>
@@ -1701,7 +1717,8 @@ public sealed partial class CompactPanelWindow : Window
             }
 
             ApplyToolWindowStyle();
-            AppWindow.MoveAndResize(bounds);
+            InstallEscapeHandler();
+            MonitorProbe.MoveAndResize(AppWindow, bounds);
             AppWindow.Show();
             shown = true;
             StartAgeTimer();
@@ -1744,12 +1761,45 @@ public sealed partial class CompactPanelWindow : Window
         {
             Activate();
             SetForegroundWindow(WindowNative.GetWindowHandle(this));
-            (readouts.HasCar ? RefreshButton : (Control)SignInRow).Focus(FocusState.Programmatic);
+            if (!FocusDefaultControl())
+            {
+                // The first show can run before the content accepts focus.
+                DispatcherQueue.TryEnqueue(
+                    Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => FocusDefaultControl());
+            }
         }
         catch (Exception exception)
         {
             StartupLog.Write("compact-panel-focus", exception);
         }
+    }
+
+    private bool FocusDefaultControl() =>
+        shown && (readouts.HasCar ? RefreshButton : (Control)SignInRow).Focus(FocusState.Programmatic);
+
+    private void InstallEscapeHandler()
+    {
+        if (escapeProcedure is not null)
+        {
+            return;
+        }
+
+        escapeProcedure = OnPanelMessage;
+        if (!SetWindowSubclass(WindowNative.GetWindowHandle(this), escapeProcedure, EscapeSubclassId, 0))
+        {
+            escapeProcedure = null;
+        }
+    }
+
+    private nint OnPanelMessage(nint window, uint message, nuint wParam, nint lParam, nuint id, nuint reference)
+    {
+        if (message == WmKeyDown && wParam == (nuint)VirtualKey.Escape && shown)
+        {
+            CloseRequested?.Invoke();
+            return 0;
+        }
+
+        return DefSubclassProc(window, message, wParam, lParam);
     }
 
     private void OnActivated(object sender, WindowActivatedEventArgs args)
@@ -1979,6 +2029,12 @@ public sealed partial class CompactPanelWindow : Window
 
     private void OnClosed(object sender, WindowEventArgs args)
     {
+        if (escapeProcedure is not null)
+        {
+            RemoveWindowSubclass(WindowNative.GetWindowHandle(this), escapeProcedure, EscapeSubclassId);
+            escapeProcedure = null;
+        }
+
         ageTimer?.Stop();
         AppearanceService.GlobalAppearanceChanged -= OnAppearanceChanged;
     }
@@ -2024,6 +2080,18 @@ public sealed partial class CompactPanelWindow : Window
             SetWindowLongPtr(hwnd, GwlExStyle, desired);
         }
     }
+
+    private delegate nint SubclassProcedure(
+        nint window, uint message, nuint wParam, nint lParam, nuint id, nuint reference);
+
+    [DllImport("comctl32.dll", ExactSpelling = true)]
+    private static extern bool SetWindowSubclass(nint window, SubclassProcedure callback, nuint id, nuint reference);
+
+    [DllImport("comctl32.dll", ExactSpelling = true)]
+    private static extern bool RemoveWindowSubclass(nint window, SubclassProcedure callback, nuint id);
+
+    [DllImport("comctl32.dll", ExactSpelling = true)]
+    private static extern nint DefSubclassProc(nint window, uint message, nuint wParam, nint lParam);
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern bool SetForegroundWindow(nint window);

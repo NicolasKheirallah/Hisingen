@@ -99,17 +99,17 @@ try {
         'test', '--project', 'tests/Hisingen.App.Tests', '-c', 'Release', '-p:Platform=x64',
         '--no-build',
         '--', '--filter', 'FullyQualifiedName~Hisingen.App.Tests',
-        '--minimum-expected-tests', '762'
+        '--minimum-expected-tests', '787'
     )
     Invoke-WindowsLane @(
         'test', '--project', 'tests/Hisingen.Domain.Tests', '-c', 'Release', '--no-build',
         '--', '--filter', 'FullyQualifiedName~Hisingen.Domain.Tests',
-        '--minimum-expected-tests', '1016'
+        '--minimum-expected-tests', '1019'
     )
     Invoke-WindowsLane @(
         'test', '--project', 'tests/Hisingen.Persistence.Tests', '-c', 'Release', '--no-build',
         '--', '--filter', 'FullyQualifiedName~Hisingen.Persistence.Tests',
-        '--minimum-expected-tests', '1691'
+        '--minimum-expected-tests', '1705'
     )
 
     & (Join-Path $PSScriptRoot 'parity-regression.ps1') -Dotnet $Dotnet -NoBuild

@@ -810,6 +810,13 @@ public sealed partial class PlanPage : Page
         SteeringOn.Click += (_, _) => SaveWheelHeat?.Invoke(1);
         TemperatureLowerButton.Click += (_, _) => ChangeClimateTemperatureByDisplayStep(-1);
         TemperatureRaiseButton.Click += (_, _) => ChangeClimateTemperatureByDisplayStep(1);
+        // The button's content is a panel and the sliders have no header, so Narrator needs names.
+        AutomationProperties.SetName(AddScheduleButton,
+            Localized("PlanAddScheduleLabel.Text", "Add Schedule"));
+        AutomationProperties.SetName(ChargeTargetSlider,
+            Localized("PlanChargeTargetName", "Charge target"));
+        AutomationProperties.SetName(CurrentLimitSlider,
+            Localized("PlanCurrentLimitName", "Current limit"));
         ChargeTargetSlider.PointerCaptureLost += (_, _) => CommitChargeTarget();
         ChargeTargetSlider.LostFocus += (_, _) => CommitChargeTarget();
         ChargeTargetSlider.KeyUp += (_, _) => CommitChargeTarget();

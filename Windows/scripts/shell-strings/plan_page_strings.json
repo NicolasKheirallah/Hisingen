@@ -18,7 +18,7 @@
   "PlanClimateCaption.Text": "Used when Start Climate is pressed on Now.",
   "PlanClimateHeading.Text": "Climate",
   "PlanClimateTemperature.Text": "Temperature",
-  "PlanCommandsUnavailable": "Connect a command host to change charging or climate",
+  "PlanCommandsUnavailable": "Turn on remote commands in Settings to change charging or climate",
   "PlanCurrentLimitButton.AutomationProperties.Name": "About the current limit",
   "PlanCurrentLimitEdit.AutomationProperties.Name": "Edit current limit",
   "PlanCurrentLimitInfo.Text": "The charging current limit the car last reported.",
@@ -326,5 +326,8 @@
   "PlanValueNotReported": "not reported",
   "PlanWindowsGroupName": "Windows and locate controls",
   "PlanWindowsLocateNoControl": "This car or account does not report window or locate controls.",
-  "PlanWindowsLocateNoReading": "No window state was reported by the car."
+  "PlanWindowsLocateNoReading": "No window state was reported by the car.",
+  "PlanDeleteRoutineTitle": "Delete this routine?",
+  "PlanChargeTargetName": "Charge target",
+  "PlanCurrentLimitName": "Current limit"
 }

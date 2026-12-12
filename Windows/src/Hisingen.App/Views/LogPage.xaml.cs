@@ -126,6 +126,7 @@ public sealed partial class LogPage : Page
     public LogPage()
     {
         InitializeComponent();
+        History.HistoryChartRendering.DisplayZone = format.HomeZone;
         defaultUnreadableReason = UnreadableReason.Text;
         AutomationProperties.SetName(PeriodChoices, Text("LogPeriodFilterLabel.Text", "Period"));
         AutomationProperties.SetName(GroupChoices, Text("LogGroupFilterLabel.Text", "Group"));
@@ -241,6 +242,7 @@ public sealed partial class LogPage : Page
     public void ApplyFormatPolicy(FormatPolicy? policy)
     {
         format = policy ?? CreateFormat();
+        History.HistoryChartRendering.DisplayZone = format.HomeZone;
         Recompute();
         Refresh();
     }

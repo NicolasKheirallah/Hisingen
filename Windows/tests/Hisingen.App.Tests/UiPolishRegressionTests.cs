@@ -18,6 +18,80 @@ namespace Hisingen.App.Tests;
 [TestClass]
 public sealed class UiPolishRegressionTests
 {
+    // ---------------------------------------------------------------- Body shape and axis labels
+
+    [TestMethod]
+    public void UprightTailedVolvosDrawTheUtilityOutline()
+    {
+        foreach (var model in new[] { "XC40", "Volvo XC90", "EX30", "EX90", "C40", "V60", "Volvo V90" })
+        {
+            Assert.IsTrue(CarArtwork.IsUtilityBody(model), model);
+        }
+
+        foreach (var model in new[] { "S60", "ES90", "Polestar 2", "Polestar 4", null, "" })
+        {
+            Assert.IsFalse(CarArtwork.IsUtilityBody(model), model ?? "(null)");
+        }
+    }
+
+    [TestMethod]
+    public void ExplicitlySizedArtworkIsRevealedSoItsDeferredDrawCanFlush()
+    {
+        // A collapsed element never measures, so the schematic and Car hero stayed blank.
+        Assert.IsTrue(CarArtwork.NeedsRevealForLayout(196.8, 92));
+        Assert.IsTrue(CarArtwork.NeedsRevealForLayout(double.NaN, 260));
+        Assert.IsFalse(CarArtwork.NeedsRevealForLayout(double.NaN, double.NaN));
+    }
+
+    [TestMethod]
+    public void DateAxisLabelsNeverRepeatOrCrowd()
+    {
+        var positions = new double[] { 0, 1500, 1600, 2000 };
+        var texts = new[] { "11 dec.", "11 dec.", "11 dec.", "12 dec." };
+        CollectionAssert.AreEqual(
+            new[] { 0, 3 },
+            (System.Collections.ICollection)Views.History.HistoryChartRendering.VisibleAxisLabels(positions, texts, 64));
+
+        CollectionAssert.AreEqual(
+            new[] { 0, 1, 2 },
+            (System.Collections.ICollection)Views.History.HistoryChartRendering.VisibleAxisLabels(
+                new double[] { 0, 100, 200 }, new[] { "1", "2", "3" }, 64));
+    }
+
+    [TestMethod]
+    public void AxisTicksDropEmptyDecimalsOnlyWhenEveryTickIsWhole()
+    {
+        CollectionAssert.AreEqual(
+            new[] { "10000 km", "60000 km" },
+            (System.Collections.ICollection)Views.History.HistoryChartRendering.TrimZeroDecimals(
+                new[] { "10000,0 km", "60000,0 km" }, ","));
+        CollectionAssert.AreEqual(
+            new[] { "0,0 kWh", "0,5 kWh" },
+            (System.Collections.ICollection)Views.History.HistoryChartRendering.TrimZeroDecimals(
+                new[] { "0,0 kWh", "0,5 kWh" }, ","));
+    }
+
+    [TestMethod]
+    public void ChartTimesArePrintedInTheHomeZone()
+    {
+        var zone = TimeZoneInfo.CreateCustomTimeZone("test+1", TimeSpan.FromHours(1), "test+1", "test+1");
+        var stored = new DateTimeOffset(2026, 12, 12, 6, 27, 0, TimeSpan.Zero);
+
+        Assert.AreEqual(7, Views.History.HistoryChartRendering.InZone(stored, zone).Hour);
+        Assert.AreEqual(6, Views.History.HistoryChartRendering.InZone(stored, null).Hour);
+    }
+
+    [TestMethod]
+    public void ShellNoticesSpanThePageWithAnEdgeContentScrollsUnder()
+    {
+        var xaml = AppSource("MainWindow.xaml");
+        var start = xaml.IndexOf("x:Name=\"ContentRoot\"", StringComparison.Ordinal);
+        var band = xaml[start..xaml.IndexOf("x:Name=\"CommandNotice\"", StringComparison.Ordinal)];
+
+        Assert.IsFalse(band.Contains("HorizontalAlignment=\"Center\"", StringComparison.Ordinal));
+        StringAssert.Contains(band, "Visibility=\"{Binding Visibility, ElementName=ShellNoticeBanner}\"");
+    }
+
     // ---------------------------------------------------------------- Hero outline fallback
 
     [TestMethod]
@@ -25,7 +99,8 @@ public sealed class UiPolishRegressionTests
     {
         // A known model with no Polestar outline of its own (Volvo XC40: no render and no
         // shipped asset) draws its openings-schematic spec's outline — Polestar 2 there —
-        // instead of collapsing the hero to blank.
+        // instead of collapsing the hero to blank. Upright-tailed Volvos then draw their own
+        // body shape over that selection (UprightTailedVolvosDrawTheUtilityOutline).
         Assert.AreEqual("polestar_outline.svg", CarArtwork.OutlineAssetFor("Volvo XC40"));
         Assert.AreEqual("polestar_outline.svg", CarArtwork.OutlineAssetFor("Volvo EX30"));
         Assert.AreEqual("polestar_outline.svg", CarArtwork.OutlineAssetFor("XC40"));
@@ -92,9 +167,9 @@ public sealed class UiPolishRegressionTests
         Assert.IsTrue(start >= 0, "The doors schematic left the Car page.");
         var carSchematic = xaml[start..xaml.IndexOf("TyreSensorNote", start, StringComparison.Ordinal)];
         Assert.AreEqual(
-            3,
+            4,
             CountOccurrences(carSchematic, "<Viewbox Stretch=\"Uniform\" StretchDirection=\"Both\" HorizontalAlignment=\"Stretch\">"),
-            "Every Car schematic drawing (Polestar 2/3/4) must stretch Uniform in both directions to the section width (live136: the DownOnly default capped the scale at the 260 canvas inside a wider card slot and distorted the drawing at every size).");
+            "Every Car schematic drawing (Polestar 2/3/4 and utility) must stretch Uniform in both directions to the section width (live136: the DownOnly default capped the scale at the 260 canvas inside a wider card slot and distorted the drawing at every size).");
         StringAssert.Contains(carSchematic, "Width=\"260\"");
         StringAssert.Contains(carSchematic, "Height=\"92\"");
         Assert.IsFalse(

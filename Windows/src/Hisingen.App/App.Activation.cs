@@ -162,6 +162,9 @@ public sealed partial class App
 
         try
         {
+            // Only the launch the reader just made may take the foreground; hand that right to the
+            // running instance, or Windows merely flashes its taskbar button.
+            AllowSetForegroundWindow(instance.ProcessId);
             await instance.RedirectActivationToAsync(current.GetActivatedEventArgs());
         }
         catch (Exception exception)
@@ -175,6 +178,9 @@ public sealed partial class App
 
         return EndSecondLaunch(current);
     }
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern bool AllowSetForegroundWindow(uint processId);
 
     /// <summary>Detaches this launch from the instance it handed off to and ends it. Always false.</summary>
     private bool EndSecondLaunch(AppInstance current)

@@ -39,7 +39,9 @@ public readonly record struct CompactVehicleReading(
     ClockCycle Clock = ClockCycle.TwentyFourHour,
     TimeZoneInfo? Zone = null,
     DistanceUnit DistanceUnit = DistanceUnit.Kilometers,
-    bool IsStale = false)
+    bool IsStale = false,
+    DateTimeOffset? ReportedAt = null,
+    DateTimeOffset? Now = null)
 {
     /// <summary>
     /// Reads a 0/1 flag from a provider value map. Absent, null and non-finite values stay null,
@@ -103,7 +105,9 @@ public readonly record struct CompactReadouts(
 
     public DateTimeOffset? CheckedAt { get; init; }
 
-    /// <summary>The check time in the reader's clock cycle and zone, for "Last known readings".</summary>
+    /// <summary>When the car reported, in the reader's clock cycle and zone, for "Last known
+    /// readings". Carries the date when that was not today; null when the car gave no time, because
+    /// the check time would make an old reading look recent.</summary>
     public string? CheckedAtClock { get; init; }
 
     public bool? IsLocked { get; init; }
@@ -225,7 +229,7 @@ public static class CompactReadoutProjection
             IsStale = value.IsStale,
             IsOffline = value.IsOffline,
             CheckedAt = value.CheckedAt,
-            CheckedAtClock = value.CheckedAt is { } at ? Clock(at, value) : null,
+            CheckedAtClock = value.ReportedAt is { } reported ? DatedClock(reported, value) : null,
             IsLocked = value.IsLocked,
             ClimateActive = value.ClimateActive,
             LockVerb = lockVerb,
@@ -238,6 +242,15 @@ public static class CompactReadoutProjection
     private static string Clock(DateTimeOffset instant, CompactVehicleReading value) =>
         TimeZoneInfo.ConvertTime(instant, value.Zone ?? TimeZoneInfo.Local)
             .ToString(value.Clock.Pattern(), CultureInfo.InvariantCulture);
+
+    private static string DatedClock(DateTimeOffset instant, CompactVehicleReading value)
+    {
+        var zone = value.Zone ?? TimeZoneInfo.Local;
+        var day = TimeZoneInfo.ConvertTime(instant, zone);
+        return value.Now is { } now && TimeZoneInfo.ConvertTime(now, zone).Date != day.Date
+            ? day.ToString("d MMM ", CultureInfo.CurrentCulture) + Clock(instant, value)
+            : Clock(instant, value);
+    }
 
     private static SurfaceReadout Unavailable(string reason) => SurfaceReadouts.Unavailable(reason);
 

@@ -41,6 +41,12 @@ public sealed partial class LogPage
                         : WindowHandle == 0
                             ? Text("LogExportNoWindow", "A window is needed before a file can be chosen.")
                             : string.Empty;
+        // A battery car takes no fuel. Records that already exist stay editable.
+        var fuelVisibility = context.Powertrain == VehiclePowertrain.BatteryElectric && context.FuelFills.Count == 0
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+        AddFuelButton.Visibility = fuelVisibility;
+        EditFuelButton.Visibility = fuelVisibility;
         ExportSaveButton.IsEnabled = unavailable.Length == 0;
         AutomationProperties.SetHelpText(ExportSaveButton, unavailable);
         ExportAvailability.Text = unavailable;

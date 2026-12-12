@@ -162,7 +162,71 @@ public sealed partial class MainWindow
         settingsPage.DiagnosticsSnapshot = services.DiagnosticsSnapshot;
         settingsPage.ApplyHotkeys = services.ApplyHotkeys;
         context.UpdateCheckAvailable = services.UpdateCheckAvailable;
+        ParkFocusBeforeSettingsRebuild();
         settingsPage.RefreshServices();
+    }
+
+    /// <summary>A present arrived since Settings last rebuilt, so its host readings may be old.</summary>
+    private bool settingsReadingsStale;
+
+    /// <summary>
+    /// Whether the host context differs from what the page already shows. Both values are
+    /// dependency properties that rebuild the whole destination panel when assigned, and a
+    /// present supplies a new feature set every time.
+    /// </summary>
+    internal static bool SettingsContextChanged(
+        bool shownSignedIn, IReadOnlySet<string> shownFeatures, bool signedIn, IReadOnlySet<string> features) =>
+        shownSignedIn != signedIn || !shownFeatures.SetEquals(features);
+
+    private void ApplySettingsContext(
+        SettingsPage settings, bool signedIn, IReadOnlySet<string> features, bool carChanged)
+    {
+        var changed = SettingsContextChanged(settings.SignedIn, settings.EnabledFeatures, signedIn, features);
+        if (!changed && !carChanged)
+        {
+            // Rebuilding under the reader removes the focused control, and WinUI then moves
+            // focus to the first tab, which selects it and leaves Settings for Now.
+            settingsReadingsStale = true;
+            return;
+        }
+
+        ParkFocusBeforeSettingsRebuild();
+        settingsReadingsStale = false;
+        if (changed)
+        {
+            settings.SignedIn = signedIn;
+            settings.EnabledFeatures = features;
+        }
+        else
+        {
+            settings.RefreshServices();
+        }
+    }
+
+    /// <summary>Keeps focus off the tab strip when a rebuild is about to remove the focused control.</summary>
+    private void ParkFocusBeforeSettingsRebuild()
+    {
+        if (PageHost.Content is not SettingsPage page || RootPanel.XamlRoot is not { } root)
+        {
+            return;
+        }
+
+        for (var element = FocusManager.GetFocusedElement(root) as DependencyObject;
+             element is not null;
+             element = VisualTreeHelper.GetParent(element))
+        {
+            // The search box and section picker survive a rebuild.
+            if (element is FrameworkElement { Name: "SearchBox" or "CompactDestinationPicker" })
+            {
+                return;
+            }
+
+            if (ReferenceEquals(element, page))
+            {
+                SettingsButton.Focus(FocusState.Programmatic);
+                return;
+            }
+        }
     }
 
     internal void RefreshSettingsRemoteStatus() => settingsPage?.RefreshRemoteStatus();

@@ -199,6 +199,30 @@ public sealed class AccountSessionsTests
         Assert.IsNotNull(credentials.Read(new CredentialScope("polestar", "account-1", CredentialGrant.Read)));
     }
 
+    [TestMethod]
+    public async Task RestoreKeepsTheCarTheReaderLastSaw()
+    {
+        adapter.Vins = ["VIN-A", "VIN-B"];
+        Grant("account-1");
+        var sessions = Sessions();
+        sessions.RememberAccount("polestar", "account-1");
+        sessions.PreferredVehicle = new TripHistoryScope("polestar", "account-1", "VIN-B");
+
+        await sessions.RestoreAsync();
+
+        Assert.AreEqual("VIN-B", providers.SelectedScope!.Vin);
+    }
+
+    [TestMethod]
+    public void RestorableListsOnlyAccountsWithAGrant()
+    {
+        Assert.AreEqual(0, Sessions().Restorable().Count);
+
+        Grant(AccountSessions.DefaultAccountId);
+
+        Assert.AreEqual(1, Sessions().Restorable().Count);
+    }
+
     private AccountSessions Sessions() => new(providers, credentials, new PreferencesStore(path));
 
     private void Grant(string account) =>

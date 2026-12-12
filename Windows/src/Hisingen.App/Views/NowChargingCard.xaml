@@ -28,9 +28,10 @@
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <Grid
+                        x:Name="IconTile"
                         Width="36"
                         Height="36"
-                        Background="{ThemeResource HisingenLiveWashBrush}">
+                        Background="{ThemeResource HisingenStudioBrush}">
                         <FontIcon
                             x:Name="ChargingIcon"
                             FontFamily="{ThemeResource SymbolThemeFontFamily}"

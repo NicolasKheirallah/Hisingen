@@ -1,0 +1,1 @@
+- **Windows shows honest readings at startup.** Cached readings or a loading state appear at once, "Last known readings" uses the car's report time, and stale provider data expires or retries.

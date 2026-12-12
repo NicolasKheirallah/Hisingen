@@ -1,3 +1,4 @@
+using Hisingen.App.Platform;
 using Hisingen.Domain;
 using Hisingen.Persistence.Preferences;
 using Microsoft.UI.Xaml;
@@ -101,6 +102,40 @@ internal static class SettingsUi
         var grid = new Grid();
         grid.Children.Add(text);
         return grid;
+    }
+
+    /// <summary>
+    /// Asks before an action that removes something. Cancel is the default, so Enter and Escape
+    /// both keep it. A dialog that cannot open counts as a refusal.
+    /// </summary>
+    public static async Task<bool> ConfirmAsync(XamlRoot? root, string title, string body, string confirm)
+    {
+        if (root is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = root,
+                PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+                CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
+                Title = title,
+                Content = Label(body),
+                PrimaryButtonText = confirm,
+                CloseButtonText = Loc("Settings.Common.Cancel", "Cancel"),
+                DefaultButton = ContentDialogButton.Close
+            };
+            DialogTheme.Apply(dialog);
+            return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        }
+        catch (Exception exception)
+        {
+            Platform.StartupLog.Write("settings-confirm-dialog", exception);
+            return false;
+        }
     }
 
     public static StackPanel Stack(params UIElement[] children)

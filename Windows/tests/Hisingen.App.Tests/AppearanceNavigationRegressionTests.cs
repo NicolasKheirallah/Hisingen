@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -47,6 +48,17 @@ public sealed class AppearanceNavigationRegressionTests
         StringAssert.Contains(handler, "SettingsUnderline.Opacity = 1;");
         // The restore runs before the settings-changed present, never instead of it.
         StringAssert.Contains(handler, "SettingsChanged?.Invoke();");
+    }
+
+    [TestMethod]
+    public void APresentWithTheSameAccountContextDoesNotRebuildSettings()
+    {
+        var shown = new HashSet<string> { "a", "b" };
+
+        // A present supplies a new set instance with the same members.
+        Assert.IsFalse(MainWindow.SettingsContextChanged(true, shown, true, new HashSet<string> { "b", "a" }));
+        Assert.IsTrue(MainWindow.SettingsContextChanged(true, shown, false, shown));
+        Assert.IsTrue(MainWindow.SettingsContextChanged(true, shown, true, new HashSet<string> { "a" }));
     }
 
     private static string Slice(string source, string startMarker, string endMarker)

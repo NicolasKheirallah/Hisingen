@@ -559,7 +559,7 @@ public sealed class HomeChargingPlanClient
             Target = target,
             Deadline = Timestamp(attributes, "deadline"),
             Windows = windows,
-            DeliveredKwh = Number(attributes, "delivered_kwh") ?? 0,
+            DeliveredKwh = Number(attributes, "delivered_kwh"),
             RemainingKwh = Number(attributes, "remaining_kwh"),
             RateKw = Number(attributes, "rate_kw"),
             ExpectedFinish = Timestamp(attributes, "expected_finish"),

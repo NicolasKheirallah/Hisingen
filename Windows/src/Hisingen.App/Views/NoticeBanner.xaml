@@ -13,7 +13,7 @@
         Padding="14,12"
         Background="{ThemeResource HisingenStudioBrush}"
         BorderBrush="{ThemeResource HisingenWarningBrush}"
-        BorderThickness="2"
+        BorderThickness="{ThemeResource HisingenNoticeEdgeThickness}"
         Visibility="Collapsed">
         <Border.RenderTransform>
             <TranslateTransform x:Name="SlideTransform" Y="0" />

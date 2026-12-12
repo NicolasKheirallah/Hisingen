@@ -322,7 +322,9 @@ public static class PreferenceKeys
         }
 
         var parts = value.Split(',');
-        return parts.Length == 4
+        // x,y,width,height, then the DPI they were written at, then "1" when maximized.
+        return parts.Length is >= 4 and <= 6
+            && parts.Skip(4).All(part => int.TryParse(part, out _))
             && int.TryParse(parts[0], out _)
             && int.TryParse(parts[1], out _)
             && int.TryParse(parts[2], out var width)

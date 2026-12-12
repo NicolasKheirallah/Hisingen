@@ -177,6 +177,8 @@ public static class RefreshCadence
 /// </remarks>
 public sealed class RefreshScheduler : IDisposable
 {
+    private static readonly TimeSpan MaximumRateLimitWindow = TimeSpan.FromHours(1);
+
     private readonly object gate = new();
     private readonly Func<DateTimeOffset> now;
     private readonly RefreshAttempt attempt;
@@ -336,7 +338,23 @@ public sealed class RefreshScheduler : IDisposable
         }
     }
 
-    private bool RateLimited() => rateLimitedUntil is { } limit && limit > now();
+    // A wall clock stepped backwards must not stretch the window beyond the longest wait
+    // RetryDelay can produce.
+    private bool RateLimited()
+    {
+        if (rateLimitedUntil is not { } limit)
+        {
+            return false;
+        }
+
+        var ceiling = now() + MaximumRateLimitWindow;
+        if (limit > ceiling)
+        {
+            rateLimitedUntil = limit = ceiling;
+        }
+
+        return limit > now();
+    }
 
     /// <summary>
     /// Network path change. Losing the network cancels work. Regaining it refreshes, unless the
@@ -431,7 +449,7 @@ public sealed class RefreshScheduler : IDisposable
 
         var jitter = addsJitter ? RefreshCadence.Jitter(interval, jitterUnit()) : TimeSpan.Zero;
         var requested = now() + interval + jitter;
-        var deadline = rateLimitedUntil is { } limit && limit > requested ? limit : requested;
+        var deadline = RateLimited() && rateLimitedUntil is { } limit && limit > requested ? limit : requested;
         nextRefresh = deadline;
         ArmLocked(deadline - now());
     }
@@ -461,7 +479,7 @@ public sealed class RefreshScheduler : IDisposable
             return;
         }
 
-        if (rateLimitedUntil is { } limit && limit > now())
+        if (RateLimited() && rateLimitedUntil is { } limit)
         {
             ScheduleAfterLocked(limit - now(), addsJitter: false);
             return;
@@ -554,6 +572,7 @@ public sealed class RefreshScheduler : IDisposable
         {
             case RefreshOutcomeKind.Succeeded:
                 failureCount = 0;
+                rateLimitedUntil = null;
                 ScheduleAfterLocked(outcome.Delay ?? RefreshCadence.IdleInterval, outcome.AddsJitter);
                 break;
 

@@ -281,7 +281,9 @@ public sealed partial class App
                 MinutesToTarget: CompactMinutesToTarget(reading, isPolestar),
                 Clock: clock,
                 DistanceUnit: displayFormat.DistanceUnit,
-                IsStale: staleByAge)
+                IsStale: staleByAge,
+                ReportedAt: NewestReportTime(reading),
+                Now: at)
             : null);
         var tray = result.Selected ? (result.Tray.ToTrayStatusInputs() with
         {
@@ -592,6 +594,12 @@ public sealed partial class App
         if (!result.Selected)
         {
             return string.Empty;
+        }
+
+        // Says what recovers, also while older readings stay on screen.
+        if (result.Reading?.RequiresSignIn == true)
+        {
+            return Localized("AccountSignInRequired", "The sign-in has expired. Sign in again.");
         }
 
         return result.Status switch

@@ -53,7 +53,22 @@ public sealed partial class App
     private readonly ConcurrentDictionary<(string Source, string ChargerId), DirectChargerRead>
         directChargerReads = new();
     private int homeChargerDispatching;
-    private HomeChargingPlanStatus? homeChargingPlanStatus;
+    private static readonly TimeSpan PlanStatusLifetime = TimeSpan.FromMinutes(30);
+    private (NowChargerPair? Pair, HomeChargingPlanStatus? Status, DateTimeOffset ReadAt) heldPlanStatus;
+
+    /// <summary>The plan status last read for the selected car's charger. Another pairing's status,
+    /// or one Home Assistant has not confirmed for <see cref="PlanStatusLifetime"/>, reads as
+    /// absent instead of as the current plan.</summary>
+    private HomeChargingPlanStatus? homeChargingPlanStatus
+    {
+        get => session?.SelectedScope() is { } scope && heldPlanStatus.Pair == ReadNowChargerPair(scope)
+            && DateTimeOffset.UtcNow - heldPlanStatus.ReadAt < PlanStatusLifetime
+                ? heldPlanStatus.Status : null;
+        set => heldPlanStatus = (
+            session?.SelectedScope() is { } scope ? ReadNowChargerPair(scope) : null,
+            value, DateTimeOffset.UtcNow);
+    }
+
     private int homeChargingPlanDispatching;
 
     private static string ChargerIdentifier(string key, string fallback) => key;
@@ -1387,8 +1402,12 @@ public sealed partial class App
                     .ToString("g", CultureInfo.CurrentCulture)));
         }
 
-        parts.Add(string.Format(CultureInfo.CurrentCulture,
-            Localized("NowChargerPlanDelivered", "delivered {0:0.#} kWh"), status.DeliveredKwh));
+        if (status.DeliveredKwh is { } delivered)
+        {
+            parts.Add(string.Format(CultureInfo.CurrentCulture,
+                Localized("NowChargerPlanDelivered", "delivered {0:0.#} kWh"), delivered));
+        }
+
         if (status.RemainingKwh is { } remaining)
         {
             parts.Add(string.Format(CultureInfo.CurrentCulture,

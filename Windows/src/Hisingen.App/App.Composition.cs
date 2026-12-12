@@ -691,6 +691,14 @@ public sealed partial class App
                 ShowExpandedSurfaceForActivation,
                 HideExpandedSurface,
                 preferences);
+            panelController.ExpandedOnScreen = () => created.IsOnScreen;
+            panelController.ReturnToExpanded = activate => created.ShowExpanded(activate);
+            panelController.TrayAnchorProbe = () => created.Tray?.GetAnchor() is { Bounds.Width: > 0 } anchor
+                ? (new ShellPoint(anchor.Point.X, anchor.Point.Y),
+                    new ShellRect(anchor.Bounds.X, anchor.Bounds.Y, anchor.Bounds.Width, anchor.Bounds.Height))
+                : null;
+            created.HiddenToTray += () => panelController?.NotifyExpandedHidden();
+            created.DisplayChanged += () => Enqueue(OnDisplayChanged);
             // A compact Open while a car is showing is a shell request, not a plain expand:
             // route it through the same connected-account-to-Now logic as a plain second launch.
             panelWindow.OpenSignedInShellRequested += () => Enqueue(ShowExpandedForPlainActivation);
@@ -712,23 +720,8 @@ public sealed partial class App
             panelController.AttachFloatingPanel(floating, preferences);
             try
             {
-                var floatingArea = DesktopWorkArea(DisplayArea.GetFromWindowId(
-                    floating.AppWindow.Id, DisplayAreaFallback.Nearest));
-                var scale = TrayIcon.GetWindowDpi(WindowNative.GetWindowHandle(floating)) / 96d;
-                if (!double.IsFinite(scale) || scale <= 0)
-                {
-                    scale = 1;
-                }
-
-                var width = (int)Math.Round(320 * scale);
-                var height = (int)Math.Round(180 * scale);
-                var margin = (int)Math.Round(16 * scale);
-                var defaultFrame = new RectInt32(
-                    floatingArea.X + floatingArea.Width - width - margin,
-                    floatingArea.Y + floatingArea.Height - height - margin,
-                    width, height);
                 panelController.SetFloatingAutoShow(
-                    preferences?.Get(PreferenceKeys.FloatingChargingPanel) ?? false, defaultFrame);
+                    preferences?.Get(PreferenceKeys.FloatingChargingPanel) ?? false);
             }
             catch (Exception exception)
             {
@@ -809,8 +802,8 @@ public sealed partial class App
             created.Start();
             startupProbeActive = false;
             LogStartupMilestone("startup-window-started");
-            PresentUnavailable();
-            LogStartupMilestone("startup-window-present-unavailable");
+            TryRun("startup-landing", PresentStartupLanding);
+            LogStartupMilestone("startup-window-landing");
 
             // A cold launch opens the expanded surface through the shell controller so its
             // state matches the visible window, tray icon or not. The tray keeps the app
@@ -821,6 +814,8 @@ public sealed partial class App
             RegisterPanelHotkey(created);
             StartRefreshSchedule();
             startupAccountRestore = RestoreAccountsAsync();
+            AsyncFaults.FireAndForget("startup-landing-settle",
+                () => SettleStartupLandingAsync(startupAccountRestore));
             startupHomeAssistantRestore = RestoreHomeAssistantAsync();
             startupEnergyProvidersRestore = RestoreEnergyProvidersAsync();
             LogStartupMilestone("startup-window-restores-started");

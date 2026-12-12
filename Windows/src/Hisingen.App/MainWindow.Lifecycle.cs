@@ -35,8 +35,18 @@ namespace Hisingen.App;
 
 public sealed partial class MainWindow
 {
+    /// <summary>Visible and not minimized: the reader can see the expanded window.</summary>
+    internal bool IsOnScreen =>
+        !quitting && AppWindow.IsVisible && expandedPresenter.State != OverlappedPresenterState.Minimized;
+
+    /// <summary>The reader closed the window and it went to the tray.</summary>
+    internal event Action? HiddenToTray;
+
+    private bool expandedPresenterApplied;
+
     /// <summary>Shows the expanded window. The host drives shell state through the controller.</summary>
-    public void ShowExpanded()
+    /// <param name="activate">False shows it without taking focus from the reader's current app.</param>
+    public void ShowExpanded(bool activate = true)
     {
         DispatcherQueue.TryEnqueue(() =>
         {
@@ -45,9 +55,15 @@ public sealed partial class MainWindow
                 // A taskbar re-activation of an already-visible but stranded window fires no
                 // visibility change, so clamp here as well as in RestoreExpanded.
                 EnsureWindowOnScreen();
-                AppWindow.SetPresenter(expandedPresenter);
+                // Applied once: setting the presenter again can drop the maximized state.
+                if (!expandedPresenterApplied)
+                {
+                    AppWindow.SetPresenter(expandedPresenter);
+                    expandedPresenterApplied = true;
+                }
+
                 AppWindow.IsShownInSwitchers = true;
-                RestoreExpanded();
+                RestoreExpanded(activate);
                 FindPage<NowPage>()?.SetAmbientMotionAllowed(true);
                 // A rebuild deferred while the window was hidden runs now that Car can be seen.
                 FindPage<CarPage>()?.SetWindowShown(true);
@@ -105,10 +121,16 @@ public sealed partial class MainWindow
     /// a failed write leaves the previously saved frame as the fallback.</summary>
     internal void FlushPendingWindowFrame() => FlushPendingFrame();
 
-    private void RestoreExpanded()
+    private void RestoreExpanded(bool activate)
     {
         EnsureWindowOnScreen();
         EnsureSessionEndHook();
+        if (!activate)
+        {
+            AppWindow.Show(false);
+            return;
+        }
+
         if (expandedPresenter.State == OverlappedPresenterState.Minimized)
         {
             expandedPresenter.Restore();
@@ -117,7 +139,15 @@ public sealed partial class MainWindow
             EnsureWindowOnScreen();
         }
 
+        AppWindow.Show();
+        if (maximizeOnFirstShow)
+        {
+            maximizeOnFirstShow = false;
+            expandedPresenter.Maximize();
+        }
+
         Activate();
+        SetForegroundWindow(WindowNative.GetWindowHandle(this));
     }
 
     /// <summary>Close-to-tray applies only to a reader closing the window: an explicit quit
@@ -135,5 +165,9 @@ public sealed partial class MainWindow
         args.Cancel = true;
         TaskbarProgress?.Clear();
         HideForPanel();
+        HiddenToTray?.Invoke();
     }
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern bool SetForegroundWindow(nint window);
 }

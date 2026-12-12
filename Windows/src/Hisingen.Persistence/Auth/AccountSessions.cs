@@ -4,6 +4,7 @@ using System.Text.Json;
 using Hisingen.Persistence.Preferences;
 using Hisingen.Persistence.Refresh;
 using Hisingen.Persistence.Security;
+using Hisingen.Persistence.Trips;
 
 namespace Hisingen.Persistence.Auth;
 
@@ -52,6 +53,19 @@ public sealed class AccountSessions(
         get { lock (gate) return Read(); }
     }
 
+    /// <summary>The car the reader last had on screen; restore keeps it selected when it is still
+    /// listed, instead of the first car by VIN.</summary>
+    public TripHistoryScope? PreferredVehicle { get; set; }
+
+    /// <summary>The accounts a restore would try: a stored grant and no explicit sign-out.</summary>
+    public IReadOnlyList<ConnectedAccount> Restorable() =>
+    [
+        .. Accounts.Concat(
+                providers.Providers.Select(provider => new ConnectedAccount(provider, DefaultAccountId)))
+            .Distinct()
+            .Where(CanRestore)
+    ];
+
     /// <summary>Accepts a 17-character VIN after trimming and uppercasing. The letters I, O and Q
     /// are not VIN characters, so they are rejected along with every other invalid character.</summary>
     public static string? NormalizePolestarVin(string? input)
@@ -99,20 +113,17 @@ public sealed class AccountSessions(
         CancellationToken cancellationToken = default)
     {
         // The default accounts are tried too, so a grant stored before the list existed restores.
-        var candidates = Accounts.Concat(
-                providers.Providers.Select(provider => new ConnectedAccount(provider, DefaultAccountId)))
-            .Distinct()
-            .ToArray();
         var results = new List<(ConnectedAccount, AccountConnection)>();
-        foreach (var account in candidates)
+        foreach (var account in Restorable())
         {
-            if (!CanRestore(account))
-            {
-                continue;
-            }
-
             results.Add((account, await DiscoverAsync(account.Provider, account.AccountId, cancellationToken)
                 .ConfigureAwait(false)));
+        }
+
+        if (PreferredVehicle is { } preferred && providers.Fleet.Contains(preferred)
+            && providers.Fleet.IsVisible(preferred))
+        {
+            providers.Select(preferred.Provider, preferred.AccountId, preferred.Vin);
         }
 
         return results;

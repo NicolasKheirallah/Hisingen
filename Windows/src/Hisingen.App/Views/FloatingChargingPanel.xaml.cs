@@ -39,7 +39,6 @@ public sealed partial class FloatingChargingPanel : Window
             raw => ValidFrame(ParseFrame(raw)) ? raw : string.Empty);
 
     private PreferencesStore? preferences;
-    private RectInt32 defaultFrame = new(0, 0, 320, 180);
     private RectInt32 restoredFrame;
     private RectInt32 currentFrame;
     private bool hasRestoredFrame;
@@ -104,8 +103,32 @@ public sealed partial class FloatingChargingPanel : Window
 
     public bool IsShown => shown;
 
-    /// <summary>Where to place the panel on first auto-show when no saved frame exists.</summary>
-    public void SetDefaultFrame(RectInt32 frame) => defaultFrame = frame;
+    /// <summary>After a monitor or work-area change, puts a shown panel back on screen at the
+    /// right size for its monitor.</summary>
+    public void Reclamp()
+    {
+        if (shown)
+        {
+            ApplyFrame(currentFrame);
+        }
+    }
+
+    // Read at show time, so a changed monitor layout or taskbar is respected.
+    private RectInt32 ShowFrame()
+    {
+        if (hasRestoredFrame)
+        {
+            return restoredFrame;
+        }
+
+        if (!MonitorProbe.TryPrimary(out var work, out var dpi))
+        {
+            return new RectInt32(0, 0, WindowGeometry.FloatingWidthDip, WindowGeometry.FloatingHeightDip);
+        }
+
+        var frame = WindowGeometry.DefaultFloatingFrame(work, dpi);
+        return new RectInt32(frame.X, frame.Y, frame.Width, frame.Height);
+    }
 
     /// <summary>
     /// Attaches the app's preference store. A saved frame is read once and used on the next show.
@@ -192,7 +215,7 @@ public sealed partial class FloatingChargingPanel : Window
 
         if (charging && !shown)
         {
-            ShowPanel(hasRestoredFrame ? restoredFrame : defaultFrame);
+            ShowPanel(ShowFrame());
         }
         else if (!charging && shown)
         {
@@ -214,7 +237,7 @@ public sealed partial class FloatingChargingPanel : Window
         }
         else if (charging && !shown)
         {
-            ShowPanel(hasRestoredFrame ? restoredFrame : defaultFrame);
+            ShowPanel(ShowFrame());
         }
     }
 
@@ -272,7 +295,8 @@ public sealed partial class FloatingChargingPanel : Window
             ApplyNoActivateStyle();
             InstallHotkeyHandler();
             ApplyFrame(frame);
-            AppWindow.Show();
+            // Never take focus from whatever the reader is doing when charging starts.
+            AppWindow.Show(false);
             shown = true;
             if (pointerInside)
             {
@@ -575,9 +599,17 @@ public sealed partial class FloatingChargingPanel : Window
             return;
         }
 
+        // The panel is sized in DIPs: take the scale of the monitor under its top-left area,
+        // which does not move when the size changes, so a drag across monitors cannot oscillate.
+        if (MonitorProbe.TryAt(frame.X + 80, frame.Y + 45, out _, out var dpi))
+        {
+            var sized = WindowGeometry.FloatingFrame(frame.X, frame.Y, dpi);
+            frame = new RectInt32(sized.X, sized.Y, sized.Width, sized.Height);
+        }
+
         frame = ClampToNearestWorkArea(frame);
         currentFrame = frame;
-        AppWindow.MoveAndResize(frame);
+        MonitorProbe.MoveAndResize(AppWindow, frame);
     }
 
     private void OnPointerPressed(object sender, PointerRoutedEventArgs e)
@@ -693,6 +725,9 @@ public sealed partial class FloatingChargingPanel : Window
 
     private void PersistFrame()
     {
+        // The next show in this session uses the moved frame too, not the one loaded at start.
+        restoredFrame = currentFrame;
+        hasRestoredFrame = true;
         FrameChanged?.Invoke(currentFrame);
         try
         {
@@ -837,8 +872,8 @@ public sealed partial class FloatingChargingPanel : Window
     /// on a monitor nobody has.
     /// </summary>
     private static bool ValidFrame(RectInt32 frame) =>
-        frame.X is >= -10000 and <= 10000
-        && frame.Y is >= -10000 and <= 10000
+        frame.X is >= -32000 and <= 32000
+        && frame.Y is >= -32000 and <= 32000
         && frame.Width is >= 160 and <= 2000
         && frame.Height is >= 100 and <= 1200;
 
@@ -882,7 +917,7 @@ public sealed partial class FloatingChargingPanel : Window
 
     /// <summary>
     /// Pure work-area clamp: unchanged while at least a grabbable sliver (64x48 physical
-    /// pixels, the same thresholds as MainWindow.NeedsRelocationToWorkArea) overlaps the
+    /// pixels, matching the title-strip grab size in WindowGeometry) overlaps the
     /// work area, otherwise clamped fully inside it via ShellViewModel.ClampToWorkArea.
     /// </summary>
     internal static RectInt32 ClampFrameToWorkArea(RectInt32 frame, RectInt32 workArea)

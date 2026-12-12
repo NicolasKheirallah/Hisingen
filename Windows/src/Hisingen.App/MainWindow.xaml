@@ -133,7 +133,6 @@
                 Grid.Row="0"
                 MaxWidth="{StaticResource HisContentMaxWidth}"
                 Margin="32,16,32,0"
-                HorizontalAlignment="Center"
                 Spacing="8">
                 <Border
                     x:Name="OnboardingNotice"
@@ -149,6 +148,10 @@
                 <views:NoticeBanner
                     x:Name="ShellNoticeBanner"
                     Visibility="Collapsed" />
+                <!-- Marks the edge the page scrolls under, so the banner reads as a band, not a floating card. -->
+                <Rectangle
+                    Style="{StaticResource HisHairline}"
+                    Visibility="{Binding Visibility, ElementName=ShellNoticeBanner}" />
 
                 <!-- Command outcomes stay visible even when the control tile is off screen. -->
                 <Border

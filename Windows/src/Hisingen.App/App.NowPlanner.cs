@@ -152,9 +152,12 @@ public sealed partial class App
                 : [];
 
         var combined = RetainDay(0).Concat(RetainDay(1)).OrderBy(slot => slot.Start).ToArray();
+        // Today's series always exists, so an empty one is a failed fetch. Tomorrow's is
+        // legitimately empty until the early afternoon.
+        var checkedAt = EnergyFreshness.CheckedStamp(now, TimeSpan.FromMinutes(60), slots[0].Count > 0);
         if (combined.Length > 0 || recheck?.Zone != zone)
         {
-            spotPrices = new(zone, now, combined);
+            spotPrices = new(zone, checkedAt, combined);
             if (combined.Length > 0)
             {
                 PersistEnergyPrices(EnergyPriceKinds.SwedishSpot, zone.Trim(), "SEK", now,
@@ -164,7 +167,7 @@ public sealed partial class App
         }
         else
         {
-            spotPrices = recheck with { CheckedAt = now };
+            spotPrices = recheck with { CheckedAt = checkedAt };
         }
     }
 
@@ -205,7 +208,10 @@ public sealed partial class App
         }
         else if (recheck is { } cached && cached.Zone == zone.RawValue())
         {
-            europeanSpotPrices = cached with { CheckedAt = now };
+            europeanSpotPrices = cached with
+            {
+                CheckedAt = EnergyFreshness.CheckedStamp(now, TimeSpan.FromMinutes(60), succeeded: false)
+            };
         }
     }
 

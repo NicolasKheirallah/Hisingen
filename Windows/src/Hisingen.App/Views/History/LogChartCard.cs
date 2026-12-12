@@ -52,6 +52,7 @@ public sealed class LogChartCard : StackPanel
         tableScroller.Visibility = Visibility.Collapsed;
         tableButton.Style = ResolveStyle("HisTextButtonStyle");
         tableButton.HorizontalAlignment = HorizontalAlignment.Left;
+        tableButton.Padding = new Thickness(0, 4, 0, 4);
         SetTableMode(false);
         tableButton.Click += (_, _) => SetTableMode(tableScroller.Visibility == Visibility.Collapsed);
 

@@ -57,7 +57,7 @@ public sealed class HomeAssistantPlanServiceTests
         Assert.AreEqual(new DateTimeOffset(2026, 11, 16, 17, 0, 0, TimeSpan.Zero), status.Deadline);
         Assert.AreEqual(1, status.Windows.Count);
         Assert.AreEqual(0.55, status.Windows[0].AveragePricePerKwh ?? -1, 1e-9);
-        Assert.AreEqual(1.2, status.DeliveredKwh, 1e-9);
+        Assert.AreEqual(1.2, status.DeliveredKwh!.Value, 1e-9);
         Assert.AreEqual(11.3, status.RemainingKwh ?? -1, 1e-9);
         Assert.AreEqual(7.4, status.RateKw ?? -1, 1e-9);
         Assert.AreEqual(6.2, status.EstimatedCost ?? -1, 1e-9);

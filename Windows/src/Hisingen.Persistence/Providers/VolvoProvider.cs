@@ -95,7 +95,11 @@ public sealed class VolvoDiscoveryException(int statusCode, string message) : Ex
 }
 
 /// <summary>No usable grant remains for the account; only a new sign-in recovers.</summary>
-public sealed class VolvoSignInRequiredException() : Exception("The Volvo sign-in has expired. Sign in again.");
+public sealed class VolvoSignInRequiredException()
+    : Exception("The Volvo sign-in has expired. Sign in again."), ISignInFailure
+{
+    public bool RequiresSignIn => true;
+}
 
 /// <summary>
 /// A command grant rotated on the provider, but the replacement could not be made durable.

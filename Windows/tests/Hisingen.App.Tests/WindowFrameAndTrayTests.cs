@@ -20,10 +20,10 @@ public sealed class WindowFrameAndTrayTests
     [TestMethod]
     public void FullyOffScreenWindowNeedsRelocation()
     {
-        Assert.IsTrue(MainWindow.NeedsRelocationToWorkArea(
-            new ShellRect(-5000, 100, 2400, 1500), PrimaryWork));
-        Assert.IsTrue(MainWindow.NeedsRelocationToWorkArea(
-            new ShellRect(100, -1600, 1100, 720), PrimaryWork));
+        Assert.IsTrue(MainWindow.NeedsRelocation(
+            new ShellRect(-5000, 100, 2400, 1500), new[] { PrimaryWork }));
+        Assert.IsTrue(MainWindow.NeedsRelocation(
+            new ShellRect(100, -1600, 1100, 720), new[] { PrimaryWork }));
     }
 
     [TestMethod]
@@ -31,50 +31,51 @@ public sealed class WindowFrameAndTrayTests
     {
         // Parked half off the left edge: most of the window is reachable, so a hide/show
         // cycle must not yank it back.
-        Assert.IsFalse(MainWindow.NeedsRelocationToWorkArea(
-            new ShellRect(-510, 83, 2400, 1500), PrimaryWork));
-        Assert.IsFalse(MainWindow.NeedsRelocationToWorkArea(
-            new ShellRect(100, 100, 1100, 720), PrimaryWork));
+        Assert.IsFalse(MainWindow.NeedsRelocation(
+            new ShellRect(-510, 83, 2400, 1500), new[] { PrimaryWork }));
+        Assert.IsFalse(MainWindow.NeedsRelocation(
+            new ShellRect(100, 100, 1100, 720), new[] { PrimaryWork }));
     }
 
     [TestMethod]
     public void TitleBarSliverStillNeedsRelocation()
     {
         // Only 40 px visible: not grabbable, so the window counts as stranded.
-        Assert.IsTrue(MainWindow.NeedsRelocationToWorkArea(
-            new ShellRect(-2360, 100, 2400, 1500), PrimaryWork));
-        Assert.IsTrue(MainWindow.NeedsRelocationToWorkArea(
-            new ShellRect(100, 2060, 1100, 720), PrimaryWork));
+        Assert.IsTrue(MainWindow.NeedsRelocation(
+            new ShellRect(-2360, 100, 2400, 1500), new[] { PrimaryWork }));
+        Assert.IsTrue(MainWindow.NeedsRelocation(
+            new ShellRect(100, 2060, 1100, 720), new[] { PrimaryWork }));
     }
 
     [TestMethod]
     public void NegativeCoordinateMonitorIsAValidHome()
     {
         var leftWork = new ShellRect(-3840, 0, 3840, 2088);
-        Assert.IsFalse(MainWindow.NeedsRelocationToWorkArea(
-            new ShellRect(-3700, 100, 1100, 720), leftWork));
-        Assert.IsTrue(MainWindow.NeedsRelocationToWorkArea(
-            new ShellRect(-3700, 100, 1100, 720), PrimaryWork));
+        Assert.IsFalse(MainWindow.NeedsRelocation(
+            new ShellRect(-3700, 100, 1100, 720), new[] { leftWork }));
+        Assert.IsTrue(MainWindow.NeedsRelocation(
+            new ShellRect(-3700, 100, 1100, 720), new[] { PrimaryWork }));
     }
 
     [TestMethod]
     public void DegenerateInputsNeverRelocate()
     {
-        Assert.IsFalse(MainWindow.NeedsRelocationToWorkArea(
-            new ShellRect(-5000, 100, 2400, 1500), new ShellRect(0, 0, 0, 0)));
-        Assert.IsFalse(MainWindow.NeedsRelocationToWorkArea(
-            new ShellRect(-5000, 100, 0, 1500), PrimaryWork));
+        Assert.IsFalse(MainWindow.NeedsRelocation(
+            new ShellRect(-5000, 100, 2400, 1500), new[] { new ShellRect(0, 0, 0, 0) }));
+        Assert.IsFalse(MainWindow.NeedsRelocation(
+            new ShellRect(-5000, 100, 0, 1500), new[] { PrimaryWork }));
     }
 
     [TestMethod]
     public void SavedFrameScalesWithDpiRatio()
     {
         var frame = new ShellRect(-510, 83, 2400, 1500);
-        Assert.AreEqual(new ShellRect(-1020, 166, 4800, 3000),
+        // The size follows the scale; the position stays in monitor coordinates.
+        Assert.AreEqual(new ShellRect(-510, 83, 4800, 3000),
             MainWindow.ScaleSavedFrameForDpi(frame, 96, 192));
         Assert.AreEqual(frame,
-            MainWindow.ScaleSavedFrameForDpi(new ShellRect(-1020, 166, 4800, 3000), 192, 96));
-        Assert.AreEqual(new ShellRect(150, 150, 1500, 1050),
+            MainWindow.ScaleSavedFrameForDpi(new ShellRect(-510, 83, 4800, 3000), 192, 96));
+        Assert.AreEqual(new ShellRect(100, 100, 1500, 1050),
             MainWindow.ScaleSavedFrameForDpi(new ShellRect(100, 100, 1000, 700), 96, 144));
     }
 
@@ -215,14 +216,14 @@ public sealed class WindowFrameAndTrayTests
     }
 
     [TestMethod]
-    public void MinimumTrackHeightIsCappedAtTheWorkHeight()
+    public void MinimumTrackSideIsCappedAtTheWorkArea()
     {
-        Assert.AreEqual(400, MainWindow.MinimumTrackHeightDip(560, 400));
-        Assert.AreEqual(560, MainWindow.MinimumTrackHeightDip(560, 560));
-        Assert.AreEqual(560, MainWindow.MinimumTrackHeightDip(560, 900));
+        Assert.AreEqual(400, MainWindow.MinimumTrackDip(560, 400));
+        Assert.AreEqual(560, MainWindow.MinimumTrackDip(560, 560));
+        Assert.AreEqual(560, MainWindow.MinimumTrackDip(560, 900));
         // A failed monitor probe reports no work height and keeps the minimum.
-        Assert.AreEqual(560, MainWindow.MinimumTrackHeightDip(560, 0));
-        Assert.AreEqual(560, MainWindow.MinimumTrackHeightDip(560, -5));
+        Assert.AreEqual(560, MainWindow.MinimumTrackDip(560, 0));
+        Assert.AreEqual(560, MainWindow.MinimumTrackDip(560, -5));
     }
 
     [TestMethod]

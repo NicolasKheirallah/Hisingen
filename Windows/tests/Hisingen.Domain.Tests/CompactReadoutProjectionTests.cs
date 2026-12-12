@@ -150,11 +150,45 @@ public sealed class CompactReadoutProjectionTests
     }
 
     [TestMethod]
+    public void LastKnownTimeIsWhenTheCarReportedNotWhenItWasChecked()
+    {
+        var reported = new DateTimeOffset(2026, 11, 30, 6, 0, 0, TimeSpan.Zero);
+        var checkedAt = reported.AddHours(5);
+        var readouts = CompactReadoutProjection.Project(new CompactVehicleReading(
+            50d, DomainChargingState.Idle, 80d, null, CheckedAt: checkedAt, IsStale: true,
+            Zone: PlusOne, ReportedAt: reported, Now: checkedAt));
+
+        Assert.AreEqual("07:00", readouts.CheckedAtClock);
+    }
+
+    [TestMethod]
+    public void LastKnownTimeCarriesTheDateWhenItIsNotToday()
+    {
+        var reported = new DateTimeOffset(2026, 11, 30, 6, 0, 0, TimeSpan.Zero);
+        var readouts = CompactReadoutProjection.Project(new CompactVehicleReading(
+            50d, DomainChargingState.Idle, 80d, null, IsCached: true,
+            Zone: PlusOne, ReportedAt: reported, Now: reported.AddDays(2)));
+
+        StringAssert.StartsWith(readouts.CheckedAtClock, "30 ");
+        StringAssert.EndsWith(readouts.CheckedAtClock, "07:00");
+    }
+
+    [TestMethod]
+    public void LastKnownTimeIsAbsentWhenTheCarGaveNone()
+    {
+        var readouts = CompactReadoutProjection.Project(new CompactVehicleReading(
+            50d, DomainChargingState.Idle, 80d, null,
+            CheckedAt: new DateTimeOffset(2026, 11, 30, 11, 0, 0, TimeSpan.Zero), IsCached: true));
+
+        Assert.IsNull(readouts.CheckedAtClock);
+    }
+
+    [TestMethod]
     public void TimesFollowReaderZoneAndClockCycle()
     {
         var utcReading = new DateTimeOffset(2026, 11, 30, 18, 5, 0, TimeSpan.Zero);
         var twelve = CompactReadoutProjection.Project(new CompactVehicleReading(
-            50d, DomainChargingState.Idle, 80d, null, CheckedAt: utcReading, IsOffline: true,
+            50d, DomainChargingState.Idle, 80d, null, CheckedAt: utcReading, ReportedAt: utcReading, IsOffline: true,
             NextDeparture: utcReading, Clock: ClockCycle.TwelveHour, Zone: PlusOne));
         var twentyFour = CompactReadoutProjection.Project(new CompactVehicleReading(
             50d, DomainChargingState.Idle, 80d, null, CheckedAt: utcReading, NextDeparture: utcReading,

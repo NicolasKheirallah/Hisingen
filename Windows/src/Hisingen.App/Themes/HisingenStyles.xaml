@@ -109,6 +109,10 @@
             <StaticResource x:Key="RadioButtonCheckGlyphFillPressed" ResourceKey="HisingenCanvasBrush" />
             <StaticResource x:Key="ProgressBarForeground" ResourceKey="HisingenInkBrush" />
             <StaticResource x:Key="ProgressRingForegroundThemeBrush" ResourceKey="HisingenInkBrush" />
+            <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="Transparent" />
+            <SolidColorBrush x:Key="ExpanderContentBackground" Color="Transparent" />
+            <Thickness x:Key="ExpanderHeaderBorderThickness">0,0,0,1</Thickness>
+            <Thickness x:Key="ExpanderContentDownBorderThickness">0,0,0,1</Thickness>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Default">
             <SolidColorBrush x:Key="HisingenCanvasBrush" Color="#FF000000" />
@@ -204,6 +208,10 @@
             <StaticResource x:Key="RadioButtonCheckGlyphFillPressed" ResourceKey="HisingenCanvasBrush" />
             <StaticResource x:Key="ProgressBarForeground" ResourceKey="HisingenInkBrush" />
             <StaticResource x:Key="ProgressRingForegroundThemeBrush" ResourceKey="HisingenInkBrush" />
+            <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="Transparent" />
+            <SolidColorBrush x:Key="ExpanderContentBackground" Color="Transparent" />
+            <Thickness x:Key="ExpanderHeaderBorderThickness">0,0,0,1</Thickness>
+            <Thickness x:Key="ExpanderContentDownBorderThickness">0,0,0,1</Thickness>
         </ResourceDictionary>
         <ResourceDictionary x:Key="HighContrast">
             <SolidColorBrush x:Key="HisingenCanvasBrush" Color="{ThemeResource SystemColorWindowColor}" />
@@ -237,6 +245,22 @@
     <x:Double x:Key="HisContentMaxWidth">760</x:Double>
 
     <!-- Type ramp. Segoe UI Variable comes from the system default font; never set FontFamily. -->
+    <!-- Selects are text over one ink rule on every page, as Settings draws them. -->
+    <Style TargetType="ComboBox" BasedOn="{StaticResource DefaultComboBoxStyle}">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="{ThemeResource HisingenInkBrush}" />
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
+        <Setter Property="CornerRadius" Value="0" />
+        <Setter Property="Padding" Value="0,6,0,6" />
+        <Setter Property="UseSystemFocusVisuals" Value="True" />
+    </Style>
+
+    <!-- Disclosures are flat rows that span their section, not a floating fixed-width box. -->
+    <Style TargetType="Expander" BasedOn="{StaticResource DefaultExpanderStyle}">
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+
     <Style x:Key="HisDisplayFigureTextStyle" TargetType="TextBlock">
         <Setter Property="FontSize" Value="44" />
         <Setter Property="FontWeight" Value="Normal" />

@@ -11,8 +11,10 @@
             <Setter Property="FontSize" Value="64" />
             <Setter Property="LineHeight" Value="72" />
         </Style>
-        <!-- Missing readings read as a muted dash in the same style as the value they stand in for. -->
+        <!-- Missing readings read as a muted dash. The departure dash is set smaller than the time it
+             stands in for (at 64 DIP it draws as a grey slab) and keeps the same line box. -->
         <Style x:Key="PlanMutedDepartureStyle" TargetType="TextBlock" BasedOn="{StaticResource PlanDepartureTimeStyle}">
+            <Setter Property="FontSize" Value="32" />
             <Setter Property="Foreground" Value="{ThemeResource HisingenMutedBrush}" />
         </Style>
         <Style x:Key="PlanMutedDisplayStyle" TargetType="TextBlock" BasedOn="{StaticResource HisDisplayFigureTextStyle}">

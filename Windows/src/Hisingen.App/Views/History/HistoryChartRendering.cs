@@ -233,6 +233,67 @@ internal static class HistoryChartRendering
         return ticks.Distinct().ToArray();
     }
 
+    /// <summary>
+    /// Drops the empty decimals round axis ticks carry ("60000,0 km"), but only when no tick has a
+    /// real fraction, so one axis keeps one precision.
+    /// </summary>
+    public static IReadOnlyList<string> TrimZeroDecimals(IReadOnlyList<string> labels, string separator)
+    {
+        ArgumentNullException.ThrowIfNull(labels);
+        if (string.IsNullOrEmpty(separator))
+        {
+            return labels;
+        }
+
+        var mark = System.Text.RegularExpressions.Regex.Escape(separator);
+        var fraction = new System.Text.RegularExpressions.Regex(@"(?<=\d)" + mark + @"(\d+)");
+        if (labels.Any(label => fraction.Matches(label).Any(match => match.Groups[1].Value.Trim('0').Length > 0)))
+        {
+            return labels;
+        }
+
+        return labels.Select(label => fraction.Replace(label, string.Empty)).ToArray();
+    }
+
+    /// <summary>
+    /// The tick indexes worth labelling. Both ends are always kept; an interior label is kept
+    /// only when its text differs from the previous kept one and from the last, and it sits at
+    /// least <paramref name="minimumGap"/> pixels from both.
+    /// </summary>
+    public static IReadOnlyList<int> VisibleAxisLabels(
+        IReadOnlyList<double> positions,
+        IReadOnlyList<string> texts,
+        double minimumGap)
+    {
+        ArgumentNullException.ThrowIfNull(positions);
+        ArgumentNullException.ThrowIfNull(texts);
+        var last = Math.Min(positions.Count, texts.Count) - 1;
+        if (last < 0)
+        {
+            return Array.Empty<int>();
+        }
+
+        var shown = new List<int> { 0 };
+        for (var index = 1; index < last; index++)
+        {
+            var previous = shown[^1];
+            if (texts[index] != texts[previous]
+                && texts[index] != texts[last]
+                && Math.Abs(positions[index] - positions[previous]) >= minimumGap
+                && Math.Abs(positions[last] - positions[index]) >= minimumGap)
+            {
+                shown.Add(index);
+            }
+        }
+
+        if (last > 0)
+        {
+            shown.Add(last);
+        }
+
+        return shown;
+    }
+
     public static IReadOnlyList<double> TimeTicks(double maximum, int targetIntervals)
     {
         if (!double.IsFinite(maximum) || maximum <= 0)
@@ -472,6 +533,16 @@ internal static class HistoryChartRendering
         double.IsFinite(spanDays) && spanDays >= 0 && spanDays < 1;
 
     /// <summary>
+    /// The reader's home zone, set by the Log page. Stored readings carry UTC offsets, so charts
+    /// convert before printing a time, matching the lists beside them.
+    /// </summary>
+    public static TimeZoneInfo? DisplayZone { get; set; }
+
+    /// <summary>An instant in the given zone; unchanged when there is none.</summary>
+    public static DateTimeOffset InZone(DateTimeOffset instant, TimeZoneInfo? zone) =>
+        zone is null ? instant : TimeZoneInfo.ConvertTime(instant, zone);
+
+    /// <summary>
     /// One label of a day-based time axis: time of day when the whole span fits inside a day,
     /// the date otherwise. The caller picks the span once from its plotted range so every tick
     /// uses the same granularity.
@@ -481,7 +552,7 @@ internal static class HistoryChartRendering
         double days,
         double spanDays,
         IFormatProvider provider) =>
-        origin.AddDays(days).ToString(
+        InZone(origin.AddDays(days), DisplayZone).ToString(
             UsesTimeOfDayAxisLabels(spanDays) ? "HH:mm" : "d MMM",
             provider);
 

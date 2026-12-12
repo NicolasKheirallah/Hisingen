@@ -3,7 +3,6 @@ using Hisingen.App.Views.Settings;
 using Hisingen.Domain;
 using Hisingen.Persistence.Preferences;
 using Hisingen.Persistence.Refresh;
-using Microsoft.UI.Windowing;
 using Windows.Graphics;
 
 namespace Hisingen.App.Platform;
@@ -19,14 +18,15 @@ internal sealed class CompactPanelController
     private readonly ShellViewModel shell;
     private readonly Func<int> dpi;
     private readonly Func<ShellRect> workArea;
-    private readonly CompactPanelWindow panel;
+    private readonly ICompactPanel panel;
     private readonly Action showExpanded;
     private readonly Action hideExpanded;
     private readonly PreferencesStore? preferences;
     private ShellPoint lastAnchor;
     private ShellRect lastIconBounds;
     private bool hasAnchor;
-    private bool expandedBeforeCompact;
+    private readonly CompactReturnPolicy returnPolicy = new();
+    private bool quietReturn;
     private ShellSurface lastSurface = ShellSurface.Hidden;
     private FloatingChargingPanel? floating;
 
@@ -34,7 +34,7 @@ internal sealed class CompactPanelController
         ShellViewModel shell,
         Func<int> dpi,
         Func<ShellRect> workArea,
-        CompactPanelWindow panel,
+        ICompactPanel panel,
         Action showExpanded,
         Action hideExpanded,
         PreferencesStore? preferences = null)
@@ -114,6 +114,17 @@ internal sealed class CompactPanelController
 
     public ShellViewModel Shell => shell;
 
+    /// <summary>Whether the main window is on screen now (visible and not minimized). Without it
+    /// the shell state alone decides.</summary>
+    public Func<bool>? ExpandedOnScreen { get; set; }
+
+    /// <summary>Shows the main window again after the panel closed, without navigating. The flag
+    /// is false when the reader is busy elsewhere and focus must stay there.</summary>
+    public Action<bool>? ReturnToExpanded { get; set; }
+
+    /// <summary>The tray icon's current position, used when no click supplied one.</summary>
+    public Func<(ShellPoint Anchor, ShellRect Icon)?>? TrayAnchorProbe { get; set; }
+
     /// <summary>The attached floating panel, if the host supplied one.</summary>
     public FloatingChargingPanel? FloatingPanel => floating;
 
@@ -123,8 +134,17 @@ internal sealed class CompactPanelController
         return Apply(shell.Toggle());
     }
 
-    /// <summary>Keyboard shortcut path: reuse the last tray anchor when there is no click point.</summary>
-    public bool ToggleFromShortcut() => Apply(shell.Toggle());
+    /// <summary>Keyboard shortcut path: anchor at the tray icon when its position can be read,
+    /// else at the last click.</summary>
+    public bool ToggleFromShortcut()
+    {
+        if (TrayAnchorProbe?.Invoke() is { } tray)
+        {
+            Remember(tray.Anchor, tray.Icon);
+        }
+
+        return Apply(shell.Toggle());
+    }
 
     public bool OpenCompact(ShellPoint anchor, ShellRect iconBounds)
     {
@@ -168,7 +188,8 @@ internal sealed class CompactPanelController
     /// surface or activation intervened.
     /// </summary>
     public bool ToggleDeferredIfUnchanged(
-        ShellPoint anchor, ShellRect iconBounds, DeferredToggleToken token)
+        ShellPoint anchor, ShellRect iconBounds, DeferredToggleToken token,
+        DateTimeOffset? clickedAt = null)
     {
         if (!TokenMatches(token, shell.Surface, shell.LastActivation))
         {
@@ -176,7 +197,7 @@ internal sealed class CompactPanelController
         }
 
         Remember(anchor, iconBounds);
-        return Apply(shell.Toggle());
+        return Apply(shell.Toggle(clickedAt));
     }
 
     internal static bool TokenMatches(
@@ -187,14 +208,42 @@ internal sealed class CompactPanelController
 
     public bool Close() => Apply(shell.Close());
 
-    public bool OnFocusLost() => Apply(shell.OnFocusLost());
+    public bool OnFocusLost() => ApplyQuietly(shell.OnFocusLost);
 
     public bool OnEscape() => Apply(shell.OnEscape());
 
     public bool OnExplorerRestart()
     {
         hasAnchor = false;
-        return Apply(shell.RecreateTrayAfterExplorerRestart());
+        return ApplyQuietly(shell.RecreateTrayAfterExplorerRestart);
+    }
+
+    /// <summary>The main window closed to the tray; a later panel close must not bring it back.</summary>
+    public void NotifyExpandedHidden()
+    {
+        if (shell.NotifyExpandedHidden())
+        {
+            returnPolicy.Reset();
+            lastSurface = shell.Surface;
+        }
+    }
+
+    /// <summary>
+    /// A monitor, resolution, scale or taskbar change: the remembered anchor is stale, so the
+    /// transient panel closes and the floating readout is pulled back on screen.
+    /// </summary>
+    public void OnDisplayChanged()
+    {
+        hasAnchor = false;
+        OnFocusLost();
+        floating?.Reclamp();
+    }
+
+    /// <summary>Quit: close the panel without bringing the main window back first.</summary>
+    public void Shutdown()
+    {
+        returnPolicy.Reset();
+        Close();
     }
 
     public void SetReducedMotion(bool reduced)
@@ -231,21 +280,8 @@ internal sealed class CompactPanelController
         }
     }
 
-    /// <summary>Enables or disables auto-show and supplies where to place the window on first show.</summary>
-    public void SetFloatingAutoShow(bool enabled, RectInt32? defaultFrame = null)
-    {
-        if (floating is null)
-        {
-            return;
-        }
-
-        if (defaultFrame is { } frame)
-        {
-            floating.SetDefaultFrame(frame);
-        }
-
-        floating.SetAutoShowEnabled(enabled);
-    }
+    /// <summary>Enables or disables auto-show.</summary>
+    public void SetFloatingAutoShow(bool enabled) => floating?.SetAutoShowEnabled(enabled);
 
     /// <summary>
     /// Host-reported charging state. When auto-show is on, a true value shows the floating panel
@@ -303,6 +339,19 @@ internal sealed class CompactPanelController
         OnFocusLost();
     }
 
+    private bool ApplyQuietly(Func<bool> transition)
+    {
+        quietReturn = true;
+        try
+        {
+            return Apply(transition());
+        }
+        finally
+        {
+            quietReturn = false;
+        }
+    }
+
     private bool Apply(bool changed)
     {
         if (!changed)
@@ -313,44 +362,41 @@ internal sealed class CompactPanelController
         var previous = lastSurface;
         if (shell.CompactVisible)
         {
-            expandedBeforeCompact = expandedBeforeCompact || previous == ShellSurface.Expanded;
-            hideExpanded();
-            var (widthDip, heightDip) = CompactSize();
-            ShellRect bounds;
-            if (hasAnchor)
+            // Read before hiding. A minimized window is left in the taskbar, not hidden.
+            var onScreen = previous != ShellSurface.Compact
+                && (ExpandedOnScreen?.Invoke() ?? previous == ShellSurface.Expanded);
+            returnPolicy.CompactOpened(onScreen);
+            if (onScreen)
             {
-                var point = new PointInt32(lastAnchor.X, lastAnchor.Y);
-                var display = DisplayArea.GetFromPoint(point, DisplayAreaFallback.Nearest);
-                var work = display.WorkArea;
-                var outer = display.OuterBounds;
-                var area = new ShellRect(outer.X + work.X, outer.Y + work.Y, work.Width, work.Height);
-                var anchorDpi = TrayIcon.GetAnchorDpi(point, WinRT.Interop.WindowNative.GetWindowHandle(panel));
-                bounds = ShellViewModel.CompactBounds(lastAnchor, lastIconBounds, area, anchorDpi, widthDip, heightDip);
+                hideExpanded();
             }
-            else
-            {
-                bounds = ShellViewModel.DefaultCompactBounds(workArea(), dpi(), widthDip, heightDip);
-            }
-            panel.ShowNear(new RectInt32(bounds.X, bounds.Y, bounds.Width, bounds.Height));
+
+            ShowCompact();
         }
         else if (shell.ExpandedVisible)
         {
-            expandedBeforeCompact = false;
+            returnPolicy.Reset();
             panel.HidePanel();
             showExpanded();
         }
         else
         {
             panel.HidePanel();
-            if (expandedBeforeCompact)
+            if (returnPolicy.Take())
             {
                 // The compact panel was opened over the main window. Closing it returns the
                 // reader to where they were instead of leaving both surfaces hidden.
-                expandedBeforeCompact = false;
-                shell.OpenExpanded();
-                showExpanded();
+                shell.RestoreExpanded();
+                if (ReturnToExpanded is { } restore)
+                {
+                    restore(!quietReturn);
+                }
+                else
+                {
+                    showExpanded();
+                }
             }
-            else
+            else if (previous == ShellSurface.Expanded)
             {
                 hideExpanded();
             }
@@ -358,6 +404,15 @@ internal sealed class CompactPanelController
 
         lastSurface = shell.Surface;
         return true;
+    }
+
+    private void ShowCompact()
+    {
+        var (widthDip, heightDip) = CompactSize();
+        var bounds = hasAnchor && MonitorProbe.TryAt(lastAnchor.X, lastAnchor.Y, out var work, out var anchorDpi)
+            ? ShellViewModel.CompactBounds(lastAnchor, lastIconBounds, work, anchorDpi, widthDip, heightDip)
+            : ShellViewModel.DefaultCompactBounds(workArea(), dpi(), widthDip, heightDip);
+        panel.ShowNear(new RectInt32(bounds.X, bounds.Y, bounds.Width, bounds.Height));
     }
 
     private (int Width, int Height) CompactSize()

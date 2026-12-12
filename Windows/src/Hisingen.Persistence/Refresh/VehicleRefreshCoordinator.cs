@@ -33,6 +33,12 @@ public readonly record struct ReadingSnapshot(
         new Dictionary<string, string>(StringComparer.Ordinal);
 }
 
+/// <summary>A provider failure that can say whether only a new sign-in recovers.</summary>
+public interface ISignInFailure
+{
+    bool RequiresSignIn { get; }
+}
+
 public readonly record struct CachedReading(
     RefreshStatus Status,
     ReadingSnapshot? Snapshot,
@@ -40,6 +46,9 @@ public readonly record struct CachedReading(
     long Generation)
 {
     public DateTimeOffset? RetryAt { get; init; }
+
+    /// <summary>The last attempt failed because the grant is gone; retrying cannot recover.</summary>
+    public bool RequiresSignIn { get; init; }
 }
 
 /// <summary>
@@ -342,7 +351,8 @@ public sealed class VehicleRefreshCoordinator
             {
             }
 
-            return RetainAfterFailure(scope, null, capture, entryAtCapture);
+            return RetainAfterFailure(scope, null, capture, entryAtCapture,
+                exception is ISignInFailure { RequiresSignIn: true });
         }
         finally
         {
@@ -363,7 +373,8 @@ public sealed class VehicleRefreshCoordinator
     // concurrent successful refresh apart from the entry this failure is retaining: a raced
     // Fresh/Partial entry is returned unchanged instead of being demoted to Stale here.
     private CachedReading RetainAfterFailure(
-        TripHistoryScope scope, DateTimeOffset? retryAt, long capture, CachedReading? entryAtCapture)
+        TripHistoryScope scope, DateTimeOffset? retryAt, long capture, CachedReading? entryAtCapture,
+        bool requiresSignIn = false)
     {
         lock (gate)
         {
@@ -378,7 +389,8 @@ public sealed class VehicleRefreshCoordinator
                 {
                     Status = RefreshStatus.Stale,
                     Generation = generation,
-                    RetryAt = retryAt
+                    RetryAt = retryAt,
+                    RequiresSignIn = requiresSignIn
                 };
                 cache[scope] = retained;
                 return retained;
@@ -409,7 +421,8 @@ public sealed class VehicleRefreshCoordinator
                 {
                     Status = RefreshStatus.Stale,
                     Generation = generation,
-                    RetryAt = retryAt
+                    RetryAt = retryAt,
+                    RequiresSignIn = requiresSignIn
                 };
                 cache[scope] = retained;
                 return retained;
@@ -422,7 +435,8 @@ public sealed class VehicleRefreshCoordinator
                 // Keep only the failure marker; never store the restored reading.
                 var failed = new CachedReading(RefreshStatus.Failed, null, now(), generation)
                 {
-                    RetryAt = retryAt
+                    RetryAt = retryAt,
+                    RequiresSignIn = requiresSignIn
                 };
                 cache[scope] = failed;
                 return failed;
@@ -431,7 +445,7 @@ public sealed class VehicleRefreshCoordinator
             var result = restored is { } snapshot
                 ? new CachedReading(RefreshStatus.Stale, snapshot, snapshot.FetchedAt, generation)
                 : new CachedReading(RefreshStatus.Failed, null, now(), generation);
-            result = result with { RetryAt = retryAt };
+            result = result with { RetryAt = retryAt, RequiresSignIn = requiresSignIn };
             cache[scope] = result;
             return result;
         }

@@ -79,7 +79,8 @@ public sealed partial class App
                     controller.ToggleDeferredIfUnchanged(
                         new ShellPoint(anchor.Point.X, anchor.Point.Y),
                         new ShellRect(anchor.Bounds.X, anchor.Bounds.Y, anchor.Bounds.Width, anchor.Bounds.Height),
-                        captured);
+                        captured,
+                        anchor.ClickedAt);
                 }
             });
         };

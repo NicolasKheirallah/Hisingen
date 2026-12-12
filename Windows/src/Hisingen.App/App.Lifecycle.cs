@@ -50,12 +50,6 @@ public sealed partial class App
         recoveryWindow?.Activate();
     }
 
-    private void ShowExpandedSurface()
-    {
-        compactPanel?.HidePanel();
-        window?.ShowExpanded();
-    }
-
     private void HideExpandedSurface()
     {
         taskbarProgress?.Clear();
@@ -87,7 +81,7 @@ public sealed partial class App
             taskbarProgress = null;
             powerWatcher?.Dispose();
             powerWatcher = null;
-            panelController?.Close();
+            panelController?.Shutdown();
             compactPanel?.HidePanel();
             // The frame debounce may not have fired yet; write it now (never-throw, and the
             // previously saved frame stays valid if the write fails).
@@ -162,6 +156,15 @@ public sealed partial class App
         SetDisplaySleeping(powerWatcher?.DisplaySleeping == true);
         UpdateKeepAwake();
         plannerController?.VehicleStateDidUpdate();
+        // Docking, lid and remote-session changes often happen while asleep or locked.
+        OnDisplayChanged();
+    });
+
+    /// <summary>Monitors, scale or work area changed: nothing may stay off screen.</summary>
+    private void OnDisplayChanged() => TryRun("display-changed", () =>
+    {
+        panelController?.OnDisplayChanged();
+        window?.EnsureWindowOnScreen();
     });
 
     private void SetDisplaySleeping(bool sleeping)

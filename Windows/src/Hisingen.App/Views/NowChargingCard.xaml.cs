@@ -124,6 +124,10 @@ public sealed partial class NowChargingCard : UserControl
         // The glyph is text-weight: it takes the contrast-safe live text brush, the fills keep the accent.
         ChargingIcon.Foreground = isStale ? muted : isActive ? Brush("HisingenLiveTextBrush", Colors.Goldenrod) : ink;
         ProgressFill.Fill = current;
+        // The amber wash means energy is moving; at rest the tile is the neutral studio fill.
+        IconTile.Background = isActive && !isStale
+            ? Brush("HisingenLiveWashBrush", Colors.Transparent)
+            : Brush("HisingenStudioBrush", Colors.Transparent);
         SyncPulse();
     }
 

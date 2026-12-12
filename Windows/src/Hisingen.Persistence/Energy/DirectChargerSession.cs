@@ -22,6 +22,12 @@ internal sealed class DirectChargerSession
     /// flight does not carry one that dies on the way.</summary>
     public static readonly TimeSpan RenewalMargin = TimeSpan.FromMinutes(2);
 
+    /// <summary>How long a refused sign-in is not repeated. Charger refreshes run every few
+    /// seconds to minutes, and repeating a wrong password that often locks vendor accounts.</summary>
+    public static readonly TimeSpan RefusedSignInBackoff = TimeSpan.FromMinutes(15);
+
+    public static readonly TimeSpan ThrottledSignInBackoff = TimeSpan.FromMinutes(5);
+
     private readonly Uri baseUrl;
     private readonly IPriceTransport transport;
     private readonly Func<DateTimeOffset> now;
@@ -29,6 +35,7 @@ internal sealed class DirectChargerSession
     private readonly SemaphoreSlim gate = new(1, 1);
     private string? token;
     private DateTimeOffset expiry;
+    private (DirectChargerFailure Failure, DateTimeOffset Until)? refusal;
 
     public DirectChargerSession(
         Uri baseUrl, IPriceTransport transport, Func<DateTimeOffset> now,
@@ -65,6 +72,7 @@ internal sealed class DirectChargerSession
     {
         token = null;
         expiry = default;
+        refusal = null;
     }
 
     private async Task<string> CurrentTokenAsync(CancellationToken cancellationToken)
@@ -83,13 +91,26 @@ internal sealed class DirectChargerSession
                 return raced;
             }
 
+            // The upper bound keeps a clock stepped backwards from extending the wait.
+            if (refusal is { } held2 && held2.Until > now() && held2.Until - now() <= RefusedSignInBackoff)
+            {
+                throw new DirectChargerException(held2.Failure);
+            }
+
             DirectChargerToken fresh;
             try
             {
                 fresh = await authenticate(cancellationToken).ConfigureAwait(false);
             }
-            catch (DirectChargerException)
+            catch (DirectChargerException error)
             {
+                TimeSpan? wait = error.Failure switch
+                {
+                    DirectChargerFailure.Unauthorized or DirectChargerFailure.Forbidden => RefusedSignInBackoff,
+                    DirectChargerFailure.RateLimited => ThrottledSignInBackoff,
+                    _ => null
+                };
+                refusal = wait is { } pause ? (error.Failure, now() + pause) : null;
                 throw;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -106,6 +127,7 @@ internal sealed class DirectChargerSession
                 throw new DirectChargerException(DirectChargerFailure.MalformedResponse);
             }
 
+            refusal = null;
             token = fresh.Value;
             var margin = TimeSpan.FromTicks(Math.Min(fresh.Lifetime.Ticks / 2, RenewalMargin.Ticks));
             expiry = now() + fresh.Lifetime - margin;

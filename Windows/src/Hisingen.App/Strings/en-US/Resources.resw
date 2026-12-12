@@ -253,7 +253,7 @@
     <value>Retry</value>
   </data>
   <data name="CommandReceiptRetryButton.AutomationProperties.HelpText" xml:space="preserve">
-    <value>Ask again through the host's command gate</value>
+    <value>Send the command again. You may be asked to confirm it.</value>
   </data>
   <data name="CommandReceiptRetryButton.AutomationProperties.Name" xml:space="preserve">
     <value>Retry command</value>
@@ -715,7 +715,7 @@
     <value>Open in Plan</value>
   </data>
   <data name="PlanAddSchedule.AutomationProperties.HelpText" xml:space="preserve">
-    <value>Adding a schedule is unavailable until a host wires command dispatch</value>
+    <value>Adding a schedule needs a signed-in car that accepts remote commands</value>
   </data>
   <data name="PlanAddSchedule.AutomationProperties.Name" xml:space="preserve">
     <value>Add schedule</value>
@@ -745,7 +745,7 @@
     <value>Cheapest charging window</value>
   </data>
   <data name="PlanDeleteAccept.AutomationProperties.HelpText" xml:space="preserve">
-    <value>Deleting is unavailable until a host wires command dispatch</value>
+    <value>Deleting needs a signed-in car that accepts remote commands</value>
   </data>
   <data name="PlanDeleteAccept.AutomationProperties.Name" xml:space="preserve">
     <value>Confirm delete</value>
@@ -811,7 +811,7 @@
     <value>Departure readiness</value>
   </data>
   <data name="PlanRetryButton.AutomationProperties.HelpText" xml:space="preserve">
-    <value>Retry is unavailable until a host wires command dispatch</value>
+    <value>Try again once a car is signed in</value>
   </data>
   <data name="PlanRetryButton.AutomationProperties.Name" xml:space="preserve">
     <value>Retry loading schedules</value>
@@ -844,10 +844,10 @@
     <value>Stop climate</value>
   </data>
   <data name="RemoteCommand.StartPreCleaning" xml:space="preserve">
-    <value>Start pre-cleaning</value>
+    <value>Start air cleaning</value>
   </data>
   <data name="RemoteCommand.StopPreCleaning" xml:space="preserve">
-    <value>Stop pre-cleaning</value>
+    <value>Stop air cleaning</value>
   </data>
   <data name="RemoteCommand.Lock" xml:space="preserve">
     <value>Lock</value>
@@ -889,13 +889,13 @@
     <value>Set amp limit</value>
   </data>
   <data name="RemoteCommand.StartChargingOverride" xml:space="preserve">
-    <value>Start charging override</value>
+    <value>Charge now</value>
   </data>
   <data name="RemoteCommand.StopChargingOverride" xml:space="preserve">
-    <value>Stop charging override</value>
+    <value>Stop charging</value>
   </data>
   <data name="RemoteCommand.SetGlobalChargeTimer" xml:space="preserve">
-    <value>Set global charge timer</value>
+    <value>Set charge timer</value>
   </data>
   <data name="RemoteCommand.SetClimateTimer" xml:space="preserve">
     <value>Set climate timer</value>
@@ -907,13 +907,13 @@
     <value>Schedule software update</value>
   </data>
   <data name="RemoteCommand.InstallOtaNow" xml:space="preserve">
-    <value>Install software update now</value>
+    <value>Install software now</value>
   </data>
   <data name="RemoteCommand.CancelOta" xml:space="preserve">
     <value>Cancel software update</value>
   </data>
   <data name="RemoteCommand.CreateChargeLocationAtCar" xml:space="preserve">
-    <value>Create charge location at car</value>
+    <value>Save current location</value>
   </data>
   <data name="RemoteCommand.UpdateChargeLocationAlias" xml:space="preserve">
     <value>Update charge location alias</value>
@@ -988,13 +988,13 @@
     <value>Callback URL</value>
   </data>
   <data name="SignInCallbackPasteBox.PlaceholderText" xml:space="preserve">
-    <value>Paste the redirect URL from your browser</value>
+    <value>Paste the address your browser ended on</value>
   </data>
   <data name="SignInCallbackPasteBox.AutomationProperties.Name" xml:space="preserve">
     <value>Callback URL</value>
   </data>
   <data name="SignInCallbackPasteBox.AutomationProperties.HelpText" xml:space="preserve">
-    <value>Paste the redirect URL your browser showed after sign-in.</value>
+    <value>After signing in, copy the address from your browser and paste it here.</value>
   </data>
   <data name="SignInCompleteButton.Content" xml:space="preserve">
     <value>Complete sign-in</value>
@@ -1153,10 +1153,10 @@
     <value>Cancel</value>
   </data>
   <data name="Account" xml:space="preserve">
-    <value>Account</value>
+    <value>Add a car in Account settings</value>
   </data>
   <data name="NowControlHelp.not-chosen" xml:space="preserve">
-    <value>Choose the setting in Car first. Nothing was sent.</value>
+    <value>Not in your chosen controls. Add it in Settings.</value>
   </data>
   <data name="NowControlHelp.unsupported" xml:space="preserve">
     <value>Not supported by this vehicle.</value>
@@ -1171,7 +1171,10 @@
     <value>This action needs a connected vehicle. Nothing was sent.</value>
   </data>
   <data name="PlanOwnerVerificationNeeded" xml:space="preserve">
-    <value>Confirm device ownership before sending this command.</value>
+    <value>Owner verification was not completed. Nothing was sent.</value>
+  </data>
+  <data name="AccountSignInRequired" xml:space="preserve">
+    <value>The sign-in has expired. Sign in again.</value>
   </data>
   <data name="NowPlannerMeasuredWallPower" xml:space="preserve">
     <value>Measured wall power</value>
@@ -1315,7 +1318,7 @@
     <value>Controls on Now</value>
   </data>
   <data name="PlanActionsUnavailable" xml:space="preserve">
-    <value>Actions wait for a host to wire CommandAuthority.</value>
+    <value>Remote commands are not set up for this car. Turn them on in Settings.</value>
   </data>
   <data name="PlanAddScheduleHelp" xml:space="preserve">
     <value>Create a new schedule</value>
@@ -1414,7 +1417,7 @@
     <value>/kWh</value>
   </data>
   <data name="PlanStateReason.NoSchedules" xml:space="preserve">
-    <value>None reported. A host may still apply a snapshot.</value>
+    <value>No schedules reported. Refresh to check again.</value>
   </data>
   <data name="PlanStatusLoading" xml:space="preserve">
     <value>Loading</value>
@@ -1633,10 +1636,10 @@
     <value>Charging follows the car's schedule. Resume is available after a remote charge override.</value>
   </data>
   <data name="OnboardingConnectUnavailable" xml:space="preserve">
-    <value>Connect unavailable until the host wires sign-in.</value>
+    <value>Sign-in could not start. Restart Hisingen and try again.</value>
   </data>
   <data name="OnboardingRemoteUnavailable" xml:space="preserve">
-    <value>Remote authorization unavailable until the host wires sign-in.</value>
+    <value>Remote command permission could not be requested. Restart Hisingen and try again.</value>
   </data>
   <data name="Cancel" xml:space="preserve">
     <value>Cancel</value>
@@ -2008,7 +2011,7 @@
     <value>Signing out removes the stored grants for every vehicle on this account.</value>
   </data>
   <data name="Settings.Account.ActionsUnavailable" xml:space="preserve">
-    <value>Account actions are not available in this build.</value>
+    <value>Account actions are unavailable right now. Restart Hisingen and try again.</value>
   </data>
   <data name="Settings.Account.Active" xml:space="preserve">
     <value>Active</value>
@@ -2026,7 +2029,7 @@
     <value>Client ID</value>
   </data>
   <data name="Settings.Account.ClientIdPlaceholder" xml:space="preserve">
-    <value>Provider client id</value>
+    <value>Client ID from the developer portal</value>
   </data>
   <data name="Settings.Account.ClientSecret" xml:space="preserve">
     <value>Client secret</value>
@@ -2035,25 +2038,25 @@
     <value>The credentials could not be saved. Nothing changed.</value>
   </data>
   <data name="Settings.Account.CredentialsIncomplete" xml:space="preserve">
-    <value>Enter the client id and secret. Volvo also needs its API key.</value>
+    <value>Enter the client ID and secret. Volvo also needs its API key.</value>
   </data>
   <data name="Settings.Account.CredentialsNotePolestar" xml:space="preserve">
-    <value>Polestar ID sign-in uses the interactive window. These developer keys are optional and only enable the Developer Portal data feed. They are stored with Windows DPAPI for this user and apply at the next launch.</value>
+    <value>Signing in with Polestar ID uses its own window. These developer keys are optional and only add the Developer Portal data. Windows encrypts them for your user account, and they apply the next time Hisingen starts.</value>
   </data>
   <data name="Settings.Account.CredentialsNoteVolvo" xml:space="preserve">
-    <value>Volvo Connected Vehicle needs a client id, client secret and API key. Values are stored with Windows DPAPI for this user and apply at the next launch.</value>
+    <value>Volvo Connected Vehicle needs a client ID, client secret and API key. Windows encrypts them for your user account, and they apply the next time Hisingen starts.</value>
   </data>
   <data name="Settings.Account.CredentialsSaved" xml:space="preserve">
     <value>Credentials saved. Restart Hisingen to apply them.</value>
   </data>
   <data name="Settings.Account.CredentialsUnavailable" xml:space="preserve">
-    <value>Protected credential storage is not available in this build.</value>
+    <value>Windows credential storage could not be opened. Restart Hisingen and try again.</value>
   </data>
   <data name="Settings.Account.EditCredentials" xml:space="preserve">
     <value>Edit credentials…</value>
   </data>
   <data name="Settings.Account.EditCredentialsHelp" xml:space="preserve">
-    <value>Store this provider's client id and secret for the next launch.</value>
+    <value>Save this car service's client ID and secret. They apply the next time Hisingen starts.</value>
   </data>
   <data name="Settings.Account.Failed" xml:space="preserve">
     <value>The account action could not be completed. Check its status before trying again.</value>
@@ -2065,7 +2068,7 @@
     <value>Connected</value>
   </data>
   <data name="Settings.Account.HealthProviderUnavailableDetail" xml:space="preserve">
-    <value>This provider is not available in this build.</value>
+    <value>This car service is not supported on Windows yet.</value>
   </data>
   <data name="Settings.Account.HealthProviderUnavailableTitle" xml:space="preserve">
     <value>Provider unavailable</value>
@@ -2083,7 +2086,7 @@
     <value>Sign-in required</value>
   </data>
   <data name="Settings.Account.HealthUnavailableDetail" xml:space="preserve">
-    <value>The host did not report a state for this account.</value>
+    <value>No status yet for this account. Use Test connection to check it.</value>
   </data>
   <data name="Settings.Account.HealthUnavailableTitle" xml:space="preserve">
     <value>Account status unavailable</value>
@@ -2119,7 +2122,7 @@
     <value>Use this account for the selected car.</value>
   </data>
   <data name="Settings.Account.SignInUnavailable" xml:space="preserve">
-    <value>Account sign-in is not available in this build.</value>
+    <value>Sign-in is unavailable right now. Restart Hisingen and try again.</value>
   </data>
   <data name="Settings.Account.SignOut" xml:space="preserve">
     <value>Sign out…</value>
@@ -2170,13 +2173,13 @@
     <value>The saved sign-in is no longer valid. Re-sign in and try again.</value>
   </data>
   <data name="Settings.Account.TestUnavailable" xml:space="preserve">
-    <value>Account testing is not available in this build.</value>
+    <value>The connection cannot be tested right now. Restart Hisingen and try again.</value>
   </data>
   <data name="Settings.Account.TestUnavailableNow" xml:space="preserve">
     <value>The provider could not be reached. The saved sign-in was kept.</value>
   </data>
   <data name="Settings.Account.Unavailable" xml:space="preserve">
-    <value>Account actions are not available in this build.</value>
+    <value>Account actions are unavailable right now. Restart Hisingen and try again.</value>
   </data>
   <data name="Settings.Account.Updating" xml:space="preserve">
     <value>Updating this account…</value>
@@ -2302,7 +2305,7 @@
     <value>Calendar preconditioning</value>
   </data>
   <data name="Settings.Automation.CalendarPreconditionNote" xml:space="preserve">
-    <value>Saved. A calendar reader must be wired for a rule to fire.</value>
+    <value>Saved. This rule needs calendar access before it can fire.</value>
   </data>
   <data name="Settings.Automation.Calendars" xml:space="preserve">
     <value>Calendars (none means every readable calendar)</value>
@@ -2512,10 +2515,10 @@
     <value>Run now…</value>
   </data>
   <data name="Settings.Automation.RunNowHelp" xml:space="preserve">
-    <value>Ask the host to dispatch this rule once.</value>
+    <value>Run this rule once now.</value>
   </data>
   <data name="Settings.Automation.RunUnavailable" xml:space="preserve">
-    <value>Running a rule is not available in this build.</value>
+    <value>Rules cannot be run right now. Restart Hisingen and try again.</value>
   </data>
   <data name="Settings.Automation.SaveRule" xml:space="preserve">
     <value>Save rule</value>
@@ -2737,7 +2740,7 @@
     <value>No diagnostic data is available.</value>
   </data>
   <data name="Settings.Diagnostics.NoLog" xml:space="preserve">
-    <value>No diagnostic log is available in this build.</value>
+    <value>The diagnostic log could not be opened.</value>
   </data>
   <data name="Settings.Diagnostics.NoProviders" xml:space="preserve">
     <value>No providers are connected on this PC.</value>
@@ -2746,7 +2749,7 @@
     <value>No limit reported</value>
   </data>
   <data name="Settings.Diagnostics.NoServices" xml:space="preserve">
-    <value>Diagnostic services are not available in this build.</value>
+    <value>Diagnostics are unavailable right now. Restart Hisingen and try again.</value>
   </data>
   <data name="Settings.Diagnostics.NoSnapshot" xml:space="preserve">
     <value>Provider status is not available yet.</value>
@@ -2797,7 +2800,7 @@
     <value>Connect…</value>
   </data>
   <data name="Settings.Electricity.ConnectHelp" xml:space="preserve">
-    <value>Ask the host to connect this supplier.</value>
+    <value>Connect this supplier with the login above.</value>
   </data>
   <data name="Settings.Electricity.Contract" xml:space="preserve">
     <value>Contract and price</value>
@@ -2818,7 +2821,7 @@
     <value>Disconnect…</value>
   </data>
   <data name="Settings.Electricity.DisconnectHelp" xml:space="preserve">
-    <value>Ask the host to remove the connection.</value>
+    <value>Remove this connection and its saved login.</value>
   </data>
   <data name="Settings.Electricity.EraseKey" xml:space="preserve">
     <value>Erase key</value>
@@ -2884,13 +2887,13 @@
     <value>Hourly</value>
   </data>
   <data name="Settings.Electricity.HouseMeterNote" xml:space="preserve">
-    <value>A meter connection is reported by the host. This page never claims live power.</value>
+    <value>Shows the connection state of your meter. This page does not show live power.</value>
   </data>
   <data name="Settings.Electricity.IncludesVat" xml:space="preserve">
     <value>Price includes VAT</value>
   </data>
   <data name="Settings.Electricity.KeyUnavailable" xml:space="preserve">
-    <value>Grid-carbon keys are not available in this build.</value>
+    <value>The grid-carbon key cannot be saved right now. Restart Hisingen and try again.</value>
   </data>
   <data name="Settings.Electricity.LiveFee" xml:space="preserve">
     <value>Live grid fee: not saved yet</value>
@@ -3043,7 +3046,7 @@
     <value>The connection has not finished. Refresh its status.</value>
   </data>
   <data name="Settings.Electricity.ProviderUnavailable" xml:space="preserve">
-    <value>This connection is not available in the Windows build.</value>
+    <value>This connection is not supported on Windows yet.</value>
   </data>
   <data name="Settings.Electricity.QuarterHour" xml:space="preserve">
     <value>15 minutes</value>
@@ -3058,7 +3061,7 @@
     <value>Refresh status…</value>
   </data>
   <data name="Settings.Electricity.RefreshHelp" xml:space="preserve">
-    <value>Ask the host for the current connection state.</value>
+    <value>Check the connection again.</value>
   </data>
   <data name="Settings.Electricity.RemoveRule" xml:space="preserve">
     <value>Remove</value>
@@ -3136,7 +3139,7 @@
     <value>Use at most 40 characters.</value>
   </data>
   <data name="Settings.Garage.NoVehicles" xml:space="preserve">
-    <value>No cars have been discovered in this build.</value>
+    <value>No cars found. Sign in under Accounts, then refresh.</value>
   </data>
   <data name="Settings.Garage.Note" xml:space="preserve">
     <value>Names and themes are stored for each car. Detaching hides a car without removing its account.</value>
@@ -3145,10 +3148,10 @@
     <value>Reconnect…</value>
   </data>
   <data name="Settings.Garage.ReconnectHelp" xml:space="preserve">
-    <value>Ask the host to connect this car again.</value>
+    <value>Sign in again for this car.</value>
   </data>
   <data name="Settings.Garage.ReconnectUnavailable" xml:space="preserve">
-    <value>Reconnecting is not available in this build.</value>
+    <value>Reconnecting is unavailable right now. Restart Hisingen and try again.</value>
   </data>
   <data name="Settings.Garage.SetActive" xml:space="preserve">
     <value>Set active</value>
@@ -3160,7 +3163,7 @@
     <value>Switch request sent.</value>
   </data>
   <data name="Settings.Garage.SwitchUnavailable" xml:space="preserve">
-    <value>Switching cars is not available in this build.</value>
+    <value>Switching cars is unavailable right now. Restart Hisingen and try again.</value>
   </data>
   <data name="Settings.Garage.Theme" xml:space="preserve">
     <value>Theme</value>
@@ -3310,7 +3313,7 @@
     <value>Masked, never written to preferences, logs or diagnostics.</value>
   </data>
   <data name="Settings.HomeCharging.Unavailable" xml:space="preserve">
-    <value>Home Assistant actions are not available in this build.</value>
+    <value>Home Assistant is unavailable right now. Restart Hisingen and try again.</value>
   </data>
   <data name="Settings.HomeCharging.VehicleBattery" xml:space="preserve">
     <value>Vehicle battery</value>
@@ -3364,7 +3367,7 @@
     <value>Work while Hisingen runs. These shortcuts never send commands to a car. Use a modifier and a letter, for example Ctrl+Alt+P.</value>
   </data>
   <data name="Settings.Hotkeys.Unavailable" xml:space="preserve">
-    <value>Saved. Shortcuts are not available in this build.</value>
+    <value>Saved, but the shortcuts cannot be applied right now.</value>
   </data>
   <data name="Settings.LocalData.AccountConfirm" xml:space="preserve">
     <value>Erase local history for all vehicles in {0} ({1})? This cannot be undone.</value>
@@ -3436,10 +3439,10 @@
     <value>Export recent trips</value>
   </data>
   <data name="Settings.LocalData.ExportRecentTripsNote" xml:space="preserve">
-    <value>Uses up to 12,000 recent readings and 3,000 trips for the selected vehicle; older trips may be missing. Precise locations are excluded.</value>
+    <value>Choose one dataset. Recent trips use up to 12,000 recent readings and 3,000 trips, so older trips may be missing; other datasets include every stored row for the selected vehicle. Precise locations are excluded.</value>
   </data>
   <data name="Settings.LocalData.ExportUnavailable" xml:space="preserve">
-    <value>History export is not available in this build.</value>
+    <value>History cannot be exported right now. Restart Hisingen and try again.</value>
   </data>
   <data name="Settings.LocalData.ImportMac" xml:space="preserve">
     <value>Import a macOS history backup…</value>
@@ -3460,7 +3463,7 @@
     <value>No API log entries are available.</value>
   </data>
   <data name="Settings.LocalData.NoStats" xml:space="preserve">
-    <value>Database statistics are not available in this build.</value>
+    <value>Database size and record counts are unavailable right now.</value>
   </data>
   <data name="Settings.LocalData.PruneConfirm" xml:space="preserve">
     <value>Delete charging and consumption samples older than your retention setting? This cannot be undone.</value>
@@ -3511,13 +3514,13 @@
     <value>Erase saved history for the vehicle ending {0}? This cannot be undone.</value>
   </data>
   <data name="Settings.LocalData.WipeUnavailable" xml:space="preserve">
-    <value>Erasing data is not available in this build.</value>
+    <value>Data cannot be erased right now. Restart Hisingen and try again.</value>
   </data>
   <data name="Settings.Note.LaunchAtLogin" xml:space="preserve">
     <value>Starts Hisingen when you sign in to Windows.</value>
   </data>
   <data name="Settings.Note.LaunchAtLoginUnavailable" xml:space="preserve">
-    <value>Not available in this build.</value>
+    <value>Windows does not allow this for this installation.</value>
   </data>
   <data name="Settings.Note.SavedOnly" xml:space="preserve">
     <value>Saved.</value>
@@ -3664,7 +3667,7 @@
     <value>The test notification could not be sent.</value>
   </data>
   <data name="Settings.Notifications.TestHelp" xml:space="preserve">
-    <value>Ask the native publisher to post a test banner.</value>
+    <value>Show a test notification.</value>
   </data>
   <data name="Settings.Notifications.TestQuiet" xml:space="preserve">
     <value>Quiet hours are active; no test was sent.</value>
@@ -3679,7 +3682,7 @@
     <value>Hisingen notification test</value>
   </data>
   <data name="Settings.Notifications.TestUnavailable" xml:space="preserve">
-    <value>No notification publisher is available in this build.</value>
+    <value>Test notifications cannot be sent because Windows notifications are not registered.</value>
   </data>
   <data name="Settings.Notifications.Thresholds" xml:space="preserve">
     <value>Thresholds</value>
@@ -3772,7 +3775,7 @@
     <value>Require owner authentication</value>
   </data>
   <data name="Settings.Privacy.OwnerAuthenticationNote" xml:space="preserve">
-    <value>Applies to remote commands. On Windows this uses Windows Hello when the host wires it.</value>
+    <value>Remote commands ask you to confirm with Windows Hello.</value>
   </data>
   <data name="Settings.Privacy.Redaction" xml:space="preserve">
     <value>Redact vehicle identifiers</value>
@@ -3781,7 +3784,7 @@
     <value>Where secrets are stored</value>
   </data>
   <data name="Settings.Privacy.StorageNote" xml:space="preserve">
-    <value>Windows uses DPAPI-protected files and SQLite databases. There is no Keychain copy; nothing here exports a credential.</value>
+    <value>Sign-ins are encrypted by Windows for your user account. History is stored in local database files. Nothing here exports a password or token.</value>
   </data>
   <data name="Settings.Privacy.WeatherLocation" xml:space="preserve">
     <value>Share vehicle location for weather</value>
@@ -3802,7 +3805,7 @@
     <value>Authorized scopes</value>
   </data>
   <data name="Settings.RemoteAuthorization.NoScopes" xml:space="preserve">
-    <value>No scope information is available in this build.</value>
+    <value>The car service did not report which permissions are granted.</value>
   </data>
   <data name="Settings.RemoteAuthorization.NotGranted" xml:space="preserve">
     <value>Not granted</value>
@@ -3967,16 +3970,16 @@
     <value>Check now…</value>
   </data>
   <data name="Settings.Updates.CheckNowHelp" xml:space="preserve">
-    <value>Ask the host to check the signed release feed.</value>
+    <value>Check for a new version now.</value>
   </data>
   <data name="Settings.Updates.NoChannelNote" xml:space="preserve">
-    <value>This unpackaged build has no signed update channel, so the automatic checks below are inert. Install the App Installer package to enable them.</value>
+    <value>This installation cannot check for updates by itself, so the automatic checks below do nothing. Install the App Installer package to turn them on.</value>
   </data>
   <data name="Settings.Updates.Note" xml:space="preserve">
     <value>Saved. Windows does not check for updates yet.</value>
   </data>
   <data name="Settings.Updates.Unavailable" xml:space="preserve">
-    <value>No updater is available in this Windows build.</value>
+    <value>Automatic updates are not available for this installation.</value>
   </data>
   <data name="Settings.VehicleData.Air" xml:space="preserve">
     <value>Air quality</value>
@@ -4354,7 +4357,7 @@
     <value>Complete sign-in</value>
   </data>
   <data name="SignInCompleteButton.AutomationProperties.HelpText" xml:space="preserve">
-    <value>Send the pasted redirect URL to the shell to finish sign-in.</value>
+    <value>Finish sign-in with the address you pasted.</value>
   </data>
   <data name="SignInCancelButton.AutomationProperties.Name" xml:space="preserve">
     <value>Cancel</value>
@@ -4384,7 +4387,7 @@
     <value>Active</value>
   </data>
   <data name="Parity.AllowAutomationsAndRemoteConsentMustBeOnWithACur" xml:space="preserve">
-    <value>Allow automations and remote consent must be on, with a current vehicle snapshot.</value>
+    <value>Turn on Allow automations and remote commands, and refresh the car, first.</value>
   </data>
   <data name="Parity.AnotherVehicleCommandIsStillPendingCheckItsStatu" xml:space="preserve">
     <value>Another vehicle command is still pending. Check its status before trying again.</value>
@@ -4399,10 +4402,10 @@
     <value>Backed up {0} local databases.</value>
   </data>
   <data name="Parity.BroadcastIsNotAvailableInThisBuild" xml:space="preserve">
-    <value>Broadcast is not available in this build.</value>
+    <value>Broadcast is not available on Windows.</value>
   </data>
   <data name="Parity.BroadcastIsNotAvailableInThisBuild2" xml:space="preserve">
-    <value>Broadcast is not available in this build.</value>
+    <value>Broadcast is not available on Windows.</value>
   </data>
   <data name="Parity.BroadcastSent" xml:space="preserve">
     <value>Broadcast sent to {0} of {1} vehicles.</value>
@@ -4546,10 +4549,10 @@
     <value>Notifications</value>
   </data>
   <data name="Parity.NotificationsAreNotAvailableInThisBuild" xml:space="preserve">
-    <value>Notifications are not available in this build.</value>
+    <value>Notifications are not available on this PC.</value>
   </data>
   <data name="Parity.NotificationsAreNotAvailableInThisBuild2" xml:space="preserve">
-    <value>Notifications are not available in this build.</value>
+    <value>Notifications are not available on this PC.</value>
   </data>
   <data name="Parity.NowGps" xml:space="preserve">
     <value>GPS: {0:0.00000}, {1:0.00000}</value>
@@ -4582,7 +4585,7 @@
     <value>Remote climate</value>
   </data>
   <data name="Parity.RemoteCommandsArenTConnectedInThisSessionNothing" xml:space="preserve">
-    <value>Remote commands aren't connected in this session. Nothing was sent.</value>
+    <value>Remote commands are not set up for this car. Nothing was sent.</value>
   </data>
   <data name="Parity.RemoteHonkDetail" xml:space="preserve">
     <value>Flash the headlights and sound the horn.</value>
@@ -5713,7 +5716,7 @@
     <value>Temperature</value>
   </data>
   <data name="PlanCommandsUnavailable" xml:space="preserve">
-    <value>Connect a command host to change charging or climate</value>
+    <value>Turn on remote commands in Settings to change charging or climate</value>
   </data>
   <data name="PlanCurrentLimitButton.AutomationProperties.Name" xml:space="preserve">
     <value>About the current limit</value>
@@ -6639,6 +6642,15 @@
   <data name="PlanWindowsLocateNoReading" xml:space="preserve">
     <value>No window state was reported by the car.</value>
   </data>
+  <data name="PlanDeleteRoutineTitle" xml:space="preserve">
+    <value>Delete this routine?</value>
+  </data>
+  <data name="PlanChargeTargetName" xml:space="preserve">
+    <value>Charge target</value>
+  </data>
+  <data name="PlanCurrentLimitName" xml:space="preserve">
+    <value>Current limit</value>
+  </data>
   <data name="LogAllRecordedHistory" xml:space="preserve">
     <value>All recorded history</value>
   </data>
@@ -6730,7 +6742,7 @@
     <value>Not reported by this vehicle</value>
   </data>
   <data name="LogChartScrubHelp" xml:space="preserve">
-    <value>Use Left and Right arrows to inspect readings; Home and End jump to the edges.</value>
+    <value>Use Left, Right, PageUp and PageDown arrows to inspect readings; Home and End jump to the edges.</value>
   </data>
   <data name="LogChartViewChart" xml:space="preserve">
     <value>View as chart</value>
@@ -7305,6 +7317,15 @@
   <data name="LogEnergyPartialNote" xml:space="preserve">
     <value>{0} of {1} sessions have no energy reading and are not in this total.</value>
   </data>
+  <data name="LogFuelDeleteTitle" xml:space="preserve">
+    <value>Delete this fill-up?</value>
+  </data>
+  <data name="LogMaintenanceDeleteTitle" xml:space="preserve">
+    <value>Delete this maintenance entry?</value>
+  </data>
+  <data name="LogDeleteBody" xml:space="preserve">
+    <value>This cannot be undone.</value>
+  </data>
   <data name="Car.Filter.Access" xml:space="preserve">
     <value>Access</value>
   </data>
@@ -7330,7 +7351,7 @@
     <value>Charging session</value>
   </data>
   <data name="Car.Info.ActivityMissing" xml:space="preserve">
-    <value>No activity history was supplied by the host</value>
+    <value>No activity has been recorded yet</value>
   </data>
   <data name="Car.Info.ActivityTrip" xml:space="preserve">
     <value>Trip</value>
@@ -7777,7 +7798,7 @@
     <value>Release notes</value>
   </data>
   <data name="Car.Info.ReleaseNotesMissing" xml:space="preserve">
-    <value>Release notes are not available for this build</value>
+    <value>The car service did not report release notes</value>
   </data>
   <data name="Car.Info.Remembered" xml:space="preserve">
     <value>Remembered estimate</value>
@@ -8311,7 +8332,7 @@
     <value>Select a car to see its capabilities.</value>
   </data>
   <data name="Settings.Capability.Cached" xml:space="preserve">
-    <value>Reading evidence comes from the last saved snapshot.</value>
+    <value>Based on the last saved readings.</value>
   </data>
   <data name="Settings.Capability.Evidence" xml:space="preserve">
     <value>Unknown means Windows has no reading or command discovery result for this capability.</value>
@@ -8564,6 +8585,39 @@
   </data>
   <data name="Settings.Appearance.DeleteThemeBody" xml:space="preserve">
     <value>Cars and brands that use it fall back to their next theme. This cannot be undone.</value>
+  </data>
+  <data name="Settings.Electricity.DisconnectTitle" xml:space="preserve">
+    <value>Disconnect this supplier?</value>
+  </data>
+  <data name="Settings.Electricity.DisconnectBody" xml:space="preserve">
+    <value>The saved login is removed and its prices stop updating. You can connect again later.</value>
+  </data>
+  <data name="Settings.Electricity.DisconnectAccept" xml:space="preserve">
+    <value>Disconnect</value>
+  </data>
+  <data name="Settings.Electricity.EraseKeyTitle" xml:space="preserve">
+    <value>Erase the saved key?</value>
+  </data>
+  <data name="Settings.Electricity.EraseKeyBody" xml:space="preserve">
+    <value>Grid carbon figures stop updating until you save a key again.</value>
+  </data>
+  <data name="TabLayout.ResetTitle" xml:space="preserve">
+    <value>Reset this tab?</value>
+  </data>
+  <data name="TabLayout.ResetBody" xml:space="preserve">
+    <value>The cards you added, removed and reordered on this tab return to the default.</value>
+  </data>
+  <data name="TabLayout.ResetAccept" xml:space="preserve">
+    <value>Reset</value>
+  </data>
+  <data name="TabLayout.RestoreOrderTitle" xml:space="preserve">
+    <value>Restore the default tab order?</value>
+  </data>
+  <data name="TabLayout.RestoreOrderBody" xml:space="preserve">
+    <value>Your tab order is replaced. Cards are not changed.</value>
+  </data>
+  <data name="TabLayout.RestoreOrderAccept" xml:space="preserve">
+    <value>Restore</value>
   </data>
   <data name="TrayTooltip" xml:space="preserve">
     <value>Hisingen</value>

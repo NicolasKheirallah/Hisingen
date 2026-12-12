@@ -22,7 +22,7 @@
     <value>The app could not confirm the command outcome. Check it before trying again.</value>
   </data>
   <data name="NotificationRegistrationUnavailable" xml:space="preserve">
-    <value>Windows notifications could not be registered. The app remains usable, but banner activation is unavailable.</value>
+    <value>Windows notifications could not be registered. Hisingen still works, but clicking a banner will not open it.</value>
   </data>
   <data name="NotificationActivationFallback" xml:space="preserve">
     <value>This notification could not be opened at its destination. Hisingen opened Now instead.</value>
@@ -205,13 +205,13 @@
     <value>Charge level for {0}</value>
   </data>
   <data name="LogChargeLevelCaption" xml:space="preserve">
-    <value>Battery at the start and end of the session</value>
+    <value>State of charge is drawn only from samples reported for this session. Paused bands are shaded.</value>
   </data>
   <data name="LogStateOfCharge" xml:space="preserve">
     <value>State of charge</value>
   </data>
   <data name="LogSessionCurveNote" xml:space="preserve">
-    <value>The curve uses only reported charger readings.</value>
+    <value>Only reported samples are drawn; gaps stay open.</value>
   </data>
   <data name="LogPausedBand" xml:space="preserve">
     <value>Em pausa</value>
@@ -253,7 +253,7 @@
     <value>Charging energy by month</value>
   </data>
   <data name="LogMonthlyEnergySummary" xml:space="preserve">
-    <value>Monthly charging energy</value>
+    <value>Energy is summed from sessions in the selected period.</value>
   </data>
   <data name="LogDistanceOverTime" xml:space="preserve">
     <value>Distance over time</value>
@@ -274,7 +274,7 @@
     <value>trips</value>
   </data>
   <data name="LogDrivingPatternSummary" xml:space="preserve">
-    <value>Trip count and distance by day</value>
+    <value>When trips begin, grouped by local hour.</value>
   </data>
   <data name="LogExportJsonLabel" xml:space="preserve">
     <value>Export JSON</value>
@@ -421,7 +421,7 @@
     <value>Command-line handoff is unavailable. The app can still be used from its window.</value>
   </data>
   <data name="QuickControlProviderUnavailable" xml:space="preserve">
-    <value>The selected car service cannot send this command in this build. Nothing will be sent.</value>
+    <value>This car service cannot send this command. Nothing was sent.</value>
   </data>
   <data name="Settings.HomeCharging.MappingRequired" xml:space="preserve">
     <value>Map {0} before pairing.</value>

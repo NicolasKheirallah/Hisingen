@@ -106,6 +106,18 @@ public sealed partial class App
             {
                 if (session is not { } active || active.SelectedScope() is null)
                 {
+                    // Offline at launch leaves no car selected; discovery is retried with backoff.
+                    if (AccountRestoreNeedsRetry())
+                    {
+                        startupAccountRestore = RestoreAccountsAsync();
+                        await startupAccountRestore;
+                        if (session?.SelectedScope() is null)
+                        {
+                            done.TrySetResult(RefreshOutcome.Failed());
+                            return;
+                        }
+                    }
+
                     // No car yet: look again at the idle cadence without reading anything.
                     done.TrySetResult(RefreshOutcome.Succeeded(
                         RefreshCadence.Interval(false, false, null, null)));
@@ -387,7 +399,7 @@ public sealed partial class App
 
             if (result.IsOffline)
             {
-                return RefreshOutcome.Failed();
+                return RefreshOutcome.Failed(requiresNewSession: result.Reading?.RequiresSignIn == true);
             }
 
             if (CommandConfirmationPollDelay(result.Scope) is { } confirmationDelay)

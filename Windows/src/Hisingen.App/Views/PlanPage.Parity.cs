@@ -1026,6 +1026,23 @@ public sealed partial class PlanPage
         if (result == ContentDialogResult.Secondary && initial is not null
             && Application.Current is App deleteApp)
         {
+            var confirm = new ContentDialog
+            {
+                XamlRoot = root,
+                RequestedTheme = ActualTheme,
+                PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+                CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
+                Title = Localized("PlanDeleteRoutineTitle", "Delete this routine?"),
+                Content = initial.Name,
+                PrimaryButtonText = Localized("PlanDeleteRoutine", "Delete routine"),
+                CloseButtonText = Localized("Cancel", "Cancel"),
+                DefaultButton = ContentDialogButton.Close
+            };
+            if (await confirm.ShowAsync() != ContentDialogResult.Primary)
+            {
+                return;
+            }
+
             if (!deleteApp.DeletePlanRoutine(this, initial.Id))
             {
                 ApplyRoutineFeedback(

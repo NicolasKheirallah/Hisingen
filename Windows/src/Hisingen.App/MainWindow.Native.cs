@@ -41,11 +41,12 @@ public sealed partial class MainWindow
         try
         {
             var scale = TrayIcon.GetWindowDpi(window) / 96d;
-            Marshal.WriteInt32(minMaxInfo, 24, (int)Math.Round(MinimumWidthDip * scale));
-            // A 560 DIP minimum track is taller than a short work area (for example a
-            // laptop panel under a taskbar at high DPI): Windows then refuses to shrink
-            // the window onto that monitor at all. Cap the track at the work height.
-            var heightDip = MinimumTrackHeightDip(MinimumHeightDip, WorkHeightDip(window, scale));
+            // A minimum track larger than the work area (a small panel at high DPI) stops
+            // Windows fitting the window on that monitor at all, so cap both axes.
+            var (workWidthDip, workHeightDip) = WorkSizeDip(window, scale);
+            var widthDip = MinimumTrackDip(MinimumWidthDip, workWidthDip);
+            var heightDip = MinimumTrackDip(MinimumHeightDip, workHeightDip);
+            Marshal.WriteInt32(minMaxInfo, 24, (int)Math.Round(widthDip * scale));
             Marshal.WriteInt32(minMaxInfo, 28, (int)Math.Round(heightDip * scale));
         }
         catch (Exception exception)
@@ -55,39 +56,31 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// The minimum-track height in DIPs: the requested minimum, capped at the current
-    /// monitor's work-area height in DIPs. A non-positive work height (the monitor probe
-    /// failed) leaves the requested minimum untouched.
+    /// A minimum-track side in DIPs: the requested minimum, capped at the monitor's work area.
+    /// A non-positive work size (the monitor probe failed) keeps the requested minimum.
     /// </summary>
-    internal static int MinimumTrackHeightDip(int minimumDip, int workHeightDip) =>
-        workHeightDip > 0 ? Math.Min(minimumDip, workHeightDip) : minimumDip;
+    internal static int MinimumTrackDip(int minimumDip, int workDip) =>
+        workDip > 0 ? Math.Min(minimumDip, workDip) : minimumDip;
 
-    /// <summary>The window monitor's work-area height in DIPs, or 0 when it cannot be read.</summary>
-    private static int WorkHeightDip(nint window, double scale)
+    /// <summary>The window monitor's work-area size in DIPs, or zeros when it cannot be read.</summary>
+    private static (int Width, int Height) WorkSizeDip(nint window, double scale)
     {
         try
         {
             var monitor = MonitorFromWindow(window, 2);
-            if (monitor == 0)
-            {
-                return 0;
-            }
-
             var info = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
-            if (!GetMonitorInfo(monitor, ref info))
+            if (monitor == 0 || scale <= 0 || !GetMonitorInfo(monitor, ref info))
             {
-                return 0;
+                return (0, 0);
             }
 
-            var workPhysical = info.Work.Bottom - info.Work.Top;
-            return workPhysical > 0 && scale > 0
-                ? (int)Math.Round(workPhysical / scale)
-                : 0;
+            return ((int)Math.Round((info.Work.Right - info.Work.Left) / scale),
+                (int)Math.Round((info.Work.Bottom - info.Work.Top) / scale));
         }
         catch (Exception exception)
         {
             StartupLog.Write("min-size-work-area", exception);
-            return 0;
+            return (0, 0);
         }
     }
 
@@ -109,18 +102,8 @@ public sealed partial class MainWindow
         internal uint Flags;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativePoint
-    {
-        internal int X;
-        internal int Y;
-    }
-
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern nint MonitorFromWindow(nint window, uint flags);
-
-    [DllImport("user32.dll", ExactSpelling = true)]
-    private static extern nint MonitorFromPoint(NativePoint point, uint flags);
 
     [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW", ExactSpelling = true)]
     private static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
