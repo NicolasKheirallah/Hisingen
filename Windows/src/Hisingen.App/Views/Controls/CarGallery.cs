@@ -22,6 +22,12 @@ public sealed class CarGallery : UserControl
 {
     private const double TileWidth = 200;
 
+    /// <summary>
+    /// Decoded tile surfaces by render URI, bounded: every gallery redraw used to mint a fresh
+    /// <see cref="BitmapImage"/> per tile, and the redraw runs on every download and selection.
+    /// </summary>
+    private static readonly BoundedLruCache<BitmapImage> TileImages = new(capacity: 32);
+
     private static event Action? Changed;
 
     internal static Func<IReadOnlyList<CarRender>>? Source { get; set; }
@@ -83,8 +89,11 @@ public sealed class CarGallery : UserControl
         var content = new StackPanel { Spacing = 4 };
         content.Children.Add(new Image
         {
-            // The renders are several thousand pixels wide; decode them at the tile's size.
-            Source = new BitmapImage { DecodePixelWidth = (int)TileWidth * 2, UriSource = render.Image },
+            // The renders are several thousand pixels wide; decode them at the tile's size,
+            // and reuse the decoded surface across redraws instead of minting a new one.
+            Source = TileImages.GetOrAdd(
+                render.Image.AbsoluteUri,
+                () => new BitmapImage { DecodePixelWidth = (int)TileWidth * 2, UriSource = render.Image }),
             Width = TileWidth,
             Height = TileWidth * 9 / 16,
             Stretch = Stretch.Uniform

@@ -522,6 +522,45 @@ public sealed partial class MainWindow
         now.ApplySnapshot(lastNowSnapshot);
     }
 
+    /// <summary>True when a Now snapshot carries at least one hero figure value.</summary>
+    internal static bool HasNowFigures(NowVehicleSnapshot? snapshot) =>
+        snapshot is not null
+        && (!string.IsNullOrWhiteSpace(snapshot.BatteryText)
+            || !string.IsNullOrWhiteSpace(snapshot.RangeText));
+
+    /// <summary>
+    /// Whether returning to the Now page must re-present the latest snapshot. A page swap alone
+    /// never re-realizes Now: a present stored while the shell had no tabs yet
+    /// (<see cref="PresentSession"/>'s early return), a page wired with the blank snapshot, or a
+    /// render that ran while the page was swapped out can leave the page showing an older or
+    /// figure-less snapshot with no later projection queued to heal it. Re-presenting the stored
+    /// snapshot is a pure re-render: no refresh is requested and no value is re-derived.
+    /// </summary>
+    internal static bool ShouldRePresentNowOnShow(NowVehicleSnapshot? shown, NowVehicleSnapshot? latest)
+    {
+        if (latest is null || ReferenceEquals(shown, latest))
+        {
+            return false;
+        }
+
+        return shown is null
+            || (HasNowFigures(latest) && !HasNowFigures(shown))
+            || !string.Equals(shown.SelectedCarId, latest.SelectedCarId, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Re-presents the stored Now snapshot to the page being shown again, when the page does not
+    /// already carry it. Called from the page-swap path so every return to Now realizes the
+    /// latest figures and controls instead of trusting the last detached render.
+    /// </summary>
+    private void RePresentNowOnShow(NowPage now)
+    {
+        if (lastNowSnapshot is { } latest && ShouldRePresentNowOnShow(now.Snapshot, latest))
+        {
+            now.ApplySnapshot(latest);
+        }
+    }
+
     private void SetControlSending(NowQuickControl control, bool sending)
     {
         var changed = sending ? sendingControls.Add(control) : sendingControls.Remove(control);

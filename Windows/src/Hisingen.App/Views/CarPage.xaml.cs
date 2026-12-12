@@ -135,6 +135,7 @@ public sealed partial class CarPage : Page
 
         UpdateSegmentVisuals();
         SizeChanged += OnPageSizeChanged;
+        Loaded += OnPageLoaded;
         Rebuild();
     }
 
@@ -306,18 +307,83 @@ public sealed partial class CarPage : Page
         }
     }
 
+    private bool surfaceWindowShown = true;
+
+    /// <summary>
+    /// True while the page is on screen: loaded into a window that is showing. The shell keeps
+    /// every built-in page alive and swaps them in PageHost, so a hidden Car page used to be
+    /// rebuilt in full on every projection (builder, sections, diagrams, hero) even though
+    /// nobody could see it — and then laid out again at the tab switch that showed it. The
+    /// window half is host-set (ShowExpanded/HideForPanel, like Now's ambient-motion gate)
+    /// because XamlRoot exposes no AppWindow in this SDK.
+    /// </summary>
+    private bool IsSurfaceActive => IsLoaded && surfaceWindowShown;
+
+    /// <summary>The shell window showed or hid; becoming visible flushes a deferred rebuild.</summary>
+    internal void SetWindowShown(bool shown)
+    {
+        surfaceWindowShown = shown;
+        if (shown)
+        {
+            FlushDeferredRebuild();
+        }
+    }
+
     /// <summary>
     /// Several properties usually change together, so the page is rebuilt once, after they have.
-    /// Without a dispatcher (no window yet) the rebuild runs at once.
+    /// Without a dispatcher (no window yet) the rebuild runs at once. While the page is
+    /// off-screen the rebuild stays dirty instead of running: <see cref="FlushDeferredRebuild"/>
+    /// runs it once when the page returns, at the normal priority the deferred projection
+    /// already uses for the visible shell.
     /// </summary>
     private void QueueRebuild()
     {
-        if (rebuildQueued)
+        var active = IsSurfaceActive;
+        if (rebuildQueued && !active)
         {
             return;
         }
 
         rebuildQueued = true;
+        if (DispatcherQueue is { } queue)
+        {
+            if (!active)
+            {
+                return;
+            }
+
+            if (queue.TryEnqueue(RunQueuedRebuild))
+            {
+                return;
+            }
+        }
+
+        RunQueuedRebuild();
+    }
+
+    private void RunQueuedRebuild()
+    {
+        if (!rebuildQueued)
+        {
+            return;
+        }
+
+        rebuildQueued = false;
+        Rebuild();
+    }
+
+    /// <summary>
+    /// Runs a rebuild deferred while the page was off-screen, if one is pending. Called when
+    /// the page loads (tab switch) and when the shell window is shown again; enqueued at normal
+    /// priority so it lands before low-priority follow-ups such as a Now section jump.
+    /// </summary>
+    internal void FlushDeferredRebuild()
+    {
+        if (!rebuildQueued)
+        {
+            return;
+        }
+
         if (DispatcherQueue is { } queue && queue.TryEnqueue(RunQueuedRebuild))
         {
             return;
@@ -326,11 +392,7 @@ public sealed partial class CarPage : Page
         RunQueuedRebuild();
     }
 
-    private void RunQueuedRebuild()
-    {
-        rebuildQueued = false;
-        Rebuild();
-    }
+    private void OnPageLoaded(object sender, RoutedEventArgs e) => FlushDeferredRebuild();
 
     /// <summary>Convenience for a host that has all of the flags at once.</summary>
     public void ApplyContext(
@@ -403,8 +465,17 @@ public sealed partial class CarPage : Page
     /// Re-checks a request against the exact actions the page drew. The shell calls this before
     /// dispatch, so a stale card cannot send a command the authority no longer admits.
     /// </summary>
-    internal bool IsCommandAllowed(CarCommandAction action) =>
-        commandHostAvailable
+    internal bool IsCommandAllowed(CarCommandAction action)
+    {
+        // The drawn cards are this check's input, so a rebuild deferred while the page was
+        // off-screen runs synchronously first: a stale card must never be the authority answer.
+        if (rebuildQueued)
+        {
+            rebuildQueued = false;
+            Rebuild();
+        }
+
+        return commandHostAvailable
         && commandCards
             .SelectMany(card => card.Actions)
             .Any(candidate => candidate.IsEnabled
@@ -412,6 +483,7 @@ public sealed partial class CarPage : Page
                 && candidate.Parameters.Count == action.Parameters.Count
                 && action.Parameters.All(pair =>
                     candidate.Parameters.GetValueOrDefault(pair.Key) == pair.Value));
+    }
 
     /// <summary>
     /// Supplies the detail cards, warranty/service/battery records and release notes a host already
@@ -1744,10 +1816,15 @@ public sealed partial class CarPage : Page
     /// view without a downloaded picture draws the page-owned placeholder instead of an exterior
     /// outline dressed up as an interior.
     /// </summary>
+    private string? shownHeroUriKey;
+    private string? shownHeroModel;
+
     private void ShowHeroImage()
     {
         if (!CanExposeIdentity)
         {
+            shownHeroUriKey = string.Empty;
+            shownHeroModel = null;
             CarPicture.ModelName = null;
             CarPicture.Image = null;
             return;
@@ -1756,7 +1833,20 @@ public sealed partial class CarPage : Page
         var interiorWithoutImage = HasInteriorPlaceholder && heroView == "interior" && !HasInteriorImage;
         var image = HeroImageUri();
         // Keep the model so a render that fails to decode still falls back to its own outline.
-        CarPicture.ModelName = interiorWithoutImage ? null : ModelNameText;
+        var model = interiorWithoutImage ? null : ModelNameText;
+        var uriKey = image?.AbsoluteUri ?? string.Empty;
+        // Every projection supplies a fresh Uri instance for the same file; re-assigning it
+        // redrew (and re-decoded) the hero on every rebuild. Compare by value and skip.
+        if (string.Equals(uriKey, shownHeroUriKey, StringComparison.Ordinal)
+            && string.Equals(model, shownHeroModel, StringComparison.Ordinal)
+            && shownHeroUriKey is not null)
+        {
+            return;
+        }
+
+        shownHeroUriKey = uriKey;
+        shownHeroModel = model;
+        CarPicture.ModelName = model;
         CarPicture.Image = image;
     }
 

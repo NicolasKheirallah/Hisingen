@@ -49,6 +49,8 @@ public sealed partial class MainWindow
                 AppWindow.IsShownInSwitchers = true;
                 RestoreExpanded();
                 FindPage<NowPage>()?.SetAmbientMotionAllowed(true);
+                // A rebuild deferred while the window was hidden runs now that Car can be seen.
+                FindPage<CarPage>()?.SetWindowShown(true);
                 UpdateTrayStatus();
             }
             catch (Exception exception)
@@ -71,6 +73,7 @@ public sealed partial class MainWindow
                 }
 
                 FindPage<NowPage>()?.SetAmbientMotionAllowed(false);
+                FindPage<CarPage>()?.SetWindowShown(false);
                 AppWindow.Hide();
                 UpdateTrayStatus();
             }

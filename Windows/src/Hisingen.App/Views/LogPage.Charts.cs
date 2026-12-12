@@ -1010,6 +1010,9 @@ public sealed partial class LogPage
                 "Parked drain counts only unplugged stretches with no trip in between, so it is a floor, not a total.");
         }
 
+        // A range inside one day labels its ticks by time of day: date-only labels would all
+        // read as the same day. Multi-day ranges keep the date labels.
+        var spanDays = (levels[levels.Count - 1].Timestamp - first).TotalDays;
         var spec = new HistoryChartSpec(
             Text("LogBatteryLevelChartName", "Battery level"),
             caption,
@@ -1019,7 +1022,7 @@ public sealed partial class LogPage
                 new(Text("LogBatteryLevelSeries", "Charge level"), points, MaxGapX: 0.5)
             },
             bands,
-            days => first.AddDays(days).ToString("d MMM", CultureInfo.CurrentCulture),
+            days => HistoryChartRendering.DayAxisLabel(first, days, spanDays, CultureInfo.CurrentCulture),
             value => value.ToString("0", CultureInfo.CurrentCulture) + " %",
             string.Join("\n", plotted.Select(level =>
                 When(level.Timestamp) + " · "

@@ -1024,6 +1024,10 @@ All notable changes to Hisingen are documented in this file. The project follows
   now matches the derived item type, and a defensive guard logs and continues instead of aborting
   tab creation if style application ever fails.
 
+- **Returning to Now no longer shows blank battery and range figures, and the Log battery chart's hover readout no longer repeats the same entry.** Switching back from Log or Settings only swapped the page in without re-presenting the latest readings, so a snapshot applied before the page was composed (or while it was swapped out) could leave the hero figures and controls missing until the next refresh; the shell now re-presents the stored snapshot on return to Now. On the Log battery chart, duplicate readings at the hovered point collapsed to one entry per series, and a range inside a single day labels its time axis by time of day instead of repeating the same date.
+
+- **The Car page no longer grows memory on every visit, tab switches no longer rebuild it from scratch, and the open compact panel no longer re-renders unchanged figures.** The vehicle hero was re-decoded at full resolution and the model outlines re-parsed on every visit; both are now decoded once at display size, cached within a hard bound, and reused across visits. Car rebuilds queued while the page is off-screen stay pending and run once when it returns, instead of rebuilding on every background refresh and again at the switch. The compact panel now coalesces each refresh burst into a single render and skips it entirely when every figure it draws is unchanged, so an idle open panel sits quiescent while live charging still updates at the usual cadence.
+
 ### Removed
 
 - **Preference settings that nothing read have been removed.** The Volvo session-identity and notification-convenience descriptors, the unreachable demo-vehicle persist guard, and the never-used unconfigured Home Assistant client had no consumers; removing them keeps the settings catalog honest about what a switch or key does.

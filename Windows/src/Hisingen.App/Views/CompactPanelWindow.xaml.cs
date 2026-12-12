@@ -108,6 +108,8 @@ public sealed partial class CompactPanelWindow : Window
     private string controlCardSignature = string.Empty;
     private string chipSignature = string.Empty;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? ageTimer;
+    private bool renderQueued;
+    private string? renderedSignature;
     private bool reducedMotion;
     private bool shown;
     private bool updateAvailable;
@@ -192,7 +194,7 @@ public sealed partial class CompactPanelWindow : Window
         // so a hidden panel pays no layout/render pass per projection.
         if (shown)
         {
-            Render();
+            RequestRender();
         }
     }
 
@@ -206,7 +208,7 @@ public sealed partial class CompactPanelWindow : Window
         // even when the tab data was identical. Hidden panels only stash, as above.
         if (shown)
         {
-            Render();
+            RequestRender();
         }
     }
 
@@ -265,7 +267,7 @@ public sealed partial class CompactPanelWindow : Window
         updateAvailable = available;
         if (shown)
         {
-            Render();
+            RequestRender();
         }
     }
 
@@ -282,7 +284,7 @@ public sealed partial class CompactPanelWindow : Window
         ApplyContentDensity();
         if (shown)
         {
-            Render();
+            RequestRender();
         }
     }
 
@@ -342,7 +344,7 @@ public sealed partial class CompactPanelWindow : Window
         CompactTabs.Visibility = ToVisibility(compactTabs.Count > 1);
         if (shown)
         {
-            Render();
+            RequestRender();
         }
     }
 
@@ -511,8 +513,208 @@ public sealed partial class CompactPanelWindow : Window
 
     private static Brush Live => BrushFor("HisingenLiveBrush", Microsoft.UI.Colors.Goldenrod);
 
-    /// <summary>Redraws every field from the current readouts. No figure survives a stale gate.</summary>
+    /// <summary>
+    /// Redraws every field from the current readouts, then records the data signature just
+    /// drawn so a later projection carrying identical panel data can skip the redraw. User
+    /// gestures (show, tab switch, theme) call this directly; host projections go through
+    /// <see cref="RequestRender"/> instead.
+    /// </summary>
     private void Render()
+    {
+        RenderNow();
+        renderedSignature = CurrentRenderSignature();
+    }
+
+    /// <summary>
+    /// Coalesces host projections into one low-priority render. A single Present used to run
+    /// two full renders back to back (SetReadouts, then SetTabData), and enrich presents that
+    /// leave every panel figure unchanged re-rendered the whole panel anyway; while the panel
+    /// sits open and idle that perpetual work is the panel's entire CPU cost. Data the panel
+    /// actually draws is part of <see cref="RenderSignature"/>, so charging-live updates still
+    /// land on the next render, at the existing present cadence.
+    /// </summary>
+    private void RequestRender()
+    {
+        if (!shown || renderQueued)
+        {
+            return;
+        }
+
+        renderQueued = true;
+        if (DispatcherQueue is { } queue && queue.TryEnqueue(
+            Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, RenderIfChanged))
+        {
+            return;
+        }
+
+        renderQueued = false;
+        RenderIfChanged();
+    }
+
+    private void RenderIfChanged()
+    {
+        renderQueued = false;
+        if (!shown)
+        {
+            return;
+        }
+
+        if (string.Equals(CurrentRenderSignature(), renderedSignature, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        Render();
+    }
+
+    private string CurrentRenderSignature() => RenderSignature(
+        readouts, tabData, commandIntents, controlSnapshot, updateAvailable, contentDensity, activeTabKey, tabSignature);
+
+    /// <summary>
+    /// Every value <see cref="Render"/> draws from, in one string: the readout figures and
+    /// flags, the cars and tabs, the Plan/Log/Car lines, and the control-card inputs (catalog
+    /// gates, per-control state/feedback/detail/intent). Two projections with the same
+    /// signature draw the same panel, so the second can be skipped whole. Chrome localization
+    /// is construction-time and theme flips render directly, so neither belongs here.
+    /// </summary>
+    internal static string RenderSignature(
+        CompactReadouts readouts,
+        CompactTabData? tabData,
+        IReadOnlyDictionary<NowQuickControl, NowCommandRequest>? intents,
+        NowVehicleSnapshot? controls,
+        bool updateAvailable,
+        string contentDensity,
+        string activeTabKey,
+        string tabSignature)
+    {
+        var parts = new List<string>
+        {
+            activeTabKey,
+            tabSignature,
+            updateAvailable ? "update" : string.Empty,
+            contentDensity,
+            Readout(readouts.Battery),
+            Readout(readouts.Charge),
+            Readout(readouts.Target),
+            Readout(readouts.Power),
+            Readout(readouts.Range),
+            Readout(readouts.Departure),
+            Readout(readouts.Finish),
+            readouts.BatteryPercent?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
+            readouts.TargetPercent?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
+            readouts.ModelName ?? string.Empty,
+            readouts.SelectedCarId ?? string.Empty,
+            string.Join(",", readouts.Cars.Select(car => car.Id + "=" + car.Name)),
+            readouts.IsLastKnown ? "last" : string.Empty,
+            readouts.IsStale ? "stale" : string.Empty,
+            readouts.IsOffline ? "offline" : string.Empty,
+            readouts.CheckedAt?.UtcTicks.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
+            readouts.CheckedAtClock ?? string.Empty,
+            readouts.IsLocked?.ToString() ?? string.Empty,
+            readouts.ClimateActive?.ToString() ?? string.Empty,
+            readouts.LockVerb.ToString(),
+            readouts.ClimateVerb.ToString(),
+            readouts.ChargingVerb.ToString(),
+            TabDataSignature(tabData),
+            ControlsSignature(controls, intents)
+        };
+        return string.Join("\u001f", parts);
+    }
+
+    private static string Readout(SurfaceReadout readout) =>
+        readout.State + ":" + (readout.Value ?? string.Empty);
+
+    private static string TabDataSignature(CompactTabData? data)
+    {
+        if (data is null)
+        {
+            return "null";
+        }
+
+        var plan = data.Plan is { } planData
+            ? LinesSignature(planData.Lines) + "|" + (planData.PlannerStatusText ?? string.Empty)
+                + "|" + planData.IsLastKnown
+            : "null";
+        var log = data.Log is { } logData
+            ? (logData.PeriodLabel ?? string.Empty) + "|" + (logData.EnergyText ?? string.Empty)
+                + "|" + (logData.CostText ?? string.Empty) + "|" + (logData.BatteryLine ?? string.Empty)
+                + "|" + logData.IsLastKnown + "|"
+                + string.Join(";", logData.Sessions.Select(row =>
+                    row.DateText + "=" + row.EnergyText + "=" + (row.CostText ?? string.Empty)))
+            : "null";
+        var car = data.Car is { } carData
+            ? LinesSignature(carData.Lines) + "|" + carData.IsLastKnown
+            : "null";
+        return plan + "\u001e" + log + "\u001e" + car;
+    }
+
+    /// <summary>
+    /// The control-card inputs <see cref="RenderCards"/> and <see cref="RenderControlCard"/>
+    /// read: catalog gates, command availability, and the per-control state, feedback, detail
+    /// and intent text. Keep this in step with those readers; a field they start reading must
+    /// join the signature or its change would be skipped.
+    /// </summary>
+    private static string ControlsSignature(
+        NowVehicleSnapshot? controls,
+        IReadOnlyDictionary<NowQuickControl, NowCommandRequest>? intents)
+    {
+        var intentText = intents is null
+            ? "null"
+            : string.Join(";", intents
+                .OrderBy(pair => (int)pair.Key)
+                .Select(pair => pair.Key + "=" + pair.Value.Command));
+        if (controls is null)
+        {
+            return "null|" + intentText;
+        }
+
+        var chosen = controls.ChosenControls is null
+            ? "null"
+            : string.Join(",", controls.ChosenControls);
+        var features = controls.EnabledFeatures is null
+            ? "null"
+            : string.Join(",", controls.EnabledFeatures.OrderBy(value => (int)value));
+        var capabilities = controls.Capabilities is null
+            ? "null"
+            : string.Join(",", controls.Capabilities.OrderBy(value => (int)value));
+        var states = controls.ControlStates is null
+            ? "null"
+            : string.Join(";", controls.ControlStates
+                .OrderBy(pair => (int)pair.Key)
+                .Select(pair => pair.Key + "=" + pair.Value));
+        var feedback = controls.ControlFeedback is null
+            ? "null"
+            : string.Join(";", controls.ControlFeedback
+                .OrderBy(pair => (int)pair.Key)
+                .Select(pair => pair.Key + "=" + pair.Value));
+        var details = controls.ControlDetails is null
+            ? "null"
+            : string.Join(";", controls.ControlDetails
+                .OrderBy(pair => (int)pair.Key)
+                .Select(pair => pair.Key + "=" + pair.Value.IsActive + "/"
+                    + pair.Value.SubText + "/" + pair.Value.BlockReason));
+        return string.Join("|",
+            chosen,
+            features,
+            capabilities,
+            controls.SupportsTrunkControl.ToString(),
+            controls.Placement.Vehicle.HasValue.ToString(),
+            (controls.Placement.Vehicle is { HasElectricRange: true }).ToString(),
+            controls.IsSignedIn.ToString(),
+            controls.IsCached.ToString(),
+            controls.IsOffline.ToString(),
+            controls.IsStale.ToString(),
+            controls.CommandsBusy.ToString(),
+            controls.CommandDiscoveryError ?? string.Empty,
+            controls.ChargingState.ToString(),
+            controls.ChargingStateText ?? string.Empty,
+            states,
+            feedback,
+            details,
+            intentText);
+    }
+
+    private void RenderNow()
     {
         try
         {

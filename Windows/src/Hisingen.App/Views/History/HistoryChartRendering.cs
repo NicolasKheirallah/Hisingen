@@ -340,6 +340,52 @@ internal static class HistoryChartRendering
         return (start, end - start + 1);
     }
 
+    /// <summary>
+    /// The grouped hover readout entries with identical series-and-value repeats removed, in
+    /// first-seen order. A series can contribute the same point several times at one X (the
+    /// history store replays a reading, or several samples share a bucket); repeating
+    /// "Charge level: 62 %" once per duplicate hid nothing but drowned the distinct series.
+    /// Distinct values for the same series, and the same value under different series, stay.
+    /// </summary>
+    public static IReadOnlyList<(string SeriesTitle, string ValueText)> DistinctReadoutEntries(
+        IEnumerable<(string SeriesTitle, string ValueText)> entries)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        var seen = new HashSet<(string SeriesTitle, string ValueText)>();
+        var distinct = new List<(string SeriesTitle, string ValueText)>();
+        foreach (var entry in entries)
+        {
+            if (seen.Add(entry))
+            {
+                distinct.Add(entry);
+            }
+        }
+
+        return distinct;
+    }
+
+    /// <summary>
+    /// Whether a day-based time axis should label ticks by time of day rather than date. Below
+    /// a day of span every date label would be identical ("11 dec." three times), which says
+    /// nothing about where along the day a tick sits.
+    /// </summary>
+    public static bool UsesTimeOfDayAxisLabels(double spanDays) =>
+        double.IsFinite(spanDays) && spanDays >= 0 && spanDays < 1;
+
+    /// <summary>
+    /// One label of a day-based time axis: time of day when the whole span fits inside a day,
+    /// the date otherwise. The caller picks the span once from its plotted range so every tick
+    /// uses the same granularity.
+    /// </summary>
+    public static string DayAxisLabel(
+        DateTimeOffset origin,
+        double days,
+        double spanDays,
+        IFormatProvider provider) =>
+        origin.AddDays(days).ToString(
+            UsesTimeOfDayAxisLabels(spanDays) ? "HH:mm" : "d MMM",
+            provider);
+
     public static IReadOnlyList<IReadOnlyList<HistoryChartPoint>> Segments(
         IEnumerable<HistoryChartPoint> source,
         double? maxGapX)

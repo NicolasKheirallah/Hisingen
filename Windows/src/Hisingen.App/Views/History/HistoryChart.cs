@@ -707,15 +707,21 @@ public sealed class HistoryChart : Canvas
             return ReadoutOne(selected);
         }
 
+        // One entry per series at this X: duplicate points of the same series carrying the
+        // same value (replayed readings, shared buckets) must not repeat "Charge level: 62 %"
+        // a dozen times. Distinct series values are preserved by the dedupe key.
+        var entries = HistoryChartRendering.DistinctReadoutEntries(
+            Enumerable.Range(start, count).Select(index =>
+                (scrubPoints[index].Series.Title, spec!.FormatY(scrubPoints[index].Point.Y))));
+
         var text = new StringBuilder();
         text.Append(ReadoutPrefix(selected.Point));
-        for (var index = start; index < start + count; index++)
+        for (var index = 0; index < entries.Count; index++)
         {
-            var entry = scrubPoints[index];
-            text.Append(index == start ? " · " : "; ");
-            text.Append(entry.Series.Title);
+            text.Append(index == 0 ? " · " : "; ");
+            text.Append(entries[index].SeriesTitle);
             text.Append(": ");
-            text.Append(spec!.FormatY(entry.Point.Y));
+            text.Append(entries[index].ValueText);
         }
 
         return text.ToString();

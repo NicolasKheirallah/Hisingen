@@ -493,6 +493,15 @@ public sealed partial class MainWindow
     {
         PageHost.Content = page;
         SettingsUnderline.Opacity = settings ? 1 : 0;
+        if (page is NowPage now)
+        {
+            // Returning to Now must realize the latest snapshot's figures and controls: the
+            // swap alone shows whatever the last (possibly detached or pre-compose) render
+            // left, which is how the hero figures and the controls grid came up blank until
+            // the next refresh projection happened to land.
+            RePresentNowOnShow(now);
+        }
+
         DispatcherQueue.TryEnqueue(ScrollCurrentPageToTop);
     }
 
@@ -909,7 +918,10 @@ public sealed partial class MainWindow
                     }
                 };
                 now.ReceiptActionRequested += (_, request) => HandleReceiptAction(request);
-                ApplyNow(now, new NowVehicleSnapshot(
+                // A present that arrived before the tab bar existed is stored in
+                // lastNowSnapshot but was never applied; wiring the page with that stored
+                // snapshot keeps it instead of overwriting it with the blank no-car state.
+                ApplyNow(now, lastNowSnapshot ?? new NowVehicleSnapshot(
                     new NowPlacementContext(null, default(NowCardTelemetry), false),
                     IsSignedIn: false,
                     ReducedMotion: ReducedMotion));
