@@ -82,7 +82,6 @@
   "Image",
   "Images",
   "In-app sign-in is unavailable. Sign in in your browser, then paste the callback URL on the sign-in page.",
-  "In-service date",
   "Italiano",
   "JSON…",
   "Leisure",
@@ -108,7 +107,6 @@
   "PlanStateTitle.",
   "Polski",
   "Português",
-  "Preferred workshop",
   "Protected storage is unavailable.",
   "Provider setup",
   "Quick controls",
@@ -333,6 +331,5 @@
   "zh-Hans",
   "{SettingsUi.Loc(",
   "{priceUnit}/kWh",
-  "{rule.Target} · {rule.GraceMinutes} min · {SettingsUi.Format(rule.Amount)} {rule.CurrencySymbol}/{rule.Unit}",
   "{what} is not available in this build."
 ]

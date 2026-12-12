@@ -13,7 +13,9 @@ A method returning a named ``(string Key, string Fallback)`` tuple carries the s
 indirectly to its Localized caller, so its tuple-element literals are masked as key/fallback
 pairs, as are the Field/Key/Fallback elements of a named-tuple table handed to a localizer
 delegate in the same file. SQL condition fragments, ``key=value`` diagnostic payloads and ``$parameter`` names are
-machine-readable shapes, not copy, and join the value allowlist below.
+machine-readable shapes, not copy, and join the value allowlist below. Fingerprint and render-signature builder
+tokens (joined only into a string that is equality-compared against its predecessor) and XAML shape-markup
+fragments fed to ``XamlReader.Load`` are likewise not copy; see the anchored token sets below.
 Everything else with two or more word characters and a space is a user-visible literal. XAML
 uses ``x:Uid`` with an English fallback for the same purpose: ``Text``, ``Content`` and ``Header``
 on an element with ``x:Uid`` are masked, as are markup extensions starting with ``{``.
@@ -292,6 +294,36 @@ TUPLE_TABLE_RE = re.compile(r"\(\s*((?:string\??\s+\w+\s*,?\s*)+)\)[\w\[\]?\s]*=
 SIGNATURE_TOKEN_FILE = "Windows/src/Hisingen.App/Views/CompactPanelWindow.xaml.cs"
 SIGNATURE_METHODS = ("RenderSignature", "TabDataSignature", "ControlsSignature")
 SIGNATURE_TOKENS = frozenset({"update", "last", "offline", "null", "null|"})
+
+# CarPage's content fingerprint is the same shape generalized: BuildSignature
+# (CarPage.xaml.cs) joins these field-name tokens into a StringBuilder whose result is only
+# equality-compared against the previous fingerprint in Rebuild
+# (string.Equals(signature, lastBuiltSignature, StringComparison.Ordinal)) and is never
+# assigned to a text surface or logged, so the tokens can never reach a locale. Masking
+# requires a traced fingerprint file and a Fingerprint/Signature-named builder declaration
+# (call sites are rejected by method_body_spans), plus an exact token from this set. The
+# CompactPanelWindow file is in scope for the same recognizer; its builders already carry
+# the narrower SIGNATURE_TOKENS exemption above and use none of these tokens.
+FINGERPRINT_TOKEN_FILES = frozenset({
+    "Windows/src/Hisingen.App/Views/CarPage.xaml.cs",
+    "Windows/src/Hisingen.App/Views/CompactPanelWindow.xaml.cs",
+})
+FINGERPRINT_METHOD_RE = re.compile(r"\b[A-Za-z_]\w*(?:Fingerprint|Signature)\w*\s*\(")
+FINGERPRINT_TOKENS = frozenset({
+    "|segment:", "|hero:", "|loading:", "|reduceMotion:", "|commandHost:",
+    "|displayModel:", "|signedIn:", "|featuresEnabled:", "|capabilitySupported:",
+    "|vehicleSleeping:", "|privacy:", "|locationConsent:",
+    "format", "composition", "specifications", "build", "details", "gallery",
+})
+
+# CarArtwork's outline shape markup: the sole consumer is XamlReader.Load in OutlineShape,
+# which binds the shape's Fill to the live {ThemeResource HisingenMutedBrush} so a Light,
+# Dark or High Contrast change repaints the outline in place (a brush assigned once in code
+# went stale at the first theme change; see the comment on OutlineShapeMarkup). The parsed
+# shape's only other property set in code is Data. This is markup for a Shape, never a text
+# surface, so the fragment is not copy. Exact file and exact fragment only.
+CAR_ARTWORK_MARKUP_FILE = "Windows/src/Hisingen.App/Views/Controls/CarArtwork.cs"
+CAR_ARTWORK_MARKUP_TOKENS = frozenset({'Fill="{ThemeResource HisingenMutedBrush}" />'})
 
 # Startup milestone stages are kebab identifiers fed only to LogStartupMilestone (StartupLog).
 # The one form the kebab check cannot see is a concatenated prefix ending in "-"
@@ -577,11 +609,10 @@ def key_fallback_producer_spans(syntax: str):
     return spans
 
 
-def method_body_spans(syntax: str, names):
-    """Brace ranges of the named method declarations (call sites are rejected: the token
-    after their parameter list is not ``{``)."""
+def method_body_spans(syntax: str, declaration: re.Pattern[str]):
+    """Brace ranges of the method declarations matched by ``declaration`` (call sites are
+    rejected: the token after their parameter list is not ``{``)."""
     spans = []
-    declaration = re.compile(r"\b(?:" + "|".join(names) + r")\s*\(")
     for match in declaration.finditer(syntax):
         opening = syntax.find("(", match.start())
         depth = 0
@@ -718,7 +749,15 @@ def audit_csharp(path: Path, findings: dict[str, list[str]]) -> None:
     relative = path.relative_to(ROOT).as_posix()
     tuple_segments = tuple_table_segments(syntax)
     signature_spans = (
-        method_body_spans(syntax, SIGNATURE_METHODS) if relative == SIGNATURE_TOKEN_FILE else []
+        method_body_spans(
+            syntax,
+            re.compile(r"\b(?:" + "|".join(SIGNATURE_METHODS) + r")\s*\("),
+        )
+        if relative == SIGNATURE_TOKEN_FILE else []
+    )
+    fingerprint_spans = (
+        method_body_spans(syntax, FINGERPRINT_METHOD_RE)
+        if relative in FINGERPRINT_TOKEN_FILES else []
     )
     probe_spans = paren_spans(syntax, STARTUP_PROBE_RE)
     for value, line, start, end in literals:
@@ -744,6 +783,12 @@ def audit_csharp(path: Path, findings: dict[str, list[str]]) -> None:
         if value in SIGNATURE_TOKENS and any(
             opening <= start <= closing for opening, closing in signature_spans
         ):
+            continue
+        if value in FINGERPRINT_TOKENS and any(
+            opening <= start <= closing for opening, closing in fingerprint_spans
+        ):
+            continue
+        if relative == CAR_ARTWORK_MARKUP_FILE and value in CAR_ARTWORK_MARKUP_TOKENS:
             continue
         if KEBAB_FRAGMENT_RE.fullmatch(value.strip()) and any(
             opening <= start <= closing for opening, closing in probe_spans
