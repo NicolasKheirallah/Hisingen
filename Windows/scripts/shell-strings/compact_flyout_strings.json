@@ -1,5 +1,9 @@
 {
   "CompactFlyoutRefresh.Text": "Refresh",
+  "CompactFlyoutRefreshButton.AutomationProperties.Name": "Refresh",
+  "CompactFlyoutRefreshButton.AutomationProperties.HelpText": "Reads the latest vehicle data now.",
+  "CompactFlyoutSettingsButton.AutomationProperties.Name": "Settings",
+  "CompactFlyoutSettingsButton.AutomationProperties.HelpText": "Opens Hisingen settings.",
   "CompactFlyoutChecked.Text": "Checked {0}",
   "CompactFlyoutLastKnownAt.Text": "Last known readings · {0}",
   "CompactFlyoutLastKnown.Text": "Last known readings",

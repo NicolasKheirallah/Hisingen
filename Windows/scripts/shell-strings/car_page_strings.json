@@ -278,5 +278,15 @@
   "NowDepartureToday": "Departure {0} today",
   "NowDepartureTomorrow": "Departure {0} tomorrow",
   "QuickControlAccepted": "The car service accepted this. Hisingen cannot confirm it from the car.",
-  "QuickControlNotConfirmed": "The car did not confirm this. Check the car before sending it again."
+  "QuickControlNotConfirmed": "The car did not confirm this. Check the car before sending it again.",
+  "Car.Filter.Specs": "Specs",
+  "Car.Filter.Status": "Status",
+  "Car.Info.Segment.Specs": "Specifications",
+  "Car.Info.Segment.Status": "Status",
+  "Car.Info.Group.Specifications": "Specifications",
+  "Car.Info.Group.Access": "Access",
+  "Car.Info.Group.Service": "Service",
+  "Car.Info.Group.Battery": "Battery",
+  "Car.Info.AboutSection": "About {0}",
+  "Car.Info.ServiceDue": "Service due"
 }
