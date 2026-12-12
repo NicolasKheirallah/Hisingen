@@ -212,6 +212,7 @@ public sealed partial class PlanPage : Page
 
     private readonly Dictionary<string, PlanSchedule> scheduleByIdentity = new(StringComparer.Ordinal);
     private readonly PlanTimerUpdateState timerUpdates = new();
+    private readonly CoalescedGate refreshGate = new();
 
     private IReadOnlyList<PlanSchedule> schedules = NoSchedules;
     private DateTimeOffset referenceNow = DateTimeOffset.UtcNow;
@@ -291,6 +292,7 @@ public sealed partial class PlanPage : Page
         AutomationProperties.SetLiveSetting(ScheduleActionAvailability, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(ChargingActionAvailability, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(ClimateActionAvailability, AutomationLiveSetting.Polite);
+        Loaded += (_, _) => FlushQueuedRefresh();
         Refresh();
     }
 
@@ -906,7 +908,65 @@ public sealed partial class PlanPage : Page
         _ => TabEditorReason.NotReported
     };
 
+    /// <summary>
+    /// Queues the full refresh once per dispatcher turn (agent 130). A projection drain
+    /// applies a dozen values through the Apply* entry points, and each one used to run
+    /// this whole refresh synchronously — schedules, ruler, planner parity pull and all —
+    /// so one drain rebuilt the page a dozen times for the state its last apply set. The
+    /// fields are already updated when this returns; the queued run reads them all at
+    /// once, at normal priority, before the next paint. While the page is off-screen the
+    /// request stays pending (like the Car page's deferred rebuild) and
+    /// <see cref="FlushQueuedRefresh"/> runs it once when the tab shows the page again.
+    /// Without a dispatcher there is nowhere to queue, so the refresh runs at once.
+    /// </summary>
     private void Refresh()
+    {
+        if (!refreshGate.Request())
+        {
+            return;
+        }
+
+        if (DispatcherQueue is { } queue)
+        {
+            if (!IsLoaded)
+            {
+                return;
+            }
+
+            if (queue.TryEnqueue(RunQueuedRefresh))
+            {
+                return;
+            }
+        }
+
+        RunQueuedRefresh();
+    }
+
+    private void RunQueuedRefresh()
+    {
+        if (refreshGate.TakePending())
+        {
+            RefreshNow();
+        }
+    }
+
+    /// <summary>Runs a refresh deferred while the page was off-screen, if one is pending.</summary>
+    internal void FlushQueuedRefresh()
+    {
+        if (!refreshGate.IsPending)
+        {
+            return;
+        }
+
+        if (DispatcherQueue is { } queue && queue.TryEnqueue(RunQueuedRefresh))
+        {
+            return;
+        }
+
+        RunQueuedRefresh();
+    }
+
+    private void RefreshNow()
     {
         RefreshStatePanel();
         RefreshAvailability();

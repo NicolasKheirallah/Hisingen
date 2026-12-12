@@ -1037,6 +1037,12 @@ All notable changes to Hisingen are documented in this file. The project follows
 
 - **The car outline no longer floods the log with a warning on every redraw.** The cached outline geometries were shared between drawings, but a WinUI geometry can belong to only one shape, so every drawing after the first threw and logged; the outline cache now keeps the parsed path markup and creates a fresh geometry for each drawing, and a genuinely unreadable outline is logged once per car instead of once per draw.
 
+- **Idle Windows CPU no longer re-renders every surface for each refresh enrich.** A refresh
+  used to project and present six times per cycle and rebuild the Plan page once per value a
+  drain applied, so a settled window spent seconds of UI-thread time every live cycle; enrich
+  results and Plan values now coalesce into one present and one Plan refresh per turn, drawing
+  the same latest state.
+
 ### Removed
 
 - **Preference settings that nothing read have been removed.** The Volvo session-identity and notification-convenience descriptors, the unreachable demo-vehicle persist guard, and the never-used unconfigured Home Assistant client had no consumers; removing them keeps the settings catalog honest about what a switch or key does.

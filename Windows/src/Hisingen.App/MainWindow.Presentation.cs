@@ -842,3 +842,49 @@ internal sealed class LatestPending<T> where T : class
         }
     }
 }
+
+/// <summary>
+/// A one-bit coalescing gate for work that recomputes from shared state when it runs, so
+/// several requests made before the runner starts collapse into the single run that already
+/// queued. <see cref="Request"/> returns true only for the caller that must enqueue the
+/// runner; <see cref="TakePending"/> clears the bit at the start of that run, so a request
+/// made while the run executes queues a fresh one. Guarded for off-thread requests (refresh
+/// enrich completions arrive on the thread pool). The runner reads the latest shared state,
+/// so a request coalesced into a queued run is never lost: it is part of what that run draws.
+/// </summary>
+internal sealed class CoalescedGate
+{
+    private readonly object gate = new();
+    private bool pending;
+
+    public bool IsPending
+    {
+        get { lock (gate) return pending; }
+    }
+
+    /// <summary>Marks work pending. True only for the first request since the last take.</summary>
+    public bool Request()
+    {
+        lock (gate)
+        {
+            if (pending)
+            {
+                return false;
+            }
+
+            pending = true;
+            return true;
+        }
+    }
+
+    /// <summary>Clears the pending bit. True when work was pending, so the runner should run.</summary>
+    public bool TakePending()
+    {
+        lock (gate)
+        {
+            var wasPending = pending;
+            pending = false;
+            return wasPending;
+        }
+    }
+}

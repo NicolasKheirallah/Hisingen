@@ -169,6 +169,29 @@ public sealed partial class App
                     providers?.Fleet.Vehicles ?? Array.Empty<FleetVehicle>());
             }
 
+            // Enrich completions coalesce into one queued present (agent 130): the five
+            // enrich tasks finish in a cluster, and presenting after each one re-projected
+            // and re-rendered every surface five times within the same refresh cycle for
+            // data the queued present reads anyway. The queued runner takes the gate before
+            // presenting, so a completion that lands during that present queues the next
+            // one and no enrich result is stranded; the first present of the cycle still
+            // paints as soon as it is queued.
+            var presentGate = new CoalescedGate();
+
+            void RequestPresent()
+            {
+                if (!presentGate.Request())
+                {
+                    return;
+                }
+
+                Enqueue(() =>
+                {
+                    presentGate.TakePending();
+                    PresentCurrent();
+                });
+            }
+
             // One bounded timing line per slow or faulted stage; the fault itself is logged
             // by the stage catch below (or the outer refresh catch for the tail).
             void LogEnrichTiming(string operation, long elapsedMs, bool faulted, string? errorType = null)
@@ -206,7 +229,7 @@ public sealed partial class App
                 try
                 {
                     await work.ConfigureAwait(false);
-                    Enqueue(PresentCurrent);
+                    RequestPresent();
                 }
                 catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
                 {
@@ -222,7 +245,7 @@ public sealed partial class App
 
             SyncRemoteCommandConsent();
             ReconcileNowReceipts(result);
-            Enqueue(PresentCurrent);
+            RequestPresent();
             RequestCarImage(result);
             // A prune only has scopes once discovery/selection has run, so apply it after a
             // refresh as well as at startup (where it is necessarily a no-op on a fresh install).
