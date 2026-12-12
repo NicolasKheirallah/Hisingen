@@ -1,0 +1,1 @@
+- **The Windows App test lock file targets x64 again.** Its x64 section had been renamed to ARM64, so a locked restore failed before any test ran.

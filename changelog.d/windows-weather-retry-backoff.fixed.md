@@ -1,0 +1,1 @@
+- **A failed Windows weather forecast is no longer requested on every refresh.** It now waits five minutes before trying again, as the price lookup does.

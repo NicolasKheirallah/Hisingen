@@ -765,5 +765,6 @@
   "SettingsResetPromptCount": "Reset {0} transferable preferences? Accounts and consent are kept.",
   "SettingsSearchField.AutomationProperties.HelpText": "Type to filter the destinations below",
   "SettingsUnavailableCard.AutomationProperties.HelpText": "This setting is not available on Windows yet.",
-  "SettingsUnavailableCard.AutomationProperties.Name": "Not available"
+  "SettingsUnavailableCard.AutomationProperties.Name": "Not available",
+  "Settings.Account.HealthReadExpiredDetail": "The sign-in for readings has expired. Re-sign in to see the car again."
 }

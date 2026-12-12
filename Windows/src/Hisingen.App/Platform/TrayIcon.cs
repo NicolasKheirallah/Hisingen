@@ -117,6 +117,9 @@ internal sealed class TrayIcon : IDisposable
     private const uint MenuPopup = 0x0010;
     private const uint MenuSeparator = 0x0800;
     private const uint WmSettingChange = 0x001A;
+    private const uint WmDisplayChange = 0x007E;
+    private const uint WmDpiChanged = 0x02E0;
+    private const nuint SpiSetWorkArea = 0x002F;
     private const string ThemePersonalizeKey = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
     private const string TaskbarThemeValue = "SystemUsesLightTheme";
     private const string ThemeChangeArea = "ImmersiveColorSet";
@@ -143,8 +146,9 @@ internal sealed class TrayIcon : IDisposable
     private readonly string checkUpdatesLabel;
     private readonly string quickControlsLabel;
     private readonly string switchCarLabel;
-    private readonly int smallIconSize;
-    private readonly nint icon;
+    private readonly string iconPath;
+    private int smallIconSize;
+    private nint icon;
     private readonly object gate = new();
     private readonly Dictionary<string, nint> glyphIcons = new(StringComparer.Ordinal);
     private readonly TintIconCache tintedCache = new();
@@ -196,7 +200,8 @@ internal sealed class TrayIcon : IDisposable
         this.switchCarLabel = switchCarLabel;
         lightTaskbar = ReadLightTaskbar();
         taskbarCreated = Native.RegisterWindowMessage("TaskbarCreated");
-        smallIconSize = SmallIconSizeFor(GetWindowDpi(hwnd));
+        this.iconPath = iconPath;
+        smallIconSize = TaskbarIconSize();
         icon = LoadIcon(iconPath);
         subclass = HandleMessage;
         data = new Native.NotifyIconData
@@ -776,6 +781,67 @@ internal sealed class TrayIcon : IDisposable
         ApplyAnimation();
     }
 
+    /// <summary>The messages after which the taskbar's scale may differ: this window's DPI
+    /// changed, the display mode changed, or the taskbar resized its reserved area.</summary>
+    internal static bool MayChangeDpi(uint message, nuint wParam) =>
+        message is WmDpiChanged or WmDisplayChange
+        || (message == WmSettingChange && wParam == SpiSetWorkArea);
+
+    /// <summary>The tray sits on the primary taskbar, so its icons follow that monitor's scale
+    /// and not the scale of whichever monitor the main window is on.</summary>
+    private int TaskbarIconSize() => SmallIconSizeFor(GetAnchorDpi(new PointInt32(0, 0), hwnd));
+
+    /// <summary>
+    /// Reloads every icon at the new size. As with a theme change, the shell gets the new icon
+    /// with NIM_MODIFY before any old handle is destroyed.
+    /// </summary>
+    private void ApplyTaskbarDpi()
+    {
+        var size = TaskbarIconSize();
+        nint[] stale;
+        lock (gate)
+        {
+            if (disposed || size == smallIconSize)
+            {
+                return;
+            }
+
+            var previousSize = smallIconSize;
+            smallIconSize = size;
+            var reloaded = LoadIcon(iconPath);
+            if (reloaded == 0)
+            {
+                smallIconSize = previousSize;
+                return;
+            }
+
+            StopAnimation();
+            stale = glyphIcons.Values.Concat(animationFrames)
+                .Concat(tintedCache.HandlesAndClear())
+                .Append(icon)
+                .Where(handle => handle != 0 && handle != reloaded)
+                .Distinct()
+                .ToArray();
+            glyphIcons.Clear();
+            animationFrames = [];
+            icon = reloaded;
+            data.Icon = IconFor(glyph);
+            if (registered)
+            {
+                var modified = data;
+                modified.Flags = NifIcon | NifTip | NifShowTip;
+                Native.NotifyIcon(ModifyIcon, ref modified);
+            }
+        }
+
+        foreach (var handle in stale)
+        {
+            DestroyIconLogged(handle, "tray-dpi");
+        }
+
+        ApplyAnimation();
+    }
+
     private static bool IsThemeChange(nint lParam)
     {
         if (lParam == 0)
@@ -1038,12 +1104,18 @@ internal sealed class TrayIcon : IDisposable
         {
             if (taskbarCreated != 0 && message == taskbarCreated)
             {
+                // Explorer restarts after some scale changes, so the size is read again first.
+                ApplyTaskbarDpi();
                 Unregister();
                 Register();
             }
             else if (message == WmSettingChange && IsThemeChange(lParam))
             {
                 ApplyTaskbarTheme();
+            }
+            else if (MayChangeDpi(message, wParam))
+            {
+                ApplyTaskbarDpi();
             }
             else if (message == TrayMessage && ((nuint)lParam >> 16 & 0xffff) == data.Id)
             {

@@ -526,12 +526,15 @@ public sealed partial class MainWindow
         }
     }
 
+    private ShellSnapshot? noticeSnapshot;
+
     /// <summary>
     /// Shows or hides the shell notice for the current reading. A dismissed condition stays
     /// dismissed until it clears and a different condition replaces it.
     /// </summary>
     private void ApplyShellNotice(ShellSnapshot snapshot)
     {
+        noticeSnapshot = snapshot;
         var key = string.Empty;
         NoticeContent? content = null;
         // Only the stale-reading notice is suppressed while the sign-in/onboarding
@@ -566,7 +569,9 @@ public sealed partial class MainWindow
             return;
         }
 
-        if (dismissedShellNoticeKey == key)
+        // Hidden, not cleared: the notice returns on another page, and a dismissal holds.
+        if (dismissedShellNoticeKey == key
+            || (PageHost.Content is NowPage && key != "signin" && NowPage.StatesStaleness(snapshot.Now)))
         {
             ShellNoticeBanner.Hide();
             ShellNoticeBanner.Visibility = Visibility.Collapsed;
@@ -677,7 +682,7 @@ public sealed partial class MainWindow
             CommandsBusy = commandDispatchGate.CurrentCount == 0,
             ControlFeedback = controlReceipts.Count == 0
                 ? null
-                : controlReceipts.ToDictionary(pair => pair.Key, pair => pair.Value.Text),
+                : controlReceipts.ToDictionary(pair => pair.Key, pair => pair.Value.CardText ?? pair.Value.Text),
             SendingControls = sendingControls.Count == 0 ? null : sendingControls.ToHashSet(),
             AwaitingControls = controlReceipts.Any(pair => pair.Value.AwaitsProof)
                 ? controlReceipts.Where(pair => pair.Value.AwaitsProof)

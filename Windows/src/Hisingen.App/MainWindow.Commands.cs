@@ -241,9 +241,37 @@ public sealed partial class MainWindow
             return;
         }
 
-        ShowControlReceipt(request.Control, Localized("QuickControlCapability",
-            "This car or account does not allow this command. Nothing was sent."));
+        ShowControlReceipt(request.Control, NotSent(Localized("QuickControlCapability",
+            "This car or account does not allow this command. Nothing was sent.")));
     }
+
+    private CommandMessage NotSent(string text) =>
+        new(text, CardText: CardText(CardOutcome.NotSent));
+
+    internal enum CardOutcome
+    {
+        NotSent,
+        NotAccepted
+    }
+
+    private string CardText(CardOutcome outcome) => outcome == CardOutcome.NotSent
+        ? Localized("NowControlNotSent", "Not sent")
+        : Localized("NowControlNotAccepted", "Not accepted");
+
+    /// <summary>The short card form of an outcome, or null when the card shows the sentence.</summary>
+    internal static CardOutcome? CardOutcomeOf(CommandStatus status, string? providerError) =>
+        status switch
+        {
+            CommandStatus.DeniedOptIn or CommandStatus.DeniedCapability or CommandStatus.DeniedScope
+                or CommandStatus.DeniedParameters or CommandStatus.DeniedCooldown
+                or CommandStatus.DeniedConfirmation or CommandStatus.Cancelled =>
+                CardOutcome.NotSent,
+            CommandStatus.TransportFailed when providerError == VendorTransportUnavailable =>
+                CardOutcome.NotSent,
+            // A refusal from the service may or may not have reached the car.
+            CommandStatus.TransportFailed => CardOutcome.NotAccepted,
+            _ => null
+        };
 
     /// <summary>
     /// Preferred quick-control path. A value the reader still has to choose is never guessed; every
@@ -287,21 +315,21 @@ public sealed partial class MainWindow
 
         if (request.RequiresValue)
         {
-            Report(new CommandMessage(Localized("QuickControlNeedsValue",
+            Report(NotSent(Localized("QuickControlNeedsValue",
                 "Choose the setting in Car first. Nothing was sent.")));
             return;
         }
 
         if (commandRouter is null || ownerVerifier is null || commandSink is null || session is null)
         {
-            Report(new CommandMessage(Localized("QuickControlUnavailable",
+            Report(NotSent(Localized("QuickControlUnavailable",
                 "Remote commands aren't connected in this session. Nothing was sent.")));
             return;
         }
 
         if (CommandFeature.For(request.Command) is not { } feature)
         {
-            Report(new CommandMessage(Localized("QuickControlCapability",
+            Report(NotSent(Localized("QuickControlCapability",
                 "This car or account does not allow this command. Nothing was sent.")));
             return;
         }
@@ -309,7 +337,7 @@ public sealed partial class MainWindow
         var scope = session.SelectedScope();
         if (scope is null || request.VehicleId != VehicleId(scope))
         {
-            Report(new CommandMessage(Localized("QuickControlNoCar",
+            Report(NotSent(Localized("QuickControlNoCar",
                 "Select a car first. Nothing was sent.")));
             return;
         }
@@ -454,9 +482,6 @@ public sealed partial class MainWindow
     /// BUG-31: a tap's real outcome is both kept on its control and announced in the shell notice.
     /// Nothing is marked sent unless the authority actually admitted and delivered it.
     /// </summary>
-    private void ShowControlReceipt(NowQuickControl control, string text) =>
-        ShowControlReceipt(control, new CommandMessage(text));
-
     private void ShowControlReceipt(NowQuickControl control, CommandMessage message)
     {
         controlReceipts[control] = message;
@@ -541,7 +566,9 @@ public sealed partial class MainWindow
             : ReceiptWords(result.Status, providerError);
         return observable && result.Status is CommandStatus.Delivered or CommandStatus.UnknownOutcome
             ? new CommandMessage(text, result.ReceiptId, result.Status == CommandStatus.Delivered)
-            : new CommandMessage(text);
+            : new CommandMessage(text, CardText: CardOutcomeOf(result.Status, providerError) is { } card
+                ? CardText(card)
+                : null);
     }
 
     /// <summary>

@@ -99,7 +99,7 @@ try {
         'test', '--project', 'tests/Hisingen.App.Tests', '-c', 'Release', '-p:Platform=x64',
         '--no-build',
         '--', '--filter', 'FullyQualifiedName~Hisingen.App.Tests',
-        '--minimum-expected-tests', '787'
+        '--minimum-expected-tests', '796'
     )
     Invoke-WindowsLane @(
         'test', '--project', 'tests/Hisingen.Domain.Tests', '-c', 'Release', '--no-build',

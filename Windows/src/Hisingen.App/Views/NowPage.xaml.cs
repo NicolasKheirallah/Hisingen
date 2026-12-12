@@ -750,7 +750,7 @@ public sealed partial class NowPage : Page
 
         // "Reported" is the normal state and draws nothing; only a reason the reader must see is written.
         var reason = NowStatusPresentation.ComputeReason(current, placement, features);
-        StatusLine.Text = reason == "reported" ? string.Empty : StatusText(reason);
+        StatusLine.Text = ShowsStatusLine(reason) ? StatusText(reason) : string.Empty;
         StatusLine.Visibility = Visible(StatusLine.Text.Length > 0);
 
         ErrorText.Text = current.ErrorText?.Trim() ?? string.Empty;
@@ -2777,6 +2777,20 @@ public sealed partial class NowPage : Page
         Grid.SetColumnSpan(BatteryFigurePanel, 1);
         Grid.SetColumnSpan(RangeFigurePanel, 1);
     }
+
+    /// <summary>"Reported" needs no words, and a cached or stale reading is already said by
+    /// the freshness line above.</summary>
+    internal static bool ShowsStatusLine(string reason) =>
+        reason != NowStatusReason.Reported.Key()
+        && reason != NowStatusReason.Cached.Key()
+        && reason != NowStatusReason.Stale.Key();
+
+    /// <summary>True when this page's own freshness line says the readings are last known, so
+    /// the shell notice would say it a second time.</summary>
+    internal static bool StatesStaleness(NowVehicleSnapshot current) =>
+        current.Placement.Vehicle is { HasSelectedVehicle: true }
+        && Placed(current, TabItemId.VehicleHero)
+        && (current.IsCached || current.IsOffline || current.IsStale);
 
     private static string ComposeFreshness(NowVehicleSnapshot current)
     {

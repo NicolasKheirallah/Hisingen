@@ -178,8 +178,10 @@ public sealed partial class SettingsPage : UserControl
             panelBuilder.DiagnosticsSnapshot = value;
             if (diagnosticsContent is { } content)
             {
+                var focused = CaptureFocus(content);
                 content.Child = panelBuilder.Build("diagnostics");
                 ApplyAccessibility(content, int.MaxValue - 32);
+                RestoreFocus(content, focused);
             }
         }
     }
@@ -1296,6 +1298,118 @@ public sealed partial class SettingsPage : UserControl
     /// The builder's controls are named but not ordered for keyboard use. Give every interactive
     /// control a tab stop and a Narrator name and help fallback without overwriting supplied copy.
     /// </summary>
+    /// <summary>A focused control as its replacement can be recognised: what it is, what it is
+    /// called, which of the same-named ones it is, how it was focused and any typed text.</summary>
+    internal readonly record struct FocusMark(
+        Type Kind, string Name, int Occurrence, FocusState State, string? Text, int Caret);
+
+    /// <summary>The position of the marked control in the rebuilt section, or -1.</summary>
+    internal static int FindFocusMatch(
+        IReadOnlyList<(Type Kind, string Name)> controls, Type kind, string name, int occurrence)
+    {
+        var seen = 0;
+        for (var index = 0; index < controls.Count; index++)
+        {
+            if (controls[index].Kind == kind
+                && string.Equals(controls[index].Name, name, StringComparison.Ordinal)
+                && seen++ == occurrence)
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
+    private static FocusMark? CaptureFocus(FrameworkElement section)
+    {
+        if (section.XamlRoot is not { } root
+            || FocusManager.GetFocusedElement(root) is not Control focused
+            || !IsWithin(focused, section))
+        {
+            return null;
+        }
+
+        var name = AutomationProperties.GetName(focused);
+        var occurrence = 0;
+        foreach (var control in ControlsUnder(section))
+        {
+            if (ReferenceEquals(control, focused))
+            {
+                break;
+            }
+
+            if (control.GetType() == focused.GetType()
+                && AutomationProperties.GetName(control) == name)
+            {
+                occurrence++;
+            }
+        }
+
+        var box = focused as TextBox;
+        return new FocusMark(focused.GetType(), name, occurrence, focused.FocusState,
+            box?.Text, box?.SelectionStart ?? 0);
+    }
+
+    /// <summary>Without this, removing the focused control makes WinUI move focus to the first
+    /// tab stop of the window, which is a tab.</summary>
+    private static void RestoreFocus(FrameworkElement section, FocusMark? mark)
+    {
+        if (mark is not { } wanted)
+        {
+            return;
+        }
+
+        section.UpdateLayout();
+        var controls = ControlsUnder(section).ToList();
+        var match = FindFocusMatch(
+            controls.Select(control => (control.GetType(), AutomationProperties.GetName(control))).ToList(),
+            wanted.Kind, wanted.Name, wanted.Occurrence);
+        if (match < 0)
+        {
+            return;
+        }
+
+        var target = controls[match];
+        if (target is TextBox box && wanted.Text is { } text)
+        {
+            box.Text = text;
+            box.SelectionStart = Math.Min(wanted.Caret, text.Length);
+        }
+
+        target.Focus(wanted.State == FocusState.Unfocused ? FocusState.Programmatic : wanted.State);
+    }
+
+    private static bool IsWithin(DependencyObject element, DependencyObject ancestor)
+    {
+        for (DependencyObject? node = element; node is not null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (ReferenceEquals(node, ancestor))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static IEnumerable<Control> ControlsUnder(DependencyObject node)
+    {
+        if (node is Control control)
+        {
+            yield return control;
+        }
+
+        var children = VisualTreeHelper.GetChildrenCount(node);
+        for (var index = 0; index < children; index++)
+        {
+            foreach (var below in ControlsUnder(VisualTreeHelper.GetChild(node, index)))
+            {
+                yield return below;
+            }
+        }
+    }
+
     private static void ApplyAccessibility(UIElement root, int firstTabIndex)
     {
         var tabIndex = firstTabIndex;

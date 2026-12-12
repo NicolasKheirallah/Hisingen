@@ -1704,6 +1704,15 @@
   <data name="NowPlannerTibberFallbackReason" xml:space="preserve">
     <value>Tibber did not answer with a usable SEK series, so Swedish spot prices are used.</value>
   </data>
+  <data name="AccountVolvoAccessRefused" xml:space="preserve">
+    <value>Volvo refused access (HTTP {0}). In the Volvo developer portal, check the application's API key and that its scopes are granted, then sign in again.</value>
+  </data>
+  <data name="NowControlNotSent" xml:space="preserve">
+    <value>Not sent</value>
+  </data>
+  <data name="NowControlNotAccepted" xml:space="preserve">
+    <value>Not accepted</value>
+  </data>
   <data name="ShellTabBar.AutomationProperties.Name" xml:space="preserve">
     <value>Views</value>
   </data>
@@ -4241,6 +4250,9 @@
   </data>
   <data name="SettingsUnavailableCard.AutomationProperties.Name" xml:space="preserve">
     <value>Ikke tilgjengelig</value>
+  </data>
+  <data name="Settings.Account.HealthReadExpiredDetail" xml:space="preserve">
+    <value>The sign-in for readings has expired. Re-sign in to see the car again.</value>
   </data>
   <data name="WelcomeAddAccountButton.Content" xml:space="preserve">
     <value>Add an account or sign in later</value>
@@ -8618,6 +8630,9 @@
   </data>
   <data name="TabLayout.RestoreOrderAccept" xml:space="preserve">
     <value>Gjenopprett</value>
+  </data>
+  <data name="Settings.VehicleImage.NoteVolvo" xml:space="preserve">
+    <value>The Car page shows the picture Volvo supplies. The angle choice applies to Polestar cars.</value>
   </data>
   <data name="TrayTooltip" xml:space="preserve">
     <value>Hisingen</value>

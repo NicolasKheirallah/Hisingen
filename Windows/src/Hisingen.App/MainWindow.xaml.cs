@@ -89,7 +89,9 @@ public sealed partial class MainWindow : Window
     private NoticeContent? shellNoticeContent;
 
     /// <summary>Words about one send. A receipt id lets a later snapshot settle them.</summary>
-    private sealed record CommandMessage(string Text, string? ReceiptId = null, bool AwaitsProof = false);
+    // CardText is the short form a control card shows when the shell notice carries the sentence.
+    private sealed record CommandMessage(
+        string Text, string? ReceiptId = null, bool AwaitsProof = false, string? CardText = null);
 
     /// <summary>The host's answer for a filed receipt; null when it holds none.</summary>
     internal Func<string, CommandSettlement?>? SettlementOf { get; set; }

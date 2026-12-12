@@ -384,7 +384,7 @@
         }
       }
     },
-    "net10.0-windows10.0.26100/win-arm64": {
+    "net10.0-windows10.0.26100/win-x64": {
       "Microsoft.Testing.Extensions.CodeCoverage": {
         "type": "Direct",
         "requested": "[18.12.0, )",

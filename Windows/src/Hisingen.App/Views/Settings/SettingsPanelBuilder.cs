@@ -163,6 +163,21 @@ public sealed class SettingsPanelBuilder
             CustomThemes());
     }
 
+    /// <summary>Only Polestar has a studio image service with angles; a Volvo's picture comes
+    /// with the car and is shown on the Car page.</summary>
+    internal static (string Key, string Fallback) VehicleImageNoteSource(string? provider) =>
+        string.Equals(provider, ProviderRegistry.VolvoProviderName, StringComparison.OrdinalIgnoreCase)
+            ? ("Settings.VehicleImage.NoteVolvo",
+                "The Car page shows the picture Volvo supplies. The angle choice applies to Polestar cars.")
+            : ("Settings.VehicleImage.Note",
+                "Polestar studio images. The outline shows until an image is downloaded.");
+
+    private static string VehicleImageNote(string? provider)
+    {
+        var (key, fallback) = VehicleImageNoteSource(provider);
+        return Loc(key, fallback);
+    }
+
     /// <summary>Which studio render Now and Car ask the image service for. A model that lacks the
     /// chosen angle gets the service's nearest one.</summary>
     private UIElement VehiclePicture()
@@ -187,8 +202,7 @@ public sealed class SettingsPanelBuilder
                         preferences.Set(PreferenceKeys.CarRenderAngle, angle);
                         Saved?.Invoke();
                     }),
-                Loc("Settings.VehicleImage.Note",
-                    "Polestar studio images. The outline shows until an image is downloaded.")),
+                VehicleImageNote(context.SelectedScope?.Invoke()?.Provider)),
             Row(Loc("Settings.VehicleImage.LabelFormat", "Vehicle name"),
                 Choice(
                     Loc("Settings.VehicleImage.LabelFormat", "Vehicle name"),

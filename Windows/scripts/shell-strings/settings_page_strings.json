@@ -116,5 +116,6 @@
   "TabLayout.ResetAccept": "Reset",
   "TabLayout.RestoreOrderTitle": "Restore the default tab order?",
   "TabLayout.RestoreOrderBody": "Your tab order is replaced. Cards are not changed.",
-  "TabLayout.RestoreOrderAccept": "Restore"
+  "TabLayout.RestoreOrderAccept": "Restore",
+  "Settings.VehicleImage.NoteVolvo": "The Car page shows the picture Volvo supplies. The angle choice applies to Polestar cars."
 }

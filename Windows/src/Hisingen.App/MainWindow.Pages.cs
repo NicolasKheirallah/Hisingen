@@ -509,6 +509,12 @@ public sealed partial class MainWindow
             RePresentNowOnShow(now);
         }
 
+        // The notice depends on which page is showing.
+        if (noticeSnapshot is { } notice)
+        {
+            ApplyShellNotice(notice);
+        }
+
         DispatcherQueue.TryEnqueue(ScrollCurrentPageToTop);
     }
 

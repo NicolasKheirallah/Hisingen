@@ -1,0 +1,1 @@
+- **The Windows Now page says an old reading and a refused command once.** The freshness line alone marks readings as last known, a control card shows "Not sent" or "Not accepted" while the message above gives the reason, and a Volvo car is no longer told about Polestar studio images in Settings.

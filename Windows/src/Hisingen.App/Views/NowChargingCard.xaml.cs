@@ -77,16 +77,8 @@ public sealed partial class NowChargingCard : UserControl
     {
         HeadingText.Text = heading;
 
-        // A stale card says so in words, not only in muted colour: the macOS card carries a
-        // "Last known readings" label over the headline whenever its readings are last known.
-        var status = detail.Status?.Trim() ?? string.Empty;
-        if (isStale)
-        {
-            var lastKnown = Text("NowChargingLastKnown", "Last known readings");
-            status = status.Length > 0 ? status + " · " + lastKnown : lastKnown;
-        }
-
-        StatusText.Text = status;
+        // Staleness is said once for the whole page (the freshness line); the card only mutes.
+        StatusText.Text = detail.Status?.Trim() ?? string.Empty;
         StatusPanel.Visibility = StatusText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         var power = detail.Metrics.FirstOrDefault(metric => metric.Stat == ChargingStat.Power);

@@ -175,10 +175,14 @@ public sealed partial class App : Application
 
     private static string Identifier(string key, string fallback) => key;
 
-    private void ShowNowMessage(string key, string fallback) =>
+    private void ShowNowMessage(string key, string fallback) => ShowNowText(Localized(key, fallback));
+
+    /// <summary>For a message already localized and formatted; looking it up again by key would
+    /// put the unformatted resource back.</summary>
+    private void ShowNowText(string text) =>
         UpdatePresentation(previous => previous with
         {
-            Now = previous.Now with { IsLoading = false, ErrorText = Localized(key, fallback) }
+            Now = previous.Now with { IsLoading = false, ErrorText = text }
         });
 
     /// <summary>Raised for a host that owns telemetry; no data is read or invented by the app.</summary>

@@ -175,5 +175,8 @@
   "NowPlannerModelCapacity": "Estimated using the model’s battery capacity",
   "NowPlannerRequiredDuration": "Charge needed {0}",
   "NowPlannerSavings": "Estimated savings {0}",
-  "NowPlannerTibberFallbackReason": "Tibber did not answer with a usable SEK series, so Swedish spot prices are used."
+  "NowPlannerTibberFallbackReason": "Tibber did not answer with a usable SEK series, so Swedish spot prices are used.",
+  "AccountVolvoAccessRefused": "Volvo refused access (HTTP {0}). In the Volvo developer portal, check the application's API key and that its scopes are granted, then sign in again.",
+  "NowControlNotSent": "Not sent",
+  "NowControlNotAccepted": "Not accepted"
 }

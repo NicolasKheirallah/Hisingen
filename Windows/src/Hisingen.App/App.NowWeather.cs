@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Hisingen.App.Platform;
 using Hisingen.Domain;
+using Hisingen.Persistence.Energy;
 using Hisingen.Persistence.Http;
 using Hisingen.Persistence.Preferences;
 using Hisingen.Persistence.Refresh;
@@ -19,6 +20,7 @@ public sealed partial class App
         double? WindSpeed, double? WindGusts, int? AirQualityIndex, DateTimeOffset? AirQualityObservedAt,
         double? Precipitation, double? VisibilityMeters, bool AirQualityIsEuropean);
     private NowWeather? nowWeather;
+    private DateTimeOffset weatherRetryAt;
 
     private bool CanShareWeatherLocation()
     {
@@ -42,13 +44,22 @@ public sealed partial class App
         && weather.Location == WeatherLocation(reading) && at - weather.CheckedAt < TimeSpan.FromHours(1)
             ? weather : null;
 
+    /// <summary>True while a failed forecast read is waiting out its retry, so a refresh pass
+    /// does not ask again. A clock set back cannot stretch the wait past one retry.</summary>
+    internal static bool WeatherBacksOff(DateTimeOffset retryAt, DateTimeOffset now)
+    {
+        var wait = retryAt - now;
+        return wait > TimeSpan.Zero && wait <= EnergyFreshness.FailureRetry;
+    }
+
     private async Task RefreshNowWeatherAsync(SessionRefreshResult result, CancellationToken token)
     {
         if (!CanShareWeatherLocation() || result.IsCached || result.IsOffline
             || result.Scope is not { } scope || session?.SelectedScope() != scope
             || WeatherLocation(result.Reading?.Snapshot) is not { } location
             || (nowWeather is { } cached && cached.Scope == scope && cached.Location == location
-                && DateTimeOffset.UtcNow - cached.CheckedAt < TimeSpan.FromMinutes(20)))
+                && DateTimeOffset.UtcNow - cached.CheckedAt < TimeSpan.FromMinutes(20))
+            || WeatherBacksOff(weatherRetryAt, DateTimeOffset.UtcNow))
         {
             return;
         }
@@ -59,6 +70,7 @@ public sealed partial class App
             using var response = await NowWeatherHttp.GetAsync(url, token).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
+                weatherRetryAt = DateTimeOffset.UtcNow + EnergyFreshness.FailureRetry;
                 return;
             }
 
@@ -88,10 +100,15 @@ public sealed partial class App
                         air.Index, air.ObservedAt, precipitation, visibility, air.European);
                 }
             }
+            else
+            {
+                weatherRetryAt = DateTimeOffset.UtcNow + EnergyFreshness.FailureRetry;
+            }
         }
         catch (Exception exception) when (!token.IsCancellationRequested
             && exception is HttpRequestException or OperationCanceledException or JsonException)
         {
+            weatherRetryAt = DateTimeOffset.UtcNow + EnergyFreshness.FailureRetry;
             StartupLog.Write("vehicle-weather", exception);
         }
     }
