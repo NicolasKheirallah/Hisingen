@@ -521,7 +521,7 @@ public sealed partial class LogPage
         var price = cost is { } priced
             ? (format with { CurrencySymbol = priced.Currency }).FormatCurrency(priced.Amount)
             : Text("LogNotPriced", "Not priced");
-        var detail = context.SessionDetails.FirstOrDefault(item => item.SessionId == session.Id);
+        var detail = context.FindSessionDetail(session.Id);
         var lastSample = detail?.Samples is { Count: > 0 } chargeSamples
             ? chargeSamples.Max(sample => sample.Timestamp)
             : (DateTimeOffset?)null;

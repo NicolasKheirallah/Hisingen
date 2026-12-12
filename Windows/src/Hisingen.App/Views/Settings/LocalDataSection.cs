@@ -478,31 +478,39 @@ internal sealed class LocalDataSection : IDisposable
             caption,
             SettingsUi.Loc("Settings.LocalData.BackupHelp",
                 "Asks for confirmation before replacing any local data."));
-        button.Click += async (_, _) =>
+        button.Click += (_, _) => AsyncFaults.FireAndForget("backup-action", async () =>
         {
-            var path = save ? await PickBackupDestinationAsync(caption) : await PickBackupSourceAsync(caption);
-            if (path is null)
-            {
-                return;
-            }
-
-            if (action != SettingsBackupAction.ExportLocalBackup
-                && !await ConfirmBackupAsync(caption, action))
-            {
-                return;
-            }
-
-            var completion = new TaskCompletionSource<SettingsActionResult>(
-                TaskCreationOptions.RunContinuationsAsynchronously);
-            BackupActionRequested?.Invoke(this, new BackupActionArgs
-            {
-                Action = action,
-                Path = path,
-                Completion = completion
-            });
+            // Disabled before the picker opens so a second click cannot stack another picker.
             button.IsEnabled = false;
             try
             {
+                var path = save ? await PickBackupDestinationAsync(caption) : await PickBackupSourceAsync(caption);
+                if (path is null)
+                {
+                    return;
+                }
+
+                if (action != SettingsBackupAction.ExportLocalBackup
+                    && !await ConfirmBackupAsync(caption, action))
+                {
+                    return;
+                }
+
+                if (BackupActionRequested is null)
+                {
+                    status.Text = SettingsUi.Loc("Settings.LocalData.MaintenanceUnavailable",
+                        "Database maintenance is not available in this build.");
+                    return;
+                }
+
+                var completion = new TaskCompletionSource<SettingsActionResult>(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+                BackupActionRequested.Invoke(this, new BackupActionArgs
+                {
+                    Action = action,
+                    Path = path,
+                    Completion = completion
+                });
                 var result = await SettingsUi.AwaitResult(completion, message => status.Text = message);
                 status.Text = result.Message;
             }
@@ -510,7 +518,7 @@ internal sealed class LocalDataSection : IDisposable
             {
                 button.IsEnabled = true;
             }
-        };
+        });
         return button;
     }
 
@@ -602,8 +610,13 @@ internal sealed class LocalDataSection : IDisposable
                     preferences, account.Provider, account.AccountId));
         }
 
-        button.Click += async (_, _) =>
+        button.Click += (_, _) => AsyncFaults.FireAndForget("wipe-data", async () =>
         {
+            if (!button.IsEnabled)
+            {
+                return;
+            }
+
             var needsSelection = scope is SettingsDataWipeScope.Vehicle or SettingsDataWipeScope.Account;
             var selected = context.SelectedScope?.Invoke();
             if (needsSelection && selected is null)
@@ -631,17 +644,17 @@ internal sealed class LocalDataSection : IDisposable
                 status.Text = SettingsUi.Loc("Settings.LocalData.VehicleChanged", "The selected vehicle changed; nothing was erased.");
                 return;
             }
-            WipeRequested.Invoke(this, new DataWipeArgs
-            {
-                Scope = scope,
-                Vin = selected?.Vin ?? string.Empty,
-                Provider = selected?.Provider ?? string.Empty,
-                AccountId = selected?.AccountId ?? string.Empty,
-                Completion = completion
-            });
             button.IsEnabled = false;
             try
             {
+                WipeRequested.Invoke(this, new DataWipeArgs
+                {
+                    Scope = scope,
+                    Vin = selected?.Vin ?? string.Empty,
+                    Provider = selected?.Provider ?? string.Empty,
+                    AccountId = selected?.AccountId ?? string.Empty,
+                    Completion = completion
+                });
                 status.Text = (await SettingsUi.AwaitResult(
                     completion, message => status.Text = message)).Message;
             }
@@ -649,7 +662,7 @@ internal sealed class LocalDataSection : IDisposable
             {
                 button.IsEnabled = true;
             }
-        };
+        });
         return button;
     }
 

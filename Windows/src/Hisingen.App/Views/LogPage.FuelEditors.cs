@@ -13,7 +13,7 @@ public sealed partial class LogPage
     {
         try
         {
-            await OnAddFuelClickCoreAsync(sender, e);
+            await RunDialogFlowOnceAsync(() => OnAddFuelClickCoreAsync(sender, e));
         }
         catch (Exception exception)
         {
@@ -86,7 +86,7 @@ public sealed partial class LogPage
     {
         try
         {
-            await OnEditFuelClickCoreAsync(sender, e);
+            await RunDialogFlowOnceAsync(() => OnEditFuelClickCoreAsync(sender, e));
         }
         catch (Exception exception)
         {
@@ -206,7 +206,7 @@ public sealed partial class LogPage
     {
         try
         {
-            await OnAddMaintenanceClickCoreAsync(sender, e);
+            await RunDialogFlowOnceAsync(() => OnAddMaintenanceClickCoreAsync(sender, e));
         }
         catch (Exception exception)
         {
@@ -263,7 +263,7 @@ public sealed partial class LogPage
     {
         try
         {
-            await OnEditMaintenanceClickCoreAsync(sender, e);
+            await RunDialogFlowOnceAsync(() => OnEditMaintenanceClickCoreAsync(sender, e));
         }
         catch (Exception exception)
         {

@@ -151,6 +151,7 @@ public sealed partial class FloatingChargingPanel : Window
             ? CloseActionName()
             : closeActionName!;
         AutomationProperties.SetName(CloseButton, close);
+        NowResources.SyncToolTip(CloseButton);
         UpdateAccessibilityName();
     }
 
@@ -461,6 +462,7 @@ public sealed partial class FloatingChargingPanel : Window
             // reach and invoke; the pointer-scoped Escape hotkey below covers the keyboard
             // path while the pointer is over the panel.
             CloseButton.IsTabStop = true;
+            NowResources.SyncToolTip(CloseButton);
             UpdateAccessibilityName();
         }
         catch (Exception exception)

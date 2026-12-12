@@ -206,10 +206,19 @@
   "LogSummarySoh": "Calculated state of health",
   "LogSummaryTitle": "Hisingen · History summary",
   "LogSummaryTrips": "{0} trips",
+  "LogSummaryTripsLabel": "Trips",
+  "LogFuelFillRow": "Fuel fill",
+  "LogFuelEconomyRow": "Fuel economy",
+  "LogDistanceCoveredRow": "Distance covered",
+  "LogAveragePerDayRow": "Average per day",
   "LogTripCountMany": "{0} trips",
   "LogTripCountOne": "1 trip",
   "LogTripSearchPlaceholder": "Date or distance",
   "LogUnavailable": "Unavailable",
   "LogWeeklyEnergyCaption.Text": "Each bar is the energy charged in seven days from the start of the period.",
-  "LogWeeklyEnergyName.Text": "Energy charged per week"
+  "LogWeeklyEnergyName.Text": "Energy charged per week",
+  "LogAddSessionEnergyRequired": "Enter the energy added, above 0 kWh.",
+  "LogAddSessionEndBeforeStart": "The end is before the start. Check the times.",
+  "LogAddSessionFailed": "The session could not be added. Check the energy and times.",
+  "LogEnergyPartialNote": "{0} of {1} sessions have no energy reading and are not in this total."
 }

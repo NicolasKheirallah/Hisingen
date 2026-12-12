@@ -167,6 +167,8 @@ public sealed partial class CommandReceiptCard : UserControl
         ViewModel = new CommandReceiptViewModel();
         ReducedMotion = DetectReducedMotion();
         InitializeComponent();
+        NowResources.SyncToolTip(DismissButton);
+        NowResources.SyncToolTip(DismissFeedbackButton);
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
     }

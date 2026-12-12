@@ -3544,6 +3544,21 @@ public sealed partial class PlanPage : Page
             CloseButtonText = Localized("Cancel", "Cancel"),
             DefaultButton = ContentDialogButton.Primary
         };
+        // An empty or out-of-range entry keeps the dialog open with the reason instead of closing
+        // on a Save that silently did nothing.
+        dialog.Closing += (_, closing) =>
+        {
+            if (closing.Result != ContentDialogResult.Primary
+                || (double.IsFinite(field.Value) && field.Value >= minimum && field.Value <= maximum))
+            {
+                return;
+            }
+
+            closing.Cancel = true;
+            field.Description = Localized("PlanNumberRangeHint",
+                "Enter a whole number from {0} to {1}.", minimum, maximum);
+            field.Focus(FocusState.Programmatic);
+        };
         try
         {
             if (await dialog.ShowAsync() != ContentDialogResult.Primary
@@ -4177,6 +4192,28 @@ public sealed partial class PlanPage : Page
     /// schedule is then handed to the app, which owns the local store and the onboard command.
     /// </summary>
     private async Task OpenScheduleEditorAsync(ScheduleKind initialKind, PlanSchedule? original)
+    {
+        // A second click while the editor is open or its save is running must not queue another
+        // dialog (WinUI shows one at a time) or send the same schedule twice.
+        if (scheduleEditorBusy)
+        {
+            return;
+        }
+
+        scheduleEditorBusy = true;
+        try
+        {
+            await OpenScheduleEditorCoreAsync(initialKind, original);
+        }
+        finally
+        {
+            scheduleEditorBusy = false;
+        }
+    }
+
+    private bool scheduleEditorBusy;
+
+    private async Task OpenScheduleEditorCoreAsync(ScheduleKind initialKind, PlanSchedule? original)
     {
         if (XamlRoot is not { } root)
         {

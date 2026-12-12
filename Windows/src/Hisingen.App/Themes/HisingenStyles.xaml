@@ -32,6 +32,7 @@
             <SolidColorBrush x:Key="HisingenChartInfoBrush" Color="#FF063270" />
             <SolidColorBrush x:Key="HisingenChartAttentionBrush" Color="#FFB5770F" />
             <SolidColorBrush x:Key="HisingenChartHealthBrush" Color="#FF8A8A8A" />
+            <SolidColorBrush x:Key="HisingenChartBarBrush" Color="#FF7A7A7A" />
             <Thickness x:Key="HisingenNoticeEdgeThickness">2,0,0,0</Thickness>
             <StaticResource x:Key="FocusVisualPrimaryBrush" ResourceKey="HisingenInkBrush" />
             <StaticResource x:Key="FocusVisualSecondaryBrush" ResourceKey="HisingenCanvasBrush" />
@@ -126,6 +127,7 @@
             <SolidColorBrush x:Key="HisingenChartInfoBrush" Color="#FFFFFFFF" />
             <SolidColorBrush x:Key="HisingenChartAttentionBrush" Color="#FFE8A93A" />
             <SolidColorBrush x:Key="HisingenChartHealthBrush" Color="#FF7A7A7A" />
+            <SolidColorBrush x:Key="HisingenChartBarBrush" Color="#FF7A7A7A" />
             <Thickness x:Key="HisingenNoticeEdgeThickness">2,0,0,0</Thickness>
             <StaticResource x:Key="FocusVisualPrimaryBrush" ResourceKey="HisingenInkBrush" />
             <StaticResource x:Key="FocusVisualSecondaryBrush" ResourceKey="HisingenCanvasBrush" />
@@ -220,6 +222,7 @@
             <SolidColorBrush x:Key="HisingenChartInfoBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <SolidColorBrush x:Key="HisingenChartAttentionBrush" Color="{ThemeResource SystemColorHighlightColor}" />
             <SolidColorBrush x:Key="HisingenChartHealthBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="HisingenChartBarBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <CornerRadius x:Key="ControlCornerRadius">0</CornerRadius>
             <CornerRadius x:Key="OverlayCornerRadius">0</CornerRadius>
             <Thickness x:Key="HisingenNoticeEdgeThickness">4,0,0,0</Thickness>

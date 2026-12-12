@@ -17,27 +17,31 @@ internal static class LogExportFileService
         string suggestedFileName,
         string fileTypeLabel,
         string fileExtension,
-        string content)
+        string content,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(content);
         return SaveAsync(windowHandle, suggestedFileName, fileTypeLabel, fileExtension,
-            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(content));
+            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(content),
+            cancellationToken);
     }
 
     /// <summary>
-    /// Streams text straight to the picked file without materialising the document. The picked
-    /// file is not opened until the delegate writes its first bytes, and the delegate runs on a
-    /// thread-pool thread, so an audited writer (which audits every row before writing any of
-    /// it) leaves the picked file untouched when a later row is blocked, and a cancelled picker
-    /// returns before the delegate is invoked or any file is opened. Encoding matches
-    /// <see cref="SaveTextAsync"/>: UTF-8 without a BOM.
+    /// Streams text to the picked file without materialising the document. The delegate runs on
+    /// a thread-pool thread and writes to a hidden file beside the destination, which replaces the
+    /// picked file only when the delegate has finished. An audited writer (which audits every row
+    /// before writing any of it) that blocks a later row therefore leaves the picked file
+    /// untouched, a cancelled picker returns before the delegate is invoked, and a cancelled
+    /// token discards the partial file. Encoding matches <see cref="SaveTextAsync"/>: UTF-8
+    /// without a BOM.
     /// </summary>
     public static async Task<(bool Done, string? Error)> SaveTextStreamingAsync(
         nint windowHandle,
         string suggestedFileName,
         string fileTypeLabel,
         string fileExtension,
-        Action<TextWriter> write)
+        Action<TextWriter> write,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(write);
         var (file, error) = await PickSaveFileAsync(
@@ -47,88 +51,13 @@ internal static class LogExportFileService
             return (false, error);
         }
 
-        try
+        return await WriteAsync(file, cancellationToken, stream =>
         {
-            var deferred = new DeferredStorageFileStream(file);
-            await Task.Run(() =>
-            {
-                using var writer = new StreamWriter(deferred, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-                write(writer);
-                writer.Flush();
-            });
-            return (true, null);
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return (false, DeniedMessage());
-        }
-        catch (DirectoryNotFoundException)
-        {
-            return (false, FolderMessage());
-        }
-        catch (FileNotFoundException)
-        {
-            return (false, FolderMessage());
-        }
-        catch (PathTooLongException)
-        {
-            return (false, Text("LogExportPathTooLong",
-                "That file name is too long for the chosen folder. Choose a shorter name."));
-        }
-        catch (IOException)
-        {
-            return (false, DiskMessage());
-        }
-        catch (Exception)
-        {
-            return (false, Text("LogExportFailed", "The export could not be written."));
-        }
-    }
-
-    // Opens the picked StorageFile only when the first bytes are written. An audited delegate
-    // produces nothing until its audit has passed, so a blocked export never truncates the
-    // file the reader chose. The delegate runs under Task.Run, so blocking here on the WinRT
-    // open cannot deadlock a UI synchronization context.
-    private sealed class DeferredStorageFileStream(StorageFile file) : Stream
-    {
-        private Stream? inner;
-
-        private Stream Inner => inner ??= file.OpenStreamForWriteAsync().GetAwaiter().GetResult();
-
-        public override bool CanRead => false;
-        public override bool CanSeek => false;
-        public override bool CanWrite => true;
-        public override long Length => throw new NotSupportedException();
-        public override long Position
-        {
-            get => throw new NotSupportedException();
-            set => throw new NotSupportedException();
-        }
-
-        public override void Flush() => inner?.Flush();
-
-        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-
-        public override void SetLength(long value) => throw new NotSupportedException();
-
-        public override void Write(byte[] buffer, int offset, int count) => Inner.Write(buffer, offset, count);
-
-        public override void Write(ReadOnlySpan<byte> buffer) => Inner.Write(buffer);
-
-        public override void WriteByte(byte value) => Inner.WriteByte(value);
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing)
-            {
-                inner?.Dispose();
-                inner = null;
-            }
-
-            base.Dispose(disposing);
-        }
+            using var writer = new StreamWriter(
+                stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), leaveOpen: true);
+            write(writer);
+            writer.Flush();
+        });
     }
 
     public static async Task<(bool Done, string? Error)> SaveAsync(
@@ -136,7 +65,8 @@ internal static class LogExportFileService
         string suggestedFileName,
         string fileTypeLabel,
         string fileExtension,
-        byte[] content)
+        byte[] content,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(content);
         var (file, error) = await PickSaveFileAsync(
@@ -146,10 +76,35 @@ internal static class LogExportFileService
             return (false, error);
         }
 
+        return await WriteAsync(file, cancellationToken,
+            stream => stream.Write(content, 0, content.Length));
+    }
+
+    private static async Task<(bool Done, string? Error)> WriteAsync(
+        StorageFile file, CancellationToken cancellationToken, Action<Stream> write)
+    {
         try
         {
-            await FileIO.WriteBytesAsync(file, content);
+            if (string.IsNullOrWhiteSpace(file.Path))
+            {
+                // A picked item without a file-system path (a provider that only hands out a
+                // stream) cannot take a same-folder replace; the stream is written in one pass.
+                using var buffer = new MemoryStream();
+                await Task.Run(() => write(buffer), cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                await FileIO.WriteBytesAsync(file, buffer.ToArray());
+            }
+            else
+            {
+                var path = file.Path;
+                await Task.Run(() => AtomicExportFile.Write(path, write, cancellationToken), cancellationToken);
+            }
+
             return (true, null);
+        }
+        catch (OperationCanceledException)
+        {
+            return (false, null);
         }
         catch (UnauthorizedAccessException)
         {
@@ -168,12 +123,14 @@ internal static class LogExportFileService
             return (false, Text("LogExportPathTooLong",
                 "That file name is too long for the chosen folder. Choose a shorter name."));
         }
-        catch (IOException)
+        catch (IOException exception)
         {
+            StartupLog.Write("log-export-write", exception);
             return (false, DiskMessage());
         }
-        catch (Exception)
+        catch (Exception exception)
         {
+            StartupLog.Write("log-export-write", exception);
             return (false, Text("LogExportFailed", "The export could not be written."));
         }
     }

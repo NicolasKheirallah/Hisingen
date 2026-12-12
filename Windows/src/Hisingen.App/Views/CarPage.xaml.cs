@@ -69,6 +69,8 @@ public sealed partial class CarPage : Page
     private DateTimeOffset? nowOverride;
     private FormatPolicy format = CreateFormat();
     private string reportNoticeText = string.Empty;
+    private string sectionResultAnchor = string.Empty;
+    private string sectionResultText = string.Empty;
     private Func<Uri, Task<bool>>? uriLauncher;
     private string? displayModel;
 
@@ -91,7 +93,6 @@ public sealed partial class CarPage : Page
             reduceMotion = false;
         }
 
-        AutomationProperties.SetName(NoVehiclePanel, Text("NoVehicleSelected.Text", "No vehicle selected"));
         SectionJump.Content = Text("Car.Info.JumpTo", "Jump to");
         AutomationProperties.SetName(SectionJump, Text("CarSectionJump.AutomationProperties.Name", "Jump to a specification section"));
         AutomationProperties.SetHelpText(SectionJump, JumpHelpText);
@@ -120,12 +121,14 @@ public sealed partial class CarPage : Page
         SavePassportButton.Text = Text("Car.Info.SavePassport", "Save passport CSV");
         AllSegmentButton.Content = Text("Car.Filter.All", "All");
         SpecsSegmentButton.Content = Text("Car.Filter.Specs", "Specs");
+        AccessSegmentButton.Content = Text("Car.Filter.Access", "Access");
+        ServiceSegmentButton.Content = Text("Car.Filter.Service", "Service");
         BatterySegmentButton.Content = Text("Car.Filter.Battery", "Battery");
-        StatusSegmentButton.Content = Text("Car.Filter.Status", "Status");
         AutomationProperties.SetName(AllSegmentButton, Text("Car.Info.Segment.All", "All sections"));
         AutomationProperties.SetName(SpecsSegmentButton, Text("Car.Info.Segment.Specs", "Specifications"));
+        AutomationProperties.SetName(AccessSegmentButton, Text("Car.Info.Segment.Access", "Parking and access"));
+        AutomationProperties.SetName(ServiceSegmentButton, Text("Car.Info.Segment.Service", "Service and protection"));
         AutomationProperties.SetName(BatterySegmentButton, Text("Car.Info.Segment.Battery", "Battery"));
-        AutomationProperties.SetName(StatusSegmentButton, Text("Car.Info.Segment.Status", "Status"));
         AutomationProperties.SetName(HeroExteriorButton, Text("Car.Info.View.Exterior", "Exterior view"));
         AutomationProperties.SetName(HeroInteriorButton, Text("Car.Info.View.Interior", "Interior view"));
         HeroExteriorButton.Content = Text("Car.Info.View.Exterior", "Exterior");
@@ -549,7 +552,72 @@ public sealed partial class CarPage : Page
         isLoading || Specifications is not null || Build is null ? Visibility.Collapsed : Visibility.Visible;
 
     public Visibility NoVehicleVisibility =>
-        isLoading || Specifications is not null || Build is not null ? Visibility.Collapsed : Visibility.Visible;
+        EmptyKind is CarEmptyKind.None or CarEmptyKind.Loading ? Visibility.Collapsed : Visibility.Visible;
+
+    private bool fetchStateKnown;
+    private string? fetchError;
+
+    /// <summary>Raised by the empty state's Try again action; the shell refreshes the readings.</summary>
+    public event EventHandler? RetryRequested;
+
+    /// <summary>
+    /// The shell's loading and failure state for the readings. Loading only counts while there is
+    /// nothing to show, so a refresh behind existing content never blanks the page.
+    /// </summary>
+    public void ApplyFetchState(bool loading, string? error)
+    {
+        var normalized = string.IsNullOrWhiteSpace(error) ? null : error.Trim();
+        var nextLoading = loading && Specifications is null && Build is null;
+        if (fetchStateKnown
+            && isLoading == nextLoading
+            && string.Equals(fetchError, normalized, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        fetchStateKnown = true;
+        fetchError = normalized;
+        isLoading = nextLoading;
+        QueueRebuild();
+    }
+
+    private CarEmptyKind EmptyKind => CarEmptyStates.Classify(
+        Specifications is not null, Build is not null, isLoading, fetchStateKnown, SignedIn, fetchError);
+
+    public string EmptyStateTextValue => EmptyKind switch
+    {
+        CarEmptyKind.SignedOut => Text("Car.Empty.SignedOut", "Sign in to see this car's specifications"),
+        CarEmptyKind.FetchFailed => Text("Car.Empty.FetchFailed", "The car's readings could not be loaded"),
+        _ => Text("Car.Empty.NoVehicle", "No vehicle selected")
+    };
+
+    public string EmptyStateDetailText =>
+        EmptyKind == CarEmptyKind.FetchFailed ? fetchError ?? string.Empty : string.Empty;
+
+    public Visibility EmptyStateDetailVisibility => VisibleWhen(EmptyStateDetailText.Length > 0);
+
+    public string EmptyStateActionLabel => EmptyKind switch
+    {
+        CarEmptyKind.SignedOut => Text("Car.Empty.SignIn", "Sign in"),
+        CarEmptyKind.FetchFailed => Text("Car.Empty.Retry", "Try again"),
+        _ => string.Empty
+    };
+
+    public Visibility EmptyStateActionVisibility =>
+        VisibleWhen(EmptyKind is CarEmptyKind.SignedOut or CarEmptyKind.FetchFailed);
+
+    private void EmptyStateActionClick(object sender, RoutedEventArgs e)
+    {
+        switch (EmptyKind)
+        {
+            case CarEmptyKind.SignedOut:
+                SettingsRequested?.Invoke(this, "account");
+                break;
+            case CarEmptyKind.FetchFailed:
+                RetryRequested?.Invoke(this, EventArgs.Empty);
+                break;
+        }
+    }
 
     private bool CanExposeIdentity =>
         FunctionalUxPresentation.CanExposeCarIdentity(
@@ -899,13 +967,13 @@ public sealed partial class CarPage : Page
             {
                 CarReadingProvenance.OfflineCopy => Text(
                     "Car.Provenance.OfflineCopy",
-                    "Offline copy — the car has not reported since this copy was saved"),
+                    "Offline copy. The car has not reported since this copy was saved."),
                 CarReadingProvenance.Stale => Text(
                     "Car.Provenance.Stale",
-                    "Stale — the last reading is older than the freshness window"),
+                    "Stale. The last reading is older than the freshness window."),
                 CarReadingProvenance.Sleeping => Text(
                     "Car.Provenance.Sleeping",
-                    "Vehicle asleep — showing last known readings"),
+                    "Vehicle asleep. Showing last known readings."),
                 _ => string.Empty
             };
         }
@@ -960,6 +1028,9 @@ public sealed partial class CarPage : Page
                 ? ReadingTimesNoteText
                 : string.Empty;
             section.ApplyRedaction(PrivacyRedactionEnabled);
+            section.ActionResultText = string.Equals(section.AnchorId, sectionResultAnchor, StringComparison.Ordinal)
+                ? sectionResultText
+                : string.Empty;
             if (string.Equals(section.AnchorId, "parking", StringComparison.Ordinal))
             {
                 var consented = LocationConsentEnabled && !PrivacyRedactionEnabled;
@@ -1079,26 +1150,27 @@ public sealed partial class CarPage : Page
             var builder = new StringBuilder();
             var now = Now;
             builder.Append("minute:").Append(now.UtcTicks - now.UtcTicks % TimeSpan.TicksPerMinute);
-            builder.Append("|segment:").Append(segment);
-            builder.Append("|hero:").Append(heroView).Append('/').Append(heroAngleCode?.ToString() ?? "-");
-            builder.Append("|loading:").Append(isLoading);
-            builder.Append("|reduceMotion:").Append(reduceMotion);
-            builder.Append("|commandHost:").Append(commandHostAvailable);
-            builder.Append("|displayModel:").Append(displayModel ?? "-");
-            builder.Append("|signedIn:").Append(SignedIn);
-            builder.Append("|featuresEnabled:").Append(FeaturesEnabled);
-            builder.Append("|capabilitySupported:").Append(CapabilitySupported);
-            builder.Append("|vehicleSleeping:").Append(VehicleSleeping);
-            builder.Append("|privacy:").Append(PrivacyRedactionEnabled);
-            builder.Append("|locationConsent:").Append(LocationConsentEnabled);
-            AppendNameSet(builder, "enabledFeatures", EnabledFeatures?.Select(feature => feature.ToString()));
-            AppendNameSet(builder, "supportedCategories", SupportedCategories?.Select(category => category.ToString()));
-            if (!AppendFingerprint(builder, "format", format, ref budget)
-                || !AppendFingerprint(builder, "composition", composition, ref budget)
-                || !AppendFingerprint(builder, "specifications", Specifications, ref budget)
-                || !AppendFingerprint(builder, "build", Build, ref budget)
-                || !AppendFingerprint(builder, "details", details, ref budget)
-                || !AppendFingerprint(builder, "gallery", galleryRenders, ref budget))
+            builder.Append('|').Append("segment:").Append(segment);
+            builder.Append('|').Append("hero:").Append(heroView).Append('/').Append(heroAngleCode?.ToString() ?? "-");
+            builder.Append('|').Append("loading:").Append(isLoading);
+            builder.Append('|').Append("fetchState:").Append(fetchStateKnown).Append('/').Append(fetchError ?? "-");
+            builder.Append('|').Append("reduceMotion:").Append(reduceMotion);
+            builder.Append('|').Append("commandHost:").Append(commandHostAvailable);
+            builder.Append('|').Append("displayModel:").Append(displayModel ?? "-");
+            builder.Append('|').Append("signedIn:").Append(SignedIn);
+            builder.Append('|').Append("featuresEnabled:").Append(FeaturesEnabled);
+            builder.Append('|').Append("capabilitySupported:").Append(CapabilitySupported);
+            builder.Append('|').Append("vehicleSleeping:").Append(VehicleSleeping);
+            builder.Append('|').Append("privacy:").Append(PrivacyRedactionEnabled);
+            builder.Append('|').Append("locationConsent:").Append(LocationConsentEnabled);
+            AppendNameSet(builder, "enabledFeatures:", EnabledFeatures?.Select(feature => feature.ToString()));
+            AppendNameSet(builder, "supportedCategories:", SupportedCategories?.Select(category => category.ToString()));
+            if (!AppendFingerprint(builder, "format:", format, ref budget)
+                || !AppendFingerprint(builder, "composition:", composition, ref budget)
+                || !AppendFingerprint(builder, "specifications:", Specifications, ref budget)
+                || !AppendFingerprint(builder, "build:", Build, ref budget)
+                || !AppendFingerprint(builder, "details:", details, ref budget)
+                || !AppendFingerprint(builder, "gallery:", galleryRenders, ref budget))
             {
                 // Over budget: a fingerprint that stopped early could collide for different
                 // content, so force the rebuild instead of trusting a partial one.
@@ -1115,7 +1187,7 @@ public sealed partial class CarPage : Page
 
     private static void AppendNameSet(StringBuilder builder, string name, IEnumerable<string>? values)
     {
-        builder.Append('|').Append(name).Append(':');
+        builder.Append('|').Append(name);
         if (values is null)
         {
             builder.Append("-");
@@ -1130,7 +1202,7 @@ public sealed partial class CarPage : Page
 
     private static bool AppendFingerprint(StringBuilder builder, string name, object? value, ref int budget)
     {
-        builder.Append('|').Append(name).Append(':');
+        builder.Append('|').Append(name);
         return DeepAppend(builder, value, 0, ref budget);
     }
 
@@ -1635,7 +1707,7 @@ public sealed partial class CarPage : Page
     }
 
     /// <summary>How long an action outcome ("VIN copied", "Maps link opened") stays on the page.</summary>
-    internal static readonly TimeSpan NoticeLifetime = TimeSpan.FromSeconds(12);
+    internal const int NoticeLifetimeSeconds = 12;
 
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? noticeTimer;
     private string armedNotice = string.Empty;
@@ -1648,14 +1720,15 @@ public sealed partial class CarPage : Page
     /// </summary>
     private void ArmNoticeExpiry()
     {
-        if (reportNoticeText.Length == 0)
+        var outcome = reportNoticeText + "\u001f" + sectionResultAnchor + sectionResultText;
+        if (reportNoticeText.Length == 0 && sectionResultText.Length == 0)
         {
             armedNotice = string.Empty;
             noticeTimer?.Stop();
             return;
         }
 
-        if (string.Equals(armedNotice, reportNoticeText, StringComparison.Ordinal)
+        if (string.Equals(armedNotice, outcome, StringComparison.Ordinal)
             && noticeTimer is { IsRunning: true })
         {
             return;
@@ -1666,19 +1739,20 @@ public sealed partial class CarPage : Page
             return;
         }
 
-        armedNotice = reportNoticeText;
+        armedNotice = outcome;
         if (noticeTimer is null)
         {
             noticeTimer = queue.CreateTimer();
             noticeTimer.IsRepeating = false;
-            noticeTimer.Interval = NoticeLifetime;
+            noticeTimer.Interval = TimeSpan.FromSeconds(NoticeLifetimeSeconds);
             noticeTimer.Tick += (_, _) =>
             {
                 noticeTimer?.Stop();
                 armedNotice = string.Empty;
-                if (reportNoticeText.Length > 0)
+                if (reportNoticeText.Length > 0 || sectionResultText.Length > 0)
                 {
                     reportNoticeText = string.Empty;
+                    ClearSectionResult();
                     Refresh();
                 }
             };
@@ -1686,6 +1760,42 @@ public sealed partial class CarPage : Page
 
         noticeTimer.Stop();
         noticeTimer.Start();
+    }
+
+    /// <summary>
+    /// The outcome of an action taken on a card, shown on that card. The page-level notice sits
+    /// at the top of the page, off-screen when the reader has scrolled to the card, so a card's
+    /// own action reports where the reader's attention already is.
+    /// </summary>
+    private void ShowSectionResult(string? anchorId, string text)
+    {
+        var target = anchorId is null
+            ? null
+            : allSections.FirstOrDefault(section =>
+                string.Equals(section.AnchorId, anchorId, StringComparison.Ordinal));
+        if (target is null)
+        {
+            reportNoticeText = text;
+            Refresh();
+            return;
+        }
+
+        ClearSectionResult();
+        sectionResultAnchor = target.AnchorId;
+        sectionResultText = text;
+        target.ActionResultText = text;
+        Refresh();
+    }
+
+    private void ClearSectionResult()
+    {
+        foreach (var section in allSections)
+        {
+            section.ActionResultText = string.Empty;
+        }
+
+        sectionResultAnchor = string.Empty;
+        sectionResultText = string.Empty;
     }
 
     private void OnCardContentLoaded(object sender, RoutedEventArgs e)
@@ -1709,8 +1819,9 @@ public sealed partial class CarPage : Page
         segment = key switch
         {
             "specs" => CarInfoSegment.Specs,
+            "access" => CarInfoSegment.Access,
+            "service" => CarInfoSegment.Service,
             "battery" => CarInfoSegment.Battery,
-            "status" => CarInfoSegment.Status,
             _ => CarInfoSegment.All
         };
         UpdateSegmentVisuals();
@@ -1730,8 +1841,9 @@ public sealed partial class CarPage : Page
     {
         SelectSegment(AllSegmentButton, CarInfoSegment.All);
         SelectSegment(SpecsSegmentButton, CarInfoSegment.Specs);
+        SelectSegment(AccessSegmentButton, CarInfoSegment.Access);
+        SelectSegment(ServiceSegmentButton, CarInfoSegment.Service);
         SelectSegment(BatterySegmentButton, CarInfoSegment.Battery);
-        SelectSegment(StatusSegmentButton, CarInfoSegment.Status);
     }
 
     private void SelectSegment(RadioButton? button, CarInfoSegment candidate)
@@ -2036,7 +2148,7 @@ public sealed partial class CarPage : Page
         if (value is null)
         {
             reportNoticeText = PrivacyRedactionEnabled
-                ? Text("Car.Info.CopyVin.NoticeRedacted", "The VIN was withheld — privacy redaction is on")
+                ? Text("Car.Info.CopyVin.NoticeRedacted", "The VIN was withheld because privacy redaction is on")
                 : Text("Car.Info.CopyVin.Missing", "No VIN was reported; nothing was copied");
             Refresh();
             return;
@@ -2298,7 +2410,7 @@ public sealed partial class CarPage : Page
             : section.Link;
         if (uri is not null)
         {
-            _ = Launch(uri);
+            _ = Launch(uri, section.AnchorId);
         }
     }
 
@@ -2309,7 +2421,7 @@ public sealed partial class CarPage : Page
             return;
         }
 
-        _ = Launch(GoogleMapsUri(section.Latitude!.Value, section.Longitude!.Value));
+        _ = Launch(GoogleMapsUri(section.Latitude!.Value, section.Longitude!.Value), section.AnchorId);
     }
 
     private void CopyCoordinatesClick(object sender, RoutedEventArgs e)
@@ -2320,20 +2432,19 @@ public sealed partial class CarPage : Page
         }
 
         CopyToClipboard(section.CoordinatesText,
-            Text("Car.Info.CoordinatesCopied", "Coordinates copied to clipboard"));
+            Text("Car.Info.CoordinatesCopied", "Coordinates copied to clipboard"), section.AnchorId);
     }
 
     /// <summary>Every map action re-checks consent, so a stale flyout cannot bypass the setting.</summary>
     private CarInfoSection? ConsentedMapSection(object sender)
     {
+        var anchor = (sender as FrameworkElement)?.Tag as string;
         if (PrivacyRedactionEnabled || !LocationConsentEnabled)
         {
-            reportNoticeText = LocationConsentEnabled ? RedactionNoteText : ConsentNoteText;
-            Refresh();
+            ShowSectionResult(anchor, LocationConsentEnabled ? RedactionNoteText : ConsentNoteText);
             return null;
         }
 
-        var anchor = (sender as FrameworkElement)?.Tag as string;
         return allSections.FirstOrDefault(candidate =>
             string.Equals(candidate.AnchorId, anchor, StringComparison.Ordinal));
     }
@@ -2690,14 +2801,13 @@ public sealed partial class CarPage : Page
 
         if (!LocationConsentEnabled || PrivacyRedactionEnabled)
         {
-            reportNoticeText = ConsentNoteText.Length > 0
+            ShowSectionResult(anchor, ConsentNoteText.Length > 0
                 ? ConsentNoteText
-                : RedactionNoteText;
-            Refresh();
+                : RedactionNoteText);
             return;
         }
 
-        _ = Launch(uri);
+        _ = Launch(uri, anchor);
     }
 
     /// <summary>A card raises the action it drew; the shell performs the authority check.</summary>
@@ -2737,41 +2847,43 @@ public sealed partial class CarPage : Page
         }
     }
 
-    private async Task Launch(Uri uri)
+    private async Task Launch(Uri uri, string? anchorId = null)
     {
+        string outcome;
         try
         {
             var accepted = uriLauncher is not null
                 ? await uriLauncher(uri)
                 : await Launcher.LaunchUriAsync(uri);
-            reportNoticeText = accepted
+            outcome = accepted
                 ? Text("Car.Info.Maps.Opened", "Maps link opened")
                 : Text("Car.Info.Maps.Rejected", "The operating system did not open the maps link");
         }
         catch (Exception exception)
         {
             StartupLog.Write("car-maps-launch", exception);
-            reportNoticeText = Text("Car.Info.Maps.Failed", "The maps link could not be opened");
+            outcome = Text("Car.Info.Maps.Failed", "The maps link could not be opened");
         }
 
-        Refresh();
+        ShowSectionResult(anchorId, outcome);
     }
 
-    private void CopyToClipboard(string value, string notice)
+    private void CopyToClipboard(string value, string notice, string? anchorId = null)
     {
+        string outcome;
         try
         {
             var package = new DataPackage();
             package.SetText(value);
             Clipboard.SetContent(package);
-            reportNoticeText = notice;
+            outcome = notice;
         }
         catch (Exception)
         {
-            reportNoticeText = Text("Car.Info.Copy.Failed", "Copy failed — nothing was changed");
+            outcome = Text("Car.Info.Copy.Failed", "Copy failed. Nothing was changed.");
         }
 
-        Refresh();
+        ShowSectionResult(anchorId, outcome);
     }
 
     private void ShowReportNotice(string notice)

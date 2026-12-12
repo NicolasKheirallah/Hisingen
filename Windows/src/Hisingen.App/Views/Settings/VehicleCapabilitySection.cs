@@ -1,12 +1,10 @@
 using System.Text;
+using Hisingen.App.Views.History;
 using Hisingen.Domain;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
-using Windows.Storage;
-using Windows.Storage.Pickers;
-using WinRT.Interop;
 
 namespace Hisingen.App.Views.Settings;
 
@@ -38,7 +36,7 @@ internal sealed class VehicleCapabilitySection : IDisposable
         filter.SelectionChanged += (_, _) => Render();
         export = SettingsUi.Button(SettingsUi.Loc("Settings.Capability.Export", "Export matrix…"),
             SettingsUi.Loc("Settings.Capability.ExportHelp", "Export all capabilities to CSV without vehicle or account identifiers."));
-        export.Click += async (_, _) => await ExportAsync();
+        export.Click += (_, _) => AsyncFaults.FireAndForget("capability-export", ExportAsync);
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         Content = SettingsUi.Rows(SettingsUi.Row(label, filter), export, status, notice, rows);
         context.RemoteStatusChanged += Render;
@@ -91,32 +89,38 @@ internal sealed class VehicleCapabilitySection : IDisposable
             return;
         }
 
+        // One export at a time, and the file replaces the picked one only when it is complete.
+        export.IsEnabled = false;
         try
         {
-            var picker = new FileSavePicker
-            {
-                SuggestedFileName = SettingsUi.Loc("Settings.Capability.ExportName", "hisingen-capabilities")
-            };
-            picker.FileTypeChoices.Add("CSV", new List<string> { ".csv" });
-            InitializeWithWindow.Initialize(picker, windowHandle());
-            if (await picker.PickSaveFileAsync() is not { } file)
-            {
-                return;
-            }
-
             var csv = new StringBuilder(VehicleCapabilityCatalog.CsvHeader).Append("\r\n");
             foreach (var row in matrix.Rows)
             {
                 csv.Append(Cell(row.Id)).Append(',').Append(Cell(row.Title)).Append(',')
                     .Append(Cell(row.Support.ToString())).Append("\r\n");
             }
-            await FileIO.WriteTextAsync(file, csv.ToString());
-            status.Text = SettingsUi.Loc("Settings.Capability.Exported", "Capability matrix exported.");
+
+            var (done, error) = await LogExportFileService.SaveTextAsync(
+                windowHandle(),
+                SettingsUi.Loc("Settings.Capability.ExportName", "hisingen-capabilities"),
+                "CSV", ".csv", csv.ToString());
+            if (error is not null)
+            {
+                status.Text = error;
+            }
+            else if (done)
+            {
+                status.Text = SettingsUi.Loc("Settings.Capability.Exported", "Capability matrix exported.");
+            }
         }
         catch (Exception exception)
         {
             Platform.StartupLog.Write("settings-capability-export", exception);
             status.Text = SettingsUi.Loc("Settings.Capability.ExportFailed", "Could not export the capability matrix.");
+        }
+        finally
+        {
+            export.IsEnabled = context.ReadVehicleCapabilities?.Invoke() is not null;
         }
     }
 

@@ -377,7 +377,7 @@ internal sealed class NotificationSection
         {
             var label = string.IsNullOrWhiteSpace(vehicle.Label)
                 ? SettingsUi.Loc("Settings.Notifications.VehicleFallback", "Vehicle")
-                : vehicle.Label!;
+                : DiagnosticRedactor.RedactVins(vehicle.Label!);
             var toggle = SettingsUi.Toggle(label, app?.IsNotificationMuted(vehicle.Vin) == true);
             toggle.Toggled += (_, _) => app?.SetNotificationMuted(vehicle.Vin, toggle.IsOn);
             muteRows.Children.Add(SettingsUi.Row(
@@ -411,6 +411,14 @@ internal sealed class NotificationSection
                     ? NotificationPermissionState.RegistrationFailed
                     : await app.RequestNotificationPermissionAsync();
                 permission.Text = NotificationPermissionText.Describe(state);
+            }
+            catch (Exception exception)
+            {
+                // An async void handler must report its own fault; a failed registration is a
+                // state to show, not a crash.
+                StartupLog.Write("notification-permission-request", exception);
+                permission.Text = NotificationPermissionText.Describe(
+                    NotificationPermissionState.RegistrationFailed);
             }
             finally
             {

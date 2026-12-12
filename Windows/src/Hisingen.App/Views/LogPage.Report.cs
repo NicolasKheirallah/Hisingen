@@ -146,7 +146,7 @@ public sealed partial class LogPage
                 : DateRangeLabel(currentRange.Start, currentRange.End)),
             Text("LogSummaryGenerated", "Generated") + ": " + When(DateTimeOffset.Now),
             string.Empty,
-            Text("LogSummaryTrips", "Trips") + ": " + rangeTrips.Count + "  ·  "
+            Text("LogSummaryTripsLabel", "Trips") + ": " + rangeTrips.Count + "  ·  "
                 + Text("LogSummaryDistance", "Distance") + ": " + format.FormatDistance(totals.DistanceKm),
             Text("LogSummarySessions", "Charge sessions") + ": " + rangeSessions.Count + "  ·  "
                 + Text("LogEnergyLabel.Text", "Energy charged") + ": "
@@ -209,6 +209,13 @@ public sealed partial class LogPage
         var charges = new List<PeriodReportCharge>();
         foreach (var session in sessions.Where(session => period.Contains(session.StartedAt)))
         {
+            // The scheduled report leaves sessions without a reported energy out; an unknown
+            // energy listed as "0 kWh" would read as a measured zero.
+            if (!session.HasKnownEnergy)
+            {
+                continue;
+            }
+
             var energy = HistoryInsights.SessionEnergy(session).Kwh;
             var sessionCurrency = CurrencyCode.Normalize(session.CurrencySymbol, costCurrency);
             if (!CurrencyCode.Same(sessionCurrency, costCurrency))

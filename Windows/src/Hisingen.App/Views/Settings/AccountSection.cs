@@ -309,7 +309,8 @@ internal sealed class AccountSection : IDisposable
                 "Store this provider's client id and secret for the next launch."));
         AutomationProperties.SetName(credentials,
             SettingsUi.Loc("Settings.Account.EditCredentials", "Edit credentials…") + ": " + displayName);
-        credentials.Click += async (_, _) => await EditCredentialsAsync(account, displayName);
+        credentials.Click += (_, _) => AsyncFaults.FireAndForget(
+            "account-edit-credentials", () => EditCredentialsAsync(account, displayName));
         accountActions.Add(credentials);
         row.Children.Add(credentials);
 
@@ -343,7 +344,8 @@ internal sealed class AccountSection : IDisposable
                 "Choose this vehicle or the whole account, and whether to erase saved history."));
         AutomationProperties.SetName(signOut,
             SettingsUi.Loc("Settings.Account.SignOut", "Sign out…") + ": " + displayName);
-        signOut.Click += async (_, _) => await SignOutAsync(account, displayName);
+        signOut.Click += (_, _) => AsyncFaults.FireAndForget(
+            "account-sign-out", () => SignOutAsync(account, displayName));
         accountActions.Add(signOut);
         row.Children.Add(signOut);
 
@@ -471,7 +473,7 @@ internal sealed class AccountSection : IDisposable
                             "This removes this vehicle from Hisingen. Your account stays signed in for your other vehicles, and local history is kept."))
                     + Environment.NewLine
                     + SettingsUi.Loc("Settings.Account.SignOutVehicleName", "Vehicle")
-                    + ": " + (target.Label ?? target.Vin)),
+                    + ": " + SignOutVehicleName(target)),
                 PrimaryButtonText = SettingsUi.Loc("Settings.Account.SignOutThisVehicle",
                     "Sign out this vehicle"),
                 SecondaryButtonText = SettingsUi.Loc("Settings.Account.SignOutEntireAccount",
@@ -633,6 +635,27 @@ internal sealed class AccountSection : IDisposable
             // once the handlers exist instead of leaving a false unavailable banner.
             status.Text = string.Empty;
         }
+    }
+
+    /// <summary>
+    /// The vehicle named in the sign-out dialog. Redaction hides the VIN everywhere else in
+    /// Settings, so the dialog shows the nickname or label alone, never a bare VIN, when it is on.
+    /// </summary>
+    private string SignOutVehicleName(FleetVehicle vehicle)
+    {
+        var name = string.IsNullOrWhiteSpace(vehicle.Label) ? null : vehicle.Label.Trim();
+        if (!preferences.Get(PreferenceKeys.PrivacyRedactionEnabled))
+        {
+            return name ?? vehicle.Vin;
+        }
+
+        var redacted = name is null
+            ? string.Empty
+            : DiagnosticRedactor.RedactVins(
+                name.Replace(vehicle.Vin, string.Empty, StringComparison.OrdinalIgnoreCase)).Trim();
+        return string.IsNullOrWhiteSpace(redacted)
+            ? SettingsUi.Loc("HomeChargerVehicleLabel.Text", "Vehicle")
+            : redacted;
     }
 
     private async Task<SettingsSignOutScope?> ConfirmSignOutAsync(

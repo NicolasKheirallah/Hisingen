@@ -87,10 +87,23 @@ public sealed class LogSummaryCard : StackPanel
         grid.Children.Add(valueText);
         Grid.SetColumn(trailingText, 2);
         grid.Children.Add(trailingText);
-        AutomationProperties.SetName(grid, label + ": " + valueText.Text);
+        AutomationProperties.SetName(grid, RowAccessibleName(label, value, trailing,
+            AppStrings.Get("LogNotReported", "Not reported by this vehicle")));
         rows.Children.Add(grid);
         RowCount++;
         rows.Children.Add(new Rectangle { Height = 1, Fill = ResolveBrush("HisingenHairlineBrush") });
+    }
+
+    /// <summary>
+    /// The announced form of a row. A row with no value shows a dash, which a screen reader would
+    /// read as punctuation, so the name says the reading is not reported.
+    /// </summary>
+    internal static string RowAccessibleName(string label, string? value, string? trailing, string notReported)
+    {
+        ArgumentNullException.ThrowIfNull(label);
+        ArgumentNullException.ThrowIfNull(notReported);
+        var name = label + ": " + (string.IsNullOrWhiteSpace(value) ? notReported : value);
+        return string.IsNullOrWhiteSpace(trailing) ? name : name + ", " + trailing;
     }
 
     private static Brush ResolveBrush(string key)

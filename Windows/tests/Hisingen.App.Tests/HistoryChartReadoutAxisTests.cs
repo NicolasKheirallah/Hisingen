@@ -113,6 +113,40 @@ public sealed class HistoryChartReadoutAxisTests
             "days => HistoryChartRendering.DayAxisLabel(first, days, spanDays, CultureInfo.CurrentCulture),");
     }
 
+    [TestMethod]
+    public void EveryTimestampAxisUsesTheSharedDayLabelHelper()
+    {
+        // Live136: only the battery chart labelled sub-day ticks by time of day; the other
+        // timestamp axes repeated one date ("11 dec.") at every tick. Every builder whose
+        // X is (timestamp - first).TotalDays now routes through DayAxisLabel behind a
+        // spanDays captured from its own plotted range. The two remaining "d MMM" sites are
+        // bucket axes whose ticks are distinct day/week starts (daily energy, distance),
+        // where a sub-day span is a single bucket and a date label is the honest one.
+        var charts = File.ReadAllText(Path.Combine(
+            RepositoryRoot(), "Windows", "src", "Hisingen.App", "Views", "LogPage.Charts.cs"));
+
+        Assert.AreEqual(9, CountOccurrences(charts,
+                "days => HistoryChartRendering.DayAxisLabel(first, days, spanDays, CultureInfo.CurrentCulture),"),
+            "Battery level plus odometer, battery health, tyre, air quality, particulates, cabin temperature, fuel economy and fuel fills must share the helper.");
+        Assert.AreEqual(0, CountOccurrences(charts,
+                "days => first.AddDays(days).ToString(\"d MMM\", CultureInfo.CurrentCulture),"),
+            "A timestamp axis still formats every tick as a bare date.");
+    }
+
+    private static int CountOccurrences(string source, string marker)
+    {
+        var count = 0;
+        var index = 0;
+        int match;
+        while ((match = source.IndexOf(marker, index, StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            index = match + marker.Length;
+        }
+
+        return count;
+    }
+
     private static string ReadLayoutSource()
     {
         var path = Path.Combine(

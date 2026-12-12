@@ -96,9 +96,33 @@ public sealed class LogObservationSection : StackPanel
         };
         grid.Children.Add(rule);
         Grid.SetColumnSpan(rule, 3);
-        AutomationProperties.SetName(
-            grid, value.Label + ": " + (value.Figure.Length > 0 ? value.Figure : NotReported()));
+        AutomationProperties.SetName(grid, RowAccessibleName(value, NotReported()));
         return grid;
+    }
+
+    /// <summary>
+    /// What a screen reader announces for a row: the row's own accessible name when the host
+    /// supplied one, otherwise the label, the figure (or the not-reported line) and the trailing
+    /// note, so a note shown at the trailing edge is never silent.
+    /// </summary>
+    internal static string RowAccessibleName(LogValueRow value, string notReported)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(notReported);
+        if (!string.IsNullOrWhiteSpace(value.AccessibleName))
+        {
+            return value.AccessibleName;
+        }
+
+        var name = value.Label + ": " + (value.Figure.Length > 0 ? value.Figure : notReported);
+        if (!string.IsNullOrWhiteSpace(value.Trailing))
+        {
+            name += ", " + (string.IsNullOrWhiteSpace(value.TrailingLabel)
+                ? value.Trailing
+                : value.TrailingLabel + " " + value.Trailing);
+        }
+
+        return name;
     }
 
     private static string NotReported() =>

@@ -866,6 +866,8 @@ public sealed class SettingsPanelBuilder
         Apply(status, Res("HisBodyTextStyle"));
         button.Click += async (_, _) =>
         {
+            // One export at a time: a second press while the picker is open would open another.
+            button.IsEnabled = false;
             try
             {
                 if (windowHandle() == 0)
@@ -890,6 +892,10 @@ public sealed class SettingsPanelBuilder
             {
                 StartupLog.Write("diagnostics-export", exception);
                 status.Text = Loc("Settings.Privacy.DiagnosticsFailed", "Diagnostics could not be exported.");
+            }
+            finally
+            {
+                button.IsEnabled = true;
             }
 
             status.Visibility = Visibility.Visible;

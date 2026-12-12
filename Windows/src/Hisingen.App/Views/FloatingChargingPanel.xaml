@@ -34,7 +34,7 @@
             FontFamily="{ThemeResource SymbolThemeFontFamily}"
             FontSize="17"
             Glyph="&#xE83E;"
-            Foreground="{ThemeResource HisingenLiveBrush}"
+            Foreground="{ThemeResource HisingenLiveTextBrush}"
             VerticalAlignment="Center"
             AutomationProperties.AccessibilityView="Raw">
             <FontIcon.RenderTransform>

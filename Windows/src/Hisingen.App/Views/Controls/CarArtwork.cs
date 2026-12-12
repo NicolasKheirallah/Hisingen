@@ -292,9 +292,9 @@ public sealed class CarArtwork : UserControl
     /// first theme change and, before the palette was applied, resolved to no brush at all and
     /// drew an invisible outline.
     /// </summary>
-    private const string OutlineShapeMarkup =
-        "<Path xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" "
-        + "Fill=\"{ThemeResource HisingenMutedBrush}\" />";
+    private static readonly string OutlineShapeMarkup = new XElement(
+        XName.Get(typeof(ShapePath).Name, "http://schemas.microsoft.com/winfx/2006/xaml/presentation"),
+        new XAttribute(nameof(ShapePath.Fill), "{ThemeResource HisingenMutedBrush}")).ToString();
 
     private static ShapePath OutlineShape(Geometry geometry)
     {

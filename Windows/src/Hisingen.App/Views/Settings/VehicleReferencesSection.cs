@@ -71,11 +71,14 @@ internal sealed class VehicleReferencesSection : IDisposable
             MinYear = new DateTimeOffset(1990, 1, 1, 0, 0, 0, TimeSpan.Zero),
             MaxYear = new DateTimeOffset(maxYear, 12, 31, 23, 59, 59, TimeSpan.Zero)
         };
-        date.Date = seconds is { } value && value >= earliest && value <= latest
+        // A stored date shows; otherwise the picker is empty. Turning the switch on never
+        // invents a date, so nothing is stored until the reader picks a day.
+        date.SelectedDate = seconds is { } value && value >= earliest && value <= latest
             ? DateTimeOffset.FromUnixTimeSeconds((long)value)
-            : new DateTimeOffset(maxYear, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            : null;
         AutomationProperties.SetName(date,
-            SettingsUi.Loc("Settings.VehicleReferences.InService", "Warranty in-service date"));
+            SettingsUi.Loc("Settings.VehicleReferences.InService", "Warranty in-service date")
+            + " · " + ReferenceHeading(vehicle));
         date.IsEnabled = hasDate;
 
         var dateToggle = SettingsUi.Toggle(
@@ -86,14 +89,19 @@ internal sealed class VehicleReferencesSection : IDisposable
 
         void PersistDate()
         {
-            if (date.Date.Date > DateTime.Today)
+            if (date.SelectedDate is not { } picked)
             {
-                // A future in-service date is never valid; the picker shows the clamped value.
-                date.Date = DateTime.Today;
                 return;
             }
 
-            VehiclePreferenceStore.SetInServiceSeconds(preferences, vin, date.Date.ToUnixTimeSeconds());
+            if (picked.Date > DateTime.Today)
+            {
+                // A future in-service date is never valid; the picker shows the clamped value.
+                date.SelectedDate = new DateTimeOffset(DateTime.Today);
+                return;
+            }
+
+            VehiclePreferenceStore.SetInServiceSeconds(preferences, vin, picked.ToUnixTimeSeconds());
         }
 
         dateToggle.Toggled += (_, _) =>
@@ -108,7 +116,7 @@ internal sealed class VehicleReferencesSection : IDisposable
                 VehiclePreferenceStore.SetInServiceSeconds(preferences, vin, null);
             }
         };
-        date.DateChanged += (_, _) =>
+        date.SelectedDateChanged += (_, _) =>
         {
             if (dateToggle.IsOn)
             {
@@ -120,26 +128,32 @@ internal sealed class VehicleReferencesSection : IDisposable
         var capacity = SettingsUi.Number(
             SettingsUi.Loc("Settings.VehicleReferences.Capacity", "Usable battery capacity (kWh)"),
             specification.Capacity is { } c ? SettingsUi.Format(c) : string.Empty,
-            text => text.Trim().Length == 0
-                || (SettingsUi.TryDecimal(text, out var value) && value >= 5 && value <= 200),
+            CapacityIsValid,
             SettingsUi.Loc("Settings.VehicleReferences.CapacityError",
                 "Usable battery capacity must be between 5 and 200 kWh."));
         var range = SettingsUi.Number(
             SettingsUi.Loc("Settings.VehicleReferences.Wltp", "WLTP reference range (km)"),
             specification.Range is { } r ? SettingsUi.Format(r) : string.Empty,
-            text => text.Trim().Length == 0
-                || (SettingsUi.TryDecimal(text, out var value) && value >= 50 && value <= 1_200),
+            RangeIsValid,
             SettingsUi.Loc("Settings.VehicleReferences.WltpError",
                 "WLTP reference range must be between 50 and 1,200 km."));
         var save = SettingsUi.Button(
             SettingsUi.Loc("Settings.VehicleReferences.Save", "Save references"),
             SettingsUi.Loc("Settings.VehicleReferences.SaveHelp", "Store these overrides for this car."));
+        AutomationProperties.SetName(save,
+            SettingsUi.Loc("Settings.VehicleReferences.Save", "Save references")
+            + " · " + ReferenceHeading(vehicle));
         var status = SettingsUi.Label(string.Empty, "HisLabelTextStyle", muted: true);
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         save.Click += (_, _) =>
         {
-            if (capacity.Error.Visibility == Visibility.Visible
-                || range.Error.Visibility == Visibility.Visible)
+            // Validate the typed text itself: the inline error only updates when a field loses
+            // focus, and a keyboard press on Save does not move focus first.
+            var capacityOk = CapacityIsValid(capacity.Field.Text);
+            var rangeOk = RangeIsValid(range.Field.Text);
+            capacity.Error.Visibility = capacityOk ? Visibility.Collapsed : Visibility.Visible;
+            range.Error.Visibility = rangeOk ? Visibility.Collapsed : Visibility.Visible;
+            if (!capacityOk || !rangeOk)
             {
                 status.Text = SettingsUi.Loc("Settings.VehicleReferences.Invalid",
                     "Enter values in the allowed ranges before saving.");
@@ -162,25 +176,42 @@ internal sealed class VehicleReferencesSection : IDisposable
                 or VehiclePowertrain.PlugInHybrid
                 or VehiclePowertrain.MildHybrid;
 
-        return SettingsUi.Rows(
+        var parts = new List<UIElement>
+        {
             SettingsUi.Label(ReferenceHeading(vehicle)),
             SettingsUi.Row(
                 SettingsUi.Loc("Settings.VehicleReferences.InService", "Warranty in-service date"),
-                SettingsUi.Stack(dateToggle, date)),
-            showsBatteryReferences
-                ? SettingsUi.Row(
-                    SettingsUi.Loc("Settings.VehicleReferences.Capacity", "Usable battery capacity (kWh)"),
-                    SettingsUi.Stack(capacity.Field, capacity.Error))
-                : SettingsUi.Label(
-                    SettingsUi.Loc("Settings.VehicleReferences.NoBattery", "Battery capacity and WLTP range do not apply to this vehicle."),
-                    "HisLabelTextStyle", muted: true),
-            showsBatteryReferences
-                ? SettingsUi.Row(
-                    SettingsUi.Loc("Settings.VehicleReferences.Wltp", "WLTP reference range (km)"),
-                    SettingsUi.Stack(range.Field, range.Error))
-                : SettingsUi.Label(string.Empty),
-            SettingsUi.Stack(save, status));
+                SettingsUi.Stack(dateToggle, date))
+        };
+        if (showsBatteryReferences)
+        {
+            parts.Add(SettingsUi.Row(
+                SettingsUi.Loc("Settings.VehicleReferences.Capacity", "Usable battery capacity (kWh)"),
+                SettingsUi.Stack(capacity.Field, capacity.Error)));
+            parts.Add(SettingsUi.Row(
+                SettingsUi.Loc("Settings.VehicleReferences.Wltp", "WLTP reference range (km)"),
+                SettingsUi.Stack(range.Field, range.Error)));
+        }
+        else
+        {
+            parts.Add(SettingsUi.Label(
+                SettingsUi.Loc("Settings.VehicleReferences.NoBattery",
+                    "Battery capacity and WLTP range do not apply to this vehicle."),
+                "HisLabelTextStyle", muted: true));
+        }
+
+        parts.Add(SettingsUi.Stack(save, status));
+        return SettingsUi.Rows([.. parts]);
     }
+
+    /// <summary>Blank means "not set"; otherwise the figure must be a finite number in range.</summary>
+    internal static bool CapacityIsValid(string? text) =>
+        string.IsNullOrWhiteSpace(text)
+        || (SettingsUi.TryDecimal(text, out var value) && value >= 5 && value <= 200);
+
+    internal static bool RangeIsValid(string? text) =>
+        string.IsNullOrWhiteSpace(text)
+        || (SettingsUi.TryDecimal(text, out var value) && value >= 50 && value <= 1_200);
 
     private string ReferenceHeading(FleetVehicle vehicle)
     {

@@ -78,6 +78,16 @@ public sealed partial class LogPage
                 ? Text("LogSessionCountOne", "1 session")
                 : string.Format(CultureInfo.CurrentCulture, Text("LogSessionCountMany", "{0} sessions"), sessionCount);
             PeriodLabel.Text = Text("LogEnergyLabel.Text", "Energy charged") + " · " + PeriodText + " · " + sessions;
+            // A total over only the sessions that reported energy would read as the whole period.
+            if (!energyUnknown
+                && PartialEnergyNote(
+                    rangeSessions.Count(session => !session.HasKnownEnergy), rangeSessions.Count,
+                    Text("LogEnergyPartialNote",
+                        "{0} of {1} sessions have no energy reading and are not in this total.")) is { } partial)
+            {
+                PeriodLabel.Text += " · " + partial;
+            }
+
             // The split is the same pure calculation the trends total uses, so home and public
             // energy cannot disagree with the figure above them.
             if (HistoryInsights.HomePublicCostSplit(
@@ -207,6 +217,18 @@ public sealed partial class LogPage
         ArgumentNullException.ThrowIfNull(session);
         return string.Equals(session.EnergySource, "observedPowerIntegration", StringComparison.Ordinal)
             && HistoryInsights.SessionEnergy(session).Source == Attribution.Estimated;
+    }
+
+    /// <summary>
+    /// The sentence that qualifies an energy total built from only some of a period's sessions, or
+    /// null when every session reported energy (or none did, which the headline shows as unavailable).
+    /// </summary>
+    internal static string? PartialEnergyNote(int unknownEnergySessions, int totalSessions, string format)
+    {
+        ArgumentNullException.ThrowIfNull(format);
+        return unknownEnergySessions > 0 && unknownEnergySessions < totalSessions
+            ? string.Format(CultureInfo.CurrentCulture, format, unknownEnergySessions, totalSessions)
+            : null;
     }
 
     /// <summary>Whether any included session carries sample-derived energy.</summary>

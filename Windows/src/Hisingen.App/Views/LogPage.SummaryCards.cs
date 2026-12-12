@@ -101,9 +101,10 @@ public sealed partial class LogPage
                 perWeek.ToString("0.0", CultureInfo.CurrentCulture));
         }
 
+        var sampledPeaks = SampledPeaksBySession();
         var peaks = rangeSessions
             .Select(session => session.PeakPowerKw
-                ?? context.SessionDetails.FirstOrDefault(detail => detail.SessionId == session.Id)?.PeakPowerKw)
+                ?? (sampledPeaks.TryGetValue(session.Id, out var sampled) ? sampled : (double?)null))
             .Where(peak => peak is > 0)
             .Select(peak => peak!.Value)
             .ToArray();
@@ -253,13 +254,11 @@ public sealed partial class LogPage
             card.AddRow(Text("LogWeekdayDistance", "Weekday average"),
                 string.Format(CultureInfo.CurrentCulture, Text("LogSummaryPerDay", "{0} / day"),
                     format.FormatDistance(split.WeekdayKmPerDay)),
-                string.Format(CultureInfo.CurrentCulture, Text("LogSummaryTrips", "{0} trips"),
-                    split.WeekdayTripCount.ToString(CultureInfo.CurrentCulture)));
+                TripsText(split.WeekdayTripCount));
             card.AddRow(Text("LogWeekendDistance", "Weekend average"),
                 string.Format(CultureInfo.CurrentCulture, Text("LogSummaryPerDay", "{0} / day"),
                     format.FormatDistance(split.WeekendKmPerDay)),
-                string.Format(CultureInfo.CurrentCulture, Text("LogSummaryTrips", "{0} trips"),
-                    split.WeekendTripCount.ToString(CultureInfo.CurrentCulture)));
+                TripsText(split.WeekendTripCount));
         }
 
         var busiest = HistoryInsights.TripsByHourOfDay(rangeTrips, format.HomeZone)
@@ -270,8 +269,7 @@ public sealed partial class LogPage
         {
             card.AddRow(Text("LogBusiestHour", "Busiest departure hour"),
                 busiest.Hour.ToString("00", CultureInfo.InvariantCulture) + ":00",
-                string.Format(CultureInfo.CurrentCulture, Text("LogSummaryTrips", "{0} trips"),
-                    busiest.TripCount.ToString(CultureInfo.CurrentCulture)));
+                TripsText(busiest.TripCount));
         }
 
         if (HistoryInsights.LongestTrip(rangeTrips) is { } longest)
@@ -305,8 +303,7 @@ public sealed partial class LogPage
                     Text("LogSummaryColdPenalty", "{0} % / {1} colder"),
                     slope.PercentPer10DegreesColder.ToString("0.0", CultureInfo.CurrentCulture),
                     format.FormatTemperatureDelta(10)),
-                string.Format(CultureInfo.CurrentCulture, Text("LogSummaryTrips", "{0} trips"),
-                    slope.ObservationCount.ToString(CultureInfo.CurrentCulture)));
+                TripsText(slope.ObservationCount));
         }
 
         return card;
@@ -664,6 +661,11 @@ public sealed partial class LogPage
 
     private string Power(double value) =>
         value.ToString("0.#", CultureInfo.CurrentCulture) + " kW";
+
+    /// <summary>"1 trip" for one, "{0} trips" otherwise.</summary>
+    internal static string TripsText(int count) => count == 1
+        ? Text("LogTripCountOne", "1 trip")
+        : string.Format(CultureInfo.CurrentCulture, Text("LogSummaryTrips", "{0} trips"), count);
 
     private static string? Delta(double current, double previous) =>
         previous > 0

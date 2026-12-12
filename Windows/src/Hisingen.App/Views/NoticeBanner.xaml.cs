@@ -182,14 +182,15 @@ public sealed partial class NoticeBanner : UserControl
         if (content.HelpActionName is { Length: > 0 } helpName)
         {
             AutomationProperties.SetName(HelpButton, helpName);
+            NowResources.SyncToolTip(HelpButton);
             AutomationProperties.SetHelpText(HelpButton, content.HelpText);
         }
 
         var accessible = content.Title
             + (string.IsNullOrEmpty(content.Detail) ? string.Empty : ", " + content.Detail)
             + (string.IsNullOrEmpty(content.Footnote) ? string.Empty : ", " + content.Footnote);
+        // Named once, on the live-region stack: naming the root too made a reader say the notice twice.
         AutomationProperties.SetName(TextStack, accessible);
-        AutomationProperties.SetName(BannerRoot, accessible);
     }
 
     /// <summary>Dismisses with the same transition used to reveal, or immediately under Reduce Motion.</summary>

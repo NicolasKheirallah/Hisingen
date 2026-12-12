@@ -1549,7 +1549,7 @@
     <value>Offline copy</value>
   </data>
   <data name="Car.Freshness.Sleeping" xml:space="preserve">
-    <value>Vehicle asleep — last known</value>
+    <value>Vehicle asleep, last known</value>
   </data>
   <data name="Car.Freshness.Stale" xml:space="preserve">
     <value>Stale reading</value>
@@ -1558,13 +1558,13 @@
     <value>No timestamp</value>
   </data>
   <data name="Car.Provenance.OfflineCopy" xml:space="preserve">
-    <value>Offline copy — the car has not reported since this copy was saved</value>
+    <value>Offline copy. The car has not reported since this copy was saved.</value>
   </data>
   <data name="Car.Provenance.Sleeping" xml:space="preserve">
-    <value>Vehicle asleep — showing last known readings</value>
+    <value>Vehicle asleep. Showing last known readings.</value>
   </data>
   <data name="Car.Provenance.Stale" xml:space="preserve">
-    <value>Stale — the last reading is older than the freshness window</value>
+    <value>Stale. The last reading is older than the freshness window.</value>
   </data>
   <data name="Car.Provenance.Unknown" xml:space="preserve">
     <value>No reading status available</value>
@@ -1637,6 +1637,69 @@
   </data>
   <data name="OnboardingRemoteUnavailable" xml:space="preserve">
     <value>Remote authorization unavailable until the host wires sign-in.</value>
+  </data>
+  <data name="Cancel" xml:space="preserve">
+    <value>Annuller</value>
+  </data>
+  <data name="Close" xml:space="preserve">
+    <value>Luk</value>
+  </data>
+  <data name="Delete" xml:space="preserve">
+    <value>Slet</value>
+  </data>
+  <data name="Dismiss" xml:space="preserve">
+    <value>Luk</value>
+  </data>
+  <data name="Save" xml:space="preserve">
+    <value>Gem</value>
+  </data>
+  <data name="NotificationPlannerWindowBody" xml:space="preserve">
+    <value>The cheapest charging window runs {0}–{1}.</value>
+  </data>
+  <data name="NotificationPlannerWindowTitle" xml:space="preserve">
+    <value>Ladeplanlægger</value>
+  </data>
+  <data name="NotificationTomorrowPricesBody" xml:space="preserve">
+    <value>The cheapest charging hour is {0}–{1} at {2} {3}/kWh.</value>
+  </data>
+  <data name="NotificationTomorrowPricesTitle" xml:space="preserve">
+    <value>Morgendagens elpriser er klar</value>
+  </data>
+  <data name="NotificationTomorrowPricesUnavailable" xml:space="preserve">
+    <value>Morgendagens spotpriser er ankommet.</value>
+  </data>
+  <data name="NowFixedTariff" xml:space="preserve">
+    <value>Fixed tariff</value>
+  </data>
+  <data name="NowPlannerAttribution" xml:space="preserve">
+    <value>Prices from {0}</value>
+  </data>
+  <data name="NowPlannerAttributionFetched" xml:space="preserve">
+    <value>Prices from {0} · fetched {1}</value>
+  </data>
+  <data name="NowPlannerChargeDuration" xml:space="preserve">
+    <value>{0} h {1} min</value>
+  </data>
+  <data name="NowPlannerChargeHours" xml:space="preserve">
+    <value>{0} h</value>
+  </data>
+  <data name="NowPlannerChargeMinutes" xml:space="preserve">
+    <value>{0} min</value>
+  </data>
+  <data name="NowPlannerFallbackSwedishSpot" xml:space="preserve">
+    <value>Swedish spot ({0})</value>
+  </data>
+  <data name="NowPlannerModelCapacity" xml:space="preserve">
+    <value>Estimated using the model’s battery capacity</value>
+  </data>
+  <data name="NowPlannerRequiredDuration" xml:space="preserve">
+    <value>Charge needed {0}</value>
+  </data>
+  <data name="NowPlannerSavings" xml:space="preserve">
+    <value>Estimated savings {0}</value>
+  </data>
+  <data name="NowPlannerTibberFallbackReason" xml:space="preserve">
+    <value>Tibber did not answer with a usable SEK series, so Swedish spot prices are used.</value>
   </data>
   <data name="ShellTabBar.AutomationProperties.Name" xml:space="preserve">
     <value>Views</value>
@@ -2864,6 +2927,12 @@
   </data>
   <data name="Settings.Electricity.NoRules" xml:space="preserve">
     <value>No idle fee rules saved.</value>
+  </data>
+  <data name="Settings.Electricity.RuleSummary" xml:space="preserve">
+    <value>{0} · {1} min grace · {2} {3} per {4}</value>
+  </data>
+  <data name="Settings.Electricity.RemoveRuleNamed" xml:space="preserve">
+    <value>Remove rule: {0}</value>
   </data>
   <data name="Settings.Electricity.OffPeakRate" xml:space="preserve">
     <value>Low-load rate (öre/kWh)</value>
@@ -5484,6 +5553,108 @@
   <data name="CommandReceiptUncertain.Text" xml:space="preserve">
     <value>The command may have reached the car. Check the car before sending it again.</value>
   </data>
+  <data name="NowExceptionUnavailable" xml:space="preserve">
+    <value>Utilgængelig</value>
+  </data>
+  <data name="NowExceptionConnectivity" xml:space="preserve">
+    <value>Cloud connectivity</value>
+  </data>
+  <data name="NowExceptionService" xml:space="preserve">
+    <value>Service inspection</value>
+  </data>
+  <data name="NowExceptionActionRequired" xml:space="preserve">
+    <value>Action required</value>
+  </data>
+  <data name="NowExceptionLowLevel" xml:space="preserve">
+    <value>Low level</value>
+  </data>
+  <data name="NowExceptionOpen" xml:space="preserve">
+    <value>Åben</value>
+  </data>
+  <data name="NowExceptionTyres" xml:space="preserve">
+    <value>Dæktryk</value>
+  </data>
+  <data name="NowExceptionTyreCount" xml:space="preserve">
+    <value>{0} tyre(s) need attention</value>
+  </data>
+  <data name="NowExceptionWarning" xml:space="preserve">
+    <value>Advarsel</value>
+  </data>
+  <data name="NowExceptionClimate" xml:space="preserve">
+    <value>Climate system</value>
+  </data>
+  <data name="NowExceptionClimateWarning" xml:space="preserve">
+    <value>Klimaadvarsel</value>
+  </data>
+  <data name="NowExceptionTimerSync" xml:space="preserve">
+    <value>Timer sync</value>
+  </data>
+  <data name="NowExceptionSoftware" xml:space="preserve">
+    <value>Køretøjssoftware</value>
+  </data>
+  <data name="NowExceptionUpdateFailed" xml:space="preserve">
+    <value>Opdatering mislykkedes</value>
+  </data>
+  <data name="NowWarning.softwareWarning" xml:space="preserve">
+    <value>Software warning</value>
+  </data>
+  <data name="NowOpeningsWarning" xml:space="preserve">
+    <value>A door, window or lid is open</value>
+  </data>
+  <data name="VolvoAvailabilityReason.NoInternet" xml:space="preserve">
+    <value>Køretøjet har ingen internetforbindelse</value>
+  </data>
+  <data name="VolvoAvailabilityReason.PowerSavingMode" xml:space="preserve">
+    <value>Køretøjet er i strømsparetilstand</value>
+  </data>
+  <data name="VolvoAvailabilityReason.CarInUse" xml:space="preserve">
+    <value>Køretøjet er i brug i øjeblikket</value>
+  </data>
+  <data name="VolvoAvailabilityReason.OtaInProgress" xml:space="preserve">
+    <value>Softwareopdatering i gang</value>
+  </data>
+  <data name="NowChargingTypeNone" xml:space="preserve">
+    <value>Ingen</value>
+  </data>
+  <data name="NowChargingTypeWireless" xml:space="preserve">
+    <value>Trådløs</value>
+  </data>
+  <data name="NowChargingPowerNoPower" xml:space="preserve">
+    <value>Ingen effekt</value>
+  </data>
+  <data name="NowChargingPowerInitializing" xml:space="preserve">
+    <value>Initialiserer</value>
+  </data>
+  <data name="NowChargingPowerAvailable" xml:space="preserve">
+    <value>Tilgængelig</value>
+  </data>
+  <data name="NowChargingPowerProviding" xml:space="preserve">
+    <value>Leverer effekt</value>
+  </data>
+  <data name="NowChargingPowerFault" xml:space="preserve">
+    <value>Fejl</value>
+  </data>
+  <data name="NowChargingTargetDaily" xml:space="preserve">
+    <value>Dagligt</value>
+  </data>
+  <data name="NowChargingTargetLongTrip" xml:space="preserve">
+    <value>Langtur</value>
+  </data>
+  <data name="NowChargingTargetCustom" xml:space="preserve">
+    <value>Egen</value>
+  </data>
+  <data name="NowChargingBottleneckFault" xml:space="preserve">
+    <value>The charging power module reported a fault.</value>
+  </data>
+  <data name="NowChargingBottleneckPaused" xml:space="preserve">
+    <value>Charging is paused.</value>
+  </data>
+  <data name="NowChargingBottleneckNoPower" xml:space="preserve">
+    <value>The car did not report charging power.</value>
+  </data>
+  <data name="NowChargingBottleneckLimit" xml:space="preserve">
+    <value>Charging is at the car's current limit.</value>
+  </data>
   <data name="ChargingEstimatedCostLabel.Text" xml:space="preserve">
     <value>Estimated cost</value>
   </data>
@@ -5577,6 +5748,9 @@
   <data name="PlanHeatOn.Content" xml:space="preserve">
     <value>On</value>
   </data>
+  <data name="PlanNumberRangeHint" xml:space="preserve">
+    <value>Enter a whole number from {0} to {1}.</value>
+  </data>
   <data name="PlanPageTitle.Text" xml:space="preserve">
     <value>Planlæg</value>
   </data>
@@ -5612,6 +5786,858 @@
   </data>
   <data name="PlanTemperatureRaise.AutomationProperties.Name" xml:space="preserve">
     <value>Raise temperature</value>
+  </data>
+  <data name="PlanAccessGroupName" xml:space="preserve">
+    <value>Locks and access controls</value>
+  </data>
+  <data name="PlanAccessNoControl" xml:space="preserve">
+    <value>This car or account does not report remote lock controls.</value>
+  </data>
+  <data name="PlanActionFailed" xml:space="preserve">
+    <value>That did not finish. Check the car's status before trying again. Details are in the log.</value>
+  </data>
+  <data name="PlanAddLocationHelp" xml:space="preserve">
+    <value>Save a charge location at the car's current position</value>
+  </data>
+  <data name="PlanAddLocationTitle" xml:space="preserve">
+    <value>Add this place</value>
+  </data>
+  <data name="PlanAddScheduleTitle" xml:space="preserve">
+    <value>Add a schedule</value>
+  </data>
+  <data name="PlanAddStep" xml:space="preserve">
+    <value>Add step</value>
+  </data>
+  <data name="PlanCalendarVehicleFallback" xml:space="preserve">
+    <value>My car</value>
+  </data>
+  <data name="PlanCalendarWriteBack" xml:space="preserve">
+    <value>Add upcoming schedules to my calendar</value>
+  </data>
+  <data name="PlanCalendarWriteBackAdded" xml:space="preserve">
+    <value>Added {0} schedules to your calendar.</value>
+  </data>
+  <data name="PlanCalendarWriteBackAddedOne" xml:space="preserve">
+    <value>Added the next schedule to your calendar.</value>
+  </data>
+  <data name="PlanCalendarWriteBackAdding" xml:space="preserve">
+    <value>Adding upcoming schedules to your calendar…</value>
+  </data>
+  <data name="PlanCalendarWriteBackCaption" xml:space="preserve">
+    <value>Hisingen writes an event for each active schedule while this is on. It does not delete events.</value>
+  </data>
+  <data name="PlanCalendarWriteBackExisting" xml:space="preserve">
+    <value>The next schedule is already on your calendar.</value>
+  </data>
+  <data name="PlanCalendarWriteBackFailed" xml:space="preserve">
+    <value>The calendar could not be updated.</value>
+  </data>
+  <data name="PlanCalendarWriteBackHelp" xml:space="preserve">
+    <value>Calendar events are written only while this is on. Hisingen keeps a key in each event so it never adds the same schedule twice.</value>
+  </data>
+  <data name="PlanCalendarWriteBackNothing" xml:space="preserve">
+    <value>There is no upcoming schedule to add.</value>
+  </data>
+  <data name="PlanCalendarWriteBackUnavailable" xml:space="preserve">
+    <value>Calendar access is unavailable. Packaged builds need the appointments capability.</value>
+  </data>
+  <data name="PlanCancel" xml:space="preserve">
+    <value>Annuller</value>
+  </data>
+  <data name="PlanChargeDailyPreset" xml:space="preserve">
+    <value>Daily {0}%</value>
+  </data>
+  <data name="PlanChargeDailyTarget" xml:space="preserve">
+    <value>Daily target {0}%</value>
+  </data>
+  <data name="PlanChargeLastKnown" xml:space="preserve">
+    <value>Last known readings. Charging changes are disabled until a fresh read arrives.</value>
+  </data>
+  <data name="PlanChargeNoTarget" xml:space="preserve">
+    <value>The car did not report a target in its own range. Choose a preset to set one.</value>
+  </data>
+  <data name="PlanChargePresetReported" xml:space="preserve">
+    <value>{0} · reported</value>
+  </data>
+  <data name="PlanChargerEveryDay" xml:space="preserve">
+    <value>Hver dag</value>
+  </data>
+  <data name="PlanChargerScheduleCaption" xml:space="preserve">
+    <value>Timers reported by {0}.</value>
+  </data>
+  <data name="PlanChargerScheduleEmpty" xml:space="preserve">
+    <value>No timers are saved on this charger.</value>
+  </data>
+  <data name="PlanChargerScheduleHeading" xml:space="preserve">
+    <value>Charger timers</value>
+  </data>
+  <data name="PlanChargerScheduleWritableCaption" xml:space="preserve">
+    <value>This charger accepts a one-time timer from Hisingen.</value>
+  </data>
+  <data name="PlanChargerTimer" xml:space="preserve">
+    <value>Timer {0}</value>
+  </data>
+  <data name="PlanChargerTimerAdd" xml:space="preserve">
+    <value>Add timer</value>
+  </data>
+  <data name="PlanChargerTimerEditorCaption" xml:space="preserve">
+    <value>Preview the timer here, then save it to the charger. The list reloads from the charger after saving.</value>
+  </data>
+  <data name="PlanChargerTimerEditorTitle" xml:space="preserve">
+    <value>New charger timer</value>
+  </data>
+  <data name="PlanChargerTimerEnabled" xml:space="preserve">
+    <value>Timer on</value>
+  </data>
+  <data name="PlanChargerTimerFailed" xml:space="preserve">
+    <value>The timer could not be confirmed. Check the charger before trying again.</value>
+  </data>
+  <data name="PlanChargerTimerInvalid" xml:space="preserve">
+    <value>Choose a start and an end that are not the same time.</value>
+  </data>
+  <data name="PlanChargerTimerName" xml:space="preserve">
+    <value>Timer {0}, {1}, {2}, {3}</value>
+  </data>
+  <data name="PlanChargerTimerNoHost" xml:space="preserve">
+    <value>This charger does not accept timer writes from Hisingen.</value>
+  </data>
+  <data name="PlanChargerTimerOff" xml:space="preserve">
+    <value>Fra</value>
+  </data>
+  <data name="PlanChargerTimerOn" xml:space="preserve">
+    <value>On</value>
+  </data>
+  <data name="PlanChargerTimerPreview" xml:space="preserve">
+    <value>{0} · {1:00}:{2:00}–{3:00}:{4:00} · {5}</value>
+  </data>
+  <data name="PlanChargerTimerRefused" xml:space="preserve">
+    <value>The charger refused the timer. Nothing was changed.</value>
+  </data>
+  <data name="PlanChargerTimerSave" xml:space="preserve">
+    <value>Gem timer</value>
+  </data>
+  <data name="PlanChargerTimerSaved" xml:space="preserve">
+    <value>The timer was saved to the charger.</value>
+  </data>
+  <data name="PlanChargerTimerSaving" xml:space="preserve">
+    <value>Saving the timer to the charger…</value>
+  </data>
+  <data name="PlanChargerTimerUnavailable" xml:space="preserve">
+    <value>Saving a timer is not available right now.</value>
+  </data>
+  <data name="PlanChargerTimersGroupName" xml:space="preserve">
+    <value>Charger timers, {0} reported</value>
+  </data>
+  <data name="PlanChargingFeatureOff" xml:space="preserve">
+    <value>Remote charging is switched off for this car.</value>
+  </data>
+  <data name="PlanChargingGroupName" xml:space="preserve">
+    <value>Charging controls, target {0}, current limit {1}</value>
+  </data>
+  <data name="PlanChargingLastKnown" xml:space="preserve">
+    <value>Charging changes wait for a fresh reading.</value>
+  </data>
+  <data name="PlanChargingNoAction" xml:space="preserve">
+    <value>No charging change is available from the car's current state.</value>
+  </data>
+  <data name="PlanChargingUnsupported" xml:space="preserve">
+    <value>This car or account does not report a changeable charge target or current limit.</value>
+  </data>
+  <data name="PlanChargingWindowEmpty" xml:space="preserve">
+    <value>Start- og sluttidspunkt kan ikke være ens.</value>
+  </data>
+  <data name="PlanClimateActive" xml:space="preserve">
+    <value>Climate active</value>
+  </data>
+  <data name="PlanClimateCapFrontSeats" xml:space="preserve">
+    <value>Front seats</value>
+  </data>
+  <data name="PlanClimateCapPreCleaning" xml:space="preserve">
+    <value>Pre-cleaning</value>
+  </data>
+  <data name="PlanClimateCapRearSeats" xml:space="preserve">
+    <value>Rear seats</value>
+  </data>
+  <data name="PlanClimateCapSteering" xml:space="preserve">
+    <value>Steering wheel</value>
+  </data>
+  <data name="PlanClimateCapTemperature" xml:space="preserve">
+    <value>Temperatur</value>
+  </data>
+  <data name="PlanClimateCapabilities" xml:space="preserve">
+    <value>Remote settings: {0}</value>
+  </data>
+  <data name="PlanClimateChoicesUnavailable" xml:space="preserve">
+    <value>Some choices are not available for this car or command account.</value>
+  </data>
+  <data name="PlanClimateCleaning" xml:space="preserve">
+    <value>Air cleaning active</value>
+  </data>
+  <data name="PlanClimateCurrent" xml:space="preserve">
+    <value>Cabin {0}</value>
+  </data>
+  <data name="PlanClimateGroupName" xml:space="preserve">
+    <value>Climate controls, cabin {0}, requested {1}</value>
+  </data>
+  <data name="PlanClimateInactive" xml:space="preserve">
+    <value>Climate off</value>
+  </data>
+  <data name="PlanClimateNextTimer" xml:space="preserve">
+    <value>Next climate timer {0}</value>
+  </data>
+  <data name="PlanClimateNoCapabilities" xml:space="preserve">
+    <value>The car did not report which remote climate settings it accepts.</value>
+  </data>
+  <data name="PlanClimateNoTimer" xml:space="preserve">
+    <value>No climate timer reported.</value>
+  </data>
+  <data name="PlanClimateOutside" xml:space="preserve">
+    <value>Outside {0}</value>
+  </data>
+  <data name="PlanClimateRemaining" xml:space="preserve">
+    <value>{0} min remaining</value>
+  </data>
+  <data name="PlanClimateRequested" xml:space="preserve">
+    <value>Requested {0}</value>
+  </data>
+  <data name="PlanClimateSessionEnds" xml:space="preserve">
+    <value>Session ends {0}</value>
+  </data>
+  <data name="PlanClimateSessionStarted" xml:space="preserve">
+    <value>Started {0}</value>
+  </data>
+  <data name="PlanClimateStartTime" xml:space="preserve">
+    <value>Climate start</value>
+  </data>
+  <data name="PlanClimateStartedBySchedule" xml:space="preserve">
+    <value>Started by a schedule</value>
+  </data>
+  <data name="PlanClimateStartedByTimer" xml:space="preserve">
+    <value>Started by a timer</value>
+  </data>
+  <data name="PlanClimateStartedManually" xml:space="preserve">
+    <value>Started manually</value>
+  </data>
+  <data name="PlanCommandAmpLimit" xml:space="preserve">
+    <value>Strømgrænse</value>
+  </data>
+  <data name="PlanCommandCancelOta" xml:space="preserve">
+    <value>Software cancellation</value>
+  </data>
+  <data name="PlanCommandChargeNow" xml:space="preserve">
+    <value>Charge now</value>
+  </data>
+  <data name="PlanCommandChargeTarget" xml:space="preserve">
+    <value>Opladningsmål</value>
+  </data>
+  <data name="PlanCommandDeleteTimer" xml:space="preserve">
+    <value>Timer deletion</value>
+  </data>
+  <data name="PlanCommandInstallOta" xml:space="preserve">
+    <value>Software install</value>
+  </data>
+  <data name="PlanCommandReducedGuard" xml:space="preserve">
+    <value>Reduced guard lock</value>
+  </data>
+  <data name="PlanCommandResumeSchedule" xml:space="preserve">
+    <value>Resume schedule</value>
+  </data>
+  <data name="PlanCommandScheduleOta" xml:space="preserve">
+    <value>Software schedule</value>
+  </data>
+  <data name="PlanCommandStartEngine" xml:space="preserve">
+    <value>Motorstart</value>
+  </data>
+  <data name="PlanCommandStopEngine" xml:space="preserve">
+    <value>Engine stop</value>
+  </data>
+  <data name="PlanCommandTimer" xml:space="preserve">
+    <value>Timer update</value>
+  </data>
+  <data name="PlanCurrentLimitEntry" xml:space="preserve">
+    <value>Current limit (A)</value>
+  </data>
+  <data name="PlanDeleteLocationConfirm" xml:space="preserve">
+    <value>Delete {0} from the car? This cannot be undone.</value>
+  </data>
+  <data name="PlanDeleteLocationTitle" xml:space="preserve">
+    <value>Delete saved place</value>
+  </data>
+  <data name="PlanDeleteRoutine" xml:space="preserve">
+    <value>Delete routine</value>
+  </data>
+  <data name="PlanDetailsDays" xml:space="preserve">
+    <value>Days</value>
+  </data>
+  <data name="PlanDetailsKind" xml:space="preserve">
+    <value>Type</value>
+  </data>
+  <data name="PlanDetailsLocation" xml:space="preserve">
+    <value>Saved place</value>
+  </data>
+  <data name="PlanDetailsState" xml:space="preserve">
+    <value>State</value>
+  </data>
+  <data name="PlanDetailsStored" xml:space="preserve">
+    <value>Stored on</value>
+  </data>
+  <data name="PlanDetailsStoredDevice" xml:space="preserve">
+    <value>This device</value>
+  </data>
+  <data name="PlanDetailsStoredVehicle" xml:space="preserve">
+    <value>The vehicle</value>
+  </data>
+  <data name="PlanDetailsTime" xml:space="preserve">
+    <value>Tid</value>
+  </data>
+  <data name="PlanDetailsTitle" xml:space="preserve">
+    <value>Schedule details</value>
+  </data>
+  <data name="PlanDisabledByCar" xml:space="preserve">
+    <value>This car does not allow this control.</value>
+  </data>
+  <data name="PlanDuplicateRoutine" xml:space="preserve">
+    <value>Dupliker</value>
+  </data>
+  <data name="PlanDuplicateRoutineName" xml:space="preserve">
+    <value>Duplicate {0}</value>
+  </data>
+  <data name="PlanEditRoutine" xml:space="preserve">
+    <value>Rediger</value>
+  </data>
+  <data name="PlanEditRoutineName" xml:space="preserve">
+    <value>Edit {0}</value>
+  </data>
+  <data name="PlanEditRoutineTitle" xml:space="preserve">
+    <value>Rediger rutine</value>
+  </data>
+  <data name="PlanEditScheduleTitle" xml:space="preserve">
+    <value>Edit schedule</value>
+  </data>
+  <data name="PlanEmptyReason" xml:space="preserve">
+    <value>Departures, timers and the charging planner appear after the car reports them.</value>
+  </data>
+  <data name="PlanEmptySignedOutTitle" xml:space="preserve">
+    <value>Sign in to see the plan</value>
+  </data>
+  <data name="PlanEmptyTitle" xml:space="preserve">
+    <value>No plan reported yet</value>
+  </data>
+  <data name="PlanEndTime" xml:space="preserve">
+    <value>End time</value>
+  </data>
+  <data name="PlanEngineGroupName" xml:space="preserve">
+    <value>Remote engine controls</value>
+  </data>
+  <data name="PlanEngineRunning" xml:space="preserve">
+    <value>Motor kører</value>
+  </data>
+  <data name="PlanEngineStartUnavailable" xml:space="preserve">
+    <value>The engine is already running or remote engine start is unavailable.</value>
+  </data>
+  <data name="PlanEngineStopUnavailable" xml:space="preserve">
+    <value>The engine is not reported as running or remote engine stop is unavailable.</value>
+  </data>
+  <data name="PlanEngineStopped" xml:space="preserve">
+    <value>Motor stoppet</value>
+  </data>
+  <data name="PlanEngineUnknown" xml:space="preserve">
+    <value>Status unavailable</value>
+  </data>
+  <data name="PlanLiveBandCarSource" xml:space="preserve">
+    <value>Bil</value>
+  </data>
+  <data name="PlanLiveBandWallboxSource" xml:space="preserve">
+    <value>Wallbox</value>
+  </data>
+  <data name="PlanLoading" xml:space="preserve">
+    <value>Loading the plan from the car…</value>
+  </data>
+  <data name="PlanLocationAmperageManaged" xml:space="preserve">
+    <value>This vehicle manages location-specific current limits itself.</value>
+  </data>
+  <data name="PlanLocationAmperageUnsupported" xml:space="preserve">
+    <value>This vehicle does not advertise a current limit for saved places.</value>
+  </data>
+  <data name="PlanLocationAmpsTitle" xml:space="preserve">
+    <value>Strømgrænse</value>
+  </data>
+  <data name="PlanLocationDeleteUnsupported" xml:space="preserve">
+    <value>This vehicle does not advertise deleting saved places.</value>
+  </data>
+  <data name="PlanLocationMinimumTitle" xml:space="preserve">
+    <value>Mindste opladning</value>
+  </data>
+  <data name="PlanLocationMinimumUnsupported" xml:space="preserve">
+    <value>This vehicle does not advertise a minimum charge for saved places.</value>
+  </data>
+  <data name="PlanLocationOptimisationManaged" xml:space="preserve">
+    <value>This vehicle manages optimised charging itself.</value>
+  </data>
+  <data name="PlanLocationOptimisationUnsupported" xml:space="preserve">
+    <value>This vehicle does not advertise optimised charging for saved places.</value>
+  </data>
+  <data name="PlanLocationRenameUnsupported" xml:space="preserve">
+    <value>This vehicle does not advertise renaming saved places.</value>
+  </data>
+  <data name="PlanMoveStepDown" xml:space="preserve">
+    <value>Flyt trin ned</value>
+  </data>
+  <data name="PlanMoveStepUp" xml:space="preserve">
+    <value>Flyt trin op</value>
+  </data>
+  <data name="PlanNewRoutine" xml:space="preserve">
+    <value>New routine</value>
+  </data>
+  <data name="PlanNewRoutineHelp" xml:space="preserve">
+    <value>Create a sequence of commands</value>
+  </data>
+  <data name="PlanNewRoutineTitle" xml:space="preserve">
+    <value>New routine</value>
+  </data>
+  <data name="PlanNextClimateTemperature" xml:space="preserve">
+    <value>Temperature for next climate start</value>
+  </data>
+  <data name="PlanNextDriverHeat" xml:space="preserve">
+    <value>Driver seat for next climate start</value>
+  </data>
+  <data name="PlanNextWheelHeat" xml:space="preserve">
+    <value>Steering wheel for next climate start</value>
+  </data>
+  <data name="PlanNoClimateSchedule" xml:space="preserve">
+    <value>This car or account does not report a climate timer that can be changed here.</value>
+  </data>
+  <data name="PlanNoControlsReason" xml:space="preserve">
+    <value>This car or account does not allow any of the placed controls right now. Nothing is hidden behind a blank card.</value>
+  </data>
+  <data name="PlanNoControlsTitle" xml:space="preserve">
+    <value>No controls are available</value>
+  </data>
+  <data name="PlanNoScheduleKinds" xml:space="preserve">
+    <value>This car or account does not report a schedule type that can be changed here.</value>
+  </data>
+  <data name="PlanNotSentTitle" xml:space="preserve">
+    <value>Kommando ikke sendt</value>
+  </data>
+  <data name="PlanOff" xml:space="preserve">
+    <value>Fra</value>
+  </data>
+  <data name="PlanOn" xml:space="preserve">
+    <value>On</value>
+  </data>
+  <data name="PlanOtaGroupName" xml:space="preserve">
+    <value>Software update controls</value>
+  </data>
+  <data name="PlanPassengerSeatLabel" xml:space="preserve">
+    <value>Passenger seat</value>
+  </data>
+  <data name="PlanPlannerCardName" xml:space="preserve">
+    <value>Charging planner, {0}</value>
+  </data>
+  <data name="PlanPlannerEmptyState" xml:space="preserve">
+    <value>no plan reported</value>
+  </data>
+  <data name="PlanPlannerGroupName" xml:space="preserve">
+    <value>Charging planner, {0}</value>
+  </data>
+  <data name="PlanPlannerLoadingState" xml:space="preserve">
+    <value>loading prices</value>
+  </data>
+  <data name="PlanPlannerPlannedState" xml:space="preserve">
+    <value>{0}, {1}</value>
+  </data>
+  <data name="PlanPlannerStatus.AtTarget" xml:space="preserve">
+    <value>Battery is already at the charge target — no charge needed</value>
+  </data>
+  <data name="PlanPlannerStatus.AtTargetPercent" xml:space="preserve">
+    <value>Battery is already at the {0} charge target — no charge needed</value>
+  </data>
+  <data name="PlanPlannerStatus.ChargeTooLong" xml:space="preserve">
+    <value>A charge this long is outside the price outlook</value>
+  </data>
+  <data name="PlanPlannerStatus.ChargingDetailsOff" xml:space="preserve">
+    <value>Turn on Charging details in Settings to see a charging window.</value>
+  </data>
+  <data name="PlanPlannerStatus.CurrentUnavailable" xml:space="preserve">
+    <value>No price for the current time; available prices are shown below</value>
+  </data>
+  <data name="PlanPlannerStatus.DemandCapNoData" xml:space="preserve">
+    <value>No window fits the household cap with the meter data available.</value>
+  </data>
+  <data name="PlanPlannerStatus.HomeAssistantOwns" xml:space="preserve">
+    <value>Home Assistant is running this car's charging plan — the local planner is paused.</value>
+  </data>
+  <data name="PlanPlannerStatus.NotConfigured" xml:space="preserve">
+    <value>Turn on the Smart Charging Planner and choose a price source to see a charging window.</value>
+  </data>
+  <data name="PlanPlannerStatus.SpotNotConfigured" xml:space="preserve">
+    <value>Add an ENTSO-E token and day-ahead zone in Settings to use spot prices in this market.</value>
+  </data>
+  <data name="PlanPlannerStatus.TomorrowPending" xml:space="preserve">
+    <value>Tomorrow's prices are not published yet</value>
+  </data>
+  <data name="PlanPlannerUnavailableState" xml:space="preserve">
+    <value>prices unavailable</value>
+  </data>
+  <data name="PlanPortableLocationHidden" xml:space="preserve">
+    <value>Location is hidden while privacy redaction is on.</value>
+  </data>
+  <data name="PlanPortableNotReported" xml:space="preserve">
+    <value>Not reported by the car.</value>
+  </data>
+  <data name="PlanPortableOpenSource" xml:space="preserve">
+    <value>Open in the tab that owns this card</value>
+  </data>
+  <data name="PlanPortableSignIn" xml:space="preserve">
+    <value>Sign in to see this card.</value>
+  </data>
+  <data name="PlanPortableUnavailable" xml:space="preserve">
+    <value>The car has not reported this card yet.</value>
+  </data>
+  <data name="PlanRearLeftSeatLabel" xml:space="preserve">
+    <value>Rear left seat</value>
+  </data>
+  <data name="PlanRearRightSeatLabel" xml:space="preserve">
+    <value>Rear right seat</value>
+  </data>
+  <data name="PlanReceiptsGroupName" xml:space="preserve">
+    <value>Command receipts, {0} waiting</value>
+  </data>
+  <data name="PlanRemoveStep" xml:space="preserve">
+    <value>Fjern trin</value>
+  </data>
+  <data name="PlanRenameLocationTitle" xml:space="preserve">
+    <value>Rename saved place</value>
+  </data>
+  <data name="PlanRoutineAddStep" xml:space="preserve">
+    <value>Add a step</value>
+  </data>
+  <data name="PlanRoutineCompleted" xml:space="preserve">
+    <value>{0} finished. {1} of {2} steps were sent.</value>
+  </data>
+  <data name="PlanRoutineDeclined" xml:space="preserve">
+    <value>{0} was not started.</value>
+  </data>
+  <data name="PlanRoutineDeleteFailed" xml:space="preserve">
+    <value>The routine could not be deleted.</value>
+  </data>
+  <data name="PlanRoutineDeleted" xml:space="preserve">
+    <value>The routine was deleted.</value>
+  </data>
+  <data name="PlanRoutineDuplicateFailed" xml:space="preserve">
+    <value>The routine could not be duplicated.</value>
+  </data>
+  <data name="PlanRoutineEngineMinutes" xml:space="preserve">
+    <value>Engine run time (minutes)</value>
+  </data>
+  <data name="PlanRoutineFailed" xml:space="preserve">
+    <value>The routine could not be started.</value>
+  </data>
+  <data name="PlanRoutineFinished" xml:space="preserve">
+    <value>Routine finished</value>
+  </data>
+  <data name="PlanRoutineName" xml:space="preserve">
+    <value>Routine name</value>
+  </data>
+  <data name="PlanRoutineNameRequired" xml:space="preserve">
+    <value>Enter a routine name.</value>
+  </data>
+  <data name="PlanRoutineNoChoices" xml:space="preserve">
+    <value>No supported steps are available for this car right now.</value>
+  </data>
+  <data name="PlanRoutineNoSteps" xml:space="preserve">
+    <value>Ingen trin endnu. Tilføj et trin for at sende dem i rækkefølge.</value>
+  </data>
+  <data name="PlanRoutineNotAuthorized" xml:space="preserve">
+    <value>Routines need remote commands enabled and a fresh vehicle reading.</value>
+  </data>
+  <data name="PlanRoutineNotStarted" xml:space="preserve">
+    <value>Routine not started</value>
+  </data>
+  <data name="PlanRoutineSaveFailed" xml:space="preserve">
+    <value>The routine could not be saved.</value>
+  </data>
+  <data name="PlanRoutineSaved" xml:space="preserve">
+    <value>{0} was saved.</value>
+  </data>
+  <data name="PlanRoutineSetChargeTarget" xml:space="preserve">
+    <value>Set charge target to {0}%</value>
+  </data>
+  <data name="PlanRoutineStartClimate" xml:space="preserve">
+    <value>Start klima (automatisk)</value>
+  </data>
+  <data name="PlanRoutineStartEngine" xml:space="preserve">
+    <value>Start engine ({0} min)</value>
+  </data>
+  <data name="PlanRoutineStepUnsupported" xml:space="preserve">
+    <value>This step is not available in a routine.</value>
+  </data>
+  <data name="PlanRoutineStepsRequired" xml:space="preserve">
+    <value>Add at least one step.</value>
+  </data>
+  <data name="PlanRoutineStopped" xml:space="preserve">
+    <value>{0} stopped at step {1} of {2}. {3} steps were sent before it.</value>
+  </data>
+  <data name="PlanRoutineTargetOutOfRange" xml:space="preserve">
+    <value>The charge target must be between {0} and {1} percent on this vehicle, in steps of 10.</value>
+  </data>
+  <data name="PlanRoutineTargetValue" xml:space="preserve">
+    <value>Opladningsmål</value>
+  </data>
+  <data name="PlanRoutineTooManySteps" xml:space="preserve">
+    <value>A routine can hold at most 16 steps.</value>
+  </data>
+  <data name="PlanRoutineUnavailable" xml:space="preserve">
+    <value>This routine is no longer available.</value>
+  </data>
+  <data name="PlanRoutinesEmpty" xml:space="preserve">
+    <value>Save a sequence of commands to run here. No routines are saved yet.</value>
+  </data>
+  <data name="PlanRoutinesGroupName" xml:space="preserve">
+    <value>Routines, {0} saved</value>
+  </data>
+  <data name="PlanRoutinesHeading" xml:space="preserve">
+    <value>Rutiner</value>
+  </data>
+  <data name="PlanRulerName" xml:space="preserve">
+    <value>Charging timeline, now to the next 24 hours</value>
+  </data>
+  <data name="PlanRunRoutine" xml:space="preserve">
+    <value>Kør</value>
+  </data>
+  <data name="PlanRunRoutineApproval" xml:space="preserve">
+    <value>A step that unlocks the car, opens windows or the tailgate, or starts the engine asks for approval when its turn comes. A failed step stops the rest.</value>
+  </data>
+  <data name="PlanRunRoutineConfirm" xml:space="preserve">
+    <value>Run routine</value>
+  </data>
+  <data name="PlanRunRoutineName" xml:space="preserve">
+    <value>Run {0}</value>
+  </data>
+  <data name="PlanRunRoutineSteps" xml:space="preserve">
+    <value>Disse trin sendes til køretøjet i rækkefølge:</value>
+  </data>
+  <data name="PlanRunRoutineTitle" xml:space="preserve">
+    <value>Run {0}?</value>
+  </data>
+  <data name="PlanSaveRoutine" xml:space="preserve">
+    <value>Save routine</value>
+  </data>
+  <data name="PlanSavedLocationAmps" xml:space="preserve">
+    <value>{0} A</value>
+  </data>
+  <data name="PlanSavedLocationCoordinates" xml:space="preserve">
+    <value>Current position {0}</value>
+  </data>
+  <data name="PlanSavedLocationCreateUnsupported" xml:space="preserve">
+    <value>This vehicle does not advertise adding a saved charge location.</value>
+  </data>
+  <data name="PlanSavedLocationDelete" xml:space="preserve">
+    <value>Delete…</value>
+  </data>
+  <data name="PlanSavedLocationDisableOptimised" xml:space="preserve">
+    <value>Turn optimisation off</value>
+  </data>
+  <data name="PlanSavedLocationEnableOptimised" xml:space="preserve">
+    <value>Turn optimisation on</value>
+  </data>
+  <data name="PlanSavedLocationHidden" xml:space="preserve">
+    <value>Saved place</value>
+  </data>
+  <data name="PlanSavedLocationMinimum" xml:space="preserve">
+    <value>{0}% minimum</value>
+  </data>
+  <data name="PlanSavedLocationName" xml:space="preserve">
+    <value>Navn</value>
+  </data>
+  <data name="PlanSavedLocationNamePlaceholder" xml:space="preserve">
+    <value>Hjem, kontor…</value>
+  </data>
+  <data name="PlanSavedLocationNoIdentifier" xml:space="preserve">
+    <value>The car did not report an identifier for this place, so it cannot be changed.</value>
+  </data>
+  <data name="PlanSavedLocationOptimised" xml:space="preserve">
+    <value>Optimeret opladning</value>
+  </data>
+  <data name="PlanSavedLocationOptimisedOff" xml:space="preserve">
+    <value>Optimised charging off</value>
+  </data>
+  <data name="PlanSavedLocationOptimisedOn" xml:space="preserve">
+    <value>Optimised charging on</value>
+  </data>
+  <data name="PlanSavedLocationRename" xml:space="preserve">
+    <value>Rename…</value>
+  </data>
+  <data name="PlanSavedLocationSavePosition" xml:space="preserve">
+    <value>Saves the car's current position ({0:0.0000}, {1:0.0000}).</value>
+  </data>
+  <data name="PlanSavedLocationSavePositionUnknown" xml:space="preserve">
+    <value>Saves the car's current position as reported.</value>
+  </data>
+  <data name="PlanSavedLocationSetAmps" xml:space="preserve">
+    <value>Amps…</value>
+  </data>
+  <data name="PlanSavedLocationSetMinimum" xml:space="preserve">
+    <value>Minimum…</value>
+  </data>
+  <data name="PlanSavedLocationUnnamed" xml:space="preserve">
+    <value>Unnamed place</value>
+  </data>
+  <data name="PlanSavedLocationVehicleDefault" xml:space="preserve">
+    <value>Vehicle default current</value>
+  </data>
+  <data name="PlanSavedLocationsEmpty" xml:space="preserve">
+    <value>The car reported no saved charge locations.</value>
+  </data>
+  <data name="PlanSavedLocationsGroupName" xml:space="preserve">
+    <value>Gemte opladningssteder</value>
+  </data>
+  <data name="PlanSavedLocationsNoHost" xml:space="preserve">
+    <value>This car or account does not allow charge location changes.</value>
+  </data>
+  <data name="PlanSavingSchedule" xml:space="preserve">
+    <value>Saving the schedule change…</value>
+  </data>
+  <data name="PlanScheduleDetail.On" xml:space="preserve">
+    <value>On</value>
+  </data>
+  <data name="PlanScheduleDstInvalid" xml:space="preserve">
+    <value>That clock time does not exist on a daylight-saving change. Choose another time.</value>
+  </data>
+  <data name="PlanScheduleEnabled" xml:space="preserve">
+    <value>Aktiveret</value>
+  </data>
+  <data name="PlanScheduleGroupName" xml:space="preserve">
+    <value>Schedules and next departure, {0} schedule(s)</value>
+  </data>
+  <data name="PlanScheduleInvalid" xml:space="preserve">
+    <value>This schedule is not valid. Nothing was changed.</value>
+  </data>
+  <data name="PlanScheduleKindUnsupported" xml:space="preserve">
+    <value>This car does not accept this schedule type.</value>
+  </data>
+  <data name="PlanScheduleQueued" xml:space="preserve">
+    <value>An update is queued and applies when the car wakes.</value>
+  </data>
+  <data name="PlanScheduleReadOnlyKinds" xml:space="preserve">
+    <value>Some timers are read-only because their schedule type is switched off.</value>
+  </data>
+  <data name="PlanScheduleReported" xml:space="preserve">
+    <value>{0} reported by the car</value>
+  </data>
+  <data name="PlanScheduleSaveFailed" xml:space="preserve">
+    <value>The departure could not be saved. Nothing was changed.</value>
+  </data>
+  <data name="PlanScheduleSaved" xml:space="preserve">
+    <value>The departure was saved on this device.</value>
+  </data>
+  <data name="PlanScheduleStale" xml:space="preserve">
+    <value>Last known schedules. Refresh to confirm with the car.</value>
+  </data>
+  <data name="PlanScheduleStateDevice" xml:space="preserve">
+    <value>Saved on this device</value>
+  </data>
+  <data name="PlanScheduleStateVehicle" xml:space="preserve">
+    <value>Reported by the car</value>
+  </data>
+  <data name="PlanScheduleType" xml:space="preserve">
+    <value>Schedule type</value>
+  </data>
+  <data name="PlanScheduleUnavailable" xml:space="preserve">
+    <value>This schedule is no longer available.</value>
+  </data>
+  <data name="PlanScheduleWeekdaysRequired" xml:space="preserve">
+    <value>Choose at least one day for this schedule.</value>
+  </data>
+  <data name="PlanSendingDetail" xml:space="preserve">
+    <value>{0} is on its way. This can take a moment.</value>
+  </data>
+  <data name="PlanSendingTitle" xml:space="preserve">
+    <value>Sending to the car</value>
+  </data>
+  <data name="PlanSentTitle" xml:space="preserve">
+    <value>Kommando sendt</value>
+  </data>
+  <data name="PlanSetChargeTarget" xml:space="preserve">
+    <value>Set charge target to {0}%</value>
+  </data>
+  <data name="PlanSetClimatePreset" xml:space="preserve">
+    <value>Set target to {0}</value>
+  </data>
+  <data name="PlanSoftwareDownloading" xml:space="preserve">
+    <value>Downloader en softwareopdatering …</value>
+  </data>
+  <data name="PlanSoftwareFailed" xml:space="preserve">
+    <value>The last software update did not finish.</value>
+  </data>
+  <data name="PlanSoftwareInstalling" xml:space="preserve">
+    <value>Installerer en softwareopdatering …</value>
+  </data>
+  <data name="PlanSoftwareNoControl" xml:space="preserve">
+    <value>This car or account does not allow software installs from Hisingen.</value>
+  </data>
+  <data name="PlanSoftwareReady" xml:space="preserve">
+    <value>En softwareopdatering er klar til installation.</value>
+  </data>
+  <data name="PlanSoftwareReadyVersion" xml:space="preserve">
+    <value>Software update {0} is ready to install.</value>
+  </data>
+  <data name="PlanSoftwareScheduled" xml:space="preserve">
+    <value>En installation er planlagt.</value>
+  </data>
+  <data name="PlanSoftwareScheduledAt" xml:space="preserve">
+    <value>Installation is scheduled for {0}.</value>
+  </data>
+  <data name="PlanSoftwareState" xml:space="preserve">
+    <value>Software status: {0}.</value>
+  </data>
+  <data name="PlanSoftwareUnavailable" xml:space="preserve">
+    <value>Software status is unavailable for this car.</value>
+  </data>
+  <data name="PlanSoftwareUpToDate" xml:space="preserve">
+    <value>The car reports its software is up to date.</value>
+  </data>
+  <data name="PlanStartAirCleaning" xml:space="preserve">
+    <value>Clean cabin air</value>
+  </data>
+  <data name="PlanStartEngineButton" xml:space="preserve">
+    <value>Start engine ({0} min)</value>
+  </data>
+  <data name="PlanStartTime" xml:space="preserve">
+    <value>Start time</value>
+  </data>
+  <data name="PlanStopAirCleaning" xml:space="preserve">
+    <value>Stop air cleaning</value>
+  </data>
+  <data name="PlanTimerSyncDiffers" xml:space="preserve">
+    <value>The car's timers differ from this plan.</value>
+  </data>
+  <data name="PlanTimerSyncMatches" xml:space="preserve">
+    <value>The car's timers match the plan.</value>
+  </data>
+  <data name="PlanTimerSyncMatchesAt" xml:space="preserve">
+    <value>The car's timers match the plan · next {0}</value>
+  </data>
+  <data name="PlanTimerSyncNoTimers" xml:space="preserve">
+    <value>No departure or charging timer on the car matches this plan.</value>
+  </data>
+  <data name="PlanTimerSyncQueued" xml:space="preserve">
+    <value>Timer update queued · applies when the car wakes.</value>
+  </data>
+  <data name="PlanTimerSyncUnknown" xml:space="preserve">
+    <value>Timer sync is unavailable.</value>
+  </data>
+  <data name="PlanValueNotReported" xml:space="preserve">
+    <value>not reported</value>
+  </data>
+  <data name="PlanWindowsGroupName" xml:space="preserve">
+    <value>Windows and locate controls</value>
+  </data>
+  <data name="PlanWindowsLocateNoControl" xml:space="preserve">
+    <value>This car or account does not report window or locate controls.</value>
+  </data>
+  <data name="PlanWindowsLocateNoReading" xml:space="preserve">
+    <value>No window state was reported by the car.</value>
   </data>
   <data name="LogAllRecordedHistory" xml:space="preserve">
     <value>Al registreret historik</value>
@@ -6234,6 +7260,21 @@
   <data name="LogSummaryTrips" xml:space="preserve">
     <value>{0} trips</value>
   </data>
+  <data name="LogSummaryTripsLabel" xml:space="preserve">
+    <value>Ture</value>
+  </data>
+  <data name="LogFuelFillRow" xml:space="preserve">
+    <value>Fuel fill</value>
+  </data>
+  <data name="LogFuelEconomyRow" xml:space="preserve">
+    <value>Fuel economy</value>
+  </data>
+  <data name="LogDistanceCoveredRow" xml:space="preserve">
+    <value>Distance covered</value>
+  </data>
+  <data name="LogAveragePerDayRow" xml:space="preserve">
+    <value>Average per day</value>
+  </data>
   <data name="LogTripCountMany" xml:space="preserve">
     <value>{0} trips</value>
   </data>
@@ -6251,6 +7292,18 @@
   </data>
   <data name="LogWeeklyEnergyName.Text" xml:space="preserve">
     <value>Energy charged per week</value>
+  </data>
+  <data name="LogAddSessionEnergyRequired" xml:space="preserve">
+    <value>Enter the energy added, above 0 kWh.</value>
+  </data>
+  <data name="LogAddSessionEndBeforeStart" xml:space="preserve">
+    <value>The end is before the start. Check the times.</value>
+  </data>
+  <data name="LogAddSessionFailed" xml:space="preserve">
+    <value>The session could not be added. Check the energy and times.</value>
+  </data>
+  <data name="LogEnergyPartialNote" xml:space="preserve">
+    <value>{0} of {1} sessions have no energy reading and are not in this total.</value>
   </data>
   <data name="Car.Filter.Access" xml:space="preserve">
     <value>Access</value>
@@ -6436,7 +7489,7 @@
     <value>Kølervæske</value>
   </data>
   <data name="Car.Info.Copy.Failed" xml:space="preserve">
-    <value>Copy failed — nothing was changed</value>
+    <value>Copy failed. Nothing was changed.</value>
   </data>
   <data name="Car.Info.CopyReport" xml:space="preserve">
     <value>Copy vehicle report</value>
@@ -6445,7 +7498,7 @@
     <value>VIN copied to clipboard</value>
   </data>
   <data name="Car.Info.CopyVin.NoticeRedacted" xml:space="preserve">
-    <value>The VIN was withheld — privacy redaction is on</value>
+    <value>The VIN was withheld because privacy redaction is on</value>
   </data>
   <data name="Car.Info.CopyVinButton" xml:space="preserve">
     <value>Kopiér VIN</value>
@@ -6766,7 +7819,7 @@
     <value>No saved charge locations were supplied by the provider.</value>
   </data>
   <data name="Car.Info.Segment.Access" xml:space="preserve">
-    <value>Access</value>
+    <value>Parking and access</value>
   </data>
   <data name="Car.Info.Segment.All" xml:space="preserve">
     <value>All sections</value>
@@ -7095,14 +8148,8 @@
   <data name="Car.Filter.Specs" xml:space="preserve">
     <value>Specifikationer</value>
   </data>
-  <data name="Car.Filter.Status" xml:space="preserve">
-    <value>Status</value>
-  </data>
   <data name="Car.Info.Segment.Specs" xml:space="preserve">
     <value>Specifications</value>
-  </data>
-  <data name="Car.Info.Segment.Status" xml:space="preserve">
-    <value>Status</value>
   </data>
   <data name="Car.Info.Group.Specifications" xml:space="preserve">
     <value>Specifications</value>
@@ -7121,6 +8168,81 @@
   </data>
   <data name="Car.Info.ServiceDue" xml:space="preserve">
     <value>Service due</value>
+  </data>
+  <data name="Car.Filter.Service" xml:space="preserve">
+    <value>Service</value>
+  </data>
+  <data name="Car.Info.Segment.Service" xml:space="preserve">
+    <value>Service and protection</value>
+  </data>
+  <data name="Car.Empty.SignedOut" xml:space="preserve">
+    <value>Sign in to see this car's specifications</value>
+  </data>
+  <data name="Car.Empty.FetchFailed" xml:space="preserve">
+    <value>The car's readings could not be loaded</value>
+  </data>
+  <data name="Car.Empty.NoVehicle" xml:space="preserve">
+    <value>Intet køretøj valgt</value>
+  </data>
+  <data name="Car.Empty.SignIn" xml:space="preserve">
+    <value>Log ind</value>
+  </data>
+  <data name="Car.Empty.Retry" xml:space="preserve">
+    <value>Try again</value>
+  </data>
+  <data name="Car.Info.OpeningNotReported" xml:space="preserve">
+    <value>{0}: not reported</value>
+  </data>
+  <data name="Car.Info.Panel.frontLeftDoor" xml:space="preserve">
+    <value>Front left door</value>
+  </data>
+  <data name="Car.Info.Panel.frontRightDoor" xml:space="preserve">
+    <value>Front right door</value>
+  </data>
+  <data name="Car.Info.Panel.rearLeftDoor" xml:space="preserve">
+    <value>Rear left door</value>
+  </data>
+  <data name="Car.Info.Panel.rearRightDoor" xml:space="preserve">
+    <value>Rear right door</value>
+  </data>
+  <data name="Car.Info.Panel.frontLeftWindow" xml:space="preserve">
+    <value>Front left window</value>
+  </data>
+  <data name="Car.Info.Panel.frontRightWindow" xml:space="preserve">
+    <value>Front right window</value>
+  </data>
+  <data name="Car.Info.Panel.rearLeftWindow" xml:space="preserve">
+    <value>Rear left window</value>
+  </data>
+  <data name="Car.Info.Panel.rearRightWindow" xml:space="preserve">
+    <value>Rear right window</value>
+  </data>
+  <data name="Car.Info.Panel.hood" xml:space="preserve">
+    <value>Motorhjelm</value>
+  </data>
+  <data name="Car.Info.Panel.tailgate" xml:space="preserve">
+    <value>Bagklap</value>
+  </data>
+  <data name="Car.Info.Panel.tankLid" xml:space="preserve">
+    <value>Fuel or charge flap</value>
+  </data>
+  <data name="Car.Info.Panel.chargeLid" xml:space="preserve">
+    <value>Charge flap</value>
+  </data>
+  <data name="Car.Info.Panel.sunroof" xml:space="preserve">
+    <value>Soltag</value>
+  </data>
+  <data name="Car.Info.State.Loading" xml:space="preserve">
+    <value>Loading. The provider has not finished reading this section.</value>
+  </data>
+  <data name="Car.Info.NoImage" xml:space="preserve">
+    <value>Studio imagery unavailable. No vehicle images were supplied.</value>
+  </data>
+  <data name="Car.Info.Redacted" xml:space="preserve">
+    <value>VIN withheld because privacy redaction is on</value>
+  </data>
+  <data name="Car.Info.RedactionWithheld" xml:space="preserve">
+    <value>Withheld because privacy redaction is on</value>
   </data>
   <data name="Settings.Updates.NoChannel" xml:space="preserve">
     <value>Install Hisingen through its App Installer update channel to check for updates here.</value>
@@ -7430,6 +8552,18 @@
   </data>
   <data name="Settings.Notifications.TestSending" xml:space="preserve">
     <value>Sending test notification…</value>
+  </data>
+  <data name="Settings.Automation.DeleteRuleTitle" xml:space="preserve">
+    <value>Delete this rule?</value>
+  </data>
+  <data name="Settings.Automation.DeleteRuleBody" xml:space="preserve">
+    <value>The rule is removed from the local rule database. This cannot be undone.</value>
+  </data>
+  <data name="Settings.Appearance.DeleteThemeTitle" xml:space="preserve">
+    <value>Delete this theme?</value>
+  </data>
+  <data name="Settings.Appearance.DeleteThemeBody" xml:space="preserve">
+    <value>Cars and brands that use it fall back to their next theme. This cannot be undone.</value>
   </data>
   <data name="TrayTooltip" xml:space="preserve">
     <value>Hisingen</value>

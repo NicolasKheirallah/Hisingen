@@ -6,8 +6,7 @@
     xmlns:local="using:Hisingen.App.Views">
     <UserControl.Resources>
         <Style x:Key="PlannerChartBarStyle" TargetType="Rectangle">
-            <Setter Property="Fill" Value="{ThemeResource HisingenMutedBrush}" />
-            <Setter Property="Opacity" Value="0.55" />
+            <Setter Property="Fill" Value="{ThemeResource HisingenChartBarBrush}" />
         </Style>
         <Style x:Key="PlannerChartPlannedStyle" TargetType="Rectangle">
             <Setter Property="Fill" Value="{ThemeResource HisingenLiveBrush}" />
@@ -107,13 +106,23 @@
                 ColumnSpacing="24"
                 RowSpacing="12">
                 <StackPanel Spacing="2">
-                    <TextBlock
-                        Style="{StaticResource HisValueTextStyle}"
-                        TextWrapping="Wrap"
-                        Opacity="{x:Bind FigureOpacity(ViewModel.PlannedAverageText), Mode=OneWay}"
-                        AutomationProperties.Name="{x:Bind PlannedAverageFigureName(ViewModel.PlannedAverageText, ViewModel.PlannedAverageAutomationName), Mode=OneWay}">
-                        <Run Text="{x:Bind Figure(ViewModel.PlannedAverageText), Mode=OneWay}" /><Run Text="&#160;" /><Run FontSize="14" Foreground="{ThemeResource HisingenMutedBrush}" Text="{x:Bind ViewModel.PricePerUnit, Mode=OneWay}" />
-                    </TextBlock>
+                    <Grid>
+                        <TextBlock
+                            Style="{StaticResource HisValueTextStyle}"
+                            TextWrapping="Wrap"
+                            Visibility="{x:Bind FilledVisible(ViewModel.PlannedAverageText), Mode=OneWay}"
+                            AutomationProperties.Name="{x:Bind PlannedAverageFigureName(ViewModel.PlannedAverageText, ViewModel.PlannedAverageAutomationName), Mode=OneWay}">
+                            <Run Text="{x:Bind Figure(ViewModel.PlannedAverageText), Mode=OneWay}" /><Run Text="&#160;" /><Run FontSize="14" Foreground="{ThemeResource HisingenMutedBrush}" Text="{x:Bind ViewModel.PricePerUnit, Mode=OneWay}" />
+                        </TextBlock>
+                        <TextBlock
+                            Style="{StaticResource HisValueTextStyle}"
+                            Foreground="{ThemeResource HisingenMutedBrush}"
+                            TextWrapping="Wrap"
+                            Visibility="{x:Bind DashVisible(ViewModel.PlannedAverageText), Mode=OneWay}"
+                            AutomationProperties.Name="{x:Bind PlannedAverageFigureName(ViewModel.PlannedAverageText, ViewModel.PlannedAverageAutomationName), Mode=OneWay}">
+                            <Run Text="—" /><Run Text="&#160;" /><Run FontSize="14" Text="{x:Bind ViewModel.PricePerUnit, Mode=OneWay}" />
+                        </TextBlock>
+                    </Grid>
                     <TextBlock
                         x:Uid="ChargingPlannedAverageLabel"
                         Style="{StaticResource HisLabelTextStyle}"
@@ -121,13 +130,23 @@
                         TextWrapping="Wrap" />
                 </StackPanel>
                 <StackPanel Spacing="2">
-                    <TextBlock
-                        Style="{StaticResource HisValueTextStyle}"
-                        TextWrapping="Wrap"
-                        Opacity="{x:Bind FigureOpacity(ViewModel.CurrentPriceText), Mode=OneWay}"
-                        AutomationProperties.Name="{x:Bind CurrentPriceFigureName(ViewModel.CurrentPriceText, ViewModel.CurrentPriceAutomationName), Mode=OneWay}">
-                        <Run Text="{x:Bind Figure(ViewModel.CurrentPriceText), Mode=OneWay}" /><Run Text="&#160;" /><Run FontSize="14" Foreground="{ThemeResource HisingenMutedBrush}" Text="{x:Bind ViewModel.PricePerUnit, Mode=OneWay}" />
-                    </TextBlock>
+                    <Grid>
+                        <TextBlock
+                            Style="{StaticResource HisValueTextStyle}"
+                            TextWrapping="Wrap"
+                            Visibility="{x:Bind FilledVisible(ViewModel.CurrentPriceText), Mode=OneWay}"
+                            AutomationProperties.Name="{x:Bind CurrentPriceFigureName(ViewModel.CurrentPriceText, ViewModel.CurrentPriceAutomationName), Mode=OneWay}">
+                            <Run Text="{x:Bind Figure(ViewModel.CurrentPriceText), Mode=OneWay}" /><Run Text="&#160;" /><Run FontSize="14" Foreground="{ThemeResource HisingenMutedBrush}" Text="{x:Bind ViewModel.PricePerUnit, Mode=OneWay}" />
+                        </TextBlock>
+                        <TextBlock
+                            Style="{StaticResource HisValueTextStyle}"
+                            Foreground="{ThemeResource HisingenMutedBrush}"
+                            TextWrapping="Wrap"
+                            Visibility="{x:Bind DashVisible(ViewModel.CurrentPriceText), Mode=OneWay}"
+                            AutomationProperties.Name="{x:Bind CurrentPriceFigureName(ViewModel.CurrentPriceText, ViewModel.CurrentPriceAutomationName), Mode=OneWay}">
+                            <Run Text="—" /><Run Text="&#160;" /><Run FontSize="14" Text="{x:Bind ViewModel.PricePerUnit, Mode=OneWay}" />
+                        </TextBlock>
+                    </Grid>
                     <TextBlock
                         x:Uid="ChargingCurrentPriceLabel"
                         Style="{StaticResource HisLabelTextStyle}"
@@ -135,12 +154,21 @@
                         TextWrapping="Wrap" />
                 </StackPanel>
                 <StackPanel Spacing="2">
-                    <TextBlock
-                        Style="{StaticResource HisValueTextStyle}"
-                        TextWrapping="Wrap"
-                        Opacity="{x:Bind FigureOpacity(ViewModel.EstimatedCostText), Mode=OneWay}"
-                        Text="{x:Bind CostFigure(ViewModel.EstimatedCostText), Mode=OneWay}"
-                        AutomationProperties.Name="{x:Bind EstimatedCostFigureName(ViewModel.EstimatedCostText, ViewModel.EstimatedCostAutomationName), Mode=OneWay}" />
+                    <Grid>
+                        <TextBlock
+                            Style="{StaticResource HisValueTextStyle}"
+                            TextWrapping="Wrap"
+                            Visibility="{x:Bind FilledVisible(ViewModel.EstimatedCostText), Mode=OneWay}"
+                            Text="{x:Bind CostFigure(ViewModel.EstimatedCostText), Mode=OneWay}"
+                            AutomationProperties.Name="{x:Bind EstimatedCostFigureName(ViewModel.EstimatedCostText, ViewModel.EstimatedCostAutomationName), Mode=OneWay}" />
+                        <TextBlock
+                            Style="{StaticResource HisValueTextStyle}"
+                            Foreground="{ThemeResource HisingenMutedBrush}"
+                            TextWrapping="Wrap"
+                            Visibility="{x:Bind DashVisible(ViewModel.EstimatedCostText), Mode=OneWay}"
+                            Text="{x:Bind CostFigure(ViewModel.EstimatedCostText), Mode=OneWay}"
+                            AutomationProperties.Name="{x:Bind EstimatedCostFigureName(ViewModel.EstimatedCostText, ViewModel.EstimatedCostAutomationName), Mode=OneWay}" />
+                    </Grid>
                     <TextBlock
                         Style="{StaticResource HisLabelTextStyle}"
                         Text="{x:Bind CostLabel(ViewModel.EstimatedCostLabelText), Mode=OneWay}"

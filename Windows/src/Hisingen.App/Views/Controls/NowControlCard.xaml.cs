@@ -320,6 +320,7 @@ public sealed partial class NowControlCard : UserControl
         EditButton.Visibility = canEdit ? Visibility.Visible : Visibility.Collapsed;
         EditButton.IsEnabled = canEdit && !sending;
         AutomationProperties.SetName(EditButton, editName);
+        NowResources.SyncToolTip(EditButton);
         UpdateActionAvailability();
         AutomationProperties.SetItemStatus(
             CardButton, hasAction ? string.Empty : reasonText);
@@ -638,6 +639,14 @@ public sealed partial class NowControlCard : UserControl
             Press(ref cardPressMotion, CardPressScale, false);
         }
     }
+
+    // Focus can leave between KeyDown and KeyUp (a flyout, a window switch), and the KeyUp then goes
+    // to another element; without this the card stays scaled down.
+    private void OnCardLostFocus(object sender, RoutedEventArgs e) =>
+        ResetPress(CardPressScale, ref cardPressMotion);
+
+    private void OnEditLostFocus(object sender, RoutedEventArgs e) =>
+        ResetPress(EditPressScale, ref editPressMotion);
 
     private void OnEditKeyDown(object sender, KeyRoutedEventArgs e)
     {

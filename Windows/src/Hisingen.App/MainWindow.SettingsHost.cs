@@ -45,9 +45,30 @@ public sealed partial class MainWindow
 
     private void OnSettingsPreferencesChanged()
     {
+        var settingsShowing = PageHost.Content is SettingsPage;
         ApplyAppearancePreference();
         ApplyTheme();
         ReloadTabComposition();
+        if (settingsShowing && PageHost.Content is not SettingsPage && settingsPage is not null)
+        {
+            // Applying a preference (Appearance above all) must not carry the reader out
+            // of Settings. If the theme re-apply or the tab-bar rebuild swapped the hosted
+            // surface, put the same SettingsPage back with no tab selected, exactly as
+            // SelectSettings leaves it; the page instance keeps its selected destination.
+            suppressTabSelection = true;
+            try
+            {
+                MainTabs.SelectedItem = null;
+            }
+            finally
+            {
+                suppressTabSelection = false;
+            }
+
+            PageHost.Content = settingsPage;
+            SettingsUnderline.Opacity = 1;
+        }
+
         SettingsChanged?.Invoke();
     }
 

@@ -553,6 +553,38 @@ public sealed class OpeningsSchematicGeometryTests
     }
 
     [TestMethod]
+    public void CarSchematicViewboxPreservesCanvasAspectAtAnyHostWidth()
+    {
+        // Live136: the Car schematic distorted at every size after agent 134 wrapped it in
+        // a Uniform Viewbox. The default StretchDirection (DownOnly) caps the measure-time
+        // scale at 1, so inside a card wider than the 260 canvas the arranged slot and the
+        // canvas disagree in aspect. With StretchDirection=Both the Uniform scale is the
+        // host width over the canvas width in both directions, so the drawn aspect equals
+        // the canvas aspect at narrow (restored) and wide (maximized) hosts alike. No live
+        // WinUI host exists here, so this pins the arithmetic the Viewbox contract gives
+        // plus the XAML that selects it, mirroring UiPolishRegressionTests.
+        var xaml = AppSource("Views/CarPage.xaml");
+        var schematicStart = xaml.IndexOf("DoorsSchematicVisibility", StringComparison.Ordinal);
+        Assert.IsTrue(schematicStart >= 0, "The doors schematic left the Car page.");
+        var schematic = xaml[schematicStart..xaml.IndexOf("TyreSensorNote", schematicStart, StringComparison.Ordinal)];
+        Assert.AreEqual(3, CountOccurrences(schematic, "StretchDirection=\"Both\""),
+            "Every Car schematic Viewbox must scale in both directions.");
+
+        const double canvasWidth = 260d;
+        const double canvasHeight = 92d;
+        foreach (var hostWidth in new[] { 200d, 440d, 900d })
+        {
+            var scale = hostWidth / canvasWidth;
+            var drawnWidth = canvasWidth * scale;
+            var drawnHeight = canvasHeight * scale;
+            Assert.AreEqual(canvasWidth / canvasHeight, drawnWidth / drawnHeight, 1e-9,
+                $"Host width {hostWidth}: Uniform scaling changed the canvas aspect.");
+            Assert.AreEqual(hostWidth, drawnWidth, 1e-9,
+                $"Host width {hostWidth}: the drawing does not fill the host width.");
+        }
+    }
+
+    [TestMethod]
     public void ModelNameThreadingSelectsTheSpecOnBothPipelines()
     {
         // Now: the producer sets the selected car's model on the detail, and the card hands

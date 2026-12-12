@@ -15,7 +15,7 @@
                 VerticalAlignment="Center"
                 FontFamily="{ThemeResource SymbolThemeFontFamily}"
                 FontSize="18"
-                Foreground="{ThemeResource HisingenLiveBrush}"
+                Foreground="{ThemeResource HisingenLiveTextBrush}"
                 Glyph="&#xE945;"
                 Visibility="{x:Bind Visible(ViewModel.IsCharging), Mode=OneWay}"
                 AutomationProperties.AccessibilityView="Raw" />
@@ -81,24 +81,42 @@
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0" Spacing="4">
-                    <TextBlock
-                        Style="{StaticResource HisFigureTextStyle}"
-                        Foreground="{ThemeResource HisingenInkBrush}"
-                        Opacity="{x:Bind FigureOpacity(ViewModel.WallPowerText), Mode=OneWay}"
-                        Text="{x:Bind Figure(ViewModel.WallPowerText), Mode=OneWay}"
-                        TextWrapping="Wrap"
-                        AutomationProperties.Name="{x:Bind FigureName(ViewModel.WallPowerText, ViewModel.WallPowerAutomationName, 'HomeChargerWallPowerLabel', 'Wall power'), Mode=OneWay}" />
+                    <Grid>
+                        <TextBlock
+                            Style="{StaticResource HisFigureTextStyle}"
+                            Foreground="{ThemeResource HisingenInkBrush}"
+                            Visibility="{x:Bind FilledVisible(ViewModel.WallPowerText), Mode=OneWay}"
+                            Text="{x:Bind Figure(ViewModel.WallPowerText), Mode=OneWay}"
+                            TextWrapping="Wrap"
+                            AutomationProperties.Name="{x:Bind FigureName(ViewModel.WallPowerText, ViewModel.WallPowerAutomationName, 'HomeChargerWallPowerLabel', 'Wall power'), Mode=OneWay}" />
+                        <TextBlock
+                            Style="{StaticResource HisFigureTextStyle}"
+                            TextWrapping="Wrap"
+                            AutomationProperties.Name="{x:Bind FigureName(ViewModel.WallPowerText, ViewModel.WallPowerAutomationName, 'HomeChargerWallPowerLabel', 'Wall power'), Mode=OneWay}"
+                            Foreground="{ThemeResource HisingenMutedBrush}"
+                            Text="—"
+                            Visibility="{x:Bind DashVisible(ViewModel.WallPowerText), Mode=OneWay}" />
+                    </Grid>
                     <TextBlock
                         Style="{StaticResource HisLabelTextStyle}"
                         Text="{x:Bind WallPowerLabel(ViewModel.IsWallPowerMeasured), Mode=OneWay}" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Spacing="4">
-                    <TextBlock
-                        Style="{StaticResource HisFigureTextStyle}"
-                        Opacity="{x:Bind FigureOpacity(ViewModel.SessionEnergyText), Mode=OneWay}"
-                        Text="{x:Bind Figure(ViewModel.SessionEnergyText), Mode=OneWay}"
-                        TextWrapping="Wrap"
-                        AutomationProperties.Name="{x:Bind FigureName(ViewModel.SessionEnergyText, ViewModel.SessionEnergyAutomationName, 'HomeChargerSessionEnergyLabel', 'Session energy'), Mode=OneWay}" />
+                    <Grid>
+                        <TextBlock
+                            Style="{StaticResource HisFigureTextStyle}"
+                            Visibility="{x:Bind FilledVisible(ViewModel.SessionEnergyText), Mode=OneWay}"
+                            Text="{x:Bind Figure(ViewModel.SessionEnergyText), Mode=OneWay}"
+                            TextWrapping="Wrap"
+                            AutomationProperties.Name="{x:Bind FigureName(ViewModel.SessionEnergyText, ViewModel.SessionEnergyAutomationName, 'HomeChargerSessionEnergyLabel', 'Session energy'), Mode=OneWay}" />
+                        <TextBlock
+                            Style="{StaticResource HisFigureTextStyle}"
+                            TextWrapping="Wrap"
+                            AutomationProperties.Name="{x:Bind FigureName(ViewModel.SessionEnergyText, ViewModel.SessionEnergyAutomationName, 'HomeChargerSessionEnergyLabel', 'Session energy'), Mode=OneWay}"
+                            Foreground="{ThemeResource HisingenMutedBrush}"
+                            Text="—"
+                            Visibility="{x:Bind DashVisible(ViewModel.SessionEnergyText), Mode=OneWay}" />
+                    </Grid>
                     <TextBlock
                         Style="{StaticResource HisLabelTextStyle}"
                         Text="{x:Bind SessionEnergyLabel(ViewModel.IsSessionEnergyMeasured), Mode=OneWay}" />
@@ -118,15 +136,23 @@
                     Spacing="2"
                     Padding="0,10"
                     Visibility="{x:Bind Not(ViewModel.IsTibberLiveOnly), Mode=OneWay}">
-                    <TextBlock
-                        x:Name="ChargerStateValue"
-                        Style="{StaticResource HisValueTextStyle}"
-                        FontSize="{x:Bind StateFontSize(IsSummary), Mode=OneWay}"
-                        Text="{x:Bind Figure(ViewModel.ChargerStateText), Mode=OneWay}"
-                        Opacity="{x:Bind FigureOpacity(ViewModel.ChargerStateText), Mode=OneWay}"
-                        TextWrapping="Wrap"
-                        Visibility="{x:Bind Not(ViewModel.IsTibberLiveOnly), Mode=OneWay}"
-                        AutomationProperties.Name="{x:Bind ViewModel.ChargerAutomationName, Mode=OneWay}" />
+                    <Grid Visibility="{x:Bind Not(ViewModel.IsTibberLiveOnly), Mode=OneWay}">
+                        <TextBlock
+                            Style="{StaticResource HisValueTextStyle}"
+                            FontSize="{x:Bind StateFontSize(IsSummary), Mode=OneWay}"
+                            Text="{x:Bind Figure(ViewModel.ChargerStateText), Mode=OneWay}"
+                            TextWrapping="Wrap"
+                            Visibility="{x:Bind FilledVisible(ViewModel.ChargerStateText), Mode=OneWay}"
+                            AutomationProperties.Name="{x:Bind ViewModel.ChargerAutomationName, Mode=OneWay}" />
+                        <TextBlock
+                            Style="{StaticResource HisValueTextStyle}"
+                            FontSize="{x:Bind StateFontSize(IsSummary), Mode=OneWay}"
+                            Foreground="{ThemeResource HisingenMutedBrush}"
+                            Text="—"
+                            TextWrapping="Wrap"
+                            Visibility="{x:Bind DashVisible(ViewModel.ChargerStateText), Mode=OneWay}"
+                            AutomationProperties.Name="{x:Bind ViewModel.ChargerAutomationName, Mode=OneWay}" />
+                    </Grid>
                     <TextBlock
                         x:Uid="HomeChargerStateLabel"
                         Style="{StaticResource HisLabelTextStyle}"

@@ -305,7 +305,7 @@ public sealed partial class LogPage
         var session = filteredSessions.FirstOrDefault(item => item.Id == selectedSessionId);
         var detail = session is null
             ? null
-            : context.SessionDetails.FirstOrDefault(item => item.SessionId == session.Id);
+            : context.FindSessionDetail(session.Id);
         if (session is null || detail?.Samples is not { Count: > 0 } samples)
         {
             return null;

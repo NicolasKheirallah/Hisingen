@@ -10,16 +10,17 @@ using Hisingen.Persistence.Commands;
 namespace Hisingen.App.Views.Car;
 
 /// <summary>
-/// The macOS Car filters. Section membership, not a numeric range, decides what is shown:
-/// Specs is the vehicle presentation and factory/equipment record, Battery the electric
-/// powertrain, and Status everything the car reports about its current state.
+/// The Car filters, in the macOS workflow order: Specifications, Access, Service, Battery, plus
+/// All. Section membership, not a numeric range, decides what is shown, and each filter keeps
+/// the sections the page files under the group heading of the same name.
 /// </summary>
 public enum CarInfoSegment
 {
     All,
     Specs,
-    Battery,
-    Status
+    Access,
+    Service,
+    Battery
 }
 
 /// <summary>
@@ -295,14 +296,16 @@ public static class CarSectionComposition
     {
         CarInfoSegment.Specs => anchorId is
             "overview" or "identity" or "factory-passport" or "award-passport" or "powertrain"
-            or "exterior" or "interior" or "climate" or "ota" or "connectivity" or "controls-ota",
+            or "exterior" or "interior" or "climate" or "trip-computer" or "fluids" or "lighting"
+            or "brakes",
+        CarInfoSegment.Access => anchorId is
+            "parking" or "openings" or "tyres" or "weather" or "connectivity" or "air-quality"
+            or "capabilities" or "controls-access" or "controls-windows-locate",
+        CarInfoSegment.Service => anchorId is
+            "service" or "warranty" or "ota" or "activity" or "activity-history"
+            or "timestamp-details" or "controls-ota",
         CarInfoSegment.Battery => anchorId is
             "powertrain" or "battery-health" or "battery-diagnostics" or "saved-charge-locations",
-        CarInfoSegment.Status => anchorId is
-            "parking" or "openings" or "tyres" or "fluids" or "lighting" or "brakes" or "weather"
-            or "trip-computer" or "air-quality" or "service" or "warranty" or "capabilities"
-            or "activity" or "activity-history" or "timestamp-details"
-            or "controls-access" or "controls-windows-locate",
         _ => true
     };
 }
@@ -334,21 +337,21 @@ public static class CarInfoText
 
     public static string NoImage =>
         CarPage.Text("Car.Info.NoImage",
-            "Studio imagery unavailable — no vehicle images were supplied");
+            "Studio imagery unavailable. No vehicle images were supplied.");
 
     public static string NoInteriorImage =>
         CarPage.Text("Car.Info.NoInteriorImage",
             "The car service did not supply an interior picture for this car");
 
     public static string Redacted =>
-        CarPage.Text("Car.Info.Redacted", "VIN withheld — privacy redaction is on");
+        CarPage.Text("Car.Info.Redacted", "VIN withheld because privacy redaction is on");
 
     /// <summary>A value the reader may not see, never a zero or a "not reported" claim.</summary>
     public static string Withheld =>
         CarPage.Text("Car.Info.Withheld", "Withheld");
 
     public static string RedactionWithheld =>
-        CarPage.Text("Car.Info.RedactionWithheld", "Withheld — privacy redaction is on");
+        CarPage.Text("Car.Info.RedactionWithheld", "Withheld because privacy redaction is on");
 
     /// <summary>The four workflow groups, in the order the macOS Info tab uses.</summary>
     public static readonly IReadOnlyList<string> Groups =
@@ -362,6 +365,28 @@ public static class CarInfoText
         "Service" => CarPage.Text("Car.Info.Group.Service", "Service"),
         "Battery" => CarPage.Text("Car.Info.Group.Battery", "Battery"),
         _ => group ?? string.Empty
+    };
+
+    /// <summary>
+    /// The reader's name for one reported panel key ("frontLeftDoor"). An unknown key keeps its
+    /// own text so a new panel is still named rather than blank.
+    /// </summary>
+    public static string PanelLabel(string? key) => key switch
+    {
+        "frontLeftDoor" => CarPage.Text("Car.Info.Panel.frontLeftDoor", "Front left door"),
+        "frontRightDoor" => CarPage.Text("Car.Info.Panel.frontRightDoor", "Front right door"),
+        "rearLeftDoor" => CarPage.Text("Car.Info.Panel.rearLeftDoor", "Rear left door"),
+        "rearRightDoor" => CarPage.Text("Car.Info.Panel.rearRightDoor", "Rear right door"),
+        "frontLeftWindow" => CarPage.Text("Car.Info.Panel.frontLeftWindow", "Front left window"),
+        "frontRightWindow" => CarPage.Text("Car.Info.Panel.frontRightWindow", "Front right window"),
+        "rearLeftWindow" => CarPage.Text("Car.Info.Panel.rearLeftWindow", "Rear left window"),
+        "rearRightWindow" => CarPage.Text("Car.Info.Panel.rearRightWindow", "Rear right window"),
+        "hood" => CarPage.Text("Car.Info.Panel.hood", "Hood"),
+        "tailgate" => CarPage.Text("Car.Info.Panel.tailgate", "Tailgate"),
+        "tankLid" => CarPage.Text("Car.Info.Panel.tankLid", "Fuel or charge flap"),
+        "chargeLid" => CarPage.Text("Car.Info.Panel.chargeLid", "Charge flap"),
+        "sunroof" => CarPage.Text("Car.Info.Panel.sunroof", "Sunroof"),
+        _ => key ?? string.Empty
     };
 
     public static bool IsKnownGroup(string? group) =>
@@ -564,14 +589,13 @@ public sealed record CarInfoReading
                 : CarPage.Text("Car.Info.ReadingReason", "Reason: {0}", Reason));
 
     /// <summary>
-    /// A tyre the car reports as low. The domain warning level is used when supplied; the value
-    /// text is only a fallback for callers without one, so a localized value never changes the state.
+    /// A tyre the car reports as low, from the domain warning level only. The value text is
+    /// localized copy and never decides the state.
     /// </summary>
     public bool IsLow => TyreWarningState switch
     {
         CarTyreWarning.Low or CarTyreWarning.VeryLow => true,
-        CarTyreWarning.None or CarTyreWarning.High or CarTyreWarning.SensorFault => false,
-        _ => HasValue && Value!.Contains("low", StringComparison.OrdinalIgnoreCase)
+        _ => false
     };
 
     public bool NeedsTyreAttention => TyreWarningState is
@@ -679,9 +703,15 @@ public sealed record CarConnectivitySample(
     string? WakeReason,
     string? Network = null)
 {
-    public double BarHeight => SignalBars is >= 0 and <= 4 and { } bars ? 4 + bars * 5 : 4;
+    /// <summary>A sample the car reported as 0 to 4 bars. Anything else is unknown, never zero.</summary>
+    public bool IsKnown => SignalBars is >= 0 and <= 4;
 
-    public string AutomationName => SignalBars is { } bars
+    /// <summary>Zero bars is a short solid bar; an unknown sample is a shorter, faint one.</summary>
+    public double BarHeight => SignalBars is >= 0 and <= 4 and { } bars ? 4 + bars * 5 : 2;
+
+    public double BarOpacity => IsKnown ? 1 : 0.35;
+
+    public string AutomationName => SignalBars is >= 0 and <= 4 and { } bars
         ? $"{At.ToLocalTime():g}: {bars}/4"
         : string.Format(CultureInfo.CurrentCulture,
             CarPage.Text("Parity.NoSignalAt", "{0:g}: no signal"), At.ToLocalTime());
@@ -798,8 +828,10 @@ public sealed record CarInfoDetails
 }
 
 /// <summary>One rendered section. Group headings are emitted by the first section of each group.</summary>
-public sealed class CarInfoSection
+public sealed class CarInfoSection : System.ComponentModel.INotifyPropertyChanged
 {
+    private string actionResultText = string.Empty;
+
     public CarInfoSection(string anchorId, string title, string group, IReadOnlyList<CarInfoReading> rows)
     {
         AnchorId = anchorId;
@@ -830,7 +862,7 @@ public sealed class CarInfoSection
         var kept = Rows.Where(row => !row.IsPrivate).ToArray();
         Rows = kept.Length > 0 ? kept :
             [new CarInfoReading(Title, null, reason: CarPage.Text(
-                    "Car.Info.RedactionWithheld", "Withheld — privacy redaction is on"),
+                    "Car.Info.RedactionWithheld", "Withheld because privacy redaction is on"),
                 valueMissingMeansNotReported: false)];
     }
 
@@ -844,6 +876,34 @@ public sealed class CarInfoSection
     /// workflow key the ordering and exports compare against; only this text reaches the screen.
     /// </summary>
     public string GroupHeadingText => CarInfoText.GroupHeading(Group);
+
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+
+    /// <summary>
+    /// The outcome of the last action taken on this card ("Coordinates copied"), shown on the
+    /// card itself so it is seen where the reader acted, not at the top of the page.
+    /// </summary>
+    public string ActionResultText
+    {
+        get => actionResultText;
+        set
+        {
+            var next = value ?? string.Empty;
+            if (string.Equals(actionResultText, next, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            actionResultText = next;
+            PropertyChanged?.Invoke(this, new(nameof(ActionResultText)));
+            PropertyChanged?.Invoke(this, new(nameof(ActionResultVisibility)));
+        }
+    }
+
+    public Microsoft.UI.Xaml.Visibility ActionResultVisibility =>
+        actionResultText.Length > 0
+            ? Microsoft.UI.Xaml.Visibility.Visible
+            : Microsoft.UI.Xaml.Visibility.Collapsed;
 
     /// <summary>A maps handoff, only ever supplied when the reader consented to location use.</summary>
     public Uri? Link { get; set; }
@@ -998,9 +1058,6 @@ public sealed class CarInfoSection
     private bool IsOpen(string key) => Opening(key) switch
     {
         { OpeningState: DomainOpeningState.Open or DomainOpeningState.Ajar } => true,
-        { OpeningState: DomainOpeningState.Closed } => false,
-        { Value: { } value } => value.StartsWith("Open", StringComparison.OrdinalIgnoreCase)
-            || value.StartsWith("Ajar", StringComparison.OrdinalIgnoreCase),
         _ => false
     };
 
@@ -1014,7 +1071,7 @@ public sealed class CarInfoSection
     public string OpeningAutomationName(string key) => Opening(key) switch
     {
         { } row => $"{row.Label}: {row.ValueText}",
-        _ => CarPage.Text("Car.Info.OpeningNotReported", "{0}: not reported", key)
+        _ => CarPage.Text("Car.Info.OpeningNotReported", "{0}: not reported", CarInfoText.PanelLabel(key))
     };
 
     public string DoorsSchematicAutomationName => string.Join("; ",

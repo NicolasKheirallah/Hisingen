@@ -253,12 +253,12 @@ public sealed class CarGallery : UserControl
         var angle = CarRenderCode.Angle(code);
         var view = angle switch
         {
-            0 => AppStrings.Get("Settings.VehicleImage.SideProfile", "Side Profile"),
-            1 => AppStrings.Get("Settings.VehicleImage.FrontThreeQuarter", "Front Three-Quarter"),
-            2 => AppStrings.Get("Settings.VehicleImage.FrontDirect", "Front Direct"),
-            3 => AppStrings.Get("Settings.VehicleImage.RearThreeQuarter", "Rear Three-Quarter"),
-            4 => AppStrings.Get("Settings.VehicleImage.RearProfile", "Rear Profile"),
-            5 => AppStrings.Get("Settings.VehicleImage.Overhead", "Overhead (Top-Down)"),
+            0 => AppStrings.Get("Settings.VehicleImage.SideProfile", "Side profile"),
+            1 => AppStrings.Get("Settings.VehicleImage.FrontThreeQuarter", "Front three-quarter"),
+            2 => AppStrings.Get("Settings.VehicleImage.FrontDirect", "Front direct"),
+            3 => AppStrings.Get("Settings.VehicleImage.RearThreeQuarter", "Rear three-quarter"),
+            4 => AppStrings.Get("Settings.VehicleImage.RearProfile", "Rear profile"),
+            5 => AppStrings.Get("Settings.VehicleImage.Overhead", "Overhead"),
             _ => string.Format(CultureInfo.CurrentCulture, AppStrings.Get("CarGalleryPlain", "Angle {0}"), angle)
         };
         return CarRenderCode.IsOpaque(code)

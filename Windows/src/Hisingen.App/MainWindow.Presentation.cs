@@ -365,6 +365,7 @@ public sealed partial class MainWindow
                     snapshot.Supported,
                     sleeping);
                 car.ApplySpecifications(snapshot.Specifications, snapshot.Build, snapshot.Now.ModelName);
+                car.ApplyFetchState(snapshot.Now.IsLoading, snapshot.Now.ErrorText);
                 car.ApplyPrivacy(redact);
                 car.ApplyDetails(snapshot.CarDetails);
                 car.ApplyLocationConsent(locationConsent);

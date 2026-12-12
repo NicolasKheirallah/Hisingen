@@ -131,7 +131,7 @@ public sealed class CarParityTests
     }
 
     [TestMethod]
-    public void TheMacFiltersCoverSpecsBatteryAndStatusSections()
+    public void TheMacFiltersCoverSpecsAccessServiceAndBatterySections()
     {
         Assert.IsTrue(CarSectionComposition.Matches(CarInfoSegment.Specs, "overview"));
         Assert.IsTrue(CarSectionComposition.Matches(CarInfoSegment.Specs, "factory-passport"));
@@ -142,10 +142,13 @@ public sealed class CarParityTests
         Assert.IsTrue(CarSectionComposition.Matches(CarInfoSegment.Battery, "saved-charge-locations"));
         Assert.IsFalse(CarSectionComposition.Matches(CarInfoSegment.Battery, "service"));
 
-        Assert.IsTrue(CarSectionComposition.Matches(CarInfoSegment.Status, "parking"));
-        Assert.IsTrue(CarSectionComposition.Matches(CarInfoSegment.Status, "tyres"));
-        Assert.IsTrue(CarSectionComposition.Matches(CarInfoSegment.Status, "timestamp-details"));
-        Assert.IsFalse(CarSectionComposition.Matches(CarInfoSegment.Status, "battery-health"));
+        Assert.IsTrue(CarSectionComposition.Matches(CarInfoSegment.Access, "parking"));
+        Assert.IsTrue(CarSectionComposition.Matches(CarInfoSegment.Access, "tyres"));
+        Assert.IsFalse(CarSectionComposition.Matches(CarInfoSegment.Access, "timestamp-details"));
+
+        Assert.IsTrue(CarSectionComposition.Matches(CarInfoSegment.Service, "service"));
+        Assert.IsTrue(CarSectionComposition.Matches(CarInfoSegment.Service, "timestamp-details"));
+        Assert.IsFalse(CarSectionComposition.Matches(CarInfoSegment.Service, "battery-health"));
 
         Assert.IsTrue(CarSectionComposition.Matches(CarInfoSegment.All, "anything"));
     }

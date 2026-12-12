@@ -132,18 +132,18 @@ internal sealed class HomeChargingSection
         pair = SettingsUi.Button(
             SettingsUi.Loc("Settings.HomeCharging.Pair", "Pair charger…"),
             SettingsUi.Loc("Settings.HomeCharging.PairHelp", "Save the selected entity mapping for this charger."));
-        pair.Click += (_, _) => _ = Pair();
+        pair.Click += (_, _) => AsyncFaults.FireAndForget("send-pair", Pair);
 
         erase = SettingsUi.Button(
             SettingsUi.Loc("Settings.HomeCharging.Erase", "Erase connection…"),
             SettingsUi.Loc("Settings.HomeCharging.EraseHelp", "Remove the stored token and paired session."));
-        erase.Click += async (_, _) =>
+        erase.Click += (_, _) => AsyncFaults.FireAndForget("send-erase", async () =>
         {
             if (await ConfirmEraseAsync())
             {
                 await SendHomeAsync(SettingsHomeAssistantAction.Erase);
             }
-        };
+        });
 
         actions.AddRange(new[] { connect, reconnect, discover, pair, erase });
         var actionPanel = new NowWrapPanel();

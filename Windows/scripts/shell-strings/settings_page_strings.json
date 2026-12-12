@@ -101,5 +101,9 @@
   "Settings.Navigation.SignInRequired": "Sign in required",
   "Settings.Navigation.SelectedVehicle": "Vehicle",
   "Settings.Navigation.SelectVehicle": "Vehicle",
-  "Settings.Notifications.TestSending": "Sending test notification…"
+  "Settings.Notifications.TestSending": "Sending test notification…",
+  "Settings.Automation.DeleteRuleTitle": "Delete this rule?",
+  "Settings.Automation.DeleteRuleBody": "The rule is removed from the local rule database. This cannot be undone.",
+  "Settings.Appearance.DeleteThemeTitle": "Delete this theme?",
+  "Settings.Appearance.DeleteThemeBody": "Cars and brands that use it fall back to their next theme. This cannot be undone."
 }

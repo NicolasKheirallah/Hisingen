@@ -329,6 +329,8 @@
   "Settings.Electricity.NightStart": "Night starts at",
   "Settings.Electricity.NoGridFee": "No grid fee is added to the price.",
   "Settings.Electricity.NoRules": "No idle fee rules saved.",
+  "Settings.Electricity.RuleSummary": "{0} · {1} min grace · {2} {3} per {4}",
+  "Settings.Electricity.RemoveRuleNamed": "Remove rule: {0}",
   "Settings.Electricity.OffPeakRate": "Low-load rate (öre/kWh)",
   "Settings.Electricity.OtherCharges": "Energy tax and grid fee (öre/kWh)",
   "Settings.Electricity.OtherCountry": "Other country",

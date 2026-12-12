@@ -116,10 +116,9 @@ public sealed partial class LogPage
         var drivingGroup = group is HistoryGroup.All or HistoryGroup.Driving;
         var energyGroup = group is HistoryGroup.All or HistoryGroup.EnergyAndFuel;
         var statusGroup = group is HistoryGroup.All or HistoryGroup.Status;
+        var sampledPeaks = SampledPeaksBySession();
         var peakData = filteredSessions.Any(session =>
-            session.PeakPowerKw is > 0
-            || context.SessionDetails.Any(detail =>
-                detail.SessionId == session.Id && detail.PeakPowerKw is > 0));
+            session.PeakPowerKw is > 0 || sampledPeaks.ContainsKey(session.Id));
         var knownEnergy = filteredSessions.Where(session => session.HasKnownEnergy).ToArray();
         var odometer = HistoryInsights.OdometerTrend(
             FunctionalUxPresentation.FilterHistoryRange(
@@ -585,15 +584,29 @@ public sealed partial class LogPage
             spec?.DataTableText ?? string.Empty);
     }
 
+    /// <summary>
+    /// Highest sampled peak power per session in one pass. Looking each session up with a scan of
+    /// every detail row was quadratic on a long history and ran on the UI thread.
+    /// </summary>
+    private Dictionary<string, double> SampledPeaksBySession()
+    {
+        var peaks = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var detail in context.SessionDetails)
+        {
+            if (detail.PeakPowerKw is { } kw && kw > 0 && double.IsFinite(kw))
+            {
+                peaks[detail.SessionId] = peaks.TryGetValue(detail.SessionId, out var current)
+                    ? Math.Max(current, kw)
+                    : kw;
+            }
+        }
+
+        return peaks;
+    }
+
     private void RefreshPeakPowerChart()
     {
-        var details = context.SessionDetails
-            .Where(detail => detail.PeakPowerKw is > 0)
-            .GroupBy(detail => detail.SessionId, StringComparer.Ordinal)
-            .ToDictionary(
-                group => group.Key,
-                group => group.Max(detail => detail.PeakPowerKw!.Value),
-                StringComparer.Ordinal);
+        var details = SampledPeaksBySession();
         // A session summary can carry its own peak even when no samples were stored to derive one.
         static double? PeakOf(HistoryChargingSession session, Dictionary<string, double> peaks) =>
             peaks.GetValueOrDefault(session.Id) is { } sampled ? sampled
@@ -835,6 +848,7 @@ public sealed partial class LogPage
             .OrderBy(point => point.Timestamp)
             .ToArray();
         var first = points.Length > 0 ? points[0].Timestamp : DateTimeOffset.MinValue;
+        var spanDays = points.Length > 0 ? (points[^1].Timestamp - first).TotalDays : 0d;
         var chartPoints = points.Select(point =>
             new HistoryChartPoint((point.Timestamp - first).TotalDays, point.OdometerKm, point.Timestamp)).ToArray();
         HistoryChartSpec? spec = points.Length < 2
@@ -849,7 +863,7 @@ public sealed partial class LogPage
                     new(Text("LogOdometerSeries", "Odometer"), chartPoints, MaxGapX: 14)
                 },
                 Array.Empty<HistoryChartBand>(),
-                days => first.AddDays(days).ToString("d MMM", CultureInfo.CurrentCulture),
+                days => HistoryChartRendering.DayAxisLabel(first, days, spanDays, CultureInfo.CurrentCulture),
                 value => format.FormatDistance(value),
                 string.Join("\n", points.Select(point =>
                     When(point.Timestamp) + " · " + format.FormatDistance(point.OdometerKm))),
@@ -900,22 +914,8 @@ public sealed partial class LogPage
             spec?.DataTableText ?? string.Empty);
     }
 
-    private DateTimeOffset BucketStart(DateTimeOffset stamp, bool weekly)
-    {
-        var local = TimeZoneInfo.ConvertTime(stamp, format.HomeZone);
-        var day = new DateTimeOffset(local.Year, local.Month, local.Day, 0, 0, 0, local.Offset);
-        if (!weekly)
-        {
-            return day;
-        }
-
-        while (day.DayOfWeek != DayOfWeek.Monday)
-        {
-            day = day.AddDays(-1);
-        }
-
-        return day;
-    }
+    private DateTimeOffset BucketStart(DateTimeOffset stamp, bool weekly) =>
+        HistoryBucketing.BucketStart(stamp, weekly, format.HomeZone);
 
     private void RefreshDrivingPatternChart()
     {
@@ -928,7 +928,8 @@ public sealed partial class LogPage
         }
 
         var points = counts.Select((count, index) => new HistoryChartPoint(index, count)).ToArray();
-        var spec = rangeTrips.Count == 0
+        // Every trip may be hidden or outside the period: an all-zero chart says nothing.
+        var spec = counts.All(count => count == 0)
             ? null
             : new HistoryChartSpec(
                 Text("LogDrivingPattern", "Driving pattern"),
@@ -946,7 +947,8 @@ public sealed partial class LogPage
                     index.ToString("00", CultureInfo.InvariantCulture) + ":00 · "
                     + count + " " + Text("LogTripsUnit", "trips"))),
                 XAxisLabel: Text("LogChartAxisHour", "Departure hour"),
-                YAxisLabel: Text("LogTripsUnit", "Trips"));
+                YAxisLabel: Text("LogTripsUnit", "Trips"),
+                IntegerYAxis: true);
         drivingPatternCard.SetContent(
             Text("LogDrivingPatternHeading", "Driving pattern"),
             spec is null
@@ -1021,7 +1023,7 @@ public sealed partial class LogPage
             {
                 new(Text("LogBatteryLevelSeries", "Charge level"), points, MaxGapX: 0.5)
             },
-            bands,
+            HistoryChartRendering.MergeBands(bands),
             days => HistoryChartRendering.DayAxisLabel(first, days, spanDays, CultureInfo.CurrentCulture),
             value => value.ToString("0", CultureInfo.CurrentCulture) + " %",
             string.Join("\n", plotted.Select(level =>
@@ -1035,7 +1037,9 @@ public sealed partial class LogPage
                 }))),
             MaxGapX: 0.5,
             XAxisLabel: Text("LogChartAxisDate", "Date"),
-            YAxisLabel: "%");
+            YAxisLabel: "%",
+            YFloor: 0,
+            YCeiling: 100);
         if (!CanDrawAtWidth(batteryLevelCard.ActualWidth))
         {
             // Skipping this pass must not lose the spec: nothing else re-runs the refresh
@@ -1207,6 +1211,7 @@ public sealed partial class LogPage
                 (change.Date - first).TotalDays + 0.05,
                 Text("LogSoftwareMarker", "Software") + " " + change.Version))
             .ToArray();
+        var spanDays = (lifetime[^1].Timestamp - first).TotalDays;
         var spec = new HistoryChartSpec(
             Text("LogBatteryHealthChartName", "Battery health trend"),
             caption,
@@ -1217,7 +1222,7 @@ public sealed partial class LogPage
                     soh ? "State of health" : "Usable capacity"), points, MaxGapX: 90)
             },
             softwareBands,
-            days => first.AddDays(days).ToString("d MMM", CultureInfo.CurrentCulture),
+            days => HistoryChartRendering.DayAxisLabel(first, days, spanDays, CultureInfo.CurrentCulture),
             value => value.ToString("0.#", CultureInfo.CurrentCulture) + " " + unit,
             string.Join("\n", plotted.Select(reading =>
                 When(reading.Timestamp) + " · "
@@ -1225,7 +1230,9 @@ public sealed partial class LogPage
                 + " " + reading.Unit)),
             MaxGapX: 90,
             XAxisLabel: Text("LogChartAxisDate", "Date"),
-            YAxisLabel: unit);
+            YAxisLabel: unit,
+            YFloor: soh ? 0 : null,
+            YCeiling: soh ? 100 : null);
         batteryHealthCard.SetContent(
             Text("LogBatteryHealthChartTitle", "Battery health"),
             caption,
@@ -1390,6 +1397,7 @@ public sealed partial class LogPage
         if (points.Length > 0)
         {
             var first = points.Min(point => point.Timestamp);
+            var spanDays = (points.Max(point => point.Timestamp) - first).TotalDays;
             var series = tyreSeries.Select(seriesData => new HistoryChartSeries(
                 HistoryInsights.TyrePositionLabel(seriesData.Position),
                 seriesData.Points
@@ -1407,7 +1415,7 @@ public sealed partial class LogPage
                 HistoryChartKind.Line,
                 series,
                 Array.Empty<HistoryChartBand>(),
-                days => first.AddDays(days).ToString("d MMM", CultureInfo.CurrentCulture),
+                days => HistoryChartRendering.DayAxisLabel(first, days, spanDays, CultureInfo.CurrentCulture),
                 value => format.FormatPressureFromDisplay(value),
                 string.Join("\n", points.Select(point =>
                     When(point.Timestamp) + " · " + point.Series + " · "
@@ -1444,6 +1452,7 @@ public sealed partial class LogPage
         {
             var first = aqiPoints[0].Timestamp;
             var last = aqiPoints[^1].Timestamp;
+            var spanDays = (last - first).TotalDays;
             var moderate = HistoryInsights.ModerateAqiThreshold;
             var caption = string.Format(CultureInfo.CurrentCulture,
                 Text("LogAirQualityThreshold",
@@ -1470,7 +1479,7 @@ public sealed partial class LogPage
                         Dashed: true, MarkerShape: HistoryChartMarkerShape.None)
                 },
                 Array.Empty<HistoryChartBand>(),
-                days => first.AddDays(days).ToString("d MMM", CultureInfo.CurrentCulture),
+                days => HistoryChartRendering.DayAxisLabel(first, days, spanDays, CultureInfo.CurrentCulture),
                 value => value.ToString("0.#", CultureInfo.CurrentCulture),
                 string.Join("\n", aqiPoints.Select(point =>
                     When(point.Timestamp) + AppStrings.Get("Parity.Aqi", " · AQI ")
@@ -1489,6 +1498,7 @@ public sealed partial class LogPage
         {
             var first = pm25.Concat(pm10).Min(point => point.Timestamp);
             var last = pm25.Concat(pm10).Max(point => point.Timestamp);
+            var spanDays = (last - first).TotalDays;
             var series = new List<HistoryChartSeries>();
             if (pm25.Count > 0)
             {
@@ -1516,7 +1526,7 @@ public sealed partial class LogPage
                 HistoryChartKind.Line,
                 series,
                 Array.Empty<HistoryChartBand>(),
-                days => first.AddDays(days).ToString("d MMM", CultureInfo.CurrentCulture),
+                days => HistoryChartRendering.DayAxisLabel(first, days, spanDays, CultureInfo.CurrentCulture),
                 value => value.ToString("0.#", CultureInfo.CurrentCulture) + " µg/m³",
                 string.Join("\n", series.SelectMany(entry => entry.Points.Select(point =>
                     When(point.Timestamp!.Value) + " · " + entry.Title + " · "
@@ -1553,6 +1563,7 @@ public sealed partial class LogPage
         if (points.Count > 0)
         {
             var first = points.Min(point => point.Timestamp);
+            var spanDays = (points.Max(point => point.Timestamp) - first).TotalDays;
             var series = points
                 .GroupBy(point => point.Series, StringComparer.Ordinal)
                 .OrderBy(seriesGroup => seriesGroup.Key, StringComparer.Ordinal)
@@ -1573,7 +1584,7 @@ public sealed partial class LogPage
                 HistoryChartKind.Line,
                 series,
                 Array.Empty<HistoryChartBand>(),
-                days => first.AddDays(days).ToString("d MMM", CultureInfo.CurrentCulture),
+                days => HistoryChartRendering.DayAxisLabel(first, days, spanDays, CultureInfo.CurrentCulture),
                 value => format.FormatTemperatureFromDisplay(value),
                 string.Join("\n", points.Select(point =>
                     When(point.Timestamp) + " · " + point.Series + " · "
@@ -1601,6 +1612,7 @@ public sealed partial class LogPage
         if (economy.Count > 0)
         {
             var first = economy[0].Date;
+            var spanDays = (economy[^1].Date - first).TotalDays;
             var points = economy
                 .Select(point => new HistoryChartPoint(
                     (point.Date - first).TotalDays,
@@ -1617,7 +1629,7 @@ public sealed partial class LogPage
                     new(Text("LogFuelEconomySeries", "Fuel economy"), points, MaxGapX: 45)
                 },
                 Array.Empty<HistoryChartBand>(),
-                days => first.AddDays(days).ToString("d MMM", CultureInfo.CurrentCulture),
+                days => HistoryChartRendering.DayAxisLabel(first, days, spanDays, CultureInfo.CurrentCulture),
                 value => value.ToString("0.0", CultureInfo.CurrentCulture) + " " + format.FuelEconomy.Suffix(),
                 string.Join("\n", economy.Select(point =>
                     When(point.Date) + " · " + format.FormatFuelEconomy(point.LitersPer100Km)
@@ -1629,6 +1641,7 @@ public sealed partial class LogPage
         else if (fills.Length > 0)
         {
             var first = fills[0].Date;
+            var spanDays = (fills[^1].Date - first).TotalDays;
             var points = fills
                 .Select(fill => new HistoryChartPoint(
                     (fill.Date - first).TotalDays,
@@ -1645,7 +1658,7 @@ public sealed partial class LogPage
                     new(Text("LogFuelVolumeSeries", "Fuel added"), points)
                 },
                 Array.Empty<HistoryChartBand>(),
-                days => first.AddDays(days).ToString("d MMM", CultureInfo.CurrentCulture),
+                days => HistoryChartRendering.DayAxisLabel(first, days, spanDays, CultureInfo.CurrentCulture),
                 value => value.ToString("0.0", CultureInfo.CurrentCulture) + " " + format.FuelVolume.Suffix(),
                 string.Join("\n", fills.Select(fill =>
                     When(fill.Date) + " · " + format.FormatFuelVolume(fill.Liters)

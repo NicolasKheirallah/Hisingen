@@ -194,10 +194,39 @@ internal static class SettingsUi
         return (field, error);
     }
 
-    public static bool TryDecimal(string? text, out double value) =>
-        double.TryParse(text?.Trim(), System.Globalization.NumberStyles.Number,
-            System.Globalization.CultureInfo.CurrentCulture, out value)
-        && double.IsFinite(value);
+    /// <summary>
+    /// Reads a typed decimal. A dot is accepted as the decimal mark even where the culture groups
+    /// thousands with a dot, so "1.5" is never read as 15; grouping is accepted only when the
+    /// culture's decimal and group marks differ and the plain forms did not parse.
+    /// </summary>
+    public static bool TryDecimal(string? text, out double value)
+    {
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        var trimmed = text?.Trim();
+        value = 0;
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return false;
+        }
+
+        const System.Globalization.NumberStyles plain =
+            System.Globalization.NumberStyles.AllowLeadingSign
+            | System.Globalization.NumberStyles.AllowDecimalPoint;
+        var ok = double.TryParse(trimmed, plain, culture, out value);
+        if (!ok && !trimmed.Contains(',')
+            && double.TryParse(trimmed, plain, System.Globalization.CultureInfo.InvariantCulture, out value))
+        {
+            ok = true;
+        }
+
+        if (!ok
+            && culture.NumberFormat.NumberDecimalSeparator != culture.NumberFormat.NumberGroupSeparator)
+        {
+            ok = double.TryParse(trimmed, System.Globalization.NumberStyles.Number, culture, out value);
+        }
+
+        return ok && double.IsFinite(value);
+    }
 
     public static string Format(double value) =>
         value.ToString("0.##", System.Globalization.CultureInfo.CurrentCulture);

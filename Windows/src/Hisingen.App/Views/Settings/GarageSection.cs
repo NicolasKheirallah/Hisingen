@@ -158,7 +158,7 @@ internal sealed class GarageSection : IDisposable
         var initialNickname = nickname.Text;
         var nicknameError = SettingsUi.Error(
             SettingsUi.Loc("Settings.Garage.NicknameError", "Use at most 40 characters."));
-        nickname.LostFocus += (_, _) =>
+        void CommitNickname()
         {
             var value = nickname.Text.Trim();
             if (string.Equals(value, initialNickname, StringComparison.Ordinal))
@@ -176,6 +176,16 @@ internal sealed class GarageSection : IDisposable
             initialNickname = value;
             heading.Text = Heading(value);
             context.ApplyGaragePreferences?.Invoke();
+        }
+
+        nickname.LostFocus += (_, _) => CommitNickname();
+        nickname.KeyDown += (_, args) =>
+        {
+            if (args.Key == Windows.System.VirtualKey.Enter)
+            {
+                CommitNickname();
+                args.Handled = true;
+            }
         };
 
         var current = VehiclePreferenceStore.Theme(preferences, vin);
@@ -245,7 +255,7 @@ internal sealed class GarageSection : IDisposable
         up.IsEnabled = index > 0;
         up.Click += (_, _) =>
         {
-            SettingsParityPreferences.MoveFleetVehicle(preferences, ordered, vin, -1);
+            SettingsParityPreferences.MoveFleetVehicle(preferences, ordered, index, -1);
             Refresh();
         };
         var down = SettingsUi.Button(
@@ -254,7 +264,7 @@ internal sealed class GarageSection : IDisposable
         down.IsEnabled = index < ordered.Count - 1;
         down.Click += (_, _) =>
         {
-            SettingsParityPreferences.MoveFleetVehicle(preferences, ordered, vin, 1);
+            SettingsParityPreferences.MoveFleetVehicle(preferences, ordered, index, 1);
             Refresh();
         };
         var resetOrder = SettingsUi.Button(
@@ -265,6 +275,23 @@ internal sealed class GarageSection : IDisposable
             SettingsParityPreferences.ResetFleetOrder(preferences);
             Refresh();
         };
+
+        // Every row repeats the same captions, so each control also names its car.
+        var who = heading.Text;
+        foreach (var (control, caption) in new (FrameworkElement, string)[]
+        {
+            (nickname, SettingsUi.Loc("Settings.Garage.Nickname", "Nickname")),
+            (theme, SettingsUi.Loc("Settings.Garage.Theme", "Theme")),
+            (detached, SettingsUi.Loc("Settings.Garage.Detached", "Hide this car")),
+            (switchButton, SettingsUi.Loc("Settings.Garage.SetActive", "Set active")),
+            (reconnect, SettingsUi.Loc("Settings.Garage.Reconnect", "Reconnect…")),
+            (up, SettingsUi.Loc("Settings.Garage.MoveUp", "Move up")),
+            (down, SettingsUi.Loc("Settings.Garage.MoveDown", "Move down")),
+            (resetOrder, SettingsUi.Loc("Settings.Garage.ResetOrder", "Reset order"))
+        })
+        {
+            AutomationProperties.SetName(control, caption + " · " + who);
+        }
 
         var buttons = new NowWrapPanel();
         buttons.Children.Add(switchButton);

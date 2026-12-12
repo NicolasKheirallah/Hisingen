@@ -192,7 +192,7 @@ public sealed partial class LogPage
         }
 
         var energy = HistoryInsights.SessionEnergy(session);
-        var detail = context.SessionDetails.FirstOrDefault(item => item.SessionId == session.Id);
+        var detail = context.FindSessionDetail(session.Id);
         var cost = ResolvedCost(session, costCurrency);
         RefreshSessionPrice(session.StartedAt, energy.Kwh, cost);
         RefreshSessionChart(session, detail, energy.Kwh, cost);
@@ -529,7 +529,7 @@ public sealed partial class LogPage
             .OrderByDescending(item => item.StartedAt)
             .FirstOrDefault();
         if (previous is not null
-            && context.SessionDetails.FirstOrDefault(item => item.SessionId == previous.Id) is { } previousDetail)
+            && context.FindSessionDetail(previous.Id) is { } previousDetail)
         {
             var previousCurve = HistoryInsights.ChargingCurve((previousDetail.Samples
                     ?? Array.Empty<LogChargeSample>())
@@ -802,11 +802,33 @@ public sealed partial class LogPage
     /// fee. The host writes only the fields filled in; clearing a box leaves that stored field
     /// unchanged, except the note, where an empty box clears it.
     /// </summary>
+    private bool dialogFlowOpen;
+
+    /// <summary>Drops a second click that lands while an editor flow is still open, so a double
+    /// click cannot queue a second ContentDialog (WinUI allows one at a time).</summary>
+    private async Task RunDialogFlowOnceAsync(Func<Task> flow)
+    {
+        if (dialogFlowOpen)
+        {
+            return;
+        }
+
+        dialogFlowOpen = true;
+        try
+        {
+            await flow();
+        }
+        finally
+        {
+            dialogFlowOpen = false;
+        }
+    }
+
     private async void OnSessionEditClick(object sender, RoutedEventArgs e)
     {
         try
         {
-            await OnSessionEditClickCoreAsync(sender, e);
+            await RunDialogFlowOnceAsync(() => OnSessionEditClickCoreAsync(sender, e));
         }
         catch (Exception exception)
         {
@@ -946,7 +968,7 @@ public sealed partial class LogPage
     {
         try
         {
-            await OnAddSessionClickCoreAsync(sender, e);
+            await RunDialogFlowOnceAsync(() => OnAddSessionClickCoreAsync(sender, e));
         }
         catch (Exception exception)
         {
@@ -995,7 +1017,15 @@ public sealed partial class LogPage
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap
         };
+        var problem = new TextBlock
+        {
+            Visibility = Visibility.Collapsed,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = PageBrush("HisingenCriticalBrush")
+        };
+        AutomationProperties.SetLiveSetting(problem, AutomationLiveSetting.Assertive);
         var panel = new StackPanel { Spacing = 12 };
+        panel.Children.Add(problem);
         panel.Children.Add(startDate);
         panel.Children.Add(startTime);
         panel.Children.Add(endDate);
@@ -1016,30 +1046,53 @@ public sealed partial class LogPage
             CloseButtonText = Text("LogEditCancel", "Cancel"),
             DefaultButton = ContentDialogButton.Primary
         };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        var saved = false;
+        dialog.Closing += (dlg, closing) =>
+        {
+            if (closing.Result != ContentDialogResult.Primary)
+            {
+                return;
+            }
+
+            // The dialog stays open on a refusal so the reader keeps every value they typed.
+            var started = AtHome(startDate.SelectedDate, startTime.SelectedTime, format.HomeZone);
+            var ended = AtHome(endDate.SelectedDate, endTime.SelectedTime, format.HomeZone);
+            var issue = ManualSessionValidation.Check(Clean(energy), started, ended);
+            if (issue != ManualSessionIssue.None)
+            {
+                closing.Cancel = true;
+                problem.Text = issue == ManualSessionIssue.EnergyMissing
+                    ? Text("LogAddSessionEnergyRequired", "Enter the energy added, above 0 kWh.")
+                    : Text("LogAddSessionEndBeforeStart", "The end is before the start. Check the times.");
+                problem.Visibility = Visibility.Visible;
+                (issue == ManualSessionIssue.EnergyMissing ? (Control)energy : endDate).Focus(FocusState.Programmatic);
+                return;
+            }
+
+            var candidate = new ManualChargingSessionInput(
+                started,
+                ended > started ? ended : null,
+                Clean(energy) ?? 0,
+                string.IsNullOrWhiteSpace(location.Text) ? null : location.Text.Trim(),
+                Clean(cost),
+                string.IsNullOrWhiteSpace(costCurrency) ? null : costCurrency,
+                string.IsNullOrWhiteSpace(note.Text) ? null : note.Text.Trim(),
+                SelectedPlace(place));
+            saved = (Application.Current as App)?.TryAddChargingSession(candidate) == true;
+            if (!saved)
+            {
+                closing.Cancel = true;
+                problem.Text = Text("LogAddSessionFailed", "The session could not be added. Check the energy and times.");
+                problem.Visibility = Visibility.Visible;
+            }
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary || !saved)
         {
             return;
         }
 
-        var started = AtHome(startDate.SelectedDate, startTime.SelectedTime, format.HomeZone);
-        var ended = AtHome(endDate.SelectedDate, endTime.SelectedTime, format.HomeZone);
-        var candidate = new ManualChargingSessionInput(
-            started,
-            ended > started ? ended : null,
-            Clean(energy) ?? 0,
-            string.IsNullOrWhiteSpace(location.Text) ? null : location.Text.Trim(),
-            Clean(cost),
-            string.IsNullOrWhiteSpace(costCurrency) ? null : costCurrency,
-            string.IsNullOrWhiteSpace(note.Text) ? null : note.Text.Trim(),
-            SelectedPlace(place));
-        var saved = (Application.Current as App)?.TryAddChargingSession(candidate) == true;
-        Notice(saved
-            ? Text("LogAddSessionSaved", "Charging session added.")
-            : Text("LogAddSessionFailed", "The session could not be added. Check the energy and times."));
-        if (saved)
-        {
-            HistoryRefreshRequested?.Invoke(this, EventArgs.Empty);
-        }
+        Notice(Text("LogAddSessionSaved", "Charging session added."));
+        HistoryRefreshRequested?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>Home and public are the two labels the source app uses; recorded sessions default

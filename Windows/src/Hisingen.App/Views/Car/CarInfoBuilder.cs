@@ -264,7 +264,7 @@ public static class CarInfoBuilder
             {
                 CarInfoState.Loading => text(
                     "Car.Info.State.Loading",
-                    "Loading — the provider has not finished reading this section"),
+                    "Loading. The provider has not finished reading this section."),
                 CarInfoState.Unreadable => card?.Reason ?? text(
                     "Car.Info.State.Unreadable",
                     "This section could not be read. Refresh the car to try again"),
@@ -308,7 +308,7 @@ public static class CarInfoBuilder
                 {
                     rows.Add(Reading(text("Car.Provenance.Sleeping", "Vehicle asleep"),
                         null, SpecificationCategory.Identity,
-                        text("Car.Provenance.Sleeping", "Vehicle asleep — showing last known readings")));
+                        text("Car.Provenance.Sleeping", "Vehicle asleep. Showing last known readings.")));
                 }
             }
 
@@ -1106,7 +1106,7 @@ public static class CarInfoBuilder
                 {
                     CarInfoState.Loading => CarPage.Text(
                         "Car.Info.Scope.Loading",
-                        "Loading — provider scope has not been read yet"),
+                        "Loading. Provider scope has not been read yet."),
                     CarInfoState.Unreadable => scopeCard?.Reason ?? CarPage.Text(
                         "Car.Info.Scope.Unreadable", "Provider scope could not be read"),
                     CarInfoState.Empty => CarPage.Text(
@@ -1490,10 +1490,7 @@ public static class CarInfoBuilder
         }
 
         var open = reported.Count(row => row.OpeningState is
-            DomainOpeningState.Open or DomainOpeningState.Ajar
-            || (row.OpeningState == DomainOpeningState.Unknown
-                && (row.Value!.StartsWith("Open", StringComparison.OrdinalIgnoreCase)
-                    || row.Value!.StartsWith("Ajar", StringComparison.OrdinalIgnoreCase))));
+            DomainOpeningState.Open or DomainOpeningState.Ajar);
         if (open > 0)
         {
             return string.Format(CultureInfo.CurrentCulture,

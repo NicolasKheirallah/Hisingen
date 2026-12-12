@@ -93,8 +93,8 @@ public sealed class UiPolishRegressionTests
         var carSchematic = xaml[start..xaml.IndexOf("TyreSensorNote", start, StringComparison.Ordinal)];
         Assert.AreEqual(
             3,
-            CountOccurrences(carSchematic, "<Viewbox Stretch=\"Uniform\" HorizontalAlignment=\"Stretch\">"),
-            "Every Car schematic drawing (Polestar 2/3/4) must stretch Uniform to the section width.");
+            CountOccurrences(carSchematic, "<Viewbox Stretch=\"Uniform\" StretchDirection=\"Both\" HorizontalAlignment=\"Stretch\">"),
+            "Every Car schematic drawing (Polestar 2/3/4) must stretch Uniform in both directions to the section width (live136: the DownOnly default capped the scale at the 260 canvas inside a wider card slot and distorted the drawing at every size).");
         StringAssert.Contains(carSchematic, "Width=\"260\"");
         StringAssert.Contains(carSchematic, "Height=\"92\"");
         Assert.IsFalse(

@@ -49,7 +49,8 @@ public sealed class CarReviewRegressionTests
         Assert.IsTrue(CarChromeRules.ShowsHeader(true, true, CarInfoSegment.All));
         Assert.IsTrue(CarChromeRules.ShowsHeader(true, true, CarInfoSegment.Specs));
         Assert.IsFalse(CarChromeRules.ShowsHeader(true, true, CarInfoSegment.Battery));
-        Assert.IsFalse(CarChromeRules.ShowsHeader(true, true, CarInfoSegment.Status));
+        Assert.IsFalse(CarChromeRules.ShowsHeader(true, true, CarInfoSegment.Access));
+        Assert.IsFalse(CarChromeRules.ShowsHeader(true, true, CarInfoSegment.Service));
         Assert.IsFalse(CarChromeRules.ShowsHeader(true, false, CarInfoSegment.All));
         Assert.IsFalse(CarChromeRules.ShowsHeader(false, true, CarInfoSegment.All));
     }

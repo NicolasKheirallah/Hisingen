@@ -1,4 +1,6 @@
+using System.Text;
 using Hisingen.App.Platform;
+using Hisingen.App.Views.History;
 using Hisingen.Domain;
 using Windows.Storage;
 using Windows.Storage.Pickers;
@@ -55,7 +57,7 @@ internal static class CarExportService
 
         try
         {
-            await FileIO.WriteTextAsync(file, content);
+            await WriteAtomicAsync(file, new UTF8Encoding(false).GetBytes(content));
             return CarExportResult.Saved;
         }
         catch (Exception)
@@ -90,7 +92,7 @@ internal static class CarExportService
 
         try
         {
-            await FileIO.WriteBytesAsync(file, content);
+            await WriteAtomicAsync(file, content);
             return CarExportResult.Saved;
         }
         catch (Exception)
@@ -159,6 +161,21 @@ internal static class CarExportService
     {
         var payload = new Hisingen.Persistence.Export.SharePayload(title, text, IncludesPreciseLocation: false);
         return ShareService.Share(payload, windowHandle);
+    }
+
+    /// <summary>
+    /// Replaces the chosen file only once the new bytes are complete. A picked file with no
+    /// file-system path falls back to the storage API.
+    /// </summary>
+    private static async Task WriteAtomicAsync(StorageFile file, byte[] content)
+    {
+        if (string.IsNullOrWhiteSpace(file.Path))
+        {
+            await FileIO.WriteBytesAsync(file, content);
+            return;
+        }
+
+        await Task.Run(() => AtomicExportFile.WriteAllBytes(file.Path, content));
     }
 
     private static async Task<(StorageFile? File, string? Error)> PickSaveFileAsync(

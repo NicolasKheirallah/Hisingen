@@ -364,11 +364,11 @@ public sealed partial class PlanPage
         CancelPlanCalendarSync();
         var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         planCalendarSyncCancellation = cancellation;
-        AsyncFaults.FireAndForget("sync-plan-calendar", () => SyncPlanCalendarAsync(desired, cancellation));
+        AsyncFaults.FireAndForget("sync-plan-calendar", () => SyncPlanCalendarAsync(desired, cancellation, signature));
     }
 
     private async Task SyncPlanCalendarAsync(
-        IReadOnlyList<PlanCalendarEvent> desired, CancellationTokenSource cancellation)
+        IReadOnlyList<PlanCalendarEvent> desired, CancellationTokenSource cancellation, string signature)
     {
         PlanCalendarSyncResult result;
         try
@@ -398,6 +398,13 @@ public sealed partial class PlanPage
         cancellation.Dispose();
         if (cancelled)
         {
+            // An unfinished sync must be retried on the next load; only a newer sync that already
+            // replaced the signature keeps its own.
+            if (string.Equals(lastPlanCalendarSignature, signature, StringComparison.Ordinal))
+            {
+                lastPlanCalendarSignature = null;
+            }
+
             return;
         }
         if (result.StoreUnavailable)
@@ -968,12 +975,12 @@ public sealed partial class PlanPage
                         continue;
                     }
 
-                    if (!chargeControls.Bounds.AllowsTarget(value))
+                    if (!chargeControls.Bounds.AllowsTarget(value) || value % 10 != 0)
                     {
                         error = string.Format(
                             CultureInfo.CurrentCulture,
                             Localized("PlanRoutineTargetOutOfRange",
-                                "The charge target must be between {0} and {1} percent on this vehicle."),
+                                "The charge target must be between {0} and {1} percent on this vehicle, in steps of 10."),
                             chargeControls.Bounds.TargetRange.Lower,
                             chargeControls.Bounds.TargetRange.Upper);
                         break;
@@ -1233,11 +1240,20 @@ public sealed partial class PlanPage
             return;
         }
 
+        if (ChargerTimerSaveRequested is not { } handler)
+        {
+            // Nothing is listening, so no answer would ever clear the busy state.
+            ChargerTimerFeedback.Text = Localized("PlanChargerTimerUnavailable",
+                "Saving a timer is not available right now.");
+            ChargerTimerFeedback.Visibility = Visibility.Visible;
+            return;
+        }
+
         chargerTimerBusy = true;
         ChargerTimerSaveButton.IsEnabled = false;
         ChargerTimerFeedback.Text = Localized("PlanChargerTimerSaving", "Saving the timer to the charger…");
         ChargerTimerFeedback.Visibility = Visibility.Visible;
-        ChargerTimerSaveRequested?.Invoke(this, draft);
+        handler(this, draft);
     }
 
     private PlanChargerTimerDraft? BuildChargerTimerDraft()

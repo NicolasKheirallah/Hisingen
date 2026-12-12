@@ -125,7 +125,14 @@ public sealed partial class MainWindow
     /// </summary>
     private void ComposeTabBar()
     {
-        var previous = MainTabs.SelectedItem is SelectorBarItem selected
+        // While Settings is the hosted surface there is no tab to restore: re-selecting the
+        // tab that was selected before Settings opened would raise its SelectionChanged
+        // after the suppression below lifts and swap PageHost out of Settings (live136:
+        // applying Appearance landed on Plan/Car, the last tab before Settings). The tab
+        // selection stays cleared, exactly as SelectSettings leaves it.
+        var settingsShowing = PageHost.Content is SettingsPage;
+        var previous = !settingsShowing
+            && MainTabs.SelectedItem is SelectorBarItem selected
             && tabPages.TryGetValue(selected, out var page) ? page : null;
         suppressTabSelection = true;
         try
@@ -983,6 +990,7 @@ public sealed partial class MainWindow
             case CarPage car:
                 car.NavigateRequested += OnNavigateRequested;
                 car.SettingsRequested += OnSettingsRequested;
+                car.RetryRequested += (_, _) => RefreshRequested?.Invoke();
                 car.ApplyContext(false, false, false, null);
                 car.ApplySpecifications(null);
                 break;

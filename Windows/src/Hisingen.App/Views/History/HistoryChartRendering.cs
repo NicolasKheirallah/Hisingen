@@ -73,9 +73,18 @@ internal static class HistoryChartRendering
         IEnumerable<double> values,
         bool includeZero,
         int targetIntervals = 4,
-        double padding = 0.06)
+        double padding = 0.06,
+        double? floor = null,
+        double? ceiling = null,
+        bool integerSteps = false)
     {
-        var finite = values.Where(double.IsFinite).ToArray();
+        // Values beyond this magnitude are unplottable noise; clamping keeps the span finite so
+        // the tick count below cannot overflow or explode.
+        const double limit = 1e12;
+        var finite = values
+            .Where(double.IsFinite)
+            .Select(value => Math.Clamp(value, -limit, limit))
+            .ToArray();
         if (finite.Length == 0)
         {
             return new HistoryChartScale(-1, 1, 0.5, new[] { -1d, -0.5d, 0d, 0.5d, 1d });
@@ -85,16 +94,40 @@ internal static class HistoryChartRendering
         var maximum = finite.Max();
         var nonNegative = minimum >= 0;
         var nonPositive = maximum <= 0;
+        // A bound only applies when every value respects it, so a stray reading outside a
+        // percent-like range is still drawn instead of being cut off.
+        var hardFloor = floor is { } lowest && double.IsFinite(lowest) && minimum >= lowest
+            ? lowest
+            : (double?)null;
+        var hardCeiling = ceiling is { } highest && double.IsFinite(highest) && maximum <= highest
+            ? highest
+            : (double?)null;
         var span = maximum - minimum;
         var edge = span > 0
             ? span * Math.Clamp(padding, 0, 0.25)
             : Math.Max(1, Math.Max(Math.Abs(minimum), Math.Abs(maximum)) * 0.5);
         minimum -= edge;
         maximum += edge;
+        if (nonNegative && hardFloor is null)
+        {
+            // Padding must not invent a negative axis for readings that cannot be negative.
+            minimum = Math.Max(0, minimum);
+        }
+
         if (includeZero)
         {
             minimum = nonNegative ? 0 : Math.Min(0, minimum);
             maximum = nonPositive ? 0 : Math.Max(0, maximum);
+        }
+
+        if (hardFloor is { } boundedLow)
+        {
+            minimum = Math.Max(minimum, boundedLow);
+        }
+
+        if (hardCeiling is { } boundedHigh)
+        {
+            maximum = Math.Min(maximum, boundedHigh);
         }
 
         if (Math.Abs(maximum - minimum) < 1e-9)
@@ -105,14 +138,79 @@ internal static class HistoryChartRendering
 
         var rawStep = (maximum - minimum) / Math.Max(2, targetIntervals);
         var step = NiceNumber(rawStep);
+        if (integerSteps)
+        {
+            // Counts: a half-step tick would be labelled with a rounded duplicate ("1", "1").
+            step = Math.Max(1, Math.Ceiling(step));
+        }
+
         var niceMinimum = Math.Floor(minimum / step) * step;
         var niceMaximum = Math.Ceiling(maximum / step) * step;
-        var count = Math.Max(1, (int)Math.Round((niceMaximum - niceMinimum) / step));
-        niceMaximum = niceMinimum + count * step;
+        if (hardFloor is { } lowBound && niceMinimum < lowBound)
+        {
+            niceMinimum = lowBound;
+        }
+
+        if (hardCeiling is { } highBound && niceMaximum > highBound)
+        {
+            niceMaximum = highBound;
+        }
+
+        if (niceMaximum - niceMinimum < step * 1e-6)
+        {
+            niceMaximum = niceMinimum + step;
+        }
+
+        var count = Math.Clamp((int)Math.Floor((niceMaximum - niceMinimum) / step + 1e-9), 1, 64);
         var ticks = Enumerable.Range(0, count + 1)
             .Select(index => NormaliseZero(niceMinimum + index * step))
-            .ToArray();
+            .ToList();
+        if (hardCeiling is not null && ticks[^1] < niceMaximum - step * 1e-6)
+        {
+            // The bound is not a multiple of the step: keep the axis end labelled.
+            ticks.Add(niceMaximum);
+        }
+        else
+        {
+            niceMaximum = ticks[^1];
+        }
+
         return new HistoryChartScale(niceMinimum, niceMaximum, step, ticks);
+    }
+
+    /// <summary>
+    /// Unit suffix of a formatted value ("0,45 kr/kWh" gives "kr/kWh"), or
+    /// <paramref name="fallback"/> when the last token still contains a digit (a symbol-first
+    /// currency such as "€0.45" has no separate unit). Splits on any white space, including the
+    /// non-breaking space many cultures put before a currency.
+    /// </summary>
+    public static string UnitSuffix(string? formatted, string fallback)
+    {
+        var token = (formatted ?? string.Empty)
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+            .LastOrDefault();
+        return string.IsNullOrEmpty(token) || token.Any(char.IsDigit) ? fallback : token;
+    }
+
+    /// <summary>
+    /// The accessibility text kept to whole lines within <paramref name="maximumCharacters"/>.
+    /// The full table stays one "View as text" away; a screen reader announcing every one of
+    /// 900 readings with the chart name does not help anyone.
+    /// </summary>
+    public static string TruncateTable(string? text, int maximumCharacters = 1500)
+    {
+        if (string.IsNullOrEmpty(text) || text.Length <= maximumCharacters)
+        {
+            return text ?? string.Empty;
+        }
+
+        var cut = text.LastIndexOf('\n', Math.Min(maximumCharacters, text.Length - 1));
+        if (cut <= 0)
+        {
+            cut = maximumCharacters;
+        }
+
+        return text[..cut].TrimEnd() + "\n…";
     }
 
     public static IReadOnlyList<double> XTicks(
@@ -459,6 +557,101 @@ internal static class HistoryChartRendering
         return result;
     }
 
+    /// <summary>
+    /// Joins touching or overlapping bands that share a label, so a run of consecutive plugged-in
+    /// intervals becomes one shaded stretch instead of thousands of rectangles.
+    /// </summary>
+    public static IReadOnlyList<HistoryChartBand> MergeBands(
+        IEnumerable<HistoryChartBand> bands,
+        double tolerance = 1e-9)
+    {
+        ArgumentNullException.ThrowIfNull(bands);
+        var merged = new List<HistoryChartBand>();
+        foreach (var band in bands
+            .Where(band => double.IsFinite(band.From) && double.IsFinite(band.To) && band.To > band.From)
+            .OrderBy(band => band.From))
+        {
+            var index = merged.FindLastIndex(existing =>
+                string.Equals(existing.Label, band.Label, StringComparison.Ordinal)
+                && band.From <= existing.To + tolerance);
+            if (index < 0)
+            {
+                merged.Add(band);
+            }
+            else if (band.To > merged[index].To)
+            {
+                merged[index] = merged[index] with { To = band.To };
+            }
+        }
+
+        return merged;
+    }
+
+    /// <summary>The widest legend a chart draws before it summarises the rest as "+N".</summary>
+    public const int MaximumLegendRows = 2;
+
+    internal readonly record struct LegendPlacement(HistoryChartLegendItem Entry, int Row, double X, double Width);
+
+    /// <summary>
+    /// Wraps legend entries into at most <paramref name="maximumRows"/> rows. Repeated titles
+    /// collapse into one entry (a chart with many plugged-in bands lists "Plugged in" once), and
+    /// entries that do not fit are counted, never drawn over the plot below. When some are
+    /// omitted the last row keeps room for the "+N" chip.
+    /// </summary>
+    internal static (IReadOnlyList<LegendPlacement> Placements, int Omitted, int Rows) LayoutLegend(
+        IReadOnlyList<HistoryChartLegendItem> entries,
+        double width,
+        int maximumRows = MaximumLegendRows)
+    {
+        const double chipWidth = 34;
+        var placements = new List<LegendPlacement>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var x = 0d;
+        var row = 0;
+        var omitted = 0;
+        foreach (var entry in entries)
+        {
+            if (string.IsNullOrWhiteSpace(entry.Title) || !seen.Add(entry.Title))
+            {
+                continue;
+            }
+
+            var itemWidth = Math.Min(width, Math.Max(78, 42 + entry.Title.Length * 6.2));
+            var placedRow = row;
+            var placedX = x;
+            if (x > 0 && x + itemWidth > width)
+            {
+                placedRow++;
+                placedX = 0;
+            }
+
+            if (placedRow >= maximumRows)
+            {
+                omitted++;
+                continue;
+            }
+
+            row = placedRow;
+            placements.Add(new LegendPlacement(entry, row, placedX, itemWidth));
+            x = placedX + itemWidth;
+        }
+
+        if (omitted > 0)
+        {
+            while (placements.Count > 1
+                && placements[^1] is { } last
+                && last.Row == maximumRows - 1
+                && last.X + last.Width + chipWidth > width)
+            {
+                placements.RemoveAt(placements.Count - 1);
+                omitted++;
+            }
+        }
+
+        var rows = placements.Count == 0 ? 0 : placements[^1].Row + 1;
+        return (placements, omitted, rows);
+    }
+
     public static int DrawLegend(
         Canvas canvas,
         IReadOnlyList<HistoryChartLegendItem> entries,
@@ -466,61 +659,45 @@ internal static class HistoryChartRendering
         double top,
         double width)
     {
-        var x = 0d;
-        var row = 0;
-        foreach (var entry in entries)
+        var (placements, omitted, rows) = LayoutLegend(entries, width);
+        foreach (var placement in placements)
         {
-            if (string.IsNullOrWhiteSpace(entry.Title))
-            {
-                continue;
-            }
-
-            var itemWidth = Math.Min(width, Math.Max(78, 42 + entry.Title.Length * 6.2));
-            if (x > 0 && x + itemWidth > width)
-            {
-                row++;
-                x = 0;
-            }
-
-            DrawLegendSample(canvas, entry, left + x, top + row * 18);
+            var entry = placement.Entry;
+            DrawLegendSample(canvas, entry, left + placement.X, top + placement.Row * 18);
             var label = new TextBlock
             {
                 Text = entry.Title,
                 FontSize = 10.5,
                 Foreground = Brush("HisingenMutedBrush", 0xff),
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = Math.Max(44, itemWidth - 26)
+                MaxWidth = Math.Max(44, placement.Width - 26)
             };
-            Canvas.SetLeft(label, left + x + 25);
-            Canvas.SetTop(label, top + row * 18 - 7);
+            Canvas.SetLeft(label, left + placement.X + 25);
+            Canvas.SetTop(label, top + placement.Row * 18 - 7);
             canvas.Children.Add(label);
-            x += itemWidth;
         }
 
-        return row + (entries.Count > 0 ? 1 : 0);
+        if (omitted > 0 && placements.Count > 0)
+        {
+            var last = placements[^1];
+            var chip = new TextBlock
+            {
+                Text = "+" + omitted.ToString(System.Globalization.CultureInfo.CurrentCulture),
+                FontSize = 10.5,
+                Foreground = Brush("HisingenMutedBrush", 0xff)
+            };
+            Canvas.SetLeft(chip, left + last.X + last.Width + 4);
+            Canvas.SetTop(chip, top + last.Row * 18 - 7);
+            canvas.Children.Add(chip);
+        }
+
+        return rows;
     }
 
     public static int LegendRows(
         IReadOnlyList<HistoryChartLegendItem> entries,
-        double width)
-    {
-        var x = 0d;
-        var row = 0;
-        foreach (var entry in entries.Where(entry => !string.IsNullOrWhiteSpace(entry.Title)))
-        {
-            var itemWidth = Math.Min(width, Math.Max(78, 42 + entry.Title.Length * 6.2));
-            if (x > 0 && x + itemWidth > width)
-            {
-                row++;
-                x = 0;
-            }
-
-            x += itemWidth;
-        }
-
-        return entries.Count > 0 ? row + 1 : 0;
-    }
-
+        double width) =>
+        LayoutLegend(entries, width).Rows;
     public static void Marker(
         Canvas canvas,
         Point point,
@@ -659,8 +836,15 @@ internal static class HistoryChartRendering
                 Width = 16,
                 Height = entry.Kind == HistoryChartLegendKind.Band ? 8 : 5,
                 Fill = entry.Brush,
-                Opacity = entry.Kind == HistoryChartLegendKind.Band ? 0.24 : 0.88
+                Opacity = entry.Kind == HistoryChartLegendKind.Band ? 1 : 0.88
             };
+            if (entry.Kind == HistoryChartLegendKind.Band)
+            {
+                // The wash alone is paler than the 3:1 non-text contrast a key needs.
+                sample.Stroke = Brush("HisingenMutedBrush", 0xff);
+                sample.StrokeThickness = 1;
+            }
+
             Canvas.SetLeft(sample, left);
             Canvas.SetTop(sample, top - sample.Height / 2);
             canvas.Children.Add(sample);

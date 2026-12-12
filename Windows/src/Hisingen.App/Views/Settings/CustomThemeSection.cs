@@ -1,3 +1,4 @@
+using Hisingen.App.Platform;
 using Hisingen.Domain;
 using Hisingen.Persistence.Preferences;
 using Microsoft.UI.Xaml;
@@ -44,6 +45,7 @@ internal sealed class CustomThemeSection
 
         name = SettingsUi.TextBox(
             SettingsUi.Loc("Settings.Appearance.ThemeName", "Theme name"), editing.Name);
+        name.MaxLength = 60;
         accentHex = SettingsUi.TextBox(
             SettingsUi.Loc("Settings.Appearance.Accent", "Accent colour"), editing.AccentHex);
         lightHex = SettingsUi.TextBox(
@@ -90,7 +92,7 @@ internal sealed class CustomThemeSection
         delete = SettingsUi.Button(
             SettingsUi.Loc("Settings.Appearance.DeleteTheme", "Delete theme"),
             SettingsUi.Loc("Settings.Appearance.DeleteThemeHelp", "Remove the saved theme."));
-        delete.Click += (_, _) => DeleteTheme();
+        delete.Click += (_, _) => AsyncFaults.FireAndForget("custom-theme-delete", DeleteThemeAsync);
 
         selection = new ComboBox { MinWidth = 220 };
         AutomationProperties.SetName(selection,
@@ -158,6 +160,13 @@ internal sealed class CustomThemeSection
             editorExpander);
 
         RefreshPreview();
+
+        // A colour chosen in the picker lands in its hex box as text; the preview follows every
+        // change to the three colours, not only the boxes that lose focus.
+        foreach (var box in new[] { accentHex, lightHex, darkHex })
+        {
+            box.TextChanged += (_, _) => RefreshPreview();
+        }
     }
 
     private bool HasCustomThemeSelected() =>
@@ -180,7 +189,6 @@ internal sealed class CustomThemeSection
         {
             Width = 28,
             Height = 28,
-            CornerRadius = new CornerRadius(4),
             BorderThickness = new Thickness(1),
             VerticalAlignment = VerticalAlignment.Center
         };
@@ -205,6 +213,9 @@ internal sealed class CustomThemeSection
         var pick = SettingsUi.Button(
             SettingsUi.Loc("Settings.Appearance.PickColour", "Pick…"),
             SettingsUi.Loc("Settings.Appearance.PickColourHelp", "Open the colour picker."));
+        AutomationProperties.SetName(pick, SettingsUi.Loc("Settings.Appearance.PickColour", "Pick…")
+            + " · " + label);
+        AutomationProperties.SetName(picker, label);
         pick.Flyout = new Flyout { Content = new StackPanel { Spacing = 8, Children = { picker } } };
 
         var row = new Grid { ColumnSpacing = 8 };
@@ -348,23 +359,81 @@ internal sealed class CustomThemeSection
 
         Load(definition);
         preferences.Set(PreferenceKeys.AppTheme, ThemeSelection.ForCustom(definition.Id).RawId);
+        // The store raised Changed before the selection moved to this theme, so the list is
+        // rebuilt again to show it chosen.
+        RefreshChoices();
         note.Text = ThemeDefinitionStore.ContrastNote(definition);
         Saved?.Invoke();
     }
 
-    private void DeleteTheme()
+    private async Task DeleteThemeAsync()
     {
-        if (!store.Delete(editing.Id))
+        var doomed = editing;
+        if (store.Find(doomed.Id) is null)
         {
+            return;
+        }
+
+        delete.IsEnabled = false;
+        if (!await ConfirmDeleteAsync(doomed.Name))
+        {
+            delete.IsEnabled = store.Find(editing.Id) is not null;
+            return;
+        }
+
+        if (!store.Delete(doomed.Id))
+        {
+            delete.IsEnabled = store.Find(editing.Id) is not null;
             return;
         }
 
         editing = CustomThemeDefinition.Blank(
             SettingsUi.Loc("Settings.Appearance.NewTheme", "New theme"));
         name.Text = editing.Name;
+        accentHex.Text = editing.AccentHex;
+        lightHex.Text = editing.LightBackgroundHex;
+        darkHex.Text = editing.DarkBackgroundHex;
         delete.IsEnabled = false;
+        RefreshPreview();
         note.Text = SettingsUi.Loc("Settings.Appearance.Deleted", "Theme deleted.");
         Saved?.Invoke();
+    }
+
+    /// <summary>
+    /// Deleting a theme also clears every choice that named it, so it asks first. The dialog
+    /// defaults to Cancel, and one that cannot open deletes nothing.
+    /// </summary>
+    private async Task<bool> ConfirmDeleteAsync(string themeName)
+    {
+        if (delete.XamlRoot is not { } root)
+        {
+            return false;
+        }
+
+        try
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = root,
+                PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+                CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
+                Title = SettingsUi.Loc("Settings.Appearance.DeleteThemeTitle", "Delete this theme?"),
+                Content = SettingsUi.Label(
+                    themeName + Environment.NewLine
+                    + SettingsUi.Loc("Settings.Appearance.DeleteThemeBody",
+                        "Cars and brands that use it fall back to their next theme. This cannot be undone.")),
+                PrimaryButtonText = SettingsUi.Loc("Settings.Appearance.DeleteTheme", "Delete theme"),
+                CloseButtonText = SettingsUi.Loc("Settings.Common.Cancel", "Cancel"),
+                DefaultButton = ContentDialogButton.Close
+            };
+            DialogTheme.Apply(dialog);
+            return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("custom-theme-delete-dialog", exception);
+            return false;
+        }
     }
 
     private void RefreshPreview()

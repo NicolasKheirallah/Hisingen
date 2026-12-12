@@ -478,6 +478,13 @@ public sealed partial class SignInPage : Page
             }
 
             // Start on the chosen account, so Enter or Space confirms it and Tab reaches Connect.
+            // A sign-in already waiting has those choices disabled, so start on the callback box.
+            if (viewModel.IsWaiting)
+            {
+                FocusCallbackBox();
+                return;
+            }
+
             var first = viewModel.DataPortalSelected ? (Control)DataPortalChoice : WebLoopbackChoice;
             first.Focus(FocusState.Programmatic);
         };
@@ -598,7 +605,20 @@ public sealed partial class SignInPage : Page
 
         ConnectRequested?.Invoke(this, new SignInRequest(
             flow.Flow.Brand, flow.Flow.SignInVariant, flow.Flow.AccountLabel, viewModel.NormalizedPolestarVin));
+
+        // Connect and the brand choices disable or collapse as waiting starts, which would drop
+        // focus to the page. The reader's next step is pasting the redirect, so move there.
+        FocusCallbackBox();
     }
+
+    private void FocusCallbackBox() =>
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (viewModel.IsWaiting)
+            {
+                CallbackPasteBox.Focus(FocusState.Programmatic);
+            }
+        });
 
     private void OnDisconnectClick(object sender, RoutedEventArgs e)
     {

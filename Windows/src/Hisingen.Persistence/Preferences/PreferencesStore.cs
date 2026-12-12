@@ -19,6 +19,14 @@ public sealed class PreferencesStore
     private const int ApplicationId = 0x48535052;
     private const int SchemaVersion = 2;
     private const int MaximumArchiveBytes = 1_000_000;
+
+    /// <summary>
+    /// How long (in <see cref="Environment.TickCount64"/> ticks, i.e. milliseconds) a validated
+    /// file stamp may be reused without hashing the database and WAL again. See
+    /// <see cref="PathCache"/> for the accepted cross-process tradeoff inside this window.
+    /// </summary>
+    internal const long StampLeaseMilliseconds = 500;
+
     private readonly string connectionString;
     private readonly string fullPath;
 
@@ -28,15 +36,46 @@ public sealed class PreferencesStore
     /// unpooled SQLite connection; at the 30 s live cadence that screening alone cost roughly
     /// two seconds of UI-thread time per minute. All instances on the same file share the
     /// cache, so a write through any of them is visible to the rest. Entries are validated
-    /// against the database and WAL file stamps on every read: a file replaced or written by
-    /// another process moves the stamp and drops the cache, so a stale value can never outlive
-    /// the file it came from. A null entry is a proven miss (the row does not exist).
+    /// against the database and WAL file stamps: a file replaced or written by another
+    /// process moves the stamp and drops the cache, so a stale value can never outlive the
+    /// file it came from — with one deliberate exception. The measured idle cost was the
+    /// re-hash itself (hundreds to thousands of reads per present, each hashing the whole
+    /// database plus WAL at roughly 10–50 µs, for about 1.7–3.4 s of UI-thread time per
+    /// minute in live samples), so a validated stamp is now leased for
+    /// <see cref="StampLeaseMilliseconds"/> ms: reads inside the lease trust the cached raw
+    /// values without re-hashing, and the first read after the lease revalidates the stamp
+    /// exactly as before. A write from another <i>process</i> can therefore stay invisible
+    /// for up to one lease window; that is the accepted tradeoff (this is a single-instance
+    /// app, so a concurrent writer process is essentially impossible). In-process mutators
+    /// (<see cref="Write"/>, <see cref="Reset"/>, <see cref="ResetTransferable"/>,
+    /// <see cref="ImportTransferable"/>, <see cref="EraseVehicle"/>,
+    /// <see cref="EraseAllVehicles"/> and the constructor path) bypass the lease: they
+    /// re-hash immediately and republish stamp, lease start and generation, so their own
+    /// writes are visible on the very next read. A null entry is a proven miss (the row
+    /// does not exist).
+    /// <para>
+    /// Locking: every field except <see cref="StampComputations"/> is guarded by
+    /// <see cref="Gate"/>, and the tick source is only invoked under the gate (the default
+    /// is <see cref="Environment.TickCount64"/>; a test source must be cheap and
+    /// non-reentrant). Hashing never happens under the gate — it can block readers — so a
+    /// revalidation or mutator hashes outside the gate and then publishes under it.
+    /// <see cref="Generation"/> increments on every published mutation and on every
+    /// stamp-change clear; a reader that hashed (or read the database) against an older
+    /// generation discards its result instead of overwriting the fresher publication, and
+    /// retries against the new lease. A stamp-unchanged revalidation does not bump the
+    /// generation, so in-flight database readers under the same stamp may still cache.
+    /// </para>
     /// </summary>
     private sealed class PathCache
     {
         public readonly object Gate = new();
         public readonly Dictionary<string, string?> Values = new(StringComparer.Ordinal);
         public string Stamp = string.Empty;
+        public long StampValidatedTick;
+        public bool HasStamp;
+        public long Generation;
+        public long StampComputations;
+        public Func<long> TickSource = static () => Environment.TickCount64;
     }
 
     private static readonly ConcurrentDictionary<string, PathCache> PathCaches =
@@ -45,6 +84,18 @@ public sealed class PreferencesStore
     private PathCache Cache => PathCaches.GetOrAdd(fullPath, static _ => new PathCache());
 
     public PreferencesStore(string filePath)
+        : this(filePath, null)
+    {
+    }
+
+    /// <summary>
+    /// Test seam: supplies the monotonic tick source for this file's stamp lease. The source
+    /// lives on the shared <see cref="PathCache"/>, so it governs every instance on the same
+    /// file; a null source leaves the cache's current source (the default
+    /// <see cref="Environment.TickCount64"/>) untouched. The source must be cheap and must
+    /// not call back into the store: it is invoked under the cache gate.
+    /// </summary>
+    internal PreferencesStore(string filePath, Func<long>? stampTickSource)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
         GuardResult = DatabaseGuard.PrepareForOpen(Path.GetFullPath(filePath), SchemaVersion, "preferences");
@@ -81,6 +132,15 @@ public sealed class PreferencesStore
         options.Mode = SqliteOpenMode.ReadWrite;
         connectionString = options.ToString();
         fullPath = Path.GetFullPath(filePath);
+        if (stampTickSource is not null)
+        {
+            var cache = Cache;
+            lock (cache.Gate)
+            {
+                cache.TickSource = stampTickSource;
+            }
+        }
+
         // Migration may have inserted defaults; never trust entries another instance cached
         // against the pre-migration file.
         InvalidateCache();
@@ -93,7 +153,10 @@ public sealed class PreferencesStore
     /// checkpoints on this platform) distinguishes every content change, so the stamp is
     /// the content itself. The preferences file is small (a few hundred rows), so hashing
     /// it per validation is still orders of magnitude cheaper than opening a connection
-    /// and querying per read.
+    /// and querying per read. On the sequential present path validation happens at most
+    /// once per lease window per file (plus once per in-process mutation), so idle reads
+    /// do not re-hash any more; concurrent readers racing an expiry may each hash once and
+    /// discard all but the first publication.
     /// </summary>
     private static string StampOf(string path)
     {
@@ -101,6 +164,32 @@ public sealed class PreferencesStore
         AppendFileHash(hash, path);
         AppendFileHash(hash, path + "-wal");
         return Convert.ToHexString(hash.GetCurrentHash());
+    }
+
+    /// <summary>
+    /// Number of times this file's stamp has actually been hashed (revalidations, retries
+    /// and mutator force-refreshes included). Test seam for the lease: a read inside the
+    /// lease must not move this count.
+    /// </summary>
+    internal long StampComputationCount => Interlocked.Read(ref Cache.StampComputations);
+
+    private string ComputeStamp(PathCache cache)
+    {
+        var stamp = StampOf(fullPath);
+        Interlocked.Increment(ref cache.StampComputations);
+        return stamp;
+    }
+
+    /// <summary>Caller must hold <see cref="PathCache.Gate"/>.</summary>
+    private static bool StampLeaseIsFreshLocked(PathCache cache, long now) =>
+        cache.HasStamp && now - cache.StampValidatedTick is >= 0 and < StampLeaseMilliseconds;
+
+    /// <summary>Caller must hold <see cref="PathCache.Gate"/>.</summary>
+    private static void PublishStampLocked(PathCache cache, string stamp)
+    {
+        cache.Stamp = stamp;
+        cache.HasStamp = true;
+        cache.StampValidatedTick = cache.TickSource();
     }
 
     private static void AppendFileHash(IncrementalHash hash, string path)
@@ -142,14 +231,21 @@ public sealed class PreferencesStore
     private static string EntryKey(PreferenceScope scope, string key) =>
         (int)scope.Kind + "\u001f" + (scope.Key ?? string.Empty) + "\u001f" + key;
 
-    /// <summary>Drops cached raw values for this file and re-baselines the stamp.</summary>
+    /// <summary>
+    /// Drops cached raw values for this file and re-baselines the stamp. Mutators call this
+    /// after their database write has committed: the stamp is hashed outside the gate (it
+    /// can block readers) and published under it regardless of any live lease, together
+    /// with a fresh lease start and a generation bump that discards racing readers.
+    /// </summary>
     private void InvalidateCache()
     {
         var cache = Cache;
+        var stamp = ComputeStamp(cache);
         lock (cache.Gate)
         {
             cache.Values.Clear();
-            cache.Stamp = StampOf(fullPath);
+            PublishStampLocked(cache, stamp);
+            cache.Generation++;
         }
     }
 
@@ -157,6 +253,7 @@ public sealed class PreferencesStore
     {
         var cache = Cache;
         var prefix = (int)scope.Kind + "\u001f" + (scope.Key ?? string.Empty) + "\u001f";
+        var stamp = ComputeStamp(cache);
         lock (cache.Gate)
         {
             foreach (var entry in cache.Values.Keys.Where(
@@ -165,17 +262,20 @@ public sealed class PreferencesStore
                 cache.Values.Remove(entry);
             }
 
-            cache.Stamp = StampOf(fullPath);
+            PublishStampLocked(cache, stamp);
+            cache.Generation++;
         }
     }
 
     private void StoreCached(PreferenceScope scope, string key, string? value)
     {
         var cache = Cache;
+        var stamp = ComputeStamp(cache);
         lock (cache.Gate)
         {
             cache.Values[EntryKey(scope, key)] = value;
-            cache.Stamp = StampOf(fullPath);
+            PublishStampLocked(cache, stamp);
+            cache.Generation++;
         }
     }
 
@@ -413,43 +513,93 @@ public sealed class PreferencesStore
     {
         var cache = Cache;
         var entryKey = EntryKey(scope, key);
-        lock (cache.Gate)
+        while (true)
         {
-            var stamp = StampOf(fullPath);
-            if (stamp != cache.Stamp)
+            long generation;
+            string stampBaseline;
+            bool leaseFresh;
+            lock (cache.Gate)
             {
-                cache.Values.Clear();
-                cache.Stamp = stamp;
+                leaseFresh = StampLeaseIsFreshLocked(cache, cache.TickSource());
+                if (leaseFresh && cache.Values.TryGetValue(entryKey, out var hit))
+                {
+                    return hit;
+                }
+
+                generation = cache.Generation;
+                stampBaseline = cache.Stamp;
             }
-            else if (cache.Values.TryGetValue(entryKey, out var hit))
+
+            if (!leaseFresh)
             {
-                return hit;
+                // Revalidate outside the gate so hashing never blocks other readers.
+                var stamp = ComputeStamp(cache);
+                bool retry;
+                lock (cache.Gate)
+                {
+                    if (cache.Generation != generation)
+                    {
+                        // A mutator (or a stamp-change clear) published while this hash
+                        // was in flight. Discard it instead of overwriting the fresher
+                        // publication with a possibly stale file snapshot, and retry
+                        // against the new lease.
+                        retry = true;
+                    }
+                    else
+                    {
+                        retry = false;
+                        if (stamp != cache.Stamp)
+                        {
+                            cache.Values.Clear();
+                            // Invalidate database readers still running against the old
+                            // stamp so they cannot cache a pre-change value afterwards.
+                            cache.Generation++;
+                        }
+
+                        PublishStampLocked(cache, stamp);
+                        if (cache.Values.TryGetValue(entryKey, out var hit))
+                        {
+                            return hit;
+                        }
+
+                        generation = cache.Generation;
+                        stampBaseline = cache.Stamp;
+                    }
+                }
+
+                if (retry)
+                {
+                    continue;
+                }
             }
-        }
 
-        string? raw;
-        using (var connection = OpenConnection(connectionString))
-        using (var command = connection.CreateCommand())
-        {
-            command.CommandText = """
-                SELECT value FROM preferences WHERE scope_kind = $kind AND scope_key = $key AND key = $name
-                """;
-            BindScope(command, scope);
-            command.Parameters.AddWithValue("$name", key);
-            raw = command.ExecuteScalar() as string;
-        }
-
-        lock (cache.Gate)
-        {
-            // Cache only against the stamp the read started from: a write landing mid-read
-            // moves the file stamp, and the next call re-reads instead of trusting this value.
-            if (StampOf(fullPath) == cache.Stamp)
+            string? raw;
+            using (var connection = OpenConnection(connectionString))
+            using (var command = connection.CreateCommand())
             {
-                cache.Values[entryKey] = raw;
+                command.CommandText = """
+                    SELECT value FROM preferences WHERE scope_kind = $kind AND scope_key = $key AND key = $name
+                    """;
+                BindScope(command, scope);
+                command.Parameters.AddWithValue("$name", key);
+                raw = command.ExecuteScalar() as string;
             }
-        }
 
-        return raw;
+            lock (cache.Gate)
+            {
+                // Cache only against the stamp and generation this read started from: an
+                // in-process mutator or a stamp-change clear bumps the generation, and the
+                // next call re-reads instead of trusting this value. No second hash is
+                // needed — inside a fresh lease the generation is the proof, and an
+                // external-process write landing mid-read is picked up at the next expiry.
+                if (cache.Generation == generation && cache.Stamp == stampBaseline)
+                {
+                    cache.Values[entryKey] = raw;
+                }
+            }
+
+            return raw;
+        }
     }
 
     private void Write(PreferenceScope scope, string key, string value)

@@ -53,13 +53,13 @@ public sealed partial class LogPage
             .OrderByDescending(item => item.Date).ToArray();
         var fuelRows = fills.Select(fill => new LogValueRow(
             format.FormatFuelVolume(fill.Liters),
-            When(fill.Date) + " · Fuel fill",
+            When(fill.Date) + " · " + Text("LogFuelFillRow", "Fuel fill"),
             fill.OdometerKm is { } odo ? format.FormatDistance(odo) : string.Empty)).ToList();
         foreach (var economy in HistoryInsights.FuelEconomyBetweenFills(fills))
         {
             fuelRows.Add(new LogValueRow(
                 format.FormatFuelEconomy(economy.LitersPer100Km),
-                When(economy.Date) + " · Fuel economy",
+                When(economy.Date) + " · " + Text("LogFuelEconomyRow", "Fuel economy"),
                 format.FormatFuelPrice(economy.PricePerLiter)));
         }
 
@@ -90,12 +90,12 @@ public sealed partial class LogPage
         }
         if (HistoryInsights.DistanceCovered(odometer) is { } covered)
         {
-            odometerRows.Add(new LogValueRow(format.FormatDistance(covered), "Distance covered"));
+            odometerRows.Add(new LogValueRow(format.FormatDistance(covered), Text("LogDistanceCoveredRow", "Distance covered")));
         }
 
         if (HistoryInsights.AverageKmPerDay(odometer) is { } perDay)
         {
-            odometerRows.Add(new LogValueRow(format.FormatDistance(perDay), "Average per day"));
+            odometerRows.Add(new LogValueRow(format.FormatDistance(perDay), Text("LogAveragePerDayRow", "Average per day")));
         }
 
         SetObserved("odometer", GroupIncludes(HistoryGroup.All, HistoryGroup.Driving, HistoryGroup.Status)
@@ -117,7 +117,7 @@ public sealed partial class LogPage
         {
             healthRows.Insert(0, new LogValueRow(
                 latest.Value.ToString("0.0", CultureInfo.CurrentCulture) + " " + latest.Unit,
-                Text("LogBatteryHealthLatest", "Latest") + " · " + When(latest.Timestamp),
+                Text("LogBatteryHealthLatestShort", "Latest") + " · " + When(latest.Timestamp),
                 latest.Note ?? string.Empty));
         }
 

@@ -41,6 +41,8 @@ public sealed class ThemeDefinitionStore
             var items = JsonSerializer.Deserialize<List<ThemeDto>>(raw, Options) ?? [];
             return items
                 .Where(item => IsValid(item))
+                .GroupBy(item => item.Id!, StringComparer.Ordinal)
+                .Select(group => group.First())
                 .Select(item => new CustomThemeDefinition(
                     item.Id!, item.Name!, item.AccentHex!, item.LightBackgroundHex!, item.DarkBackgroundHex!))
                 .OrderBy(definition => definition.Name, StringComparer.CurrentCultureIgnoreCase)
@@ -101,9 +103,8 @@ public sealed class ThemeDefinitionStore
             }
         }
 
-        var written = Write(list.Where(definition => definition.Id != id).ToList());
-        Changed?.Invoke();
-        return written;
+        // Write raises Changed once the list no longer holds the theme.
+        return Write(list.Where(definition => definition.Id != id).ToList());
     }
 
     public static bool IsValid(CustomThemeDefinition definition) =>

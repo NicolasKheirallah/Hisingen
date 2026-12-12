@@ -121,7 +121,8 @@ public sealed partial class NowChargingCard : UserControl
         var muted = Brush("HisingenMutedBrush", Colors.Gray);
         var current = isStale ? muted : isActive ? accent : ink;
         StatusMark.Fill = isActive ? accent : isStale ? muted : ink;
-        ChargingIcon.Foreground = current;
+        // The glyph is text-weight: it takes the contrast-safe live text brush, the fills keep the accent.
+        ChargingIcon.Foreground = isStale ? muted : isActive ? Brush("HisingenLiveTextBrush", Colors.Goldenrod) : ink;
         ProgressFill.Fill = current;
         SyncPulse();
     }
@@ -150,6 +151,9 @@ public sealed partial class NowChargingCard : UserControl
         ProgressTrack.Visibility = battery is not null || target is not null
             ? Visibility.Visible
             : Visibility.Collapsed;
+        // A known target with an unknown charge keeps the track and the target tick but draws no
+        // fill: a zero-width fill and an empty bar both read as "0%", which is a claim.
+        ProgressFill.Visibility = ShowsProgressFill(battery) ? Visibility.Visible : Visibility.Collapsed;
         if (battery is { } charge)
         {
             ProgressFillColumn.Width = new GridLength(charge, GridUnitType.Star);
@@ -173,6 +177,9 @@ public sealed partial class NowChargingCard : UserControl
     }
 
     /// <summary>The track's reader name carries the reading, not only the word "progress".</summary>
+    /// <summary>The fill draws only for a known charge; an unknown one leaves the bare track.</summary>
+    internal static bool ShowsProgressFill(double? battery) => battery is { } value && double.IsFinite(value);
+
     internal static string ProgressAutomationName(string progressName, string? battery, string? target)
     {
         var parts = new List<string> { progressName };

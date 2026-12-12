@@ -76,9 +76,25 @@ public sealed class SessionPowerPriceChart : Canvas
         Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
         PointerMoved += OnPointerMoved;
         PointerPressed += OnPointerPressed;
-        PointerExited += (_, _) => HideCursor();
+        PointerExited += (_, args) =>
+        {
+            // A tap lifts straight into PointerExited; keep that readout until focus moves.
+            if (args.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Touch)
+            {
+                HideCursor();
+            }
+        };
         PointerCanceled += (_, _) => HideCursor();
         KeyDown += OnKeyDown;
+        GotFocus += (_, _) =>
+        {
+            // A Canvas draws no focus ring: show the latest reading so keyboard focus is visible.
+            if (FocusState == FocusState.Keyboard && hasData && scrubIndex < 0 && scrubPoints.Count > 0)
+            {
+                Scrub(scrubPoints.Count - 1);
+            }
+        };
+        LostFocus += (_, _) => HideCursor();
         SizeChanged += (_, args) => Draw(args.NewSize.Width);
         cursor.IsHitTestVisible = false;
         callout.IsHitTestVisible = false;
@@ -112,7 +128,7 @@ public sealed class SessionPowerPriceChart : Canvas
                 {
                     value.Description,
                     RangeSummary(value),
-                    value.DataTableText,
+                    HistoryChartRendering.TruncateTable(value.DataTableText),
                     AppStrings.Get(
                         "LogChartScrubHelp",
                         "Use Left, Right, PageUp and PageDown arrows to inspect readings; Home and End jump to the edges")
@@ -263,7 +279,8 @@ public sealed class SessionPowerPriceChart : Canvas
         if (data!.FormatPrice is not null && data.Price.Count > 0)
         {
             AddAxisTitle(
-                data.FormatPrice(data.Price.Max(point => point.Value)).Split(' ').LastOrDefault() ?? "/kWh",
+                HistoryChartRendering.UnitSuffix(
+                    data.FormatPrice(data.Price.Max(point => point.Value)), "/kWh"),
                 0,
                 PriceTop - 18);
         }

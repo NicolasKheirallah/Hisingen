@@ -217,7 +217,7 @@ public static class CarInfoExporter
 
         foreach (var section in sections)
         {
-            builder.Append('\n').Append(section.Group.ToUpperInvariant()).Append(" — ").Append(section.Title).Append('\n');
+            builder.Append('\n').Append(section.Group.ToUpperInvariant()).Append(" / ").Append(section.Title).Append('\n');
             foreach (var row in section.Rows)
             {
                 if (redact && row.IsPrivate)

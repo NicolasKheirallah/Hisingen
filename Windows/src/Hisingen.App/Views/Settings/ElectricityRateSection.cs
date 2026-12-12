@@ -191,9 +191,9 @@ internal sealed class ElectricityRateSection
     /// <summary>The planner destination owns the feature switch that reveals it and its alerts.</summary>
     private UIElement PlannerFeatureRow()
     {
+        var id = AppFeatures.Id(AppFeature.SmartChargingPlanner);
         var chosen = new HashSet<string>(
             preferences.Get(PreferenceKeys.EnabledDataFeatures), StringComparer.Ordinal);
-        var id = AppFeatures.Id(AppFeature.SmartChargingPlanner);
         var label = SettingsUi.Loc("Settings.Electricity.PlannerFeature", "Smart Charging Planner");
         var toggle = SettingsUi.Toggle(label, chosen.Contains(id),
             SettingsUi.Loc("Settings.Electricity.PlannerFeatureNote",
@@ -201,6 +201,10 @@ internal sealed class ElectricityRateSection
         AutomationProperties.SetName(toggle, label);
         toggle.Toggled += (_, _) =>
         {
+            // Re-read the saved set: another section may have changed a data feature since
+            // this panel was built, and writing the old snapshot back would undo it.
+            chosen = new HashSet<string>(
+                preferences.Get(PreferenceKeys.EnabledDataFeatures), StringComparer.Ordinal);
             if (toggle.IsOn)
             {
                 chosen.Add(id);
@@ -275,7 +279,8 @@ internal sealed class ElectricityRateSection
         void Commit()
         {
             if (SettingsUi.TryDecimal(field.Field.Text, out var value)
-                && value >= min && value <= max)
+                && value >= min && value <= max
+                && Math.Abs(preferences.Get(descriptor) - value) > 1e-12)
             {
                 preferences.Set(descriptor, value);
                 Saved?.Invoke();
@@ -336,7 +341,8 @@ internal sealed class ElectricityRateSection
 
         void Commit()
         {
-            if (int.TryParse(field.Field.Text.Trim(), out var value) && value >= min && value <= max)
+            if (int.TryParse(field.Field.Text.Trim(), out var value) && value >= min && value <= max
+                && preferences.Get(descriptor) != value)
             {
                 preferences.Set(descriptor, value);
                 Saved?.Invoke();
@@ -614,7 +620,7 @@ internal sealed class ElectricityRateSection
 
             error.Visibility = Visibility.Collapsed;
             var rules = ReadRules();
-            rules.Add(new OverstayRule
+            var candidate = new OverstayRule
             {
                 Id = Guid.NewGuid().ToString("N"),
                 Scope = SettingsUi.Selected<string>(scope) ?? "charger",
@@ -625,9 +631,16 @@ internal sealed class ElectricityRateSection
                 CurrencySymbol = string.IsNullOrWhiteSpace(currency.Text)
                     ? preferences.Get(PreferenceKeys.ElectricityCurrencySymbol)
                     : currency.Text.Trim()
-            });
-            WriteRules(rules);
-            RefreshRules();
+            };
+            // A second press on the same entry must not save the same rule twice.
+            if (!rules.Any(existing => SameRule(existing, candidate)))
+            {
+                rules.Add(candidate);
+                WriteRules(rules);
+                RefreshRules();
+            }
+
+            target.Text = string.Empty;
         };
         return SettingsUi.Rows(
             SettingsUi.Row(SettingsUi.Loc("Settings.Electricity.OverstayScope", "Applies to"), scope),
@@ -639,6 +652,15 @@ internal sealed class ElectricityRateSection
             error,
             add);
     }
+
+    internal static bool SameRule(
+        object first, object second) => first is OverstayRule a && second is OverstayRule b
+        && a.Scope == b.Scope
+        && string.Equals(a.Target, b.Target, StringComparison.OrdinalIgnoreCase)
+        && a.GraceMinutes == b.GraceMinutes
+        && Math.Abs(a.Amount - b.Amount) < 1e-9
+        && a.Unit == b.Unit
+        && string.Equals(a.CurrencySymbol, b.CurrencySymbol, StringComparison.OrdinalIgnoreCase);
 
     private void RefreshRules()
     {
@@ -662,9 +684,18 @@ internal sealed class ElectricityRateSection
                 WriteRules(ReadRules().Where(item => item.Id != rule.Id).ToList());
                 RefreshRules();
             };
-            overstayRules.Children.Add(SettingsUi.Row(
-                $"{rule.Target} · {rule.GraceMinutes} min · {SettingsUi.Format(rule.Amount)} {rule.CurrencySymbol}/{rule.Unit}",
-                remove));
+            var summary = string.Format(
+                System.Globalization.CultureInfo.CurrentCulture,
+                SettingsUi.Loc("Settings.Electricity.RuleSummary", "{0} · {1} min grace · {2} {3} per {4}"),
+                rule.Target, rule.GraceMinutes, SettingsUi.Format(rule.Amount), rule.CurrencySymbol,
+                (rule.Unit == "per_minute"
+                    ? SettingsUi.Loc("Settings.Electricity.PerMinute", "Minute")
+                    : SettingsUi.Loc("Settings.Electricity.PerHour", "Hour"))
+                    .ToLower(System.Globalization.CultureInfo.CurrentCulture));
+            AutomationProperties.SetName(remove, string.Format(
+                System.Globalization.CultureInfo.CurrentCulture,
+                SettingsUi.Loc("Settings.Electricity.RemoveRuleNamed", "Remove rule: {0}"), summary));
+            overstayRules.Children.Add(SettingsUi.Row(summary, remove));
         }
     }
 

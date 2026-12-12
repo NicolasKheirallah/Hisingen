@@ -531,7 +531,7 @@ public sealed partial class LogPage
             if (peakFilter != "all")
             {
                 var peak = session.PeakPowerKw
-                    ?? context.SessionDetails.FirstOrDefault(detail => detail.SessionId == session.Id)?.PeakPowerKw;
+                    ?? context.FindSessionDetail(session.Id)?.PeakPowerKw;
                 if (!HistoryInsights.MatchesPeakPower(peak, peakFilter))
                 {
                     return false;

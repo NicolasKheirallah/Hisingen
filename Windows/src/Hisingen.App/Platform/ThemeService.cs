@@ -35,11 +35,14 @@ public static class ThemeService
     public const string ChartAttentionKey = "HisingenChartAttentionBrush";
     public const string ChartHealthKey = "HisingenChartHealthBrush";
 
+    /// <summary>Solid fill for past and unplanned chart bars; it clears 3:1 against the canvas in every appearance.</summary>
+    public const string ChartBarKey = "HisingenChartBarBrush";
+
     public static IReadOnlyList<string> ResourceKeys { get; } = new[]
     {
         CanvasKey, InkKey, StudioKey, LiveKey, LiveTextKey, MutedKey, HairlineKey,
         LiveOnKey, LiveWashKey, WarningKey, CriticalKey,
-        ChartPositiveKey, ChartInfoKey, ChartAttentionKey, ChartHealthKey
+        ChartPositiveKey, ChartInfoKey, ChartAttentionKey, ChartHealthKey, ChartBarKey
     };
 
     private static readonly ThemeRgb WarningLight = ThemeRgb.FromHex("#8A4B08");
@@ -108,6 +111,8 @@ public static class ThemeService
             Set(resources, ChartInfoKey, Brush(chart?.Info ?? ink));
             Set(resources, ChartAttentionKey, Brush(chart?.Attention ?? live));
             Set(resources, ChartHealthKey, Brush(chart?.Health ?? muted));
+            // Muted text already clears 4.5:1 on the canvas, so it clears the 3:1 non-text bar on any theme.
+            Set(resources, ChartBarKey, Brush(muted));
         }
         catch (Exception exception)
         {
@@ -138,6 +143,7 @@ public static class ThemeService
         Set(resources, ChartInfoKey, new SolidColorBrush(foreground));
         Set(resources, ChartAttentionKey, new SolidColorBrush(accent));
         Set(resources, ChartHealthKey, new SolidColorBrush(foreground));
+        Set(resources, ChartBarKey, new SolidColorBrush(foreground));
     }
 
     /// <summary>

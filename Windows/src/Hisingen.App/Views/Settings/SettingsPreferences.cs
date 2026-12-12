@@ -80,7 +80,7 @@ public static class SettingsPreferences
 
     public static readonly PreferenceDescriptor<string> PanelCloseBehavior = new(
         "panel_close_behavior", "keep-open",
-        value => value is "keep-open" ? "keep-open" : "close-on-focus-loss", transferable: true);
+        value => value is "close-on-focus-loss" ? "close-on-focus-loss" : "keep-open", transferable: true);
 
     public static readonly PreferenceDescriptor<string> StatusbarDisplayOption = new(
         "statusbar_display_option", "battery",

@@ -393,8 +393,11 @@ public sealed partial class TabLayoutSection : UserControl
             Content = name,
             PrimaryButtonText = Localized("TabLayout.RenameTab.Confirm", "Rename"),
             CloseButtonText = Localized("TabLayout.Cancel", "Cancel"),
-            DefaultButton = ContentDialogButton.Primary
+            DefaultButton = ContentDialogButton.Primary,
+            IsPrimaryButtonEnabled = name.Text.Trim().Length > 0
         };
+        // A blank name keeps Rename off, so the dialog never closes and drops the reader's edit.
+        name.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = name.Text.Trim().Length > 0;
 
         ContentDialogResult result;
         try
@@ -414,7 +417,6 @@ public sealed partial class TabLayoutSection : UserControl
         var trimmed = name.Text.Trim();
         if (trimmed.Length == 0)
         {
-            ShowStatus(Localized("TabLayout.NameRequired", "Enter a name for the tab."));
             return;
         }
 

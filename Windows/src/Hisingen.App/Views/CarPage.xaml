@@ -140,6 +140,7 @@
                                             <Rectangle
                                                 Width="6"
                                                 Height="{x:Bind BarHeight}"
+                                                Opacity="{x:Bind BarOpacity}"
                                                 VerticalAlignment="Bottom"
                                                 Fill="{ThemeResource HisingenInkBrush}"
                                                 AutomationProperties.AccessibilityView="Raw" />
@@ -152,8 +153,13 @@
                                  3/4 draw their own SVG body with their traced panel zones, every
                                  other model the Polestar 2 fallback spec (macOS spec(for:)), all
                                  fitted into the same 260x92 canvas the Now schematic builds in
-                                 code, stretched Uniform to the section width by a Viewbox so the
-                                 drawing fills its card instead of sitting at canvas size. The
+                                 code, stretched Uniform in both directions to the section width
+                                 by a Viewbox so the drawing fills its card instead of sitting at
+                                 canvas size. Both directions matter: the default DownOnly caps
+                                 the measure-time scale at the 260 canvas while the card slot is
+                                 wider (cards are at least a 440 column), so the arranged slot
+                                 and the canvas disagree in aspect and the zones and body drift
+                                 apart. The
                                  section's model name picks one drawing below. A zone
                                  outline appears only when the car reported one of its panels, so
                                  an older car never claims a flap it does not have, and the
@@ -162,7 +168,7 @@
                                 Visibility="{x:Bind DoorsSchematicVisibility}"
                                 AutomationProperties.Name="{x:Bind DoorsSchematicAutomationName}">
                                 <Grid Visibility="{x:Bind Polestar2SchematicVisibility}">
-                                    <Viewbox Stretch="Uniform" HorizontalAlignment="Stretch">
+                                    <Viewbox Stretch="Uniform" StretchDirection="Both" HorizontalAlignment="Stretch">
                                         <Canvas
                                             Width="260"
                                             Height="92"
@@ -197,7 +203,7 @@
                                     </Viewbox>
                                 </Grid>
                                 <Grid Visibility="{x:Bind Polestar3SchematicVisibility}">
-                                    <Viewbox Stretch="Uniform" HorizontalAlignment="Stretch">
+                                    <Viewbox Stretch="Uniform" StretchDirection="Both" HorizontalAlignment="Stretch">
                                         <Canvas
                                             Width="260"
                                             Height="92"
@@ -232,7 +238,7 @@
                                     </Viewbox>
                                 </Grid>
                                 <Grid Visibility="{x:Bind Polestar4SchematicVisibility}">
-                                    <Viewbox Stretch="Uniform" HorizontalAlignment="Stretch">
+                                    <Viewbox Stretch="Uniform" StretchDirection="Both" HorizontalAlignment="Stretch">
                                         <Canvas
                                             Width="260"
                                             Height="92"
@@ -518,6 +524,13 @@
                                 Tag="{x:Bind AnchorId}"
                                 Visibility="{x:Bind LinkVisibility}"
                                 AutomationProperties.Name="{x:Bind LinkAutomationName}" />
+                            <!-- The result of a map or copy action stays on the card that raised it. -->
+                            <TextBlock
+                                Style="{StaticResource CarDetailStyle}"
+                                Text="{x:Bind ActionResultText, Mode=OneWay}"
+                                TextWrapping="Wrap"
+                                Visibility="{x:Bind ActionResultVisibility, Mode=OneWay}"
+                                AutomationProperties.LiveSetting="Polite" />
                             <Button
                                 Style="{StaticResource HisNavigationRowStyle}"
                                 Content="{x:Bind NavigationLabel}"
@@ -618,17 +631,23 @@
                         Style="{StaticResource HisUnderlinedChoiceStyle}"
                         Tag="specs" />
                     <RadioButton
+                        x:Name="AccessSegmentButton"
+                        Click="SegmentClick"
+                        GroupName="CarFilter"
+                        Style="{StaticResource HisUnderlinedChoiceStyle}"
+                        Tag="access" />
+                    <RadioButton
+                        x:Name="ServiceSegmentButton"
+                        Click="SegmentClick"
+                        GroupName="CarFilter"
+                        Style="{StaticResource HisUnderlinedChoiceStyle}"
+                        Tag="service" />
+                    <RadioButton
                         x:Name="BatterySegmentButton"
                         Click="SegmentClick"
                         GroupName="CarFilter"
                         Style="{StaticResource HisUnderlinedChoiceStyle}"
                         Tag="battery" />
-                    <RadioButton
-                        x:Name="StatusSegmentButton"
-                        Click="SegmentClick"
-                        GroupName="CarFilter"
-                        Style="{StaticResource HisUnderlinedChoiceStyle}"
-                        Tag="status" />
                 </local:NowWrapPanel>
                 <local:NowWrapPanel
                     x:Name="ToolbarActions"
@@ -687,14 +706,16 @@
                 AutomationProperties.LiveSetting="Polite" />
 
             <!-- Freshness is named only for an offline copy, a stale check or an old reading. -->
-            <StackPanel
+            <Border
                 x:Name="ProvenancePanel"
+                Style="{StaticResource HisNoticeStyle}"
                 Visibility="{x:Bind ProvenanceVisibility, Mode=OneTime}">
                 <TextBlock
                     x:Name="ProvenanceNote"
-                    Style="{StaticResource CarMutedBodyStyle}"
-                    Text="{x:Bind ProvenanceTextValue, Mode=OneTime}" />
-            </StackPanel>
+                    Style="{StaticResource HisBodyTextStyle}"
+                    Text="{x:Bind ProvenanceTextValue, Mode=OneTime}"
+                    TextWrapping="Wrap" />
+            </Border>
 
             <TextBlock
                 x:Name="RedactionNote"
@@ -707,11 +728,31 @@
                 Text="{x:Bind ConsentNoteText, Mode=OneTime}"
                 Visibility="{x:Bind ConsentNoteVisibility, Mode=OneTime}" />
 
-            <TextBlock
+            <!-- With no snapshot and no build, one state is named: loading, signed out, a failed
+                 fetch, or no vehicle. Signed out and a failed fetch carry the action that helps. -->
+            <StackPanel
                 x:Name="NoVehiclePanel"
-                x:Uid="NoVehicleSelected"
-                Style="{StaticResource CarMutedBodyStyle}"
-                Visibility="{x:Bind NoVehicleVisibility, Mode=OneTime}" />
+                Spacing="8"
+                Visibility="{x:Bind NoVehicleVisibility, Mode=OneTime}"
+                AutomationProperties.LiveSetting="Polite">
+                <TextBlock
+                    x:Name="EmptyStateText"
+                    Style="{StaticResource CarMutedBodyStyle}"
+                    Text="{x:Bind EmptyStateTextValue, Mode=OneTime}"
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    x:Name="EmptyStateDetail"
+                    Style="{StaticResource CarDetailStyle}"
+                    Text="{x:Bind EmptyStateDetailText, Mode=OneTime}"
+                    TextWrapping="Wrap"
+                    Visibility="{x:Bind EmptyStateDetailVisibility, Mode=OneTime}" />
+                <Button
+                    x:Name="EmptyStateAction"
+                    Click="EmptyStateActionClick"
+                    Content="{x:Bind EmptyStateActionLabel, Mode=OneTime}"
+                    Style="{StaticResource HisOutlinedButtonStyle}"
+                    Visibility="{x:Bind EmptyStateActionVisibility, Mode=OneTime}" />
+            </StackPanel>
             <Border
                 x:Name="GateNoticePanel"
                 Style="{StaticResource HisNoticeStyle}"

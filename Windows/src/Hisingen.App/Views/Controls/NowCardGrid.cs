@@ -20,6 +20,10 @@ public sealed class NowCardGrid : Panel
         nameof(Spacing), typeof(double), typeof(NowCardGrid),
         new PropertyMetadata(8d, (d, _) => ((NowCardGrid)d).InvalidateMeasure()));
 
+    // The cards that take a cell, in order. Measure rebuilds it into this one buffer (a child's
+    // visibility change invalidates the measure, so nothing is stale), and Arrange reuses it
+    // instead of filtering the children a second time on every pass.
+    private readonly List<UIElement> drawn = new();
     private double[] rowHeights = new double[0];
     private double cellWidth;
     private int columns = 1;
@@ -41,9 +45,25 @@ public sealed class NowCardGrid : Panel
         return width < NarrowWidth || count == 4 ? 2 : 3;
     }
 
+    /// <summary>
+    /// How many columns the card at <paramref name="index"/> covers. A lone card left on the last
+    /// row of a multi-column grid (three cards in two columns) takes the whole row rather than
+    /// sitting beside an empty cell.
+    /// </summary>
+    internal static int SpanFor(int index, int count, int columns) =>
+        columns > 1 && index == count - 1 && index % columns == 0 ? columns : 1;
+
     protected override Size MeasureOverride(Size availableSize)
     {
-        var drawn = Children.Where(child => child.Visibility != Visibility.Collapsed).ToList();
+        drawn.Clear();
+        foreach (var child in Children)
+        {
+            if (child.Visibility != Visibility.Collapsed)
+            {
+                drawn.Add(child);
+            }
+        }
+
         if (drawn.Count == 0)
         {
             rowHeights = new double[0];
@@ -58,7 +78,8 @@ public sealed class NowCardGrid : Panel
         rowHeights = new double[rows];
         for (var index = 0; index < drawn.Count; index++)
         {
-            drawn[index].Measure(new Size(cellWidth, double.PositiveInfinity));
+            var span = SpanFor(index, drawn.Count, columns);
+            drawn[index].Measure(new Size(cellWidth * span + Spacing * (span - 1), double.PositiveInfinity));
             var row = index / columns;
             rowHeights[row] = Math.Max(rowHeights[row], drawn[index].DesiredSize.Height);
         }
@@ -68,7 +89,6 @@ public sealed class NowCardGrid : Panel
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        var drawn = Children.Where(child => child.Visibility != Visibility.Collapsed).ToList();
         var y = 0d;
         for (var row = 0; row < rowHeights.Length; row++)
         {
@@ -80,7 +100,9 @@ public sealed class NowCardGrid : Panel
                     break;
                 }
 
-                drawn[index].Arrange(new Rect(column * (cellWidth + Spacing), y, cellWidth, rowHeights[row]));
+                var span = SpanFor(index, drawn.Count, columns);
+                var width = cellWidth * span + Spacing * (span - 1);
+                drawn[index].Arrange(new Rect(column * (cellWidth + Spacing), y, width, rowHeights[row]));
             }
 
             y += rowHeights[row] + Spacing;

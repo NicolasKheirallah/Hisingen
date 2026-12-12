@@ -22,7 +22,7 @@ public static class ThemeFallbackColors
     {
         "HisingenCanvasBrush", "HisingenInkBrush", "HisingenStudioBrush", "HisingenLiveBrush", "HisingenLiveTextBrush",
         "HisingenMutedBrush", "HisingenHairlineBrush", "HisingenLiveOnBrush", "HisingenLiveWashBrush",
-        "HisingenWarningBrush", "HisingenWarningWashBrush", "HisingenCriticalBrush", "HisingenChartAttentionBrush"
+        "HisingenWarningBrush", "HisingenWarningWashBrush", "HisingenCriticalBrush", "HisingenChartAttentionBrush", "HisingenChartBarBrush"
     };
 
     /// <summary>Whether the key names a palette brush this class can resolve.</summary>
@@ -64,6 +64,7 @@ public static class ThemeFallbackColors
             "HisingenHairlineBrush" =>
                 dark ? Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x1F, 0x00, 0x00, 0x00),
             "HisingenWarningBrush" => dark ? Rgb(0xF0, 0xB4, 0x29) : Rgb(0x8A, 0x4B, 0x08),
+            "HisingenChartBarBrush" => Rgb(0x7A, 0x7A, 0x7A),
             "HisingenCriticalBrush" => dark ? Rgb(0xFF, 0x6B, 0x62) : Rgb(0xB3, 0x26, 0x1E),
             _ => dark ? Rgb(0xA3, 0xA3, 0xA3) : Rgb(0x66, 0x66, 0x66)
         };

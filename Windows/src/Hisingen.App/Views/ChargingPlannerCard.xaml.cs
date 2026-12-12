@@ -906,7 +906,12 @@ public sealed partial class ChargingPlannerCard : UserControl
     /// <summary>A price the host did not report is a muted dash, never blank and never zero.</summary>
     private string Figure(string text) => string.IsNullOrWhiteSpace(text) ? "—" : text;
 
-    private double FigureOpacity(string text) => string.IsNullOrWhiteSpace(text) ? 0.6d : 1d;
+    /// <summary>A reported figure draws in ink; an unreported one draws a separate dash in the muted brush.</summary>
+    private Visibility FilledVisible(string text) =>
+        NowResources.FigureIsReported(text) ? Visibility.Visible : Visibility.Collapsed;
+
+    private Visibility DashVisible(string text) =>
+        NowResources.FigureIsReported(text) ? Visibility.Collapsed : Visibility.Visible;
 
     /// <summary>An estimated cost the host did not report reads "Unavailable", never zero.</summary>
     private string CostFigure(string text) =>

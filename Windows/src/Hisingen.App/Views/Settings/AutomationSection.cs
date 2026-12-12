@@ -50,6 +50,8 @@ internal sealed class AutomationSection
     private TextBox? calendarIdsBox;
     private FrameworkElement? reportCadenceRow;
     private IReadOnlyList<(string Id, string Name)> calendars = [];
+    private string lastSavedSignature = string.Empty;
+    private long lastSavedAt;
     private StackPanel? triggerSection;
     private StackPanel? commandSection;
 
@@ -343,13 +345,10 @@ internal sealed class AutomationSection
                 AddField("hour", SettingsUi.Loc("Settings.Automation.Hour", "Hour (0–23)"), "8");
                 AddField("minute", SettingsUi.Loc("Settings.Automation.Minute", "Minute (0–59)"), "0");
                 var chips = new StackPanel { Spacing = 4 };
-                foreach (DayOfWeek day in Enum.GetValues<DayOfWeek>())
+                var dayFormat = System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat;
+                foreach (var day in OrderedWeekdays(dayFormat))
                 {
-                    var chip = new CheckBox
-                    {
-                        Content = new System.Globalization.CultureInfo(System.Globalization.CultureInfo.CurrentCulture.Name)
-                            .DateTimeFormat.GetDayName(day)
-                    };
+                    var chip = new CheckBox { Content = dayFormat.GetDayName(day) };
                     AutomationProperties.SetName(chip, chip.Content?.ToString() ?? day.ToString());
                     weekdays[day] = chip;
                     chips.Children.Add(chip);
@@ -361,8 +360,10 @@ internal sealed class AutomationSection
                 triggerFields.Children.Add(chips);
                 break;
             case "geofence":
-                AddField("latitude", SettingsUi.Loc("Settings.Automation.Latitude", "Latitude"), "0");
-                AddField("longitude", SettingsUi.Loc("Settings.Automation.Longitude", "Longitude"), "0");
+                // No default coordinates: 0, 0 is a real place in the Atlantic, not "unknown", so
+                // a geofence is saved only from values the reader typed.
+                AddField("latitude", SettingsUi.Loc("Settings.Automation.Latitude", "Latitude"), string.Empty);
+                AddField("longitude", SettingsUi.Loc("Settings.Automation.Longitude", "Longitude"), string.Empty);
                 AddField("radius", SettingsUi.Loc("Settings.Automation.Radius", "Radius (m)"), "500");
                 var geofenceEvent = SettingsUi.Choice(
                     SettingsUi.Loc("Settings.Automation.Event", "Crossing"),
@@ -395,7 +396,7 @@ internal sealed class AutomationSection
                 PopulateCalendarChoices();
                 break;
             case "price":
-                AddField("threshold", SettingsUi.Loc("Settings.Automation.PriceLevel", "Price level"), "2");
+                AddField("threshold", SettingsUi.Loc("Settings.Automation.PriceLevel", "Price level"), string.Empty);
                 var basis = SettingsUi.Choice(
                     SettingsUi.Loc("Settings.Automation.Basis", "Price basis"),
                     new[]
@@ -521,7 +522,7 @@ internal sealed class AutomationSection
                 _ => SelectedTrigger()
             };
         }
-        catch (FormatException)
+        catch (Exception exception) when (exception is FormatException or ArgumentException)
         {
             status.Text = SettingsUi.Loc("Settings.Automation.InvalidRule",
                 "Check the trigger values and try again.");
@@ -576,10 +577,40 @@ internal sealed class AutomationSection
             return;
         }
 
-        status.Text = store.Upsert(rule)
-            ? SettingsUi.Loc("Settings.Automation.RuleSaved", "Rule saved.")
-            : SettingsUi.Loc("Settings.Automation.RuleRejected",
+        // A second press on an unchanged form is a double-submit, not a second rule.
+        var signature = string.Join("|", DescribeRule(rule), rule.Enabled, rule.ConfirmedByOwner,
+            rule.LeadMinutes, string.Join(",", rule.CalendarIds),
+            string.Join(",", rule.Parameters.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .Select(pair => pair.Key + "=" + pair.Value)),
+            string.Join(",", rule.VehicleOptIns.Keys.OrderBy(key => key, StringComparer.Ordinal)),
+            rule.FleetOptIn);
+        var now = Environment.TickCount64;
+        if (string.Equals(signature, lastSavedSignature, StringComparison.Ordinal)
+            && now - lastSavedAt < 3_000)
+        {
+            return;
+        }
+
+        try
+        {
+            var saved = store.Upsert(rule);
+            status.Text = saved
+                ? SettingsUi.Loc("Settings.Automation.RuleSaved", "Rule saved.")
+                : SettingsUi.Loc("Settings.Automation.RuleRejected",
+                    "The rule was rejected and nothing was saved.");
+            if (saved)
+            {
+                lastSavedSignature = signature;
+                lastSavedAt = now;
+            }
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("automation-rule-save", exception);
+            status.Text = SettingsUi.Loc("Settings.Automation.RuleRejected",
                 "The rule was rejected and nothing was saved.");
+        }
+
         RefreshRules();
     }
 
@@ -593,7 +624,7 @@ internal sealed class AutomationSection
                 weekdays.Where(entry => entry.Value.IsChecked == true).Select(entry => entry.Key)),
             "geofence" => GeofenceTrigger.Create(
                 Decimal("latitude", -90, 90), Decimal("longitude", -180, 180),
-                Decimal("radius", 0, 100_000),
+                Decimal("radius", 1, 100_000),
                 string.Equals(fields["event"].Text, "Exit", StringComparison.Ordinal)
                     ? GeofenceEvent.Exit : GeofenceEvent.Entry),
             "calendar" => CalendarEventTrigger.Create(Whole("lead", 1, 1_440)),
@@ -647,15 +678,43 @@ internal sealed class AutomationSection
             .ToArray();
     }
 
-    private int Whole(string key, int fallback, int max)
+    private int Whole(string key, int min, int max)
     {
-        if (!fields.TryGetValue(key, out var box) || !int.TryParse(box.Text.Trim(), out var value)
-            || value < (key == "lead" ? 1 : 0) || value > max)
+        if (!fields.TryGetValue(key, out var box) || !TryWhole(box.Text, min, max, out var value))
         {
             throw new FormatException();
         }
 
         return value;
+    }
+
+    /// <summary>
+    /// Reads a whole number typed as plain digits. A sign, a decimal mark or a grouping mark is
+    /// rejected rather than interpreted, so the result never depends on the Windows region.
+    /// </summary>
+    internal static bool TryWhole(string? text, int min, int max, out int value)
+    {
+        value = 0;
+        if (!int.TryParse(
+                text?.Trim(),
+                System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out var parsed)
+            || parsed < min || parsed > max)
+        {
+            return false;
+        }
+
+        value = parsed;
+        return true;
+    }
+
+    /// <summary>The seven weekdays starting at the reader's first day of the week.</summary>
+    internal static IReadOnlyList<DayOfWeek> OrderedWeekdays(System.Globalization.DateTimeFormatInfo format)
+    {
+        ArgumentNullException.ThrowIfNull(format);
+        var first = (int)format.FirstDayOfWeek;
+        return Enumerable.Range(0, 7).Select(offset => (DayOfWeek)((first + offset) % 7)).ToArray();
     }
 
     private double Decimal(string key, double min, double max)
@@ -696,29 +755,36 @@ internal sealed class AutomationSection
         {
             var toggle = SettingsUi.Toggle(
                 SettingsUi.Loc("Settings.Automation.RuleEnabled", "Enabled"), rule.Enabled);
+            var described = DescribeRule(rule);
+            AutomationProperties.SetName(toggle, SettingsUi.Loc("Settings.Automation.RuleEnabled", "Enabled")
+                + ": " + described);
             toggle.Toggled += (_, _) =>
             {
-                store.SetEnabled(rule.Id, toggle.IsOn);
-                RefreshRules();
+                if (toggle.IsOn != rule.Enabled)
+                {
+                    GuardedStore("automation-rule-enable", () => store.SetEnabled(rule.Id, toggle.IsOn));
+                    RefreshRules();
+                }
             };
 
             var delete = SettingsUi.Button(
                 SettingsUi.Loc("Settings.Automation.DeleteRule", "Delete"),
                 SettingsUi.Loc("Settings.Automation.DeleteRuleHelp", "Remove this rule."));
-            delete.Click += (_, _) =>
-            {
-                store.Delete(rule.Id);
-                RefreshRules();
-            };
+            AutomationProperties.SetName(delete, SettingsUi.Loc("Settings.Automation.DeleteRule", "Delete")
+                + ": " + described);
+            delete.Click += (_, _) => AsyncFaults.FireAndForget(
+                "automation-rule-delete", () => DeleteAsync(rule, described, delete));
 
             var run = SettingsUi.Button(
                 SettingsUi.Loc("Settings.Automation.RunNow", "Run now…"),
                 SettingsUi.Loc("Settings.Automation.RunNowHelp",
                     "Dispatch this rule once now, even outside its schedule."));
+            AutomationProperties.SetName(run, SettingsUi.Loc("Settings.Automation.RunNow", "Run now…")
+                + ": " + described);
             run.Click += (_, _) => AsyncFaults.FireAndForget("run-automation-rule", () => RunAsync(rule, run));
 
             var row = new StackPanel { Spacing = 2 };
-            row.Children.Add(SettingsUi.Label(DescribeRule(rule)));
+            row.Children.Add(SettingsUi.Label(described));
             var disabled = DisabledReason(rule);
             if (disabled.Length > 0)
             {
@@ -727,6 +793,77 @@ internal sealed class AutomationSection
 
             row.Children.Add(new NowWrapPanel { Children = { toggle, run, delete } });
             rules.Children.Add(SettingsUi.Rows(row));
+        }
+    }
+
+    /// <summary>
+    /// A rule removes itself from the database and cannot be recovered, so deletion asks first. The
+    /// dialog defaults to Cancel, and a dialog that cannot open deletes nothing.
+    /// </summary>
+    private async Task DeleteAsync(AutomationRule rule, string described, Button button)
+    {
+        button.IsEnabled = false;
+        try
+        {
+            if (!await ConfirmDeleteAsync(described, button.XamlRoot))
+            {
+                return;
+            }
+
+            GuardedStore("automation-rule-delete", () => store.Delete(rule.Id));
+            RefreshRules();
+        }
+        finally
+        {
+            button.IsEnabled = true;
+        }
+    }
+
+    private static async Task<bool> ConfirmDeleteAsync(string described, XamlRoot? root)
+    {
+        if (root is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = root,
+                PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+                CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
+                Title = SettingsUi.Loc("Settings.Automation.DeleteRuleTitle", "Delete this rule?"),
+                Content = SettingsUi.Label(
+                    described + Environment.NewLine
+                    + SettingsUi.Loc("Settings.Automation.DeleteRuleBody",
+                        "The rule is removed from the local rule database. This cannot be undone.")),
+                PrimaryButtonText = SettingsUi.Loc("Settings.Automation.DeleteRule", "Delete"),
+                CloseButtonText = SettingsUi.Loc("Settings.Common.Cancel", "Cancel"),
+                DefaultButton = ContentDialogButton.Close
+            };
+            DialogTheme.Apply(dialog);
+            return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("automation-rule-delete-dialog", exception);
+            return false;
+        }
+    }
+
+    /// <summary>A rule-store failure is logged and reported, never thrown into the UI thread.</summary>
+    private void GuardedStore(string stage, Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write(stage, exception);
+            status.Text = SettingsUi.Loc("Settings.Automation.StoreUnreadable",
+                "The rule database could not be read.");
         }
     }
 

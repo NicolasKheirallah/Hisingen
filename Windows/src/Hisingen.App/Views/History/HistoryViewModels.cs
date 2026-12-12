@@ -98,7 +98,49 @@ public sealed class LogHistoryContext
 
     public IReadOnlyList<LogObservation> Observations { get; set; } = Array.Empty<LogObservation>();
 
-    public IReadOnlyList<LogSessionDetail> SessionDetails { get; set; } = Array.Empty<LogSessionDetail>();
+    public IReadOnlyList<LogSessionDetail> SessionDetails
+    {
+        get => sessionDetails;
+        set => sessionDetails = value ?? Array.Empty<LogSessionDetail>();
+    }
+
+    /// <summary>
+    /// The detail row for a session id, or null. The index is built once per assigned list, so a
+    /// per-session lookup is constant time instead of a scan of every detail row. The first row
+    /// for an id wins, matching the scan it replaces.
+    /// </summary>
+    public LogSessionDetail? FindSessionDetail(string? sessionId)
+    {
+        if (string.IsNullOrEmpty(sessionId))
+        {
+            return null;
+        }
+
+        lock (detailIndexGate)
+        {
+            if (!ReferenceEquals(detailIndexSource, sessionDetails) || detailIndex is null)
+            {
+                var index = new Dictionary<string, LogSessionDetail>(sessionDetails.Count, StringComparer.Ordinal);
+                foreach (var detail in sessionDetails)
+                {
+                    if (detail is not null)
+                    {
+                        index.TryAdd(detail.SessionId, detail);
+                    }
+                }
+
+                detailIndex = index;
+                detailIndexSource = sessionDetails;
+            }
+
+            return detailIndex.GetValueOrDefault(sessionId);
+        }
+    }
+
+    private readonly object detailIndexGate = new();
+    private IReadOnlyList<LogSessionDetail> sessionDetails = Array.Empty<LogSessionDetail>();
+    private IReadOnlyList<LogSessionDetail>? detailIndexSource;
+    private Dictionary<string, LogSessionDetail>? detailIndex;
 
     public IReadOnlyList<OdometerSample> OdometerSamples { get; set; } = Array.Empty<OdometerSample>();
 

@@ -88,18 +88,18 @@ try {
         "assemblies=$($assemblies -join ',')"
         'filters=FullyQualifiedName~Hisingen.App.Tests,FullyQualifiedName~Hisingen.Domain.Tests,FullyQualifiedName~Hisingen.Persistence.Tests'
         'p0_gate=executed after the three assemblies: Windows/scripts/parity-regression.ps1 -NoBuild'
-        'minimum_expected_tests=App 660, Domain 1016, Persistence 1687 succeeded tests per assembly (skipped tests do not count)'
+        'minimum_expected_tests=App 752, Domain 1016, Persistence 1691 succeeded tests per assembly (skipped tests do not count)'
     ) | Set-Content -LiteralPath (Join-Path $artifacts 'windows-contract-test-selection.txt') `
         -Encoding ascii
     # --minimum-expected-tests counts succeeded tests only; skipped/inconclusive
-    # tests do not count (Persistence: 1687 succeeded + 5 live-probe skipped = 1692 total).
-    # Floors are the succeeded-test counts at the 2026-12-11 hardening baseline: raise
+    # tests do not count (Persistence: 1691 succeeded + 5 live-probe skipped = 1696 total).
+    # Floors are the succeeded-test counts at the 2026-12-12 hardening baseline: raise
     # them when adding tests, never lower them to make a run pass silently.
     Invoke-WindowsLane @(
         'test', '--project', 'tests/Hisingen.App.Tests', '-c', 'Release', '-p:Platform=x64',
         '--no-build',
         '--', '--filter', 'FullyQualifiedName~Hisingen.App.Tests',
-        '--minimum-expected-tests', '660'
+        '--minimum-expected-tests', '752'
     )
     Invoke-WindowsLane @(
         'test', '--project', 'tests/Hisingen.Domain.Tests', '-c', 'Release', '--no-build',
@@ -109,7 +109,7 @@ try {
     Invoke-WindowsLane @(
         'test', '--project', 'tests/Hisingen.Persistence.Tests', '-c', 'Release', '--no-build',
         '--', '--filter', 'FullyQualifiedName~Hisingen.Persistence.Tests',
-        '--minimum-expected-tests', '1687'
+        '--minimum-expected-tests', '1691'
     )
 
     & (Join-Path $PSScriptRoot 'parity-regression.ps1') -Dotnet $Dotnet -NoBuild
