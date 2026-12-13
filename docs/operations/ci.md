@@ -164,6 +164,15 @@ read-only tests and its soak run sequentially to avoid competing account session
 The test wrapper rejects a filter that matches no tests. No ordinary CI job sends
 vehicle commands. See [releases.md](releases.md) for account credentials.
 
+To check the six-hour charging comparison against current SE3 electricity prices
+and Open-Meteo radiation, run the opt-in test below. It uses fixed central Stockholm
+coordinates, a sample solar array and an in-memory price database. It needs no
+account or charger. A network outage or a gap in either feed can fail this check.
+
+```sh
+sh Scripts/build-lane.sh run --wait 1800 -- env HISINGEN_BUILD_CONFIGURATION=fixture HISINGEN_LIVE_PUBLIC_ENERGY=1 sh Scripts/test.sh --no-parallel --filter PublicEnergyLiveTests
+```
+
 ## Manual research validators
 
 `audit-polestar-coverage-doc.mjs`, `verify-page-coverage.mjs` and historical design

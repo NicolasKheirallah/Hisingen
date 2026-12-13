@@ -15,6 +15,10 @@ struct PriceHour: Identifiable, Equatable, Sendable {
 
 /// The arithmetic behind the price chart, kept apart from the view so it can be tested.
 enum PriceOutlook {
+    nonisolated static func bar(at date: Date, in bars: [PriceHour]) -> PriceHour? {
+        bars.first { $0.start <= date && date < $0.end }
+    }
+
     private static let hour: TimeInterval = 3_600
 
     /// Averages for every slot that has not ended yet, each `granularity` seconds wide. Slot
@@ -115,6 +119,7 @@ struct PriceCurveView: View {
     /// so a short outlook reads as "not published yet" and not as a plan with no later hours.
     var expectedEnd: Date?
     var now: Date = Date()
+    var calendar: Calendar = .current
     @State private var scrubDate: Date?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -136,10 +141,9 @@ struct PriceCurveView: View {
     private func chart(bars: [PriceHour], domainStart: Date, dataEnd: Date, domainEnd: Date, low: Double, high: Double) -> some View {
         let axis = PriceOutlook.priceAxis(minimum: low, maximum: high)
         let hourCount = Int((domainEnd.timeIntervalSince(domainStart) / 3_600).rounded())
-        let ticks = PriceOutlook.timeTicks(from: domainStart, to: domainEnd, hourCount: hourCount)
+        let ticks = PriceOutlook.timeTicks(from: domainStart, to: domainEnd, hourCount: hourCount, calendar: calendar)
         let missing = domainEnd.timeIntervalSince(dataEnd) >= 3_600
-        let selected = scrubDate.flatMap { HistoryInsights.nearest(to: $0, in: bars, timestamp: \.start) }
-        let calendar = Calendar.current
+        let selected = scrubDate.flatMap { PriceOutlook.bar(at: $0, in: bars) }
         return VStack(alignment: .leading, spacing: 6) {
             // The caption and the readout share one line, so the chart does not move when a bar
             // is picked and the readout never clips against the card above the plot.
@@ -189,6 +193,8 @@ struct PriceCurveView: View {
                         yEnd: .value("Price", bar.price)
                     )
                     .foregroundStyle(barColor(for: bar, selected: selected))
+                .accessibilityLabel(Text(readout(for: bar)))
+                .accessibilityValue(Text(verbatim: ""))
                 }
                 if now > domainStart && now < domainEnd {
                     RuleMark(x: .value("Now", now))
@@ -277,7 +283,7 @@ struct PriceCurveView: View {
     /// starts there, which is what marks the change of day.
     private func timeLabel(for date: Date, calendar: Calendar) -> String {
         if calendar.component(.hour, from: date) == 0 {
-            return date.formatted(Date.FormatStyle().weekday(.abbreviated).locale(L10n.displayLocale))
+            return date.formatted(Date.FormatStyle(timeZone: calendar.timeZone).weekday(.abbreviated).locale(L10n.displayLocale))
         }
         return Format.localizedDateFormatter(timeZone: calendar.timeZone, hourOnly: true).string(from: date)
     }
@@ -285,7 +291,9 @@ struct PriceCurveView: View {
     /// The hour and price of one bar, in the unit the caption already names. Says so when the
     /// bar falls inside the planned window, the same test that colours it.
     func readout(for hour: PriceHour) -> String {
-        let time = Format.shortTime(date: hour.start)
+        let start = Format.shortTime(date: hour.start, timeZone: calendar.timeZone)
+        let end = Format.shortTime(date: hour.end, timeZone: calendar.timeZone)
+        let time = "\(start)–\(end)"
         let price = Format.number(hour.price, decimals: 2)
         guard inWindow(hour) else {
             return L10n.format("%@ · %@ %@ per kWh", time, price, currencySymbol)
@@ -295,7 +303,7 @@ struct PriceCurveView: View {
 
     func accessibilitySummary(minimum: Double, maximum: Double) -> String {
         let range = plan.map { plan in
-            L10n.format("Planned window from %@", Format.shortTime(date: plan.start))
+            L10n.format("Planned window from %@", Format.shortTime(date: plan.start, timeZone: calendar.timeZone))
         } ?? ""
         return L10n.format("Between %@ and %@ %@ per kWh. %@",
                            Format.number(minimum, decimals: 2), Format.number(maximum, decimals: 2), currencySymbol, range)

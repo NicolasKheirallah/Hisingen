@@ -32,6 +32,7 @@ extension HistoryDashboardView {
                     subject: L10n.text("History Period")
                 )
 
+                logSearchButton
                 historyJumpMenu()
                 exportMenu.labelStyle(.iconOnly)
             }
@@ -137,14 +138,19 @@ extension HistoryDashboardView {
                     }
                     if !showsHistoryExportHeader { exportMenu }
                 }
-                HStack(spacing: 10) {
-                    metric(L10n.text("Distance"), Format.distance(km: totalDistance, decimals: 1, unit: preferences.distanceUnit), "road.lanes")
-                    metricColumnDivider
-                    metric(L10n.text("Trips"), Format.count(aggregateTrips.count), "car.side")
-                    metricColumnDivider
-                    metric(L10n.text("Driving"), Format.shortDuration(minutes: Int(drivingTime / 60)), "clock")
+                if !aggregateTrips.isEmpty {
+                    HStack(spacing: 10) {
+                        metric(L10n.text("Distance"), Format.distance(km: totalDistance, decimals: 1, unit: preferences.distanceUnit), "road.lanes")
+                        metricColumnDivider
+                        metric(L10n.text("Trips"), Format.count(aggregateTrips.count), "car.side")
+                        metricColumnDivider
+                        metric(L10n.text("Driving"), Format.shortDuration(minutes: Int(drivingTime / 60)), "clock")
+                    }
+                } else if chargingSessions.isEmpty {
+                    Text(L10n.text("No trips were recorded in this period."))
+                        .hisType(.body)
                 }
-                if !chargingSessions.isEmpty && !showsChargingSummary {
+                if !chargingSessions.isEmpty && (aggregateTrips.isEmpty || !showsChargingSummary) {
                     HStack(spacing: 10) {
                         metric(L10n.text("Charge Sessions"), Format.count(chargingSessions.count), "bolt")
                         metricColumnDivider
@@ -435,8 +441,8 @@ extension HistoryDashboardView {
                 .minimumScaleFactor(0.9)
                 .monospacedDigit()
                 .hisTelemetryValue(value, reduceMotion: reduceMotion)
-            Text(title).hisType(.nano).foregroundStyle(.secondary).lineLimit(1)
-            .minimumScaleFactor(0.9)
+            Text(title).hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)

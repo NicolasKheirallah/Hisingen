@@ -9,6 +9,7 @@ enum MaintenanceKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case repair
     case inspection
     case tyres
+    case insurance
     case other
 
     var id: String { rawValue }
@@ -19,6 +20,7 @@ enum MaintenanceKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .repair: return L10n.text("Repair")
         case .inspection: return L10n.text("Inspection")
         case .tyres: return L10n.text("Tyres")
+        case .insurance: return L10n.text("Insurance")
         case .other: return L10n.text("Other")
         }
     }
@@ -29,6 +31,7 @@ enum MaintenanceKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .repair: return "hammer"
         case .inspection: return "checkmark.seal"
         case .tyres: return "circle.grid.2x2"
+        case .insurance: return "shield"
         case .other: return "square.and.pencil"
         }
     }

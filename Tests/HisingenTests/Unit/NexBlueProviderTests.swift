@@ -383,6 +383,9 @@ struct NexBlueProviderTests {
             #"{"role":0,"online":true,"device_operator_type":0,"place_data":{"country":"SE","tz_id":"Europe/Stockholm"}}"#))
         transport.route("GET", path, .json(#"{"schedule_mode":1,"charge_schedules":[]}"#))
         let charger = provider(transport)
+        await #expect(throws: NexBlueTimerError.ecoPilot) { try await charger.schedule(chargerID: serial) }
+        #expect(NexBlueTimerError.ecoPilot.localizedDescription.contains("EcoPilot"))
+        transport.route("GET", path, .json(#"{"schedule_mode":99,"charge_schedules":[]}"#))
         await #expect(throws: NexBlueTimerError.unsupported) { try await charger.schedule(chargerID: serial) }
         let item = #"{"start_hour":23,"start_minute":0,"stop_hour":1,"stop_minute":0,"repeat_days":[],"enabled":false}"#
         transport.route("GET", path, .json("{\"schedule_mode\":2,\"charge_schedules\":[\(item),\(item)]}"))

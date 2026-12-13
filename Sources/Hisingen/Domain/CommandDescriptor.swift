@@ -219,6 +219,7 @@ extension RemoteCommand {
                     state.energy.targetPercentage = target
                     // The old reading time would otherwise label the value just sent as stale.
                     state.energy.targetPercentageReportedAt = nil
+                    state.freshness.commandObservations?[.chargeTarget] = nil
                 }
             )
         case .setAmpLimit(let amps):

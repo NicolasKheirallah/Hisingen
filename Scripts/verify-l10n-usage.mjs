@@ -95,7 +95,12 @@ for (const dir of sourceDirs) {
 for (const file of walkSwift(dir)) {
   const text = fs.readFileSync(file, 'utf8');
   const lines = text.split(/\r?\n/);
-  const re = /\bL10n\.(?:text|format)\(\s*"((?:[^"\\]|\\.)*)"/g;
+  // These cards pass raw keys to shared row views that localize them at display time.
+  const rowCard = ['SettingsNotificationsCard.swift', 'SettingsRemoteControlsCard.swift',
+                   'SettingsVehicleDataCard.swift'].includes(path.basename(file));
+  const re = rowCard
+    ? /\b(?:L10n\.(?:text|format)\(|(?:title|detail):)\s*"((?:[^"\\]|\\.)*)"/g
+    : /\b(?:L10n\.(?:text|format)|settingsGroupHeader|unitRow)\(\s*"((?:[^"\\]|\\.)*)"/g;
   lines.forEach((line, i) => {
     let m;
     while ((m = re.exec(line))) {

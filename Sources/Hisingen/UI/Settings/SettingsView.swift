@@ -32,6 +32,7 @@ struct SettingsView: View {
     @State private var focusPlannerAlerts = false
     @State private var selectedSettingsSection = SettingsSection.all
     @State private var settingsSearchText = ""
+    @State private var visibleMatch: String?
     @State private var showEnableRemoteConfirmation = false
     @State private var prefsTick = 0
     @Environment(\.preferencesStore) private var preferences
@@ -43,11 +44,27 @@ struct SettingsView: View {
     /// the destination content swaps at its final geometry.
     private static let sectionSwapTransition: AnyTransition = .identity
 
-    private var binder: PreferenceBinder {
+    private var shortcuts: SettingsShortcuts {
+        let available = availableDestinations
+        return SettingsShortcuts(
+            recent: preferences.recentSettings.filter { available.contains($0) },
+            results: isSearching ? visibleDestinations : [],
+            open: open,
+            clear: {
+                preferences.clearRecentSettings()
+                prefsTick &+= 1
+            }
+        )
+    }
+
+    private func makeBinder(for target: SettingsDestination) -> PreferenceBinder {
         PreferenceBinder(
             preferences: preferences,
             notify: onSettingsChanged,
-            bump: { prefsTick &+= 1 }
+            bump: {
+                preferences.recordSettingsChange(target)
+                prefsTick &+= 1
+            }
         )
     }
 
@@ -57,13 +74,13 @@ struct SettingsView: View {
             if showsHeaderBar {
                 headerBar
             }
-            if !showsHeaderBar || HisingenTheme.layoutWidth >= 800 {
+            if HisingenTheme.layoutWidth >= (showsHeaderBar ? 800 : 600) {
                 HStack(spacing: 0) {
                     SettingsSidebar(
                         selection: $selectedSettingsSection,
-                        searchText: $settingsSearchText
+                        searchText: $settingsSearchText, shortcuts: shortcuts
                     )
-                    .frame(width: HisingenTheme.layoutWidth < 600 ? 154 : 238)
+                    .frame(width: HisingenTheme.layoutWidth < 800 ? 186 : 238)
                     // The sidebar is one focus section read top to bottom, in the order the
                     // sections are listed; the content column is the next one.
                     .focusSection()
@@ -73,7 +90,7 @@ struct SettingsView: View {
             } else {
                 SettingsNavigationBar(
                     selection: $selectedSettingsSection,
-                    searchText: $settingsSearchText
+                    searchText: $settingsSearchText, shortcuts: shortcuts
                 )
                 .padding(.horizontal, HisingenTheme.sectionSpacing)
                 .focusSection()
@@ -153,6 +170,7 @@ struct SettingsView: View {
                 LazyVStack(spacing: HisingenTheme.sectionSpacing) {
                     ForEach(visibleDestinations) { target in
                         destinationView(target)
+                            .environment(\.matchedSettingLabel, target.matchedLabel(settingsSearchText))
                             .id(target)
                             .transition(Self.sectionSwapTransition)
                     }
@@ -179,8 +197,18 @@ struct SettingsView: View {
                 proxy.scrollTo(pendingDestination, anchor: .top)
                 self.pendingDestination = nil
             }
-            .onChange(of: visibleDestinations) { _, destinations in
-                if isSearching, let first = destinations.first { proxy.scrollTo(first, anchor: .top) }
+            .onChange(of: settingsSearchText) { _, text in
+                guard isSearching, let first = visibleDestinations.first else { return }
+                if let label = first.matchedLabel(text), visibleMatch == label {
+                    proxy.scrollTo(label, anchor: .center)
+                } else {
+                    proxy.scrollTo(first, anchor: .top)
+                }
+            }
+            .onPreferenceChange(VisibleSettingLabel.self) { visibleMatch = $0 }
+            .onChange(of: visibleMatch) { _, label in
+                guard let label, label == visibleDestinations.first?.matchedLabel(settingsSearchText) else { return }
+                proxy.scrollTo(label, anchor: .center)
             }
             .onChange(of: selectedSettingsSection) { _, _ in
                 if isSearching { settingsSearchText = "" }
@@ -196,6 +224,7 @@ struct SettingsView: View {
 
     @ViewBuilder
     private func destinationView(_ target: SettingsDestination) -> some View {
+        let binder = makeBinder(for: target)
         switch target {
         case .account:
             accountCard
@@ -303,7 +332,11 @@ struct SettingsView: View {
                 )
             }
         case .privacy:
-            SettingsPrivacyCard(binder: binder)
+            VStack(spacing: HisingenTheme.sectionSpacing) {
+                SettingsPermissionsCard(notifications: notificationPermission, open: open)
+                    .settingsMatch(L10n.text("System permissions"))
+                SettingsPrivacyCard(binder: binder)
+            }
         case .localData:
             SettingsDatabaseCard(
                 state: state,
@@ -360,6 +393,11 @@ struct SettingsView: View {
                     color: HisingenTheme.accent
                 )
                 SettingsAccountList(onSettingsChanged: onSettingsChanged)
+                if let homeCharging {
+                    SettingsServiceOverview(model: homeCharging, meter: homeCharging.houseMeter,
+                                            provider: preferences.electricityProvider.title, open: open)
+                        .settingsMatch(L10n.text("Connected Services"))
+                }
                 Divider().opacity(HisingenTheme.dividerOpacity)
                 AccountCredentialsForm(
                     style: .compact,
@@ -369,7 +407,7 @@ struct SettingsView: View {
                 )
                 Divider().opacity(HisingenTheme.dividerOpacity)
                 SettingsSignOutButton(
-                    binder: binder,
+                    binder: makeBinder(for: .account),
                     onSignOut: onSignOut,
                     fleetProvider: liveFleet ?? { fleet }
                 )

@@ -146,10 +146,11 @@ extension VehicleHistoryLedger {
         return notes
     }
 
-    func setSessionNote(_ note: String, sessionID: String, vin: String) {
+    @discardableResult
+    func setSessionNote(_ note: String, sessionID: String, vin: String) -> Bool {
         let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
         let current = sessionNotes(for: vin)[sessionID] ?? ""
-        guard trimmed != current else { return }
-        recordMetric(vin: vin, metric: .sessionNote, text: String(trimmed.prefix(280)), ref: sessionID)
+        guard trimmed != current else { return true }
+        return recordMetric(vin: vin, metric: .sessionNote, text: String(trimmed.prefix(280)), ref: sessionID)
     }
 }

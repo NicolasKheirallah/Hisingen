@@ -19,6 +19,7 @@ struct ScheduleEditorSheet: View {
     var isBusy: Bool = false
     var availableKinds: [ScheduleKind] = [.climate, .globalCharging]
     var availability: (RemoteCommand) -> CommandAvailability = { _ in .available }
+    @Environment(\.homeCharging) private var homeCharging
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -80,6 +81,10 @@ struct ScheduleEditorSheet: View {
                             .hisType(.label)
                             .foregroundStyle(HisingenTheme.inkMuted)
                             .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if selectedKind == .globalCharging, isEnabled, !chargingWindowInvalid, let homeCharging {
+                        PlanConflictWarning(model: homeCharging, vin: state.identity.vin,
+                                            start: startHour * 60 + startMinute, end: endHour * 60 + endMinute)
                     }
                     if chargingWindowInvalid {
                         Label(L10n.text("Start and end time cannot be the same."), systemImage: "exclamationmark.triangle.fill")
@@ -245,5 +250,34 @@ struct ScheduleEditorSheet: View {
         )
 
         return selectedKind == .climate ? .setClimateTimer(schedule) : .setGlobalChargeTimer(schedule)
+    }
+}
+
+@MainActor
+struct PlanConflictWarning: View {
+    @ObservedObject var model: HomeChargingModel
+    let vin: String
+    let start: Int
+    let end: Int
+
+    static func covers(_ window: DateInterval, start: Int, end: Int, calendar: Calendar = .current) -> Bool {
+        let clock = calendar.component(.hour, from: window.start) * 60 + calendar.component(.minute, from: window.start)
+        let inside = start < end ? (start..<end).contains(clock) : clock >= start || clock < end
+        guard start != end, inside,
+              let finish = PlanDayTimeline.windowEnd(after: window.start, hour: end / 60,
+                                                      minute: end % 60, calendar: calendar) else { return false }
+        return window.end <= finish
+    }
+
+    var body: some View {
+        let now = Date()
+        let windows = PairedPlanTimeline.windows(model: model, vin: vin, now: now)
+        if windows.contains(where: {
+            !Self.covers(DateInterval(start: max(now, $0.start), end: $0.end), start: start, end: end)
+        }) {
+            Label(L10n.text("This timer may block part of the home charging plan."), systemImage: "exclamationmark.triangle")
+                .hisType(.body)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }

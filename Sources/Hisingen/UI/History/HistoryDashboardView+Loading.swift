@@ -55,7 +55,7 @@ extension HistoryDashboardView {
     }
 
     var sessionPresentationKey: String {
-        "\(periodDataKey)_\(locale.identifier)_\(sessionSearchText.trimmingCharacters(in: .whitespacesAndNewlines))_\(String(describing: sessionFilter))"
+        "\(periodDataKey)_\(locale.identifier)_\(preferences.privacyRedactionEnabled)_\(sessionSearchText.trimmingCharacters(in: .whitespacesAndNewlines))_\(String(describing: sessionFilter))"
     }
 
     var sessionCurveLoadKey: String {

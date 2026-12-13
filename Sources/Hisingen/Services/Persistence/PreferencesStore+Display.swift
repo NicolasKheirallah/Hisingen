@@ -72,6 +72,12 @@ extension PreferencesStore {
         get { d.string(forKey: "now_readings_position").flatMap(NowReadingsPosition.init(rawValue:)) ?? .below }
         set { d.set(newValue.rawValue, forKey: "now_readings_position") }
     }
+
+    var compactNowSummary: Bool {
+        get { d.bool(forKey: "compact_now_summary") }
+        set { d.set(newValue, forKey: "compact_now_summary") }
+    }
+
     /// The control cards under the car on Now, in the order they draw. Unknown names from a later
     /// version are dropped rather than failing the whole list.
     var nowQuickControls: [NowQuickControl] {
@@ -81,6 +87,27 @@ extension PreferencesStore {
         }
         set { d.set(newValue.map(\.rawValue).joined(separator: ","), forKey: "now_quick_controls") }
     }
+    func customNowControls(for vin: String) -> [NowQuickControl]? {
+        let key = vin.normalizedVIN
+        guard !key.isEmpty, let raw = d.dictionary(forKey: "vehicle_now_controls_v1")?[key] as? [String] else {
+            return nil
+        }
+        var seen = Set<NowQuickControl>()
+        return raw.compactMap(NowQuickControl.init(rawValue:)).filter { seen.insert($0).inserted }
+    }
+
+    func setCustomNowControls(_ controls: [NowQuickControl]?, for vin: String) {
+        let key = vin.normalizedVIN
+        guard !key.isEmpty else { return }
+        guard let controls else {
+            Self.removeDictionaryEntry("vehicle_now_controls_v1", vin: key, from: d)
+            return
+        }
+        var values = d.dictionary(forKey: "vehicle_now_controls_v1") ?? [:]
+        values[key] = controls.map(\.rawValue)
+        d.set(values, forKey: "vehicle_now_controls_v1")
+    }
+
     /// How far one press on Charge Limit or Current Limit raises the limit.
     var nowLimitStep: LimitStep {
         get { LimitStep(rawValue: d.integer(forKey: "now_limit_step")) ?? .five }
@@ -91,6 +118,13 @@ extension PreferencesStore {
         set { d.set(newValue.rawValue, forKey: "now_first_reading") }
     }
     var vehicleLabelFormat: VehicleLabelFormat { get { VehicleLabelFormat(rawValue: d.string(forKey: "vehicle_label_format") ?? "") ?? .modelAndYear } set { d.set(newValue.rawValue, forKey: "vehicle_label_format") } }
+    func resetMeasurementUnits() {
+        for key in ["distance_unit", "temperature_unit", "pressure_unit", "fuel_volume_unit",
+                    "fuel_economy_unit", "energy_consumption_unit"] {
+            d.removeObject(forKey: key)
+        }
+    }
+
     var distanceUnit: DistanceUnit { get { let raw = d.string(forKey: "distance_unit") ?? ""; return DistanceUnit(rawValue: raw) ?? (raw == "Miles (mi)" ? .miles : .kilometers) } set { d.set(newValue.rawValue, forKey: "distance_unit") } }
     var hasExplicitTemperatureUnit: Bool { d.object(forKey: "temperature_unit") != nil }
     var hasExplicitPressureUnit: Bool { d.object(forKey: "pressure_unit") != nil }

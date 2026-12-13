@@ -32,7 +32,9 @@ extension AccountCredentialsForm {
                 polestarSharedFields
             }
 
-            polestarActionButtons
+            if !foldManualCredentials {
+                polestarActionButtons
+            }
         }
         // Return in any field does what the form's button does, with the same guard.
         .onSubmit { submitPolestarConnection() }
@@ -66,6 +68,8 @@ extension AccountCredentialsForm {
             testConnectionResult = nil
             keychainError = nil
             polestarFallbackKind = nil
+            failedRoute = nil
+            attemptedRoute = nil
             credentialSelection.toggle(polestarID: polestarID)
             // Keep the toggle local until Save: persisting mode here triggers
             // credentialsChanged → full session re-establish (with password replay)
@@ -123,6 +127,7 @@ extension AccountCredentialsForm {
             }
             Spacer()
             Button {
+                attemptedRoute = .web
                 onSettingsChanged(.polestarWebSignIn)
             } label: {
                 Text(L10n.text("Re-authenticate"))
@@ -151,6 +156,7 @@ extension AccountCredentialsForm {
                 .fixedSize(horizontal: false, vertical: true)
 
             Button {
+                attemptedRoute = .web
                 onSettingsChanged(.polestarWebSignIn)
             } label: {
                 HStack(spacing: 4) {
@@ -188,24 +194,36 @@ extension AccountCredentialsForm {
                     .foregroundStyle(HisingenTheme.inkMuted)
             }
 
+            failure(for: .web)
             if let fallbackKind = polestarFallbackKind ?? inheritedPolestarFallbackKind {
                 interactiveVerificationBanner(fallbackKind)
             } else if isPolestarIDSignedIn {
                 polestarIDStatusBanner
-            } else if style == .welcoming {
+            } else if style == .welcoming || !model.isConnected(.polestar) {
                 polestarWebSignInButton
             } else {
                 polestarIDUnauthenticatedBanner
             }
 
-            if style == .welcoming && !isPolestarIDSignedIn {
-                Text(L10n.text("Sign in with your Polestar ID email and password."))
-                    .hisType(.label)
-                    .foregroundStyle(HisingenTheme.inkMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 14)
+            if foldManualCredentials {
+                DisclosureGroup(L10n.text("Sign in with your Polestar ID email and password."), isExpanded: $manualExpanded) {
+                    manualCredentials
+                    polestarActionButtons
+                }
+                .padding(.top, 6)
+            } else {
+                manualCredentials
             }
+        }
+    }
 
+    private var foldManualCredentials: Bool {
+        (style == .welcoming || !model.isConnected(.polestar)) && enablePolestarID && !enableDataPortal && !isPolestarIDSignedIn
+            && (polestarFallbackKind ?? inheritedPolestarFallbackKind) == nil
+    }
+
+    private var manualCredentials: some View {
+        VStack(alignment: .leading, spacing: 8) {
             labeledField(L10n.text("Polestar ID (Email)")) {
                 HisTextField("name@example.com", text: model.binding(\.polestarEmail),
                              label: L10n.text("Polestar ID (Email)"))
@@ -227,6 +245,7 @@ extension AccountCredentialsForm {
     /// verification step Polestar adds. Email and password below it are the second route.
     private var polestarWebSignInButton: some View {
         Button {
+            attemptedRoute = .web
             onSettingsChanged(.polestarWebSignIn)
         } label: {
             HStack(spacing: 4) {
@@ -236,6 +255,7 @@ extension AccountCredentialsForm {
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.hisProminent)
+        .focused($retryFocus, equals: .web)
         .controlSize(.regular)
     }
 
@@ -264,6 +284,7 @@ extension AccountCredentialsForm {
                 }
             }
             Button {
+                attemptedRoute = .web
                 onSettingsChanged(.polestarWebSignIn)
             } label: {
                 HStack(spacing: 4) {
@@ -273,6 +294,7 @@ extension AccountCredentialsForm {
                 .frame(maxWidth: .infinity)
             }
             .buttonStyle(.hisProminent)
+            .focused($retryFocus, equals: .web)
             .controlSize(.small)
             HStack(spacing: 4) {
                 Text(L10n.text("Still failing?"))
@@ -357,6 +379,7 @@ extension AccountCredentialsForm {
                     .frame(maxWidth: .infinity)
                 }
                 .controlSize(.regular)
+                .focused($retryFocus, equals: .credentials)
                 .disabled(polestarSaveDisabled)
                 .padding(.top, style == .welcoming ? 6 : 4)
 
@@ -390,6 +413,7 @@ extension AccountCredentialsForm {
                 dataPortalTestResultBanner(test)
             }
 
+            failure(for: .credentials)
             if let keychainError {
                 InlineValidationLabel(message: keychainError)
                     .transition(.opacity)
@@ -403,6 +427,7 @@ extension AccountCredentialsForm {
 
     private func submitPolestarConnection() {
         guard !polestarSaveDisabled else { return }
+        attemptedRoute = .credentials
         withAnimation(Motion.resolveCrossfade(Motion.stateChange)) {
             attemptedPolestarSignIn = true
         }

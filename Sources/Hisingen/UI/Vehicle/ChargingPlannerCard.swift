@@ -13,6 +13,7 @@ import SwiftUI
 struct ChargingPlannerCard: View {
     let state: VehicleState
     var showsHomePlan = true
+    var scenarioDeparture: Binding<Date>?
     var onOpenPlanner: (() -> Void)? = nil
 
     static func isAvailable(state: VehicleState, preferences: PreferencesStore) -> Bool {
@@ -113,10 +114,60 @@ struct ChargingPlannerCard: View {
     }
 
     var body: some View {
-        if Self.isAvailable(state: state, preferences: preferences), let zone = preferences.advisorySpotZone {
-            EuropeanSpotPlannerCard(state: state, zone: zone, preferences: preferences)
-        } else if Self.isAvailable(state: state, preferences: preferences) {
-            cardContent
+        if Self.isAvailable(state: state, preferences: preferences) {
+            plannerContent
+                .task(id: plannerTaskID) {
+                    solarOutcome = nil
+                    guard onOpenPlanner == nil else { return }
+                    let array = preferences.solarArray
+                    let outcome = await Self.solarOutcome(for: state, preferences: preferences, array: array)
+                    guard !Task.isCancelled else { return }
+                    forecastArray = array
+                    solarOutcome = outcome
+                }
+        }
+    }
+
+    private var scenarioSolar: DepartureScenario.SolarInput? {
+        guard preferences.features.contains(.vehicleWeather), let array = preferences.solarArray,
+              case .forecast(let forecast, _) = advisorForecast(for: array) else { return nil }
+        return .init(forecast: forecast, array: array)
+    }
+
+    @ViewBuilder
+    private func solarSection(plan: ChargingPlan?) -> some View {
+        if case .forecast(let forecast, let place) = solarOutcome {
+            SolarForecastLine(
+                forecast: forecast, place: place, plan: plan, array: preferences.solarArray, chargerKw: plannerPowerKw,
+                outlookEnd: Self.solarOutlookEnd(after: Date(), zone: forecast.timeZone),
+                places: solarPlaces, onSelectPlace: selectSolarPlace
+            )
+            .transition(plannerTransition)
+        } else if let solarOutcome {
+            SolarForecastStatusLine(outcome: solarOutcome)
+                .transition(plannerTransition)
+        }
+    }
+
+    @ViewBuilder
+    private var plannerContent: some View {
+        if let zone = preferences.advisorySpotZone {
+            EuropeanSpotPlannerCard(state: state, zone: zone, preferences: preferences,
+                                    scenarioDeparture: scenarioDeparture, solar: scenarioSolar) { plan in
+                if onOpenPlanner == nil { solarSection(plan: plan) }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                cardContent
+                if let scenarioDeparture {
+                    DepartureScenarioView(state: state, departure: scenarioDeparture,
+                                          prices: priceSeries, currency: resolvedCurrencySymbol, solar: scenarioSolar) { window, power in
+                        guard let cap = demandCapKw else { return true }
+                        return demandPeaks?.fits(window, chargerKw: power, capKw: cap) == true
+                    }
+                    .padding(.horizontal, HisingenTheme.cardPadding)
+                }
+            }
             // Crossing the charge threshold in either direction must animate
             // the card's own insertion/removal, not snap it.
             .animation(cardChangeAnimation, value: neededEnergyKwh > 0.5)
@@ -128,18 +179,13 @@ struct ChargingPlannerCard: View {
                 demandPeaks = peaks
             }
             .task(id: plannerTaskID) {
-                let array = preferences.solarArray
-                async let solar = Self.solarOutcome(for: state, preferences: preferences, array: array)
                 async let carbon = Self.gridCarbon(preferences: preferences, zone: zone)
                 let answer = await provider.resolve(zone: zone)
-                let outcome = await solar
                 let reading = await carbon
                 guard !Task.isCancelled else { return }
                 points = answer.points
                 fetchedAt = answer.fetchedAt
                 resolved = answer
-                solarOutcome = outcome
-                forecastArray = array
                 gridCarbon = reading
                 hasLoaded = true
             }
@@ -171,11 +217,9 @@ struct ChargingPlannerCard: View {
         }
     }
 
-    /// The end of tomorrow on the price calendar. The price chart reaches it once tomorrow's prices
-    /// are published, about 14:15; the forecast already covers it, so the solar chart always shows
-    /// tomorrow's sun and does not stop at tonight's midnight while prices are still pending.
-    private static func solarOutlookEnd(after now: Date) -> Date {
-        let calendar = ElectricityPriceService.stockholmCalendar
+    private static func solarOutlookEnd(after now: Date, zone: TimeZone) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
         return calendar.date(byAdding: .day, value: 2, to: calendar.startOfDay(for: now))
             ?? now.addingTimeInterval(2 * 86_400)
     }
@@ -210,19 +254,9 @@ struct ChargingPlannerCard: View {
 
     @ViewBuilder
     private var cardContent: some View {
-        if neededEnergyKwh > 0.5 {
+        if neededEnergyKwh > 0.5 || onOpenPlanner == nil {
             plannerBody
                 .transition(plannerTransition)
-        } else if let homeCharging, showsHome || showsSolarAdvice {
-            // At the charge limit there is nothing for this Mac to plan, but a plan Home Assistant
-            // already runs, or one the reader wants to set, stays reachable.
-            Card {
-                VStack(alignment: .leading, spacing: 10) {
-                    CardHeader(symbol: "chart.bar", title: L10n.text("Charging Planner"), color: HisingenTheme.semanticWarning)
-                    if showsHome { HomePlannerSection(state: state, model: homeCharging) }
-                    solarAdvice
-                }
-            }
         }
     }
 
@@ -251,9 +285,7 @@ struct ChargingPlannerCard: View {
         return currentPlace == place ? solarOutcome : nil
     }
 
-    /// Grid-side energy still missing to reach the charge limit (losses included). At or
-    /// above the limit there is nothing to plan, so the card disappears entirely rather
-    /// than rendering an empty placeholder.
+    /// Grid energy needed to reach the charge limit, including losses.
     private var neededEnergyKwh: Double {
         ChargingPlannerSupport.neededEnergyKwh(
             batteryPercentage: state.energy.batteryPercentage,
@@ -309,13 +341,12 @@ struct ChargingPlannerCard: View {
                             .hisType(.label, weight: .semibold)
                             .foregroundStyle(model.savings > 0 ? HisingenTheme.ink : HisingenTheme.inkMuted)
                             .hisTelemetryValue(model.savingsLine, reduceMotion: reduceMotion)
-                        PriceCurveView(points: priceSeries, plan: plan, currencySymbol: resolvedCurrencySymbol,
-                                       granularity: basis.granularity,
-                                       caption: basis.chartCaption,
-                                       expectedEnd: ElectricityPriceService.requiredCoverageEnd(after: Date()))
                         }
                     }
                     .transition(plannerTransition)
+                } else if neededEnergyKwh <= 0.5, let current = ChargingPlanner.currentPrice(prices: priceSeries, at: Date()) {
+                    KVRow(L10n.text("Current price"), L10n.format("%@/kWh",
+                          Format.currency(current, symbol: resolvedCurrencySymbol, decimals: 3)))
                 } else if !hasLoaded && points.isEmpty {
                     HStack(spacing: 6) {
                         Image(systemName: "arrow.triangle.2.circlepath")
@@ -333,17 +364,12 @@ struct ChargingPlannerCard: View {
                 }
 
                 if onOpenPlanner == nil {
-                    if case .forecast(let forecast, let place) = solarOutcome {
-                        SolarForecastLine(
-                            forecast: forecast, place: place, plan: plan, array: preferences.solarArray, chargerKw: plannerPowerKw,
-                            outlookEnd: Self.solarOutlookEnd(after: Date()),
-                            places: solarPlaces, onSelectPlace: selectSolarPlace
-                        )
-                        .transition(plannerTransition)
-                    } else if let solarOutcome {
-                        SolarForecastStatusLine(outcome: solarOutcome)
-                            .transition(plannerTransition)
-                    }
+                    let calendar = basis == .fixed ? Calendar.current : resolved?.calendar ?? ElectricityPriceService.stockholmCalendar
+                    PriceCurveView(points: priceSeries, plan: plan, currencySymbol: resolvedCurrencySymbol,
+                                   granularity: basis.granularity, caption: basis.chartCaption,
+                                   expectedEnd: ElectricityPriceService.requiredCoverageEnd(after: Date(), calendar: calendar),
+                                   calendar: calendar)
+                    solarSection(plan: plan)
                     solarAdvice
                     if let gridCarbon {
                         KVRow(

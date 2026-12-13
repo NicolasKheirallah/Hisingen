@@ -104,6 +104,12 @@ final class PreferencesStore {
         ("dismissed_software_events_v1", .readerAuthored, { d, key, vin in
             removeDictionaryEntry(key, vin: vin, from: d)
         }),
+        ("vehicle_log_filters_v1", .readerAuthored, { d, key, vin in
+            removeDictionaryEntry(key, vin: vin, from: d)
+        }),
+        ("vehicle_now_controls_v1", .readerAuthored, { d, key, vin in
+            removeDictionaryEntry(key, vin: vin, from: d)
+        }),
         ("vehicle_themes_v1", .readerAuthored, { d, key, vin in
             removeDictionaryEntry(key, vin: vin, from: d)
         }),

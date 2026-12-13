@@ -36,7 +36,7 @@ struct SettingsVehicleDataCard: View {
                     row(.vehicleIdentity, symbol: "car.side", title: "Vehicle Identity", detail: "Model, year, license plate & VIN")
                     row(.ownerGreeting, symbol: "person.text.rectangle", title: "Owner Greeting", detail: L10n.format("Show the %@ ID first name", brandName), isSupported: !isVolvo, badgeText: isVolvo ? "N/A on Volvo" : nil)
                     row(.vehicleImage, symbol: "photo.artframe", title: "Studio Vehicle Image", detail: L10n.format("Render high-resolution %@ visual", brandName))
-                    row(.vehicleAvailability, symbol: "antenna.radiowaves.left.and.right", title: "Vehicle Availability", detail: "Show online state and command availability")
+                    row(.vehicleAvailability, symbol: "antenna.radiowaves.left.and.right", title: "Vehicle Availability", detail: "Show connection status and available commands")
                 }
 
                 subsectionHeader("Charging & Energy")
@@ -44,7 +44,7 @@ struct SettingsVehicleDataCard: View {
                     row(.chargingDetails, symbol: "powerplug", title: "Charging Telemetry", detail: "Power, voltage, current & completion time")
                     row(.chargingSchedule, symbol: "calendar.badge.clock", title: "Charging Schedules", detail: "Show charging windows and departure times", isSupported: !isVolvo, badgeText: isVolvo ? "Deprecated in API v2" : nil)
                     row(.chargeLocations, symbol: "mappin.and.ellipse", title: "Saved Charge Locations", detail: "Places saved on the car, with their schedules and current limits", isSupported: !isVolvo, badgeText: isVolvo ? "N/A on Volvo" : nil)
-                    row(.batteryDiagnostics, symbol: "batteryblock", title: "Battery Diagnostics", detail: "Battery state, module health & energy usage")
+                    row(.batteryDiagnostics, symbol: "batteryblock", title: "Battery Diagnostics", detail: "Battery status, module health and energy use")
                 }
 
                 subsectionHeader("Status & Security")

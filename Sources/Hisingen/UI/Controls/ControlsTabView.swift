@@ -13,6 +13,7 @@ struct ControlsTabView: View {
     var imageCache: CarImageCache = .shared
     let onRemoteCommand: (RemoteCommand) -> Void
     var onRefresh: () -> Void = {}
+    var refreshStatus = PanelRefreshStatus()
     /// Receipts for commands that are still awaiting confirmation, timed out, or were confirmed.
     ///
     /// The Vehicle tab has always shown these; the Controls tab did not, so the tab that issues
@@ -38,6 +39,16 @@ struct ControlsTabView: View {
     @Environment(\.preferencesStore) private var preferences
     @Environment(\.homeCharging) private var homeCharging
     @State private var preferencesRevision = 0
+    @State private var checkedDeparture: Date?
+    @State private var fallbackDeparture = Date().addingTimeInterval(3_600)
+
+    private var scenarioDeparture: Binding<Date> {
+        Binding(get: {
+            checkedDeparture ?? PlanTimeline.entries(for: state).first { $0.schedule.kind == .departure }?.next
+                ?? fallbackDeparture
+        }, set: { checkedDeparture = $0 })
+    }
+
     @State private var selectedChargeLocationID: String?
     @State private var showScheduleEditor = false
     @State private var scheduleEditorKind: ScheduleKind = .climate
@@ -189,6 +200,10 @@ struct ControlsTabView: View {
         let receiptsLead = !layout.includesNewItems && items.first == .vehicleReceipts
         return ScrollViewReader { proxy in
             planContent(controls: controls, items: items, receiptsLead: receiptsLead)
+                .onChange(of: state.identity.vin) { _, _ in
+                    checkedDeparture = nil
+                    fallbackDeparture = Date().addingTimeInterval(3_600)
+                }
                 .onChange(of: initialSection, initial: true) { _, section in
                     guard let section else { return }
                     Task { @MainActor in
@@ -251,9 +266,18 @@ struct ControlsTabView: View {
     private var scheduleOverview: some View {
         VStack(alignment: .leading, spacing: 20) {
             if state.powertrain.hasElectricRange {
-                PlanDeparture(state: state)
+                PlanDeparture(state: state, onRefresh: onRefresh, refreshStatus: refreshStatus,
+                              fallbackDeparture: $fallbackDeparture,
+                              checkedDeparture: $checkedDeparture)
+                    .id(state.identity.vin)
             }
-            PlanDayTimeline(state: state)
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                if let homeCharging {
+                    PairedPlanTimeline(state: state, now: context.date, model: homeCharging)
+                } else {
+                    PlanDayTimeline(state: state, now: context.date)
+                }
+            }
             PlanTimeline(
                 state: state, canEdit: canEdit, onEdit: editSchedule,
                 onAdd: addScheduleAction, canDelete: canDelete, onDelete: deleteSchedule,
@@ -304,7 +328,8 @@ struct ControlsTabView: View {
 
     private var planner: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ChargingPlannerCard(state: state, showsHomePlan: false)
+            ChargingPlannerCard(state: state, showsHomePlan: false, scenarioDeparture: scenarioDeparture)
+                .id(state.identity.vin)
             if let onNavigateToSettings {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 10) { plannerLinks(navigate: onNavigateToSettings) }

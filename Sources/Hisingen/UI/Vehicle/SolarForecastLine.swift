@@ -5,6 +5,10 @@ import SwiftUI
 
 /// The arithmetic and wording behind the solar chart, kept apart from the view so it can be tested.
 enum SolarForecastChart {
+    nonisolated static func point(at date: Date, in points: [SolarForecastPoint]) -> SolarForecastPoint? {
+        points.first { $0.start <= date && date < $0.end }
+    }
+
     /// Value-axis range and gridlines in W/m². The bars start at zero so their heights compare
     /// honestly. The top is the strongest hour with a little headroom, but never below 100 W/m²,
     /// so a dull winter day reads as dull and not as a full-height chart of noise.
@@ -76,7 +80,7 @@ struct SolarForecastLine: View {
     var body: some View {
         if let peak, let first = points.first, let last = points.last {
             let selected = scrubDate.flatMap {
-                HistoryInsights.nearest(to: $0, in: points, timestamp: \.midpoint)
+                SolarForecastChart.point(at: $0, in: points)
             }
             let axis = SolarForecastChart.axis(peak: peak.wattsPerSquareMeter)
             let summary = L10n.format("Peak %@ · %@", wattsText(peak.wattsPerSquareMeter), rangeText(peak))
@@ -181,6 +185,8 @@ struct SolarForecastLine: View {
                     yEnd: .value(L10n.text("Solar forecast"), point.wattsPerSquareMeter)
                 )
                 .foregroundStyle(barColor(for: point, selected: selected))
+                .accessibilityLabel(Text(readout(for: point)))
+                .accessibilityValue(Text(verbatim: ""))
             }
             if now > domainStart && now < domainEnd {
                 RuleMark(x: .value("Now", now))

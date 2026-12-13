@@ -33,6 +33,15 @@ struct HouseLoadRows: View {
         if let production = share.productionKwh {
             KVRow(L10n.text("House Production"), Format.energyKwh(production, decimals: 0), symbol: "sun.max",
                   info: L10n.text("Hourly production Tibber reported for the home's production meter over the same period. A home without a production metering point reports none, and the row is left out."))
+            KVRow(L10n.text("Recording Coverage"), "\(share.productionHours) / \(share.hours)")
+            if let simultaneous = share.productionInChargingHours {
+                KVRow(L10n.text("Production in charging hours"), Format.energyKwh(simultaneous))
+                Text(L10n.format("%d of %d charging hours metered. The meter cannot tell how much went to the car.",
+                                 share.chargingHoursWithProductionReading, share.chargingHours))
+                    .hisType(.label)
+                    .foregroundStyle(HisingenTheme.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         KVRow(L10n.text("Car at Home"), Format.energyKwh(share.carKwh, decimals: 0), symbol: "car")
         KVRow(L10n.text("Rest of the House"), Format.energyKwh(share.restKwh, decimals: 0), symbol: "house")

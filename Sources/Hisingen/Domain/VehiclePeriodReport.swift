@@ -18,6 +18,25 @@ struct PeriodReportCharge: Equatable, Sendable {
     let startedAt: Date
     let energyKwh: Double
     let cost: Double?
+
+    static func recorded(_ session: HistoricalChargingSession, policy: ElectricityRatePolicy,
+                         currency: String, market: MarketCountry) -> Self {
+        let amount = session.recordedCostAndCurrency(policy: policy, fallbackCurrency: nil)
+        let measured = session.manualCost == nil && session.wallbox?.cost != nil
+        let code = (measured ? session.wallbox?.currency : session.currencySymbol)?
+            .trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let expected = currency.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let matches: Bool
+        if chargingCurrency(currency) == "kr" {
+            let kr = market == .sweden ? "SEK" : "KR"
+            matches = code.map { ($0 == "KR" ? kr : $0) == (expected == "KR" ? kr : expected) } ?? false
+        } else {
+            matches = amount?.currency != nil && amount?.currency == chargingCurrency(currency)
+        }
+        let energy = session.wallbox.flatMap { $0.energyKwh.isFinite && $0.energyKwh > 0 ? $0.energyKwh : nil }
+        return Self(startedAt: session.startedAt, energyKwh: energy ?? session.energyDeliveredKwh,
+                    cost: matches ? amount.flatMap { $0.amount.isFinite ? $0.amount : nil } : nil)
+    }
 }
 
 /// The plain values a period report is built from. The History card and the recurring-report
@@ -39,15 +58,59 @@ struct PeriodReportInput: Equatable, Sendable {
     var distanceUnit: DistanceUnit
     var generatedAt: Date
     var redacted: Bool
+    var incompleteHistory = false
 
     var distanceKm: Double { trips.reduce(0) { $0 + $1.distanceKm } }
+    var distanceText: String {
+        trips.isEmpty ? L10n.text("Not reported") : Format.distance(km: distanceKm, decimals: 1, unit: distanceUnit)
+    }
     var tripEnergyKwh: Double { trips.compactMap(\.energyKwh).reduce(0, +) }
     var tripCost: Double { trips.compactMap(\.cost).reduce(0, +) }
     var tripCostCoverage: Int { trips.filter { $0.cost != nil }.count }
     var chargingEnergyKwh: Double { charges.reduce(0) { $0 + $1.energyKwh } }
     var chargingCost: Double { charges.compactMap(\.cost).reduce(0, +) }
     var chargingCostCoverage: Int { charges.filter { $0.cost != nil }.count }
-    var maintenanceCost: Double { maintenance.compactMap(\.cost).reduce(0, +) }
+    var maintenanceCost: Double { maintenance.filter { $0.kind != .insurance }.compactMap(\.cost).reduce(0, +) }
+    var insuranceCost: Double? {
+        let payments = maintenance.filter { $0.kind == .insurance }.compactMap(\.cost)
+        return payments.isEmpty ? nil : payments.reduce(0, +)
+    }
+
+    var pricedEntries: Int { chargingCostCoverage + maintenance.compactMap(\.cost).count }
+    var costEntries: Int { charges.count + maintenance.count }
+
+    var ownershipSubtotal: Double? {
+        guard pricedEntries > 0 || depreciation != nil else { return nil }
+        return chargingCost + maintenanceCost + (insuranceCost ?? 0) + (depreciation?.periodLoss ?? 0)
+    }
+
+    var costPerHundred: Double? {
+        guard !incompleteHistory, let subtotal = ownershipSubtotal, pricedEntries == costEntries, !charges.isEmpty else { return nil }
+        let distance = distanceUnit == .miles ? distanceKm * UnitConversion.kilometersPerMile : distanceKm
+        return distance > 0 ? subtotal * 100 / distance : nil
+    }
+
+    var ownershipRows: [(label: String, value: String)] {
+        func amount(_ cost: Double?) -> String {
+            cost.map { Format.currency($0, symbol: currencySymbol) } ?? L10n.text("Not reported")
+        }
+        let service = maintenance.contains { $0.kind != .insurance && $0.cost != nil }
+        var rows = [
+            (L10n.text("Charging Cost"), amount(chargingCostCoverage > 0 ? chargingCost : nil)),
+            (L10n.text("Maintenance"), amount(service ? maintenanceCost : nil)),
+            (L10n.text("Insurance"), amount(insuranceCost)),
+            (L10n.text("Depreciation"), amount(depreciation?.periodLoss))
+        ]
+        if costEntries > 0 {
+            rows.append((L10n.text("Entries with costs"), "\(pricedEntries) / \(costEntries)"))
+        }
+        rows.append((L10n.text("Known subtotal"), amount(ownershipSubtotal)))
+        if let costPerHundred {
+            rows.append((distanceUnit == .miles ? L10n.text("Cost per 100 mi") : L10n.text("Cost per 100 km"),
+                         amount(costPerHundred)))
+        }
+        return rows
+    }
     var odometerKm: Int? {
         guard let start = odometerStartKm, let end = odometerEndKm, end >= start else { return nil }
         return end - start
@@ -64,7 +127,8 @@ struct PeriodReportInput: Equatable, Sendable {
 enum VehiclePeriodReport {
     // MARK: - Text
 
-    static func text(_ input: PeriodReportInput) -> String {
+    static func text(_ input: PeriodReportInput, redact: Bool = false) -> String {
+        let privateReport = input.redacted || redact
         var lines: [String] = []
         func row(_ key: String, _ value: String?) {
             guard let value, !value.isEmpty else { return }
@@ -78,26 +142,25 @@ enum VehiclePeriodReport {
 
         lines.append(L10n.text("Period Report"))
         lines.append(String(repeating: "=", count: 44))
-        row(L10n.text("Vehicle"), input.vehicleName)
-        row(L10n.text("VIN"), input.redacted
+        if !privateReport { row(L10n.text("Vehicle"), input.vehicleName) }
+        row(L10n.text("VIN"), privateReport
             ? VehicleReportBuilder.maskedVIN(input.vin) : input.vin)
         row(L10n.text("Period"), L10n.format("%@ (%@)", input.period.titleText(), input.period.cadence.title))
         row(L10n.text("Generated"), Format.dateTimeFormatter.string(from: input.generatedAt))
 
+        if input.incompleteHistory { lines.append(L10n.text("Incomplete history")) }
         heading(L10n.text("Totals"))
-        row(L10n.text("Distance"), Format.distance(km: input.distanceKm, decimals: 1, unit: input.distanceUnit))
+        row(L10n.text("Distance"), input.distanceText)
         if let odometer = input.odometerKm {
             row(L10n.text("Odometer Covered"), Format.distance(km: odometer, grouped: true, unit: input.distanceUnit))
         }
-        row(L10n.text("Energy Used"), Format.energyKwh(input.chargingEnergyKwh))
+        row(L10n.text("Energy Delivered"), input.charges.isEmpty ? nil : Format.energyKwh(input.chargingEnergyKwh))
         row(L10n.text("Trips"), "\(input.trips.count)")
         row(L10n.text("Charges"), "\(input.charges.count)")
         row(L10n.text("Estimated Trip Cost"),
             input.tripCostCoverage > 0 ? Format.currency(input.tripCost, symbol: input.currencySymbol) : nil)
-        row(L10n.text("Charging Cost"),
-            input.chargingCostCoverage > 0 ? Format.currency(input.chargingCost, symbol: input.currencySymbol) : nil)
-        row(L10n.text("Maintenance"), input.maintenance.isEmpty ? nil
-            : Format.currency(input.maintenanceCost, symbol: input.currencySymbol))
+        heading(L10n.text("Ownership costs"))
+        for item in input.ownershipRows { row(item.label, item.value) }
 
         if let depreciation = input.depreciation {
             heading(L10n.text("Depreciation"))
@@ -132,12 +195,10 @@ enum VehiclePeriodReport {
             lines.append(L10n.text("No maintenance entries in this period."))
         } else {
             for entry in input.maintenance {
-                lines.append(maintenanceLine(entry, input: input))
+                lines.append(maintenanceLine(entry, input: input, redacted: privateReport))
             }
         }
 
-        lines.append("")
-        lines.append(L10n.text("Costs are estimates from your electricity rate; depreciation is arithmetic on the figures you entered."))
         return lines.joined(separator: "\n")
     }
 
@@ -183,7 +244,7 @@ enum VehiclePeriodReport {
                 csvNumber(entry.cost, 2),
                 input.currencySymbol,
                 entry.kind.rawValue,
-                entry.title,
+                input.redacted ? "" : entry.title,
                 entry.odometerKm.map(String.init) ?? ""
             ]))
         }
@@ -194,12 +255,22 @@ enum VehiclePeriodReport {
 
     /// The one line a recurring report puts in a banner: the three figures a reader acts on.
     static func summaryText(_ input: PeriodReportInput) -> String {
-        L10n.format(
-            "%@ driven · %@ energy used · %@ estimated cost",
-            Format.distance(km: input.distanceKm, decimals: 0, unit: input.distanceUnit),
-            Format.energyKwh(input.chargingEnergyKwh),
-            Format.currency(input.tripCost + input.chargingCost, symbol: input.currencySymbol)
-        )
+        if input.incompleteHistory { return L10n.text("Incomplete history") }
+        var parts: [String] = []
+        if !input.trips.isEmpty {
+            parts.append(Format.distance(km: input.distanceKm, decimals: 0, unit: input.distanceUnit))
+        }
+        if !input.charges.isEmpty {
+            parts.append(L10n.format("%@ charged", Format.energyKwh(input.chargingEnergyKwh)))
+        }
+        if let subtotal = input.ownershipSubtotal {
+            parts.append(L10n.format("%@ · %@", L10n.text("Known subtotal"),
+                                     Format.currency(subtotal, symbol: input.currencySymbol)))
+        } else if input.tripCostCoverage > 0 {
+            parts.append(L10n.format("%@ · %@", L10n.text("Estimated Trip Cost"),
+                                     Format.currency(input.tripCost, symbol: input.currencySymbol)))
+        }
+        return parts.isEmpty ? L10n.text("Not reported") : parts.joined(separator: " · ")
     }
 
     static func fileName(_ input: PeriodReportInput) -> String {
@@ -228,8 +299,9 @@ enum VehiclePeriodReport {
         return "• " + parts.joined(separator: " · ")
     }
 
-    private static func maintenanceLine(_ entry: MaintenanceEntry, input: PeriodReportInput) -> String {
-        var parts = [Format.shortDate(date: entry.date), entry.kind.title, entry.title]
+    private static func maintenanceLine(_ entry: MaintenanceEntry, input: PeriodReportInput, redacted: Bool) -> String {
+        var parts = [Format.shortDate(date: entry.date), entry.kind.title]
+        if !redacted { parts.append(entry.title) }
         if let odometer = entry.odometerKm {
             parts.append(Format.distance(km: odometer, grouped: true, unit: input.distanceUnit))
         }

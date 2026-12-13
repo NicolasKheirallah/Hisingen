@@ -34,6 +34,10 @@ struct HouseLoadShare: Equatable, Sendable {
     /// What the home's production meter reported in the same hours, added up. `nil` unless the home
     /// reports production, so a house without a production metering point never sees the row.
     var productionKwh: Double? = nil
+    var productionHours = 0
+    var productionInChargingHours: Double?
+    var chargingHoursWithProductionReading = 0
+    var chargingHours = 0
 
     var restKwh: Double { max(0, houseKwh - carKwh) }
     /// The car's part of the house total, 0 to 1.
@@ -51,10 +55,10 @@ enum HouseLoad {
     /// With a grid tariff, each hour's cost gets that hour's transfer fee added, because Tibber's billed
     /// cost leaves the grid fee out.
     static func share(hours: [TibberConsumptionHour], sessions: [HistoricalChargingSession],
-                      gridTariff: GridTariff? = nil) -> HouseLoadShare? {
+                      gridTariff: GridTariff? = nil, production: [TibberProductionHour] = []) -> HouseLoadShare? {
         let tariff = gridTariff.flatMap { $0.hasFee ? $0 : nil }
         let spans: [(start: Date, end: Date, kwh: Double)] = sessions.compactMap { session in
-            guard let wallbox = session.wallbox, wallbox.energyKwh > 0 else { return nil }
+            guard session.place == .home, let wallbox = session.wallbox, wallbox.energyKwh.isFinite, wallbox.energyKwh > 0 else { return nil }
             let start = wallbox.startedAt ?? session.startedAt
             let end = wallbox.endedAt ?? session.endedAt ?? wallbox.measuredAt
             guard end > start else { return nil }
@@ -63,6 +67,12 @@ enum HouseLoad {
         let metered = hours.filter { $0.end > $0.start && $0.kwh.isFinite && $0.kwh >= 0 }
         guard let first = metered.map(\.start).min(), let last = metered.map(\.end).max() else { return nil }
 
+        let generated = Dictionary(grouping: production, by: \.start)
+        var productionHours = 0
+        var productionKwh = 0.0
+        var chargingHours = 0
+        var matchedHours = 0
+        var matchedKwh = 0.0
         var houseKwh = 0.0
         var carKwh = 0.0
         var cappedKwh = 0.0
@@ -81,6 +91,16 @@ enum HouseLoad {
                 guard overlap > 0 else { continue }
                 inHour += span.kwh * overlap / span.end.timeIntervalSince(span.start)
                 contributing.insert(index)
+            }
+            if inHour > 0 { chargingHours += 1 }
+            if let readings = generated[hour.start], readings.count == 1, let reading = readings.first,
+               reading.end == hour.end, reading.kwh.isFinite, reading.kwh >= 0 {
+                productionHours += 1
+                productionKwh += reading.kwh
+                if inHour > 0 {
+                    matchedHours += 1
+                    matchedKwh += reading.kwh
+                }
             }
             let counted = min(inHour, hour.kwh)
             carKwh += counted
@@ -102,6 +122,10 @@ enum HouseLoad {
                               houseCost: priced ? houseCost : nil,
                               carCost: priced && carCostKnown ? carCost : nil,
                               currency: priced ? currencies.first : nil,
-                              includesGridFee: priced && tariff != nil)
+                              includesGridFee: priced && tariff != nil,
+                              productionKwh: productionHours > 0 ? productionKwh : nil,
+                              productionHours: productionHours,
+                              productionInChargingHours: matchedHours > 0 ? matchedKwh : nil,
+                              chargingHoursWithProductionReading: matchedHours, chargingHours: chargingHours)
     }
 }

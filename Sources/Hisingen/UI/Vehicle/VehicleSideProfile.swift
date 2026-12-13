@@ -77,11 +77,18 @@ private struct VehicleOutlineBaseImage: View {
 
     var body: some View {
         if let svgImage = VehicleOutlineImageProvider.shared.image(for: spec) {
-            Image(nsImage: svgImage)
+            let outline = Image(nsImage: svgImage)
                 .resizable()
                 .renderingMode(.template)
                 .foregroundStyle(instrumentAppearance ? HisingenTheme.ink : HisingenTheme.ink.opacity(0.85))
                 .frame(width: og.imageWidth, height: og.imageHeight)
+            outline
+                .overlay {
+                    if instrumentAppearance {
+                        // Reinforce subpixel strokes after the template scales down.
+                        outline.accessibilityHidden(true)
+                    }
+                }
                 .position(x: og.originX + og.imageWidth / 2,
                           y: og.originY + og.imageHeight / 2)
         } else {

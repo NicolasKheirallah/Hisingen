@@ -77,11 +77,14 @@ struct MaintenanceLogAndOwnershipTests {
         #expect(stored.last?.notes == "Oil and filters")
         #expect(stored.last?.odometerKm == 40_000)
 
-        database.deleteMaintenanceEntry(id: older.id, vin: vin)
+        #expect(database.deleteMaintenanceEntry(id: older.id, vin: vin))
+        #expect(!database.deleteMaintenanceEntry(id: older.id, vin: vin))
+        let unavailable = VehicleDatabase(database: .unavailable(path: ":test-unavailable:"))
+        #expect(!unavailable.deleteMaintenanceEntry(id: newer.id, vin: vin))
         #expect(database.maintenanceEntries(for: vin).map(\.id) == [newer.id])
 
         // Deleting with the wrong VIN leaves the row alone: the pair is the identity.
-        database.deleteMaintenanceEntry(id: newer.id, vin: "SOMEONEELSE")
+        #expect(!database.deleteMaintenanceEntry(id: newer.id, vin: "SOMEONEELSE"))
         #expect(database.maintenanceEntries(for: vin).count == 1)
     }
 
@@ -153,6 +156,9 @@ struct MaintenanceLogAndOwnershipTests {
         #expect(database.addMaintenanceEntry(MaintenanceEntry(
             vin: vin, date: periodStart.addingTimeInterval(86_400), odometerKm: 41_000,
             kind: .service, title: "Service", notes: nil, cost: 2_500)) != nil)
+        #expect(database.addMaintenanceEntry(MaintenanceEntry(
+            vin: vin, date: periodStart.addingTimeInterval(2 * 86_400), odometerKm: nil,
+            kind: .insurance, title: "Premium", notes: nil, cost: 450)) != nil)
         // Outside the window: it must not leak into this report.
         #expect(database.addMaintenanceEntry(MaintenanceEntry(
             vin: vin, date: periodStart.addingTimeInterval(-5 * 86_400), odometerKm: 40_000,
@@ -163,7 +169,9 @@ struct MaintenanceLogAndOwnershipTests {
         let report = await workspace.periodReport(
             vin: vin, vehicleName: "Polestar 2", period: period, redacted: false)
 
-        #expect(report.maintenance.map(\.title) == ["Service"])
+        #expect(Set(report.maintenance.map(\.title)) == ["Service", "Premium"])
+        #expect(report.insuranceCost == 450)
+        #expect(report.ownershipSubtotal == 2_950 + (report.depreciation?.periodLoss ?? 0))
         #expect(report.maintenanceCost == 2_500)
         #expect(report.depreciation != nil)
         #expect(report.depreciationBasis?.isEmpty == false)

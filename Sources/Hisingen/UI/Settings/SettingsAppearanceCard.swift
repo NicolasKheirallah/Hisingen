@@ -141,18 +141,18 @@ struct SettingsAppearanceCard: View {
                 if group == nil || group == .vehicle {
                     let availableAngles = availableRenderAngles
                     vehicleImageSection(availableAngles: availableAngles, supportsMultipleAngles: availableAngles.count > 1)
-                    nowReadingsSection
+                    nowReadingsSection.settingsMatch(L10n.text("First reading"))
                     vehicleLabels
                 }
                 if group == nil || group == .menuBar {
-                    menuBarSection
+                    menuBarSection.settingsMatch(L10n.text("Menu bar display"))
                 }
                 if group == nil || group == .panel {
-                    panelCloseRow
-                    floatingChargingPanelRow
-                    panelSizeSection
+                    panelCloseRow.settingsMatch(L10n.text("Panel auto-close"))
+                    floatingChargingPanelRow.settingsMatch(L10n.text("Floating Charging Panel"))
+                    panelSizeSection.settingsMatch(L10n.text("Panel Size"))
                     Divider().opacity(HisingenTheme.dividerOpacity)
-                    contentDensitySection
+                    contentDensitySection.settingsMatch(L10n.text("Content Density"))
                 }
             }
         }

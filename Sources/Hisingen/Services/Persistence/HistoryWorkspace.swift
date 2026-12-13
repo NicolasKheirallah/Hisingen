@@ -167,8 +167,10 @@ final class HistoryWorkspace {
         )
     }
 
-    func setSessionNote(_ note: String, sessionID: String, vin: String) {
-        database.history.setSessionNote(note, sessionID: sessionID, vin: vin)
+    @discardableResult
+    func setSessionNote(_ note: String, sessionID: String, vin: String) -> Bool {
+        guard database.storageAvailable else { return false }
+        return database.history.setSessionNote(note, sessionID: sessionID, vin: vin)
     }
 
     func deleteFuelEntry(id: Int64) {
@@ -322,7 +324,8 @@ extension HistoryWorkspace {
         database.addMaintenanceEntry(entry)
     }
 
-    func deleteMaintenanceEntry(id: String, vin: String) {
+    @discardableResult
+    func deleteMaintenanceEntry(id: String, vin: String) -> Bool {
         database.deleteMaintenanceEntry(id: id, vin: vin)
     }
 
@@ -352,6 +355,7 @@ extension HistoryWorkspace {
     ) async -> PeriodReportInput {
         let policy = preferences.electricityRatePolicy
         let fallbackPricePerKwh = preferences.electricityPricePerKwh
+        let market = preferences.marketCountry
         let currencySymbol = preferences.currencySymbol
         let distanceUnit = preferences.distanceUnit
         let spotAverage = policy.isAutomatic
@@ -360,16 +364,20 @@ extension HistoryWorkspace {
                 over: period)
             : nil
         let database = database
-        let upperBound = max(period.start, period.end.addingTimeInterval(-1))
-        let range = ClosedRange(uncheckedBounds: (lower: period.start, upper: upperBound))
 
         return await Task.detached(priority: .userInitiated) {
-            let snapshot = database.history.dashboard(
-                vin: vin, range: range, rowCap: 4_000, tripLimit: 4_000, chargingCapacity: 0)
+            // Include adjacent samples so a drive crossing midnight belongs to the day it ends.
+            let records = database.history.recentTelemetry(
+                for: vin, limit: 100_001, since: period.start.addingTimeInterval(-86_400),
+                before: period.end.addingTimeInterval(86_400))
+            let journeys = TripSegmentation.trips(
+                from: Array(records.reversed()), vin: vin, limit: records.count, includeReconciledGaps: true)
+            let sessions = database.charging.recentChargingSessions(
+                for: vin, limit: 10_001, since: period.start, before: period.end)
             let price = ReportPricing.retailPricePerKwh(
                 policy: policy, fallbackPricePerKwh: fallbackPricePerKwh,
                 averageSpotSekPerKwh: spotAverage)
-            let trips = snapshot.trips.map { trip -> PeriodReportTrip in
+            let trips = journeys.filter { period.contains($0.endedAt) }.map { trip -> PeriodReportTrip in
                 let energy = TripCost.energyKwh(
                     distanceKm: trip.distanceKm, consumptionKwhPer100Km: trip.averageConsumption)
                 return PeriodReportTrip(
@@ -379,15 +387,10 @@ extension HistoryWorkspace {
                     cost: TripCost.cost(energyKwh: energy, pricePerKwh: price.price),
                     priceUsedFallback: price.usedFallback)
             }
-            let charges = snapshot.chargingSessions.map { session in
-                let price = session.resolvedCostAndCurrency(
-                    policy: policy, fallbackPricePerKwh: fallbackPricePerKwh, fallbackCurrency: currencySymbol)
-                return PeriodReportCharge(
-                    startedAt: session.startedAt,
-                    energyKwh: session.energyDeliveredKwh,
-                    cost: price.currency == chargingCurrency(currencySymbol) ? price.amount : nil)
+            let charges = sessions.map {
+                PeriodReportCharge.recorded($0, policy: policy, currency: currencySymbol, market: market)
             }
-            let maintenance = database.maintenanceEntries(for: vin)
+            let maintenance = database.maintenanceEntries(for: vin, limit: Int.max)
                 .filter { period.contains($0.date) }
             let ownership = database.ownership(for: vin)
             let figure = ownership.flatMap {
@@ -409,7 +412,8 @@ extension HistoryWorkspace {
                 currencySymbol: currencySymbol,
                 distanceUnit: distanceUnit,
                 generatedAt: now,
-                redacted: redacted)
+                redacted: redacted,
+                incompleteHistory: !database.storageAvailable || records.count > 100_000 || sessions.count > 10_000)
         }.value
     }
 }

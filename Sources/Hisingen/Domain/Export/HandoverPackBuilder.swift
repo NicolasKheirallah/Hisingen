@@ -64,7 +64,9 @@ enum HandoverPackBuilder {
     static let maintenanceFileName = "maintenance-log.csv"
     static let passportFileName = "factory-passport.csv"
 
-    static func build(_ input: HandoverPackInput) -> HandoverPack {
+    static func build(_ source: HandoverPackInput) -> HandoverPack {
+        var input = source
+        input.maintenance.removeAll { $0.kind == .insurance }
         var files = [
             HandoverPack.File(name: summaryFileName, contents: summaryHTML(input)),
             HandoverPack.File(name: chargingSessionsFileName, contents: chargingSessionsCSV(input)),

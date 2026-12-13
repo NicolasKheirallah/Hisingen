@@ -64,38 +64,38 @@ struct InfoTabView: View {
     @State private var selectedCategory: InfoCategory = .all
 
     enum InfoCategory: String, CaseIterable, Identifiable {
-        case all
-        case specs
-        case battery
-        case status
+        case all, overview, health, access, battery, specs, ownership, diagnostics
 
         var id: String { rawValue }
 
         var title: String {
             switch self {
-            case .all: return L10n.text("All")
-            case .specs: return L10n.text("Specs")
-            case .battery: return L10n.text("Battery")
-            case .status: return L10n.text("Status")
+            case .all: L10n.text("All")
+            case .overview: L10n.text("Overview")
+            case .health: L10n.text("Vehicle Health")
+            case .access: L10n.text("Parking & Access")
+            case .battery: L10n.text("Battery")
+            case .specs: L10n.text("Specs")
+            case .ownership: L10n.text("Service & Protection")
+            case .diagnostics: L10n.text("Diagnostics")
             }
         }
 
         func matches(_ section: InfoSection) -> Bool {
             switch self {
-            case .all:
-                return true
-            case .specs:
-                switch section {
-                case .overview, .factoryBuild, .powertrain, .exterior, .interior, .software, .softwareControls, .connectivity:
-                    return true
-                default:
-                    return false
-                }
-            case .battery:
-                return section == .powertrain || section == .batteryHealth || section == .batteryDiagnostics || section == .chargeLocations
-            case .status:
-                return section == .doors || section == .tyres || section == .fluids || section == .location || section == .weather || section == .trip || section == .airQuality || section == .service || section == .warranty || section == .capabilities || section == .activity || section == .freshness || section == .lockControls || section == .windowControls
+            case .all: true
+            case .overview: [.overview, .weather, .trip, .freshness].contains(section)
+            case .health: [.tyres, .fluids, .batteryHealth, .airQuality, .service].contains(section)
+            case .access: [.doors, .location, .lockControls, .windowControls, .chargeLocations].contains(section)
+            case .battery: [.powertrain, .batteryHealth, .batteryDiagnostics, .chargeLocations].contains(section)
+            case .specs: [.overview, .factoryBuild, .powertrain, .exterior, .interior, .software, .softwareControls, .connectivity].contains(section)
+            case .ownership: [.overview, .service, .warranty, .activity].contains(section)
+            case .diagnostics: [.capabilities, .activity, .freshness, .batteryDiagnostics, .connectivity, .software].contains(section)
             }
+        }
+
+        static func available(for sections: [InfoSection]) -> [Self] {
+            allCases.filter { category in category == .all || sections.contains(where: category.matches) }
         }
     }
 
@@ -315,12 +315,13 @@ struct InfoTabView: View {
 
     var body: some View {
         let allEntries = makeSections()
-        let category = draws(.infoNavBar) ? selectedCategory : .all
+        let options = InfoCategory.available(for: allEntries.map(\.id))
+        let category = draws(.infoNavBar) && options.contains(selectedCategory) ? selectedCategory : .all
         let entries = allEntries.filter { category.matches($0.id) }
         return ScrollViewReader { proxy in
             VStack(spacing: HisingenTheme.sectionSpacing) {
                 if draws(.infoNavBar) {
-                    infoNavBar(proxy: proxy, entries: allEntries)
+                    infoNavBar(proxy: proxy, entries: allEntries, options: options)
                 }
                 ForEach(workflows(for: entries)) { run in
                     VStack(alignment: .leading, spacing: run.sections.count > 1 ? 6 : 0) {
@@ -533,7 +534,7 @@ struct InfoTabView: View {
     /// reading.
     private var showsFreshnessLine: Bool { freshnessNeedsAttention || state.hasOldData() }
 
-    private func infoNavBar(proxy: ScrollViewProxy, entries: [InfoSectionEntry]) -> some View {
+    private func infoNavBar(proxy: ScrollViewProxy, entries: [InfoSectionEntry], options: [InfoCategory]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
         if showsFreshnessLine {
         HStack(spacing: 8) {
@@ -548,16 +549,15 @@ struct InfoTabView: View {
             Text(state.freshness.isCached ? L10n.text("Showing an offline copy") : state.freshnessDescription)
                 .hisType(.caption, weight: freshnessNeedsAttention ? .semibold : .regular)
                 .foregroundStyle(freshnessNeedsAttention ? HisingenTheme.semanticWarning : HisingenTheme.inkMuted)
-                .lineLimit(1)
-                .minimumScaleFactor(0.9)
-                .truncationMode(.middle)
+                .fixedSize(horizontal: false, vertical: true)
                 .hisAnimation(Motion.theme, value: freshnessNeedsAttention)
         }
         }
         HStack(alignment: .bottom, spacing: 12) {
             UnderlineSegments(
-                options: InfoCategory.allCases.map { ($0, $0.title) },
-                selection: $selectedCategory,
+                options: options.map { ($0, $0.title) },
+                selection: Binding(get: { options.contains(selectedCategory) ? selectedCategory : .all },
+                                   set: { selectedCategory = $0 }),
                 accessibilityLabel: L10n.text("Info section category")
             )
             .frame(maxWidth: .infinity, alignment: .leading)
