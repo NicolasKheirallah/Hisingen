@@ -9,8 +9,11 @@ import SwiftUI
 @MainActor
 struct SetupPassView: View {
     let brand: VehicleBrand
+    var modelName: String? = nil
     let onSettingsChanged: (SettingsChange) -> Void
-    let onComplete: () -> Void
+    let onComplete: (SettingsDestination?) -> Void
+
+    @State private var next: SettingsDestination?
 
     @State private var showRemoteConfirmation = false
     @State private var appliedPresetID: String?
@@ -25,10 +28,15 @@ struct SetupPassView: View {
                     Text(L10n.text("Set up Hisingen"))
                         .hisType(.title, weight: .bold)
                         .foregroundStyle(HisingenTheme.ink)
-                    Text(L10n.format("Connected to the %@ account for %@. Pick a starting point. Everything here can be changed later in Settings → Features.",
-                                     brand.displayName,
-                                     preferences.lastVehicleLabel(for: brand)))
-                        .hisType(.caption)
+                    Text(L10n.format("Connected to %@ Account", brand.displayName))
+                        .hisType(.body)
+                    if let modelName, !modelName.isEmpty, !preferences.privacyRedactionEnabled {
+                        Text(modelName)
+                            .hisType(.body, weight: .medium)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text(L10n.text("You can change this later in Settings → Features."))
+                        .hisType(.label)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -85,14 +93,24 @@ struct SetupPassView: View {
                     .staggeredIn(index: 2, hasEntered: hasEntered, reduceMotion: reduceMotion)
                 }
 
+                Picker(L10n.text("Open"), selection: $next) {
+                    Text(L10n.text("Dashboard")).tag(SettingsDestination?.none)
+                    ForEach([SettingsDestination.garage, .general, .menuBar, .notifications, .homeCharging]) { destination in
+                        Text(destination.title).tag(Optional(destination))
+                    }
+                }
+                .pickerStyle(.menu)
+                .hisType(.body)
+
                 Button {
-                    onComplete()
+                    onComplete(next)
                 } label: {
                     Text(L10n.text("Done"))
                         .frame(maxWidth: .infinity, minHeight: 28)
                 }
                 .buttonStyle(.hisProminent)
                 .controlSize(.regular)
+                .keyboardShortcut(.defaultAction)
                 .staggeredIn(index: 3, hasEntered: hasEntered, reduceMotion: reduceMotion)
             }
             .padding(HisingenTheme.sectionSpacing)

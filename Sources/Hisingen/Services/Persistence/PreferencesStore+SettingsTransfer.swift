@@ -22,7 +22,7 @@ extension PreferencesStore {
             "content_density", "custom_panel_size_enabled", "custom_panel_width",
             "custom_panel_height", "wide_card_layout", "panel_close_behavior",
             "car_render_angle", "vehicle_model_badge_position", "registration_badge_position",
-            "now_readings_position", "now_first_reading", "now_quick_controls", "now_limit_step", "custom_themes_v1",
+            "now_readings_position", "now_first_reading", "now_quick_controls", "compact_now_summary", "now_limit_step", "custom_themes_v1",
             "vehicle_label_format", "distance_unit", "temperature_unit", "pressure_unit",
             "fuel_volume_unit", "fuel_economy_unit", "energy_consumption_unit",
             "history_sample_retention_days", "interface_language", AppTimeFormat.storageKey, "tint_menu_bar_icon",

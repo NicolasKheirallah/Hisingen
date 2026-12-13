@@ -5,20 +5,13 @@ import SwiftUI
 struct SettingsDisplayCard: View {
     let binder: PreferenceBinder
 
-    @State private var distanceUnit = DistanceUnit.kilometers
-    @State private var temperatureUnit = TemperatureUnit.celsius
-    @State private var pressureUnit = PressureUnit.kilopascals
-    @State private var fuelVolumeUnit = FuelVolumeUnit.liters
-    @State private var fuelEconomyUnit = FuelEconomyUnit.litersPer100Km
-    @State private var energyConsumptionUnit = EnergyConsumptionUnit.kwhPer100Km
-
-    private var preferences: PreferencesStore { binder.preferences }
+    @State private var confirmingReset = false
 
     var body: some View {
         Card {
             VStack(alignment: .leading, spacing: 12) {
                 CardHeader(symbol: "gearshape", title: L10n.text("Language & Units"), color: HisingenTheme.semanticActive)
-                languageRow
+                languageRow.settingsMatch(L10n.text("Language"))
                 HStack {
                     Text(L10n.text("Time Format")).hisType(.body)
                     Spacer()
@@ -30,20 +23,22 @@ struct SettingsDisplayCard: View {
                     .labelsHidden()
                     .controlSize(.small)
                 }
+                .settingsMatch(L10n.text("Time Format"))
                 unitsSection
                 Divider().opacity(HisingenTheme.dividerOpacity)
-                launchAtLoginRow
+                launchAtLoginRow.settingsMatch(L10n.text("Launch at login"))
                 Divider().opacity(HisingenTheme.dividerOpacity)
-                SettingsHotkeysSection(binder: binder)
+                SettingsHotkeysSection(binder: binder).settingsMatch(L10n.text("Keyboard Shortcuts"))
             }
         }
-        .onAppear {
-            distanceUnit = preferences.distanceUnit
-            temperatureUnit = preferences.temperatureUnit
-            pressureUnit = preferences.pressureUnit
-            fuelVolumeUnit = preferences.fuelVolumeUnit
-            fuelEconomyUnit = preferences.fuelEconomyUnit
-            energyConsumptionUnit = preferences.energyConsumptionUnit
+        .confirmationDialog(L10n.text("Reset measurement units?"), isPresented: $confirmingReset,
+                            titleVisibility: .visible) {
+            Button(L10n.text("Reset"), role: .destructive) {
+                binder.preferences.resetMeasurementUnits()
+                binder.bump()
+                binder.notify(.presentation)
+            }
+            Button(L10n.text("Cancel"), role: .cancel) {}
         }
     }
 
@@ -83,66 +78,36 @@ struct SettingsDisplayCard: View {
 
     @ViewBuilder
     private var unitsSection: some View {
-        settingsGroupHeader("Units")
-
-        unitRow("Distance unit", selection: $distanceUnit, options: DistanceUnit.allCases, label: \.title) { _ in
-            if !preferences.hasExplicitTemperatureUnit {
-                temperatureUnit = distanceUnit == .miles ? .fahrenheit : .celsius
-            }
-            if !preferences.hasExplicitPressureUnit {
-                pressureUnit = distanceUnit == .miles ? .psi : .kilopascals
-            }
-            if !preferences.hasExplicitEnergyConsumptionUnit {
-                energyConsumptionUnit = distanceUnit == .miles ? .milesPerKwh : .kwhPer100Km
-            }
-            preferences.distanceUnit = distanceUnit
-            binder.notify(.presentation)
+        HStack {
+            settingsGroupHeader("Units")
+            Button(L10n.text("Reset")) { confirmingReset = true }
+                .accessibilityLabel(L10n.text("Reset measurement units?"))
         }
 
+        unitRow("Distance unit", selection: binder(\.distanceUnit, .presentation),
+                options: DistanceUnit.allCases, label: \.title)
         Divider().opacity(HisingenTheme.dividerOpacity)
-
-        unitRow("Temperature unit", selection: $temperatureUnit, options: TemperatureUnit.allCases, label: \.title) { _ in
-            preferences.temperatureUnit = temperatureUnit
-            binder.notify(.presentation)
-        }
-
+        unitRow("Temperature unit", selection: binder(\.temperatureUnit, .presentation),
+                options: TemperatureUnit.allCases, label: \.title)
         Divider().opacity(HisingenTheme.dividerOpacity)
-
-        unitRow("Tyre pressure unit", selection: $pressureUnit, options: PressureUnit.allCases, label: \.title) { _ in
-            preferences.pressureUnit = pressureUnit
-            binder.notify(.presentation)
-        }
-
+        unitRow("Tyre pressure unit", selection: binder(\.pressureUnit, .presentation),
+                options: PressureUnit.allCases, label: \.title)
         Divider().opacity(HisingenTheme.dividerOpacity)
-
-        unitRow("Fuel volume unit", selection: $fuelVolumeUnit, options: FuelVolumeUnit.allCases, label: \.title) { _ in
-            preferences.fuelVolumeUnit = fuelVolumeUnit
-            binder.notify(.presentation)
-        }
-
+        unitRow("Fuel volume unit", selection: binder(\.fuelVolumeUnit, .presentation),
+                options: FuelVolumeUnit.allCases, label: \.title)
         Divider().opacity(HisingenTheme.dividerOpacity)
-
-        unitRow("Fuel economy unit", selection: $fuelEconomyUnit, options: FuelEconomyUnit.allCases, label: \.title) { _ in
-            preferences.fuelEconomyUnit = fuelEconomyUnit
-            binder.notify(.presentation)
-        }
-
+        unitRow("Fuel economy unit", selection: binder(\.fuelEconomyUnit, .presentation),
+                options: FuelEconomyUnit.allCases, label: \.title)
         Divider().opacity(HisingenTheme.dividerOpacity)
-
-        unitRow("Electric consumption unit", selection: $energyConsumptionUnit, options: EnergyConsumptionUnit.allCases, label: \.title) { _ in
-            preferences.energyConsumptionUnit = energyConsumptionUnit
-            binder.notify(.presentation)
-        }
+        unitRow("Electric consumption unit", selection: binder(\.energyConsumptionUnit, .presentation),
+                options: EnergyConsumptionUnit.allCases, label: \.title)
     }
 
-    /// Shared scaffolding for the unit pickers. Each caller keeps its own `onChange` because
-    /// only the distance row cascades into derived defaults.
     private func unitRow<Unit: Hashable>(
         _ title: String,
         selection: Binding<Unit>,
         options: [Unit],
-        label: @escaping (Unit) -> String,
-        onChange: @escaping (Unit) -> Void
+        label: @escaping (Unit) -> String
     ) -> some View {
         HStack {
             Text(L10n.text(title))
@@ -157,10 +122,8 @@ struct SettingsDisplayCard: View {
             .controlSize(.small)
             .frame(maxWidth: 160)
             .accessibilityLabel(L10n.text(title))
-            .onChange(of: selection.wrappedValue) { _, newValue in
-                onChange(newValue)
-            }
         }
+        .settingsMatch(L10n.text(title))
     }
 
     private func settingsGroupHeader(_ title: String) -> some View {

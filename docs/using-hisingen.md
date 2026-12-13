@@ -4,6 +4,98 @@ Use the garage to switch vehicles, then set up notifications, shortcuts and the 
 
 [Garage](#multiple-vehicles) · [Notifications](#notifications) · [macOS integration](#macos-integration) · [Customisation](#make-it-yours) · [Local data](#your-data) · [Privacy](#privacy)
 
+## First sign-in
+
+For Polestar ID, choose **Sign In with Polestar ID (Web)** to complete verification
+in the browser. Expand the email and password option for manual sign-in. If you also
+select Developer Portal, the form shows both sets of fields together.
+
+After signing in, use **Open** in Quick setup to choose where **Done** takes you.
+Keep **Dashboard** to start with the car, or pick Garage & Fleet, Language & Units,
+Menu Bar, Notifications or Home Charging. You can finish without enabling remote controls.
+
+## Finding a setting
+
+On a narrow panel, select **More** beside the current section to switch sections.
+Use the menu beside **Search settings** to jump to a matching section. Search for
+a unit, keyboard shortcuts, saved layouts or a Now control by its label to mark the
+matching row. Clear the query to see **Recently changed**. The clock menu remembers
+up to five sections edited through preference controls on this Mac. **Clear** removes
+the list. It stores only section identifiers.
+
+In **General → Units**, **Reset** returns all six measurement units to their defaults.
+Temperature, tyre pressure and electric consumption then follow the selected distance
+unit until you override them. Language, shortcuts and login settings stay unchanged.
+
+Open **Accounts → Connected Services** to review the charger and meter connections,
+their last contact times, your supplier setup and the selected electricity provider.
+Choose a row to troubleshoot it. **Refresh** reconnects the configured charger and
+meter. A saved supplier account alone does not confirm that current prices are available.
+
+In **Privacy & Data → System permissions**, select a row to open the corresponding
+settings. For notifications and calendars, start in the app if access has never been
+requested. Calendar preconditioning needs permission to read events. Write-only access
+lets you add events but does not let Hisingen read them. Remote command permissions
+come from your vehicle account.
+
+## Finding vehicle details
+
+In **Car**, choose **Vehicle Health** for tyre, fluid and battery readings, or
+**Parking & Access** for doors, locks and saved charging locations. **Diagnostics**
+groups reported capabilities, recent activity and data freshness. **All** keeps your
+card order. Filters appear only when the car has a visible card in that group.
+
+## Reading times and departure checks
+
+In **Now**, select the time below the vehicle name to open **Reading Freshness**. The check
+time tells you when Hisingen fetched data. Each row shows when the vehicle reported that
+reading, if known. An offline copy can include different report times.
+
+Expand **Since last visit** in Now to compare battery level, range, charging and warnings.
+Changes appear only when both visits have comparable vehicle reports. The comparison
+stays in memory until you quit or erase the vehicle. Privacy redaction hides it.
+
+In **Plan**, select the departure time to preview a different date and time. **Done** keeps
+the preview in the panel. **Reset** returns to the next scheduled departure or, if there
+is none, an hour from now. The preview sends no commands. Use **Refresh** when the panel
+identifies missing readings. Plan shows why a refresh is unavailable and when any
+provider pause ends. The vehicle may still have no estimate after a refresh.
+
+Open **Compare charging times** in the Plan price card to change the preview target.
+The comparison uses constant power and adds 10% for charging losses. The lowest-cost
+option needs continuous price coverage until departure. Estimated range scales with
+the reported battery level. Each priced window shows its total and average rate per kWh.
+
+To compare solar production, enable **Vehicle Weather** and enter your panel size,
+tilt and direction in **Charging Planner** settings. Press Return or leave the size
+field to save it. Invalid input keeps your previous value. Clear the field to show
+radiation alone. **Most solar** shows the window
+with the highest estimated panel contribution when the forecast covers the entire
+period and includes usable sunlight. Equal contributions favor the cheaper window.
+The kWh and percentage estimates are upper bounds before other household loads.
+Prices assume grid power throughout. The preview leaves the charging schedule unchanged.
+
+When EcoPilot controls a NexBlue charger, Hisingen leaves its schedule in place.
+You can still compare charging times without writing a timer.
+
+The thin line below vehicle timers shows planned windows
+for the paired home charger while its matching Home Assistant plan is live.
+
+In **Log**, use **More** beside the current period or category when the full list does not fit.
+
+In **Log → Charging Sessions**, expand **Home and public charging** to compare
+completed sessions in the current selection. Charger readings, manual entries and
+vehicle estimates stay separate. Average price uses only the energy with a known
+cost and currency. Mixed currencies have no total. Screenshot privacy hides the comparison.
+
+Use the slider below a charging curve to inspect recorded samples with the arrow
+keys. Charge level, power, price, current and voltage share one cursor. **Clear**
+removes the cursor. Missing readings stay out of the selected sample.
+
+In Charging Trends, production totals use Tibber production and consumption readings
+for matching hours. A second figure covers only hours overlapping home charging.
+A meter can report generation during a session without measuring how much powered the car.
+
 ## Multiple vehicles
 
 Hisingen supports accounts with more than one vehicle.
@@ -46,7 +138,9 @@ Depending on the vehicle and the features you've enabled, notifications can incl
   to the next service
 * a car left in convenience mode for 30 minutes (opt-in), since convenience mode keeps systems on
   and can drain the 12 V battery
-* a daily summary (opt-in)
+* a daily summary (opt-in) at the hour you choose, delayed during quiet hours. It
+  excludes muted vehicles and checks battery and range report times separately.
+  Missing warning coverage is shown as unreported.
 * a weekly or monthly report (opt-in): one banner when the window ends, with distance, energy and
   cost. The full report, including the maintenance log and depreciation, is on History
 * a climate session whose run time is nearly used up, or whose battery is too low
@@ -61,16 +155,54 @@ Notification behaviour can be configured in Settings.
 
 ## Reports
 
+In **Log**, press **⌘F** or select the magnifying glass to search the current period.
+Search across trips, charging sessions, commands and observed changes. Select a charging
+result to inspect its curve when that card is enabled. When a single charging session
+is the only match, press **Return** in the search field to open it. Hidden trips stay
+out of results.
+
+**Save** stores the query and category for this vehicle on this Mac. Choose one from
+**Saved filters** to use it with another period. Select the saved filter and choose
+**Delete** to remove it. Screenshot privacy hides saved searches, session notes and
+charging locations in the results. Turning privacy on clears the current search.
+Erasing a vehicle removes its filters.
+
+Session notes save on Return or when the field loses focus. If a save fails, use
+**Retry** before closing Log.
+
 History ends with **Period Report**. Pick a week or a month and step back through past windows to
-see what the car drove, the energy it used, what that cost at your electricity rate, and what you
-spent on maintenance. Copy puts the whole report on the clipboard; Export writes it as a text file.
+see distance driven, energy delivered during charging and ownership costs. Copy puts the
+report on the clipboard. Export writes it as a text file. If the period has no recorded
+trips, distance appears as **Not reported**.
+
+With **Period Report** visible, press **⌥⌘C** or choose **Compare periods** to compare
+two date ranges. Press **Escape** to close the comparison. Both end dates include the
+whole local day. **Earlier period** selects the preceding span with the same number
+of calendar days. To compare cars, choose the second vehicle and select **Same dates**.
+The comparison uses local records. Screenshot privacy replaces names with numbers
+even while the comparison is open. Private period reports mask the VIN and leave
+out vehicle names and maintenance titles when copied or saved. The app checks
+privacy again when you confirm the file location.
+
+* **Ownership costs** adds recorded charging costs, maintenance, insurance payments and the
+  estimated loss in value. Trip costs are a separate estimate of the same energy. The subtotal
+  excludes them. **Entries with costs** counts priced sessions and log entries against all
+  sessions and entries in the period. When each has a price and there is charging and trip
+  history, the report and comparison also show this subtotal per 100 km or 100 mi.
+  Reports use charger energy when available and leave missing or incompatible session
+  costs unpriced. The current electricity rate cannot fill gaps in past receipts.
+* **Insurance** is a payment you enter in the maintenance log. Choose Insurance as the kind
+  and use the payment date. It counts in that period. Buyer handover files omit these payments,
+  including their titles and notes.
 
 * **Trip costs** are distance × the consumption the car reported × your rate. A trip with no
   consumption reading shows no cost rather than a zero. In automatic rate mode the price is the
   average market price over the window, converted with your markup, charges and VAT; when no market
   series covers the window the report says it used the fixed rate.
 * **Maintenance** is your own log: date, kind, what was done, odometer and cost. It stays on this
-  Mac and is never read from the car.
+  Mac and is never read from the car. Screenshot privacy hides entry titles. Choose the
+  trash icon and confirm the entry’s kind, date and cost before deleting it. If deletion
+  fails, the entry stays visible and the app shows an error.
 * **Depreciation** is arithmetic on figures you enter under **Ownership figures** — what you paid,
   when, and the annual decline you assume. Hisingen does not estimate a market value, and the
   report prints the assumption it applied so the number can be checked.
@@ -284,6 +416,14 @@ anything that pointed at it to the default palette.
 
 ### Controls on Now
 
+Turn on **Compact summary** to hide the artwork and show just the first applicable
+control beside the usual readings and warnings. **Show All** expands the view for
+this visit. Saved layouts include the compact setting.
+
+Use **First control** to move a selected card to the front. By default, changes apply
+to all vehicles using the shared layout. Turn on **Customize controls for this vehicle**
+to start with a copy. Turning it off deletes that copy and restores the shared layout.
+
 The cards under the car on Now are yours to choose. **Settings → Appearance → Controls on
 Now** switches each one on or off: Locks, Climate, Charging, Air Cleaning, Windows, Honk &
 Flash, and Tailgate. Locks, Climate and Charging are on by default. A chosen card draws only
@@ -294,6 +434,14 @@ four arrange as two by two, and accessibility text sizes stack them in one colum
 
 
 ### Tabs & Cards
+
+Open **Saved layouts** and enter a unique name to save the current tab order, cards,
+column layout and shared Now controls. Select **Include units, menu bar and quiet hours**
+to save a settings profile with that layout. Expand a name to preview the arrangement
+and check the quiet hours before applying it.
+**Apply** replaces those settings, so save your current arrangement first if you want
+to keep it. Vehicle-specific controls and permissions stay unchanged. Deleting a saved
+layout leaves the active arrangement in place.
 
 **Settings → Tabs & Cards** lists the cards each tab can draw. A card can be switched
 off, moved up or down, dragged into a new position, or removed; the pane and the tab
@@ -406,8 +554,9 @@ for credentials.
   never carries the VIN either way. **Export Vehicle Report…** saves the same report as
   plain text.
 * **Handover pack.** **Car → Export Handover Pack…** writes a folder for a sale or trade: a
-  summary, charging and trip CSVs without locations, an optional VIN (a checkbox in the save
-  panel) and a checklist of the steps that still happen in the manufacturer app or in the car.
+  summary, charging and trip CSVs without locations, and a checklist of steps in the
+  manufacturer app or car. Identifiers are off by default. Select **Include VIN and
+  registration** in the save panel to include them. Screenshot privacy overrides this choice.
 * **Erase.** **Settings → Privacy & Data → Erase This Vehicle’s Local Data** and **Erase All Local Vehicle Data**
   remove history, snapshots, activity and cached car artwork from memory, disk and SQLite.
   Recording stays paused for the affected vehicles until the cleanup finishes, so queued writes

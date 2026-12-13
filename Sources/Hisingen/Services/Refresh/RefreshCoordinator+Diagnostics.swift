@@ -12,6 +12,7 @@ extension RefreshCoordinator {
             sessionValid: sessionReady,
             networkAvailable: networkAvailable,
             refreshInProgress: task != nil,
+            rateLimitedUntil: rateLimitedUntil,
             unavailableFeatures: latest?.freshness.unavailableFeatures ?? [],
             servingCachedSnapshot: latest?.freshness.isCached ?? false,
             liveStreamConnected: streamEngine?.isConnected ?? false,

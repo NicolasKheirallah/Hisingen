@@ -20,7 +20,11 @@ struct NowInstrument: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.layoutDirection) private var layoutDirection
+    @State private var showsReadingTimes = false
     @State private var cardsShown = false
+    @State private var summaryExpanded = false
+
+    private var summaryOnly: Bool { preferences.compactNowSummary && !summaryExpanded }
 
     private var condensed: Bool { HisingenTheme.layoutWidth < 540 }
     private var inset: CGFloat { HisingenTheme.cardPadding }
@@ -83,27 +87,30 @@ struct NowInstrument: View {
         }
         let age = now.timeIntervalSince(reportedAt)
         guard age >= -60 else { return L10n.text("Reading time unknown") }
+        if state.freshness.readingObservations?[reading]?.isCached == true {
+            return L10n.format("Last known: %@", Format.relativeAge(since: reportedAt, now: now))
+        }
         guard state.freshness.isCached || age > 600 || state.fetchedAt.timeIntervalSince(reportedAt) > 120 else {
             return nil
         }
         return L10n.format("Reported %@", Format.relativeAge(since: reportedAt, now: now))
     }
 
-    /// The one reading age every figure and control shares, when they agree. Said once beside
-    /// the freshness line instead of under each value; a reading that differs keeps its own line.
-    private var sharedReadingAge: String? {
-        var readings: [VehicleReading] = [.locks, .climateStatus]
-        if state.powertrain.hasElectricRange { readings += [.battery, .charging] }
-        // Odometer, location and health are on the panel too, and providers refresh them far less
-        // often than the doors. Leaving them out meant the shared line could agree on "3 hr ago"
-        // while the odometer beside it was a day old.
-        readings += [.range, .odometer, .location, .health]
-        // A reading with no report time is not a disagreement: it has nothing to say about age.
-        let ages = Set(readings.filter { state.reportedDate(for: $0) != nil }
-            .map { Self.readingAge($0, in: state) ?? "" })
-        guard ages.count == 1, let only = ages.first, !only.isEmpty else { return nil }
-        return only
+    static func inspectedReadings(in state: VehicleState) -> [VehicleReading] {
+        var readings: [VehicleReading] = [.range, .locks, .climateStatus, .odometer, .location, .health]
+        if state.powertrain.hasElectricRange { readings.insert(contentsOf: [.battery, .charging], at: 0) }
+        return readings + VehicleReading.allCases.filter {
+            !readings.contains($0) && state.reportedDate(for: $0) != nil
+        }
     }
+
+    static func commonAge(in state: VehicleState, now: Date = Date()) -> String? {
+        let ages = Set(inspectedReadings(in: state).map { readingAge($0, in: state, now: now) })
+        guard ages.count == 1 else { return nil }
+        return ages.first ?? nil
+    }
+
+    private var sharedReadingAge: String? { Self.commonAge(in: state) }
 
     private func ownAge(_ reading: VehicleReading) -> String? {
         let age = Self.readingAge(reading, in: state)
@@ -162,7 +169,11 @@ struct NowInstrument: View {
     @ViewBuilder
     private var warningNotice: some View {
         if let warning = featuredWarning {
-            Group {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .hisSymbolSize(15)
+                    .foregroundStyle(warning.tint)
+                    .accessibilityHidden(true)
                 if let destination = warning.destination, let action = carSectionAction?(destination) {
                     NavigationRow(title: warning.title, detail: warning.detail,
                                   destination: BuiltInTab.info.title, action: action)
@@ -189,9 +200,21 @@ struct NowInstrument: View {
         VStack(alignment: .leading, spacing: usesCompactOverview ? 12 : 16) {
             header
             if usesCompactOverview { warningNotice }
-            energyBlock
+            if summaryOnly {
+                readings(alignment: .leading, spread: !typeSize.isAccessibilitySize)
+            } else {
+                energyBlock
+            }
             if state.powertrain.hasElectricRange { chargeLine }
             quickStatusStrip
+            if preferences.compactNowSummary {
+                Button(summaryExpanded ? L10n.text("Compact summary") : L10n.text("Show All")) {
+                    summaryExpanded.toggle()
+                }
+                .buttonStyle(.hisSecondary)
+                .controlSize(.small)
+            }
+            PanelVisitChanges(state: state)
             if let inlineFeedback {
                 ControlsBanners(state: state, feedback: inlineFeedback, features: [],
                                 isBrandVolvo: state.model.brand == .volvo, showRestrictedNotice: false,
@@ -202,6 +225,8 @@ struct NowInstrument: View {
             }
         }
         .padding(.horizontal, inset)
+        .onChange(of: state.identity.vin) { summaryExpanded = false }
+        .onChange(of: preferences.compactNowSummary) { summaryExpanded = false }
         .accessibilityElement(children: .contain)
     }
 
@@ -334,6 +359,12 @@ struct NowInstrument: View {
         case readings, profile
     }
 
+    private var profileHeight: CGFloat {
+        if typeSize.isAccessibilitySize && condensed { return 48 }
+        if usesCompactOverview { return condensed ? 64 : min(104, HisingenTheme.layoutWidth * 0.18) }
+        return condensed ? 104 : min(196, HisingenTheme.layoutWidth * 0.30)
+    }
+
     private var energyBlock: some View {
         let position = preferences.nowReadingsPosition
         let stacked = typeSize.isAccessibilitySize || position == .above || position == .below
@@ -352,9 +383,7 @@ struct NowInstrument: View {
                     readings(alignment: alignment, spread: stacked && !typeSize.isAccessibilitySize)
                         .layoutPriority(1)
                 case .profile:
-                    profile(height: usesCompactOverview
-                            ? (condensed ? 80 : min(104, HisingenTheme.layoutWidth * 0.18))
-                            : (condensed ? 128 : min(196, HisingenTheme.layoutWidth * 0.30)))
+                    profile(height: profileHeight)
                 }
             }
         }
@@ -433,7 +462,7 @@ struct NowInstrument: View {
     /// The reader's chosen controls that this car and their feature switches can actually use.
     private var visibleQuickControls: [NowQuickControl] {
         NowQuickControl.applicable(
-            preferences.nowQuickControls,
+            preferences.customNowControls(for: state.identity.vin) ?? preferences.nowQuickControls,
             features: preferences.features.enabled,
             hasElectricRange: state.powertrain.hasElectricRange,
             profile: state.capabilityProfile,
@@ -457,7 +486,8 @@ struct NowInstrument: View {
     }
 
     private var quickStatusStrip: some View {
-        let controls = visibleQuickControls
+        let applicable = visibleQuickControls
+        let controls = summaryOnly ? Array(applicable.prefix(1)) : applicable
         // Three across at most; four sit two by two so no card is left alone on a row.
         let columns = typeSize.isAccessibilitySize ? 1 : (controls.count == 4 ? 2 : max(1, min(3, controls.count)))
         return LazyVGrid(
@@ -486,7 +516,7 @@ struct NowInstrument: View {
         return quickControl(
             symbol: "aqi.medium",
             name: L10n.text("Air Cleaning"),
-            value: cleaning.map { $0 == .on ? L10n.text("On") : L10n.text("Off") } ?? L10n.text("Unavailable"),
+            value: cleaning.map { $0 == .on ? L10n.text("On") : L10n.text("Off") } ?? L10n.text("Not reported"),
             reading: .airQuality, hasReading: cleaning != nil,
             activity: cleaning == .on && state.hasFreshReading(.airQuality) ? .running : nil,
             action: command.title(temperatureUnit: preferences.temperatureUnit),
@@ -494,21 +524,26 @@ struct NowInstrument: View {
         )
     }
 
+    static func windowSummary(_ states: [OpeningState]) -> String {
+        let open = states.filter { $0 == .open || $0 == .ajar }.count
+        let complete = states.count == VehicleOpening.sideWindows.count && !states.contains(.unknown)
+        guard complete else {
+            return open > 0 ? L10n.text("Windows Open") : L10n.text("Unknown")
+        }
+        if open == 0 { return L10n.text("Windows Closed") }
+        if open == states.count { return L10n.text("Windows Open") }
+        return L10n.format("%1$d of %2$d windows open", open, states.count)
+    }
+
     private var windowsControl: some View {
         let states = state.exteriorStatus?.windowStates ?? []
-        let open = states.filter { $0 == .open || $0 == .ajar }.count
-        let value: String = {
-            if states.isEmpty { return L10n.text("Unavailable") }
-            if open == 0 { return L10n.text("Windows Closed") }
-            if open == states.count { return L10n.text("Windows Open") }
-            return L10n.format("%1$d of %2$d windows open", open, states.count)
-        }()
+        let open = states.contains { $0 == .open || $0 == .ajar }
         return quickControl(
             symbol: "car.window.left",
             name: L10n.text("Windows"),
-            value: value,
+            value: Self.windowSummary(states),
             reading: .openings, hasReading: !states.isEmpty,
-            valueIsWarning: open > 0 && state.hasFreshReading(.openings),
+            valueIsWarning: open && state.hasFreshReading(.openings),
             action: RemoteCommand.closeWindows.title(temperatureUnit: preferences.temperatureUnit),
             command: .closeWindows
         )
@@ -543,12 +578,53 @@ struct NowInstrument: View {
 
     private var freshnessLabel: some View {
         let lines = [ageLine, sharedReadingAge].compactMap { $0 }
-        return Text(lines.joined(separator: " · "))
-            .hisType(.label)
-            .monospacedDigit()
+        return Button {
+            showsReadingTimes.toggle()
+        } label: {
+            HStack(spacing: 5) {
+                Text(lines.joined(separator: " · "))
+                    .hisType(.body)
+                    .monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+                Image(systemName: "info.circle").hisSymbolSize(12)
+            }
             .foregroundStyle(HisingenTheme.inkMuted)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityLabel(lines.joined(separator: ", "))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(L10n.text("Reading Freshness"))
+        .accessibilityLabel(L10n.text("Reading Freshness"))
+        .accessibilityValue(lines.joined(separator: ", "))
+        .popover(isPresented: $showsReadingTimes) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(L10n.text("Reading Freshness"))
+                        .hisType(.subhead, weight: .semibold)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(L10n.format("Checked %@", Format.dateTimeFormatter.string(from: state.fetchedAt)))
+                        .hisType(.body)
+                    if state.freshness.isCached {
+                        Text(L10n.text("Showing an offline copy")).hisType(.body)
+                    }
+                    Text(L10n.text("Vehicle timestamps are separate from when Hisingen refreshed. A missing timestamp cannot confirm a current reading."))
+                        .hisType(.body)
+                        .foregroundStyle(HisingenTheme.inkMuted)
+                    PanelRule()
+                    ForEach(Self.inspectedReadings(in: state), id: \.self) { reading in
+                        if let date = state.reportedDate(for: reading), date.timeIntervalSinceNow <= 60 {
+                            KVRow(reading.title, InfoTabView.freshnessValue(
+                                reportedAt: date, receivedAt: state.freshness.metaReceivedDates?[reading],
+                                source: state.freshness.source(for: reading)),
+                                symbol: "clock", valueWarning: InfoTabView.readingLags(reading, in: state))
+                        } else {
+                            KVRow(reading.title, L10n.text("Reading time unknown"), symbol: "clock")
+                        }
+                    }
+                }
+                .padding(16)
+            }
+            .frame(width: 350, height: 380)
+        }
     }
 
     private var doorsControl: some View {
@@ -757,7 +833,7 @@ struct NowInstrument: View {
         value: String,
         reading: VehicleReading,
         hasReading: Bool,
-        activity: CardActivity? = nil,
+        activity reportedActivity: CardActivity? = nil,
         symbolMotion: CardSymbol.Kind = .still,
         readout: String? = nil,
         countdown: CardCountdownSource? = nil,
@@ -768,6 +844,7 @@ struct NowInstrument: View {
         action: String?,
         command: RemoteCommand
     ) -> some View {
+        let activity = featuredWarning == nil ? reportedActivity : nil
         let valueColor = valueIsWarning && activity == nil ? HisingenTheme.semanticWarning : (activity?.foreground ?? HisingenTheme.ink)
         let age = hasReading ? ownAge(reading) : nil
         let awaiting = state.commandState.receipts.contains {
@@ -784,20 +861,20 @@ struct NowInstrument: View {
             let sending = commandGate.isSending(command)
             let commandTitle = command.title(temperatureUnit: preferences.temperatureUnit)
             let visibleAction = sending ? L10n.text("Sending…") : action
+            let blockedReason = availability.isAvailable || sending || awaiting ? nil : availability.shortReason
             Button {
                 commandGate.send(command)
             } label: {
                 quickControlLabel(
                     symbol: symbol, name: name, value: value, valueColor: valueColor,
-                    detail: detail, action: visibleAction,
+                    detail: blockedReason ?? detail, action: visibleAction,
                     actionColor: activity.map { availability.isAvailable ? $0.foreground : $0.secondary }
                         ?? (availability.isAvailable ? HisingenTheme.ink : HisingenTheme.inkMuted),
-                    sending: sending, activity: activity,
+                    sending: sending, activity: reportedActivity,
                     symbolMotion: symbolMotion, waiting: awaiting, readout: readout, countdown: countdown
                 )
             }
             .buttonStyle(.pressable)
-            .focusEffectDisabled()
             .disabled(!availability.isAvailable)
             .help(availability.shortReason ?? commandTitle)
             .accessibilityLabel(sending ? visibleAction : commandTitle)
@@ -819,11 +896,11 @@ struct NowInstrument: View {
             }
         } else {
             quickControlLabel(symbol: symbol, name: name, value: value, valueColor: valueColor, detail: detail,
-                              activity: activity, symbolMotion: symbolMotion, waiting: awaiting,
+                              activity: reportedActivity, symbolMotion: symbolMotion, waiting: awaiting,
                               readout: readout, countdown: countdown)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(name)
-                .accessibilityValue([spoken, awaiting ? detail : nil].compactMap { $0 }.joined(separator: ", "))
+                .accessibilityValue(spoken)
         }
     }
 
@@ -839,7 +916,8 @@ struct NowInstrument: View {
         readout: String? = nil,
         countdown: CardCountdownSource? = nil
     ) -> some View {
-        let secondary = activity?.secondary ?? HisingenTheme.inkMuted
+        let fill = featuredWarning == nil ? activity : nil
+        let secondary = fill?.secondary ?? HisingenTheme.inkMuted
         return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .top, spacing: 4) {
                 Text(name)
@@ -900,7 +978,12 @@ struct NowInstrument: View {
         .padding(12)
         .frame(maxWidth: .infinity, minHeight: typeSize.isAccessibilitySize ? 56 : 96, maxHeight: .infinity,
                alignment: .topLeading)
-        .background(activity?.fill ?? HisingenTheme.palette.studioFill)
+        .background(fill?.fill ?? HisingenTheme.palette.studioFill)
+        .overlay(alignment: .top) {
+            if let activity, fill == nil {
+                Rectangle().fill(activity.fill).frame(height: 3).accessibilityHidden(true)
+            }
+        }
         .hisAnimation(Motion.stateChange, value: activity)
         .contentShape(Rectangle())
     }

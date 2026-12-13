@@ -396,6 +396,54 @@ All notable changes to Hisingen are documented in this file. The project follows
   own code. Unknown codes keep the generic wording, and readings without a reason behave
   exactly as before.
 
+- **Compare home and public charging in Log.** See energy, cost and weighted prices for completed sessions with price coverage and separate totals by energy source.
+
+- **Inspect a charging curve with the keyboard.** Move one sample at a time across linked charts and hear the selected readings with VoiceOver.
+
+- **See how much electricity the house produced during charging hours.** Log compares matching Tibber readings, reports coverage and excludes public sessions.
+
+- **Choose a compact summary on Now.** Keep readings, warnings and the first applicable control visible. Show All brings back the artwork and remaining controls.
+
+- **Compare two date ranges or two vehicles in Log.** Open Compare periods in the period report to check distance, trips, charging energy, cost coverage and spending side by side.
+
+- **Open period comparisons with ⌥⌘C.** When the Period Report card is visible, the shortcut opens the date ranges for keyboard editing.
+
+- **Compare charging times in Plan.** Preview battery level, range and costs for immediate, low-cost and departure charging without changing vehicle settings.
+
+- **See home charging windows beside vehicle timers.** Plan shows the paired charger’s active schedule on the next 24 hours and reads its times aloud with VoiceOver.
+
+- **Save a settings profile with a layout.** Optionally include units, menu bar style and quiet hours. Existing layouts continue to change only the panel.
+
+- **Search Log across trips, charging, commands and observed changes.** Press ⌘F to search the selected period, save filters per vehicle and open charging curves from the results.
+
+- **Open a single matching charging session with Return in Log search.** The search updates with refreshed history and clears the query when screenshot privacy changes.
+
+- **Review a maintenance entry before deleting it.** The confirmation shows its kind, date and recorded cost. Screenshot privacy hides the title in the log.
+
+- **Review ownership costs in the period report.** Record insurance payments and see charging, maintenance, insurance and depreciation together with cost coverage and cost per 100 km or miles. Handover packs exclude insurance entries.
+
+- **Now shows changes since your previous visit.** Expand Since last visit to compare battery level, range, charging and warnings for the same vehicle. Comparisons stay in memory and disappear when you erase the vehicle.
+
+- **Check electricity and solar forecasts together.** An opt-in test runs a departure preview with public SE3 prices and Stockholm radiation data without accessing a vehicle account.
+
+- **Check when the vehicle reported each reading.** Select the time in Now to see individual report times and the last app check. Shared missing timestamps appear once.
+
+- **Save and restore named layouts.** Preview the tabs, cards, columns and shared Now controls in Settings before applying a layout.
+
+- **Review energy connections alongside your vehicle accounts.** Open Connected Services to see charger and meter status, refresh their readings or go straight to supplier and rate settings.
+
+- **Review permissions in Privacy & Data.** Check notification, calendar and accessibility access, open the relevant settings and review remote command permissions.
+
+- **Jump to a settings search result or return to recent changes.** Use the menu beside Search to open a matching section. Clear the search to see up to five recently changed sections.
+
+- **Choose where to go after sign-in.** Quick setup can open the garage, units, menu bar, notifications or home charging settings when you select Done.
+
+- **Compare grid prices and solar output before departure.** Plan shows each window’s average rate and potential solar contribution, adds a price chart and solar forecast for European spot zones, and keeps prices visible at the charge limit.
+
+- **Choose the first control on Now.** Set a shared order or customize the selected cards and their order for each vehicle.
+
+- **Check vehicle timers before saving.** Plan warns when a new charging timer could interrupt the paired home charger’s next 24 hours.
+
 ### Changed
 
 - **Plan now names its groups, cards and disabled reasons for assistive technology and shows real loading, empty and no-control states.** Each card carries a state-aware accessible name, disabled controls explain why they cannot be used in the current car and account, the page has one keyboard order, the day ruler and price chart expose text descriptors, every open receipt is drawn, and retrying a read works without a command host.
@@ -479,6 +527,28 @@ All notable changes to Hisingen are documented in this file. The project follows
   charging-session, trip, odometer and battery-health counts read-only, and the startup log now
   records the binary version; `HISINGEN_DATA_DIR` can point the app at a copied data directory
   for offline checks without touching live data.
+
+- **Find related readings in Car.** Filter by overview, vehicle health, parking and access, battery, specifications, service or diagnostics. Empty groups stay hidden.
+
+- **Read vehicle details before identifiers.** Car keeps the VIN and registration under Vehicle References, hides them in screenshot privacy mode and gives small vehicle outlines stronger contrast.
+
+- **Use the full panel width for settings on compact screens.** Search highlights more appearance controls and moves to matching rows when they appear.
+
+- **Open account settings while waiting for the first reading.** When no refresh is running, the panel offers a retry or explains why it must wait.
+
+- **Keep vehicle identifiers out of handover packs by default.** Choose to include them in the save panel. Hisingen checks screenshot privacy again before writing the files.
+
+- **Give vehicle warnings priority on Now.** While a warning is visible, running controls keep a thin activity mark and their written status. VoiceOver reads pending confirmation once.
+
+- **Preview charging for a different departure date and time.** Select the time in Plan, check the estimated finish or refresh missing readings, and reset the preview without changing the vehicle schedule.
+
+- **Polestar setup puts browser sign-in first.** Expand the email and password option for manual sign-in. Combined accounts and verification recovery still show the fields directly.
+
+- **Now explains why remote controls are disabled.** Missing cabin cleaning and window readings appear as unreported. The compact panel leaves more room for controls and marks warnings with an icon.
+
+- **See when you can refresh again.** Plan and the footer explain a pending refresh, a lost connection, a sign-in requirement or a provider pause.
+
+- **Read validation errors at label size.** Sign-in and settings forms keep the error symbol and spoken announcement.
 
 ### Fixed
 
@@ -1052,6 +1122,52 @@ All notable changes to Hisingen are documented in this file. The project follows
   stepping memory up by over 100 MB per minute of dwell, and the Log page recomputed its history
   several times per drain for the same unchanged data; both now skip the rebuild when their
   inputs fingerprint identically to the last drawn state.
+
+- **Retry the sign-in method that failed.** First-run errors appear beside the attempted method. Settings removes repeated disconnected notices and Volvo flags an invalid VIN while you edit.
+
+- **Log filters stay reachable in narrow panels.** More lists the available choices when they cannot fit on one row. Charging sessions replace empty driving totals in the overview.
+
+- **Period comparisons identify each value for screen readers.** Date fields and report cells include their period number and metric.
+
+- **Compare ownership costs per 100 km or 100 mi.** Reports use charger readings when available and keep unpriced or incompatible charges out of the known subtotal.
+
+- **Comparison date fields follow the selected preset.** Choosing Same dates or Earlier period updates both displayed dates to match the report.
+
+- **Daily summaries check range and battery freshness separately.** A recent battery reading no longer makes an old range look current. Missing warning coverage is marked as unreported.
+
+- **Read the correct electricity rate and solar forecast across each bar.** Chart selections respect gaps and accessible labels use the full interval.
+
+- **Find charger-only sessions by measured energy.** Log search prepares text once per index and clears the active search when switching vehicles.
+
+- **Maintenance reports failed deletions.** The log refreshes only after the selected record is removed from the current vehicle.
+
+- **Measurement units follow distance preferences until you choose an override.** Opening Settings no longer saves the displayed defaults. Reset the Units section to remove your overrides.
+
+- **Keep cached readings separate during a live refresh.** Plan identifies missing values and ignores invalid battery or target percentages when checking departure readiness.
+
+- **Explain when EcoPilot controls charging.** The NexBlue timer identifies EcoPilot and leaves its schedule untouched. Unsupported configurations no longer show an incorrect country restriction.
+
+- **Recurring reports count charging costs once.** The summary keeps estimated trip costs separate from charging expenses and identifies energy delivered by charging sessions.
+
+- **Period reports follow screenshot privacy while open.** Comparisons update vehicle labels immediately. Copy and Export mask the VIN and omit vehicle names and maintenance titles, including when privacy is enabled while choosing a file.
+
+- **Plan uses reported charging durations.** An unknown end time no longer adds an hour of charging. Overnight windows follow the local clock when daylight saving changes.
+
+- **Verify both Polestar restore paths in the read-only live test.** Check that a fresh session reuses its grant and that recovery from a refresh token needs exactly one new grant.
+
+- **Report values are grouped by metric for assistive technology.** The comparison keeps each pair of periods together so readers can navigate directly between figures.
+
+- **Reports include sessions right up to midnight.** Date filters now run before the record limit. You can also add expenses in an empty period.
+
+- **Reports distinguish missing trips from zero distance.** The card, comparison and exported text agree when no trips are recorded. The export no longer describes every cost as an electricity rate estimate.
+
+- **Charging notes keep their drafts when switching sessions.** Retry failed saves in Log. Screenshot privacy hides notes and named locations in the session list and curve.
+
+- **Compact Settings keeps every section within reach.** Use More to change sections. Longer shortcut names wrap, and choosing the current section clears an active search.
+
+- **Translate shared settings rows.** The localization check now covers unit headings and notification, vehicle data and remote control rows.
+
+- **Keep the saved solar array size when an edit is invalid.** Return or leaving the field saves the completed value, including fractional sizes. Clearing the field turns off panel estimates.
 
 ### Removed
 

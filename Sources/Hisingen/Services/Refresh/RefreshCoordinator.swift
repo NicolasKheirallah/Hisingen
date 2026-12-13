@@ -13,6 +13,7 @@ struct DiagnosticsSnapshot: Sendable {
     let sessionValid: Bool
     let networkAvailable: Bool
     let refreshInProgress: Bool
+    var rateLimitedUntil: Date? = nil
 
     /// Features the last fetch could not retrieve, and whether the displayed state came off
     /// disk rather than the network. Surfaced so a degraded dashboard can be explained in the

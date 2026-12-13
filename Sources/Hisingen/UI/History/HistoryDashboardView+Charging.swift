@@ -173,7 +173,7 @@ extension HistoryDashboardView {
                     HStack(spacing: 8) {
                         Label(session.place.displayName,
                               systemImage: session.place == .home ? "house" : "bolt.car")
-                        if let name = session.locationName, !name.isEmpty {
+                        if !preferences.privacyRedactionEnabled, let name = session.locationName, !name.isEmpty {
                             Label(name, systemImage: "mappin.and.ellipse")
                         }
                     }
@@ -267,7 +267,7 @@ extension HistoryDashboardView {
                     .hisType(.micro).foregroundStyle(.secondary)
                     .hisCaptionLeading()
                     .fixedSize(horizontal: false, vertical: true)
-                if let session { sessionNoteField(session) }
+                if !preferences.privacyRedactionEnabled, let session { sessionNoteField(session) }
             }
             // The overlay chart lands one async hop after the toggle flips, so the key
             // covers both the toggle and the loaded curve.
@@ -492,6 +492,9 @@ extension HistoryDashboardView {
                         .controlSize(.small)
                         .help(L10n.text("Log a public charge from a receipt, or add a missing session."))
                 }
+                if !preferences.privacyRedactionEnabled, !matches.isEmpty {
+                    ChargingBenchmarkView(sessions: matches, policy: preferences.electricityRatePolicy)
+                }
                 if let sessionFilter {
                     HStack(spacing: 6) {
                         Text(sessionFilter.title)
@@ -589,7 +592,7 @@ extension HistoryDashboardView {
                     }
                 }
                 HStack(spacing: 5) {
-                    if let name = session.locationName, !name.isEmpty {
+                    if !preferences.privacyRedactionEnabled, let name = session.locationName, !name.isEmpty {
                         Text(name).lineLimit(1)
                         .minimumScaleFactor(0.9)
                         Text("·")
@@ -603,7 +606,7 @@ extension HistoryDashboardView {
                 }
                 .hisType(.micro).foregroundStyle(.secondary).lineLimit(1)
                 .minimumScaleFactor(0.9)
-                if let note = sessionNotes[session.id] {
+                if !preferences.privacyRedactionEnabled, let note = sessionNotes[session.id] {
                     Text(note).hisType(.micro).foregroundStyle(HisingenTheme.inkMuted).lineLimit(1)
                 }
             }
@@ -635,7 +638,7 @@ extension HistoryDashboardView {
     func chargingSessionAccessibilityLabel(_ session: HistoricalChargingSession, flagged: Bool,
                                                    cost: String?, added: Double) -> String {
         var parts = [Format.dateTimeFormatter.string(from: session.startedAt)]
-        if let name = session.locationName, !name.isEmpty { parts.append(name) }
+        if !preferences.privacyRedactionEnabled, let name = session.locationName, !name.isEmpty { parts.append(name) }
         if session.endedAt == nil { parts.append(L10n.text("Active")) }
         if added > 0.5 { parts.append(Format.signedPercent(added)) }
         parts.append(Format.energyKwh(session.energyDeliveredKwh))

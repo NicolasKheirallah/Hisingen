@@ -412,24 +412,42 @@ extension HistoryDashboardView {
     /// One short note per session, saved when the field loses focus or the reader presses Return.
     @ViewBuilder
     func sessionNoteField(_ session: HistoricalChargingSession) -> some View {
-        TextField(L10n.text("Session note"), text: $sessionNoteDraft)
-            .textFieldStyle(.plain)
-            .hisType(.caption)
-            .padding(5)
-            .background(Color.primary.opacity(0.04), in: Rectangle())
-            .onSubmit { saveSessionNote(for: session) }
-            .onChange(of: session.id, initial: true) { _, _ in
-                sessionNoteDraft = sessionNotes[session.id] ?? ""
+        let id = session.id
+        TextField(L10n.text("Session note"), text: Binding(
+            get: { noteDrafts[id] ?? sessionNotes[id] ?? "" },
+            set: { noteDrafts[id] = String($0.prefix(280)) }
+        ))
+        .textFieldStyle(.plain)
+        .hisType(.body)
+        .padding(5)
+        .background(Color.primary.opacity(0.04), in: Rectangle())
+        .focused($focusedNoteID, equals: id)
+        .onSubmit { saveSessionNote(for: session) }
+        .onChange(of: focusedNoteID) { old, new in
+            if old == id && new != id { saveSessionNote(for: session) }
+        }
+        .onDisappear { saveSessionNote(for: session) }
+        .accessibilityLabel(L10n.text("Session note"))
+        .id(id)
+        if failedNoteIDs.contains(id) {
+            HStack {
+                Text(L10n.text("The entry could not be saved.")).hisType(.label)
+                Button(L10n.text("Retry")) { saveSessionNote(for: session) }
             }
-            .onDisappear { saveSessionNote(for: session) }
-            .accessibilityLabel(L10n.text("Session note"))
+        }
     }
 
     func saveSessionNote(for session: HistoricalChargingSession) {
-        let trimmed = sessionNoteDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed != (sessionNotes[session.id] ?? "") else { return }
-        history.setSessionNote(trimmed, sessionID: session.id, vin: session.vin)
-        if trimmed.isEmpty { sessionNotes.removeValue(forKey: session.id) } else { sessionNotes[session.id] = trimmed }
+        let id = session.id
+        guard let draft = noteDrafts[id] else { return }
+        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard history.setSessionNote(trimmed, sessionID: id, vin: session.vin) else {
+            failedNoteIDs.insert(id)
+            return
+        }
+        failedNoteIDs.remove(id)
+        noteDrafts[id] = nil
+        sessionNotes[id] = trimmed.isEmpty ? nil : trimmed
     }
 
     // MARK: - Looking ahead

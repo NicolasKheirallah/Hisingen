@@ -544,6 +544,24 @@ struct ChargingPlannerDecisionsTests {
 
     // MARK: - Price curve
 
+    @Test
+    func chartSelectionUsesActualIntervalsAndLeavesGapsEmpty() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let bars = [0, 1, 3].map { index in
+            let time = start.addingTimeInterval(Double(index) * 900)
+            return PriceHour(start: time, end: time.addingTimeInterval(900), price: Double(index))
+        }
+        #expect(PriceOutlook.bar(at: start.addingTimeInterval(899), in: bars) == bars[0])
+        #expect(PriceOutlook.bar(at: bars[0].end, in: bars) == bars[1])
+        #expect(PriceOutlook.bar(at: bars[1].end, in: bars) == nil)
+        #expect(PriceOutlook.bar(at: bars[2].end, in: bars) == nil)
+        let sun = SolarForecastPoint(start: start, wattsPerSquareMeter: 500)
+        let later = SolarForecastPoint(start: start.addingTimeInterval(7200), wattsPerSquareMeter: 0)
+        #expect(SolarForecastChart.point(at: sun.end, in: [sun, later]) == nil)
+        #expect(SolarForecastChart.point(at: later.start, in: [sun, later]) == later)
+    }
+
+
     @Test @MainActor
     func priceCurveUsesTheSuppliedCurrencyForVisibleAndAccessibleLabels() {
         let start = Date(timeIntervalSince1970: 1_800_000_000)

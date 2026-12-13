@@ -17,6 +17,7 @@ struct HistoryDashboardView: View {
     /// everything exactly as designed.
     var layout: TabLayout = .everything
     var initialChargingSessionID: String? = nil
+    var fleet = FleetSnapshot()
 
     func draws(_ item: TabItemID) -> Bool { layout.draws(item) }
 
@@ -155,7 +156,9 @@ struct HistoryDashboardView: View {
     /// may wait on Tibber. `loadedSessionPricesID` says which session it belongs to.
     @State var selectedSessionPrices: SessionPriceSeries?
     @State var loadedSessionPricesID: String?
-    @State var sessionNoteDraft = ""
+    @State var noteDrafts: [String: String] = [:]
+    @State var failedNoteIDs: Set<String> = []
+    @FocusState var focusedNoteID: String?
     /// Notes the reader wrote on sessions, keyed by session id; loaded with the dashboard and
     /// updated in place when one is saved.
     @State var sessionNotes: [String: String] = [:]
@@ -397,7 +400,7 @@ struct HistoryDashboardView: View {
             HistorySection(id: "monthly-charging", title: L10n.text("Charging by Month"),
                            isVisible: !chargingSessions.isEmpty),
             HistorySection(id: "charge-locations", title: L10n.text("Charge Locations"),
-                           isVisible: !chargingSessions.isEmpty),
+                           isVisible: !preferences.privacyRedactionEnabled && !chargingSessions.isEmpty),
             HistorySection(id: "reports", title: L10n.text("Period Report"), isVisible: true),
             HistorySection(id: "charging-history", title: L10n.text("Charging Trends"),
                            isVisible: !chargingSessions.isEmpty),
@@ -532,7 +535,9 @@ struct HistoryDashboardView: View {
         case "driving-patterns": drivingPatternsCard
         case "distance": distanceChartCard
         case "monthly-mileage": monthlyMileageReportCard
-        case "reports": PeriodReportCard(history: history, state: state)
+        case "reports":
+            PeriodReportCard(history: history, state: state, fleet: fleet)
+                .defaultAppStorage(preferences.d)
         case "trips": tripListCard
         case "charging-sessions": chargingSessionsCard
         case "charging-curve":
@@ -658,6 +663,13 @@ struct HistoryDashboardView: View {
         .task(id: sessionCurveLoadKey) { await loadSessionCurves() }
         .task(id: selectedSession?.id) { await loadSessionPrices() }
         .onChange(of: locale.identifier) { _, _ in refreshSearchLabels() }
+        .onChange(of: preferences.privacyRedactionEnabled) { _, privateMode in
+            if privateMode {
+                sessionSearchText = ""
+                if case .place? = sessionFilter { sessionFilter = nil }
+            }
+            refreshSearchLabels()
+        }
         .onChange(of: state.dataTimestamp) { _, _ in bumpDataToken() }
         .onChange(of: selectedSessionID) { _, newValue in
             preferences.setSelectedHistorySession(newValue, for: state.identity.vin)
@@ -759,7 +771,7 @@ struct HistoryDashboardView: View {
 
     func sessionLabel(_ session: HistoricalChargingSession) -> String {
         var label = Format.dateTimeFormatter.string(from: session.startedAt)
-        if let name = session.locationName, !name.isEmpty { label += " · " + name }
+        if !preferences.privacyRedactionEnabled, let name = session.locationName, !name.isEmpty { label += " · " + name }
         if session.energyDeliveredKwh > 0 { label += " · " + Format.energyKwh(session.energyDeliveredKwh) }
         if session.endedAt == nil { label += " · " + L10n.text("Active") }
         return label

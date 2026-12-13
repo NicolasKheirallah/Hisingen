@@ -47,7 +47,12 @@ struct LivePolestarReadOnlyIntegrationTests {
     @Test(.disabled(if: !livePolestarCredentialsConfigured,
                     "Live Polestar credentials are not configured"))
     func testAuthenticationDiscoveryFetchRestoreAndSignOut() async throws {
-        let startedAt = Date()
+        let diagnostics = APIDiagnosticLogStore()
+        func grantCount() async -> Int {
+            await diagnostics.snapshot().filter {
+                $0.provider == .polestar && $0.operation == "Polestar token request"
+            }.count
+        }
         let environment = ProcessInfo.processInfo.environment
         let email = try #require(environment["HISINGEN_TEST_EMAIL"])
         let password = try #require(environment["HISINGEN_TEST_PASSWORD"])
@@ -60,7 +65,7 @@ struct LivePolestarReadOnlyIntegrationTests {
             try? keychain.deletePassword()
         }
 
-        let api = PolestarAPI(keychain: keychain)
+        let api = PolestarAPI(keychain: keychain, diagnosticLog: diagnostics)
         var features = FeatureSelection.default
         for feature in AppFeature.allCases where !feature.isRemoteControl {
             features.set(feature, enabled: true)
@@ -115,11 +120,17 @@ struct LivePolestarReadOnlyIntegrationTests {
             try await api.restoreSession(token: token, preferredVIN: vin, features: features)
             let restored = try await api.fetchVehicleState(vin: vin, features: features)
             #expect(restored.identity.vin == vin)
-            let tokenRequests = await APIDiagnosticLogStore.shared.snapshot().filter {
-                $0.provider == .polestar && $0.operation == "Polestar token request"
-                    && $0.timestamp >= startedAt
-            }
-            #expect(tokenRequests.count == 2, "Authentication and one explicit restore should be the only token grants")
+            let warmGrants = await grantCount()
+            #expect(warmGrants == 1, "Restoring a fresh shared session should reuse the original grant")
+
+            // Remove only the test service’s cached session to exercise refresh-token recovery.
+            await api.resetSession()
+            try keychain.deleteOAuthSession(slot: .polestarSession)
+            try await api.restoreSession(preferredVIN: vin, features: features)
+            let renewed = try await api.fetchVehicleState(vin: vin, features: features)
+            #expect(renewed.identity.vin == vin)
+            let totalGrants = await grantCount()
+            #expect(totalGrants == 2, "Cold restore should require exactly one additional grant")
             try await api.signOut()
         } catch {
             try? await api.signOut()

@@ -29,6 +29,20 @@ struct HistoryInsightsTests {
     // MARK: - Charging curve
 
     @Test
+    func cursorUsesTheNearestRecordedSampleEvenAcrossGaps() throws {
+        let curve = HistoryInsights.chargingCurve(from: [
+            sample(1, minutesAfterStart: 0, soc: 30, powerKw: 7),
+            sample(2, minutesAfterStart: 10, soc: 31, powerKw: nil),
+            sample(3, minutesAfterStart: 60, soc: 38, powerKw: 7)
+        ])
+        let first = try #require(curve.first?.timestamp)
+        #expect(HistoryInsights.sampleIndex(at: first, in: []) == nil)
+        for (minutes, index) in [(-1, 0), (5, 0), (10, 1), (35, 1), (36, 2), (61, 2)] {
+            #expect(HistoryInsights.sampleIndex(at: first.addingTimeInterval(Double(minutes * 60)), in: curve) == index)
+        }
+    }
+
+    @Test
     func testChargingCurveEmptyInput() {
         #expect(HistoryInsights.chargingCurve(from: []).isEmpty)
     }

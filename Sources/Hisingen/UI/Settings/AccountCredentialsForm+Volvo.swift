@@ -76,11 +76,12 @@ extension AccountCredentialsForm {
                 labeledField(L10n.text("VIN (Optional, auto-detected)")) {
                     HisTextField("YV1...", text: model.binding(\.volvoVIN))
                 }
-                if attemptedVolvoSignIn && !SettingsValidation.isValidOptionalVIN(model.draft.volvoVIN) {
+                if !model.draft.volvoVIN.isEmpty && !SettingsValidation.isValidOptionalVIN(model.draft.volvoVIN) {
                     InlineValidationLabel(message: L10n.text("A VIN must contain 17 valid letters or digits."))
                 }
             }
 
+            failure(for: .volvo)
             Button {
                 submitVolvoSignIn()
             } label: {
@@ -94,6 +95,7 @@ extension AccountCredentialsForm {
             }
             .buttonStyle(.hisProminent)
             .controlSize(.regular)
+            .focused($retryFocus, equals: .volvo)
             .disabled(volvoSignInDisabled)
             .padding(.top, style == .welcoming ? 6 : 4)
         }
@@ -108,9 +110,7 @@ extension AccountCredentialsForm {
 
     private func submitVolvoSignIn() {
         guard !volvoSignInDisabled else { return }
-        withAnimation(Motion.resolveCrossfade(Motion.stateChange)) {
-            attemptedVolvoSignIn = true
-        }
+        attemptedRoute = .volvo
         beginVolvoSignIn()
     }
 

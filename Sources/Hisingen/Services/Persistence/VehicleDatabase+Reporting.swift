@@ -61,12 +61,16 @@ extension VehicleDatabase {
         }
     }
 
-    func deleteMaintenanceEntry(id: String, vin: String) {
-        try? db.query(sql: "DELETE FROM maintenance_entries WHERE id = ? AND vin = ?;") { stmt in
+    @discardableResult
+    func deleteMaintenanceEntry(id: String, vin: String) -> Bool {
+        let sql = "DELETE FROM maintenance_entries WHERE id = ? AND vin = ? RETURNING id;"
+        return (try? db.query(sql: sql) { stmt in
             try stmt.bindText(id, at: 1)
             try stmt.bindText(vin, at: 2)
-            try stmt.executeUpdate()
-        } process: { _ in }
+        } process: { stmt in
+            guard try stmt.stepOrThrow() else { return false }
+            return try !stmt.stepOrThrow()
+        }) ?? false
     }
 
     // MARK: - Ownership assumption

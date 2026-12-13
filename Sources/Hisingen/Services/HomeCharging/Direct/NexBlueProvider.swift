@@ -352,6 +352,7 @@ struct NexBlueProvider: DirectChargerProvider {
 
         let data = try await session.data("GET", path: Self.commandPath(chargerID, "schedule"))
         let schedule = try Self.decode(ScheduleDetail.self, from: data)
+        if schedule.scheduleMode == 1 { throw NexBlueTimerError.ecoPilot }
         guard schedule.scheduleMode == 2 else { throw NexBlueTimerError.unsupported }
         return NexBlueSchedule(timeZone: timeZone, items: schedule.chargeSchedules)
     }

@@ -77,7 +77,9 @@ struct SettingsHotkeysSection: View {
         return HStack(spacing: 6) {
             Text(title)
                 .hisType(.body)
-            Spacer()
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
             Picker("", selection: Binding(
                 get: { binding.wrappedValue.modifiers.rawValue },
                 set: { raw in

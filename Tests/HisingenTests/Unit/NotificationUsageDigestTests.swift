@@ -198,6 +198,37 @@ struct NotificationUsageDigestTests {
         #expect(harness.dispatcher.added.filter { $0.identifier == identifier }.count == 1)
     }
 
+    @Test func summaryChecksRangeSeparatelyAndDoesNotInventWarningCoverage() async throws {
+        let harness = try enabledHarness()
+        harness.preferences.notifyDailySummary = true
+        harness.preferences.dailySummaryHour = 8
+        harness.preferences.privateNotificationDetails = false
+        let notifier = harness.makeNotifier()
+        notifier.dailySummaryTick(now: try localDate(hour: 7))
+        let now = try localDate(hour: 8)
+        var state = reportedState(harness, at: now)
+        state.freshness.readingDates[.range] = now.addingTimeInterval(-3600)
+        state.maintenance.details = nil
+        notifier.vehicleStateDidUpdate(state)
+        notifier.dailySummaryTick(now: now)
+        await harness.drainNotificationHops()
+        let first = try #require(harness.dispatcher.added.first { $0.identifier == "hisingen.daily-summary" })
+        #expect(first.content.body.contains(L10n.text("Range not reported")))
+        #expect(first.content.body.contains(L10n.format("%@ · %@", L10n.text("Warnings"), L10n.text("Not reported"))))
+
+        let next = try localDate(dayOffset: 1, hour: 8)
+        var updated = reportedState(harness, at: next)
+        updated.freshness.readingDates[.range] = next
+        updated.freshness.readingDates[.battery] = nil
+        notifier.vehicleStateDidUpdate(updated)
+        notifier.dailySummaryTick(now: next)
+        await harness.drainNotificationHops()
+        let last = try #require(harness.dispatcher.added.last { $0.identifier == "hisingen.daily-summary" })
+        #expect(last.content.body.contains(L10n.text("Battery not reported")))
+        let range = Format.distance(km: 350, unit: harness.preferences.distanceUnit)
+        #expect(last.content.body.contains(L10n.format("%@ range", range)))
+    }
+
     @Test func summaryContentFollowsPrivacyMode() async throws {
         let harness = try enabledHarness()
         harness.preferences.notifyDailySummary = true
@@ -249,7 +280,7 @@ struct NotificationUsageDigestTests {
             L10n.format("%@ battery", Format.percent(80)),
             L10n.format("%@ range", Format.distance(km: 310, unit: .kilometers)),
             L10n.format("About %@ charged", Format.energyKwh(12.4)),
-            L10n.text("No warnings"),
+            L10n.text("No warnings reported"),
             L10n.text("Service due soon"),
             L10n.format("%d failed commands in 24 h", 2)
         ]

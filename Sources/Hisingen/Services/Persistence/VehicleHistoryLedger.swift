@@ -342,16 +342,25 @@ final class VehicleHistoryLedger: Sendable {
         }) ?? []
     }
 
-    func recentTelemetry(for vin: String, limit: Int = 50, since: Date? = nil) -> [HistoricalTelemetryRecord] {
-        let dateClause = since == nil ? "" : " AND timestamp >= ?"
+    func recentTelemetry(for vin: String, limit: Int = 50, since: Date? = nil, before: Date? = nil) -> [HistoricalTelemetryRecord] {
+        let dateClause = (since == nil ? "" : " AND timestamp >= ?")
+            + (before == nil ? "" : " AND timestamp < ?")
         let query = """
         SELECT \(HistoryRowDecoder.Columns.telemetry)
         FROM telemetry_logs WHERE vin = ?\(dateClause) ORDER BY timestamp DESC LIMIT ?;
         """
         return (try? self.sql.readQuery(sql: query) { stmt in
             try stmt.bindText(vin, at: 1)
-            if let since { try stmt.bindDate(since, at: 2) }
-            try stmt.bindInt64(Int64(max(1, limit)), at: since != nil ? 3 : 2)
+            var index: Int32 = 2
+            if let since {
+                try stmt.bindDate(since, at: index)
+                index += 1
+            }
+            if let before {
+                try stmt.bindDate(before, at: index)
+                index += 1
+            }
+            try stmt.bindInt64(Int64(max(1, limit)), at: index)
         } process: { stmt in
             // The largest table on the interactive path: a cancelled scan is discarded anyway.
             try HistoryRowDecoder.rowsUnlessCancelled(stmt, decode: HistoryRowDecoder.telemetry)

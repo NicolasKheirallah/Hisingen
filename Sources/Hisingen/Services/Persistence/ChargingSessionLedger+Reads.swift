@@ -23,9 +23,10 @@ extension ChargingSessionLedger {
 
     /// Completed sessions for a VIN with a real SoC gain or recorded energy, newest first.
     func recentChargingSessions(
-        for vin: String, limit: Int = 20, since: Date? = nil
+        for vin: String, limit: Int = 20, since: Date? = nil, before: Date? = nil
     ) -> [HistoricalChargingSession] {
-        let dateClause = since == nil ? "" : " AND started_at >= ?"
+        let dateClause = (since == nil ? "" : " AND started_at >= ?")
+            + (before == nil ? "" : " AND started_at < ?")
         let query = """
         SELECT \(Self.chargingSessionColumns)
         FROM charging_sessions
@@ -43,8 +44,16 @@ extension ChargingSessionLedger {
         """
         return (try? sql.readQuery(sql: query) { stmt in
             try stmt.bindText(vin, at: 1)
-            if let since { try stmt.bindDate(since, at: 2) }
-            try stmt.bindInt64(Int64(limit), at: since == nil ? 2 : 3)
+            var index: Int32 = 2
+            if let since {
+                try stmt.bindDate(since, at: index)
+                index += 1
+            }
+            if let before {
+                try stmt.bindDate(before, at: index)
+                index += 1
+            }
+            try stmt.bindInt64(Int64(limit), at: index)
         } process: { try Self.sessionRows($0) }) ?? []
     }
 

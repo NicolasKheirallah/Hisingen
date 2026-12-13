@@ -33,14 +33,9 @@ extension InfoTabView {
                 .frame(maxWidth: .infinity)
 
             VStack(alignment: .leading, spacing: 14) {
-                plateEntry(label: L10n.text("VIN"), value: identity.vin, redacted: redacted)
-
                 let column: CGFloat = passportTypeSize.isAccessibilitySize ? 280 : 130
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: column), spacing: 14, alignment: .topLeading)],
                           alignment: .leading, spacing: 13) {
-                    if let registration = identity.registrationNo, !registration.isEmpty {
-                        plateEntry(label: L10n.text("Registration"), value: registration.uppercased(), redacted: redacted)
-                    }
                     if let odometer = state.odometerKm {
                         plateEntry(label: L10n.text("Odometer"),
                                    value: Format.distance(km: Double(odometer), decimals: 0, unit: preferences.distanceUnit))
@@ -52,6 +47,17 @@ extension InfoTabView {
                         plateEntry(label: L10n.text("DC Charge Port"), value: connector)
                     }
                 }
+                if !redacted && (!identity.vin.isEmpty || identity.registrationNo?.isEmpty == false) {
+                    DisclosureGroup(L10n.text("Vehicle References")) {
+                        if !identity.vin.isEmpty {
+                            plateEntry(label: L10n.text("VIN"), value: identity.vin)
+                        }
+                        if let registration = identity.registrationNo, !registration.isEmpty {
+                            plateEntry(label: L10n.text("Registration"), value: registration.uppercased())
+                        }
+                    }
+                    .id(identity.vin)
+                }
             }
         }
         .padding(.horizontal, HisingenTheme.cardPadding)
@@ -59,21 +65,15 @@ extension InfoTabView {
         .accessibilityElement(children: .contain)
     }
 
-    private func plateEntry(label: String, value: String, redacted: Bool = false) -> some View {
+    private func plateEntry(label: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             PanelRule()
-            if redacted {
-                Text(L10n.text("Hidden"))
-                    .hisType(.title)
-                    .foregroundStyle(HisingenTheme.inkMuted)
-            } else {
-                Text(value)
-                    .hisType(.title)
-                    .monospacedDigit()
-                    .foregroundStyle(HisingenTheme.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-            }
+            Text(value)
+                .hisType(.title)
+                .monospacedDigit()
+                .foregroundStyle(HisingenTheme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
             Text(label)
                 .hisType(.label)
                 .foregroundStyle(HisingenTheme.inkMuted)
@@ -81,6 +81,6 @@ extension InfoTabView {
         // Drawn value-first, spoken label-first.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
-        .accessibilityValue(redacted ? L10n.text("Hidden") : value)
+        .accessibilityValue(value)
     }
 }

@@ -65,13 +65,13 @@ struct SettingsRemoteControlsCard: View {
 
                 VStack(spacing: 4) {
                     row(.remoteClimate, symbol: "fan", title: "Remote Climate", detail: "Start & stop cabin preconditioning", isSupported: supportsCapability(.climateStartStop), badgeText: isVolvo ? nil : commandAuthBadge(true))
-                    row(.remoteLocks, symbol: "lock", title: "Remote Locks", detail: "Central lock and unlock", isSupported: supportsCapability(.locks) && (!isVolvo || locksGranted), badgeText: isVolvo ? (locksGranted ? nil : "Requires Approval") : commandAuthBadge(true))
+                    row(.remoteLocks, symbol: "lock", title: "Remote Locks", detail: "Lock and unlock", isSupported: supportsCapability(.locks) && (!isVolvo || locksGranted), badgeText: isVolvo ? (locksGranted ? nil : "Requires Approval") : commandAuthBadge(true))
                     row(.remoteCharging, symbol: "bolt", title: "Remote Charging", detail: "Set target SoC, current limit & charge now", isSupported: !isVolvo && supportsCapability(.chargeTarget), badgeText: isVolvo ? "Read-Only in API" : nil)
                     row(.remoteSchedules, symbol: "calendar.badge.clock", title: "Charging & Climate Timers", detail: "Create and edit charge windows and departure timers", isSupported: !isVolvo && (supportsCapability(.chargingSchedule) || supportsCapability(.climateTimers)), badgeText: isVolvo ? "Not in API" : nil)
                     row(.remoteWindows, symbol: "rectangle.arrowtriangle.2.outward", title: "Window Controls", detail: "Vent or close vehicle windows", isSupported: !isVolvo && supportsCapability(.windows), badgeText: isVolvo ? "Not in API" : commandAuthBadge(true))
                     row(.remoteHonkFlash, symbol: "flashlight.on.fill", title: "Locate Vehicle", detail: "Flash headlights and honk horn", isSupported: supportsCapability(.honkAndFlash) && (!isVolvo || honkFlashGranted), badgeText: isVolvo ? (honkFlashGranted ? nil : "Requires Approval") : commandAuthBadge(true))
                     row(.remotePreCleaning, symbol: "aqi.medium", title: "Cabin Air Cleaning", detail: "PM2.5 pre-cleaning filtration", isSupported: !isVolvo && supportsCapability(.preCleaning), badgeText: isVolvo ? "In-Car Only" : commandAuthBadge(true))
-                    row(.remoteOTA, symbol: "arrow.triangle.2.circlepath", title: "Vehicle Software Controls", detail: "Install or cancel a pending software update", isSupported: !isVolvo && supportsCapability(.softwareInstallControl), badgeText: isVolvo ? "Not in API" : nil)
+                    row(.remoteOTA, symbol: "arrow.triangle.2.circlepath", title: "Vehicle software controls", detail: "Install or cancel a pending software update", isSupported: !isVolvo && supportsCapability(.softwareInstallControl), badgeText: isVolvo ? "Not in API" : nil)
                 }
             }
         }

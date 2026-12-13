@@ -20,18 +20,18 @@ enum SolarCoverage {
         guard energyKwh > 0, chargerKw > 0, chargerKw.isFinite, energyKwh.isFinite,
               window.duration > 0 else { return nil }
 
-        var coveredSeconds = 0.0
+        var cursor = window.start
         var solarKwh = 0.0
-        for point in forecast.points {
+        for point in forecast.points.sorted(by: { $0.start < $1.start }) {
             let overlap = window.intersection(with: DateInterval(start: point.start, end: point.end))
             guard let overlap, overlap.duration > 0 else { continue }
-            guard let tilted = point.tiltedWattsPerSquareMeter else { return nil }
+            guard overlap.start == cursor, let tilted = point.tiltedWattsPerSquareMeter,
+                  tilted.isFinite, tilted >= 0 else { return nil }
             let kw = min(array.estimatedKw(tiltedWattsPerSquareMeter: tilted), chargerKw)
             solarKwh += kw * overlap.duration / 3_600
-            coveredSeconds += overlap.duration
+            cursor = overlap.end
         }
-        // Whole-second slack: a window that ends on a quarter hour overlaps hour boundaries exactly.
-        guard coveredSeconds >= window.duration - 1 else { return nil }
+        guard cursor == window.end else { return nil }
         return min(1, solarKwh / energyKwh)
     }
 }

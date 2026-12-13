@@ -77,7 +77,8 @@ extension VehicleState {
     }
 
     func hasFreshReading(_ reading: VehicleReading, now: Date = Date(), maximumAge: TimeInterval = 600) -> Bool {
-        guard !freshness.isCached, let date = reportedDate(for: reading) else { return false }
+        guard !freshness.isCached, freshness.readingObservations?[reading]?.isCached != true,
+              let date = reportedDate(for: reading) else { return false }
         let age = now.timeIntervalSince(date)
         return age >= -60 && age <= maximumAge
     }

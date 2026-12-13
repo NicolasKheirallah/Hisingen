@@ -3,11 +3,13 @@ import OSLog
 import SwiftUI
 
 extension PreferencesStore {
+    static let privacyRedactionKey = "privacy_redaction_enabled"
+
     /// Screenshot privacy mode: when on, views marked `.privacySensitive()` (VIN, plate,
     /// coordinates) render as placeholders under SwiftUI's privacy redaction.
     var privacyRedactionEnabled: Bool {
-        get { d.bool(forKey: "privacy_redaction_enabled") }
-        set { d.set(newValue, forKey: "privacy_redaction_enabled") }
+        get { d.bool(forKey: Self.privacyRedactionKey) }
+        set { d.set(newValue, forKey: Self.privacyRedactionKey) }
     }
 
     /// A VIN as it may be shown: redacted to its last four characters when screenshot privacy is on.

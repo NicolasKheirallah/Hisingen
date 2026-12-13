@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import Hisingen
@@ -116,6 +117,41 @@ struct ReportPeriodAndReportTests {
     }
 
     @Test
+    func ownershipUsesChargingOnceAndSeparatesInsuranceFromService() throws {
+        let when = date(2026, 11, 12)
+        let premium = MaintenanceEntry(vin: "TEST", date: when, odometerKm: nil,
+                                       kind: .insurance, title: "Premium", notes: nil, cost: 50)
+        var report = input(
+            trips: [trip(distance: 200, energy: 40, cost: 65)],
+            charges: [PeriodReportCharge(startedAt: when, energyKwh: 45, cost: 70)],
+            maintenance: [premium],
+            depreciation: DepreciationFigure(valueAtStart: 4000, valueAtEnd: 3900, yearsOwned: 2))
+        #expect(report.maintenanceCost == 0)
+        #expect(report.insuranceCost == 50)
+        #expect(report.ownershipSubtotal == 220)
+        #expect(report.costPerHundred == 110)
+        report.distanceUnit = .miles
+        let milesCost = try #require(report.costPerHundred)
+        #expect(abs(milesCost - 177.028) < 0.01)
+        report.charges.append(PeriodReportCharge(startedAt: when, energyKwh: 5, cost: nil))
+        #expect(report.pricedEntries == 2)
+        #expect(report.costEntries == 3)
+        #expect(report.costPerHundred == nil)
+        #expect(VehiclePeriodReport.text(report).contains("2 / 3"))
+        #expect(VehiclePeriodReport.csv(report).contains("insurance"))
+    }
+
+    @Test
+    func aMissingCostAndAnExplicitZeroRemainDistinct() {
+        let when = date(2026, 11, 12)
+        let unknown = input(charges: [PeriodReportCharge(startedAt: when, energyKwh: 20, cost: nil)])
+        let free = input(charges: [PeriodReportCharge(startedAt: when, energyKwh: 20, cost: 0)])
+        #expect(unknown.ownershipSubtotal == nil)
+        #expect(free.ownershipSubtotal == 0)
+        #expect(free.costPerHundred == nil)
+    }
+
+    @Test
     func totalsAddUpFromTheRowsTheyAreBuiltFrom() {
         let report = input(
             trips: [trip(distance: 40, energy: 8, cost: 12), trip(distance: 60, energy: 12, cost: 18)],
@@ -172,6 +208,18 @@ struct ReportPeriodAndReportTests {
     }
 
     @Test
+    func chargingOnlyReportsDistinguishUnknownDistanceFromRecordedZero() {
+        let session = PeriodReportCharge(startedAt: date(2026, 11, 17), energyKwh: 30, cost: 45)
+        let chargingOnly = input(charges: [session])
+        let zero = input(trips: [trip(distance: 0, energy: nil, cost: nil)], charges: [session])
+        #expect(chargingOnly.distanceText == L10n.text("Not reported"))
+        #expect(zero.distanceText == Format.distance(km: 0, decimals: 1, unit: zero.distanceUnit))
+        let text = VehiclePeriodReport.text(chargingOnly)
+        #expect(text.contains("\(L10n.text("Distance")): \(chargingOnly.distanceText)"))
+        #expect(text.contains(Format.currency(45, symbol: chargingOnly.currencySymbol)))
+    }
+
+    @Test
     func anEmptyWindowSaysSoInsteadOfPrintingNothing() {
         let text = VehiclePeriodReport.text(input())
 
@@ -208,7 +256,83 @@ struct ReportPeriodAndReportTests {
 
         #expect(summary.contains("320"))
         #expect(summary.contains("120"))
-        #expect(summary.contains("270"))
+        #expect(summary.contains("180"))
+        #expect(!summary.contains("270"))
+    }
+
+    @Test @MainActor
+    func cancellationAndMissingDestinationDoNotGenerateOrWriteData() {
+        for response in [NSApplication.ModalResponse.cancel, .OK] {
+            FileExport.complete(response, destination: nil, makeData: {
+                Issue.record("A cancelled or incomplete save must not generate report data")
+                return Data()
+            }) { _, _ in
+                Issue.record("A cancelled or incomplete save has no result")
+            }
+        }
+    }
+
+    @Test @MainActor
+    func periodFileWriteHonorsLatePrivacyAndReportsIOFailures() throws {
+        let scoped = ScopedPreferences(label: "PeriodWrite")
+        scoped.store.privacyRedactionEnabled = false
+        let report = input()
+        let data = PeriodReportCard.exportData(for: report, preferences: scoped.store)
+        let manager = FileManager.default
+        let directory = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try manager.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? manager.removeItem(at: directory) }
+        let destination = directory.appendingPathComponent("sample.txt")
+        scoped.store.privacyRedactionEnabled = true
+        var results: [Bool] = []
+        FileExport.complete(.OK, destination: destination, makeData: data) { url, error in
+            #expect(url == destination)
+            results.append(error == nil)
+        }
+        let saved = try Data(contentsOf: destination)
+        #expect(saved == Data(VehiclePeriodReport.text(report, redact: true).utf8))
+        let missing = directory.appendingPathComponent("missing/sample.txt")
+        FileExport.complete(.OK, destination: missing, makeData: data) { url, error in
+            #expect(url == missing)
+            results.append(error == nil)
+        }
+        #expect(results == [true, false])
+    }
+
+    @Test @MainActor
+    func exportHonorsPrivacyAtBothEndsOfTheSavePanel() {
+        let scoped = ScopedPreferences(label: "ReportExportPrivacy")
+        let report = input()
+        let masked = Data(VehiclePeriodReport.text(report, redact: true).utf8)
+        let ordinary = Data(VehiclePeriodReport.text(report).utf8)
+        #expect(masked != ordinary)
+        for initial in [false, true] {
+            scoped.store.privacyRedactionEnabled = initial
+            let data = PeriodReportCard.exportData(for: report, preferences: scoped.store)
+            for final in [false, true] {
+                scoped.store.privacyRedactionEnabled = final
+                #expect(data() == (initial || final ? masked : ordinary))
+            }
+        }
+    }
+
+    @Test
+    func privacyCanTightenAfterLoadingWithoutExposingFreeText() {
+        var report = input(maintenance: [
+            MaintenanceEntry(vin: "YSMREPORTTEST00001", date: date(2026, 11, 5), odometerKm: nil,
+                             kind: .service, title: "Private garage", notes: nil, cost: 100)
+        ])
+        report.vehicleName = "Private nickname"
+        let ordinary = VehiclePeriodReport.text(report)
+        #expect(ordinary.contains("Private nickname"))
+        #expect(ordinary.contains("Private garage"))
+        let privateText = VehiclePeriodReport.text(report, redact: true)
+        #expect(!privateText.contains("YSMREPORTTEST00001"))
+        #expect(!privateText.contains("Private nickname"))
+        #expect(!privateText.contains("Private garage"))
+        report.redacted = true
+        #expect(VehiclePeriodReport.text(report, redact: false) == privateText)
+        #expect(!VehiclePeriodReport.csv(report).contains("Private garage"))
     }
 
     @Test

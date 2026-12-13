@@ -116,7 +116,7 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
         case .vehicleAppearance: "image vehicle perspective battery range model badge license plate display name first reading"
         case .menuBar: "menu bar tint status icon style display"
         case .panel: "floating charging panel window size density auto close"
-        case .general: "general language time format clock am pm 24h 12h distance units temperature pressure fuel consumption launch login"
+        case .general: "general keyboard shortcuts hotkeys language time format clock am pm 24h 12h distance units temperature pressure fuel consumption launch login"
         case .electricity: "rate price zone tariff country market spot elspot elpris contract markup vat tax night fixed cost kwh grid carbon intensity emissions overstay idle fee parking grace"
         case .plannerSettings: "smart charging planner charging power cheapest hours estimate"
         case .homeCharging: "connected services home assistant nexblue easee zaptec wallbox charger pair import earlier sessions"
@@ -132,7 +132,7 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
         case .automation: "autostart auto start routines calendar preconditioning schedule event cheap window sleep awake keep mac awake sleep prevention"
         case .notifications: "alert warning sound quiet hours low battery unlock rain threshold delay private banners mute badge daily summary"
         case .plannerAlerts: "charging planner notifications notify cheap window lead time tomorrow prices price threshold alert level quiet"
-        case .privacy: "privacy dashboard screenshot redaction blur VIN plate coordinates device owner command authentication touch id"
+        case .privacy: "privacy permissions accessibility calendar dashboard screenshot redaction blur VIN plate coordinates device owner command authentication touch id"
         case .localData: "history location retention database prune samples erase sign out exports diagnostics backup"
         case .backup: "settings actions transfer export import backup reset preferences"
         case .updates: "app automatic update check download version frequency interval channel release about"
@@ -140,6 +140,7 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
     }
 
     func matches(_ query: String) -> Bool {
+        if matchedLabel(query) != nil { return true }
         let words = Self.searchTerms(title + " " + aliases)
         return Self.searchTerms(query).allSatisfy { term in words.contains { $0.hasPrefix(term) } }
     }
@@ -168,76 +169,32 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
 struct SettingsNavigationBar: View {
     @Binding var selection: SettingsSection
     @Binding var searchText: String
-
-    /// The panel's tab bar animates one indicator between destinations; the section row draws
-    /// the same mark from its own namespace, so the two rows speak one navigation language.
-    @Namespace private var sectionIndicatorNamespace
+    let shortcuts: SettingsShortcuts
 
     var body: some View {
         VStack(spacing: 8) {
-            // Ten sections in one row, in a panel that can be 350pt wide: after padding and gaps
-            // each tab had 31 to 59pt while "Notifications" needs about 75pt, so `.lineLimit(1)`
-            // truncated every multi-word section at every panel size. The row scrolls now and the
-            // labels keep their natural width, which is the one control a reader needs in order to
-            // reach the others.
-            //
-            // Styled to match the panel's tab bar — icon and label, ink on the current section,
-            // the shared indicator under it — because this row is the same kind of control, one
-            // level down, and the accent-filled pill it used to wear was a second grammar.
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal) {
-                    HStack(spacing: 4) {
-                        ForEach(SettingsSection.allCases) { section in
-                            Button {
-                                selection = section
-                            } label: {
-                                Text(section.title)
-                                    .hisType(.body)
-                                    .lineLimit(1)
-                                    .fixedSize(horizontal: true, vertical: false)
-                                .foregroundStyle(selection == section ? HisingenTheme.ink : HisingenTheme.inkMuted)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 9)
-                                .contentShape(Rectangle())
-                                .overlay(alignment: .bottom) {
-                                    if selection == section { sectionIndicator.padding(.bottom, 3) }
-                                }
-                            }
-                            .buttonStyle(.pressable)
-                            .focusEffectDisabled()
-                            .help(section.title)
-                            .accessibilityAddTraits(selection == section ? .isSelected : [])
-                            .id(section)
+            UnderlineSegments(
+                options: SettingsSection.allCases.map { (value: $0, title: $0.title) },
+                selection: Binding(
+                    get: { selection },
+                    set: { section in
+                        withTransaction(Transaction(animation: nil)) {
+                            searchText = ""
+                            selection = section
                         }
                     }
-                    .padding(.horizontal, 1)
-                }
-                // The indicator travels between sections instead of snapping.
-                .hisAnimation(Motion.selection, value: selection)
-                // A row that scrolls can hide the section the reader is in, so it comes back into
-                // view whenever the selection changes from anywhere: this row, search, or a link.
-                .onAppear { proxy.scrollTo(selection, anchor: .center) }
-                .onChange(of: selection) { _, section in
-                    withAnimation(Motion.resolve(Motion.selection)) {
-                        proxy.scrollTo(section, anchor: .center)
-                    }
-                }
-            }
-
-            SettingsSearchField(text: $searchText)
+                ),
+                accessibilityLabel: L10n.text("Settings")
+            )
+            SettingsSearchField(text: $searchText, shortcuts: shortcuts)
         }
-    }
-
-    /// The indicator the panel's tab bar draws, so a reader learns one mark for "you are here".
-    private var sectionIndicator: some View {
-        PanelDatum(color: HisingenTheme.accent)
-            .matchedGeometryEffect(id: "settingsSectionIndicator", in: sectionIndicatorNamespace)
     }
 }
 
 struct SettingsSidebar: View {
     @Binding var selection: SettingsSection
     @Binding var searchText: String
+    let shortcuts: SettingsShortcuts
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -250,13 +207,16 @@ struct SettingsSidebar: View {
                     .foregroundStyle(HisingenTheme.inkMuted)
             }
 
-            SettingsSearchField(text: $searchText)
+            SettingsSearchField(text: $searchText, shortcuts: shortcuts)
 
             ScrollView(.vertical) {
                 VStack(spacing: 3) {
                     ForEach(SettingsSection.allCases) { section in
                         if searchText.isEmpty || section == .all || section.matches(searchText) {
-                            Button { selection = section } label: {
+                            Button {
+                                searchText = ""
+                                selection = section
+                            } label: {
                                 HStack(spacing: 0) {
                                     Text(section.title)
                                         .fixedSize(horizontal: false, vertical: true)
@@ -277,7 +237,6 @@ struct SettingsSidebar: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.pressable)
-                            .focusEffectDisabled()
                             .accessibilityAddTraits(selection == section ? .isSelected : [])
                         }
                     }
@@ -292,6 +251,7 @@ struct SettingsSidebar: View {
 private struct SettingsSearchField: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Binding var text: String
+    let shortcuts: SettingsShortcuts
 
     private var increasedContrast: Bool { contrast == .increased }
 
@@ -303,6 +263,28 @@ private struct SettingsSearchField: View {
             TextField(L10n.text("Search settings"), text: $text)
                 .textFieldStyle(.plain)
                 .accessibilityLabel(L10n.text("Search settings"))
+            let searching = !SettingsDestination.searchTerms(text).isEmpty
+            let items = searching ? shortcuts.results : shortcuts.recent
+            if !items.isEmpty {
+                let title = searching ? L10n.text("Search settings") : L10n.text("Recently changed")
+                Menu {
+                    Section(title) {
+                        ForEach(items) { item in
+                            Button(item.title) { shortcuts.open(item) }
+                        }
+                    }
+                    if !searching {
+                        Divider()
+                        Button(L10n.text("Clear"), action: shortcuts.clear)
+                    }
+                } label: {
+                    Image(systemName: searching ? "list.bullet" : "clock.arrow.circlepath")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .accessibilityLabel(title)
+                .help(title)
+            }
             if !text.isEmpty {
                 Button { text = "" } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(HisingenTheme.inkMuted)

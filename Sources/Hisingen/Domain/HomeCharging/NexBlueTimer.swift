@@ -2,11 +2,12 @@ import Foundation
 @testable import HisingenSupport
 
 enum NexBlueTimerError: LocalizedError, Equatable {
-    case unsupported, activeSchedule, noSlot, missingPrices, noWindow, changed, unconfirmed
+    case unsupported, ecoPilot, activeSchedule, noSlot, missingPrices, noWindow, changed, unconfirmed
 
     var errorDescription: String? {
         switch self {
-        case .unsupported: return L10n.text("This timer needs a NexBlue charger in Sweden set to normal scheduling mode.")
+        case .unsupported: return L10n.text("This charger configuration does not support a NexBlue timer.")
+        case .ecoPilot: return L10n.text("EcoPilot controls charging. Hisingen left the charger schedule unchanged.")
         case .activeSchedule: return L10n.text("An active schedule is already set in myNexBlue.")
         case .noSlot: return L10n.text("Both schedule slots are in use. You can manage them in myNexBlue.")
         case .missingPrices: return L10n.text("Spot prices for the whole overnight period are not available yet.")
