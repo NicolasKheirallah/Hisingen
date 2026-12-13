@@ -1,1 +1,0 @@
-- **A portable launch no longer warns that notifications failed to register.** An unpackaged process has no application identity for the notification COM server, so Settings reports notifications as unavailable once without writing a warning on every launch.

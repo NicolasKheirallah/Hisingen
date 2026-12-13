@@ -1,1 +1,0 @@
-- **Open period comparisons with ⌥⌘C.** When the Period Report card is visible, the shortcut opens the date ranges for keyboard editing.

@@ -78,6 +78,31 @@ public sealed class HistorySnapshotCache(VehicleHistoryStore store) : ISnapshotC
                 missingKeys.Add(key);
             }
 
+            // Reasons are optional: a cache row written before they were carried restores
+            // with none, and the views fall back to their generic unavailable wording.
+            var reasons = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (root.TryGetProperty("reasons", out var reasonValues)
+                && reasonValues.ValueKind != JsonValueKind.Null)
+            {
+                if (reasonValues.ValueKind != JsonValueKind.Object
+                    || reasonValues.GetPropertyCount() > MaximumValues)
+                {
+                    return null;
+                }
+
+                foreach (var pair in reasonValues.EnumerateObject())
+                {
+                    if (pair.Name.Length is 0 or > 256
+                        || pair.Value.ValueKind != JsonValueKind.String
+                        || !IsReasonToken(pair.Value.GetString()))
+                    {
+                        return null;
+                    }
+
+                    reasons[pair.Name] = pair.Value.GetString()!;
+                }
+            }
+
             var snapshot = new ReadingSnapshot(fetchedAt, readings, missingKeys)
             {
                 Acquisition = root.TryGetProperty("acquisition", out var acquisition)
@@ -87,7 +112,8 @@ public sealed class HistorySnapshotCache(VehicleHistoryStore store) : ISnapshotC
                 RetryAfter = root.TryGetProperty("retryAfterSeconds", out var retry)
                     && retry.ValueKind == JsonValueKind.Number
                     && retry.TryGetInt32(out var seconds) && seconds is > 0 and <= 86_400
-                        ? TimeSpan.FromSeconds(seconds) : null
+                        ? TimeSpan.FromSeconds(seconds) : null,
+                Reasons = reasons
             };
             return snapshot;
         }
@@ -109,6 +135,15 @@ public sealed class HistorySnapshotCache(VehicleHistoryStore store) : ISnapshotC
             }
         }
 
+        var reasons = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (key, code) in snapshot.Reasons)
+        {
+            if (key.Length is > 0 and <= 256 && IsReasonToken(code))
+            {
+                reasons[key] = code;
+            }
+        }
+
         var payload = JsonSerializer.Serialize(new
         {
             fetchedAt = snapshot.FetchedAt,
@@ -116,7 +151,8 @@ public sealed class HistorySnapshotCache(VehicleHistoryStore store) : ISnapshotC
             missing = snapshot.Missing,
             acquisition = snapshot.Acquisition.ToString(),
             retryAfterSeconds = snapshot.RetryAfter is { TotalSeconds: > 0 } delay
-                ? (int?)Math.Min(86_400, Math.Ceiling(delay.TotalSeconds)) : null
+                ? (int?)Math.Min(86_400, Math.Ceiling(delay.TotalSeconds)) : null,
+            reasons = reasons.Count == 0 ? null : reasons
         });
         store.Append(scope, HistoryKind.Cache, snapshot.FetchedAt, payload);
     }
@@ -126,4 +162,10 @@ public sealed class HistorySnapshotCache(VehicleHistoryStore store) : ISnapshotC
         ArgumentNullException.ThrowIfNull(scope);
         store.ClearCache(scope);
     }
+
+    /// <summary>The same enum-like token class the provider decode accepts, so a stored
+    /// reason is only ever restored in a form a view may safely show.</summary>
+    private static bool IsReasonToken(string? code) =>
+        code is { Length: > 0 and <= 64 }
+        && code.All(character => character is >= 'A' and <= 'Z' or >= '0' and <= '9' or '_');
 }

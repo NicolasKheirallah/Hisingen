@@ -26,6 +26,23 @@ You can also download the signed DMG and drag Hisingen into Applications. Open t
 
 [Download DMG](https://github.com/NicolasKheirallah/Hisingen/releases/latest/download/Hisingen.dmg) · [Installation and account setup](docs/install.md)
 
+### Windows
+
+Hisingen also has a native WinUI 3 app for Windows 11 (build 22000 or later), x64 and ARM64. It
+uses the same local history, provider and command contracts as the Mac app. Build it from source
+with the .NET 10 SDK:
+
+```powershell
+cd Windows
+dotnet build Hisingen.Windows.slnx -c Release -p:Platform=x64
+dotnet run --project src/Hisingen.App/Hisingen.App.csproj -c Release -p:Platform=x64
+```
+
+Signed packaging and the App Installer feed are tracked in the
+[Windows port plan](docs/windows/PORT-PLAN.md) and [release notes](docs/windows/RELEASES.md).
+Live Polestar, Tibber, NexBlue and Perific read probes pass; Volvo interactive sign-in and a live
+Home Assistant endpoint remain pending.
+
 ## Features
 
 Readings and controls vary by vehicle, region and account. [Supported models](docs/vehicle-features.md#vehicle-support)

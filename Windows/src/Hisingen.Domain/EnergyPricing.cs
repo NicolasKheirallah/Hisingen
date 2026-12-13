@@ -1,5 +1,43 @@
 namespace Hisingen.Domain;
 
+/// <summary>Normalizes the short currency labels stored with historical sessions. Symbols and
+/// three-letter codes that name the same currency must compare equal; anything unrecognized is
+/// kept as a distinct label instead of being guessed.</summary>
+public static class CurrencyCode
+{
+    public static string Normalize(string? value, string? fallback = null)
+    {
+        var text = value?.Trim();
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            text = fallback?.Trim();
+        }
+
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return string.Empty;
+        }
+
+        var upper = text.ToUpperInvariant();
+        return upper switch
+        {
+            "KR" or "KRONOR" or "SEK" => "SEK",
+            "€" or "EUR" => "EUR",
+            "£" or "GBP" => "GBP",
+            "$" or "USD" => "USD",
+            "NOK" => "NOK",
+            "DKK" => "DKK",
+            "PLN" => "PLN",
+            "CZK" => "CZK",
+            _ when upper.Length == 3 && upper.All(char.IsLetter) => upper,
+            _ => text
+        };
+    }
+
+    public static bool Same(string? first, string? second) =>
+        string.Equals(Normalize(first), Normalize(second), StringComparison.Ordinal);
+}
+
 /// <summary>How the electricity rate behind every charge-cost figure is chosen.</summary>
 public enum ElectricityRateMode
 {
@@ -74,7 +112,10 @@ public static class EnergyPricing
         double? tariffPricePerKwh,
         double fallbackPricePerKwh,
         ChargingSessionPlace place = ChargingSessionPlace.Home,
-        bool costManuallyEdited = false)
+        bool costManuallyEdited = false,
+        double? spotEstimatedCost = null,
+        string? pricingBasis = null,
+        double? estimatedCost = null)
     {
         // A reader-entered cost or tariff is a deliberate correction, so it outranks the charger's
         // measured total as well as every automatic figure.
@@ -96,13 +137,19 @@ public static class EnergyPricing
             return new ResolvedCost(measured, false);
         }
 
+        if (estimatedCost is { } estimatedSession && double.IsFinite(estimatedSession))
+        {
+            return new ResolvedCost(estimatedSession, false);
+        }
+
         // A charger-only session whose cost could not be completed: zero, not a guess.
         if (hasWallbox && energyKwh <= 0)
         {
             return new ResolvedCost(0, true);
         }
 
-        if (OwnSessionCost(policy, place, spotCost, energyKwh, storedCost, tariffPricePerKwh) is { } own)
+        if (OwnSessionCost(policy, place, spotEstimatedCost, spotCost, energyKwh, storedCost,
+                tariffPricePerKwh, pricingBasis) is { } own)
         {
             return new ResolvedCost(own, false);
         }
@@ -113,16 +160,31 @@ public static class EnergyPricing
     private static double? OwnSessionCost(
         ElectricityRatePolicy policy,
         ChargingSessionPlace place,
+        double? spotEstimatedCost,
         double? spotCost,
         double energyKwh,
         double? storedCost,
-        double? tariffPricePerKwh)
+        double? tariffPricePerKwh,
+        string? pricingBasis)
     {
         // Automatic spot pricing is a home-charging contract; a public session is someone else's
-        // meter and keeps its own stored or tariff figure.
-        if (place == ChargingSessionPlace.Home && policy.IsAutomatic && spotCost is { } spot)
+        // meter and keeps its own stored or tariff figure. A time-weighted total from the stored
+        // samples outranks a single captured rate, which cannot see a price change mid-session.
+        if (place == ChargingSessionPlace.Home && policy.IsAutomatic)
         {
-            return policy.RetailCost(spot, energyKwh);
+            if (spotEstimatedCost is { } estimated && double.IsFinite(estimated) && estimated >= 0)
+            {
+                // Tibber's cached series is already all-in; a raw Swedish spot total still needs
+                // the reader's markup, other charges and VAT applied once.
+                return pricingBasis is "tibber-all-in" or "all-in"
+                    ? estimated
+                    : policy.RetailCost(estimated, energyKwh);
+            }
+
+            if (spotCost is { } spot)
+            {
+                return policy.RetailCost(spot, energyKwh);
+            }
         }
 
         if (storedCost is { } stored)

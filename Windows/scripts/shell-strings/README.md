@@ -94,3 +94,11 @@ a macOS Localizable.strings entry so its translations carry over.
 ## onboarding_automation_strings.json
 
 Automation names and help text added by the onboarding and automation views.
+
+## mac_aliases.json
+
+The sync script carries a macOS translation over when the English matches, ignoring placeholder
+syntax (`%@`, `%d` become `{0}`), end punctuation, letter case, hyphens, "&" against "and", and a
+trailing unit such as "(kWh)". This file maps the few other Windows strings that differ only in a
+word form to their macOS key. Add an entry only when the meaning is the same; nothing is machine
+translated. Strings without a match stay English. `--report` counts them per locale.

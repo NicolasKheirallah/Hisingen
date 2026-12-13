@@ -108,8 +108,9 @@ public sealed partial class App
     /// </summary>
     private void RequestCarGallery(SessionRefreshResult result)
     {
-        var allowed = !PrivacyRedactionEnabled
-            && EnabledFeaturesOf().Contains(AppFeatures.Id(AppFeature.VehicleImage));
+        // Screenshot privacy redacts identity and precise location, not the vehicle's own
+        // appearance. The hero keeps drawing the render while redaction is on.
+        var allowed = EnabledFeaturesOf().Contains(AppFeatures.Id(AppFeature.VehicleImage));
         if (result.Scope is not { } scope || carImageCache is not { } cache || !allowed)
         {
             Views.Controls.CarGallery.Source = null;

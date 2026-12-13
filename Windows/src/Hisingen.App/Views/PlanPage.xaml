@@ -11,8 +11,10 @@
             <Setter Property="FontSize" Value="64" />
             <Setter Property="LineHeight" Value="72" />
         </Style>
-        <!-- Missing readings read as a muted dash in the same style as the value they stand in for. -->
+        <!-- Missing readings read as a muted dash. The departure dash is set smaller than the time it
+             stands in for (at 64 DIP it draws as a grey slab) and keeps the same line box. -->
         <Style x:Key="PlanMutedDepartureStyle" TargetType="TextBlock" BasedOn="{StaticResource PlanDepartureTimeStyle}">
+            <Setter Property="FontSize" Value="32" />
             <Setter Property="Foreground" Value="{ThemeResource HisingenMutedBrush}" />
         </Style>
         <Style x:Key="PlanMutedDisplayStyle" TargetType="TextBlock" BasedOn="{StaticResource HisDisplayFigureTextStyle}">
@@ -40,8 +42,16 @@
     </Page.KeyboardAccelerators>
     <ScrollViewer>
         <local:PageCanvas>
-        <Border Padding="{StaticResource HisPagePadding}">
+        <Border x:Name="PlanPageBody" Padding="{StaticResource HisPagePadding}">
+        <StackPanel Spacing="{StaticResource HisSectionSpacing}">
+        <TextBlock
+            x:Name="PlanPageTitle"
+            x:Uid="PlanPageTitle"
+            Style="{StaticResource HisTitleTextStyle}"
+            Text="Plan"
+            AutomationProperties.HeadingLevel="Level1" />
         <local:AdaptiveColumns
+            x:Name="PlanColumns"
             MaxColumns="2"
             MinColumnWidth="440"
             RowSpacing="{StaticResource HisSectionSpacing}">
@@ -91,8 +101,63 @@
                 local:AdaptiveColumns.FullSpan="True"
                 Margin="0,0,0,4" />
 
+            <Border
+                x:Name="LoadingPanel"
+                local:AdaptiveColumns.FullSpan="True"
+                Style="{StaticResource HisNoticeStyle}"
+                Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <ProgressRing
+                        x:Name="LoadingRing"
+                        Width="18"
+                        Height="18"
+                        IsActive="True" />
+                    <TextBlock
+                        x:Name="LoadingText"
+                        Style="{StaticResource HisBodyTextStyle}"
+                        VerticalAlignment="Center"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <Border
+                x:Name="PlanEmptyPanel"
+                local:AdaptiveColumns.FullSpan="True"
+                Style="{StaticResource HisNoticeStyle}"
+                Visibility="Collapsed">
+                <StackPanel Spacing="4">
+                    <TextBlock
+                        x:Name="PlanEmptyTitle"
+                        Style="{StaticResource HisBodyStrongTextStyle}"
+                        AutomationProperties.HeadingLevel="Level2"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        x:Name="PlanEmptyReason"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <Border
+                x:Name="PlanNoControlsPanel"
+                local:AdaptiveColumns.FullSpan="True"
+                Style="{StaticResource HisNoticeStyle}"
+                Visibility="Collapsed">
+                <StackPanel Spacing="4">
+                    <TextBlock
+                        x:Name="PlanNoControlsTitle"
+                        Style="{StaticResource HisBodyStrongTextStyle}"
+                        AutomationProperties.HeadingLevel="Level2"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        x:Name="PlanNoControlsReason"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
             <!-- When: the departure, the day ruler and the schedules stay together in one column. -->
-            <StackPanel Spacing="{StaticResource HisSectionSpacing}">
+            <StackPanel x:Name="ScheduleSection" Spacing="{StaticResource HisSectionSpacing}">
 
             <!-- Header: a muted source line, the departure, its readiness, then a check of another time. -->
             <StackPanel Spacing="4">
@@ -264,6 +329,13 @@
                     TextWrapping="Wrap"
                     AutomationProperties.LiveSetting="Polite"
                     Visibility="Collapsed" />
+                <TextBlock
+                    x:Name="ScheduleStateNote"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    Margin="0,8,0,0"
+                    TextWrapping="Wrap"
+                    AutomationProperties.LiveSetting="Polite"
+                    Visibility="Collapsed" />
                 <StackPanel
                     x:Name="CalendarWriteBackPanel"
                     Spacing="2"
@@ -280,6 +352,31 @@
                         AutomationProperties.LiveSetting="Polite"
                         Visibility="Collapsed" />
                 </StackPanel>
+                <Border
+                    x:Name="DeletePanel"
+                    Style="{StaticResource HisNoticeStyle}"
+                    Visibility="Collapsed">
+                    <StackPanel Spacing="8">
+                        <TextBlock
+                            x:Name="DeletePrompt"
+                            Style="{StaticResource HisBodyTextStyle}" />
+                        <local:NowWrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                            <Button
+                                x:Name="DeleteAcceptButton"
+                                x:Uid="PlanDeleteAccept"
+                                Style="{StaticResource HisOutlinedButtonStyle}"
+                                AccessKey="D"
+                                Click="ConfirmDeleteClick" />
+                            <Button
+                                x:Name="DeleteCancelButton"
+                                x:Uid="PlanDeleteCancel"
+                                Style="{StaticResource HisTextButtonStyle}"
+                                AccessKey="C"
+                                Click="CancelDeleteClick" />
+                        </local:NowWrapPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
             </StackPanel>
 
             <!-- Saved routines: rows come from the automation store; Run uses the same host gate. -->
@@ -287,9 +384,16 @@
                 <TextBlock
                     x:Name="RoutinesHeading"
                     Style="{StaticResource HisSectionHeadingTextStyle}"
-                    Text="Routines"
+                    Text="Routines" x:Uid="ParityXaml.Routines"
                     AutomationProperties.HeadingLevel="Level2" />
                 <Rectangle Style="{StaticResource HisHairline}" />
+                <local:NowWrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                    <Button
+                        x:Name="NewRoutineButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="New routine" x:Uid="ParityXaml.NewRoutine"
+                        Click="NewRoutineClick" />
+                </local:NowWrapPanel>
                 <TextBlock
                     x:Name="RoutinesEmpty"
                     Style="{StaticResource HisLabelTextStyle}"
@@ -316,44 +420,40 @@
                                         Text="{x:Bind StepsText}"
                                         TextWrapping="Wrap" />
                                 </StackPanel>
-                                <Button
+                                <local:NowWrapPanel
                                     Grid.Column="1"
-                                    Style="{StaticResource HisOutlinedButtonStyle}"
-                                    VerticalAlignment="Center"
-                                    Content="{x:Bind RunLabel}"
-                                    IsEnabled="{x:Bind RunEnabled}"
-                                    Click="RoutineRunClick"
-                                    AutomationProperties.Name="{x:Bind RunAutomationName}" />
+                                    HorizontalSpacing="8"
+                                    VerticalSpacing="6"
+                                    VerticalAlignment="Center">
+                                    <Button
+                                        Style="{StaticResource HisTextButtonStyle}"
+                                        Content="{x:Bind EditLabel}"
+                                        IsEnabled="{x:Bind CanEdit}"
+                                        Click="RoutineEditClick"
+                                        AutomationProperties.Name="{x:Bind EditAutomationName}" />
+                                    <Button
+                                        Style="{StaticResource HisTextButtonStyle}"
+                                        Content="{x:Bind DuplicateLabel}"
+                                        IsEnabled="{x:Bind CanEdit}"
+                                        Click="RoutineDuplicateClick"
+                                        AutomationProperties.Name="{x:Bind DuplicateAutomationName}" />
+                                    <Button
+                                        Style="{StaticResource HisOutlinedButtonStyle}"
+                                        Content="{x:Bind RunLabel}"
+                                        IsEnabled="{x:Bind RunEnabled}"
+                                        Click="RoutineRunClick"
+                                        AutomationProperties.Name="{x:Bind RunAutomationName}" />
+                                </local:NowWrapPanel>
                             </Grid>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-            </StackPanel>
-
-            <Border
-                x:Name="DeletePanel"
-                Style="{StaticResource HisNoticeStyle}"
-                Visibility="Collapsed">
-                <StackPanel Spacing="8">
-                    <TextBlock
-                        x:Name="DeletePrompt"
-                        Style="{StaticResource HisBodyTextStyle}" />
-                    <local:NowWrapPanel HorizontalSpacing="8" VerticalSpacing="8">
-                        <Button
-                            x:Name="DeleteAcceptButton"
-                            x:Uid="PlanDeleteAccept"
-                            Style="{StaticResource HisOutlinedButtonStyle}"
-                            AccessKey="D"
-                            Click="ConfirmDeleteClick" />
-                        <Button
-                            x:Name="DeleteCancelButton"
-                            x:Uid="PlanDeleteCancel"
-                            Style="{StaticResource HisTextButtonStyle}"
-                            AccessKey="C"
-                            Click="CancelDeleteClick" />
-                    </local:NowWrapPanel>
-                </StackPanel>
-            </Border>
+                <TextBlock
+                    x:Name="RoutineReportText"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
+                    AutomationProperties.LiveSetting="Polite"
+                    Visibility="Collapsed" />
             </StackPanel>
 
             <!-- Charging: the target, the current limit with its presets, then the two commands. -->
@@ -364,6 +464,11 @@
                     AutomationProperties.HeadingLevel="Level2" />
                 <Rectangle Style="{StaticResource HisHairline}" />
 
+                <TextBlock
+                    x:Name="ChargeLastKnownText"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -378,12 +483,26 @@
                         x:Uid="PlanChargeTargetValue"
                         Style="{StaticResource HisValueTextStyle}" />
                 </Grid>
+                <TextBlock
+                    x:Name="ChargeTargetDailyText"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
+                <local:NowWrapPanel
+                    x:Name="ChargeTargetPresets"
+                    HorizontalSpacing="16"
+                    VerticalSpacing="8" />
                 <Slider
                     x:Name="ChargeTargetSlider"
                     Minimum="50"
                     Maximum="100"
                     StepFrequency="5"
                     IsEnabled="False"
+                    Visibility="Collapsed" />
+                <TextBlock
+                    x:Name="ChargeTargetNoReadingText"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
                     Visibility="Collapsed" />
 
                 <local:AdaptiveColumns
@@ -476,7 +595,7 @@
             </StackPanel>
 
             <!-- Charging planner: the card carries the cheapest window, the figures and the hourly chart. -->
-            <StackPanel Spacing="12">
+            <StackPanel x:Name="PlannerBlock" Spacing="12">
                 <TextBlock
                     x:Name="PlannerHeading"
                     x:Uid="PlanPlannerHeading"
@@ -487,15 +606,13 @@
                 <local:ChargingPlannerCard
                     x:Name="PlanPlannerCard"
                     Visibility="Collapsed" />
-                <local:HomeChargerCard
-                    x:Name="PlanHomeCharger"
-                    Visibility="Collapsed" />
                 <local:NowWrapPanel
                     x:Name="PlannerLinksPanel"
                     HorizontalSpacing="8"
                     VerticalSpacing="6"
                     Visibility="Collapsed">
                     <Button
+                        x:Name="PlannerSettingsButton"
                         x:Uid="PlanPlannerSettings"
                         Style="{StaticResource HisOutlinedButtonStyle}"
                         Content="Planner settings"
@@ -515,8 +632,19 @@
                         x:Name="PlannerStatusText"
                         Style="{StaticResource HisBodyTextStyle}" />
                 </Border>
+            </StackPanel>
+
+            <local:HomeChargerCard
+                x:Name="PlanHomeCharger"
+                Visibility="Collapsed" />
+
+            <StackPanel x:Name="PlanReceiptGroup" Spacing="8" Visibility="Collapsed">
                 <local:CommandReceiptCard
                     x:Name="PlanReceiptCard"
+                    Visibility="Collapsed" />
+                <StackPanel
+                    x:Name="PlanExtraReceiptCards"
+                    Spacing="8"
                     Visibility="Collapsed" />
             </StackPanel>
 
@@ -532,6 +660,16 @@
                     Style="{StaticResource HisLabelTextStyle}"
                     Text="Places saved on the car. Each change is sent as its own command."
                     TextWrapping="Wrap" />
+                <TextBlock
+                    x:Name="SavedLocationsPresenceText"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
+                <TextBlock
+                    x:Name="SavedLocationsCoordinatesText"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
                 <ItemsControl x:Name="SavedLocationList" IsTabStop="False" />
                 <TextBlock
                     x:Name="SavedLocationsEmpty"
@@ -560,7 +698,7 @@
                 <TextBlock
                     x:Name="ChargerScheduleHeading"
                     Style="{StaticResource HisSectionHeadingTextStyle}"
-                    Text="Charger timers"
+                    Text="Charger timers" x:Uid="ParityXaml.ChargerTimers"
                     AutomationProperties.HeadingLevel="Level2" />
                 <TextBlock
                     x:Name="ChargerScheduleCaption"
@@ -593,9 +731,72 @@
                     Style="{StaticResource HisLabelTextStyle}"
                     TextWrapping="Wrap"
                     Visibility="Collapsed" />
+                <Button
+                    x:Name="ChargerTimerAddButton"
+                    Style="{StaticResource HisOutlinedButtonStyle}"
+                    Content="Add timer" x:Uid="ParityXaml.AddTimer"
+                    HorizontalAlignment="Left"
+                    Visibility="Collapsed"
+                    Click="ChargerTimerAddClick" />
+                <StackPanel
+                    x:Name="ChargerTimerEditor"
+                    Spacing="8"
+                    Visibility="Collapsed">
+                    <Rectangle Style="{StaticResource HisHairline}" />
+                    <TextBlock
+                        x:Name="ChargerTimerEditorTitle"
+                        Style="{StaticResource HisBodyStrongTextStyle}"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        x:Name="ChargerTimerEditorCaption"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        TextWrapping="Wrap" />
+                    <local:NowWrapPanel HorizontalSpacing="8" VerticalSpacing="6">
+                        <TimePicker
+                            x:Name="ChargerTimerStartPicker"
+                            ClockIdentifier="24HourClock" />
+                        <TextBlock
+                            Text="–"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource HisBodyTextStyle}" />
+                        <TimePicker
+                            x:Name="ChargerTimerEndPicker"
+                            ClockIdentifier="24HourClock" />
+                    </local:NowWrapPanel>
+                    <StackPanel
+                        x:Name="ChargerTimerDays"
+                        Orientation="Horizontal"
+                        Spacing="4" />
+                    <ToggleSwitch
+                        x:Name="ChargerTimerEnabledSwitch"
+                        IsOn="True"
+                        Header="Timer on" x:Uid="ParityXaml.TimerOn" />
+                    <TextBlock
+                        x:Name="ChargerTimerPreview"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        TextWrapping="Wrap" />
+                    <local:NowWrapPanel HorizontalSpacing="8" VerticalSpacing="6">
+                        <Button
+                            x:Name="ChargerTimerSaveButton"
+                            Style="{StaticResource HisOutlinedButtonStyle}"
+                            Content="Save timer" x:Uid="ParityXaml.SaveTimer"
+                            Click="ChargerTimerSaveClick" />
+                        <Button
+                            x:Name="ChargerTimerCancelButton"
+                            Style="{StaticResource HisTextButtonStyle}"
+                            Content="Cancel"
+                            Click="ChargerTimerCancelClick" />
+                    </local:NowWrapPanel>
+                    <TextBlock
+                        x:Name="ChargerTimerFeedback"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        TextWrapping="Wrap"
+                        AutomationProperties.LiveSetting="Polite"
+                        Visibility="Collapsed" />
+                </StackPanel>
             </StackPanel>
 
-            <!-- Climate: the temperature with square steppers, then the seat and wheel heat choices. -->
+            <!-- Climate: live temperatures, the target with bounded presets, and the saved settings. -->
             <StackPanel x:Name="ClimateSection" Spacing="4">
                 <TextBlock
                     x:Uid="PlanClimateHeading"
@@ -605,6 +806,21 @@
                     x:Uid="PlanClimateCaption"
                     Style="{StaticResource HisLabelTextStyle}"
                     Margin="0,0,0,8" />
+                <TextBlock
+                    x:Name="ClimateStatusText"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
+                <TextBlock
+                    x:Name="ClimateTemperaturesText"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
+                <TextBlock
+                    x:Name="ClimateCapabilitiesText"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
                 <TextBlock
                     x:Name="ClimateActionAvailability"
                     Style="{StaticResource HisLabelTextStyle}"
@@ -649,6 +865,10 @@
                         </local:NowWrapPanel>
                     </local:AdaptiveColumns>
                 </Border>
+                <local:NowWrapPanel
+                    x:Name="ClimatePresets"
+                    HorizontalSpacing="16"
+                    VerticalSpacing="8" />
                 <Rectangle Style="{StaticResource HisHairline}" />
                 <Border Padding="0,10">
                     <local:AdaptiveColumns
@@ -680,6 +900,75 @@
                         ColumnSpacing="12"
                         RowSpacing="8">
                         <TextBlock
+                            x:Name="PassengerHeatLabel"
+                            Style="{StaticResource HisBodyTextStyle}"
+                            TextWrapping="Wrap"
+                            VerticalAlignment="Center" />
+                        <local:NowWrapPanel
+                            HorizontalAlignment="Right"
+                            HorizontalSpacing="20"
+                            VerticalSpacing="8">
+                            <RadioButton x:Name="PassengerSeatOff" GroupName="PassengerSeatHeat" x:Uid="PlanHeatOff" Style="{StaticResource HisUnderlinedChoiceStyle}" IsEnabled="False" />
+                            <RadioButton x:Name="PassengerSeatLow" GroupName="PassengerSeatHeat" x:Uid="PlanHeatLow" Style="{StaticResource HisUnderlinedChoiceStyle}" IsEnabled="False" />
+                            <RadioButton x:Name="PassengerSeatMedium" GroupName="PassengerSeatHeat" x:Uid="PlanHeatMedium" Style="{StaticResource HisUnderlinedChoiceStyle}" IsEnabled="False" />
+                            <RadioButton x:Name="PassengerSeatHigh" GroupName="PassengerSeatHeat" x:Uid="PlanHeatHigh" Style="{StaticResource HisUnderlinedChoiceStyle}" IsEnabled="False" />
+                        </local:NowWrapPanel>
+                    </local:AdaptiveColumns>
+                </Border>
+                <Rectangle Style="{StaticResource HisHairline}" />
+                <Border Padding="0,10">
+                    <local:AdaptiveColumns
+                        MaxColumns="2"
+                        MinColumnWidth="176"
+                        ColumnSpacing="12"
+                        RowSpacing="8">
+                        <TextBlock
+                            x:Name="RearLeftHeatLabel"
+                            Style="{StaticResource HisBodyTextStyle}"
+                            TextWrapping="Wrap"
+                            VerticalAlignment="Center" />
+                        <local:NowWrapPanel
+                            HorizontalAlignment="Right"
+                            HorizontalSpacing="20"
+                            VerticalSpacing="8">
+                            <RadioButton x:Name="RearLeftSeatOff" GroupName="RearLeftSeatHeat" x:Uid="PlanHeatOff" Style="{StaticResource HisUnderlinedChoiceStyle}" IsEnabled="False" />
+                            <RadioButton x:Name="RearLeftSeatLow" GroupName="RearLeftSeatHeat" x:Uid="PlanHeatLow" Style="{StaticResource HisUnderlinedChoiceStyle}" IsEnabled="False" />
+                            <RadioButton x:Name="RearLeftSeatMedium" GroupName="RearLeftSeatHeat" x:Uid="PlanHeatMedium" Style="{StaticResource HisUnderlinedChoiceStyle}" IsEnabled="False" />
+                            <RadioButton x:Name="RearLeftSeatHigh" GroupName="RearLeftSeatHeat" x:Uid="PlanHeatHigh" Style="{StaticResource HisUnderlinedChoiceStyle}" IsEnabled="False" />
+                        </local:NowWrapPanel>
+                    </local:AdaptiveColumns>
+                </Border>
+                <Rectangle Style="{StaticResource HisHairline}" />
+                <Border Padding="0,10">
+                    <local:AdaptiveColumns
+                        MaxColumns="2"
+                        MinColumnWidth="176"
+                        ColumnSpacing="12"
+                        RowSpacing="8">
+                        <TextBlock
+                            x:Name="RearRightHeatLabel"
+                            Style="{StaticResource HisBodyTextStyle}"
+                            TextWrapping="Wrap"
+                            VerticalAlignment="Center" />
+                        <local:NowWrapPanel
+                            HorizontalAlignment="Right"
+                            HorizontalSpacing="20"
+                            VerticalSpacing="8">
+                            <RadioButton x:Name="RearRightSeatOff" GroupName="RearRightSeatHeat" x:Uid="PlanHeatOff" Style="{StaticResource HisUnderlinedChoiceStyle}" IsEnabled="False" />
+                            <RadioButton x:Name="RearRightSeatLow" GroupName="RearRightSeatHeat" x:Uid="PlanHeatLow" Style="{StaticResource HisUnderlinedChoiceStyle}" IsEnabled="False" />
+                            <RadioButton x:Name="RearRightSeatMedium" GroupName="RearRightSeatHeat" x:Uid="PlanHeatMedium" Style="{StaticResource HisUnderlinedChoiceStyle}" IsEnabled="False" />
+                            <RadioButton x:Name="RearRightSeatHigh" GroupName="RearRightSeatHeat" x:Uid="PlanHeatHigh" Style="{StaticResource HisUnderlinedChoiceStyle}" IsEnabled="False" />
+                        </local:NowWrapPanel>
+                    </local:AdaptiveColumns>
+                </Border>
+                <Rectangle Style="{StaticResource HisHairline}" />
+                <Border Padding="0,10">
+                    <local:AdaptiveColumns
+                        MaxColumns="2"
+                        MinColumnWidth="176"
+                        ColumnSpacing="12"
+                        RowSpacing="8">
+                        <TextBlock
                             x:Uid="PlanSteeringLabel" x:Name="WheelHeatLabel"
                             Style="{StaticResource HisBodyTextStyle}"
                             TextWrapping="Wrap"
@@ -694,6 +983,38 @@
                     </local:AdaptiveColumns>
                 </Border>
                 <Rectangle Style="{StaticResource HisHairline}" />
+                <TextBlock
+                    x:Name="ClimateTimerText"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
+                <local:NowWrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                    <Button
+                        x:Name="MaxHeatButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Max Heat" x:Uid="ParityXaml.MaxHeat"
+                        Click="MaxHeatClick" />
+                    <Button
+                        x:Name="StartClimateButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Start climate" x:Uid="ParityXaml.StartClimate"
+                        Click="StartClimateClick" />
+                    <Button
+                        x:Name="StopClimateButton"
+                        Style="{StaticResource HisTextButtonStyle}"
+                        Content="Stop climate" x:Uid="ParityXaml.StopClimate"
+                        Click="StopClimateClick" />
+                    <Button
+                        x:Name="PreCleaningButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Clean cabin air" x:Uid="ParityXaml.CleanCabinAir"
+                        Click="PreCleaningClick" />
+                    <Button
+                        x:Name="ClimateScheduleButton"
+                        Style="{StaticResource HisTextButtonStyle}"
+                        Content="Schedule departure preconditioning…" x:Uid="ParityXaml.ScheduleDeparturePreconditioning"
+                        Click="ClimateScheduleClick" />
+                </local:NowWrapPanel>
             </StackPanel>
 
             <!-- Remote engine start: only a car that advertises engine start draws this card. -->
@@ -761,25 +1082,107 @@
                 </local:NowWrapPanel>
             </StackPanel>
 
-            <!-- Reduced guard is the one access write that had no Plan entry point. -->
+            <!-- Access: the lock, unlock and tailgate writes the car reports as available. -->
             <StackPanel x:Name="AccessSection" Spacing="8" Visibility="Collapsed">
                 <TextBlock
                     x:Uid="PlanAccessHeading"
                     Style="{StaticResource HisSectionHeadingTextStyle}"
                     Text="Access"
                     AutomationProperties.HeadingLevel="Level2" />
+                <Rectangle Style="{StaticResource HisHairline}" />
                 <TextBlock
-                    x:Uid="PlanReducedGuardCaption"
+                    x:Name="AccessStateText"
+                    Style="{StaticResource HisBodyTextStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
+                <TextBlock
                     Style="{StaticResource HisLabelTextStyle}"
-                    Text="Locks the car with the interior movement sensor reduced, for a ferry or a pet inside."
+                    Text="Lock, unlock and tailgate controls the car reports as available." x:Uid="ParityXaml.LockUnlockAndTailgateControlsTheCarReportsAsAvai"
                     TextWrapping="Wrap" />
-                <Button
-                    x:Name="ReducedGuardButton"
-                    x:Uid="PlanReducedGuardButton"
-                    Style="{StaticResource HisOutlinedButtonStyle}"
-                    Content="Lock with reduced guard"
-                    HorizontalAlignment="Left"
-                    Click="ReducedGuardClick" />
+                <local:NowWrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                    <Button
+                        x:Name="AccessLockButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Lock" x:Uid="ParityXaml.Lock"
+                        Visibility="Collapsed"
+                        Click="AccessLockClick" />
+                    <Button
+                        x:Name="AccessUnlockButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Unlock" x:Uid="ParityXaml.Unlock"
+                        Visibility="Collapsed"
+                        Click="AccessUnlockClick" />
+                    <Button
+                        x:Name="AccessTailgateButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Tailgate"
+                        Visibility="Collapsed"
+                        Click="AccessTailgateClick" />
+                    <Button
+                        x:Name="AccessUnlockTrunkButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Unlock trunk" x:Uid="ParityXaml.UnlockTrunk"
+                        Visibility="Collapsed"
+                        Click="AccessUnlockTrunkClick" />
+                    <Button
+                        x:Name="ReducedGuardButton"
+                        x:Uid="PlanReducedGuardButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Lock with reduced guard"
+                        AutomationProperties.HelpText="Locks the car with the interior movement sensor reduced, for a ferry or a pet inside."
+                        Visibility="Collapsed"
+                        Click="ReducedGuardClick" />
+                </local:NowWrapPanel>
+                <TextBlock
+                    x:Name="AccessActionAvailability"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
+            </StackPanel>
+
+            <!-- Windows and locate: commands the car reports, with the same authority gate as Access. -->
+            <StackPanel x:Name="WindowsLocateSection" Spacing="8" Visibility="Collapsed">
+                <TextBlock
+                    x:Uid="ParityXaml.WindowsHonkFlash"
+                    Style="{StaticResource HisSectionHeadingTextStyle}"
+                    Text="Windows, honk &amp; flash"
+                    AutomationProperties.HeadingLevel="Level2" />
+                <Rectangle Style="{StaticResource HisHairline}" />
+                <TextBlock
+                    x:Name="WindowsLocateStateText"
+                    Style="{StaticResource HisBodyTextStyle}"
+                    TextWrapping="Wrap" />
+                <local:NowWrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                    <Button
+                        x:Name="CloseWindowsButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Close windows" x:Uid="ParityXaml.CloseWindows"
+                        Visibility="Collapsed"
+                        Click="CloseWindowsClick" />
+                    <Button
+                        x:Name="FlashLightsButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Flash lights" x:Uid="ParityXaml.FlashLights"
+                        Visibility="Collapsed"
+                        Click="FlashLightsClick" />
+                    <Button
+                        x:Name="HonkFlashButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Honk and flash" x:Uid="ParityXaml.HonkAndFlash"
+                        Visibility="Collapsed"
+                        Click="HonkFlashClick" />
+                    <Button
+                        x:Name="HonkHornButton"
+                        Style="{StaticResource HisOutlinedButtonStyle}"
+                        Content="Honk" x:Uid="ParityXaml.Honk"
+                        Visibility="Collapsed"
+                        Click="HonkHornClick" />
+                </local:NowWrapPanel>
+                <TextBlock
+                    x:Name="WindowsLocateAvailability"
+                    Style="{StaticResource HisLabelTextStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
             </StackPanel>
 
             <!-- Vehicle software: status from the car, writes only in a state the scheduler accepts. -->
@@ -803,9 +1206,9 @@
                         x:Name="OtaDelayPicker"
                         x:Uid="PlanOtaDelayPicker"
                         SelectedIndex="0">
-                        <ComboBoxItem Content="In 2 h" Tag="120" />
-                        <ComboBoxItem Content="In 8 h" Tag="480" />
-                        <ComboBoxItem Content="In 12 h" Tag="720" />
+                        <ComboBoxItem Content="In 2 h" Tag="120" x:Uid="ParityXaml.In2h" />
+                        <ComboBoxItem Content="In 8 h" Tag="480" x:Uid="ParityXaml.In8h" />
+                        <ComboBoxItem Content="In 12 h" Tag="720" x:Uid="ParityXaml.In12h" />
                     </ComboBox>
                     <Button
                         x:Name="OtaScheduleButton"
@@ -838,11 +1241,13 @@
             </StackPanel>
 
             <TextBlock
+                x:Name="PlanFootnote"
                 x:Uid="PlanRemoteFootnote"
                 local:AdaptiveColumns.FullSpan="True"
                 Style="{StaticResource HisLabelTextStyle}"
                 Margin="0,12,0,0" />
         </local:AdaptiveColumns>
+        </StackPanel>
         </Border>
         </local:PageCanvas>
     </ScrollViewer>

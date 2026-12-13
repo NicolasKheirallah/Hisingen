@@ -1,1 +1,0 @@
-- **Choose where to go after sign-in.** Quick setup can open the garage, units, menu bar, notifications or home charging settings when you select Done.

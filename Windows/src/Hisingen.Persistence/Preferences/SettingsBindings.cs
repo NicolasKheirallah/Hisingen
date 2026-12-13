@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text.Json;
+using Hisingen.Domain;
 
 namespace Hisingen.Persistence.Preferences;
 
@@ -40,12 +42,112 @@ public static class SettingsBindings
     public static string HourLabel(int hour) => $"{ValidHour(hour, 0):00}:00";
 
     public static string NormalizeLanguage(string? tag) =>
-        tag is not null && InterfaceLanguages.Contains(tag, StringComparer.Ordinal) ? tag : "system";
+        tag switch
+        {
+            // The macOS settings archive stores language names, not BCP-47 tags.
+            "swedish" => "sv",
+            "english" => "en-US",
+            "danish" => "da",
+            "german" => "de",
+            "spanish" => "es",
+            "finnish" => "fi",
+            "french" => "fr",
+            "italian" => "it",
+            "korean" => "ko",
+            "norwegian" => "nb",
+            "dutch" => "nl",
+            "polish" => "pl",
+            "portuguese" => "pt",
+            "chinese" => "zh-Hans",
+            _ => tag is not null && InterfaceLanguages.Contains(tag, StringComparer.Ordinal)
+                ? tag : "system"
+        };
 
     public static string NormalizeAppearanceMode(string? mode) =>
         mode is not null && AppearanceModes.Contains(mode, StringComparer.Ordinal) ? mode : "system";
 
     public static int NormalizeRetentionDays(int days) => RetentionChoices.Contains(days) ? days : 90;
+
+    /// <summary>The distance picker cascades the tyre unit as on macOS: miles shows psi unless
+    /// the reader changes the pressure unit afterwards.</summary>
+    public static string TyrePressureUnitForDistance(string? distanceUnit) =>
+        string.Equals(distanceUnit, "miles", StringComparison.Ordinal) ? "psi" : "kpa";
+
+    /// <summary>
+    /// The price alert level for the active currency. SEK keeps the original scalar preference so
+    /// an existing install keeps its level; every other currency reads the map macOS writes.
+    /// </summary>
+    public static double PriceThresholdFor(
+        string? currency, double sekThreshold, string? thresholdMap)
+    {
+        var code = CurrencyCode.Normalize(currency, "SEK");
+        if (string.Equals(code, "SEK", StringComparison.Ordinal))
+        {
+            return Math.Clamp(sekThreshold, 0, MaximumPricePerKwh);
+        }
+
+        return ParsePriceThresholds(thresholdMap).TryGetValue(code, out var value) ? value : 0;
+    }
+
+    /// <summary>
+    /// Returns the map with one currency's level replaced. SEK is stored in the scalar preference,
+    /// so the caller writes that field itself and keeps the map unchanged.
+    /// </summary>
+    public static string SetPriceThresholdFor(
+        string? currency, double value, string? thresholdMap)
+    {
+        var code = CurrencyCode.Normalize(currency, "SEK");
+        if (string.Equals(code, "SEK", StringComparison.Ordinal))
+        {
+            return NormalizePriceThresholdMap(thresholdMap);
+        }
+
+        var levels = ParsePriceThresholds(thresholdMap);
+        levels[code] = Math.Clamp(value, 0, MaximumPricePerKwh);
+        return JsonSerializer.Serialize(levels);
+    }
+
+    /// <summary>Canonicalizes the stored map: known currency codes, finite levels in range.</summary>
+    public static string NormalizePriceThresholdMap(string? thresholdMap) =>
+        JsonSerializer.Serialize(ParsePriceThresholds(thresholdMap));
+
+    private static Dictionary<string, double> ParsePriceThresholds(string? thresholdMap)
+    {
+        var levels = new Dictionary<string, double>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(thresholdMap))
+        {
+            return levels;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(thresholdMap);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return levels;
+            }
+
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                var code = CurrencyCode.Normalize(property.Name, "SEK");
+                if (string.Equals(code, "SEK", StringComparison.Ordinal)
+                    || property.Value.ValueKind != JsonValueKind.Number
+                    || !property.Value.TryGetDouble(out var value)
+                    || !double.IsFinite(value))
+                {
+                    continue;
+                }
+
+                levels[code] = Math.Clamp(value, 0, MaximumPricePerKwh);
+            }
+        }
+        catch (JsonException)
+        {
+            return levels;
+        }
+
+        return levels;
+    }
 
     /// <summary>Accepts a positive, finite price in the current culture's number format.</summary>
     public static bool TryParsePrice(string? text, out double price)

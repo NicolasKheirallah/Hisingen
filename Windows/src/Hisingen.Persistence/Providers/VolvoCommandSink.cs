@@ -98,9 +98,13 @@ public sealed class VolvoCommandSink : IProviderCommandSink
             return Refused($"unsupported:{ProviderName}:{command}");
         }
 
-        if (grant != CredentialGrant.Write)
+        var requiredGrant = ProviderCommandCatalog.Binding(ProviderName, command)?.Grant
+            ?? CredentialGrant.Write;
+        if (!ProviderCommandCatalog.SatisfiesGrant(grant, requiredGrant))
         {
-            return Refused("write_grant_required");
+            return Refused(requiredGrant == CredentialGrant.Write
+                ? "write_grant_required"
+                : "read_grant_required");
         }
 
         try
@@ -108,7 +112,9 @@ public sealed class VolvoCommandSink : IProviderCommandSink
             var delivery = await post(endpoint, scope, parameters, cancellationToken).ConfigureAwait(false);
             if (!delivery.Accepted)
             {
-                return Refused("transport_failed");
+                // Keep a provider's own rejection detail (a 422 reason, a missing grant, an
+                // unsupported endpoint) instead of flattening every answer into transport_failed.
+                return Refused(delivery.Error ?? "transport_failed");
             }
 
             if (string.IsNullOrWhiteSpace(delivery.RemoteReceipt))

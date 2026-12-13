@@ -1,1 +1,0 @@
-- **Polestar setup puts browser sign-in first.** Expand the email and password option for manual sign-in. Combined accounts and verification recovery still show the fields directly.

@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 
+using Hisingen.App.Platform;
 namespace Hisingen.App.Views.Settings;
 
 internal sealed class AccountSection : IDisposable
@@ -118,6 +119,12 @@ internal sealed class AccountSection : IDisposable
             card.Children.Add(header);
             card.Children.Add(HealthBanner(account));
             card.Children.Add(ActionRow(account, displayName, isActive));
+            if (string.Equals(account.Provider, Hisingen.Persistence.Providers.PolestarProvider.ProviderName,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                card.Children.Add(PolestarConnectionModeRow());
+            }
+
             accounts.Children.Add(card);
         }
 
@@ -216,6 +223,46 @@ internal sealed class AccountSection : IDisposable
         return line;
     }
 
+    private UIElement PolestarConnectionModeRow()
+    {
+        // The app constructs one Polestar provider for the whole process, and composition reads
+        // the global key. A per-account value here would look saved but never reach the provider.
+        var current = preferences.Get(PreferenceKeys.PolestarConnectionMode);
+        var mode = SettingsUi.Choice(
+            SettingsUi.Loc("Settings.Account.ConnectionMode", "Polestar connection mode"),
+            new[]
+            {
+                (SettingsUi.Loc("Settings.Account.ConnectionConsumer", "Polestar ID (interactive)"),
+                    "polestarID"),
+                (SettingsUi.Loc("Settings.Account.ConnectionDataPortal", "Data Portal (read-only developer)"),
+                    "dataPortal"),
+                (SettingsUi.Loc("Settings.Account.ConnectionAugmented", "Augmented (sign-in + Data Portal keys)"),
+                    "augmented")
+            },
+            current);
+        var note = SettingsUi.Label(
+            SettingsUi.Loc("Settings.Account.ConnectionModeNote",
+                "Consumer mode uses sign-in; Data Portal needs developer keys in Edit credentials; augmented uses both. Restart Hisingen after switching."),
+            "HisLabelTextStyle", muted: true);
+        note.TextWrapping = TextWrapping.Wrap;
+        mode.SelectionChanged += (_, _) =>
+        {
+            if (SettingsUi.Selected<string>(mode) is { } value)
+            {
+                preferences.Set(PreferenceKeys.PolestarConnectionMode, value);
+                status.Text = SettingsUi.Loc("Settings.Account.ConnectionModeSaved",
+                    "Connection mode saved. Restart Hisingen to apply it.");
+            }
+        };
+        return SettingsUi.Rows(
+            SettingsUi.Row(
+                SettingsUi.Loc("Settings.Account.ConnectionMode", "Polestar connection mode"),
+                mode,
+                SettingsUi.Loc("Settings.Account.ConnectionModeHelp",
+                    "Chooses the Polestar data source for this account.")),
+            note);
+    }
+
     private UIElement HealthBanner(ConnectedAccount account)
     {
         var health = context.ReadAccountHealth?.Invoke(account.Provider, account.AccountId)
@@ -251,8 +298,8 @@ internal sealed class AccountSection : IDisposable
                 "Open the sign-in window for this account without changing its saved cars."));
         AutomationProperties.SetName(reSignIn,
             SettingsUi.Loc("Settings.Account.ReSignIn", "Re-sign in") + ": " + displayName);
-        reSignIn.Click += (_, _) => _ = SendAsync(
-            SettingsAccountAction.ReSignIn, account.Provider, account.AccountId);
+        reSignIn.Click += (_, _) => AsyncFaults.FireAndForget("send", () => SendAsync(
+            SettingsAccountAction.ReSignIn, account.Provider, account.AccountId));
         accountActions.Add(reSignIn);
         row.Children.Add(reSignIn);
 
@@ -262,7 +309,8 @@ internal sealed class AccountSection : IDisposable
                 "Store this provider's client id and secret for the next launch."));
         AutomationProperties.SetName(credentials,
             SettingsUi.Loc("Settings.Account.EditCredentials", "Edit credentials…") + ": " + displayName);
-        credentials.Click += async (_, _) => await EditCredentialsAsync(account, displayName);
+        credentials.Click += (_, _) => AsyncFaults.FireAndForget(
+            "account-edit-credentials", () => EditCredentialsAsync(account, displayName));
         accountActions.Add(credentials);
         row.Children.Add(credentials);
 
@@ -272,8 +320,8 @@ internal sealed class AccountSection : IDisposable
                 "Ask the provider for this account's car list. The selected car does not change."));
         AutomationProperties.SetName(test,
             SettingsUi.Loc("Settings.Account.TestConnection", "Test connection") + ": " + displayName);
-        test.Click += (_, _) => _ = SendAsync(
-            SettingsAccountAction.TestConnection, account.Provider, account.AccountId);
+        test.Click += (_, _) => AsyncFaults.FireAndForget("send", () => SendAsync(
+            SettingsAccountAction.TestConnection, account.Provider, account.AccountId));
         accountActions.Add(test);
         row.Children.Add(test);
 
@@ -284,8 +332,8 @@ internal sealed class AccountSection : IDisposable
                 SettingsUi.Loc("Settings.Account.SetActiveHelp", "Use this account for the selected car."));
             AutomationProperties.SetName(setActive,
                 SettingsUi.Loc("Settings.Account.SetActive", "Set active") + ": " + displayName);
-            setActive.Click += (_, _) => _ = SendAsync(
-                SettingsAccountAction.SetActive, account.Provider, account.AccountId);
+            setActive.Click += (_, _) => AsyncFaults.FireAndForget("send", () => SendAsync(
+                SettingsAccountAction.SetActive, account.Provider, account.AccountId));
             accountActions.Add(setActive);
             row.Children.Add(setActive);
         }
@@ -296,7 +344,8 @@ internal sealed class AccountSection : IDisposable
                 "Choose this vehicle or the whole account, and whether to erase saved history."));
         AutomationProperties.SetName(signOut,
             SettingsUi.Loc("Settings.Account.SignOut", "Sign out…") + ": " + displayName);
-        signOut.Click += async (_, _) => await SignOutAsync(account, displayName);
+        signOut.Click += (_, _) => AsyncFaults.FireAndForget(
+            "account-sign-out", () => SignOutAsync(account, displayName));
         accountActions.Add(signOut);
         row.Children.Add(signOut);
 
@@ -342,6 +391,8 @@ internal sealed class AccountSection : IDisposable
         var dialog = new ContentDialog
         {
             XamlRoot = status.XamlRoot,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+            CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
             Title = SettingsUi.Loc("Settings.Account.EditCredentials", "Edit credentials…")
                 + " · " + displayName,
             Content = panel,
@@ -350,6 +401,7 @@ internal sealed class AccountSection : IDisposable
             DefaultButton = ContentDialogButton.Primary,
             IsPrimaryButtonEnabled = false
         };
+        DialogTheme.Apply(dialog);
 
         void Validate()
         {
@@ -409,6 +461,8 @@ internal sealed class AccountSection : IDisposable
             var dialog = new ContentDialog
             {
                 XamlRoot = status.XamlRoot,
+                PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+                CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
                 Title = SettingsUi.Loc("Settings.Account.SignOutTitle", "Sign out?")
                     + " · " + displayName,
                 Content = SettingsUi.Label(
@@ -419,7 +473,7 @@ internal sealed class AccountSection : IDisposable
                             "This removes this vehicle from Hisingen. Your account stays signed in for your other vehicles, and local history is kept."))
                     + Environment.NewLine
                     + SettingsUi.Loc("Settings.Account.SignOutVehicleName", "Vehicle")
-                    + ": " + (target.Label ?? target.Vin)),
+                    + ": " + SignOutVehicleName(target)),
                 PrimaryButtonText = SettingsUi.Loc("Settings.Account.SignOutThisVehicle",
                     "Sign out this vehicle"),
                 SecondaryButtonText = SettingsUi.Loc("Settings.Account.SignOutEntireAccount",
@@ -427,6 +481,7 @@ internal sealed class AccountSection : IDisposable
                 CloseButtonText = SettingsUi.Loc("Settings.Common.Cancel", "Cancel"),
                 DefaultButton = ContentDialogButton.Close
             };
+            DialogTheme.Apply(dialog);
 
             ContentDialogResult answer;
             try
@@ -533,7 +588,7 @@ internal sealed class AccountSection : IDisposable
         RefreshActionAvailability();
     }
 
-    private void RefreshActionAvailability()
+    internal void RefreshActionAvailability()
     {
         var actionsAvailable = ActionRequested is not null;
         foreach (var button in accountActions)
@@ -568,6 +623,39 @@ internal sealed class AccountSection : IDisposable
                 "Settings.Account.SignInUnavailable",
                 "Account sign-in is not available in this build.");
         }
+        else if (!pending
+            && (status.Text == SettingsUi.Loc(
+                    "Settings.Account.ActionsUnavailable",
+                    "Account actions are not available in this build.")
+                || status.Text == SettingsUi.Loc(
+                    "Settings.Account.SignInUnavailable",
+                    "Account sign-in is not available in this build.")))
+        {
+            // The first refresh runs before the page subscribes; clear that provisional notice
+            // once the handlers exist instead of leaving a false unavailable banner.
+            status.Text = string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// The vehicle named in the sign-out dialog. Redaction hides the VIN everywhere else in
+    /// Settings, so the dialog shows the nickname or label alone, never a bare VIN, when it is on.
+    /// </summary>
+    private string SignOutVehicleName(FleetVehicle vehicle)
+    {
+        var name = string.IsNullOrWhiteSpace(vehicle.Label) ? null : vehicle.Label.Trim();
+        if (!preferences.Get(PreferenceKeys.PrivacyRedactionEnabled))
+        {
+            return name ?? vehicle.Vin;
+        }
+
+        var redacted = name is null
+            ? string.Empty
+            : DiagnosticRedactor.RedactVins(
+                name.Replace(vehicle.Vin, string.Empty, StringComparison.OrdinalIgnoreCase)).Trim();
+        return string.IsNullOrWhiteSpace(redacted)
+            ? SettingsUi.Loc("HomeChargerVehicleLabel.Text", "Vehicle")
+            : redacted;
     }
 
     private async Task<SettingsSignOutScope?> ConfirmSignOutAsync(
@@ -579,6 +667,8 @@ internal sealed class AccountSection : IDisposable
             var dialog = new ContentDialog
             {
                 XamlRoot = status.XamlRoot,
+                PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+                CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
                 Title = SettingsUi.Loc("Settings.Account.SignOutTitle", "Sign out?")
                     + " · " + displayName,
                 Content = SettingsUi.Label(
@@ -592,6 +682,7 @@ internal sealed class AccountSection : IDisposable
                 CloseButtonText = SettingsUi.Loc("Settings.Common.Cancel", "Cancel"),
                 DefaultButton = ContentDialogButton.Close
             };
+            DialogTheme.Apply(dialog);
             var answer = await dialog.ShowAsync();
             return answer switch
             {

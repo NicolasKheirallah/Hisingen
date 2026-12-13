@@ -20,10 +20,14 @@ public interface IHomeAssistantWebSocketConnection : IDisposable
 public sealed class ClientWebSocketConnection : IHomeAssistantWebSocketConnection
 {
     private readonly ClientWebSocket socket;
+    private readonly Action<Exception>? report;
     private int disposed;
 
-    public ClientWebSocketConnection(ClientWebSocket? socket = null) =>
+    public ClientWebSocketConnection(ClientWebSocket? socket = null, Action<Exception>? report = null)
+    {
         this.socket = socket ?? new ClientWebSocket();
+        this.report = report;
+    }
 
     public Task ConnectAsync(Uri url, string token, CancellationToken cancellationToken)
     {
@@ -51,8 +55,16 @@ public sealed class ClientWebSocketConnection : IHomeAssistantWebSocketConnectio
                 result = await socket.ReceiveAsync(new ArraySegment<byte>(buffer), cancellationToken)
                     .ConfigureAwait(false);
             }
-            catch (Exception)
+            catch (Exception exception)
             {
+                try
+                {
+                    report?.Invoke(exception);
+                }
+                catch (Exception)
+                {
+                }
+
                 return null;
             }
 
@@ -105,18 +117,21 @@ public sealed class HomeAssistantWebSocket : IHomeAssistantSocket
     private readonly Uri url;
     private readonly string token;
     private readonly IHomeAssistantWebSocketConnection connection;
+    private readonly Action<Exception>? report;
     private readonly SemaphoreSlim gate = new(1, 1);
     private Task? connectTask;
     private int disposed;
 
     /// <summary>Production constructor. The supplied socket, when present, becomes owned by this instance.</summary>
-    public HomeAssistantWebSocket(Uri url, string token, ClientWebSocket? socket = null)
-        : this(url, token, new ClientWebSocketConnection(socket))
+    public HomeAssistantWebSocket(
+        Uri url, string token, ClientWebSocket? socket = null, Action<Exception>? report = null)
+        : this(url, token, new ClientWebSocketConnection(socket, report), report)
     {
     }
 
     /// <summary>Offline seam for deterministic frame tests.</summary>
-    public HomeAssistantWebSocket(Uri url, string token, IHomeAssistantWebSocketConnection connection)
+    public HomeAssistantWebSocket(
+        Uri url, string token, IHomeAssistantWebSocketConnection connection, Action<Exception>? report = null)
     {
         ArgumentNullException.ThrowIfNull(url);
         ArgumentException.ThrowIfNullOrWhiteSpace(token);
@@ -124,6 +139,7 @@ public sealed class HomeAssistantWebSocket : IHomeAssistantSocket
         this.url = url;
         this.token = token;
         this.connection = connection;
+        this.report = report;
     }
 
     /// <summary>A client printed into a log must not leak its token.</summary>
@@ -146,8 +162,16 @@ public sealed class HomeAssistantWebSocket : IHomeAssistantSocket
 
             return frame;
         }
-        catch (Exception)
+        catch (Exception exception)
         {
+            try
+            {
+                report?.Invoke(exception);
+            }
+            catch (Exception)
+            {
+            }
+
             return null;
         }
     }
@@ -163,9 +187,16 @@ public sealed class HomeAssistantWebSocket : IHomeAssistantSocket
         {
             await connection.SendAsync(frame, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception)
+        catch (Exception exception)
         {
             // A closed socket is reported by the next receive; no exception crosses this seam.
+            try
+            {
+                report?.Invoke(exception);
+            }
+            catch (Exception)
+            {
+            }
         }
     }
 
@@ -226,8 +257,16 @@ public sealed class HomeAssistantWebSocket : IHomeAssistantSocket
                 gate.Release();
             }
         }
-        catch (Exception)
+        catch (Exception exception)
         {
+            try
+            {
+                report?.Invoke(exception);
+            }
+            catch (Exception)
+            {
+            }
+
             return false;
         }
     }

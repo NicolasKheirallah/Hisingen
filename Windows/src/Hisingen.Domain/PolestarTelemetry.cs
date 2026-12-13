@@ -902,6 +902,12 @@ public sealed class DecodedTelemetryResponse
 
     public bool QuotaExhausted { get; set; }
 
+    /// <summary>The provider's usage-mode word when this response was the availability read.</summary>
+    public string? UsageMode { get; set; }
+
+    /// <summary>Payload fields this build did not decode, kept for the diagnostics cards.</summary>
+    public IReadOnlyList<string>? RawFields { get; set; }
+
     public IReadOnlyDictionary<string, ProvenanceValue<object?>> Values => _values;
 
     public DecodedTelemetryResponse With<T>(string key, ProvenanceValue<T> value)

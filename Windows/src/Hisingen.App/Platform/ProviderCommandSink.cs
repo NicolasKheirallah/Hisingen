@@ -16,23 +16,36 @@ namespace Hisingen.App.Platform;
 /// </summary>
 public sealed class ProviderCommandSink : IProviderCommandSink
 {
-    private readonly IProviderCommandSink volvo;
-    private readonly IProviderCommandSink polestar;
+    private readonly IProviderCommandSink? volvo;
+    private readonly IProviderCommandSink? polestar;
     private readonly ProviderCommandSinkPolicy? policy;
 
-    public ProviderCommandSink(
-        IProviderCommandSink? volvo = null,
-        IProviderCommandSink? polestar = null,
+    /// <summary>
+    /// Composes the providers that actually exist. A null provider stays null (its commands are
+    /// refused), and two nulls return no sink at all. There is deliberately no default empty sink:
+    /// a wiring omission must surface as "commands are unavailable", not as a working sink that
+    /// answers every command with an invented unsupported result.
+    /// </summary>
+    public static ProviderCommandSink? Create(
+        IProviderCommandSink? volvo,
+        IProviderCommandSink? polestar,
+        ProviderCommandSinkPolicy? policy = null) =>
+        volvo is null && polestar is null ? null : new ProviderCommandSink(volvo, polestar, policy);
+
+    private ProviderCommandSink(
+        IProviderCommandSink? volvo,
+        IProviderCommandSink? polestar,
         ProviderCommandSinkPolicy? policy = null)
     {
-        this.volvo = volvo ?? new VolvoCommandSink();
-        this.polestar = polestar ?? new PolestarCommandSink();
-        // The default gates are explicit rather than assumed: a missing account, a read-only
-        // grant or an uncatalogued command still refuses before any provider is called. The
-        // router and authority remain the source of truth for per-vehicle capabilities.
+        this.volvo = volvo;
+        this.polestar = polestar;
+        // The default gates are explicit rather than assumed: a missing account or an uncatalogued
+        // command still refuses before any provider is called. The router passes the exact grant
+        // the provider-aware catalog selected; a read grant is admitted here for Polestar charging,
+        // timers and OTA, while each sink still refuses a read grant for a write-only invocation.
         this.policy = policy ?? new ProviderCommandSinkPolicy(
             (scope, _) => !string.IsNullOrWhiteSpace(scope.AccountId),
-            (_, grant) => grant == CredentialGrant.Write,
+            (_, grant) => grant is CredentialGrant.Read or CredentialGrant.Write,
             (_, command) => ProviderCommandCatalog.Binding(command) is not null,
             LegacyAsync);
     }

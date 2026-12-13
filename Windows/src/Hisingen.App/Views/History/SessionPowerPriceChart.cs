@@ -33,7 +33,8 @@ public sealed record SessionChartData(
     Func<double, string> FormatTime,
     string DataTableText,
     Func<double, string>? FormatPower = null,
-    Func<double, string>? FormatPrice = null);
+    Func<double, string>? FormatPrice = null,
+    double? PowerLimitKw = null);
 
 /// <summary>
 /// Charging power and price on separate, labelled scales with a shared time scrub.
@@ -58,6 +59,7 @@ public sealed class SessionPowerPriceChart : Canvas
     private readonly Border callout = new();
     private readonly TextBlock calloutText = new();
     private readonly List<(SessionChartPoint Point, bool IsPrice)> scrubPoints = [];
+    private double[] scrubMinutes = [];
     private int scrubIndex = -1;
     private double endMinute;
     private double plotWidth;
@@ -69,10 +71,30 @@ public sealed class SessionPowerPriceChart : Canvas
         MinWidth = 220;
         HorizontalAlignment = HorizontalAlignment.Stretch;
         IsTabStop = false;
+        // See HistoryChart: without a background the Canvas only receives pointer events
+        // over drawn ink, so hover over the empty plot between the two lines was dead.
+        Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
         PointerMoved += OnPointerMoved;
         PointerPressed += OnPointerPressed;
-        PointerExited += (_, _) => HideCursor();
+        PointerExited += (_, args) =>
+        {
+            // A tap lifts straight into PointerExited; keep that readout until focus moves.
+            if (args.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Touch)
+            {
+                HideCursor();
+            }
+        };
+        PointerCanceled += (_, _) => HideCursor();
         KeyDown += OnKeyDown;
+        GotFocus += (_, _) =>
+        {
+            // A Canvas draws no focus ring: show the latest reading so keyboard focus is visible.
+            if (FocusState == FocusState.Keyboard && hasData && scrubIndex < 0 && scrubPoints.Count > 0)
+            {
+                Scrub(scrubPoints.Count - 1);
+            }
+        };
+        LostFocus += (_, _) => HideCursor();
         SizeChanged += (_, args) => Draw(args.NewSize.Width);
         cursor.IsHitTestVisible = false;
         callout.IsHitTestVisible = false;
@@ -105,21 +127,65 @@ public sealed class SessionPowerPriceChart : Canvas
                 : string.Join(". ", new[]
                 {
                     value.Description,
-                    value.DataTableText,
+                    RangeSummary(value),
+                    HistoryChartRendering.TruncateTable(value.DataTableText),
                     AppStrings.Get(
                         "LogChartScrubHelp",
-                        "Use Left and Right arrows to inspect readings; Home and End jump to the edges")
+                        "Use Left, Right, PageUp and PageDown arrows to inspect readings; Home and End jump to the edges")
                 }.Where(part => !string.IsNullOrWhiteSpace(part))));
         if (ActualWidth > 0)
         {
             Draw(ActualWidth);
         }
+        else
+        {
+            ResetCursor();
+            scrubPoints.Clear();
+            scrubMinutes = [];
+        }
+    }
+
+    /// <summary>Period and per-series ranges for the accessibility descriptor (LOG-22).</summary>
+    private static string RangeSummary(SessionChartData value)
+    {
+        var parts = new List<string>
+        {
+            string.Format(
+                System.Globalization.CultureInfo.CurrentCulture,
+                Text("LogSessionChartTimeRange", "{0} to {1}"),
+                value.FormatTime(0),
+                value.FormatTime(Math.Max(value.DurationMinutes, 0)))
+        };
+        if (value.Power.Count > 0)
+        {
+            var formatPower = value.FormatPower ?? (v =>
+                v.ToString("0.#", System.Globalization.CultureInfo.CurrentCulture) + " kW");
+            parts.Add(string.Format(
+                System.Globalization.CultureInfo.CurrentCulture,
+                Text("LogSessionChartPowerRange", "Power {0} to {1}"),
+                formatPower(value.Power.Min(point => point.Value)),
+                formatPower(value.Power.Max(point => point.Value))));
+        }
+
+        if (value.Price.Count > 0)
+        {
+            var formatPrice = value.FormatPrice ?? (v =>
+                v.ToString("0.00", System.Globalization.CultureInfo.CurrentCulture));
+            parts.Add(string.Format(
+                System.Globalization.CultureInfo.CurrentCulture,
+                Text("LogSessionChartPriceRange", "Price {0} to {1}"),
+                formatPrice(value.Price.Min(point => point.Value)),
+                formatPrice(value.Price.Max(point => point.Value))));
+        }
+
+        return string.Join(". ", parts);
     }
 
     private void Draw(double width)
     {
         Children.Clear();
         scrubPoints.Clear();
+        scrubMinutes = [];
         ResetCursor();
         plotWidth = Math.Max(1, width - LeftMargin - RightMargin);
         if (data is null || !hasData)
@@ -149,6 +215,7 @@ public sealed class SessionPowerPriceChart : Canvas
         scrubPoints.AddRange(data.Power.Select(point => (point, false)));
         scrubPoints.AddRange(data.Price.Select(point => (point, true)));
         scrubPoints.Sort((left, right) => left.Point.Minute.CompareTo(right.Point.Minute));
+        scrubMinutes = scrubPoints.Select(entry => entry.Point.Minute).ToArray();
     }
 
     private void DrawState(string text)
@@ -212,7 +279,8 @@ public sealed class SessionPowerPriceChart : Canvas
         if (data!.FormatPrice is not null && data.Price.Count > 0)
         {
             AddAxisTitle(
-                data.FormatPrice(data.Price.Max(point => point.Value)).Split(' ').LastOrDefault() ?? "/kWh",
+                HistoryChartRendering.UnitSuffix(
+                    data.FormatPrice(data.Price.Max(point => point.Value)), "/kWh"),
                 0,
                 PriceTop - 18);
         }
@@ -229,8 +297,14 @@ public sealed class SessionPowerPriceChart : Canvas
             return;
         }
 
+        var powerValues = data.Power.Select(point => point.Value).ToList();
+        if (data.PowerLimitKw is > 0 && double.IsFinite(data.PowerLimitKw.Value))
+        {
+            powerValues.Add(data.PowerLimitKw.Value);
+        }
+
         var scale = HistoryChartRendering.Scale(
-            data.Power.Select(point => point.Value),
+            powerValues,
             includeZero: true,
             targetIntervals: 3);
         Func<double, double> y = value =>
@@ -244,6 +318,17 @@ public sealed class SessionPowerPriceChart : Canvas
         foreach (var segment in segments)
         {
             DrawLine(segment, y, Brush("HisingenChartAttentionBrush", 1), 2, null, true);
+        }
+
+        if (data.PowerLimitKw is > 0 && double.IsFinite(data.PowerLimitKw.Value))
+        {
+            var limit = new[]
+            {
+                new SessionChartPoint(0, data.PowerLimitKw.Value),
+                new SessionChartPoint(endMinute, data.PowerLimitKw.Value)
+            };
+            DrawLine(limit, y, Brush("HisingenChartInfoBrush", 1), 1,
+                new DoubleCollection { 4, 4 }, false);
         }
     }
 
@@ -421,8 +506,16 @@ public sealed class SessionPowerPriceChart : Canvas
         Func<double, double> y,
         Func<double, string> format)
     {
-        foreach (var value in ticks)
+        var labelsToShow = new HashSet<int>(
+            HistoryChartRendering.LabelIndexesToShow(ticks.Select(value => y(value)).ToArray()));
+        for (var index = 0; index < ticks.Count; index++)
         {
+            if (!labelsToShow.Contains(index))
+            {
+                continue;
+            }
+
+            var value = ticks[index];
             var label = new TextBlock
             {
                 Text = format(value),
@@ -471,7 +564,7 @@ public sealed class SessionPowerPriceChart : Canvas
             TextAlignment.Right => x - width,
             _ => x - width / 2
         };
-        Canvas.SetLeft(label, Math.Clamp(left, LeftMargin, LeftMargin + plotWidth - width));
+        Canvas.SetLeft(label, Math.Clamp(left, LeftMargin, Math.Max(LeftMargin, LeftMargin + plotWidth - width)));
         Canvas.SetTop(label, LabelY);
         Children.Add(label);
     }
@@ -519,8 +612,12 @@ public sealed class SessionPowerPriceChart : Canvas
 
         var next = args.Key switch
         {
-            VirtualKey.Left => Math.Max(0, scrubIndex < 0 ? scrubPoints.Count - 1 : scrubIndex - 1),
-            VirtualKey.Right => Math.Min(scrubPoints.Count - 1, scrubIndex + 1),
+            VirtualKey.Left or VirtualKey.Up =>
+                Math.Max(0, scrubIndex < 0 ? scrubPoints.Count - 1 : scrubIndex - 1),
+            VirtualKey.Right or VirtualKey.Down =>
+                Math.Min(scrubPoints.Count - 1, scrubIndex + 1),
+            VirtualKey.PageUp => Math.Max(0, (scrubIndex < 0 ? scrubPoints.Count : scrubIndex) - 10),
+            VirtualKey.PageDown => Math.Min(scrubPoints.Count - 1, scrubIndex + 10),
             VirtualKey.Home => 0,
             VirtualKey.End => scrubPoints.Count - 1,
             _ => -1
@@ -536,20 +633,27 @@ public sealed class SessionPowerPriceChart : Canvas
 
     private void ScrubToX(double x)
     {
-        if (scrubPoints.Count == 0)
+        if (scrubPoints.Count == 0 || scrubMinutes.Length == 0)
         {
             return;
         }
 
-        var nearest = scrubPoints
-            .Select((entry, index) => (index, distance: Math.Abs(X(entry.Point.Minute) - x)))
-            .MinBy(entry => entry.distance);
-        Scrub(nearest.index);
+        var minute = HistoryChartRendering.DataValueForPosition(x, LeftMargin, plotWidth, 0, endMinute);
+        var index = HistoryChartRendering.NearestIndex(scrubMinutes, minute);
+        if (index >= 0)
+        {
+            Scrub(index);
+        }
     }
 
     private void Scrub(int index)
     {
         if ((uint)index >= (uint)scrubPoints.Count || data is null)
+        {
+            return;
+        }
+
+        if (index == scrubIndex && cursor.Visibility == Visibility.Visible)
         {
             return;
         }
@@ -577,34 +681,111 @@ public sealed class SessionPowerPriceChart : Canvas
 
     private string Readout(SessionChartPoint point)
     {
+        // Report what the drawn lines show at this minute, for both series: power is the
+        // line between samples, price is the step that holds until the next sample. The
+        // old readout only reported a series when a raw sample sat within half a minute,
+        // so scrubbing between samples silently dropped the other series.
         var text = new StringBuilder(data!.FormatTime(point.Minute));
-        var nearestPower = data.Power
-            .Where(item => Math.Abs(item.Minute - point.Minute) <= 0.5)
-            .OrderBy(item => Math.Abs(item.Minute - point.Minute))
-            .Cast<SessionChartPoint?>()
-            .FirstOrDefault();
-        var nearestPrice = data.Price
-            .Where(item => Math.Abs(item.Minute - point.Minute) <= 0.5)
-            .OrderBy(item => Math.Abs(item.Minute - point.Minute))
-            .Cast<SessionChartPoint?>()
-            .FirstOrDefault();
-        if (nearestPower is { } power)
+        if (PowerValueAt(data.Power, point.Minute) is { } power)
         {
             text.Append(" · ");
             text.Append((data.FormatPower ?? (value =>
                 value.ToString("0.#", System.Globalization.CultureInfo.CurrentCulture) + " kW"))(
-                power.Value));
+                power));
         }
 
-        if (nearestPrice is { } price)
+        if (PriceValueAt(data.Price, point.Minute, endMinute) is { } price)
         {
             text.Append(" · ");
             text.Append((data.FormatPrice ?? (value =>
                 value.ToString("0.00", System.Globalization.CultureInfo.CurrentCulture)))(
-                price.Value));
+                price));
         }
 
         return text.ToString();
+    }
+
+    /// <summary>
+    /// Power on the drawn polyline at <paramref name="minute"/>: a sample value at a sample,
+    /// linear between neighbouring samples of the same segment, and nothing outside the
+    /// sampled range or across a sampling gap.
+    /// </summary>
+    internal static double? PowerValueAt(IReadOnlyList<SessionChartPoint> sortedByMinute, double minute)
+    {
+        if (sortedByMinute.Count == 0 || !double.IsFinite(minute))
+        {
+            return null;
+        }
+
+        var minutes = sortedByMinute.Select(point => point.Minute).ToArray();
+        var index = HistoryChartRendering.NearestIndex(minutes, minute);
+        if (index < 0)
+        {
+            return null;
+        }
+
+        var point = sortedByMinute[index];
+        if (point.Minute == minute)
+        {
+            return point.Value;
+        }
+
+        if (minute < sortedByMinute[0].Minute || minute > sortedByMinute[^1].Minute)
+        {
+            return null;
+        }
+
+        // The bracketing pair around minute; index is the nearer of the two.
+        var lo = sortedByMinute[index].Minute < minute ? index : index - 1;
+        var hi = lo + 1;
+        if (lo < 0 || hi >= sortedByMinute.Count)
+        {
+            return null;
+        }
+
+        var from = sortedByMinute[lo];
+        var to = sortedByMinute[hi];
+        if (to.Minute - from.Minute > MaxSampleGapMinutes || to.Minute <= from.Minute)
+        {
+            return null;
+        }
+
+        var fraction = (minute - from.Minute) / (to.Minute - from.Minute);
+        return from.Value + fraction * (to.Value - from.Value);
+    }
+
+    /// <summary>
+    /// Price on the drawn step at <paramref name="minute"/>: the last sample at or before it,
+    /// held until the next sample (or the drawn extension past the last sample), and nothing
+    /// before the first sample.
+    /// </summary>
+    internal static double? PriceValueAt(
+        IReadOnlyList<SessionChartPoint> sortedByMinute, double minute, double endMinute)
+    {
+        if (sortedByMinute.Count == 0 || !double.IsFinite(minute))
+        {
+            return null;
+        }
+
+        for (var index = 0; index < sortedByMinute.Count; index++)
+        {
+            var step = sortedByMinute[index];
+            if (step.Minute > minute)
+            {
+                return null;
+            }
+
+            var next = index + 1 < sortedByMinute.Count ? sortedByMinute[index + 1].Minute : double.NaN;
+            var heldUntil = Math.Min(
+                endMinute,
+                double.IsFinite(next) ? next : step.Minute + MaxSampleGapMinutes);
+            if (minute < heldUntil || (minute == heldUntil && !double.IsFinite(next)))
+            {
+                return step.Value;
+            }
+        }
+
+        return null;
     }
 
     private void HideCursor()
@@ -665,12 +846,7 @@ public sealed class SessionPowerPriceChart : Canvas
             // The page can be hosted before theme brushes are applied; use a neutral fallback.
         }
 
-        return new SolidColorBrush(
-            Windows.UI.Color.FromArgb(
-                (byte)Math.Clamp(opacity * 255, 0, 255),
-                102,
-                102,
-                102));
+        return ThemeFallbackColors.Brush(key, opacity);
     }
 
     private static string Text(string key, string fallback) =>

@@ -1,1 +1,0 @@
-- **Review permissions in Privacy & Data.** Check notification, calendar and accessibility access, open the relevant settings and review remote command permissions.

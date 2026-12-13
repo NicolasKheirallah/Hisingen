@@ -13,11 +13,13 @@ public static class CommandFeature
         CommandCase.OpenWindows or CommandCase.CloseWindows => AppFeature.RemoteWindows,
         CommandCase.FlashLights or CommandCase.HonkAndFlash or CommandCase.HonkHorn => AppFeature.RemoteHonkFlash,
         CommandCase.SetChargeTarget or CommandCase.SetAmpLimit or CommandCase.StartChargingOverride
-            or CommandCase.StopChargingOverride => AppFeature.RemoteCharging,
+            or CommandCase.StopChargingOverride or CommandCase.CreateChargeLocationAtCar
+            or CommandCase.UpdateChargeLocationAlias or CommandCase.UpdateChargeLocationAmpLimit
+            or CommandCase.UpdateChargeLocationMinimumSoc
+            or CommandCase.SetChargeLocationOptimisedCharging or CommandCase.DeleteChargeLocation
+            => AppFeature.RemoteCharging,
         CommandCase.SetGlobalChargeTimer or CommandCase.SetClimateTimer or CommandCase.DeleteClimateTimer
-            or CommandCase.CreateChargeLocationAtCar or CommandCase.UpdateChargeLocationAlias
-            or CommandCase.UpdateChargeLocationAmpLimit or CommandCase.UpdateChargeLocationMinimumSoc
-            or CommandCase.SetChargeLocationOptimisedCharging or CommandCase.DeleteChargeLocation => AppFeature.RemoteSchedules,
+            => AppFeature.RemoteSchedules,
         CommandCase.ScheduleOta or CommandCase.InstallOtaNow or CommandCase.CancelOta => AppFeature.RemoteOta,
         _ => null
     };

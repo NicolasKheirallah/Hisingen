@@ -63,6 +63,90 @@ public sealed class SelectedAutomationSessionTests
     }
 
     [TestMethod]
+    public void PerVehicleMapsAdmitOnlyACarWithItsOwnCapabilityAndGrant()
+    {
+        var second = new TripHistoryScope("polestar", "account-2", "VIN2");
+        var secondTarget = AutomationTarget.Create(second.Provider, second.AccountId, second.Vin);
+        IReadOnlySet<CommandCase> lockOnly = new HashSet<CommandCase> { CommandCase.Lock };
+        AutomationCapabilitySnapshot Make(
+            IReadOnlyDictionary<string, IReadOnlySet<CommandCase>>? capabilities,
+            IReadOnlyDictionary<string, IReadOnlySet<CommandCase>>? grants) =>
+            SelectedAutomationSession.Create(
+                Car, Car, Supported, Now, Now, true, true, true, false, null, lockOnly,
+                capabilities, grants);
+
+        var proven = Make(
+            new Dictionary<string, IReadOnlySet<CommandCase>>(StringComparer.OrdinalIgnoreCase)
+            {
+                [Car.Vin] = lockOnly,
+                [second.Vin] = lockOnly
+            },
+            new Dictionary<string, IReadOnlySet<CommandCase>>(StringComparer.OrdinalIgnoreCase)
+            {
+                [Car.Vin] = lockOnly,
+                [second.Vin] = lockOnly
+            });
+        Assert.IsTrue(proven.Allows(secondTarget, CommandCase.Lock));
+
+        var unprovenCapability = Make(
+            new Dictionary<string, IReadOnlySet<CommandCase>>(StringComparer.OrdinalIgnoreCase)
+            {
+                [second.Vin] = new HashSet<CommandCase>()
+            },
+            new Dictionary<string, IReadOnlySet<CommandCase>>(StringComparer.OrdinalIgnoreCase)
+            {
+                [second.Vin] = lockOnly
+            });
+        Assert.AreEqual(AutomationAccessDenial.MissingCapabilities,
+            unprovenCapability.DenialFor(secondTarget, CommandCase.Lock));
+
+        var missingCapability = Make(
+            new Dictionary<string, IReadOnlySet<CommandCase>>(StringComparer.OrdinalIgnoreCase)
+            {
+                [second.Vin] = new HashSet<CommandCase> { CommandCase.CloseWindows }
+            },
+            new Dictionary<string, IReadOnlySet<CommandCase>>(StringComparer.OrdinalIgnoreCase)
+            {
+                [second.Vin] = lockOnly
+            });
+        Assert.AreEqual(AutomationAccessDenial.MissingCommandCapability,
+            missingCapability.DenialFor(secondTarget, CommandCase.Lock));
+
+        var noCapabilityMap = Make(
+            new Dictionary<string, IReadOnlySet<CommandCase>>(StringComparer.OrdinalIgnoreCase),
+            new Dictionary<string, IReadOnlySet<CommandCase>>(StringComparer.OrdinalIgnoreCase)
+            {
+                [second.Vin] = lockOnly
+            });
+        Assert.AreEqual(AutomationAccessDenial.MissingCapabilities,
+            noCapabilityMap.DenialFor(secondTarget, CommandCase.Lock));
+
+        var unprovenGrant = Make(
+            new Dictionary<string, IReadOnlySet<CommandCase>>(StringComparer.OrdinalIgnoreCase)
+            {
+                [second.Vin] = lockOnly
+            },
+            new Dictionary<string, IReadOnlySet<CommandCase>>(StringComparer.OrdinalIgnoreCase)
+            {
+                [second.Vin] = new HashSet<CommandCase>()
+            });
+        Assert.AreEqual(AutomationAccessDenial.MissingGrant,
+            unprovenGrant.DenialFor(secondTarget, CommandCase.Lock));
+
+        var missingGrant = Make(
+            new Dictionary<string, IReadOnlySet<CommandCase>>(StringComparer.OrdinalIgnoreCase)
+            {
+                [second.Vin] = lockOnly
+            },
+            new Dictionary<string, IReadOnlySet<CommandCase>>(StringComparer.OrdinalIgnoreCase)
+            {
+                [second.Vin] = new HashSet<CommandCase> { CommandCase.CloseWindows }
+            });
+        Assert.AreEqual(AutomationAccessDenial.MissingCommandGrant,
+            missingGrant.DenialFor(secondTarget, CommandCase.Lock));
+    }
+
+    [TestMethod]
     public void OnlyRulesForTheSelectedCarMayUseItsCapabilities()
     {
         Assert.IsTrue(SelectedAutomationSession.TargetsSelected(new AutomationRule(), Car));

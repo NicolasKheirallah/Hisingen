@@ -31,6 +31,25 @@ public sealed class OAuthCallbackTests
     }
 
     [TestMethod]
+    public void AVolvoHostedCallbackWithSessionStateAndIssuerIsAccepted()
+    {
+        // Volvo ID (Keycloak) appends session_state and iss to the redirect; both are inert
+        // auxiliary keys, so the genuine callback must still complete.
+        const string hosted = "https://nicolaskheirallah.github.io/Hisingen/oauth-callback.html";
+        var authority = new OAuthCallbackAuthority(() => now, TimeSpan.FromMinutes(10));
+        authority.RegisterRedirect("volvo", hosted, "nicolaskheirallah.github.io");
+        var (request, verifier) = authority.BeginWithVerifier("volvo", "account-1");
+
+        var accepted = authority.Complete("volvo", "account-1",
+            new Uri($"{hosted}?code=abc&state={request.State}"
+                + "&session_state=xyz&iss=https://auth.volvocars.com/realms/volvocars"), verifier);
+
+        Assert.IsTrue(accepted.Accepted);
+        Assert.AreEqual("abc", accepted.Code);
+        Assert.AreEqual(0, authority.PendingCount);
+    }
+
+    [TestMethod]
     public void AnUidIsIgnoredWithoutChangingTheGrantBindingAndReplayStillFails()
     {
         var authority = Authority();
@@ -97,6 +116,71 @@ public sealed class OAuthCallbackTests
             new Uri($"{Redirect}?code=abc&state={request.State}"), verifier);
         Assert.IsFalse(result.Accepted);
         Assert.AreEqual("expired", result.Reason);
+        // The rejected expired flow (and its verifier) is evicted, not retained.
+        Assert.AreEqual(0, authority.PendingCount);
+        Assert.IsFalse(authority.IsFlowPending(request.State));
+    }
+
+    [TestMethod]
+    public void ExpiredFlowsArePrunedOnBegin()
+    {
+        var authority = Authority();
+        var (first, _) = authority.BeginWithVerifier("volvo", "account-1");
+        var (second, _) = authority.BeginWithVerifier("volvo", "account-1");
+        Assert.AreEqual(2, authority.PendingCount);
+
+        now = Now.AddMinutes(11);
+        var (third, thirdVerifier) = authority.BeginWithVerifier("volvo", "account-1");
+
+        Assert.AreEqual(1, authority.PendingCount);
+        Assert.IsFalse(authority.IsFlowPending(first.State));
+        Assert.IsFalse(authority.IsFlowPending(second.State));
+        Assert.IsTrue(authority.IsFlowPending(third.State));
+        Assert.IsTrue(authority.Complete("volvo", "account-1",
+            new Uri($"{Redirect}?code=abc&state={third.State}"), thirdVerifier).Accepted);
+    }
+
+    [TestMethod]
+    public void AnExpiredForcedStateCanBeRebegunAfterPruning()
+    {
+        var authority = Authority();
+        _ = authority.BeginWithVerifier("volvo", "account-1", forcedState: "fixed-state");
+
+        now = Now.AddMinutes(11);
+        var (request, _) = authority.BeginWithVerifier("volvo", "account-2", forcedState: "fixed-state");
+
+        Assert.AreEqual("fixed-state", request.State);
+        Assert.AreEqual(1, authority.PendingCount);
+    }
+
+    [TestMethod]
+    public void AnEarlyRejectionOfAnExpiredFlowEvictsIt()
+    {
+        var authority = Authority();
+        var (request, verifier) = authority.BeginWithVerifier("volvo", "account-1");
+        now = Now.AddMinutes(11);
+
+        var result = authority.Complete("volvo", "account-1",
+            new Uri($"{Redirect}?code=abc&state={request.State}#fragment"), verifier);
+
+        Assert.AreEqual("fragment", result.Reason);
+        Assert.AreEqual(0, authority.PendingCount);
+        Assert.IsFalse(authority.IsFlowPending(request.State));
+    }
+
+    [TestMethod]
+    public void AWrongVerifierOnALiveFlowKeepsItForTheGenuineRetry()
+    {
+        var authority = Authority();
+        var (request, verifier) = authority.BeginWithVerifier("volvo", "account-1");
+
+        Assert.AreEqual("pkce-mismatch", authority.Complete("volvo", "account-1",
+            new Uri($"{Redirect}?code=abc&state={request.State}"), "not-the-verifier").Reason);
+        Assert.IsTrue(authority.IsFlowPending(request.State));
+
+        Assert.IsTrue(authority.Complete("volvo", "account-1",
+            new Uri($"{Redirect}?code=abc&state={request.State}"), verifier).Accepted);
+        Assert.AreEqual(0, authority.PendingCount);
     }
 
     [TestMethod]

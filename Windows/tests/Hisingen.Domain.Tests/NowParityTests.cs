@@ -119,6 +119,17 @@ public sealed class NowParityTests
         Assert.IsNull(NowLimitAutomation.Requested(39, range));
         Assert.IsNull(NowLimitAutomation.Requested(101, range));
         Assert.IsNull(NowLimitAutomation.Requested(double.NaN, range));
+
+        // The advertised range may start below 40 and reach 64 A; the adjustment helper must not
+        // impose the old fixed bounds on the card.
+        var target = new IntegerRange(20, 100);
+        var current = new IntegerRange(6, 64);
+        Assert.AreEqual(20, NowLimitAutomation.Requested(20, target));
+        Assert.AreEqual(50, NowLimitAutomation.Requested(50, target));
+        Assert.AreEqual(6, NowLimitAutomation.Requested(6, current));
+        Assert.AreEqual(32, NowLimitAutomation.Requested(32, current));
+        Assert.AreEqual(64, NowLimitAutomation.Requested(64, current));
+        Assert.IsNull(NowLimitAutomation.Requested(65, current));
     }
 
     private static NowStatusReason Reason(

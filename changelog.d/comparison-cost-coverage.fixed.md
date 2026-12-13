@@ -1,1 +1,0 @@
-- **Compare ownership costs per 100 km or 100 mi.** Reports use charger readings when available and keep unpriced or incompatible charges out of the known subtotal.

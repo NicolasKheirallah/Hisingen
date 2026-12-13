@@ -452,6 +452,25 @@ public sealed class VehicleSessionHostTests
     }
 
     [TestMethod]
+    public void RetentionRunsAtMostOncePerHourPerHost()
+    {
+        host.Select(volvo.Name, "account-1", "VIN-1");
+        history.Append(Vehicle, HistoryKind.ConsumptionUnit, Epoch.AddDays(-800), "{\"n\":0}");
+
+        host.ApplyRetention();
+        Assert.AreEqual(0L, history.Count(Vehicle, HistoryKind.ConsumptionUnit));
+
+        history.Append(Vehicle, HistoryKind.ConsumptionUnit, Epoch.AddDays(-800), "{\"n\":1}");
+        host.ApplyRetention();
+        Assert.AreEqual(1L, history.Count(Vehicle, HistoryKind.ConsumptionUnit),
+            "A second pass inside the hour must be gated out.");
+
+        clock = Epoch.AddHours(1);
+        host.ApplyRetention();
+        Assert.AreEqual(0L, history.Count(Vehicle, HistoryKind.ConsumptionUnit));
+    }
+
+    [TestMethod]
     public void PendingReceiptsAreScopedAndExpireAtTheConfirmationWindow()
     {
         host.Select(volvo.Name, "account-1", "VIN-1");

@@ -1,1 +1,0 @@
-- **Translate shared settings rows.** The localization check now covers unit headings and notification, vehicle data and remote control rows.

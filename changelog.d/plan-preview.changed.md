@@ -1,1 +1,0 @@
-- **Preview charging for a different departure date and time.** Select the time in Plan, check the estimated finish or refresh missing readings, and reset the preview without changing the vehicle schedule.

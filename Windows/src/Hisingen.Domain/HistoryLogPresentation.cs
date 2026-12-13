@@ -75,7 +75,10 @@ public static class HistoryPageSizePolicy
 public readonly record struct SessionSamplePoint(
     DateTimeOffset Timestamp,
     double? StateOfChargePercent = null,
-    double? PowerKw = null);
+    double? PowerKw = null,
+    string? ChargingType = null,
+    double? VoltageVolts = null,
+    double? CurrentAmps = null);
 
 /// <summary>
 /// The reported parts of a session detail. A value stays null when neither the supplied session

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Hisingen.Domain;
 using Hisingen.Persistence.Preferences;
 using Hisingen.Persistence.Trips;
 using Microsoft.Data.Sqlite;
@@ -32,7 +33,8 @@ public sealed class PreferencesStoreTests
     [TestMethod]
     public void DefaultsAreStableAndStoredValuesAreCoerced()
     {
-        var store = new PreferencesStore(filePath);
+        var clock = new FakeStampClock();
+        var store = new PreferencesStore(filePath, clock.Tick);
         Assert.AreEqual("24h", store.Get(PreferenceKeys.TimeFormat));
         Assert.AreEqual(90, store.Get(PreferenceKeys.HistorySampleRetentionDays));
         Assert.AreEqual(2.0, store.Get(PreferenceKeys.ElectricityPricePerKwh));
@@ -47,6 +49,8 @@ public sealed class PreferencesStoreTests
         WriteRaw("electricity_price_per_kwh", "0");
         WriteRaw("now_limit_step", "7");
         WriteRaw("remote_climate_temperature_v2", "29.3");
+        // External (non-store) writes are picked up at stamp-lease expiry, not before.
+        clock.Advance(PreferencesStore.StampLeaseMilliseconds);
         Assert.AreEqual("24h", store.Get(PreferenceKeys.TimeFormat));
         Assert.AreEqual(90, store.Get(PreferenceKeys.HistorySampleRetentionDays));
         Assert.AreEqual(2.0, store.Get(PreferenceKeys.ElectricityPricePerKwh));
@@ -74,16 +78,20 @@ public sealed class PreferencesStoreTests
         // test project, so the persistence contract is checked with an equivalent descriptor.
         var threshold = new PreferenceDescriptor<int>(
             "low_battery_threshold", 20, value => value is >= 5 and <= 50 ? value : 20);
-        var store = new PreferencesStore(filePath);
+        var clock = new FakeStampClock();
+        var store = new PreferencesStore(filePath, clock.Tick);
         Assert.AreEqual(20, store.Get(threshold));
 
         WriteRaw("low_battery_threshold", "{not json");
+        clock.Advance(PreferencesStore.StampLeaseMilliseconds);
         Assert.AreEqual(20, store.Get(threshold));
 
         WriteRaw("low_battery_threshold", "99");
+        clock.Advance(PreferencesStore.StampLeaseMilliseconds);
         Assert.AreEqual(20, store.Get(threshold));
 
         WriteRaw("low_battery_threshold", "35");
+        clock.Advance(PreferencesStore.StampLeaseMilliseconds);
         Assert.AreEqual(35, store.Get(threshold));
     }
 
@@ -160,14 +168,12 @@ public sealed class PreferencesStoreTests
     }
 
     [TestMethod]
-    public void TransferResetKeepsPrivacyConsentAndIdentity()
+    public void TransferResetKeepsPrivacyConsent()
     {
         var store = new PreferencesStore(filePath);
-        var account = PreferenceScope.Account("volvo", "account-1");
         store.Set(PreferenceKeys.TimeFormat, "12h");
         store.Set(PreferenceKeys.PersistLocationHistory, true);
         store.Set(PreferenceKeys.PrivacyRedactionEnabled, true);
-        store.Set(PreferenceKeys.VolvoSessionIdentity, "volvoID", account);
 
         Assert.IsTrue(store.ResetTransferable() > 0);
         Assert.AreEqual("24h", store.Get(PreferenceKeys.TimeFormat));
@@ -175,7 +181,6 @@ public sealed class PreferencesStoreTests
         // Redaction and private notification details travel in the source transfer format,
         // so a transfer reset returns them to defaults. Location consent never does.
         Assert.IsFalse(store.Get(PreferenceKeys.PrivacyRedactionEnabled));
-        Assert.AreEqual("volvoID", store.Get(PreferenceKeys.VolvoSessionIdentity, account));
     }
 
     [TestMethod]
@@ -232,6 +237,138 @@ public sealed class PreferencesStoreTests
     }
 
     [TestMethod]
+    public void WritesThroughOneInstanceAreVisibleThroughAnotherOnTheSameFile()
+    {
+        // The app keeps one store, but erase/restore flows open second instances on the same
+        // file; the shared raw-value cache must stay coherent across them.
+        var reader = new PreferencesStore(filePath);
+        Assert.AreEqual("24h", reader.Get(PreferenceKeys.TimeFormat));
+
+        var writer = new PreferencesStore(filePath);
+        writer.Set(PreferenceKeys.TimeFormat, "12h");
+
+        Assert.AreEqual("12h", reader.Get(PreferenceKeys.TimeFormat));
+    }
+
+    [TestMethod]
+    public void ResetAndEraseAllVehiclesInvalidateCachedValues()
+    {
+        var store = new PreferencesStore(filePath);
+        var car = PreferenceScope.Vehicle("cache-vin");
+        store.Set(PreferenceKeys.AppTheme, "nordic-night", car);
+        Assert.AreEqual("nordic-night", store.Get(PreferenceKeys.AppTheme, car));
+
+        Assert.AreEqual(1, store.Reset(car));
+        Assert.AreEqual("hisingen", store.Get(PreferenceKeys.AppTheme, car));
+
+        store.Set(PreferenceKeys.AppTheme, "nordic-light", car);
+        Assert.AreEqual("nordic-light", store.Get(PreferenceKeys.AppTheme, car));
+
+        store.EraseAllVehicles();
+        Assert.AreEqual("hisingen", store.Get(PreferenceKeys.AppTheme, car));
+    }
+
+    [TestMethod]
+    public void AnExternalWriteIsPickedUpAfterTheStampLeaseExpires()
+    {
+        // Lease semantics intentionally change the agent-132 pin: a write landing outside
+        // the store (another process, or a raw connection here) is no longer visible on
+        // the very next read. It stays invisible for the rest of the lease window — the
+        // accepted single-instance tradeoff — and is picked up by the first read after
+        // expiry revalidates the stamp.
+        var clock = new FakeStampClock();
+        var store = new PreferencesStore(filePath, clock.Tick);
+        Assert.AreEqual(5, store.Get(PreferenceKeys.NowLimitStep));
+
+        WriteRaw("now_limit_step", "10");
+
+        Assert.AreEqual(5, store.Get(PreferenceKeys.NowLimitStep));
+        clock.Advance(PreferencesStore.StampLeaseMilliseconds);
+        Assert.AreEqual(10, store.Get(PreferenceKeys.NowLimitStep));
+    }
+
+    [TestMethod]
+    public void ASecondReadWithinTheStampLeaseDoesNotRehashTheDatabase()
+    {
+        Assert.AreEqual(500L, PreferencesStore.StampLeaseMilliseconds);
+        var clock = new FakeStampClock();
+        var store = new PreferencesStore(filePath, clock.Tick);
+        Assert.AreEqual("24h", store.Get(PreferenceKeys.TimeFormat));
+
+        var hashesAfterPrime = store.StampComputationCount;
+
+        Assert.AreEqual("24h", store.Get(PreferenceKeys.TimeFormat));
+        Assert.AreEqual("24h", store.Get(PreferenceKeys.TimeFormat));
+        Assert.AreEqual(hashesAfterPrime, store.StampComputationCount);
+    }
+
+    [TestMethod]
+    public void TheStampIsRevalidatedOnceTheLeaseExpiresAndTheLeaseRenews()
+    {
+        var clock = new FakeStampClock();
+        var store = new PreferencesStore(filePath, clock.Tick);
+        Assert.AreEqual("24h", store.Get(PreferenceKeys.TimeFormat));
+        var hashesAfterPrime = store.StampComputationCount;
+
+        // One tick before expiry the lease still holds.
+        clock.Advance(PreferencesStore.StampLeaseMilliseconds - 1);
+        Assert.AreEqual("24h", store.Get(PreferenceKeys.TimeFormat));
+        Assert.AreEqual(hashesAfterPrime, store.StampComputationCount);
+
+        // At expiry the next read re-hashes exactly once, finds the stamp unchanged, and
+        // the renewed lease covers the read after that without another hash.
+        clock.Advance(1);
+        Assert.AreEqual("24h", store.Get(PreferenceKeys.TimeFormat));
+        Assert.AreEqual(hashesAfterPrime + 1, store.StampComputationCount);
+        Assert.AreEqual("24h", store.Get(PreferenceKeys.TimeFormat));
+        Assert.AreEqual(hashesAfterPrime + 1, store.StampComputationCount);
+    }
+
+    [TestMethod]
+    public void InProcessMutatorsForceRefreshWithinAStampLease()
+    {
+        var clock = new FakeStampClock();
+        var store = new PreferencesStore(filePath, clock.Tick);
+        var car = PreferenceScope.Vehicle("lease-vin");
+        store.Set(PreferenceKeys.AppTheme, "nordic-night", car);
+        Assert.AreEqual("nordic-night", store.Get(PreferenceKeys.AppTheme, car));
+        var hashesAfterSet = store.StampComputationCount;
+
+        // No clock advance: a Set re-hashes and republishes immediately despite the lease.
+        store.Set(PreferenceKeys.AppTheme, "nordic-light", car);
+        Assert.AreEqual(hashesAfterSet + 1, store.StampComputationCount);
+        Assert.AreEqual("nordic-light", store.Get(PreferenceKeys.AppTheme, car));
+        Assert.AreEqual(hashesAfterSet + 1, store.StampComputationCount);
+
+        // The same holds for Reset: the cleared scope reads its default at once.
+        Assert.AreEqual(1, store.Reset(car));
+        Assert.AreEqual("hisingen", store.Get(PreferenceKeys.AppTheme, car));
+    }
+
+    [TestMethod]
+    public void WritesThroughAnotherInstanceRemainVisibleWithinAndAfterTheLease()
+    {
+        var clock = new FakeStampClock();
+        var reader = new PreferencesStore(filePath, clock.Tick);
+        Assert.AreEqual("24h", reader.Get(PreferenceKeys.TimeFormat));
+
+        var writer = new PreferencesStore(filePath, clock.Tick);
+        writer.Set(PreferenceKeys.TimeFormat, "12h");
+
+        // The shared per-file cache plus the mutator force-refresh make the write visible
+        // to the other instance immediately...
+        Assert.AreEqual("12h", reader.Get(PreferenceKeys.TimeFormat));
+
+        // ...and it stays coherent after the lease expires and the stamp revalidates.
+        clock.Advance(PreferencesStore.StampLeaseMilliseconds);
+        Assert.AreEqual("12h", reader.Get(PreferenceKeys.TimeFormat));
+
+        writer.Set(PreferenceKeys.TimeFormat, "24h");
+        clock.Advance(PreferencesStore.StampLeaseMilliseconds);
+        Assert.AreEqual("24h", reader.Get(PreferenceKeys.TimeFormat));
+    }
+
+    [TestMethod]
     public void OnboardingCompleteIsExcludedFromTransferAndSurvivesIt()
     {
         var store = new PreferencesStore(filePath);
@@ -285,6 +422,31 @@ public sealed class PreferencesStoreTests
         Assert.AreEqual(exported, keys.Count(key => PreferenceKeys.IsTransferable(key)));
         Assert.AreEqual(2, keys.Count - exported);
         Assert.AreEqual("12h", store.Get(PreferenceKeys.TimeFormat));
+    }
+
+    [TestMethod]
+    public void ResetPromptCountEqualsActualDeletedCount()
+    {
+        var store = new PreferencesStore(filePath);
+        store.Set(PreferenceKeys.TimeFormat, "12h");
+        WriteRaw("notify_charge_complete", "true");
+        // Transferable by the store's remote_ prefix union, but carrying "consent", so the
+        // narrower Domain-only prompt scope used to understate this deletion.
+        WriteRaw("remote_consent_probe", "true");
+        store.Set(PreferenceKeys.PersistLocationHistory, true);
+
+        Assert.IsTrue(PreferenceKeys.IsTransferable("remote_consent_probe"));
+        Assert.IsTrue(SettingsResetPolicy.IsTransferable("remote_consent_probe"));
+
+        // The exact expression the reset prompt in SettingsPage.xaml.cs now uses.
+        var promptCount = store.Keys(PreferenceScope.Global)
+            .Count(key => PreferenceKeys.IsTransferable(key));
+        Assert.AreEqual(3, promptCount);
+
+        Assert.AreEqual(promptCount, store.ResetTransferable());
+        var remaining = store.Keys(PreferenceScope.Global);
+        Assert.AreEqual(1, remaining.Count);
+        Assert.AreEqual(PreferenceKeys.PersistLocationHistory.Key, remaining[0]);
     }
 
     [TestMethod]
@@ -588,16 +750,12 @@ public sealed class PreferencesStoreTests
     }
 
     [TestMethod]
-    public void RemoteCommandFamiliesDefaultToEveryCommandAndNeverTravel()
+    public void RemoteCommandFamiliesStartOffAndNeverTravel()
     {
         var store = new PreferencesStore(filePath);
         var defaults = store.Get(PreferenceKeys.EnabledRemoteFeatures);
-        CollectionAssert.AreEquivalent(
-            Hisingen.Domain.AppFeatures.All
-                .Where(Hisingen.Domain.AppFeatures.IsRemoteControl)
-                .Select(Hisingen.Domain.AppFeatures.Id)
-                .ToArray(),
-            defaults);
+        Assert.IsEmpty(defaults,
+            "A fresh install must not opt into any remote family; the reader enables each one.");
 
         store.Set(PreferenceKeys.EnabledRemoteFeatures,
             new[] { "remote-locks", "remote-climate", "unknown-command" });
@@ -607,6 +765,20 @@ public sealed class PreferencesStoreTests
 
         var archive = store.ExportTransferable();
         Assert.IsFalse(archive.Contains("enabled_remote_features_v1", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Monotonic fake tick source for the stamp lease, starting at 0 and advancing only
+    /// when a test says so. Thread-safe so the store's gated lease checks can sample it
+    /// from any thread.
+    /// </summary>
+    private sealed class FakeStampClock
+    {
+        private long now;
+
+        public long Tick() => Interlocked.Read(ref now);
+
+        public void Advance(long milliseconds) => Interlocked.Add(ref now, milliseconds);
     }
 
     private long Scalar(string sql)

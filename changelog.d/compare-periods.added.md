@@ -1,1 +1,0 @@
-- **Compare two date ranges or two vehicles in Log.** Open Compare periods in the period report to check distance, trips, charging energy, cost coverage and spending side by side.

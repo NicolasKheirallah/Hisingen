@@ -1,1 +1,0 @@
-- **Verify both Polestar restore paths in the read-only live test.** Check that a fresh session reuses its grant and that recovery from a refresh token needs exactly one new grant.

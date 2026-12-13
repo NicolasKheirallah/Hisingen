@@ -45,6 +45,19 @@ public sealed partial class MainWindow
     /// </summary>
     private async void OnPlanChargingCommandRequested(object? sender, PlanChargingRequest request)
     {
+        try
+        {
+            await OnPlanChargingCommandRequestedCoreAsync(sender, request);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-plan-charging-command-requested", exception,
+                () => ShowFailureNotice("on-plan-charging-command-requested", Localized("AsyncActionFailed", "That did not finish. Check the car's status before trying again. Details are in the log.")));
+        }
+    }
+
+    private async Task OnPlanChargingCommandRequestedCoreAsync(object? sender, PlanChargingRequest request)
+    {
         var plan = sender as PlanPage ?? FindPage<PlanPage>();
         if (plan is null)
         {
@@ -72,23 +85,31 @@ public sealed partial class MainWindow
             return;
         }
 
-        var sink = new DeliveryRecordingSink(commandSink);
-        var commandRequest = new CommandRequest(
-            request.Command,
-            scope,
-            new Dictionary<string, string>(request.Parameters, StringComparer.Ordinal),
-            PlanCommandFeature(request.Command),
-            request.Command.ToString(),
-            RequiresConfirmation: false);
-        plan.SetCommandSending(request.Command);
         try
         {
+            var sink = new DeliveryRecordingSink(commandSink);
+            var commandRequest = new CommandRequest(
+                request.Command,
+                scope,
+                new Dictionary<string, string>(request.Parameters, StringComparer.Ordinal),
+                PlanCommandFeature(request.Command),
+                request.Command.ToString(),
+                RequiresConfirmation: false,
+                PreviousChargeTarget: PreviousChargeTargetFor(request.Command));
+            plan.SetCommandSending(request.Command);
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             var result = await commandRouter.DispatchAsync(
                 commandRequest, ownerVerifier, sink, cancellationToken: timeout.Token);
             CommandCompleted?.Invoke(scope, result, commandRequest);
-            StartupLog.Write("plan-command", new InvalidOperationException(
-                $"command {request.Command} -> {result.Status}"));
+            if (result.Status is not (CommandStatus.Delivered or CommandStatus.Observed))
+            {
+                StartupLog.Write("plan-command", new InvalidOperationException(
+                    $"command {request.Command} -> {result.Status}"));
+            }
+            else
+            {
+                StartupLog.Info("plan-command", $"command {request.Command} -> {result.Status}");
+            }
             if (session?.SelectedScope() == scope)
             {
                 var message = MessageFor(request.Command, result, sink.LastError, sink.LastStage);
@@ -121,6 +142,14 @@ public sealed partial class MainWindow
         _ => AppFeature.RemoteCharging
     });
 
+    /// <summary>
+    /// A charge-target undo needs the value the car held before this dispatch. The last Now
+    /// snapshot is the source of that answer; without it the authority offers no target undo
+    /// rather than guessing a previous percentage.
+    /// </summary>
+    private int? PreviousChargeTargetFor(CommandCase command) =>
+        command == CommandCase.SetChargeTarget ? lastNowSnapshot?.ChargeTargetPercentage : null;
+
     /// <summary>Re-sends a receipt only when its command and values are known without guessing.</summary>
     private void RetryReceipt(CommandReceiptViewModel receipt)
     {
@@ -151,6 +180,11 @@ public sealed partial class MainWindow
             CommandCase.SetAmpLimit => NowQuickControl.CurrentLimit,
             CommandCase.StartChargingOverride or CommandCase.StopChargingOverride =>
                 NowQuickControl.Charging,
+            CommandCase.StartClimate or CommandCase.StopClimate
+                or CommandCase.StartPreCleaning or CommandCase.StopPreCleaning => NowQuickControl.Climate,
+            CommandCase.OpenWindows or CommandCase.CloseWindows => NowQuickControl.Windows,
+            CommandCase.OpenTailgate or CommandCase.CloseTailgate => NowQuickControl.Tailgate,
+            CommandCase.StartEngine or CommandCase.StopEngine => NowQuickControl.Climate,
             _ => NowQuickControl.Locks
         };
         OnCommandRequested(this, new NowCommandRequest(
@@ -207,9 +241,37 @@ public sealed partial class MainWindow
             return;
         }
 
-        ShowControlReceipt(request.Control, Localized("QuickControlCapability",
-            "This car or account does not allow this command. Nothing was sent."));
+        ShowControlReceipt(request.Control, NotSent(Localized("QuickControlCapability",
+            "This car or account does not allow this command. Nothing was sent.")));
     }
+
+    private CommandMessage NotSent(string text) =>
+        new(text, CardText: CardText(CardOutcome.NotSent));
+
+    internal enum CardOutcome
+    {
+        NotSent,
+        NotAccepted
+    }
+
+    private string CardText(CardOutcome outcome) => outcome == CardOutcome.NotSent
+        ? Localized("NowControlNotSent", "Not sent")
+        : Localized("NowControlNotAccepted", "Not accepted");
+
+    /// <summary>The short card form of an outcome, or null when the card shows the sentence.</summary>
+    internal static CardOutcome? CardOutcomeOf(CommandStatus status, string? providerError) =>
+        status switch
+        {
+            CommandStatus.DeniedOptIn or CommandStatus.DeniedCapability or CommandStatus.DeniedScope
+                or CommandStatus.DeniedParameters or CommandStatus.DeniedCooldown
+                or CommandStatus.DeniedConfirmation or CommandStatus.Cancelled =>
+                CardOutcome.NotSent,
+            CommandStatus.TransportFailed when providerError == VendorTransportUnavailable =>
+                CardOutcome.NotSent,
+            // A refusal from the service may or may not have reached the car.
+            CommandStatus.TransportFailed => CardOutcome.NotAccepted,
+            _ => null
+        };
 
     /// <summary>
     /// Preferred quick-control path. A value the reader still has to choose is never guessed; every
@@ -217,64 +279,107 @@ public sealed partial class MainWindow
     /// </summary>
     private async void OnCommandRequested(object? sender, NowCommandRequest request)
     {
+        try
+        {
+            await DispatchRemoteCommandAsync(request, trackControl: true);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("now-command-requested", exception,
+                () => ShowFailureNotice("now-command-requested", Localized("AsyncActionFailed",
+                    "That did not finish. Check the car's status before trying again. Details are in the log.")));
+        }
+    }
+
+    /// <summary>
+    /// A command from the palette or a protocol link. It uses the same router, verifier, provider
+    /// sink and one-at-a-time gate as a Now tap, but keeps its outcome in the shell notice instead
+    /// of painting a control card the command did not come from.
+    /// </summary>
+    internal void RequestRemoteCommand(NowCommandRequest request) =>
+        AsyncFaults.FireAndForget("dispatch-remote-command", () => DispatchRemoteCommandAsync(request, trackControl: false));
+
+    private async Task DispatchRemoteCommandAsync(NowCommandRequest request, bool trackControl)
+    {
+        void Report(CommandMessage message)
+        {
+            if (trackControl)
+            {
+                ShowControlReceipt(request.Control, message);
+            }
+            else
+            {
+                ShowCommandNotice(message);
+            }
+        }
+
         if (request.RequiresValue)
         {
-            ShowControlReceipt(request.Control, Localized("QuickControlNeedsValue",
-                "Choose the setting in Car first. Nothing was sent."));
+            Report(NotSent(Localized("QuickControlNeedsValue",
+                "Choose the setting in Car first. Nothing was sent.")));
             return;
         }
 
         if (commandRouter is null || ownerVerifier is null || commandSink is null || session is null)
         {
-            ShowControlReceipt(request.Control, Localized("QuickControlUnavailable",
-                "Remote commands aren't connected in this session. Nothing was sent."));
+            Report(NotSent(Localized("QuickControlUnavailable",
+                "Remote commands aren't connected in this session. Nothing was sent.")));
+            return;
+        }
+
+        if (CommandFeature.For(request.Command) is not { } feature)
+        {
+            Report(NotSent(Localized("QuickControlCapability",
+                "This car or account does not allow this command. Nothing was sent.")));
             return;
         }
 
         var scope = session.SelectedScope();
         if (scope is null || request.VehicleId != VehicleId(scope))
         {
-            ShowControlReceipt(request.Control, Localized("QuickControlNoCar",
-                "Select a car first. Nothing was sent."));
+            Report(NotSent(Localized("QuickControlNoCar",
+                "Select a car first. Nothing was sent.")));
             return;
         }
 
         var commandRequest = new CommandRequest(
             request.Command, scope,
             new Dictionary<string, string>(request.Parameters, StringComparer.Ordinal),
-            AppFeatures.Id(request.Control switch
-            {
-                NowQuickControl.Climate => AppFeature.RemoteClimate,
-                NowQuickControl.AirCleaning => AppFeature.RemotePreCleaning,
-                NowQuickControl.Charging or NowQuickControl.ChargeLimit or NowQuickControl.CurrentLimit
-                    => AppFeature.RemoteCharging,
-                NowQuickControl.Windows => AppFeature.RemoteWindows,
-                NowQuickControl.Locate => AppFeature.RemoteHonkFlash,
-                _ => AppFeature.RemoteLocks
-            }), request.Command.ToString(),
-            RequiresConfirmation: false);
+            AppFeatures.Id(feature), request.Command.ToString(),
+            RequiresConfirmation: false,
+            PreviousChargeTarget: PreviousChargeTargetFor(request.Command));
         if (!commandDispatchGate.Wait(0))
         {
-            ShowControlReceipt(request.Control, Localized(
+            Report(new CommandMessage(Localized(
                 "QuickControlAlreadyPending",
-                "Another vehicle command is still pending. Check its status before trying again."));
+                "Another vehicle command is still pending. Check its status before trying again.")));
             return;
         }
 
-        var sink = new DeliveryRecordingSink(commandSink);
-        SetControlSending(request.Control, true);
         try
         {
+            var sink = new DeliveryRecordingSink(commandSink);
+            if (trackControl)
+            {
+                SetControlSending(request.Control, true);
+            }
+
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             var result = await commandRouter.DispatchAsync(
                 commandRequest, ownerVerifier, sink, cancellationToken: timeout.Token);
             CommandCompleted?.Invoke(scope, result, commandRequest);
-            StartupLog.Write("command", new InvalidOperationException(
-                $"command {request.Command} -> {result.Status}"));
+            if (result.Status is not (CommandStatus.Delivered or CommandStatus.Observed))
+            {
+                StartupLog.Write("command", new InvalidOperationException(
+                    $"command {request.Command} -> {result.Status}"));
+            }
+            else
+            {
+                StartupLog.Info("command", $"command {request.Command} -> {result.Status}");
+            }
             if (session?.SelectedScope() == scope)
             {
-                ShowControlReceipt(request.Control, MessageFor(request.Command, result, sink.LastError,
-                    sink.LastStage));
+                Report(MessageFor(request.Command, result, sink.LastError, sink.LastStage));
             }
         }
         catch (Exception exception)
@@ -282,14 +387,26 @@ public sealed partial class MainWindow
             StartupLog.Write("command", exception);
             if (session?.SelectedScope() == scope)
             {
-                ShowControlReceipt(request.Control, Localized("QuickControlFailed",
-                    "Hisingen could not send this. Nothing is confirmed."));
+                Report(new CommandMessage(Localized("QuickControlFailed",
+                    "Hisingen could not send this. Nothing is confirmed.")));
             }
         }
         finally
         {
-            SetControlSending(request.Control, false);
-            commandDispatchGate.Release();
+            // Release must not be gated on UI feedback: a throwing SetControlSending(false)
+            // (or SetControlSending(true) failing into the catch above) would otherwise leak
+            // the one-slot gate and refuse every later vehicle command until restart.
+            try
+            {
+                if (trackControl)
+                {
+                    SetControlSending(request.Control, false);
+                }
+            }
+            finally
+            {
+                commandDispatchGate.Release();
+            }
         }
     }
 
@@ -297,6 +414,19 @@ public sealed partial class MainWindow
         string.Join((char)31, scope.Provider, scope.AccountId, scope.Vin);
 
     private async void OnNowLimitEditRequested(object? sender, NowQuickControl control)
+    {
+        try
+        {
+            await OnNowLimitEditRequestedCoreAsync(sender, control);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-now-limit-edit-requested", exception,
+                () => ShowFailureNotice("on-now-limit-edit-requested", Localized("AsyncActionFailed", "That did not finish. Check the car's status before trying again. Details are in the log.")));
+        }
+    }
+
+    private async Task OnNowLimitEditRequestedCoreAsync(object? sender, NowQuickControl control)
     {
         if (lastNowSnapshot is not { SelectedCarId: { } vehicleId } snapshot
             || snapshot.CommandIntents?.GetValueOrDefault(control) is not { NumericRange: { } limits } request)
@@ -318,12 +448,15 @@ public sealed partial class MainWindow
         var dialog = new ContentDialog
         {
             XamlRoot = RootPanel.XamlRoot,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+            CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
             Title = label,
             Content = field,
             PrimaryButtonText = Localized("Save", "Save"),
             CloseButtonText = Localized("Cancel", "Cancel"),
             IsPrimaryButtonEnabled = false
         };
+        DialogTheme.Apply(dialog);
         field.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = LimitStepping.Entry(field.Text, limits) is not null;
         try
         {
@@ -349,9 +482,6 @@ public sealed partial class MainWindow
     /// BUG-31: a tap's real outcome is both kept on its control and announced in the shell notice.
     /// Nothing is marked sent unless the authority actually admitted and delivered it.
     /// </summary>
-    private void ShowControlReceipt(NowQuickControl control, string text) =>
-        ShowControlReceipt(control, new CommandMessage(text));
-
     private void ShowControlReceipt(NowQuickControl control, CommandMessage message)
     {
         controlReceipts[control] = message;
@@ -436,7 +566,9 @@ public sealed partial class MainWindow
             : ReceiptWords(result.Status, providerError);
         return observable && result.Status is CommandStatus.Delivered or CommandStatus.UnknownOutcome
             ? new CommandMessage(text, result.ReceiptId, result.Status == CommandStatus.Delivered)
-            : new CommandMessage(text);
+            : new CommandMessage(text, CardText: CardOutcomeOf(result.Status, providerError) is { } card
+                ? CardText(card)
+                : null);
     }
 
     /// <summary>

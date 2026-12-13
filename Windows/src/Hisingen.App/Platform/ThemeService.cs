@@ -21,6 +21,9 @@ public static class ThemeService
     public const string StudioKey = "HisingenStudioBrush";
     public const string LiveKey = "HisingenLiveBrush";
 
+    /// <summary>The live accent darkened until it reads as text; <see cref="LiveKey"/> stays for fills and strokes.</summary>
+    public const string LiveTextKey = "HisingenLiveTextBrush";
+
     public const string MutedKey = "HisingenMutedBrush";
     public const string HairlineKey = "HisingenHairlineBrush";
     public const string LiveOnKey = "HisingenLiveOnBrush";
@@ -32,11 +35,14 @@ public static class ThemeService
     public const string ChartAttentionKey = "HisingenChartAttentionBrush";
     public const string ChartHealthKey = "HisingenChartHealthBrush";
 
+    /// <summary>Solid fill for past and unplanned chart bars; it clears 3:1 against the canvas in every appearance.</summary>
+    public const string ChartBarKey = "HisingenChartBarBrush";
+
     public static IReadOnlyList<string> ResourceKeys { get; } = new[]
     {
-        CanvasKey, InkKey, StudioKey, LiveKey, MutedKey, HairlineKey,
+        CanvasKey, InkKey, StudioKey, LiveKey, LiveTextKey, MutedKey, HairlineKey,
         LiveOnKey, LiveWashKey, WarningKey, CriticalKey,
-        ChartPositiveKey, ChartInfoKey, ChartAttentionKey, ChartHealthKey
+        ChartPositiveKey, ChartInfoKey, ChartAttentionKey, ChartHealthKey, ChartBarKey
     };
 
     private static readonly ThemeRgb WarningLight = ThemeRgb.FromHex("#8A4B08");
@@ -94,6 +100,7 @@ public static class ThemeService
             Set(resources, InkKey, Brush(ink));
             Set(resources, StudioKey, Brush(studio));
             Set(resources, LiveKey, Brush(live));
+            Set(resources, LiveTextKey, Brush(ReaderLiveText(live, ink, canvas, studio)));
             Set(resources, MutedKey, Brush(muted));
             Set(resources, HairlineKey, Brush(ink.Mix(canvas, 0.88)));
             Set(resources, LiveOnKey, Brush(ThemeContrast.ReadableOn(live)));
@@ -104,6 +111,8 @@ public static class ThemeService
             Set(resources, ChartInfoKey, Brush(chart?.Info ?? ink));
             Set(resources, ChartAttentionKey, Brush(chart?.Attention ?? live));
             Set(resources, ChartHealthKey, Brush(chart?.Health ?? muted));
+            // Muted text already clears 4.5:1 on the canvas, so it clears the 3:1 non-text bar on any theme.
+            Set(resources, ChartBarKey, Brush(muted));
         }
         catch (Exception exception)
         {
@@ -123,6 +132,7 @@ public static class ThemeService
         Set(resources, InkKey, new SolidColorBrush(foreground));
         Set(resources, StudioKey, new SolidColorBrush(background));
         Set(resources, LiveKey, new SolidColorBrush(accent));
+        Set(resources, LiveTextKey, new SolidColorBrush(foreground));
         Set(resources, MutedKey, new SolidColorBrush(foreground));
         Set(resources, HairlineKey, new SolidColorBrush(foreground));
         Set(resources, LiveOnKey, Brush(onAccent));
@@ -133,6 +143,7 @@ public static class ThemeService
         Set(resources, ChartInfoKey, new SolidColorBrush(foreground));
         Set(resources, ChartAttentionKey, new SolidColorBrush(accent));
         Set(resources, ChartHealthKey, new SolidColorBrush(foreground));
+        Set(resources, ChartBarKey, new SolidColorBrush(foreground));
     }
 
     /// <summary>
@@ -164,6 +175,22 @@ public static class ThemeService
         return text;
     }
 
+    /// <summary>
+    /// The live accent as text: unchanged when it already reads on the canvas and studio
+    /// surfaces, otherwise pulled toward the ink until it does.
+    /// </summary>
+    internal static ThemeRgb ReaderLiveText(ThemeRgb live, ThemeRgb ink, ThemeRgb canvas, ThemeRgb studio)
+    {
+        var text = live;
+        for (var i = 0; i < 40
+            && (!ThemeContrast.IsReadable(text, canvas) || !ThemeContrast.IsReadable(text, studio)); i++)
+        {
+            text = text.Mix(ink, 0.08);
+        }
+
+        return text;
+    }
+
     private static ThemeRgb ToToken(Color colour) =>
         new(colour.R / 255d, colour.G / 255d, colour.B / 255d);
 
@@ -185,7 +212,94 @@ internal static class StartupLog
     /// <summary>Receives each already redacted line, for the file log.</summary>
     public static Action<string>? Sink { get; set; }
 
+    /// <summary>Receives informational lines (for example command successes), for the file log at INFO level.</summary>
+    public static Action<string>? InfoSink { get; set; }
+
+    // Observability thresholds, kept here so the timing sites and their tests share one
+    // definition: a startup phase over a second is marked slow, a UI probe over two seconds
+    // is a stall, and a refresh enrich stage over a quarter second earns a line. A tick
+    // gap over five minutes is a suspend/clock gap, not a diagnosable stall.
+    internal const long SlowStartupPhaseMs = 1_000;
+    internal const long UiStallThresholdMs = 2_000;
+    internal const long UiStallSuspendGapMs = 300_000;
+    internal const long EnrichLogThresholdMs = 250;
+
+    /// <summary>Whether a startup phase delta is slow enough to mark in its milestone line.</summary>
+    internal static bool IsSlowStartupPhase(long deltaMs) => deltaMs > SlowStartupPhaseMs;
+
+    /// <summary>One startup milestone payload: its own delta, the elapsed total, and the slow mark.</summary>
+    internal static string FormatStartupMilestone(long deltaMs, long cumulativeMs) =>
+        FormattableString.Invariant(
+            $"deltaMs={deltaMs} cumulativeMs={cumulativeMs} slow={(IsSlowStartupPhase(deltaMs) ? "true" : "false")}");
+
+    /// <summary>Whether a queued probe waited long enough to count as a UI stall.</summary>
+    internal static bool ShouldLogUiStallQueueDelay(long delayMs) => delayMs > UiStallThresholdMs;
+
+    /// <summary>
+    /// Whether a late timer tick counts as a stall. The suspend-gap cap keeps an overnight
+    /// sleep (one coalesced tick on wake) from being reported as a stall.
+    /// </summary>
+    internal static bool ShouldLogUiStallTickDelay(long delayMs) =>
+        delayMs > UiStallThresholdMs && delayMs <= UiStallSuspendGapMs;
+
+    /// <summary>Whether either stall measurement earns the single ui-stall warning.</summary>
+    internal static bool ShouldLogUiStall(long tickDelayMs, long queueDelayMs) =>
+        ShouldLogUiStallTickDelay(tickDelayMs) || ShouldLogUiStallQueueDelay(queueDelayMs);
+
+    /// <summary>One ui-stall payload with both measurements and the enqueue/run timestamps.</summary>
+    internal static string FormatUiStall(
+        long tickDelayMs, long queueDelayMs, DateTimeOffset enqueuedAt, DateTimeOffset ranAt) =>
+        FormattableString.Invariant(
+            $"tickDelayMs={tickDelayMs} queueDelayMs={queueDelayMs} enqueuedAt={enqueuedAt:O} ranAt={ranAt:O}");
+
+    /// <summary>Whether a refresh enrich stage earns a timing line: faulted, or over the threshold.</summary>
+    internal static bool ShouldLogEnrichDuration(long elapsedMs, bool faulted) =>
+        faulted || elapsedMs > EnrichLogThresholdMs;
+
+    /// <summary>One refresh-enrich payload naming the stage and its duration, never a value.</summary>
+    internal static string FormatEnrichStage(string operation, long elapsedMs, bool faulted) =>
+        FormattableString.Invariant(
+            $"operation={DiagnosticRedaction.Label(operation)} durationMs={elapsedMs} faulted={(faulted ? "true" : "false")}");
+
     public static void Write(string stage, Exception exception)
+    {
+        string line;
+        try
+        {
+            line = BuildExceptionLine(stage, exception);
+        }
+        catch (Exception)
+        {
+            // Formatting the failure must never become one: fall back to a literal line
+            // built without touching the exception or the stage again.
+            line = "StartupLog: diagnostic formatting failed";
+        }
+
+        Emit(line, Sink);
+    }
+
+    /// <summary>Logs a non-error outcome (for example a delivered command) as one sanitized line. Never throws.</summary>
+    public static void Info(string stage, string message)
+    {
+        string line;
+        try
+        {
+            line = string.Join(
+                ": ",
+                nameof(StartupLog),
+                DiagnosticRedaction.Label(stage),
+                "INFO",
+                Sanitize(message));
+        }
+        catch (Exception)
+        {
+            line = "StartupLog: diagnostic formatting failed";
+        }
+
+        Emit(line, InfoSink ?? Sink);
+    }
+
+    private static string BuildExceptionLine(string stage, Exception exception)
     {
         var detail = exception;
         while (detail.InnerException is { } inner)
@@ -209,15 +323,19 @@ internal static class StartupLog
 
         // Keep the stage and exception type readable: they are labels, not values that can
         // carry a token. The message and stack still go through the full value redactor.
-        var line = string.Join(
+        return string.Join(
             ": ",
             nameof(StartupLog),
             DiagnosticRedaction.Label(stage),
             DiagnosticRedaction.Label(detail.GetType().Name),
             message);
+    }
+
+    private static void Emit(string line, Action<string>? sink)
+    {
         try
         {
-            Sink?.Invoke(line);
+            sink?.Invoke(line);
         }
         catch (Exception)
         {

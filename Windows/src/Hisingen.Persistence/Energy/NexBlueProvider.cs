@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Hisingen.Domain;
 
@@ -16,18 +17,35 @@ public sealed record NexBlueSetup(
 /// the separate refresh grant, which is why the first setup and every later start use different
 /// calls. The refresh token is rotated when the service says so.
 /// </summary>
-public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerScheduleProvider
+public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerScheduleProvider,
+    IDirectChargerScheduleWriter
 {
     public static readonly Uri DefaultBaseUrl = new("https://api.nexblue.com");
     public const string Root = "/third_party/openapi";
 
     private readonly DirectChargerSession session;
     private readonly object rotationGate = new();
+    private readonly Action<string>? persistRefreshToken;
     private string? refreshToken;
 
+    /// <summary>
+    /// <paramref name="persistRefreshToken"/> receives every refresh token the service issues, before
+    /// the bearer built from that grant is returned. A storage failure stops the grant, so a token
+    /// the service has already rotated away from is never used again.
+    /// </summary>
     public NexBlueProvider(
         IPriceTransport transport, string? refreshToken = null, DirectChargerCredentials? credentials = null,
-        Uri? baseUrl = null, Func<DateTimeOffset>? now = null)
+        Uri? baseUrl = null, Func<DateTimeOffset>? now = null,
+        Action<string>? persistRefreshToken = null)
+    {
+        var root = RootUri(baseUrl);
+        this.refreshToken = string.IsNullOrWhiteSpace(refreshToken) ? null : refreshToken;
+        this.persistRefreshToken = persistRefreshToken;
+        session = new DirectChargerSession(root, transport, now ?? (() => DateTimeOffset.UtcNow),
+            token => AuthenticateAsync(transport, root, credentials, token));
+    }
+
+    private static Uri RootUri(Uri? baseUrl)
     {
         var root = baseUrl ?? DefaultBaseUrl;
         if (!string.Equals(root.IdnHost, DefaultBaseUrl.IdnHost, StringComparison.OrdinalIgnoreCase))
@@ -35,9 +53,7 @@ public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerSche
             throw new ArgumentException("NexBlue requests must go to the NexBlue cloud.", nameof(baseUrl));
         }
 
-        this.refreshToken = string.IsNullOrWhiteSpace(refreshToken) ? null : refreshToken;
-        session = new DirectChargerSession(root, transport, now ?? (() => DateTimeOffset.UtcNow),
-            token => AuthenticateAsync(transport, root, credentials, token));
+        return root;
     }
 
     public ChargerKind Kind => ChargerKind.NexBlue;
@@ -50,7 +66,7 @@ public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerSche
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(credentials);
-        var root = baseUrl ?? DefaultBaseUrl;
+        var root = RootUri(baseUrl);
         var tokens = await GrantAsync(transport, root, "login", new Dictionary<string, string>
         {
             ["username"] = credentials.Username.Trim(),
@@ -62,24 +78,37 @@ public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerSche
             throw new DirectChargerException(DirectChargerFailure.MalformedResponse);
         }
 
-        var provider = new NexBlueProvider(transport, tokens.RefreshToken, credentials, root);
-        var chargers = await provider.ChargersAsync(cancellationToken).ConfigureAwait(false);
+        // Use the just-issued bearer directly. Constructing a provider would refresh the token to
+        // list chargers, rotating it away from the value returned to the caller.
+        var login = new DirectChargerSession(root, transport, () => DateTimeOffset.UtcNow,
+            _ => Task.FromResult(tokens.Bearer));
+        var json = await login.DataAsync("GET", Root + "/chargers", null, null, cancellationToken)
+            .ConfigureAwait(false);
+        var chargers = await WithProductNamesAsync(
+            login, ParseChargers(json), cancellationToken).ConfigureAwait(false);
         return new NexBlueSetup(tokens.Bearer, tokens.RefreshToken!, chargers);
     }
 
     public static Task<DirectChargerToken> RefreshAsync(
         string refreshToken, IPriceTransport transport, Uri? baseUrl = null,
-        CancellationToken cancellationToken = default) =>
-        RefreshCoreAsync(transport, baseUrl ?? DefaultBaseUrl, refreshToken, cancellationToken);
+        CancellationToken cancellationToken = default,
+        Action<string>? persistRefreshToken = null) =>
+        RefreshCoreAsync(transport, RootUri(baseUrl), refreshToken, cancellationToken, persistRefreshToken);
 
     private static async Task<DirectChargerToken> RefreshCoreAsync(
-        IPriceTransport transport, Uri root, string refreshToken, CancellationToken cancellationToken)
+        IPriceTransport transport, Uri root, string refreshToken, CancellationToken cancellationToken,
+        Action<string>? persistRefreshToken = null)
     {
         var tokens = await GrantAsync(transport, root, "refresh_token", new Dictionary<string, string>
         {
             ["refresh_token"] = refreshToken,
             ["account_type"] = "0"
         }, invalidGrantCode: 1502, cancellationToken).ConfigureAwait(false);
+        if (tokens.RefreshToken is { Length: > 0 } rotated)
+        {
+            persistRefreshToken?.Invoke(rotated);
+        }
+
         return tokens.Bearer;
     }
 
@@ -102,10 +131,7 @@ public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerSche
 
             var setup = await SignInAsync(credentials, transport, root, cancellationToken)
                 .ConfigureAwait(false);
-            lock (rotationGate)
-            {
-                refreshToken = setup.RefreshToken;
-            }
+            AdoptRefreshToken(setup.RefreshToken);
 
             return setup.Bearer;
         }
@@ -119,10 +145,7 @@ public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerSche
             }, invalidGrantCode: 1502, cancellationToken).ConfigureAwait(false);
             if (tokens.RefreshToken is { Length: > 0 } rotated)
             {
-                lock (rotationGate)
-                {
-                    refreshToken = rotated;
-                }
+                AdoptRefreshToken(rotated);
             }
 
             return tokens.Bearer;
@@ -137,12 +160,18 @@ public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerSche
             // A revoked refresh token with a working password is a new setup, not a dead account.
             var setup = await SignInAsync(credentials, transport, root, cancellationToken)
                 .ConfigureAwait(false);
-            lock (rotationGate)
-            {
-                refreshToken = setup.RefreshToken;
-            }
+            AdoptRefreshToken(setup.RefreshToken);
 
             return setup.Bearer;
+        }
+    }
+
+    private void AdoptRefreshToken(string token)
+    {
+        persistRefreshToken?.Invoke(token);
+        lock (rotationGate)
+        {
+            refreshToken = token;
         }
     }
 
@@ -151,7 +180,55 @@ public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerSche
     {
         var json = await session.DataAsync("GET", Root + "/chargers", null, null, cancellationToken)
             .ConfigureAwait(false);
-        return ParseChargers(json);
+        return await WithProductNamesAsync(session, ParseChargers(json), cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Adds the charger's model name from its detail endpoint. The read is best effort: a detail
+    /// the account cannot read leaves the serial-based fallback in place. Two chargers of one
+    /// model are distinguished by the serial tail, as the source app does.
+    /// </summary>
+    private static async Task<IReadOnlyList<DirectChargerSummary>> WithProductNamesAsync(
+        DirectChargerSession session, IReadOnlyList<DirectChargerSummary> chargers,
+        CancellationToken cancellationToken)
+    {
+        var result = new List<DirectChargerSummary>(chargers.Count);
+        foreach (var charger in chargers)
+        {
+            string? product = null;
+            try
+            {
+                var detailJson = await session.DataAsync(
+                    "GET", ChargerPath(charger.Id), null, null, cancellationToken).ConfigureAwait(false);
+                using var document = EaseeProvider.Parse(detailJson);
+                var detail = Unwrapped(document.RootElement);
+                product = DirectChargerJson.String(DirectChargerJson.AnyProperty(detail, "product_name"))
+                    ?? DirectChargerJson.String(DirectChargerJson.AnyProperty(detail, "productName"));
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                // A detail the account cannot read is a label loss, not a failed sign-in.
+                product = null;
+            }
+
+            var name = string.IsNullOrWhiteSpace(product) ? "NexBlue " + charger.Id : product.Trim();
+            result.Add(charger with { Name = name });
+        }
+
+        var duplicates = result.GroupBy(item => item.Name, StringComparer.Ordinal)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key)
+            .ToHashSet(StringComparer.Ordinal);
+        return duplicates.Count == 0
+            ? result
+            : result.Select(item => duplicates.Contains(item.Name)
+                ? item with { Name = item.Name + " · " + item.Id[^Math.Min(4, item.Id.Length)..] }
+                : item).ToArray();
     }
 
     public static IReadOnlyList<DirectChargerSummary> ParseChargers(string json)
@@ -308,6 +385,55 @@ public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerSche
         return ParseSchedule(detailJson, scheduleJson, chargerId);
     }
 
+    /// <summary>
+    /// Writes one timer to an empty/free slot. The vendor takes the whole item plus the slot index;
+    /// repeat days are the vendor's 1–7 weekdays, and an empty list means every day. The call
+    /// reports success only when the charger answers with its documented result code.
+    /// </summary>
+    public async Task WriteTimerAsync(
+        string chargerId, PlanChargerScheduleItem item, int scheduleIndex,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(chargerId);
+        if (item.StartHour is < 0 or > 23 || item.StopHour is < 0 or > 23
+            || item.StartMinute is < 0 or > 59 || item.StopMinute is < 0 or > 59
+            || scheduleIndex < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(item), "The timer window is not valid.");
+        }
+
+        var repeatDays = (item.RepeatDays ?? Array.Empty<int>())
+            .Where(day => day is >= 1 and <= 7).Distinct().OrderBy(day => day).ToArray();
+        var body = JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["schedule_item"] = new Dictionary<string, object?>
+            {
+                ["start_hour"] = item.StartHour,
+                ["start_minute"] = item.StartMinute,
+                ["stop_hour"] = item.StopHour,
+                ["stop_minute"] = item.StopMinute,
+                ["repeat_days"] = repeatDays,
+                ["enabled"] = item.Enabled,
+                ["schedule_current_limit"] = item.ScheduleCurrentLimit
+            },
+            ["schedule_index"] = scheduleIndex
+        });
+        var json = await session.DataAsync(
+            "PUT", CommandPath(chargerId, "schedule"), null, body, cancellationToken).ConfigureAwait(false);
+        using var document = EaseeProvider.Parse(json);
+        var code = CommandResult(document.RootElement);
+        switch (code)
+        {
+            case 0:
+                return;
+            case 2:
+                throw new DirectChargerException(DirectChargerFailure.Forbidden);
+            default:
+                throw new DirectChargerException(
+                    DirectChargerFailure.Rejected, string.Empty, 200);
+        }
+    }
+
     public static PlanChargerSchedule ParseSchedule(
         string detailJson, string scheduleJson, string chargerId)
     {
@@ -381,11 +507,55 @@ public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerSche
                     stopHour!.Value,
                     stopMinute!.Value,
                     DirectChargerJson.Bool(DirectChargerJson.AnyProperty(item, "enabled")) == true,
-                    limit is > 0 ? (int)limit.Value : null));
+                    limit is > 0 ? (int)limit.Value : null,
+                    RepeatDays(item)));
             }
         }
 
         return new PlanChargerSchedule("nexblue", items, timeZoneId);
+    }
+
+    /// <summary>The vendor's weekday numbers, 1–7. An empty list means every day, matching the
+    /// timer model the source app writes; an unreadable list stays null.</summary>
+    private static IReadOnlyList<int>? RepeatDays(JsonElement item)
+    {
+        JsonElement days = default;
+        foreach (var name in new[] { "repeat_days", "repeatDays", "days" })
+        {
+            days = DirectChargerJson.AnyProperty(item, name);
+            if (days.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null))
+            {
+                break;
+            }
+        }
+
+        if (days.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        var result = new List<int>();
+        foreach (var entry in days.EnumerateArray())
+        {
+            int? value = null;
+            if (entry.ValueKind == JsonValueKind.String
+                && int.TryParse(entry.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+            {
+                value = parsed;
+            }
+            else if (DirectChargerJson.Double(entry) is { } number)
+            {
+                value = (int)number;
+            }
+
+            if (value is >= 1 and <= 7)
+            {
+                result.Add(value.Value);
+            }
+        }
+
+        // An empty array is the vendor's "every day"; null stays an unreadable list.
+        return result.Distinct().OrderBy(day => day).ToArray();
     }
 
     private static JsonElement Unwrapped(JsonElement root)
@@ -402,9 +572,8 @@ public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerSche
         var json = await session.DataAsync(
             "POST", CommandPath(chargerId, action), null, "{}", cancellationToken).ConfigureAwait(false);
         using var document = EaseeProvider.Parse(json);
-        var code = DirectChargerJson.Double(DirectChargerJson.AnyProperty(document.RootElement, "code"))
-            ?? throw new DirectChargerException(DirectChargerFailure.MalformedResponse);
-        switch ((int)code)
+        var code = CommandResult(document.RootElement);
+        switch (code)
         {
             case 0:
                 return;
@@ -422,6 +591,27 @@ public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerSche
             default:
                 throw new DirectChargerException(DirectChargerFailure.Rejected, string.Empty, 200);
         }
+    }
+
+    /// <summary>
+    /// NexBlue answers a command with <c>result</c>. It is either the vendor's integer code or the
+    /// literal <c>"success"</c>; the older <c>code</c> field is not this endpoint's answer.
+    /// </summary>
+    private static int CommandResult(JsonElement root)
+    {
+        var result = DirectChargerJson.AnyProperty(root, "result");
+        if (result.ValueKind == JsonValueKind.Number && result.TryGetInt32(out var code))
+        {
+            return code;
+        }
+
+        if (result.ValueKind == JsonValueKind.String
+            && string.Equals(result.GetString(), "success", StringComparison.Ordinal))
+        {
+            return 0;
+        }
+
+        throw new DirectChargerException(DirectChargerFailure.MalformedResponse);
     }
 
     public async Task<IReadOnlyList<HomeChargingSessionCandidate>> SessionsAsync(
@@ -450,7 +640,119 @@ public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerSche
             start = end;
         }
 
-        return candidates;
+        return await WithHourlyProfilesAsync(candidates, chargerId, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The session list gives each session's total only. The charger's hourly measurement says
+    /// when the energy arrived, so a session is priced for the hours that drew energy. Best
+    /// effort: without a readable measurement a session keeps its total and its empty intervals.
+    /// </summary>
+    private async Task<IReadOnlyList<HomeChargingSessionCandidate>> WithHourlyProfilesAsync(
+        IReadOnlyList<HomeChargingSessionCandidate> candidates, string chargerId,
+        CancellationToken cancellationToken)
+    {
+        if (candidates.Count == 0)
+        {
+            return candidates;
+        }
+
+        var from = candidates.Min(candidate => candidate.StartedAt);
+        var to = candidates.Max(candidate => candidate.EndedAt);
+        if (to <= from)
+        {
+            return candidates;
+        }
+
+        IReadOnlyList<HomeEnergyProfileHour> hours;
+        try
+        {
+            hours = await HourlyEnergyAsync(chargerId, from, to, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // The hourly profile is an enrichment; the session's own total remains usable.
+            return candidates;
+        }
+
+        if (hours.Count == 0)
+        {
+            return candidates;
+        }
+
+        return candidates.Select(candidate =>
+        {
+            if (candidate.Intervals.Count > 0
+                || HomeEnergyProfile.Intervals(hours, candidate.StartedAt, candidate.EndedAt,
+                    candidate.EnergyKwh) is not { Count: > 0 } intervals)
+            {
+                return candidate;
+            }
+
+            return candidate with
+            {
+                Intervals = intervals,
+                EnergyProfileNote = HomeEnergyProfile.Note
+            };
+        }).ToArray();
+    }
+
+    /// <summary>`GET /measurement/chargers/{id}`: energy per UTC hour, only for hours that drew
+    /// any. A page covers 59 days, the vendor's request ceiling.</summary>
+    private async Task<IReadOnlyList<HomeEnergyProfileHour>> HourlyEnergyAsync(
+        string chargerId, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken)
+    {
+        var hours = new List<HomeEnergyProfileHour>();
+        var start = from;
+        while (start < to)
+        {
+            var end = start.AddDays(59) < to ? start.AddDays(59) : to;
+            var json = await session.DataAsync(
+                "GET", Root + "/measurement/chargers/" + EaseeProvider.PathComponent(chargerId),
+                new[]
+                {
+                    ("from_date", DirectChargerSession.FormatDate(start)),
+                    ("to_date", DirectChargerSession.FormatDate(end)),
+                    ("granularity", "hourly")
+                }, null, cancellationToken).ConfigureAwait(false);
+            hours.AddRange(ParseHourlyEnergy(json));
+            start = end;
+        }
+
+        return hours;
+    }
+
+    /// <summary>Hourly measurement rows. A missing, null or non-finite draw is skipped, not a
+    /// zero; the row keeps the hour its own label names.</summary>
+    public static IReadOnlyList<HomeEnergyProfileHour> ParseHourlyEnergy(string json)
+    {
+        using var document = EaseeProvider.Parse(json);
+        var rows = DirectChargerJson.Property(document.RootElement, "data");
+        if (rows.ValueKind != JsonValueKind.Array)
+        {
+            return Array.Empty<HomeEnergyProfileHour>();
+        }
+
+        var result = new List<HomeEnergyProfileHour>();
+        foreach (var item in rows.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object
+                || DirectChargerJson.Date(DirectChargerJson.AnyProperty(item, "date")) is not { } start
+                || DirectChargerJson.Double(DirectChargerJson.AnyProperty(item, "consumption")) is not { } kwh
+                || !double.IsFinite(kwh) || kwh <= 0)
+            {
+                continue;
+            }
+
+            result.Add(new HomeEnergyProfileHour(start, start.AddHours(1), kwh));
+        }
+
+        return result.OrderBy(hour => hour.Start).ToArray();
     }
 
     public static IReadOnlyList<HomeChargingSessionCandidate> ParseSessions(string json, string chargerId)
@@ -526,7 +828,12 @@ public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerSche
         IPriceTransport transport, Uri root, string action, Dictionary<string, string> fields,
         int invalidGrantCode, CancellationToken cancellationToken)
     {
-        var body = JsonSerializer.Serialize(fields);
+        var body = JsonSerializer.Serialize(fields.ToDictionary(
+            pair => pair.Key,
+            pair => pair.Key == "account_type"
+                && int.TryParse(pair.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var kind)
+                    ? (object)kind
+                    : pair.Value));
         var request = new PriceRequest("POST",
             DirectChargerSession.BuildUri(root, Root + "/account/" + action),
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -572,7 +879,8 @@ public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerSche
         var payload = document.RootElement;
         var token = DirectChargerJson.String(DirectChargerJson.AnyProperty(payload, "access_token"));
         var expires = DirectChargerJson.Double(DirectChargerJson.AnyProperty(payload, "expires_in"));
-        if (string.IsNullOrEmpty(token) || expires is not > 0)
+        if (string.IsNullOrEmpty(token) || expires is not > 0
+            || !double.IsFinite(expires.Value) || expires > TimeSpan.FromDays(30).TotalSeconds)
         {
             throw new DirectChargerException(DirectChargerFailure.MalformedResponse);
         }

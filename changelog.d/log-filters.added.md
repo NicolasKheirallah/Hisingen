@@ -1,1 +1,0 @@
-- **Search Log across trips, charging, commands and observed changes.** Press ⌘F to search the selected period, save filters per vehicle and open charging curves from the results.

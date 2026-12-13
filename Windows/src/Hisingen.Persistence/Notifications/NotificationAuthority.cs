@@ -24,7 +24,8 @@ public enum NotificationKind
     PriceAlert,
     DailySummary,
     ClimateChange,
-    ChargerConnection
+    ChargerConnection,
+    PlannerPricesPublished
 }
 
 public enum ActivationStatus
@@ -37,7 +38,7 @@ public enum ActivationStatus
 /// <summary>
 /// Per-alert switches and the quiet-hours window. The defaults mirror
 /// <c>PreferencesStore+Notifications.swift</c>: event alerts, sounds and private details start
-/// on; the convenience, summary, price, quiet-hours and badge switches start off.
+/// on; the summary, price, tomorrow-prices, quiet-hours and badge switches start off.
 /// </summary>
 public sealed class NotificationPolicy
 {
@@ -66,10 +67,16 @@ public sealed class NotificationPolicy
 
     // Swift d.bool preferences: absent means off.
     public bool DailySummary { get; set; }
-    public bool UsageConvenience { get; set; }
     public bool PriceThreshold { get; set; }
     public bool QuietHours { get; set; }
     public bool ShowWarningBadge { get; set; }
+
+    /// <summary>
+    /// The tomorrow-prices switch is owned by the app producer because its preference lives beside
+    /// the planner controls. The publisher sets this flag only for the gated publish call, so the
+    /// default policy never enables the family on its own.
+    /// </summary>
+    public bool PlannerPricesPublished { get; set; }
 
     /// <summary>The whole-body replacement used when the reader asked for private notification details.</summary>
     public string PrivateDetailsBody { get; set; } = "Open Hisingen for details.";
@@ -88,7 +95,7 @@ public sealed class NotificationPolicy
         || LowBattery || PluginReminder || SoftwareUpdate || VehicleWarning
         || OpeningsLeftOpen || ServiceDue || StaleTelemetry || SlowCharging
         || RainWithWindowsOpen || EveningUnlocked || ChargerConnection || ClimateChanges
-        || DailySummary || UsageConvenience || PriceThreshold;
+        || DailySummary || PriceThreshold || PlannerPricesPublished;
 
     public NotificationPolicy UseHomeTimeZone(ResolvedHomeTimeZone homeTimeZone)
     {
@@ -129,6 +136,7 @@ public sealed class NotificationPolicy
         NotificationKind.DailySummary => DailySummary,
         NotificationKind.ClimateChange => ClimateChanges,
         NotificationKind.ChargerConnection => ChargerConnection,
+        NotificationKind.PlannerPricesPublished => PlannerPricesPublished,
         _ => false
     };
 
@@ -139,6 +147,16 @@ public sealed class NotificationPolicy
     public static bool IsUrgent(NotificationKind kind) => kind is
         NotificationKind.VehicleWarning or NotificationKind.OpeningsLeftOpen
         or NotificationKind.RainWithWindows or NotificationKind.EveningUnlocked;
+
+    /// <summary>
+    /// Audible alert kinds. Sound follows the same urgency split as macOS: urgent security banners
+    /// and attention alerts both play, while informational/background digests stay silent. Quiet
+    /// hours and the master Sounds switch still gate playback in the native publisher.
+    /// </summary>
+    public static bool IsAudible(NotificationKind kind) => IsUrgent(kind) || kind is
+        NotificationKind.ChargingProblem or NotificationKind.LowBattery
+        or NotificationKind.SlowCharging or NotificationKind.ChargerConnection
+        or NotificationKind.ClimateChange or NotificationKind.PluginReminder;
 
     /// <summary>The families that are vehicle warnings for the optional Windows badge.</summary>
     public static bool IsWarningBadgeKind(NotificationKind kind) => kind is NotificationKind.VehicleWarning;
@@ -238,7 +256,8 @@ public readonly record struct ActivationRequest(
     string DeepLink,
     DateTimeOffset? CreatedAt = null,
     bool Confirmed = false,
-    string VehicleReference = "");
+    string VehicleReference = "",
+    NotificationQuickAction QuickAction = NotificationQuickAction.Body);
 
 /// <summary>
 /// Single policy gate for banner activation. Disabled kinds and stale deliveries are dropped,

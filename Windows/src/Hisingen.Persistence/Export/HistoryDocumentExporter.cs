@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
+using Hisingen.Domain;
 
 namespace Hisingen.Persistence.Export;
 
@@ -24,6 +25,7 @@ public static class HistoryDocumentExporter
                   <Default Extension="xml" ContentType="application/xml"/>
                   <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
                   <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+                  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
                 </Types>
                 """);
             Write(archive, "_rels/.rels", """
@@ -43,67 +45,189 @@ public static class HistoryDocumentExporter
                 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
                 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
                   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+                  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
                 </Relationships>
                 """);
 
-            var sheet = new StringBuilder();
-            sheet.Append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
-            sheet.Append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>""");
-            var rowNumber = 1;
-            AppendRow(sheet, rowNumber++, [dataset.Title]);
-            AppendRow(sheet, rowNumber++, dataset.Columns);
-            foreach (var row in dataset.Rows)
-            {
-                AppendRow(sheet, rowNumber++, row);
-            }
+            Write(archive, "xl/styles.xml", """
+                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+                  <numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy-mm-dd hh:mm"/></numFmts>
+                  <fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>
+                  <fills count="2">
+                    <fill><patternFill patternType="none"/></fill>
+                    <fill><patternFill patternType="gray125"/></fill>
+                  </fills>
+                  <borders count="1"><border/></borders>
+                  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+                  <cellXfs count="2">
+                    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+                    <xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+                  </cellXfs>
+                  <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+                </styleSheet>
+                """);
 
-            sheet.Append("</sheetData></worksheet>");
-            Write(archive, "xl/worksheets/sheet1.xml", sheet.ToString());
+            // The sheet is written straight into its zip entry so the whole uncompressed
+            // worksheet XML is never held as a StringBuilder plus a second ToString() copy
+            // while the compressed archive buffer also exists. The entry stream deflates as
+            // the writer flushes it in chunks.
+            var sheetEntry = archive.CreateEntry("xl/worksheets/sheet1.xml", CompressionLevel.Optimal);
+            using (var writer = new StreamWriter(sheetEntry.Open(), new UTF8Encoding(false)))
+            {
+                writer.Write("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
+                writer.Write("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>""");
+                var rowNumber = 1;
+                AppendRow(writer, rowNumber++, [dataset.Title]);
+                AppendRow(writer, rowNumber++, dataset.Columns);
+                foreach (var row in dataset.Rows)
+                {
+                    AppendRow(writer, rowNumber++, row);
+                }
+
+                writer.Write("</sheetData></worksheet>");
+            }
         }
 
+        // buffer.ToArray() is the returned array itself, not a gratuitous copy: this API
+        // returns byte[], so the result must be an exact-length array. MemoryStream.GetBuffer()
+        // would hand back the internal capacity buffer, whose length includes trailing bytes
+        // past the archive end that callers would read as garbage, so it is not safe here.
         return buffer.ToArray();
     }
 
     public static byte[] Pdf(HistoryDataset dataset, DateTimeOffset? generatedAt = null)
     {
         ArgumentNullException.ThrowIfNull(dataset);
-        var lines = new List<string>
+        // Lines are paged as they are rendered instead of first collecting every line of the
+        // document in one list and then copying the references into pages. The page size, line
+        // positions and ordering are exactly the ones WritePdf used to apply to that list.
+        const int linesPerPage = 58;
+        const int left = 40;
+        const int top = 802;
+        const int lineHeight = 12;
+        var pages = new List<List<PdfTextLine>>();
+        var page = new List<PdfTextLine>(linesPerPage);
+        pages.Add(page);
+        void AddLine(string text)
         {
-            dataset.Title,
-            (generatedAt ?? DateTimeOffset.UtcNow).ToLocalTime()
-                .ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
-        };
-        if (dataset.Columns.Count > 0)
-        {
-            lines.Add(string.Join(" | ", dataset.Columns));
-            lines.Add(new string('-', Math.Min(110, 20 + dataset.Columns.Sum(column => column.Length))));
-        }
-
-        foreach (var row in dataset.Rows)
-        {
-            var values = new List<string>(dataset.Columns.Count);
-            for (var index = 0; index < dataset.Columns.Count; index++)
+            if (page.Count == linesPerPage)
             {
-                values.Add(index < row.Count ? row[index] : string.Empty);
+                page = new List<PdfTextLine>(linesPerPage);
+                pages.Add(page);
             }
 
-            lines.AddRange(Wrap(string.Join(" | ", values), 105));
+            page.Add(new PdfTextLine(text, left, top - page.Count * lineHeight, 9));
         }
 
-        return WritePdf(lines);
+        AddLine(dataset.Title);
+        AddLine((generatedAt ?? DateTimeOffset.UtcNow).ToLocalTime()
+            .ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
+        if (dataset.Columns.Count > 0)
+        {
+            AddLine(string.Join(" | ", dataset.Columns));
+            AddLine(new string('-', Math.Min(110, 20 + dataset.Columns.Sum(column => column.Length))));
+        }
+
+        var joined = new StringBuilder();
+        foreach (var row in dataset.Rows)
+        {
+            joined.Clear();
+            for (var index = 0; index < dataset.Columns.Count; index++)
+            {
+                if (index > 0)
+                {
+                    joined.Append(" | ");
+                }
+
+                joined.Append(index < row.Count ? row[index] : string.Empty);
+            }
+
+            foreach (var line in Wrap(joined.ToString(), 105))
+            {
+                AddLine(line);
+            }
+        }
+
+        return PdfTextDocument.Write(pages);
     }
 
-    private static void AppendRow(StringBuilder sheet, int rowNumber, IReadOnlyList<string> values)
+    private static void AppendRow(TextWriter sheet, int rowNumber, IReadOnlyList<string> values)
     {
-        sheet.Append("<row r=\"").Append(rowNumber).Append("\">");
+        sheet.Write("<row r=\"");
+        sheet.Write(rowNumber.ToString(CultureInfo.InvariantCulture));
+        sheet.Write("\">");
         for (var index = 0; index < values.Count; index++)
         {
-            sheet.Append("<c r=\"").Append(ColumnName(index)).Append(rowNumber)
-                .Append("\" t=\"inlineStr\"><is><t xml:space=\"preserve\">")
-                .Append(Xml(values[index])).Append("</t></is></c>");
+            AppendCell(sheet, ColumnName(index) + rowNumber, values[index]);
         }
 
-        sheet.Append("</row>");
+        sheet.Write("</row>");
+    }
+
+    /// <summary>
+    /// Writes a cell with its real type. ISO-8601 instants become Excel date serials with a date
+    /// style, invariant numeric strings become numbers, and everything else stays an inline string.
+    /// </summary>
+    private static void AppendCell(TextWriter sheet, string reference, string value)
+    {
+        if (TryInstant(value, out var instant))
+        {
+            var serial = (instant.UtcDateTime - new DateTime(1899, 12, 30, 0, 0, 0, DateTimeKind.Utc))
+                .TotalDays;
+            sheet.Write("<c r=\"");
+            sheet.Write(reference);
+            sheet.Write("\" s=\"1\"><v>");
+            sheet.Write(serial.ToString("0.##########", CultureInfo.InvariantCulture));
+            sheet.Write("</v></c>");
+            return;
+        }
+
+        if (TryNumber(value, out var number))
+        {
+            sheet.Write("<c r=\"");
+            sheet.Write(reference);
+            sheet.Write("\"><v>");
+            sheet.Write(number.ToString("R", CultureInfo.InvariantCulture));
+            sheet.Write("</v></c>");
+            return;
+        }
+
+        sheet.Write("<c r=\"");
+        sheet.Write(reference);
+        sheet.Write("\" t=\"inlineStr\"><is><t xml:space=\"preserve\">");
+        sheet.Write(Xml(value));
+        sheet.Write("</t></is></c>");
+    }
+
+    private static bool TryInstant(string value, out DateTimeOffset instant)
+    {
+        instant = default;
+        if (value.Length < 10 || !value.Contains('T', StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture,
+            DateTimeStyles.RoundtripKind, out instant);
+    }
+
+    private static bool TryNumber(string value, out double number)
+    {
+        number = 0;
+        if (value.Length == 0 || value.Length > 24)
+        {
+            return false;
+        }
+
+        // Preserve leading-zero identifiers such as "0042"; they are labels, not measurements.
+        if (value.Length > 1 && value[0] == '0' && char.IsDigit(value[1]))
+        {
+            return false;
+        }
+
+        return double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out number)
+            && double.IsFinite(number);
     }
 
     private static string ColumnName(int index)
@@ -157,91 +281,5 @@ public static class HistoryDocumentExporter
         }
 
         return lines;
-    }
-
-    private static byte[] WritePdf(IReadOnlyList<string> lines)
-    {
-        const int linesPerPage = 58;
-        var pages = new List<string[]>();
-        for (var start = 0; start < Math.Max(1, lines.Count); start += linesPerPage)
-        {
-            pages.Add(lines.Skip(start).Take(linesPerPage).ToArray());
-        }
-
-        var objects = new List<string>();
-        var pageCount = pages.Count;
-        var fontObject = 3 + pageCount * 2;
-        var kids = string.Join(' ', Enumerable.Range(0, pageCount)
-            .Select(index => (3 + index * 2).ToString(CultureInfo.InvariantCulture) + " 0 R"));
-        objects.Add("<< /Type /Catalog /Pages 2 0 R >>");
-        objects.Add($"<< /Type /Pages /Kids [{kids}] /Count {pageCount} >>");
-        foreach (var page in pages)
-        {
-            var pageObject = objects.Count + 1;
-            var contentObject = pageObject + 1;
-            objects.Add($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
-                + $"/Resources << /Font << /F1 {fontObject} 0 R >> >> /Contents {contentObject} 0 R >>");
-            var content = new StringBuilder("BT /F1 9 Tf 12 TL 40 802 Td\n");
-            foreach (var line in page)
-            {
-                content.Append('(').Append(PdfText(line)).Append(") Tj T*\n");
-            }
-
-            content.Append("ET");
-            var stream = content.ToString();
-            objects.Add($"<< /Length {Encoding.ASCII.GetByteCount(stream)} >>\nstream\n{stream}\nendstream");
-        }
-
-        objects.Add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
-
-        using var buffer = new MemoryStream();
-        using var writer = new StreamWriter(buffer, Encoding.ASCII, leaveOpen: true) { NewLine = "\n" };
-        writer.Write("%PDF-1.4\n");
-        writer.Flush();
-        var offsets = new List<long>();
-        for (var index = 0; index < objects.Count; index++)
-        {
-            offsets.Add(buffer.Position);
-            writer.Write($"{index + 1} 0 obj\n{objects[index]}\nendobj\n");
-            writer.Flush();
-        }
-
-        var xref = buffer.Position;
-        writer.Write($"xref\n0 {objects.Count + 1}\n0000000000 65535 f \n");
-        foreach (var offset in offsets)
-        {
-            writer.Write(offset.ToString("0000000000", CultureInfo.InvariantCulture) + " 00000 n \n");
-        }
-
-        writer.Write($"trailer\n<< /Size {objects.Count + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
-        writer.Flush();
-        return buffer.ToArray();
-    }
-
-    private static string PdfText(string value)
-    {
-        var text = new StringBuilder(value.Length);
-        foreach (var character in value)
-        {
-            var code = character <= 0xFF ? (byte)character : (byte)'?';
-            if (code is (byte)'(' or (byte)')' or (byte)'\\')
-            {
-                text.Append('\\').Append((char)code);
-            }
-            else if (code < 32)
-            {
-                text.Append(' ');
-            }
-            else if (code > 126)
-            {
-                text.Append('\\').Append(Convert.ToString(code, 8).PadLeft(3, '0'));
-            }
-            else
-            {
-                text.Append((char)code);
-            }
-        }
-
-        return text.ToString();
     }
 }

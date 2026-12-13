@@ -91,6 +91,18 @@ public sealed partial class SetupPassPage : Page
 
     private async void RemoteClick(object sender, RoutedEventArgs e)
     {
+        try
+        {
+            await RemoteClickCoreAsync(sender, e);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("remote-click", exception);
+        }
+    }
+
+    private async Task RemoteClickCoreAsync(object sender, RoutedEventArgs e)
+    {
         if (remoteConfirmationOpen || XamlRoot is null)
         {
             return;

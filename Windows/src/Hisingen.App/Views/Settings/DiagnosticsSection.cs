@@ -1,5 +1,6 @@
 using System.Globalization;
 using Hisingen.App.Platform;
+using Hisingen.Domain;
 using Hisingen.Persistence.Diagnostics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -20,7 +21,22 @@ public enum DiagnosticsAvailability
 }
 
 /// <summary>One provider as the host knows it. No token, account id or VIN crosses this boundary.</summary>
-public sealed record DiagnosticsProviderStatus(string Name, bool Connected, bool SignedIn);
+public sealed record DiagnosticsProviderStatus(string Name, bool Connected, bool SignedIn)
+{
+    /// <summary>
+    /// The provider line's connection truth, taken from the same account-health outcome the
+    /// Accounts destination banners with (<c>ReadSettingsAccountHealth</c>): a provider is
+    /// connected when any of its accounts is Connected or Connected read-only. Deriving this
+    /// from fleet discovery instead read "Not connected" for an account whose banner said
+    /// "Connected" whenever its cars were not (yet) in the discovered fleet.
+    /// </summary>
+    internal static DiagnosticsProviderStatus FromAccountHealth(
+        string name, bool signedIn, IEnumerable<SettingsAccountHealthState> healths) =>
+        new(name,
+            healths.Any(state => state is SettingsAccountHealthState.Connected
+                or SettingsAccountHealthState.ReadOnly),
+            signedIn);
+}
 
 /// <summary>
 /// Read-only diagnostics the host fills from its own services. Empty collections and null times
@@ -77,7 +93,13 @@ public sealed class DiagnosticsSection
         filter.TextChanged += (_, _) => RebuildLog();
     }
 
-    public UIElement Content => Build();
+    private UIElement? built;
+
+    /// <summary>
+    /// Built once. The filter box and the log list are single instances, so a second build would
+    /// try to parent them under two panels.
+    /// </summary>
+    public UIElement Content => built ??= Build();
 
     private UIElement Build()
     {
@@ -174,18 +196,12 @@ public sealed class DiagnosticsSection
     private void RebuildLog()
     {
         entries.Children.Clear();
-        var lines = apiLog?.Invoke() ?? Array.Empty<string>();
-        if (lines.Count == 0 && ApiRequestLog.Current is { } live)
-        {
-            lines = live.Lines;
-        }
+        // The live redacted ring is authoritative: the host-supplied list is a snapshot
+        // taken when services were attached, so preferring it can freeze this inspector
+        // on stale lines. Fall back to the supplied lines only when no ring is installed.
+        var lines = ApiRequestLog.Current?.Lines ?? apiLog?.Invoke() ?? Array.Empty<string>();
 
-        var query = filter.Text.Trim();
-        var filtered = lines
-            .Where(line => query.Length == 0
-                || line.Contains(query, StringComparison.CurrentCultureIgnoreCase))
-            .TakeLast(200)
-            .ToArray();
+        var filtered = VisibleLines(lines, filter.Text);
         if (filtered.Length == 0)
         {
             entries.Children.Add(SettingsUi.Label(
@@ -207,6 +223,23 @@ public sealed class DiagnosticsSection
             Loc("Settings.Diagnostics.LogCount", "{0} of {1} log entries"),
             filtered.Length,
             lines.Count);
+    }
+
+    /// <summary>
+    /// The lines the inspector shows. Each passes through the VIN redactor even when its source
+    /// claims to be redacted already, because a host-supplied list is not under this page's
+    /// control, and the filter matches the redacted text so a search cannot confirm a hidden VIN.
+    /// </summary>
+    internal static string[] VisibleLines(IEnumerable<string> lines, string? query)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        var needle = query?.Trim() ?? string.Empty;
+        return lines
+            .Select(line => DiagnosticRedactor.RedactVins(line))
+            .Where(line => needle.Length == 0
+                || line.Contains(needle, StringComparison.CurrentCultureIgnoreCase))
+            .TakeLast(200)
+            .ToArray();
     }
 
     private string UnavailableText() => snapshot?.Availability switch
@@ -281,26 +314,34 @@ public sealed class DiagnosticsSection
                 return;
             }
 
-            var picker = new FileSavePicker { SuggestedFileName = "hisingen-diagnostics" };
-            picker.FileTypeChoices.Add(
-                Loc("Settings.Diagnostics.FileType", "Zip"), new List<string> { ".zip" });
-            InitializeWithWindow.Initialize(picker, handle);
-            var file = await picker.PickSaveFileAsync();
-            if (file is null)
-            {
-                return;
-            }
-
+            // The picker, the export and the status all run under one guard: a second press while
+            // the first is open would otherwise open a second picker, and a picker fault would
+            // escape this async handler.
+            button.IsEnabled = false;
             try
             {
-                await Task.Run(() => DiagnosticExporter.Export(
-                    file.Path, DiagnosticExportFormat.Zip, currentLog));
+                var picker = new FileSavePicker { SuggestedFileName = "hisingen-diagnostics" };
+                picker.FileTypeChoices.Add(
+                    Loc("Settings.Diagnostics.FileType", "Zip"), new List<string> { ".zip" });
+                InitializeWithWindow.Initialize(picker, handle);
+                var file = await picker.PickSaveFileAsync();
+                if (file is null)
+                {
+                    return;
+                }
+
+                var path = file.Path;
+                await Task.Run(() => DiagnosticExporter.Export(path, DiagnosticExportFormat.Zip, currentLog));
                 rowStatus.Text = Loc("Settings.Diagnostics.Exported", "Diagnostics exported.");
             }
             catch (Exception exception)
             {
                 StartupLog.Write("diagnostics-export", exception);
                 rowStatus.Text = Loc("Settings.Diagnostics.Failed", "Diagnostics could not be exported.");
+            }
+            finally
+            {
+                button.IsEnabled = true;
             }
 
             rowStatus.Visibility = Visibility.Visible;

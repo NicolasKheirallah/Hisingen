@@ -110,7 +110,8 @@ public sealed record HomeChargingPlanStatus
     public HomePlanTarget? Target { get; init; }
     public DateTimeOffset? Deadline { get; init; }
     public IReadOnlyList<HomePlannedWindow> Windows { get; init; } = Array.Empty<HomePlannedWindow>();
-    public double DeliveredKwh { get; init; }
+    /// <summary>Null when the integration reported none; never read as zero.</summary>
+    public double? DeliveredKwh { get; init; }
     public double? RemainingKwh { get; init; }
     public double? RateKw { get; init; }
     public DateTimeOffset? ExpectedFinish { get; init; }

@@ -61,8 +61,27 @@ public sealed partial class App
             presentation.ModelBadgePosition,
             presentation.RegistrationBadgePosition,
             presentation.ReadingsPosition,
-            presentation.FirstReading);
+            presentation.FirstReading)
+        {
+            Greeting = OwnerGreetingOf(vehicle, redacted)
+        };
     }
+
+    /// <summary>The name the greeting may use: the owner's first name only when the
+    /// owner-greeting feature is on, privacy redaction is off, and a name was actually
+    /// reported. A missing name (Volvo reports none) yields no greeting, never a guess.</summary>
+    internal static string? GatedOwnerFirstName(string? ownerFirstName, bool greetingEnabled, bool redacted) =>
+        greetingEnabled && !redacted && !string.IsNullOrWhiteSpace(ownerFirstName)
+            ? ownerFirstName.Trim()
+            : null;
+
+    private string? OwnerGreetingOf(FleetVehicle vehicle, bool redacted) =>
+        GatedOwnerFirstName(
+            vehicle.OwnerFirstName,
+            EnabledFeaturesOf().Contains(AppFeatures.Id(AppFeature.OwnerGreeting)),
+            redacted) is { } name
+            ? Localized("NowGreeting", "Hi, {0}", name)
+            : null;
 
     internal void ApplyGaragePreferences()
     {

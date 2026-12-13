@@ -1,1 +1,0 @@
-- **Plan reads a NexBlue charger's timer list.** The charger's site clock and normal-mode schedule items now reach the Plan charger rows, with offline, restricted, foreign-mode and malformed replies reported as unavailable rather than invented.

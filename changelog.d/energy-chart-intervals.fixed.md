@@ -1,1 +1,0 @@
-- **Read the correct electricity rate and solar forecast across each bar.** Chart selections respect gaps and accessible labels use the full interval.

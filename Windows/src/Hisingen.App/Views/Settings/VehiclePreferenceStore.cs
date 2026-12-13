@@ -55,7 +55,7 @@ internal static class VehiclePreferenceStore
         }
         else
         {
-            map[key] = rawId;
+            map[key] = rawId.Trim();
         }
 
         WriteMap(preferences, SettingsPreferences.VehicleThemes, vin, map);
@@ -97,6 +97,7 @@ internal static class VehiclePreferenceStore
                 && value.ValueKind == JsonValueKind.Number
                 && value.TryGetDouble(out var number)
                 && double.IsFinite(number)
+                && number > 0
                     ? number
                     : null;
 
@@ -112,6 +113,9 @@ internal static class VehiclePreferenceStore
     public static void SetSpecification(
         PreferencesStore preferences, string vin, double? capacityKwh, double? rangeKm)
     {
+        // A zero, negative or non-finite figure is not a reading; it is stored as unknown.
+        capacityKwh = capacityKwh is > 0 && double.IsFinite(capacityKwh.Value) ? capacityKwh : null;
+        rangeKm = rangeKm is > 0 && double.IsFinite(rangeKm.Value) ? rangeKm : null;
         var payload = JsonSerializer.Serialize(new Dictionary<string, double?>
         {
             ["usableBatteryCapacityKwh"] = capacityKwh,

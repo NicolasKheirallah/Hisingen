@@ -6,12 +6,16 @@ public static class NowTelemetry
 {
     public const string VehicleAvailable = "vehicleAvailable";
     public const string AvailabilityReportedAt = "availabilityReportedAtUnixSeconds";
+
+    /// <summary>The wire field whose unavailable reason explains <see cref="VehicleAvailable"/>.</summary>
+    public const string AvailabilityStatusField = "availabilityStatus";
     public const string Locked = "isLocked";
     public const string EngineRunning = "engineRunning";
     public const string FuelRange = "fuelRangeKm";
     public const string Cleaning = "preCleaningActive";
     public const string ClimateMinutes = "climateMinutesRemaining";
     public const string ClimateReportedAt = "climateReportedAtUnixSeconds";
+    public const string MainClimateState = "mainClimateState";
     public const string AmbientTemperature = "ambientTemperatureCelsius";
     public const string ChargingOverride = "chargingOverride";
     public const string ChargingCurrent = "chargingCurrentAmps";
@@ -66,6 +70,17 @@ public static class NowTelemetry
     public static double? Number(ReadingSnapshot? reading, string key) =>
         reading is { } current && current.Values.TryGetValue(key, out var value)
         && value is { } number && double.IsFinite(number) ? number : null;
+
+    /// <summary>The provider's sanitised reason code for one wire field, when it named one.
+    /// Absent (including snapshots restored before reasons were carried) stays null and the
+    /// caller falls back to its generic unavailable wording.</summary>
+    public static string? Reason(ReadingSnapshot? reading, string field) =>
+        reading is { } current && current.Reasons.TryGetValue(field, out var code)
+        && !string.IsNullOrWhiteSpace(code) ? code : null;
+
+    /// <summary>The availability reason code for this reading, when the provider named one.</summary>
+    public static string? AvailabilityReason(ReadingSnapshot? reading) =>
+        Reason(reading, AvailabilityStatusField);
 }
 
 public enum NowTyreWarning

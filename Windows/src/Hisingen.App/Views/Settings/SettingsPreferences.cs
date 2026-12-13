@@ -79,21 +79,20 @@ public static class SettingsPreferences
         Number("custom_panel_height", 620, 280, 1_400, transferable: true);
 
     public static readonly PreferenceDescriptor<string> PanelCloseBehavior = new(
-        "panel_close_behavior", "close-on-focus-loss",
-        value => value is "keep-open" ? "keep-open" : "close-on-focus-loss", transferable: true);
-
-    public static readonly PreferenceDescriptor<string> WideCardLayout = new(
-        "wide_card_layout", "full-width",
-        value => value is "two-columns" ? "two-columns" : "full-width", transferable: true);
+        "panel_close_behavior", "keep-open",
+        value => value is "close-on-focus-loss" ? "close-on-focus-loss" : "keep-open", transferable: true);
 
     public static readonly PreferenceDescriptor<string> StatusbarDisplayOption = new(
         "statusbar_display_option", "battery",
-        value => value is "battery-and-range" or "charging-aware" or "compact-charging"
-            or "battery-and-power" or "range" or "icon-only" or "lock-and-battery"
+        value => value is "battery-and-range" or "range" or "icon-only"
             ? value : "battery", transferable: true);
 
     public static readonly PreferenceDescriptor<bool> TintMenuBarIcon =
         Bool("tint_menu_bar_icon", true, transferable: true);
+
+    /// <summary>Ambient pulse for remote-operation and charge-complete glyphs, plus charging.</summary>
+    public static readonly PreferenceDescriptor<bool> TrayAnimations =
+        Bool("tray_animations_enabled", true, transferable: true);
 
     public static readonly PreferenceDescriptor<string> VehicleModelBadgePosition = new(
         "vehicle_model_badge_position", "inline-header",
@@ -135,7 +134,6 @@ public static class SettingsPreferences
         double CustomPanelWidth,
         double CustomPanelHeight,
         string PanelCloseBehavior,
-        string WideCardLayout,
         string StatusbarDisplay,
         bool TintMenuBarIcon,
         string ModelBadgePosition,
@@ -155,7 +153,6 @@ public static class SettingsPreferences
             preferences.Get(CustomPanelWidth),
             preferences.Get(CustomPanelHeight),
             preferences.Get(PanelCloseBehavior),
-            preferences.Get(WideCardLayout),
             preferences.Get(StatusbarDisplayOption),
             preferences.Get(TintMenuBarIcon),
             preferences.Get(VehicleModelBadgePosition),
@@ -411,8 +408,6 @@ public static class SettingsPreferences
         Bool("notify_charger_connection", true);
     public static readonly PreferenceDescriptor<bool> NotifyClimate =
         Bool("notify_climate_changes", true);
-    public static readonly PreferenceDescriptor<bool> NotifyConvenience =
-        Bool("notify_usage_convenience", false);
     public static readonly PreferenceDescriptor<bool> NotifyDailySummary =
         Bool("notify_daily_summary", false);
     public static readonly PreferenceDescriptor<int> DailySummaryHour =
@@ -423,6 +418,9 @@ public static class SettingsPreferences
         Bool("notify_price_threshold", false);
     public static readonly PreferenceDescriptor<double> PriceThreshold =
         Number("notify_price_threshold_value", 0, 0, 1_000);
+    public static readonly PreferenceDescriptor<string> PriceThresholdByCurrency =
+        new("notify_price_threshold_by_currency", "{}",
+            SettingsBindings.NormalizePriceThresholdMap, transferable: true);
     public static readonly PreferenceDescriptor<int> PriceQuietMinutes =
         Whole("notify_price_threshold_quiet_minutes", 60, 15, 720);
 
@@ -431,7 +429,8 @@ public static class SettingsPreferences
 
     public static readonly PreferenceDescriptor<string> UpdateCheckInterval =
         new("update_check_interval", "daily",
-            value => value is "daily" or "weekly" or "manual" ? value : "daily", transferable: true);
+            value => value is "hour" or "six_hours" or "daily" or "weekly" or "monthly" or "manual"
+                ? value : "daily", transferable: true);
 
     /// <summary>
     /// One descriptor per navigation, refresh or panel shortcut. The key names an action and a
@@ -492,15 +491,25 @@ public static class NotificationPreferences
             Sounds = preferences.Get(SettingsPreferences.NotifySounds),
             PrivateDetails = preferences.Get(PreferenceKeys.PrivateNotificationDetails),
             DailySummary = preferences.Get(SettingsPreferences.NotifyDailySummary),
-            UsageConvenience = preferences.Get(SettingsPreferences.NotifyConvenience),
             PriceThreshold = preferences.Get(SettingsPreferences.NotifyPriceThreshold),
+            PlannerPricesPublished = preferences.Get(NotificationPreferenceDescriptors.PlannerPricesPublished),
             QuietHours = preferences.Get(SettingsBindings.QuietHoursEnabled),
             ShowWarningBadge = preferences.Get(SettingsPreferences.ShowWarningBadge),
             QuietHoursStartHour = preferences.Get(SettingsBindings.QuietHoursStart),
             QuietHoursEndHour = preferences.Get(SettingsBindings.QuietHoursEnd)
         };
 
-        if (!preferences.Get(SettingsPreferences.MasterNotifications))
+        // The Vehicle Data "Notifications" feature is a second master gate beside
+        // notify_master_enabled: with the feature off no automatic banner posts, whatever the
+        // per-kind switches say. The feature defaults on for fresh installs
+        // (AppFeatures.DefaultEnabled), so wiring it here changes nothing until the reader turns
+        // it off. The explicit Settings test is deliberately not gated by the feature: it stays
+        // governed by the raw master switch and quiet hours (see PublishTest), because it is the
+        // diagnostic that proves the delivery pipeline itself works.
+        var notificationsFeatureEnabled = Array.IndexOf(
+            preferences.Get(PreferenceKeys.EnabledDataFeatures),
+            AppFeatures.Id(AppFeature.Notifications)) >= 0;
+        if (!notificationsFeatureEnabled || !preferences.Get(SettingsPreferences.MasterNotifications))
         {
             policy.PlannerWindowStart = false;
             policy.ChargingStarted = false;
@@ -519,7 +528,14 @@ public static class NotificationPreferences
             policy.ChargerConnection = false;
             policy.ClimateChanges = false;
             policy.DailySummary = false;
-            policy.UsageConvenience = false;
+            policy.PriceThreshold = false;
+            policy.PlannerPricesPublished = false;
+        }
+
+        // A fixed tariff has no moving price to compare with the threshold.
+        if (!string.Equals(preferences.Get(SettingsPreferences.RateMode), "automatic",
+                StringComparison.OrdinalIgnoreCase))
+        {
             policy.PriceThreshold = false;
         }
 

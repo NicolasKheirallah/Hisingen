@@ -42,9 +42,14 @@ public sealed partial class MainWindow
     {
         LoadTabComposition();
         ComposeTabBar();
+        startupMilestoneProbe?.Invoke("startup-window-tabbar");
         if (!tabStripSizeHooked)
         {
             tabStripSizeHooked = true;
+            // Density keys off the header width, so re-evaluate when the header (window) resizes;
+            // the Auto-sized bar alone does not resize with the window. The bar hook covers
+            // rebuilds where new items change its content width at a fixed window size.
+            HeaderRoot.SizeChanged += (_, _) => UpdateTabStripDensity();
             MainTabs.SizeChanged += (_, _) => UpdateTabStripDensity();
         }
 
@@ -71,6 +76,7 @@ public sealed partial class MainWindow
             StartupLog.Write("page-settings", exception);
         }
 
+        startupMilestoneProbe?.Invoke("startup-window-settings-page");
         SelectInitialSurface();
         UpdateTitleBarLayout();
     }
@@ -119,7 +125,14 @@ public sealed partial class MainWindow
     /// </summary>
     private void ComposeTabBar()
     {
-        var previous = MainTabs.SelectedItem is SelectorBarItem selected
+        // While Settings is the hosted surface there is no tab to restore: re-selecting the
+        // tab that was selected before Settings opened would raise its SelectionChanged
+        // after the suppression below lifts and swap PageHost out of Settings (live136:
+        // applying Appearance landed on Plan/Car, the last tab before Settings). The tab
+        // selection stays cleared, exactly as SelectSettings leaves it.
+        var settingsShowing = PageHost.Content is SettingsPage;
+        var previous = !settingsShowing
+            && MainTabs.SelectedItem is SelectorBarItem selected
             && tabPages.TryGetValue(selected, out var page) ? page : null;
         suppressTabSelection = true;
         try
@@ -160,12 +173,15 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// P3-35: below the wordmark width the tab strip drops labels and keeps glyph plus the
+    /// P3-35: below 620 DIP of header width the tab strip drops labels and keeps glyph plus the
     /// accessible name, rather than overflowing or hiding surfaces. Settings is unaffected.
+    /// Measured on HeaderRoot (the full window width), not MainTabs: the SelectorBar sits in an
+    /// Auto column and reports only its content width, which stays below the threshold at any
+    /// window size and would pin the strip to icons permanently.
     /// </summary>
     private void UpdateTabStripDensity()
     {
-        var narrow = MainTabs.ActualWidth is > 0 and < 620;
+        var narrow = HeaderRoot.ActualWidth is > 0 and < 620;
         if (narrow == narrowTabStrip)
         {
             return;
@@ -248,6 +264,7 @@ public sealed partial class MainWindow
 
                 builtInPages[surface] = page;
                 WirePage(page);
+                startupMilestoneProbe?.Invoke("startup-window-page-" + ViewSurfaces.Token(surface));
             }
 
             if (page is PlanPage plan)
@@ -285,22 +302,37 @@ public sealed partial class MainWindow
 
     private SelectorBarItem TabItem(ViewSurface surface, string title)
     {
-        var item = new SelectorBarItem
+        var item = new MainTabItem
         {
+            SelectionRequested = OnTabAutomationSelected,
             Text = string.IsNullOrWhiteSpace(title)
                 ? Localized("Tab." + ViewSurfaces.Token(surface) + ".Header",
                     BuiltInTabs.Title(ViewSurfaces.Tab(surface)))
                 : title,
             Tag = ViewSurfaces.Token(surface)
         };
+        ApplyTabStripStyle(item);
+        AutomationProperties.SetName(item, ViewSurfaces.AccessibleName(surface));
+        return item;
+    }
+
+    // The keyed strip style targets SelectorBarItem; WinUI can reject applying it in
+    // code to the MainTabItem runtime type (0x800F1000 in unpackaged builds). A rejected
+    // style must never abort tab creation: the item keeps the default style instead.
+    private static void ApplyTabStripStyle(SelectorBarItem item)
+    {
         if (Application.Current.Resources.TryGetValue("HisTabStripItemStyle", out var style)
             && style is Style tabStyle)
         {
-            item.Style = tabStyle;
+            try
+            {
+                item.Style = tabStyle;
+            }
+            catch (Exception exception)
+            {
+                StartupLog.Write("tab-item-style", exception);
+            }
         }
-
-        AutomationProperties.SetName(item, ViewSurfaces.AccessibleName(surface));
-        return item;
     }
 
     private void TryAddCustomTab(TabRuntimeTab tab)
@@ -310,17 +342,13 @@ public sealed partial class MainWindow
             var page = new ComposedTabPage();
             page.Apply(tab);
             page.OpenSourceRequested += (_, surface) => SelectSurface(surface);
-            var item = new SelectorBarItem
+            var item = new MainTabItem
             {
+                SelectionRequested = OnTabAutomationSelected,
                 Text = tab.Title,
                 Tag = tab.Ref.StorageKey
             };
-            if (Application.Current.Resources.TryGetValue("HisTabStripItemStyle", out var style)
-                && style is Style tabStyle)
-            {
-                item.Style = tabStyle;
-            }
-
+            ApplyTabStripStyle(item);
             AutomationProperties.SetName(item, tab.Title);
             MainTabs.Items.Add(item);
             tabPages[item] = page;
@@ -341,6 +369,41 @@ public sealed partial class MainWindow
         if (sender.SelectedItem is SelectorBarItem item && tabPages.TryGetValue(item, out var page))
         {
             ShowPage(page, settings: false);
+        }
+    }
+
+    /// <summary>
+    /// A UIA SelectionItem Select() on a tab (MainTabItem's peer): activate the tab and
+    /// dismiss the Settings surface exactly like a click. The stock peer's Select only
+    /// sets the item's IsSelected flag, which does not raise SelectionChanged when the
+    /// bar has no selection (Settings open), so without this the overlay stayed while
+    /// automation reported success. Pointer input is untouched: it still arrives
+    /// through OnTabSelectionChanged above.
+    /// </summary>
+    private void OnTabAutomationSelected(SelectorBarItem item)
+    {
+        try
+        {
+            if (suppressTabSelection || !tabPages.TryGetValue(item, out var page))
+            {
+                return;
+            }
+
+            suppressTabSelection = true;
+            try
+            {
+                MainTabs.SelectedItem = item;
+            }
+            finally
+            {
+                suppressTabSelection = false;
+            }
+
+            ShowPage(page, settings: false);
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("tab-automation-select", exception);
         }
     }
 
@@ -411,14 +474,17 @@ public sealed partial class MainWindow
             var dialog = new ContentDialog
             {
                 XamlRoot = RootPanel.XamlRoot,
+                PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+                CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
                 Title = "Hisingen",
-                Content = "Hisingen for Windows\n"
+                Content = Localized("Parity.AboutProduct", "Hisingen for Windows") + "\n"
                     + Localized("AboutVersion", "Version") + " " + version + "\n\n"
                     + Localized("AboutDescription",
                         "A native Windows companion for Polestar and Volvo."),
                 CloseButtonText = Localized("NoticeClose", "Close"),
                 DefaultButton = ContentDialogButton.Close
             };
+            DialogTheme.Apply(dialog);
             await dialog.ShowAsync();
         }
         catch (Exception exception)
@@ -434,11 +500,29 @@ public sealed partial class MainWindow
     {
         PageHost.Content = page;
         SettingsUnderline.Opacity = settings ? 1 : 0;
+        if (page is NowPage now)
+        {
+            // Returning to Now must realize the latest snapshot's figures and controls: the
+            // swap alone shows whatever the last (possibly detached or pre-compose) render
+            // left, which is how the hero figures and the controls grid came up blank until
+            // the next refresh projection happened to land.
+            RePresentNowOnShow(now);
+        }
+
+        // The notice depends on which page is showing.
+        if (noticeSnapshot is { } notice)
+        {
+            ApplyShellNotice(notice);
+        }
+
         DispatcherQueue.TryEnqueue(ScrollCurrentPageToTop);
     }
 
     private void SelectSettings()
     {
+        // Settings is an explicit destination: a connected reader still on Welcome lands
+        // on the shell first, then on Settings, instead of the request no-oping.
+        ExitWelcomeOnboardingToSignedInShell();
         if (settingsPage is null)
         {
             return;
@@ -452,6 +536,12 @@ public sealed partial class MainWindow
         finally
         {
             suppressTabSelection = false;
+        }
+
+        if (settingsReadingsStale && PageHost.Content is not SettingsPage)
+        {
+            settingsReadingsStale = false;
+            settingsPage.RefreshServices();
         }
 
         ShowPage(settingsPage, settings: true);
@@ -627,6 +717,10 @@ public sealed partial class MainWindow
             return;
         }
 
+        // A delegated compact tab is a navigation request: a connected reader still on
+        // Welcome lands on the shell first, then on the requested tab.
+        ExitWelcomeOnboardingToSignedInShell();
+
         if (TabRef.FromStorageKey(storageKey) is { } tab)
         {
             if (tab.BuiltIn == BuiltInTab.Settings)
@@ -652,11 +746,31 @@ public sealed partial class MainWindow
         }
     }
 
-    private sealed record PaletteEntry(string Title, Action Run);
+    private sealed record PaletteEntry(
+        string Title, Action Run, bool IsEnabled = true, string? DisabledReason = null)
+    {
+        public string Display => IsEnabled || string.IsNullOrWhiteSpace(DisabledReason)
+            ? Title
+            : $"{Title} - {DisabledReason}";
+    }
 
-    /// <summary>A keyboard-first way to reach every shell surface. It only navigates or refreshes;
-    /// vehicle commands stay on the shared command authority.</summary>
+    /// <summary>A keyboard-first way to reach every shell surface and the seven macOS remote
+    /// commands. Navigation stays local; every command row is enabled by the shared authority and
+    /// dispatched through the same router, verifier and sink as a Now card or the tray.</summary>
     private async void ShowCommandPalette()
+    {
+        try
+        {
+            await ShowCommandPaletteCoreAsync();
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("show-command-palette", exception,
+                () => ShowFailureNotice("show-command-palette", Localized("AsyncActionFailed", "That did not finish. Check the car's status before trying again. Details are in the log.")));
+        }
+    }
+
+    private async Task ShowCommandPaletteCoreAsync()
     {
         if (onboardingActive || RootPanel.XamlRoot is not { } root)
         {
@@ -688,25 +802,78 @@ public sealed partial class MainWindow
             }
         }
 
+        var remoteCommands = (Application.Current as App)?.BuildCommandPaletteRemoteCommands()
+            ?? CommandPaletteCommands.Build(
+                Localized("QuickControlUnavailable",
+                    "Remote commands aren't connected in this session. Nothing was sent."),
+                _ => null);
+        foreach (var remote in remoteCommands)
+        {
+            entries.Add(new PaletteEntry(
+                Localized(remote.TitleKey, remote.TitleFallback),
+                () => RunRemoteCommand(remote),
+                remote.IsEnabled,
+                remote.DisabledReason));
+        }
+
         var box = new AutoSuggestBox
         {
             PlaceholderText = Localized("PalettePlaceholder", "Type a destination or action"),
-            TextMemberPath = nameof(PaletteEntry.Title),
+            TextMemberPath = nameof(PaletteEntry.Display),
             ItemsSource = entries
         };
+        var reason = new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            Visibility = Visibility.Collapsed
+        };
+        var content = new StackPanel { Spacing = 8 };
+        content.Children.Add(box);
+        content.Children.Add(reason);
         var dialog = new ContentDialog
         {
             XamlRoot = root,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+            CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
             Title = Localized("PaletteTitle", "Command palette"),
-            Content = box,
+            Content = content,
             CloseButtonText = Localized("NoticeClose", "Close"),
             DefaultButton = ContentDialogButton.Close
         };
+        DialogTheme.Apply(dialog);
+
+        void RunRemoteCommand(CommandPaletteRemoteCommand remote)
+        {
+            if (lastNowSnapshot?.SelectedCarId is not { } vehicleId)
+            {
+                ShowCommandNotice(new CommandMessage(Localized("QuickControlNoCar",
+                    "Select a car first. Nothing was sent.")));
+                return;
+            }
+
+            RequestRemoteCommand(new NowCommandRequest(
+                remote.Control, remote.Command, remote.Parameters,
+                RequiresValue: false, VehicleId: vehicleId));
+        }
 
         void Choose(PaletteEntry? entry)
         {
             if (entry is null)
             {
+                return;
+            }
+
+            if (!entry.IsEnabled)
+            {
+                var text = entry.DisabledReason
+                    ?? Localized("PaletteUnavailable", "This action is not available right now.");
+                // The suggestion text is applied just after this event; show the reason last so a
+                // programmatic TextChanged cannot clear it.
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    reason.Text = text;
+                    reason.Visibility = Visibility.Visible;
+                });
                 return;
             }
 
@@ -716,6 +883,8 @@ public sealed partial class MainWindow
 
         box.TextChanged += (_, args) =>
         {
+            reason.Text = string.Empty;
+            reason.Visibility = Visibility.Collapsed;
             var query = args.Reason == AutoSuggestionBoxTextChangeReason.UserInput
                 ? box.Text?.Trim() : null;
             IEnumerable<PaletteEntry> filtered = string.IsNullOrEmpty(query)
@@ -737,6 +906,19 @@ public sealed partial class MainWindow
         catch (Exception exception)
         {
             StartupLog.Write("command-palette", exception);
+        }
+    }
+
+    /// <summary>The settings command link toggles the same destination the button opens.</summary>
+    internal void ToggleSettings()
+    {
+        if (PageHost.Content is SettingsPage)
+        {
+            SelectInitialSurface();
+        }
+        else
+        {
+            SelectSettings();
         }
     }
 
@@ -768,7 +950,10 @@ public sealed partial class MainWindow
                     }
                 };
                 now.ReceiptActionRequested += (_, request) => HandleReceiptAction(request);
-                ApplyNow(now, new NowVehicleSnapshot(
+                // A present that arrived before the tab bar existed is stored in
+                // lastNowSnapshot but was never applied; wiring the page with that stored
+                // snapshot keeps it instead of overwriting it with the blank no-car state.
+                ApplyNow(now, lastNowSnapshot ?? new NowVehicleSnapshot(
                     new NowPlacementContext(null, default(NowCardTelemetry), false),
                     IsSignedIn: false,
                     ReducedMotion: ReducedMotion));
@@ -785,6 +970,14 @@ public sealed partial class MainWindow
                     }
                 };
                 plan.ReceiptActionRequested += (_, request) => HandleReceiptAction(request);
+                plan.RetryRequested += (_, _) => RefreshRequested?.Invoke();
+                plan.ChargerTimerSaveRequested += async (_, draft) =>
+                {
+                    if (Application.Current is App app)
+                    {
+                        await app.SavePlanChargerTimerAsync(plan, draft);
+                    }
+                };
                 plan.ApplyAvailability(false, false, false, false);
                 plan.ApplyChargingFeature(false);
                 plan.ApplySchedules(null, DateTimeOffset.UtcNow);
@@ -809,6 +1002,7 @@ public sealed partial class MainWindow
             case CarPage car:
                 car.NavigateRequested += OnNavigateRequested;
                 car.SettingsRequested += OnSettingsRequested;
+                car.RetryRequested += (_, _) => RefreshRequested?.Invoke();
                 car.ApplyContext(false, false, false, null);
                 car.ApplySpecifications(null);
                 break;
@@ -849,7 +1043,7 @@ public sealed partial class MainWindow
                 OnRemoteAuthorizationRequested();
                 break;
             case NowReceiptAction.Undo when receipt?.ReceiptId is { } undoId:
-                _ = UndoReceiptAsync(undoId);
+                AsyncFaults.FireAndForget("undo-receipt", () => UndoReceiptAsync(undoId));
                 break;
             case NowReceiptAction.DismissFeedback:
                 ShowCommandNotice(null);
@@ -942,8 +1136,85 @@ public sealed partial class MainWindow
         }
     }
 
+    /// <summary>True when navigation must leave welcome onboarding for the signed-in shell:
+    /// the welcome page is showing (not the post-sign-in setup pass), an account is
+    /// connected, and no explicit sign-in attempt is in flight whose callback is pending.
+    /// An explicit sign-in keeps its page; completing it lands on the shell by itself.</summary>
+    internal static bool ShouldExitWelcomeOnboarding(
+        bool onboardingActive, bool welcomePageShowing, bool setupPassShowing,
+        bool signedIn, bool signInInProgress) =>
+        onboardingActive && welcomePageShowing && !setupPassShowing && signedIn && !signInInProgress;
+
+    private bool SignedInForOnboardingExit =>
+        session?.SelectedScope() is not null
+        || lastNowSnapshot?.IsSignedIn == true
+        || settingsServices?.Accounts.Count > 0;
+
+    private bool SignInInProgressForOnboardingExit =>
+        onboardingFlow?.Flow.ConnectRequested == true
+        || interactiveSignIn?.HasPending == true
+        || volvoSignIn?.HasPending == true;
+
+    /// <summary>Leaves welcome onboarding for the shell when a connected account makes the
+    /// welcome/sign-in surface the wrong landing place, recording completion so the next
+    /// launch composes the shell directly. Returns false when onboarding should stay: no
+    /// account, the setup pass, or an in-flight explicit sign-in.</summary>
+    internal bool ExitWelcomeOnboardingToSignedInShell()
+    {
+        if (!ShouldExitWelcomeOnboarding(
+                onboardingActive, welcomePage is not null, setupPassPage is not null,
+                SignedInForOnboardingExit, SignInInProgressForOnboardingExit))
+        {
+            return false;
+        }
+
+        try
+        {
+            preferences?.Set(PreferenceKeys.OnboardingComplete, true);
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("onboarding-complete", exception);
+        }
+
+        onboardingAwaitingDiscovery = false;
+        FinishOnboarding();
+        if (surfaceTabs.Count == 0)
+        {
+            ComposePages();
+        }
+
+        return true;
+    }
+
+    /// <summary>Routes a destination-less activation to Now when an account is connected:
+    /// exits welcome onboarding first (composing the shell selects Now), otherwise selects
+    /// Now in the existing shell. Never enters onboarding or sign-in.</summary>
+    internal void ShowSignedInShellForActivation()
+    {
+        if (DispatcherQueue is { } queue && !queue.HasThreadAccess)
+        {
+            queue.TryEnqueue(ShowSignedInShellForActivation);
+            return;
+        }
+
+        if (ExitWelcomeOnboardingToSignedInShell())
+        {
+            return;
+        }
+
+        if (!onboardingActive)
+        {
+            SelectSurface(ViewSurface.Now);
+        }
+    }
+
     private void SelectSurface(ViewSurface surface)
     {
+        // A surface request is an explicit destination: a connected reader still on
+        // Welcome lands on the shell first, then on the requested surface, instead of
+        // the request no-oping against the not-yet-composed tab bar.
+        ExitWelcomeOnboardingToSignedInShell();
         if (surfaceTabs.TryGetValue(surface, out var item))
         {
             MainTabs.SelectedItem = item;

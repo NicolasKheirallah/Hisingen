@@ -53,7 +53,22 @@ public sealed partial class App
     private readonly ConcurrentDictionary<(string Source, string ChargerId), DirectChargerRead>
         directChargerReads = new();
     private int homeChargerDispatching;
-    private HomeChargingPlanStatus? homeChargingPlanStatus;
+    private static readonly TimeSpan PlanStatusLifetime = TimeSpan.FromMinutes(30);
+    private (NowChargerPair? Pair, HomeChargingPlanStatus? Status, DateTimeOffset ReadAt) heldPlanStatus;
+
+    /// <summary>The plan status last read for the selected car's charger. Another pairing's status,
+    /// or one Home Assistant has not confirmed for <see cref="PlanStatusLifetime"/>, reads as
+    /// absent instead of as the current plan.</summary>
+    private HomeChargingPlanStatus? homeChargingPlanStatus
+    {
+        get => session?.SelectedScope() is { } scope && heldPlanStatus.Pair == ReadNowChargerPair(scope)
+            && DateTimeOffset.UtcNow - heldPlanStatus.ReadAt < PlanStatusLifetime
+                ? heldPlanStatus.Status : null;
+        set => heldPlanStatus = (
+            session?.SelectedScope() is { } scope ? ReadNowChargerPair(scope) : null,
+            value, DateTimeOffset.UtcNow);
+    }
+
     private int homeChargingPlanDispatching;
 
     private static string ChargerIdentifier(string key, string fallback) => key;
@@ -390,7 +405,7 @@ public sealed partial class App
         TryAddDirectProvider("nexblue", settings.Get(DirectNexBlueAccount), store);
         if (directChargerProviders.Count > 0)
         {
-            _ = LoadDirectChargerCatalogAsync();
+            AsyncFaults.FireAndForget("load-direct-charger-catalog", () => LoadDirectChargerCatalogAsync());
         }
     }
 
@@ -405,9 +420,25 @@ public sealed partial class App
         {
             if (source == "nexblue")
             {
-                if (store.Read(new CredentialScope(source, accountId, CredentialGrant.ApiKey)) is { Length: > 0 } token)
+                var grant = new CredentialScope(source, accountId, CredentialGrant.ApiKey);
+                if (store.Read(grant) is { Length: > 0 } token)
                 {
-                    directChargerProviders[source] = new NexBlueProvider(EnergyTransport, token);
+                    var current = token;
+                    directChargerProviders[source] = new NexBlueProvider(
+                        EnergyTransport, token,
+                        persistRefreshToken: rotated =>
+                        {
+                            // Atomic compare-and-swap: a late rotation from an old provider must
+                            // not overwrite a newer token or resurrect a deleted grant. A losing
+                            // rotation aborts the grant before its bearer is used.
+                            if (!store.TryWriteIfUnchanged(grant, current, rotated))
+                            {
+                                throw new IOException(
+                                    AppStrings.Get("Parity.TheNexblueRefreshTokenChangedWhileItWasBeingRota", "The NexBlue refresh token changed while it was being rotated."));
+                            }
+
+                            current = rotated;
+                        });
                 }
 
                 return;
@@ -504,8 +535,9 @@ public sealed partial class App
                 Enqueue(PresentSettingsChange);
             }
         }
-        catch (HomeAssistantException)
+        catch (HomeAssistantException exception)
         {
+            StartupLog.Write("home-charger-restore", exception);
             Enqueue(PresentSettingsChange);
         }
         catch (Exception exception)
@@ -554,11 +586,16 @@ public sealed partial class App
                     VehicleIdForCharger(selected), planTimeout.Token).ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        catch (OperationCanceledException exception) when (!token.IsCancellationRequested)
         {
+            // The inner linked timeouts fired while the outer token is still live: a slow or
+            // unreachable charger past its bound is expected, not a fault. A type-only INFO
+            // line keeps the timed-out refresh diagnosable without fault-level spam.
+            StartupLog.Info("home-charger-refresh", exception.GetType().Name);
         }
         catch (Exception exception) when (exception is HomeAssistantException or HomeChargingPlanException)
         {
+            StartupLog.Write("home-charger-refresh", exception);
         }
         catch (Exception exception)
         {
@@ -696,9 +733,15 @@ public sealed partial class App
     private HomeChargerViewModel? HomeChargerViewModelOf(
         TripHistoryScope? scope, string? modelName, DateTimeOffset now)
     {
+        var tibberLiveLine = TibberLiveLine(now);
         if (ReadNowChargerPair(scope) is not { } pair)
         {
-            return null;
+            // No charger is paired for this car. The Tibber reader's home power is not a
+            // charger reading, so it still presents on its own; the solar and carbon lines
+            // stay with the paired card below.
+            return tibberLiveLine is null ? null
+                : TibberLiveOnlyModel(modelName,
+                    Localized("NowChargerHomePower", "Home power"), tibberLiveLine);
         }
 
         var model = new HomeChargerViewModel
@@ -718,8 +761,8 @@ public sealed partial class App
             model.PlanAutomationName = planLine;
         }
 
-        model.SolarText = SolarForecastLine(now) ?? string.Empty;
-        model.CarbonText = GridCarbonLine() ?? string.Empty;
+        ApplyHomeChargerAuxiliaryLines(model,
+            SolarForecastLine(now), GridCarbonLine(), tibberLiveLine);
         var snapshot = ReadChargerSnapshot(pair);
         if (snapshot is null)
         {
@@ -996,6 +1039,79 @@ public sealed partial class App
             reading.GramsCO2PerKwh, band);
     }
 
+    /// <summary>One line for the home power the Tibber reader measured this refresh, when the
+    /// frame is still current. It is read before the charger pairing is consulted, because the
+    /// reader belongs to the home, not to a paired wallbox.</summary>
+    private string? TibberLiveLine(DateTimeOffset now) =>
+        TibberLiveLineFor(LiveTibberMeasurement, now,
+            Localized("NowChargerTibberHomeImport", "Home power: {0} kW imported now"),
+            Localized("NowChargerTibberHomeExport", "Home power: {0} kW exported now"),
+            Localized("NowChargerTibberHomeProduction", "{0} kW produced now"),
+            CultureInfo.CurrentCulture);
+
+    /// <summary>The Tibber live line for one measurement, or null when there is none to show:
+    /// no measurement this refresh, a frame older than its own freshness window, or a power
+    /// that is not a usable number. Production from the same frame joins the line.</summary>
+    internal static string? TibberLiveLineFor(
+        TibberLiveMeasurement? measurement, DateTimeOffset now,
+        string importFormat, string exportFormat, string productionFormat, CultureInfo culture)
+    {
+        ArgumentNullException.ThrowIfNull(culture);
+        if (measurement is null || !measurement.IsCurrent(now)
+            || !double.IsFinite(measurement.PowerW))
+        {
+            return null;
+        }
+
+        var line = TibberLivePowerLine(measurement, importFormat, exportFormat, culture);
+        if (line.Length == 0)
+        {
+            return null;
+        }
+
+        if (measurement.ProductionW is { } production && double.IsFinite(production) && production >= 0)
+        {
+            line += " · " + string.Format(culture, productionFormat,
+                measurement.ProductionKw!.Value.ToString("0.##", culture));
+        }
+
+        return line;
+    }
+
+    /// <summary>The card for a car with no paired charger whose Tibber reader measured this
+    /// refresh: the home-power heading and line only, with no charger figures, state, plan or
+    /// sign-in prompt to invent. Schedule actions stay on, so the summary keeps its Plan link
+    /// and the full card (already on Plan) draws none.</summary>
+    internal static HomeChargerViewModel TibberLiveOnlyModel(
+        string? modelName, string titleText, string tibberLiveLine)
+    {
+        ArgumentNullException.ThrowIfNull(titleText);
+        ArgumentNullException.ThrowIfNull(tibberLiveLine);
+        return new HomeChargerViewModel
+        {
+            TitleText = titleText,
+            TitleAutomationName = titleText,
+            VehicleLineText = modelName ?? string.Empty,
+            ShowsScheduleActions = true,
+            CanSendCommands = false,
+            CanEditPlan = false,
+            ShowEditPlan = false,
+            IsTibberLiveOnly = true,
+            TibberLiveText = tibberLiveLine
+        };
+    }
+
+    /// <summary>The paired card's three auxiliary lines, each in its own field: the carbon
+    /// sentence stays carbon alone, and the Tibber line is never merged into it.</summary>
+    internal static void ApplyHomeChargerAuxiliaryLines(
+        HomeChargerViewModel model, string? solarLine, string? carbonLine, string? tibberLiveLine)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        model.SolarText = solarLine ?? string.Empty;
+        model.CarbonText = carbonLine ?? string.Empty;
+        model.TibberLiveText = tibberLiveLine ?? string.Empty;
+    }
+
     // MARK: - Home Assistant plans
 
     /// <summary>
@@ -1018,8 +1134,9 @@ public sealed partial class App
         {
             await RefreshHomeChargingPlanStatusAsync(vehicleId).ConfigureAwait(true);
         }
-        catch (HomeChargingPlanException)
+        catch (HomeChargingPlanException exception)
         {
+            StartupLog.Write("home-charging-plan-open", exception);
         }
         catch (Exception exception)
         {
@@ -1141,10 +1258,13 @@ public sealed partial class App
             }
             catch (HomeChargingPlanException exception)
             {
+                StartupLog.Write("home-charging-plan-action", exception);
                 status.Text = PlanFailureText(exception);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException exception)
             {
+                // The timeout is already shown in the status text; a type-only INFO keeps it diagnosable.
+                StartupLog.Info("home-charging-plan-action", exception.GetType().Name);
                 status.Text = Localized("NowChargerPlanTimeout",
                     "Home Assistant did not answer. Nothing was changed.");
             }
@@ -1229,10 +1349,13 @@ public sealed partial class App
         var dialog = new ContentDialog
         {
             XamlRoot = root,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+            CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
             Title = Localized("NowChargerPlanTitle", "Home charging plan"),
             Content = content,
             CloseButtonText = Localized("Close", "Close")
         };
+        DialogTheme.Apply(dialog);
         try
         {
             await dialog.ShowAsync();
@@ -1279,8 +1402,12 @@ public sealed partial class App
                     .ToString("g", CultureInfo.CurrentCulture)));
         }
 
-        parts.Add(string.Format(CultureInfo.CurrentCulture,
-            Localized("NowChargerPlanDelivered", "delivered {0:0.#} kWh"), status.DeliveredKwh));
+        if (status.DeliveredKwh is { } delivered)
+        {
+            parts.Add(string.Format(CultureInfo.CurrentCulture,
+                Localized("NowChargerPlanDelivered", "delivered {0:0.#} kWh"), delivered));
+        }
+
         if (status.RemainingKwh is { } remaining)
         {
             parts.Add(string.Format(CultureInfo.CurrentCulture,
@@ -1323,14 +1450,14 @@ public sealed partial class App
     private static string PlanFailureText(HomeChargingPlanException exception) => exception.Failure switch
     {
         HomeChargingPlanFailure.NeedsHomeAssistant =>
-            "Only a Home Assistant charger can run a Home Assistant plan.",
+            AppStrings.Get("Parity.OnlyAHomeAssistantChargerCanRunAHomeAssistantPla", "Only a Home Assistant charger can run a Home Assistant plan."),
         HomeChargingPlanFailure.NotPaired =>
-            "The plan belongs to a different vehicle or charger than the one paired.",
+            AppStrings.Get("Parity.ThePlanBelongsToADifferentVehicleOrChargerThanTh", "The plan belongs to a different vehicle or charger than the one paired."),
         HomeChargingPlanFailure.ComponentNotInstalled =>
-            "The Hisingen Home Charging component is not installed in Home Assistant.",
-        HomeChargingPlanFailure.Unreachable => "Home Assistant could not be reached.",
+            AppStrings.Get("Parity.TheHisingenHomeChargingComponentIsNotInstalledIn", "The Hisingen Home Charging component is not installed in Home Assistant."),
+        HomeChargingPlanFailure.Unreachable => AppStrings.Get("Parity.HomeAssistantCouldNotBeReached", "Home Assistant could not be reached."),
         HomeChargingPlanFailure.MalformedResponse =>
-            "Home Assistant answered, but not with a plan status this app can read.",
+            AppStrings.Get("Parity.HomeAssistantAnsweredButNotWithAPlanStatusThisAp", "Home Assistant answered, but not with a plan status this app can read."),
         _ => exception.Message
     };
 
@@ -1382,19 +1509,19 @@ public sealed partial class App
         if (request.Deadline <= DateTimeOffset.UtcNow)
         {
             throw new HomeChargingPlanException(HomeChargingPlanFailure.Rejected,
-                "The plan deadline has already passed.");
+                AppStrings.Get("Parity.ThePlanDeadlineHasAlreadyPassed", "The plan deadline has already passed."));
         }
 
         if (string.IsNullOrWhiteSpace(request.PlanId) || !request.Target.IsUsable)
         {
             throw new HomeChargingPlanException(HomeChargingPlanFailure.Rejected,
-                "The plan needs an id and a target that can be met.");
+                AppStrings.Get("Parity.ThePlanNeedsAnIdAndATargetThatCanBeMet", "The plan needs an id and a target that can be met."));
         }
 
         if (EnterPlanAction() is false)
         {
             throw new HomeChargingPlanException(HomeChargingPlanFailure.Rejected,
-                "A plan action is still pending.");
+                AppStrings.Get("Parity.APlanActionIsStillPending", "A plan action is still pending."));
         }
 
         try
@@ -1435,7 +1562,7 @@ public sealed partial class App
         if (EnterPlanAction() is false)
         {
             throw new HomeChargingPlanException(HomeChargingPlanFailure.Rejected,
-                "A plan action is still pending.");
+                AppStrings.Get("Parity.APlanActionIsStillPending", "A plan action is still pending."));
         }
 
         try
@@ -1517,7 +1644,7 @@ public sealed partial class App
         if (EnterPlanAction() is false)
         {
             throw new HomeChargingPlanException(HomeChargingPlanFailure.Rejected,
-                "A plan action is still pending.");
+                AppStrings.Get("Parity.APlanActionIsStillPending", "A plan action is still pending."));
         }
 
         try

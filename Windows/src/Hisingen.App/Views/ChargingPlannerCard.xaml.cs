@@ -14,8 +14,13 @@ using Windows.System;
 namespace Hisingen.App.Views;
 
 /// <summary>
-/// Which price situation the card explains. The three messages are separate so the host can
-/// distinguish missing prices, tomorrow's unpublished file, and a charge too long for the outlook.
+/// Which price situation the card explains. The messages are separate so the host can
+/// distinguish a planner that was never switched on, a spot market that was never configured,
+/// a household cap with no usable series, missing prices, tomorrow's unpublished file, a
+/// charge too long for the outlook, a battery already at its target, charging details
+/// switched off, and Home Assistant owning the car's plan. Labelling any of those
+/// "prices unavailable" sends the reader hunting for a
+/// market problem when the fix is a setting, or when there is nothing to charge at all.
 /// </summary>
 public enum ChargingPlannerStatus
 {
@@ -23,7 +28,13 @@ public enum ChargingPlannerStatus
     NoPrices,
     CurrentPriceUnavailable,
     TomorrowNotPublished,
-    LongerThanOutlook
+    LongerThanOutlook,
+    PlannerNotConfigured,
+    SpotNotConfigured,
+    DemandCapNoData,
+    AlreadyAtTarget,
+    ChargingDetailsOff,
+    HomeAssistantOwnsCharging
 }
 
 /// <summary>One hour of the day chart. A null price is an hour not reported; it draws nothing.</summary>
@@ -60,6 +71,7 @@ public sealed class ChargingPlannerViewModel : INotifyPropertyChanged
     private string attributionText = string.Empty;
     private string requiredDurationText = string.Empty;
     private string requiredDurationAutomationName = string.Empty;
+    private string tomorrowPublicationTimeText = string.Empty;
     private ChargingPlannerStatus status;
     private bool isLoading;
     private bool isEmpty;
@@ -77,6 +89,12 @@ public sealed class ChargingPlannerViewModel : INotifyPropertyChanged
     private bool isNoPrices;
     private bool isTomorrowNotPublished;
     private bool isLongerThanOutlook;
+    private bool isPlannerNotConfigured;
+    private bool isSpotNotConfigured;
+    private bool isDemandCapNoData;
+    private bool isAlreadyAtTarget;
+    private bool isChargingDetailsOff;
+    private bool isHomeAssistantOwnsCharging;
     private string estimatedCostText = string.Empty;
     private string estimatedCostAutomationName = string.Empty;
     private string estimatedCostLabelText = string.Empty;
@@ -115,6 +133,23 @@ public sealed class ChargingPlannerViewModel : INotifyPropertyChanged
     public string RequiredDurationAutomationName { get => requiredDurationAutomationName; set => Set(ref requiredDurationAutomationName, value ?? string.Empty, nameof(RequiredDurationAutomationName)); }
     public bool HasRequiredDuration => requiredDurationText.Length > 0;
 
+    /// <summary>Formatted by the host in the planning zone, for the
+    /// unpublished-tomorrow status. Empty when the host formatted no publication time.</summary>
+    public string TomorrowPublicationTimeText { get => tomorrowPublicationTimeText; set => Set(ref tomorrowPublicationTimeText, value ?? string.Empty, nameof(TomorrowPublicationTimeText)); }
+
+    /// <summary>The unpublished-tomorrow words: the host's formatted publication time when
+    /// present, otherwise the generic line with no time invented. The keys are absent from
+    /// the shipped resources, so the English fallbacks carry them until localization sync
+    /// adds the card's own strings (mirroring Plan's TomorrowPending key).</summary>
+    internal static string TomorrowStatusText(string? publicationTime) =>
+        string.IsNullOrWhiteSpace(publicationTime)
+            ? NowResources.Get(
+                "ChargingPlannerStatusTomorrowPending", "Text",
+                "Tomorrow's prices are not published yet")
+            : NowResources.Format(
+                "ChargingPlannerStatusTomorrowAt", "Text",
+                "Tomorrow's prices arrive after {0}", publicationTime);
+
     public ChargingPlannerStatus Status
     {
         get => status;
@@ -128,6 +163,12 @@ public sealed class ChargingPlannerViewModel : INotifyPropertyChanged
             Set(ref isNoPrices, value == ChargingPlannerStatus.NoPrices, nameof(IsNoPrices));
             Set(ref isTomorrowNotPublished, value == ChargingPlannerStatus.TomorrowNotPublished, nameof(IsTomorrowNotPublished));
             Set(ref isLongerThanOutlook, value == ChargingPlannerStatus.LongerThanOutlook, nameof(IsLongerThanOutlook));
+            Set(ref isPlannerNotConfigured, value == ChargingPlannerStatus.PlannerNotConfigured, nameof(IsPlannerNotConfigured));
+            Set(ref isSpotNotConfigured, value == ChargingPlannerStatus.SpotNotConfigured, nameof(IsSpotNotConfigured));
+            Set(ref isDemandCapNoData, value == ChargingPlannerStatus.DemandCapNoData, nameof(IsDemandCapNoData));
+            Set(ref isAlreadyAtTarget, value == ChargingPlannerStatus.AlreadyAtTarget, nameof(IsAlreadyAtTarget));
+            Set(ref isChargingDetailsOff, value == ChargingPlannerStatus.ChargingDetailsOff, nameof(IsChargingDetailsOff));
+            Set(ref isHomeAssistantOwnsCharging, value == ChargingPlannerStatus.HomeAssistantOwnsCharging, nameof(IsHomeAssistantOwnsCharging));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasStatus)));
         }
     }
@@ -135,6 +176,12 @@ public sealed class ChargingPlannerViewModel : INotifyPropertyChanged
     public bool IsNoPrices => isNoPrices;
     public bool IsTomorrowNotPublished => isTomorrowNotPublished;
     public bool IsLongerThanOutlook => isLongerThanOutlook;
+    public bool IsPlannerNotConfigured => isPlannerNotConfigured;
+    public bool IsSpotNotConfigured => isSpotNotConfigured;
+    public bool IsDemandCapNoData => isDemandCapNoData;
+    public bool IsAlreadyAtTarget => isAlreadyAtTarget;
+    public bool IsChargingDetailsOff => isChargingDetailsOff;
+    public bool IsHomeAssistantOwnsCharging => isHomeAssistantOwnsCharging;
     public bool HasStatus => status != ChargingPlannerStatus.None;
 
     public bool IsLoading
@@ -254,6 +301,8 @@ public sealed partial class ChargingPlannerCard : UserControl
         PriceChartCanvas.SizeChanged += (_, _) => RedrawPriceChart();
         PriceChartCanvas.PointerMoved += OnPriceChartPointerMoved;
         PriceChartCanvas.PointerPressed += OnPriceChartPointerPressed;
+        PriceChartCanvas.PointerExited += OnPriceChartPointerExited;
+        PriceChartCanvas.PointerCanceled += OnPriceChartPointerExited;
         PriceChartCanvas.KeyDown += OnPriceChartKeyDown;
         PriceChartCanvas.GotFocus += OnPriceChartGotFocus;
         PriceChartTextButton.Click += OnPriceChartTextClick;
@@ -317,11 +366,14 @@ public sealed partial class ChargingPlannerCard : UserControl
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         AttachViewModel(ViewModel);
+        NowMotion.WindowMotionChanged -= UpdateMotion;
+        NowMotion.WindowMotionChanged += UpdateMotion;
         UpdateMotion();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        NowMotion.WindowMotionChanged -= UpdateMotion;
         if (observedViewModel is not null)
         {
             observedViewModel.PropertyChanged -= OnViewModelPropertyChanged;
@@ -461,7 +513,7 @@ public sealed partial class ChargingPlannerCard : UserControl
                 AddChartTimeLabel(
                     local.ToString(
                         EffectiveChartClock == ClockCycle.TwelveHour ? "hh:mm tt" : "HH:mm",
-                        CultureInfo.InvariantCulture),
+                        CultureInfo.CurrentCulture),
                     plotLeft + hourMark * hourlyWidth,
                     hourLabelTop);
             }
@@ -572,6 +624,7 @@ public sealed partial class ChargingPlannerCard : UserControl
                 .Where(value => !string.IsNullOrWhiteSpace(value))));
         AutomationProperties.SetName(PriceChartTextScroller, PriceChartSummary.Text);
         AutomationProperties.SetHelpText(PriceChartTextButton, PriceChartSummary.Text);
+        AutomationProperties.SetItemStatus(PriceChartCanvas, PriceChartSummary.Text);
         UpdatePriceChartTextMode();
     }
 
@@ -634,7 +687,7 @@ public sealed partial class ChargingPlannerCard : UserControl
     private string FormatChartClock(ChargingPlannerPriceChart chart, DateTimeOffset value) =>
         TimeZoneInfo.ConvertTime(value, chart.TimeZone).ToString(
             EffectiveChartClock == ClockCycle.TwelveHour ? "hh:mm tt" : "HH:mm",
-            CultureInfo.InvariantCulture);
+            CultureInfo.CurrentCulture);
 
     private void UpdatePriceChartScrubReadout()
     {
@@ -681,6 +734,20 @@ public sealed partial class ChargingPlannerCard : UserControl
         ScrubAt(e.GetCurrentPoint(PriceChartCanvas).Position.X);
     }
 
+    private void OnPriceChartPointerExited(object sender, PointerRoutedEventArgs e) =>
+        ClearScrubbedBar();
+
+    private void ClearScrubbedBar()
+    {
+        if (scrubbedBarIndex < 0)
+        {
+            return;
+        }
+
+        scrubbedBarIndex = -1;
+        RedrawPriceChart();
+    }
+
     private void OnPriceChartGotFocus(object sender, RoutedEventArgs e)
     {
         if (scrubbedBarIndex >= 0 || ViewModel.PriceChart is not { } chart)
@@ -723,10 +790,14 @@ public sealed partial class ChargingPlannerCard : UserControl
     {
         if (ViewModel.PriceChart is not { Bars.Count: > 0 } chart
             || chartPlotWidth <= 0
-            || chartHours <= 0
-            || x < chartPlotLeft
-            || x > chartPlotLeft + chartPlotWidth)
+            || chartHours <= 0)
         {
+            return;
+        }
+
+        if (x < chartPlotLeft || x > chartPlotLeft + chartPlotWidth)
+        {
+            ClearScrubbedBar();
             return;
         }
 
@@ -810,7 +881,7 @@ public sealed partial class ChargingPlannerCard : UserControl
         }
 
         cue.Opacity = 1d;
-        if (ReducedMotion || !IsLoaded || !ViewModel.IsWindowLive)
+        if (!NowMotion.AllowsContinuousMotion(ReducedMotion) || !IsLoaded || !ViewModel.IsWindowLive)
         {
             return;
         }
@@ -835,11 +906,16 @@ public sealed partial class ChargingPlannerCard : UserControl
     /// <summary>A price the host did not report is a muted dash, never blank and never zero.</summary>
     private string Figure(string text) => string.IsNullOrWhiteSpace(text) ? "—" : text;
 
-    private double FigureOpacity(string text) => string.IsNullOrWhiteSpace(text) ? 0.6d : 1d;
+    /// <summary>A reported figure draws in ink; an unreported one draws a separate dash in the muted brush.</summary>
+    private Visibility FilledVisible(string text) =>
+        NowResources.FigureIsReported(text) ? Visibility.Visible : Visibility.Collapsed;
+
+    private Visibility DashVisible(string text) =>
+        NowResources.FigureIsReported(text) ? Visibility.Collapsed : Visibility.Visible;
 
     /// <summary>An estimated cost the host did not report reads "Unavailable", never zero.</summary>
     private string CostFigure(string text) =>
-        string.IsNullOrWhiteSpace(text) ? NowResources.Get("PlanFigureUnavailable", "Text", "Unavailable") : text;
+        string.IsNullOrWhiteSpace(text) ? NowResources.Get("PlanFigureUnavailable", "Unavailable") : text;
 
     private string FigureName(string text, string automationName, string label) =>
         string.IsNullOrWhiteSpace(text)
@@ -869,7 +945,7 @@ public sealed partial class ChargingPlannerCard : UserControl
             NowResources.Get(
                 "ChargingEstimatedCostLabel", "Text", "Estimated cost"));
 
-    /// <summary>The one price message the card explains: no prices, tomorrow's file, or too long.</summary>
+    /// <summary>The one price message the card explains: unconfigured planner or market, no prices, tomorrow's file, a demand cap, too long, already at target, or charging details off.</summary>
     private string StatusMessage(ChargingPlannerStatus status) => status switch
     {
         ChargingPlannerStatus.NoPrices =>
@@ -880,9 +956,41 @@ public sealed partial class ChargingPlannerCard : UserControl
                 "Text",
                 "No price for the current time; available prices are shown below"),
         ChargingPlannerStatus.TomorrowNotPublished =>
-            NowResources.Get("ChargingPlannerStatusTomorrow", "Text", "Tomorrow's prices arrive after 14:15"),
+            ChargingPlannerViewModel.TomorrowStatusText(ViewModel.TomorrowPublicationTimeText),
         ChargingPlannerStatus.LongerThanOutlook =>
             NowResources.Get("ChargingPlannerStatusTooLong", "Text", "A charge this long is outside the price outlook"),
+        // These three read the same words the Plan surface's status panel uses for the same
+        // figures, so Now and Plan never contradict each other about why there is no window.
+        ChargingPlannerStatus.PlannerNotConfigured =>
+            NowResources.Get(
+                "ChargingPlannerStatusNotConfigured",
+                "Text",
+                "Turn on the Smart Charging Planner and choose a price source to see a charging window."),
+        ChargingPlannerStatus.SpotNotConfigured =>
+            NowResources.Get(
+                "ChargingPlannerStatusSpotNotConfigured",
+                "Text",
+                "Add an ENTSO-E token and day-ahead zone in Settings to use spot prices in this market."),
+        ChargingPlannerStatus.DemandCapNoData =>
+            NowResources.Get(
+                "ChargingPlannerStatusDemandCap",
+                "Text",
+                "No window fits the household cap with the meter data available."),
+        ChargingPlannerStatus.AlreadyAtTarget =>
+            NowResources.Get(
+                "ChargingPlannerStatusAtTarget",
+                "Text",
+                "Battery is already at the charge target — no charge needed"),
+        ChargingPlannerStatus.ChargingDetailsOff =>
+            NowResources.Get(
+                "ChargingPlannerStatusDetailsOff",
+                "Text",
+                "Turn on Charging details in Settings to see a charging window."),
+        ChargingPlannerStatus.HomeAssistantOwnsCharging =>
+            NowResources.Get(
+                "ChargingPlannerStatusHomeAssistantOwns",
+                "Text",
+                "Home Assistant is running this car's charging plan — the local planner is paused."),
         _ => string.Empty
     };
 

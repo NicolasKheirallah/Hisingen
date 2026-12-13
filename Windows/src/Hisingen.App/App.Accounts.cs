@@ -109,8 +109,9 @@ public sealed partial class App
         }
     }
 
-    /// <summary>Stores a provider's client registration in protected storage. A stored set applies at
-    /// the next launch because live transports are built before the window exists.</summary>
+    /// <summary>Stores a provider's client registration in protected storage. A Volvo set applies
+    /// immediately through the sign-in-page rebuild; other providers apply at the next launch
+    /// because their live transports are built before the window exists.</summary>
     private SettingsActionResult SaveProviderCredentials(AccountActionArgs args)
     {
         if (credentials is null)
@@ -124,6 +125,14 @@ public sealed partial class App
         {
             ProviderClientCredentialsStore.Write(
                 credentials, args.Provider, args.ClientId, args.ClientSecret, args.ApiKey);
+            if (string.Equals(args.Provider, ProviderRegistry.VolvoProviderName,
+                    StringComparison.OrdinalIgnoreCase)
+                && RebuildVolvoRegistration())
+            {
+                return SettingsActionResult.Ok(Localized(
+                    "Settings.Account.CredentialsSavedLive", "Credentials saved."));
+            }
+
             return SettingsActionResult.Ok(Localized(
                 "Settings.Account.CredentialsSaved",
                 "Credentials saved. Restart Hisingen to apply them."));
@@ -163,6 +172,8 @@ public sealed partial class App
                     "Settings.Account.TestNoVehicles", "The account answered but lists no car.")),
                 AccountConnection.SignInRequired => SettingsActionResult.Fail(Localized(
                     "Settings.Account.TestSignInRequired", "The saved sign-in is no longer valid. Re-sign in and try again.")),
+                _ when VolvoRefusalStatus(accounts.LastFailure, args.Provider) is { } refused =>
+                    SettingsActionResult.Fail(VolvoRefusalText(refused)),
                 _ => SettingsActionResult.Fail(Localized(
                     "Settings.Account.TestUnavailableNow", "The provider could not be reached. The saved sign-in was kept."))
             };
@@ -237,16 +248,21 @@ public sealed partial class App
 
         var read = credentials.Read(new CredentialScope(provider, accountId, CredentialGrant.Read));
         var write = credentials.Read(new CredentialScope(provider, accountId, CredentialGrant.Write));
-        if (read is null && write is null)
+        var state = AccountHealthOf(
+            read is not null, write is not null, providers?.IsRegistered(provider) == true);
+        if (state == SettingsAccountHealthState.SignInRequired)
         {
             return new AccountHealthSummary(
-                SettingsAccountHealthState.SignInRequired,
+                state,
                 Localized("Settings.Account.HealthSignInTitle", "Sign-in required"),
-                Localized("Settings.Account.HealthSignInDetail",
-                    "The saved sign-in is no longer valid. Re-sign in to continue."));
+                write is null
+                    ? Localized("Settings.Account.HealthSignInDetail",
+                        "The saved sign-in is no longer valid. Re-sign in to continue.")
+                    : Localized("Settings.Account.HealthReadExpiredDetail",
+                        "The sign-in for readings has expired. Re-sign in to see the car again."));
         }
 
-        if (providers is null || !providers.IsRegistered(provider))
+        if (state == SettingsAccountHealthState.Unavailable)
         {
             return new AccountHealthSummary(
                 SettingsAccountHealthState.Unavailable,
@@ -255,7 +271,7 @@ public sealed partial class App
                     "This provider is not available in this build."));
         }
 
-        return write is null
+        return state == SettingsAccountHealthState.ReadOnly
             ? new AccountHealthSummary(
                 SettingsAccountHealthState.ReadOnly,
                 Localized("Settings.Account.HealthReadOnlyTitle", "Connected · read only"),
@@ -267,6 +283,14 @@ public sealed partial class App
                 Localized("Settings.Account.HealthConnectedDetail",
                     "Readings and remote commands are authorized for this account."));
     }
+
+    /// <summary>The read grant decides: a write grant that outlived it shows nothing, so it
+    /// must not read as connected.</summary>
+    internal static SettingsAccountHealthState AccountHealthOf(bool hasRead, bool hasWrite, bool registered) =>
+        !hasRead ? SettingsAccountHealthState.SignInRequired
+        : !registered ? SettingsAccountHealthState.Unavailable
+        : hasWrite ? SettingsAccountHealthState.Connected
+        : SettingsAccountHealthState.ReadOnly;
 
     /// <summary>True only for a fresh sign-in this launch, when the one-time pass has not been recorded and
     /// no restored account already carried the reader through it. Never true for an upgrade launch.</summary>
@@ -397,9 +421,13 @@ public sealed partial class App
                 return;
             }
 
-            // One working account is enough to show a car; otherwise report the first problem.
             var working = restored.Any(entry => entry.Result == AccountConnection.Connected);
-            var outcome = working ? AccountConnection.Connected : restored[0].Result;
+            var selected = session?.SelectedScope();
+            if (RestoreOutcomeToPresent(restored, selected) is not { } reported)
+            {
+                return;
+            }
+
             Enqueue(() =>
             {
                 // Only a working restored account proves a signed-in reader. An expired or failed
@@ -412,7 +440,7 @@ public sealed partial class App
                     restoredAccountAtStartup = true;
                 }
 
-                PresentAccount(outcome, restored: true);
+                PresentAccount(reported.Result, restored: true, reported.Account.Provider);
             });
         }
         catch (Exception exception)
@@ -422,7 +450,57 @@ public sealed partial class App
         }
     }
 
-    private void PresentAccount(AccountConnection result, bool restored = false)
+    /// <summary>
+    /// What a restore says on the Now page. One working account is enough to show a car. With a
+    /// car already selected, only that car's own account may report a problem: another account's
+    /// failure belongs in Settings, never over a page that shows a different car.
+    /// </summary>
+    internal static (ConnectedAccount Account, AccountConnection Result)? RestoreOutcomeToPresent(
+        IReadOnlyList<(ConnectedAccount Account, AccountConnection Result)> restored, TripHistoryScope? selected)
+    {
+        if (restored.Count == 0)
+        {
+            return null;
+        }
+
+        foreach (var entry in restored)
+        {
+            if (entry.Result == AccountConnection.Connected)
+            {
+                return entry;
+            }
+        }
+
+        if (selected is null)
+        {
+            return restored[0];
+        }
+
+        foreach (var entry in restored)
+        {
+            if (string.Equals(entry.Account.Provider, selected.Provider, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(entry.Account.AccountId, selected.AccountId, StringComparison.Ordinal))
+            {
+                return entry;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The status of a Volvo discovery refused with 401 or 403, or null for anything else.</summary>
+    internal static int? VolvoRefusalStatus(Exception? failure, string? provider) =>
+        failure is VolvoDiscoveryException { StatusCode: 401 or 403 } refused
+        && (provider is null || string.Equals(
+            provider, ProviderRegistry.VolvoProviderName, StringComparison.OrdinalIgnoreCase))
+            ? refused.StatusCode
+            : null;
+
+    private string VolvoRefusalText(int status) => Localized("AccountVolvoAccessRefused",
+        "Volvo refused access (HTTP {0}). In the Volvo developer portal, check the application's API key and that its scopes are granted, then sign in again.",
+        status);
+
+    private void PresentAccount(AccountConnection result, bool restored = false, string? provider = null)
     {
         fileLog?.Info("signin", "account " + result);
         if (accounts?.LastFailure is { } failure && result != AccountConnection.Connected)
@@ -455,6 +533,12 @@ public sealed partial class App
                 NotifySessionExpired();
                 break;
             default:
+                if (VolvoRefusalStatus(accounts?.LastFailure, provider) is { } refused)
+                {
+                    ShowNowText(VolvoRefusalText(refused));
+                    break;
+                }
+
                 var status = (accounts?.LastFailure as PolestarProviderException)?.StatusCode
                     ?? (accounts?.LastFailure as VolvoDiscoveryException)?.StatusCode ?? 0;
                 ShowNowMessage("AccountCarsUnreadable",

@@ -97,8 +97,10 @@ public sealed partial class App
         }
 
         var sentence = Localized("PlanReadiness." + verdict.Code, PlanPage.FallbackReadiness(verdict.Code));
+        // Attention and partly-reported checks both follow the verdict; their labels differ
+        // ("needs attention" vs "partly reported"), so including Partial never overstates it.
         var attention = ReadinessTextOf(
-            checks.Where(check => check.Status == ReadinessStatus.Attention).ToArray());
+            checks.Where(check => check.Status is ReadinessStatus.Attention or ReadinessStatus.Partial).ToArray());
         return attention is null ? sentence : sentence + " · " + attention;
     }
 

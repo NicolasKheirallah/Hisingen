@@ -131,6 +131,26 @@ public sealed class LocalReleaseAuditTests
     }
 
     [TestMethod]
+    public void TrackedVolvoSecretSourceCsFails()
+    {
+        var inputs = Fixture().Set(
+            "Windows/src/Hisingen.App/GeneratedVolvoSecrets.cs",
+            "// generated\n");
+
+        AssertOnlyFailed(Run(inputs), LocalReleaseCheckNames.NoGeneratedSecrets, "GeneratedVolvoSecrets.cs");
+    }
+
+    [TestMethod]
+    public void TrackedPolestarSecretSourceCsFails()
+    {
+        var inputs = Fixture().Set(
+            "Windows/src/Hisingen.App/GeneratedPolestarSecrets.cs",
+            "// generated\n");
+
+        AssertOnlyFailed(Run(inputs), LocalReleaseCheckNames.NoGeneratedSecrets, "GeneratedPolestarSecrets.cs");
+    }
+
+    [TestMethod]
     public void PlaintextEnvValueInTrackedConfigFails()
     {
         var inputs = Fixture().Set("Windows/appsettings.json", "VOLVO_CLIENT_SECRET=hunter2\n");

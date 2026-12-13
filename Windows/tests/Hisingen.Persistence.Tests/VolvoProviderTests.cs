@@ -45,9 +45,14 @@ public sealed class VolvoProviderTests
             "modelYear": 2024,
             "fuelType": "ELECTRIC",
             "batteryCapacityKWH": 64.0,
+            "gearbox": "AUTOMATIC",
             "externalColours": [{ "name": "Fixture Blue" }],
             "specifications": { "enginePowerKw": 200 },
-            "descriptions": { "model": "EX30", "upholstery": "Fixture Textile" },
+            "descriptions": { "model": "EX30", "upholstery": "Fixture Textile", "steering": "LEFT" },
+            "images": {
+              "exteriorImageUrl": "https://images.example.invalid/exterior.jpg",
+              "interiorImageUrl": "https://images.example.invalid/interior.jpg"
+            },
             "capabilities": { "batteryChargeLevel": { "isSupported": true } }
           }
         }
@@ -202,6 +207,101 @@ public sealed class VolvoProviderTests
         Assert.AreEqual(0, provider.PendingSignInCount);
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(
             async () => await provider.CompleteSignIn(callback, signIn.Verifier));
+    }
+
+    [TestMethod]
+    public async Task AnExpiredRejectionForgetsThePendingSignInOnBothSides()
+    {
+        var transport = new FakeTransport();
+        var credentials = new InMemoryCredentialStore();
+        var lifecycle = new TokenLifecycle(new TokenLifecycle.Policy(_ => 300, TimeSpan.Zero));
+        var clock = Now;
+        var authority = new OAuthCallbackAuthority(() => clock);
+        var provider = new VolvoProvider(
+            transport, credentials, lifecycle, () => clock, fixtureMode: true, authority: authority);
+        var signIn = provider.BeginSignIn(Account, Redirect, VolvoScopes.CoreReadScopes);
+        Assert.AreEqual(1, provider.PendingSignInCount);
+
+        clock = clock.AddMinutes(11);
+        var failure = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            async () => await provider.CompleteSignIn(
+                $"{Redirect}?code=fixture-code&state={signIn.State}", signIn.Verifier));
+
+        StringAssert.Contains(failure.Message, "expired");
+        Assert.AreEqual(0, provider.PendingSignInCount);
+        Assert.IsFalse(provider.IsSignInPending(signIn.State));
+        Assert.AreEqual(0, PendingFlowMirrorCount(provider));
+        Assert.AreEqual(0, transport.Calls.Count);
+    }
+
+    [TestMethod]
+    public async Task AnExpiredFlowRejectedForAFragmentForgetsThePendingMirror()
+    {
+        // P3-2: the authority prunes the expired flow at Complete entry and then refuses the
+        // callback for its fragment, never reaching the expiry check. The mirror must follow
+        // the authority's eviction whatever the reason, or a retry would be answered from a
+        // stale mirror instead of the precise unknown-or-replayed-state.
+        var transport = new FakeTransport();
+        var credentials = new InMemoryCredentialStore();
+        var lifecycle = new TokenLifecycle(new TokenLifecycle.Policy(_ => 300, TimeSpan.Zero));
+        var clock = Now;
+        var authority = new OAuthCallbackAuthority(() => clock);
+        var provider = new VolvoProvider(
+            transport, credentials, lifecycle, () => clock, fixtureMode: true, authority: authority);
+        var signIn = provider.BeginSignIn(Account, Redirect, VolvoScopes.CoreReadScopes);
+
+        clock = clock.AddMinutes(11);
+        var failure = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            async () => await provider.CompleteSignIn(
+                $"{Redirect}?code=fixture-code&state={signIn.State}#fragment", signIn.Verifier));
+
+        StringAssert.Contains(failure.Message, "fragment");
+        Assert.AreEqual(0, provider.PendingSignInCount);
+        Assert.AreEqual(0, PendingFlowMirrorCount(provider));
+        Assert.AreEqual(0, transport.Calls.Count);
+
+        var retry = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            async () => await provider.CompleteSignIn(
+                $"{Redirect}?code=fixture-code&state={signIn.State}", signIn.Verifier));
+        StringAssert.Contains(retry.Message, "unknown-or-replayed-state");
+    }
+
+    [TestMethod]
+    public async Task ALiveFlowRejectedForAWrongVerifierKeepsTheMirrorForRetry()
+    {
+        var transport = new FakeTransport();
+        var credentials = new InMemoryCredentialStore();
+        var lifecycle = new TokenLifecycle(new TokenLifecycle.Policy(_ => 300, TimeSpan.Zero));
+        var clock = Now;
+        var authority = new OAuthCallbackAuthority(() => clock);
+        var provider = new VolvoProvider(
+            transport, credentials, lifecycle, () => clock, fixtureMode: true, authority: authority);
+        var signIn = provider.BeginSignIn(Account, Redirect, VolvoScopes.CoreReadScopes);
+
+        var failure = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            async () => await provider.CompleteSignIn(
+                $"{Redirect}?code=fixture-code&state={signIn.State}", "not-the-verifier"));
+
+        StringAssert.Contains(failure.Message, "pkce-mismatch");
+        Assert.IsTrue(provider.IsSignInPending(signIn.State));
+        Assert.AreEqual(1, PendingFlowMirrorCount(provider));
+
+        transport.Set("/oauth/token", new VolvoHttpResponse(200,
+            """{"access_token":"access","refresh_token":"refresh","expires_in":3600}"""));
+        await provider.CompleteSignIn(
+            $"{Redirect}?code=fixture-code&state={signIn.State}", signIn.Verifier);
+        Assert.AreEqual("refresh",
+            credentials.Read(new CredentialScope("volvo", Account, CredentialGrant.Read)));
+        Assert.AreEqual(0, PendingFlowMirrorCount(provider));
+    }
+
+    /// <summary>The pendingFlows mirror has no public count; read it to prove eviction.</summary>
+    private static int PendingFlowMirrorCount(VolvoProvider provider)
+    {
+        var field = typeof(VolvoProvider).GetField(
+            "pendingFlows", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        Assert.IsNotNull(field);
+        return ((System.Collections.IDictionary)field!.GetValue(provider)!).Count;
     }
 
     [TestMethod]
@@ -361,6 +461,12 @@ public sealed class VolvoProviderTests
         Assert.AreEqual(64d, vehicles[0].ReportedBatteryCapacityKwh);
         Assert.AreEqual("Fixture Blue", vehicles[0].ExteriorColour);
         Assert.AreEqual(200d, vehicles[0].EnginePowerKw);
+        Assert.AreEqual("AUTOMATIC", vehicles[0].Gearbox);
+        Assert.AreEqual("LEFT", vehicles[0].SteeringOrientation);
+        Assert.AreEqual("https://images.example.invalid/exterior.jpg",
+            vehicles[0].ExteriorImageUrl);
+        Assert.AreEqual("https://images.example.invalid/interior.jpg",
+            vehicles[0].InteriorImageUrl);
         Assert.AreEqual(VolvoCapabilityStatus.Supported,
             vehicles[0].CapabilityStatus("batteryChargeLevel"));
         Assert.AreEqual(VolvoCapabilityStatus.Unknown,
@@ -384,6 +490,30 @@ public sealed class VolvoProviderTests
         Assert.AreEqual(VolvoDrivetrainKind.Unknown, vehicles[4].Drivetrain.Kind);
         Assert.AreEqual("Concept Recharge X", vehicles[4].Model);
         Assert.AreEqual(VolvoCapabilityStatus.Unknown, vehicles[4].CapabilityStatus("chargingStatus"));
+    }
+
+    [TestMethod]
+    public async Task VolvoAdapterCarriesFuelGearboxSteeringAndHttpsImagesIntoTheFactoryBuild()
+    {
+        var provider = NewProvider(out var transport, out _, out _);
+        transport.Set("/vehicles", Ok(VehicleListJson));
+        transport.Set("/vehicles/YV1FIXTURE0000001", Ok(BevDetailsJson));
+        transport.Set("/vehicles/YV1FIXTURE0000002", Ok(PhevDetailsJson));
+        transport.Set("/vehicles/YV1FIXTURE0000003", Ok(IceDetailsJson));
+        transport.Set("/vehicles/YV1FIXTURE0000004", Ok(PartialDetailsJson));
+        transport.Set("/vehicles/YV1FIXTURE0000005", Ok(UnknownDetailsJson));
+        var adapter = new VolvoProviderAdapter(provider);
+
+        var cars = await adapter.DiscoverAsync(Account, default);
+
+        var bev = cars.Single(car => car.Vin == FixtureVin);
+        Assert.AreEqual("ELECTRIC", bev.Build!.FuelType);
+        Assert.AreEqual("AUTOMATIC", bev.Build.Gearbox);
+        Assert.AreEqual("LEFT", bev.Build.SteeringOrientation);
+        Assert.AreEqual("https://images.example.invalid/exterior.jpg",
+            bev.ExteriorImageUri!.AbsoluteUri);
+        Assert.AreEqual("https://images.example.invalid/interior.jpg",
+            bev.InteriorImageUri!.AbsoluteUri);
     }
 
     [TestMethod]
@@ -725,6 +855,146 @@ public sealed class VolvoProviderTests
     }
 
     [TestMethod]
+    public async Task AvailabilityReasonRidesTheSnapshotAlongsideTheBool()
+    {
+        var provider = NewProvider(out var transport, out _, out _);
+        transport.Set("/energy", Ok(EnergyJson));
+        transport.Set("/status", Ok(RealAvailabilityJson));
+
+        var read = await provider.ReadTelemetryDetailedAsync(
+            new VolvoRequestScope(Account, FixtureVin));
+
+        Assert.AreEqual(false, read.Availability);
+        Assert.AreEqual("POWER_SAVING_MODE", read.AvailabilityReason);
+        Assert.AreEqual(0d, read.Snapshot.Values[NowTelemetry.VehicleAvailable]);
+        Assert.AreEqual("POWER_SAVING_MODE",
+            read.Snapshot.Reasons[NowTelemetry.AvailabilityStatusField]);
+        Assert.AreEqual("POWER_SAVING_MODE", NowTelemetry.AvailabilityReason(read.Snapshot));
+        Assert.IsNotNull(read.Snapshot.Values[NowTelemetry.AvailabilityReportedAt]);
+    }
+
+    [TestMethod]
+    public async Task AvailabilityReasonAbsentUnknownUnspecifiedAndErrorStateKeepTheBool()
+    {
+        var provider = NewProvider(out var transport, out _, out _);
+        transport.Set("/energy", Ok(EnergyJson));
+
+        transport.Set("/status", Ok("""
+            { "data": { "availabilityStatus": { "value": "UNAVAILABLE" } } }
+            """));
+        var absent = await provider.ReadTelemetryDetailedAsync(
+            new VolvoRequestScope(Account, FixtureVin));
+        Assert.AreEqual(false, absent.Availability);
+        Assert.IsNull(absent.AvailabilityReason);
+        Assert.AreEqual(0d, absent.Snapshot.Values[NowTelemetry.VehicleAvailable]);
+        Assert.IsFalse(absent.Snapshot.Reasons.ContainsKey(NowTelemetry.AvailabilityStatusField));
+
+        transport.Set("/status", Ok("""
+            { "data": { "availabilityStatus": { "value": "UNAVAILABLE", "unavailableReason": "SOME_FUTURE_REASON" } } }
+            """));
+        var unknown = await provider.ReadTelemetryDetailedAsync(
+            new VolvoRequestScope(Account, FixtureVin));
+        Assert.AreEqual(false, unknown.Availability);
+        Assert.AreEqual("SOME_FUTURE_REASON", unknown.AvailabilityReason);
+
+        transport.Set("/status", Ok("""
+            { "data": { "availabilityStatus": { "value": "UNAVAILABLE", "unavailableReason": "UNSPECIFIED" } } }
+            """));
+        var unspecified = await provider.ReadTelemetryDetailedAsync(
+            new VolvoRequestScope(Account, FixtureVin));
+        Assert.AreEqual(false, unspecified.Availability);
+        Assert.IsNull(unspecified.AvailabilityReason);
+
+        // An error-state field's code describes a failed read, not why the car is
+        // unavailable, so macOS suppresses it as an availability reason.
+        transport.Set("/status", Ok("""
+            { "data": { "availabilityStatus": { "value": "UNAVAILABLE", "status": "ERROR", "code": "PROPERTY_NOT_FOUND", "unavailableReason": "POWER_SAVING_MODE" } } }
+            """));
+        var errorState = await provider.ReadTelemetryDetailedAsync(
+            new VolvoRequestScope(Account, FixtureVin));
+        Assert.AreEqual(false, errorState.Availability);
+        Assert.IsNull(errorState.AvailabilityReason);
+
+        transport.Set("/status", Ok("""
+            { "data": { "availabilityStatus": { "value": "UNAVAILABLE", "unavailableReason": "<script>alert(1)</script>" } } }
+            """));
+        var unsanitized = await provider.ReadTelemetryDetailedAsync(
+            new VolvoRequestScope(Account, FixtureVin));
+        Assert.AreEqual(false, unsanitized.Availability);
+        Assert.IsNull(unsanitized.AvailabilityReason);
+
+        transport.Set("/status", Ok(StatusJson));
+        var available = await provider.ReadTelemetryDetailedAsync(
+            new VolvoRequestScope(Account, FixtureVin));
+        Assert.AreEqual(true, available.Availability);
+        Assert.IsNull(available.AvailabilityReason);
+        Assert.AreEqual(1d, available.Snapshot.Values[NowTelemetry.VehicleAvailable]);
+        Assert.AreEqual(0, available.Snapshot.Reasons.Count);
+    }
+
+    [TestMethod]
+    public async Task DegradedWrappedFieldsCarryTheirReasonCodesWithoutInventingValues()
+    {
+        var provider = NewProvider(out var transport, out _, out _);
+        transport.Set("/energy", Ok("""
+            {
+              "data": {
+                "batteryChargeLevel": { "status": "ERROR", "code": "PROPERTY_NOT_FOUND" },
+                "electricRange": { "value": 210, "unit": "km", "status": "OK" },
+                "chargingStatus": { "value": "CHARGING", "status": "OK" },
+                "chargingPower": { "status": "ERROR", "code": "IGNORED_CODE", "unavailableReason": "POWER_SAVING_MODE" },
+                "chargingCurrentLimit": { "value": 16.0, "unit": "ampere", "status": "OK" },
+                "targetBatteryChargeLevel": { "value": 90, "unit": "percentage", "status": "OK" },
+                "estimatedChargingTimeToTargetBatteryChargeLevel": { "value": 95, "unit": "minutes", "status": "OK" }
+              }
+            }
+            """));
+        transport.Set("/status", Ok("""
+            {
+              "data": {
+                "availabilityStatus": { "value": true, "status": "OK" },
+                "odometer": { "status": "ERROR", "code": "PROPERTY_NOT_SUPPORTED" },
+                "fuelLevelPercent": { "value": 42.0, "unit": "percentage", "status": "OK" },
+                "speed": { "value": 10, "unit": "km/h", "status": "OK" }
+              }
+            }
+            """));
+
+        var read = await provider.ReadTelemetryDetailedAsync(
+            new VolvoRequestScope(Account, FixtureVin));
+
+        Assert.AreEqual(VolvoTelemetryCompleteness.Partial, read.Completeness);
+        Assert.IsNull(read.Snapshot.Values[VolvoProvider.BatteryChargeLevelKey]);
+        Assert.IsNull(read.Snapshot.Values[VolvoProvider.ChargingPowerKey]);
+        Assert.IsNull(read.Snapshot.Values[VolvoProvider.OdometerKey]);
+        Assert.AreEqual("PROPERTY_NOT_FOUND", read.Snapshot.Reasons["batteryChargeLevel"]);
+        Assert.AreEqual("POWER_SAVING_MODE", read.Snapshot.Reasons["chargingPower"]);
+        Assert.AreEqual("PROPERTY_NOT_SUPPORTED", read.Snapshot.Reasons["odometer"]);
+        Assert.AreEqual(3, read.Snapshot.Reasons.Count);
+        Assert.AreEqual(210d, read.Snapshot.Values[VolvoProvider.ElectricRangeKey]);
+    }
+
+    [TestMethod]
+    public async Task HealthyFieldsCarryNoReasonsAndUntokenisedReasonsAreDropped()
+    {
+        var provider = NewProvider(out var transport, out _, out _);
+        transport.Set("/energy", Ok(EnergyJson));
+        transport.Set("/status", Ok(StatusJson));
+
+        var healthy = await provider.ReadTelemetryDetailedAsync(
+            new VolvoRequestScope(Account, FixtureVin));
+        Assert.AreEqual(0, healthy.Snapshot.Reasons.Count);
+        Assert.AreEqual(true, healthy.Availability);
+
+        transport.Set("/energy", Ok(PartialEnergyJson));
+        var read = await provider.ReadTelemetryDetailedAsync(
+            new VolvoRequestScope(Account, FixtureVin));
+        Assert.IsNull(read.Snapshot.Values[VolvoProvider.BatteryChargeLevelKey]);
+        Assert.IsFalse(read.Snapshot.Reasons.ContainsKey("batteryChargeLevel"),
+            "\"not reporting\" is free text, not a reason token, so it is not carried.");
+    }
+
+    [TestMethod]
     public async Task AnErroredFieldAndAMissingFieldMakeTelemetryPartialWithoutInventingValues()
     {
         var provider = NewProvider(out var transport, out _, out _);
@@ -790,6 +1060,173 @@ public sealed class VolvoProviderTests
         Assert.IsNull(store.Read(write));
         Assert.IsNull(lifecycle.AccessToken);
         Assert.IsNull(lifecycle.RefreshToken);
+    }
+
+    [TestMethod]
+    public async Task ExpiredTokenOnRefreshPurgesTheStoredReadGrant()
+    {
+        var provider = NewProvider(out var transport, out var credentials, out _);
+        var readSlot = new CredentialScope("volvo", Account, CredentialGrant.Read);
+        credentials.Write(readSlot, "fixture-refresh-token-not-real");
+        transport.Set("/oauth/token", new VolvoHttpResponse(400, """{"error":"expired_token"}"""));
+
+        await Assert.ThrowsExactlyAsync<VolvoSignInRequiredException>(() =>
+            provider.ReadTelemetryDetailedAsync(new VolvoRequestScope(Account, FixtureVin)));
+
+        Assert.IsNull(credentials.Read(readSlot),
+            "expired_token is a dead grant, like invalid_grant, and must purge the stored token.");
+    }
+
+    [TestMethod]
+    public async Task InvalidGrantOnRefreshStillPurgesTheStoredReadGrant()
+    {
+        var provider = NewProvider(out var transport, out var credentials, out _);
+        var readSlot = new CredentialScope("volvo", Account, CredentialGrant.Read);
+        credentials.Write(readSlot, "fixture-refresh-token-not-real");
+        transport.Set("/oauth/token", new VolvoHttpResponse(400, """{"error":"invalid_grant"}"""));
+
+        await Assert.ThrowsExactlyAsync<VolvoSignInRequiredException>(() =>
+            provider.ReadTelemetryDetailedAsync(new VolvoRequestScope(Account, FixtureVin)));
+
+        Assert.IsNull(credentials.Read(readSlot));
+    }
+
+    [TestMethod]
+    public async Task TemporarilyUnavailableOnRefreshKeepsTheStoredReadGrant()
+    {
+        var provider = NewProvider(out var transport, out var credentials, out _);
+        var readSlot = new CredentialScope("volvo", Account, CredentialGrant.Read);
+        credentials.Write(readSlot, "fixture-refresh-token-not-real");
+        transport.Set("/oauth/token",
+            new VolvoHttpResponse(400, """{"error":"temporarily_unavailable"}"""));
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            provider.ReadTelemetryDetailedAsync(new VolvoRequestScope(Account, FixtureVin)));
+
+        Assert.IsNotNull(credentials.Read(readSlot),
+            "A transient token error is not a dead grant and must not purge the stored token.");
+    }
+
+    [TestMethod]
+    public async Task ServerErrorOnRefreshKeepsTheStoredReadGrant()
+    {
+        var provider = NewProvider(out var transport, out var credentials, out _);
+        var readSlot = new CredentialScope("volvo", Account, CredentialGrant.Read);
+        credentials.Write(readSlot, "fixture-refresh-token-not-real");
+        transport.Set("/oauth/token",
+            new VolvoHttpResponse(503, """{"error":"temporarily_unavailable"}""", null, "server_error"));
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            provider.ReadTelemetryDetailedAsync(new VolvoRequestScope(Account, FixtureVin)));
+
+        Assert.IsNotNull(credentials.Read(readSlot));
+    }
+
+    [TestMethod]
+    public async Task ErrorDescriptionMentioningExpiredTokenDoesNotPurgeTheStoredReadGrant()
+    {
+        var reports = new List<Exception>();
+        var provider = NewProvider(out var transport, out var credentials, out _, reports.Add);
+        var readSlot = new CredentialScope("volvo", Account, CredentialGrant.Read);
+        credentials.Write(readSlot, "fixture-refresh-token-not-real");
+        transport.Set("/oauth/token", new VolvoHttpResponse(400,
+            """{"error":"temporarily_unavailable","error_description":"expired_token mentioned here"}"""));
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            provider.ReadTelemetryDetailedAsync(new VolvoRequestScope(Account, FixtureVin)));
+
+        Assert.IsNotNull(credentials.Read(readSlot),
+            "Only the OAuth error field decides a dead grant; a substring in the description must not purge.");
+        Assert.AreEqual(0, reports.Count);
+    }
+
+    [TestMethod]
+    public async Task MalformedTokenErrorBodyDoesNotPurgeTheStoredReadGrant()
+    {
+        var reports = new List<Exception>();
+        var provider = NewProvider(out var transport, out var credentials, out _, reports.Add);
+        var readSlot = new CredentialScope("volvo", Account, CredentialGrant.Read);
+        credentials.Write(readSlot, "fixture-refresh-token-not-real");
+        transport.Set("/oauth/token", new VolvoHttpResponse(400, "not json: expired_token"));
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            provider.ReadTelemetryDetailedAsync(new VolvoRequestScope(Account, FixtureVin)));
+
+        Assert.IsNotNull(credentials.Read(readSlot),
+            "An unparseable body carries no field-exact dead-grant code and must not purge.");
+        Assert.AreEqual(0, reports.Count);
+    }
+
+    [TestMethod]
+    public async Task ExpiredTokenPurgeReportsTheOAuthCodeOnly()
+    {
+        var reports = new List<Exception>();
+        var provider = NewProvider(out var transport, out var credentials, out _, reports.Add);
+        var readSlot = new CredentialScope("volvo", Account, CredentialGrant.Read);
+        credentials.Write(readSlot, "fixture-refresh-token-not-real");
+        transport.Set("/oauth/token", new VolvoHttpResponse(400,
+            """{"error":"expired_token","error_description":"secret-body-marker"}"""));
+
+        await Assert.ThrowsExactlyAsync<VolvoSignInRequiredException>(() =>
+            provider.ReadTelemetryDetailedAsync(new VolvoRequestScope(Account, FixtureVin)));
+
+        Assert.IsNull(credentials.Read(readSlot));
+        Assert.AreEqual(1, reports.Count);
+        StringAssert.Contains(reports[0].Message, "volvo-dead-grant");
+        StringAssert.Contains(reports[0].Message, "oauth:expired_token");
+        Assert.IsFalse(
+            reports[0].Message.Contains("fixture-refresh-token-not-real", StringComparison.Ordinal),
+            "The purge report must never carry the stored token value.");
+        Assert.IsFalse(
+            reports[0].Message.Contains("secret-body-marker", StringComparison.Ordinal),
+            "The purge report must never carry the error body beyond the validated code.");
+    }
+
+    [TestMethod]
+    public async Task ExpiredTokenPurgeStillThrowsSignInRequiredWhenTheReportCallbackThrows()
+    {
+        var provider = NewProvider(out var transport, out var credentials, out _,
+            _ => throw new InvalidOperationException("Diagnostic sink failed."));
+        var readSlot = new CredentialScope("volvo", Account, CredentialGrant.Read);
+        credentials.Write(readSlot, "fixture-refresh-token-not-real");
+        transport.Set("/oauth/token", new VolvoHttpResponse(400, """{"error":"expired_token"}"""));
+
+        await Assert.ThrowsExactlyAsync<VolvoSignInRequiredException>(() =>
+            provider.ReadTelemetryDetailedAsync(new VolvoRequestScope(Account, FixtureVin)));
+
+        Assert.IsNull(credentials.Read(readSlot));
+    }
+
+    [TestMethod]
+    public async Task AReadOnlyVolvoSignInDiscoversAndSendsClimateWithoutACommandGrant()
+    {
+        var provider = NewProvider(out var transport, out var store, out _);
+        await SignInAsync(provider, transport);
+        Assert.IsNull(store.Read(new CredentialScope("volvo", Account, CredentialGrant.Write)));
+
+        transport.Set("/command-list", Ok("""
+            {"data":[{"command":"climatization-start"},{"command":"lock"}]}
+            """));
+        var commands = await provider.DiscoverAuthorizedCommandsAsync(
+            new VolvoRequestScope(Account, FixtureVin));
+        CollectionAssert.AreEquivalent(
+            new[] { CommandCase.StartClimate },
+            commands.ToArray(),
+            "Climate rides the standard read scope; lock needs its restricted grant.");
+
+        transport.Set("/command/climatization-start", Ok("""{"data":{"invokeStatus":"COMPLETED"}}"""));
+        transport.Set("/command/lock", Ok("""{"data":{"invokeStatus":"COMPLETED"}}"""));
+        var sink = provider.CreateCommandSink();
+        var scope = new TripHistoryScope("volvo", Account, FixtureVin);
+        var climate = await sink.SendAsync(CommandCase.StartClimate, scope,
+            new Dictionary<string, string>(), CredentialGrant.Read, CancellationToken.None);
+        var locked = await sink.SendAsync(CommandCase.Lock, scope,
+            new Dictionary<string, string>(), CredentialGrant.Read, CancellationToken.None);
+
+        Assert.IsTrue(climate.Accepted);
+        Assert.IsFalse(locked.Accepted,
+            "A restricted lock scope still needs the command grant.");
+        StringAssert.Contains(locked.Error!, "write_grant_required");
     }
 
     [TestMethod]
@@ -939,12 +1376,14 @@ public sealed class VolvoProviderTests
     }
 
     private static VolvoProvider NewProvider(
-        out FakeTransport transport, out InMemoryCredentialStore credentials, out TokenLifecycle lifecycle)
+        out FakeTransport transport, out InMemoryCredentialStore credentials, out TokenLifecycle lifecycle,
+        Action<Exception>? report = null)
     {
         transport = new FakeTransport();
         credentials = new InMemoryCredentialStore();
         lifecycle = new TokenLifecycle(new TokenLifecycle.Policy(_ => 300, TimeSpan.Zero));
-        return new VolvoProvider(transport, credentials, lifecycle, () => Now, fixtureMode: true);
+        return new VolvoProvider(transport, credentials, lifecycle, () => Now, fixtureMode: true,
+            report: report);
     }
 
     private static async Task<(VolvoSignInRequest SignIn, VolvoAccount Account)> SignInAsync(

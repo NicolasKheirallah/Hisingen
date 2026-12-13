@@ -102,6 +102,13 @@ public sealed class VehicleSessionHost
     private readonly Func<DateTimeOffset> now;
     private readonly IProtectedCredentialStore? credentials;
     private readonly Func<string, string, bool>? restoreGate;
+    private readonly Func<TripHistoryScope, IReadOnlyList<PlannerPriceSlot>>? priceSlots;
+    private readonly HistoricalSpotBackfill? historicalBackfill;
+    private readonly object retentionGate = new();
+    // UTC ticks of the last completed retention pass (0 = never). Volatile so the
+    // ApplyRetention fast path can read it outside retentionGate; the locked recheck
+    // below stays authoritative when two refreshes race past the fast path together.
+    private long lastRetentionAtTicks;
 
     public VehicleSessionHost(
         ProviderRegistry providers,
@@ -113,7 +120,10 @@ public sealed class VehicleSessionHost
         CommandReceiptStore receipts,
         Func<DateTimeOffset>? now = null,
         IProtectedCredentialStore? credentials = null,
-        Func<string, string, bool>? restoreGate = null)
+        Func<string, string, bool>? restoreGate = null,
+        Func<TripHistoryScope, IReadOnlyList<PlannerPriceSlot>>? priceSlots = null,
+        Func<DateTimeOffset, DateTimeOffset, CancellationToken, Task<IReadOnlyList<PlannerPriceSlot>>>?
+            historicalPriceSlots = null)
     {
         this.providers = providers ?? throw new ArgumentNullException(nameof(providers));
         this.recorder = recorder ?? throw new ArgumentNullException(nameof(recorder));
@@ -125,6 +135,9 @@ public sealed class VehicleSessionHost
         this.now = now ?? (() => DateTimeOffset.UtcNow);
         this.credentials = credentials;
         this.restoreGate = restoreGate;
+        this.priceSlots = priceSlots;
+        historicalBackfill = historicalPriceSlots is null
+            ? null : new HistoricalSpotBackfill(history, historicalPriceSlots, now);
         ResumeInterruptedErases(history.ResumePendingErases);
         ResumeInterruptedErases(trips.ResumePendingErases);
     }
@@ -183,6 +196,21 @@ public sealed class VehicleSessionHost
         if (usable && refresh is not null)
         {
             recorded = recorder.Record(refresh, snapshot!.Value);
+            if (recorded && preferences.Get(PreferenceKeys.StoreChargingHistory))
+            {
+                if (priceSlots?.Invoke(scope) is { Count: > 0 } prices)
+                {
+                    history.BackfillSpotCosts(scope, prices);
+                }
+
+                // The current series only covers today and tomorrow. Old sessions are filled
+                // from a provider-supplied historical range at most every six hours.
+                if (historicalBackfill is not null)
+                {
+                    await historicalBackfill.RunAsync(scope, cancellationToken: cancellationToken)
+                        .ConfigureAwait(false);
+                }
+            }
         }
 
         return new SessionRefreshResult(
@@ -204,28 +232,61 @@ public sealed class VehicleSessionHost
     /// </summary>
     public void ApplyRetention()
     {
-        var at = now();
-        var prunedKinds = Enum.GetValues<HistoryKind>()
-            .Where(kind => kind is not (HistoryKind.Fuel or HistoryKind.Maintenance
-                or HistoryKind.HiddenTrip or HistoryKind.Cache))
-            .ToArray();
-        var tripCutoff = at - TimeSpan.FromDays(retention.LocationHorizonDays);
-
-        var scopes = new HashSet<TripHistoryScope>(providers.Fleet.Vehicles.Select(vehicle => vehicle.Scope));
-        if (providers.SelectedScope is { } selected)
+        // Retention horizons are measured in days, but this runs after every refresh on the
+        // caller's thread: ~16 kinds x scopes of DELETEs apiece. Once an hour is ample; a
+        // failed pass leaves the timestamp unset so the next refresh retries instead.
+        // Double-checked gate: the volatile fast path keeps the hourly no-op off the lock,
+        // and the recheck under retentionGate stops two refreshes that both passed the
+        // fast path from pruning twice.
+        if (RetentionIsFresh(now()))
         {
-            scopes.Add(selected);
+            return;
         }
 
-        foreach (var scope in scopes)
+        lock (retentionGate)
         {
-            foreach (var kind in prunedKinds)
+            var at = now();
+            if (RetentionIsFresh(at))
             {
-                history.Prune(scope, kind, at - TimeSpan.FromDays(retention.PruneHorizonDays(kind)));
+                return;
             }
 
-            trips.Prune(scope, tripCutoff);
+            var prunedKinds = Enum.GetValues<HistoryKind>()
+                .Where(kind => kind is not (HistoryKind.Fuel or HistoryKind.Maintenance
+                    or HistoryKind.HiddenTrip or HistoryKind.Cache))
+                .ToArray();
+            var tripCutoff = at - TimeSpan.FromDays(retention.LocationHorizonDays);
+
+            var scopes = new HashSet<TripHistoryScope>(providers.Fleet.Vehicles.Select(vehicle => vehicle.Scope));
+            if (providers.SelectedScope is { } selected)
+            {
+                scopes.Add(selected);
+            }
+
+            foreach (var scope in scopes)
+            {
+                foreach (var kind in prunedKinds)
+                {
+                    history.Prune(scope, kind, at - TimeSpan.FromDays(retention.PruneHorizonDays(kind)));
+                }
+
+                trips.Prune(scope, tripCutoff);
+            }
+
+            Volatile.Write(ref lastRetentionAtTicks, at.UtcTicks);
         }
+    }
+
+    private bool RetentionIsFresh(DateTimeOffset at)
+    {
+        var ticks = Volatile.Read(ref lastRetentionAtTicks);
+        if (ticks == 0)
+        {
+            return false;
+        }
+
+        var last = new DateTimeOffset(ticks, TimeSpan.Zero);
+        return at >= last && at - last < TimeSpan.FromHours(1);
     }
 
     /// <summary>

@@ -274,7 +274,6 @@ public sealed class NotificationParityTests
         policy.ChargerConnection = false;
         policy.ClimateChanges = false;
         policy.DailySummary = false;
-        policy.UsageConvenience = false;
         policy.PriceThreshold = false;
     }
 }

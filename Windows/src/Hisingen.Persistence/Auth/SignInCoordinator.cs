@@ -66,6 +66,7 @@ public sealed class SignInCoordinator
     private readonly PreferencesStore? preferences;
     private readonly AsyncTokenExchange exchange;
     private readonly Func<Exception, bool> isDeadGrant;
+    private readonly Action<Exception>? report;
     private readonly Dictionary<string, SignInSession> sessions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, long> sessionGenerations = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Provider, string AccountId, CredentialGrant Grant), long>
@@ -84,14 +85,15 @@ public sealed class SignInCoordinator
         TripHistoryStore? recorder = null,
         PreferencesStore? preferences = null,
         TokenExchange? exchange = null,
-        Func<Exception, bool>? isDeadGrant = null)
+        Func<Exception, bool>? isDeadGrant = null,
+        Action<Exception>? report = null)
         : this(authority, credentials, now, recorder, preferences,
             (code, verifier, grant, cancellationToken) =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 return Task.FromResult((exchange ?? ExchangeWithoutTransport)(code, verifier, grant));
             },
-            isDeadGrant, true)
+            isDeadGrant, true, report)
     {
     }
 
@@ -102,8 +104,9 @@ public sealed class SignInCoordinator
         AsyncTokenExchange exchange,
         TripHistoryStore? recorder = null,
         PreferencesStore? preferences = null,
-        Func<Exception, bool>? isDeadGrant = null)
-        : this(authority, credentials, now, recorder, preferences, exchange, isDeadGrant, true)
+        Func<Exception, bool>? isDeadGrant = null,
+        Action<Exception>? report = null)
+        : this(authority, credentials, now, recorder, preferences, exchange, isDeadGrant, true, report)
     {
     }
 
@@ -115,7 +118,8 @@ public sealed class SignInCoordinator
         PreferencesStore? preferences,
         AsyncTokenExchange exchange,
         Func<Exception, bool>? isDeadGrant,
-        bool _)
+        bool _,
+        Action<Exception>? report = null)
     {
         ArgumentNullException.ThrowIfNull(authority);
         ArgumentNullException.ThrowIfNull(credentials);
@@ -131,6 +135,7 @@ public sealed class SignInCoordinator
         // The provider supplies its own dead-grant vocabulary; default to none when the caller
         // has no transport to classify a refresh failure.
         this.isDeadGrant = isDeadGrant ?? (_ => false);
+        this.report = report;
     }
 
     /// <summary>
@@ -302,7 +307,7 @@ public sealed class SignInCoordinator
             if (!lifecycles.TryGetValue(key, out var lifecycle))
             {
                 lifecycle = TokenLifecycle.ForProtectedStore(
-                    LifecyclePolicy, credentials, scope, isDeadGrant);
+                    LifecyclePolicy, credentials, scope, isDeadGrant, report: report);
                 lifecycles[key] = lifecycle;
             }
 

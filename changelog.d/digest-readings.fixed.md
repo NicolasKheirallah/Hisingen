@@ -1,1 +1,0 @@
-- **Daily summaries check range and battery freshness separately.** A recent battery reading no longer makes an old range look current. Missing warning coverage is marked as unreported.

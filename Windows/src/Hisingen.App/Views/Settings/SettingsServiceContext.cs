@@ -127,7 +127,9 @@ public enum SettingsBackupAction
 {
     ExportLocalBackup,
     RestoreLocalBackup,
-    ImportMacHistory
+    ImportMacHistory,
+    Vacuum,
+    Checkpoint
 }
 
 /// <summary>One backup or restore request. The file path is chosen by the panel; the host owns
@@ -148,9 +150,27 @@ public sealed class DataWipeArgs : EventArgs
     public TaskCompletionSource<SettingsActionResult>? Completion { get; init; }
 }
 
+public enum SettingsHistoryDataset
+{
+    Trips,
+    ChargingSessions,
+    Telemetry,
+    ChargingSamples,
+    BatteryHealth,
+    AirQuality,
+    TyrePressure,
+    Warnings,
+    Connectivity,
+    CabinClimate,
+    Fuel,
+    Maintenance,
+    Activity
+}
+
 public sealed class HistoryExportArgs : EventArgs
 {
     public required Hisingen.Persistence.Export.HistoryExportFormat Format { get; init; }
+    public SettingsHistoryDataset? Dataset { get; init; }
     public bool IncludePreciseLocation { get; init; }
     public TripHistoryScope? Scope { get; init; }
     public TaskCompletionSource<string?>? Completion { get; init; }
@@ -220,8 +240,17 @@ public sealed class SettingsServiceContext
     /// <summary>Optional host-owned rule store. A default local store is used when absent.</summary>
     public AutomationRuleStore? AutomationRules { get; set; }
 
+    /// <summary>
+    /// Host-owned live readiness for a saved rule. Supplying it lets the editor name a missing
+    /// capability, write grant or live authorization instead of only checking saved switches.
+    /// </summary>
+    public Func<AutomationRule, AutomationRuleReadiness>? AutomationReadiness { get; set; }
+
     /// <summary>Short, pre-formatted database statistics supplied by the host.</summary>
     public IReadOnlyList<string> DatabaseStatistics { get; set; } = [];
+
+    /// <summary>Reads live file/page/row statistics when the panel opens or is refreshed.</summary>
+    public Func<IReadOnlyList<string>>? DatabaseStatisticsSource { get; set; }
 
     /// <summary>Redacted API log lines supplied by the host for the inspector.</summary>
     public IReadOnlyList<string> ApiLogEntries { get; set; } = [];

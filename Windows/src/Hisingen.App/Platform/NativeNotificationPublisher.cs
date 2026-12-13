@@ -36,12 +36,28 @@ internal sealed class NativeNotificationPublisher : IDisposable
     private static readonly TimeSpan DeferredLifetime = TimeSpan.FromHours(24);
     private const int MaximumDeferred = 20;
 
+    // Confirmed activations use the claim store's 7-day horizon rather than the deferred
+    // queue's 24 hours: a posted banner can sit unread in the Action Center long after a
+    // queued banner would have expired, and the durable once-per-day claim for that same
+    // banner lives for 7 days (NotificationClaimLimits.Retention), so a click inside that
+    // window still resolves its confirmed deep link while older clicks fall back to the
+    // generic destination arguments the payload already carries. The 128-entry cap bounds
+    // memory in a busy process regardless, FIFO-evicting the oldest confirmed activations
+    // (the newest banners, which are the ones a reader actually clicks, are always kept).
+    internal static readonly TimeSpan ConfirmedActivationLifetime = TimeSpan.FromDays(7);
+    internal const int MaximumConfirmedActivations = 128;
+
     private readonly Func<NotificationPolicy> settings;
     private readonly NotificationPublishPolicy policy;
     private readonly Func<DateTimeOffset> clock;
     private readonly Func<nint> windowHandle;
     private readonly NotificationWarningBadgeService warningBadge = new();
-    private readonly ConcurrentDictionary<string, ActivationRequest> confirmedActivations = new(StringComparer.Ordinal);
+
+    // Inserts and pruning happen in Post, under `gate` like every other publish path, so the
+    // count/order decisions in PruneConfirmedActivations are serialized. The map stays a
+    // ConcurrentDictionary because the two removals outside the gate (an SDK invocation
+    // racing a post, and Dispose's Clear) are atomic TryRemove/Clear calls that need no lock.
+    private readonly ConcurrentDictionary<string, ConfirmedActivation> confirmedActivations = new(StringComparer.Ordinal);
 
     // Everything below the sequence counter is guarded by `gate`: publishes come from refresh
     // threads, while the retry timer and the SDK's activation callback run on their own threads.
@@ -58,6 +74,13 @@ internal sealed class NativeNotificationPublisher : IDisposable
     private static string NotificationIdentifier(string key, string fallback) => key;
 
     private sealed record DeferredBanner(NotificationDraft Draft, string DeepLink, bool Confirmed, DateTimeOffset QueuedAt);
+
+    /// <summary>
+    /// One posted confirmed banner's typed activation, its enqueue time on the injected clock,
+    /// and the post sequence that produced its tag (the FIFO ordering key for cap eviction,
+    /// independent of clock resolution or skew).
+    /// </summary>
+    internal sealed record ConfirmedActivation(ActivationRequest Request, DateTimeOffset QueuedAt, long Sequence);
 
     public NativeNotificationPublisher(
         Func<NotificationPolicy> settings,
@@ -217,6 +240,35 @@ internal sealed class NativeNotificationPublisher : IDisposable
     }
 
     /// <summary>
+    /// The planner's tomorrow-prices notice follows the shared snapshot, which already folds in
+    /// the dedicated opt-in, the master switch and the Notifications feature gate. The caller
+    /// switches passed here may only narrow that snapshot flag further, never widen it.
+    /// </summary>
+    public PublishDecision PublishPlannerPrices(
+        NotificationDraft draft, bool enabled, bool masterEnabled)
+    {
+        lock (gate)
+        {
+            ThrowIfDisposed();
+            var now = clock();
+            var currentSettings = settings();
+            // The snapshot's flag already folds in the dedicated toggle, the raw master switch
+            // and the Notifications feature gate, so the caller's switches may only narrow it,
+            // never resurrect a family the snapshot turned off (feature or master off).
+            currentSettings.PlannerPricesPublished =
+                currentSettings.PlannerPricesPublished && enabled && masterEnabled;
+            var decision = Evaluate(draft, string.Empty, confirmed: false, now, currentSettings);
+            if (decision.Status == ActivationStatus.Deferred)
+            {
+                Defer(new DeferredBanner(draft, string.Empty, Confirmed: false, now));
+                return decision;
+            }
+
+            return Post(draft, decision, currentSettings);
+        }
+    }
+
+    /// <summary>
     /// Starts a new offline episode for a vehicle. Call it after a refresh succeeds, so the next
     /// outage posts its banner once instead of being silenced by the previous one. A successful
     /// refresh also clears that car's contribution to the warning badge; a still-active warning
@@ -300,8 +352,12 @@ internal sealed class NativeNotificationPublisher : IDisposable
     }
 
     private PublishDecision Evaluate(NotificationDraft draft, string deepLink, bool confirmed, DateTimeOffset now,
-        NotificationPolicy currentSettings) =>
-        policy.Evaluate(new PublishIntent(draft, deepLink, confirmed), currentSettings, now);
+        NotificationPolicy currentSettings)
+    {
+        currentSettings.PrivateDetailsBody = Localized(
+            "Notification.PrivateDetailsBody", "Open Hisingen for details.");
+        return policy.Evaluate(new PublishIntent(draft, deepLink, confirmed), currentSettings, now);
+    }
 
     private void UpdateWarningState(NotificationDraft draft, NotificationPolicy currentSettings)
     {
@@ -362,13 +418,20 @@ internal sealed class NativeNotificationPublisher : IDisposable
             return decision with { Status = ActivationStatus.Suppressed };
         }
 
+        var postedSequence = Interlocked.Increment(ref sequence);
         var tag = "hisingen.notice." + decision.Kind + "."
-            + Interlocked.Increment(ref sequence).ToString(CultureInfo.InvariantCulture);
+            + postedSequence.ToString(CultureInfo.InvariantCulture);
         var activation = decision.Activation;
+        var queuedAt = clock();
         if (activation is not null)
         {
-            confirmedActivations[tag] = activation.Value;
+            confirmedActivations[tag] = new ConfirmedActivation(activation.Value, queuedAt, postedSequence);
         }
+
+        // Every Post caller holds `gate`, which serializes this prune against other posts.
+        // Dismissed or expired banners otherwise had no removal path and leaked for the
+        // lifetime of this singleton; pruning here keeps the map horizon- and cap-bounded.
+        PruneConfirmedActivations(confirmedActivations, queuedAt);
 
         var destination = ValidDestination(activation?.DeepLink)
             ?? DestinationFor(decision.Kind);
@@ -386,14 +449,31 @@ internal sealed class NativeNotificationPublisher : IDisposable
             builder.AddArgument(VehicleKey, vehicleReference);
         }
 
-        if (!currentSettings.Sounds || !NotificationPolicy.IsUrgent(decision.Kind))
+        if (!currentSettings.Sounds || !NotificationPolicy.IsAudible(decision.Kind))
         {
             builder.MuteAudio();
         }
 
-        // A quick action is the explicit primary action for the banner. Its arguments carry the
+        // Quick actions are the explicit primary actions for the banner. Their arguments carry the
         // opaque car reference, so a cold-start press still selects the same car; Dismiss never
         // opens the app. Body taps remain hints because the action argument is button-only.
+        var buttons = new List<AppNotificationButton>();
+        foreach (var action in NotificationActionCatalog.For(decision.Kind))
+        {
+            var button = new AppNotificationButton(
+                    Localized(action.LabelKey, action.FallbackLabel))
+                .AddArgument(ArgumentKey, tag)
+                .AddArgument(ActionKey, action.Action)
+                .AddArgument(DestinationKey, destination)
+                .AddArgument(KindKey, decision.Kind.ToString());
+            if (vehicleReference.Length > 0)
+            {
+                button.AddArgument(VehicleKey, vehicleReference);
+            }
+
+            buttons.Add(button);
+        }
+
         var open = new AppNotificationButton(PrimaryActionLabel(decision.Kind))
             .AddArgument(ArgumentKey, tag)
             .AddArgument(ActionKey, NotificationActivationRouter.OpenAction)
@@ -404,10 +484,19 @@ internal sealed class NativeNotificationPublisher : IDisposable
             open.AddArgument(VehicleKey, vehicleReference);
         }
 
-        builder.AddButton(open);
-        builder.AddButton(new AppNotificationButton("Dismiss")
-            .AddArgument(ArgumentKey, tag)
-            .AddArgument(ActionKey, NotificationActivationRouter.DismissAction));
+        buttons.Add(open);
+        if (buttons.Count < 5)
+        {
+            buttons.Add(new AppNotificationButton(
+                    Localized("Notification.Action.Dismiss", "Dismiss"))
+                .AddArgument(ArgumentKey, tag)
+                .AddArgument(ActionKey, NotificationActivationRouter.DismissAction));
+        }
+
+        foreach (var button in buttons)
+        {
+            builder.AddButton(button);
+        }
 
         var notification = builder.BuildNotification();
         notification.ExpiresOnReboot = false;
@@ -420,8 +509,9 @@ internal sealed class NativeNotificationPublisher : IDisposable
         {
             AppNotificationManager.Default.Show(notification);
         }
-        catch (COMException)
+        catch (COMException exception)
         {
+            StartupLog.Write("notification-show", exception);
             // No identity, revoked permission or a full Action Center: drop the in-memory
             // activation too, so a stale banner cannot hand off to a command later. The offline
             // episode stays open, so a later attempt can still deliver its banner.
@@ -435,6 +525,39 @@ internal sealed class NativeNotificationPublisher : IDisposable
         }
 
         return decision;
+    }
+
+    /// <summary>
+    /// Drops confirmed activations past <see cref="ConfirmedActivationLifetime"/> and then
+    /// FIFO-evicts the oldest by post sequence until at most
+    /// <see cref="MaximumConfirmedActivations"/> remain. Callers serialize posts under
+    /// `gate` (Post does); a concurrent invocation removal racing this snapshot only makes
+    /// an entry disappear sooner, which TryRemove tolerates.
+    /// </summary>
+    internal static void PruneConfirmedActivations(
+        ConcurrentDictionary<string, ConfirmedActivation> activations,
+        DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(activations);
+        var cutoff = now - ConfirmedActivationLifetime;
+        foreach (var expired in activations
+                     .Where(pair => pair.Value.QueuedAt < cutoff)
+                     .Select(pair => pair.Key).ToArray())
+        {
+            activations.TryRemove(expired, out _);
+        }
+
+        var excess = activations.Count - MaximumConfirmedActivations;
+        if (excess > 0)
+        {
+            foreach (var oldest in activations
+                         .OrderBy(pair => pair.Value.Sequence)
+                         .Take(excess)
+                         .Select(pair => pair.Key).ToArray())
+            {
+                activations.TryRemove(oldest, out _);
+            }
+        }
     }
 
     /// <summary>
@@ -489,8 +612,9 @@ internal sealed class NativeNotificationPublisher : IDisposable
                     Post(banner.Draft, decision, currentSettings);
                 }
             }
-            catch (Exception)
+            catch (Exception exception)
             {
+                StartupLog.Write("notification-retry", exception);
                 // A failing policy call must not crash the process from a timer callback.
                 deferred.Clear();
             }
@@ -512,10 +636,16 @@ internal sealed class NativeNotificationPublisher : IDisposable
 
         _ = arguments.TryGetValue(ArgumentKey, out var tagValue);
         var tag = tagValue?.ToString();
-        var inMemory = tag is not null
-            && confirmedActivations.TryRemove(tag, out var activation)
-                ? activation
-                : (ActivationRequest?)null;
+        ActivationRequest? inMemory = null;
+        if (tag is not null && confirmedActivations.TryRemove(tag, out var heldActivation))
+        {
+            // No Post may have pruned for a long while in an idle process; an activation
+            // clicked past its horizon falls back to the payload arguments like a cold start.
+            if (clock() - heldActivation.QueuedAt <= ConfirmedActivationLifetime)
+            {
+                inMemory = heldActivation.Request;
+            }
+        }
         _ = arguments.TryGetValue(KindKey, out var kindValue);
         _ = arguments.TryGetValue(DestinationKey, out var destinationValue);
         _ = arguments.TryGetValue(ActionKey, out var actionValue);
@@ -549,7 +679,7 @@ internal sealed class NativeNotificationPublisher : IDisposable
         NotificationKind.PlannerWindowStart or NotificationKind.ChargingStarted
             or NotificationKind.ChargingComplete or NotificationKind.ChargingProblem
             or NotificationKind.SlowCharging or NotificationKind.PriceAlert
-            or NotificationKind.ChargerConnection => "hisingen://plan",
+            or NotificationKind.ChargerConnection or NotificationKind.PlannerPricesPublished => "hisingen://plan",
         NotificationKind.SoftwareUpdate or NotificationKind.VehicleWarning
             or NotificationKind.OpeningsLeftOpen or NotificationKind.RainWithWindows
             or NotificationKind.EveningUnlocked or NotificationKind.ServiceDue => "hisingen://car",
@@ -561,12 +691,17 @@ internal sealed class NativeNotificationPublisher : IDisposable
         NotificationKind.PlannerWindowStart or NotificationKind.ChargingStarted
             or NotificationKind.ChargingComplete or NotificationKind.ChargingProblem
             or NotificationKind.SlowCharging or NotificationKind.PriceAlert
-            or NotificationKind.ChargerConnection => "Open plan",
+            or NotificationKind.ChargerConnection or NotificationKind.PlannerPricesPublished =>
+                Localized("Notification.Action.OpenPlan", "Open plan"),
         NotificationKind.SoftwareUpdate or NotificationKind.VehicleWarning
             or NotificationKind.OpeningsLeftOpen or NotificationKind.RainWithWindows
-            or NotificationKind.EveningUnlocked or NotificationKind.ServiceDue => "Open car",
-        _ => "Open Now"
+            or NotificationKind.EveningUnlocked or NotificationKind.ServiceDue =>
+                Localized("Notification.Action.OpenCar", "Open car"),
+        _ => Localized("Notification.Action.OpenNow", "Open Now")
     };
+
+    private static string Localized(string key, string fallback) =>
+        AppStrings.Get(key, fallback);
 
     private static NotificationPublishPolicy CreateDefaultPolicy()
     {

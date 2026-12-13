@@ -351,6 +351,196 @@ public static class NowQuickControls
 
         return result;
     }
+
+    /// <summary>
+    /// The full control catalog in display order: the reader's chosen order first, then every
+    /// remaining control in canonical order. Unlike <see cref="Applicable"/>, which decides what
+    /// may act, this decides what the Now page draws, so a blocked control stays visible with its
+    /// reason instead of silently vanishing. Drawing a card never makes it executable; command
+    /// intents and the authority still gate every press.
+    /// </summary>
+    public static IReadOnlyList<NowQuickControlCatalogEntry> Catalog(
+        IEnumerable<NowQuickControl> chosen,
+        IReadOnlySet<NowFeatureFlag> enabledFeatures,
+        bool hasElectricRange,
+        IReadOnlySet<NowCapability> capabilities,
+        bool supportsTrunkControl)
+    {
+        ArgumentNullException.ThrowIfNull(chosen);
+        ArgumentNullException.ThrowIfNull(enabledFeatures);
+        ArgumentNullException.ThrowIfNull(capabilities);
+
+        var chosenOrder = chosen.Where(All.Contains).Distinct().ToArray();
+        var chosenSet = chosenOrder.ToHashSet();
+        var ordered = chosenOrder.Concat(All.Where(control => !chosenSet.Contains(control))).ToArray();
+        var applicable = Applicable(All, enabledFeatures, hasElectricRange, capabilities, supportsTrunkControl)
+            .ToHashSet();
+
+        return ordered.Select(control =>
+        {
+            var isChosen = chosenSet.Contains(control);
+            var isApplicable = applicable.Contains(control);
+            return new NowQuickControlCatalogEntry(control, isChosen, isApplicable,
+                Describe(control, isChosen, isApplicable, enabledFeatures, hasElectricRange));
+        }).ToArray();
+    }
+
+    private static NowQuickControlAvailability Describe(
+        NowQuickControl control,
+        bool isChosen,
+        bool isApplicable,
+        IReadOnlySet<NowFeatureFlag> enabledFeatures,
+        bool hasElectricRange)
+    {
+        if (isApplicable)
+        {
+            return isChosen ? NowQuickControlAvailability.Available : NowQuickControlAvailability.NotChosen;
+        }
+
+        if (!isChosen)
+        {
+            return NowQuickControlAvailability.NotChosen;
+        }
+
+        var needsElectricRange = control is NowQuickControl.Charging
+            or NowQuickControl.ChargeLimit or NowQuickControl.CurrentLimit;
+        if (!hasElectricRange && needsElectricRange)
+        {
+            return NowQuickControlAvailability.NotSupported;
+        }
+
+        if (!enabledFeatures.Contains(control.Feature())
+            && control is not (NowQuickControl.Locks or NowQuickControl.Climate)
+            && !(control == NowQuickControl.Charging && hasElectricRange))
+        {
+            return NowQuickControlAvailability.FeatureOff;
+        }
+
+        return NowQuickControlAvailability.UnsupportedCapability;
+    }
+}
+
+/// <summary>Why a catalogued quick control can act, or the reason it only draws.</summary>
+public enum NowQuickControlAvailability
+{
+    Available = 1,
+    NotChosen,
+    FeatureOff,
+    UnsupportedCapability,
+    NotSupported
+}
+
+/// <summary>One catalogued quick control: chosen, applicable, and how the page should present it.</summary>
+public readonly record struct NowQuickControlCatalogEntry(
+    NowQuickControl Control,
+    bool IsChosen,
+    bool IsApplicable,
+    NowQuickControlAvailability Availability);
+
+/// <summary>The truthful summary verdict for a set of opening states. Unknown never reads as closed.</summary>
+public enum NowOpeningsVerdict
+{
+    NotReported = 1,
+    Open,
+    PartiallyReported,
+    AllClosedLocked,
+    AllClosed
+}
+
+/// <summary>Counts behind the openings status line, classified from domain opening states only.</summary>
+public readonly record struct NowOpeningsSummary(
+    int OpenCount,
+    int ClosedCount,
+    int UnknownCount,
+    bool? Locked)
+{
+    public int ReportedCount => OpenCount + ClosedCount;
+
+    public NowOpeningsVerdict Verdict => OpenCount > 0
+        ? NowOpeningsVerdict.Open
+        : ReportedCount == 0
+            ? NowOpeningsVerdict.NotReported
+            : UnknownCount > 0
+                ? NowOpeningsVerdict.PartiallyReported
+                : Locked == true
+                    ? NowOpeningsVerdict.AllClosedLocked
+                    : NowOpeningsVerdict.AllClosed;
+}
+
+/// <summary>Opening-state classification shared by the Now card and its readiness consumers.</summary>
+public static class NowOpeningsPresentation
+{
+    public static bool IsOpen(DomainOpeningState state) =>
+        state is DomainOpeningState.Open or DomainOpeningState.Ajar;
+
+    public static NowOpeningsSummary Summarize(
+        IEnumerable<DomainOpeningState> states,
+        bool? locked)
+    {
+        ArgumentNullException.ThrowIfNull(states);
+
+        var open = 0;
+        var closed = 0;
+        var unknown = 0;
+        foreach (var state in states)
+        {
+            if (IsOpen(state))
+            {
+                open++;
+            }
+            else if (state == DomainOpeningState.Closed)
+            {
+                closed++;
+            }
+            else
+            {
+                unknown++;
+            }
+        }
+
+        return new NowOpeningsSummary(open, closed, unknown, locked);
+    }
+}
+
+/// <summary>
+/// The parking-address sharing rule: redaction always wins, then the reader's weather-location
+/// consent, then the vehicle-location feature. Coordinates handed to the geocoder are rounded so
+/// the lookup never carries more precision than the card displays.
+/// </summary>
+public static class NowLocationPrivacy
+{
+    public static bool CanShareAddress(
+        bool redactionEnabled,
+        bool locationSharingConsent,
+        bool vehicleLocationFeatureEnabled) =>
+        !redactionEnabled && locationSharingConsent && vehicleLocationFeatureEnabled;
+
+    /// <summary>How long a failed lookup is remembered before it may be retried for the same bucket.</summary>
+    public static readonly TimeSpan FailureRetryInterval = TimeSpan.FromMinutes(15);
+
+    /// <summary>True while a failure at <paramref name="checkedAt"/> is still inside its retry backoff.</summary>
+    public static bool FailureActive(DateTimeOffset checkedAt, DateTimeOffset now) =>
+        now - checkedAt < FailureRetryInterval;
+
+    /// <summary>
+    /// The cache bucket for a rounded location: 4 decimal places, so ordinary GPS jitter between
+    /// readings at the same parking spot hits the cached address instead of missing on exact 5dp.
+    /// </summary>
+    public static (double Latitude, double Longitude) CacheBucket(double latitude, double longitude) =>
+        (Math.Round(latitude, 4), Math.Round(longitude, 4));
+
+    public static (double Latitude, double Longitude)? RoundedLocation(double? latitude, double? longitude)
+    {
+        if (latitude is not { } lat || longitude is not { } lon
+            || !double.IsFinite(lat) || !double.IsFinite(lon)
+            || lat is < -90 or > 90 || lon is < -180 or > 180
+            || (Math.Abs(lat) < 0.0001 && Math.Abs(lon) < 0.0001))
+        {
+            return null;
+        }
+
+        return (Math.Round(lat, 5), Math.Round(lon, 5));
+    }
 }
 
 /// <summary>
@@ -479,6 +669,74 @@ public static class PlanTimeline
             if (candidate > now)
             {
                 return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The local date of the next occurrence whose wall-clock time is still ahead. Authoring uses
+    /// this to test daylight-saving validity on the day the schedule will actually run, rather
+    /// than rejecting every time that happens to fall in the next eight days.
+    /// </summary>
+    public static DateOnly? NextOccurrenceDate(
+        PlanSchedule schedule, DateTimeOffset now, TimeZoneInfo? zone = null)
+    {
+        var home = HomeClock.Resolve(zone);
+        var homeNow = TimeZoneInfo.ConvertTime(now, home);
+        if (schedule.OneShotDate is { } once)
+        {
+            return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(once, home).DateTime);
+        }
+
+        if (schedule.StartHour is not { } hour || hour is < 0 or > 23)
+        {
+            return null;
+        }
+
+        var minute = schedule.StartMinute ?? 0;
+        if (minute is < 0 or > 59)
+        {
+            return null;
+        }
+
+        var today = DateOnly.FromDateTime(homeNow.DateTime);
+        var nowWall = homeNow.DateTime;
+        bool Ahead(DateOnly day)
+        {
+            var wall = new DateTime(day.Year, day.Month, day.Day, hour, minute, 0,
+                DateTimeKind.Unspecified);
+            return wall > nowWall;
+        }
+
+        if (schedule.Weekdays is { Count: > 0 } weekdays)
+        {
+            var wanted = weekdays.ToHashSet();
+            for (var offset = 0; offset < 8; offset++)
+            {
+                var day = today.AddDays(offset);
+                if (wanted.Contains(PlanWeekdayFrom(day.ToDateTime(TimeOnly.MinValue)))
+                    && Ahead(day))
+                {
+                    return day;
+                }
+            }
+
+            return null;
+        }
+
+        if (schedule.Kind != ScheduleKind.GlobalCharging)
+        {
+            return null;
+        }
+
+        for (var offset = 0; offset < 2; offset++)
+        {
+            var day = today.AddDays(offset);
+            if (Ahead(day))
+            {
+                return day;
             }
         }
 
@@ -715,6 +973,38 @@ public readonly record struct PlannerChargeWindow(
     double CurrentPrice,
     double Savings);
 
+/// <summary>The planner needs its own permission and a price source; neither alone is enough.</summary>
+public static class PlannerPermissions
+{
+    public static bool Available(bool smartChargingPlannerEnabled, bool priceSourceConfigured) =>
+        smartChargingPlannerEnabled && priceSourceConfigured;
+
+    /// <summary>An automatic series needs a source; a fixed rate is always its own source.</summary>
+    public static bool HasPriceSource(bool automatic, bool tibberHomeConnected, bool swedishMarket,
+        bool europeanZoneConfigured) =>
+        !automatic || tibberHomeConnected || swedishMarket || europeanZoneConfigured;
+
+    /// <summary>
+    /// A usable Tibber series wins; an empty or unusable one falls back to the Swedish spot
+    /// series beside it. The flag lets the card name the fallback instead of calling it Tibber.
+    /// </summary>
+    public static (IReadOnlyList<PlannerPriceSlot> Slots, bool FellBack) TibberOrSpot(
+        IEnumerable<PlannerPriceSlot> tibberSlots,
+        IEnumerable<PlannerPriceSlot> spotSlots)
+    {
+        ArgumentNullException.ThrowIfNull(tibberSlots);
+        ArgumentNullException.ThrowIfNull(spotSlots);
+        var tibber = tibberSlots.ToArray();
+        if (tibber.Length > 0)
+        {
+            return (tibber, false);
+        }
+
+        var spot = spotSlots.ToArray();
+        return (spot, spot.Length > 0);
+    }
+}
+
 /// <summary>A bare time interval on the planner's timeline, without a price series.</summary>
 public readonly record struct PlannerWindow(DateTimeOffset Start, DateTimeOffset End)
 {
@@ -761,6 +1051,24 @@ public static class ChargingPlanner
             .FirstOrDefault();
     }
 
+    /// <summary>
+    /// The first slot that has not ended yet, for a series that starts after the current instant.
+    /// A provider can publish today's file after midnight, so "no price covers right now" is not
+    /// the same as "no price is available"; the planner uses this slot as its do-nothing baseline.
+    /// </summary>
+    public static PlannerPriceSlot? FirstFutureSlot(IEnumerable<PlannerPriceSlot> prices, DateTimeOffset at)
+    {
+        ArgumentNullException.ThrowIfNull(prices);
+        return prices
+            .Where(slot => slot.End > at && slot.End > slot.Start && double.IsFinite(slot.SekPerKwh))
+            .OrderBy(slot => slot.Start)
+            .Select(slot => (PlannerPriceSlot?)slot)
+            .FirstOrDefault();
+    }
+
+    public static double? FirstFuturePrice(IEnumerable<PlannerPriceSlot> prices, DateTimeOffset at) =>
+        FirstFutureSlot(prices, at)?.SekPerKwh;
+
     /// <summary>Last instant the series can speak for; null when there are no slots.</summary>
     public static DateTimeOffset? DataHorizonEnd(IEnumerable<PlannerPriceSlot> prices)
     {
@@ -779,7 +1087,8 @@ public static class ChargingPlanner
         DateTimeOffset now,
         double energyKwh,
         double chargerPowerKw,
-        TimeSpan? granularity = null)
+        TimeSpan? granularity = null,
+        Func<PlannerWindow, bool>? canSchedule = null)
     {
         ArgumentNullException.ThrowIfNull(prices);
         if (!double.IsFinite(energyKwh) || energyKwh <= 0
@@ -808,10 +1117,9 @@ public static class ChargingPlanner
             return null;
         }
 
-        if (CurrentPrice(slots, now) is not { } current)
-        {
-            return null;
-        }
+        // A series that starts later than now still describes a usable first future slot. Using
+        // it as the baseline keeps the savings figure honest instead of refusing the whole plan.
+        var current = CurrentPrice(slots, now) ?? slots[0].SekPerKwh;
         double? bestAverage = null;
         var bestStart = slots[0].Start;
         var horizonEnd = slots.Max(slot => slot.End);
@@ -859,7 +1167,8 @@ public static class ChargingPlanner
             }
 
             var average = accumulatedCost / accumulatedSeconds;
-            if (bestAverage is null || average < bestAverage.Value)
+            if ((bestAverage is null || average < bestAverage.Value)
+                && (canSchedule is null || canSchedule(new PlannerWindow(windowStart, windowEnd))))
             {
                 bestAverage = average;
                 bestStart = windowStart;

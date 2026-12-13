@@ -59,6 +59,19 @@ public sealed partial class MainWindow
     /// <summary>The tray only requests work; the same authority and sink handle it as a Now tap.</summary>
     private async void OnTrayCommandRequested(TrayCommandRequest request)
     {
+        try
+        {
+            await OnTrayCommandRequestedCoreAsync(request);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-tray-command-requested", exception,
+                () => ShowFailureNotice("on-tray-command-requested", Localized("AsyncActionFailed", "That did not finish. Check the car's status before trying again. Details are in the log.")));
+        }
+    }
+
+    private async Task OnTrayCommandRequestedCoreAsync(TrayCommandRequest request)
+    {
         if (!request.IsEnabled)
         {
             if (request.DisabledReason is { Length: > 0 } reason)
@@ -110,15 +123,22 @@ public sealed partial class MainWindow
             return;
         }
 
-        var sink = new DeliveryRecordingSink(commandSink);
         try
         {
+            var sink = new DeliveryRecordingSink(commandSink);
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             var result = await commandRouter.DispatchAsync(
                 commandRequest, ownerVerifier, sink, cancellationToken: timeout.Token);
             CommandCompleted?.Invoke(scope, result, commandRequest);
-            StartupLog.Write("tray-command", new InvalidOperationException(
-                $"command {request.Command} -> {result.Status}"));
+            if (result.Status is not (CommandStatus.Delivered or CommandStatus.Observed))
+            {
+                StartupLog.Write("tray-command", new InvalidOperationException(
+                    $"command {request.Command} -> {result.Status}"));
+            }
+            else
+            {
+                StartupLog.Info("tray-command", $"command {request.Command} -> {result.Status}");
+            }
             if (session.SelectedScope() == scope)
             {
                 ShowTrayOutcome(MessageFor(request.Command, result, sink.LastError, sink.LastStage));
@@ -167,6 +187,7 @@ public sealed partial class MainWindow
     {
         if (Application.Current is App app)
         {
+            EnsureWindowOnScreen();
             OpenTrayLocationEditor(app, scope,
                 Localized("TraySaveCurrentLocation", "Save Current Location…"));
         }
@@ -426,6 +447,11 @@ public sealed partial class MainWindow
             return 0;
         }
 
+        if (IsDisplayChangeMessage(message, wParam))
+        {
+            ScheduleDisplayChanged();
+        }
+
         if (trayRestartMessage != 0 && message == trayRestartMessage)
         {
             DispatcherQueue.TryEnqueue(() =>
@@ -448,6 +474,39 @@ public sealed partial class MainWindow
         }
 
         return result;
+    }
+
+    private const uint WmDisplayChange = 0x007E;
+    private const uint WmWorkAreaSettingChange = 0x001A;
+    private const nuint SpiSetWorkArea = 0x002F;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? displayChangeTimer;
+
+    /// <summary>Monitors, resolution, scale or the taskbar's reserved area changed.</summary>
+    internal event Action? DisplayChanged;
+
+    internal static bool IsDisplayChangeMessage(uint message, nuint wParam) =>
+        message == WmDisplayChange || (message == WmWorkAreaSettingChange && wParam == SpiSetWorkArea);
+
+    // Windows sends a burst while it rearranges monitors and moves windows itself; act once after.
+    private void ScheduleDisplayChanged()
+    {
+        try
+        {
+            if (displayChangeTimer is null)
+            {
+                displayChangeTimer = DispatcherQueue.CreateTimer();
+                displayChangeTimer.IsRepeating = false;
+                displayChangeTimer.Interval = TimeSpan.FromMilliseconds(600);
+                displayChangeTimer.Tick += (_, _) => DisplayChanged?.Invoke();
+            }
+
+            displayChangeTimer.Stop();
+            displayChangeTimer.Start();
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("display-changed", exception);
+        }
     }
 
     [DllImport("user32.dll", ExactSpelling = true)]

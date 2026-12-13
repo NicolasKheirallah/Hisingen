@@ -1,1 +1,0 @@
-- **Check vehicle timers before saving.** Plan warns when a new charging timer could interrupt the paired home charger’s next 24 hours.

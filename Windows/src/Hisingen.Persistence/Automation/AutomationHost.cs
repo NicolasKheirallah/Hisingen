@@ -1,5 +1,6 @@
 using Hisingen.Persistence.Commands;
 using Hisingen.Persistence.Diagnostics;
+using Hisingen.Persistence.Security;
 using Hisingen.Persistence.Trips;
 using Microsoft.Data.Sqlite;
 
@@ -269,6 +270,21 @@ public readonly record struct AutomationDispatchOutcome(
     bool SafeToRepeat,
     string Reason = "");
 
+/// <summary>
+/// The result of a manual run-now. A gate that refuses before sending keeps the readiness reason,
+/// so the editor can name a missing capability, grant, selection or consent instead of claiming
+/// the trigger was not due.
+/// </summary>
+public readonly record struct AutomationRunNowResult(
+    bool Sent,
+    AutomationRuleReadiness Readiness,
+    AutomationDispatchOutcome? Outcome,
+    string Reason)
+{
+    public static AutomationRunNowResult Refused(AutomationRuleReadiness readiness, string reason) =>
+        new(false, readiness, null, reason);
+}
+
 /// <summary>The dispatches an evaluation produced and the outcomes the host recorded for them.</summary>
 public sealed record AutomationHostReport(
     IReadOnlyList<AutomationDispatch> Due,
@@ -479,6 +495,57 @@ public sealed class AutomationHost : IAutomationSink
         return new AutomationHostReport(due, snapshot.Outcomes, snapshot.Stopped, snapshot.StoppedAtIndex);
     }
 
+    /// <summary>
+    /// Dispatches one rule now on the reader's request, ignoring only its trigger. Authorization,
+    /// capability, grant, confirmation and command-risk gates still decide; a refusal carries that
+    /// real readiness reason. The occurrence key is unique to this run, so a scheduled occurrence
+    /// is neither claimed nor closed.
+    /// </summary>
+    public async Task<AutomationRunNowResult> RunNowAsync(
+        AutomationRule rule, AutomationContext context, DateTimeOffset at,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        ArgumentNullException.ThrowIfNull(context);
+        Reset();
+        var readiness = AutomationEngine.Readiness(rule, context);
+        if (!readiness.CanRun)
+        {
+            return AutomationRunNowResult.Refused(readiness, ReadinessReason(readiness));
+        }
+
+        var dispatch = AutomationEngine.ForcedDispatch(rule, context, at);
+        if (dispatch is not { } due)
+        {
+            return AutomationRunNowResult.Refused(
+                new AutomationRuleReadiness(false, AutomationRuleBlock.InvalidRule, "not a runnable rule"),
+                "This rule type is not sent by run now.");
+        }
+
+        var outcome = await DispatchAsync(due, cancellationToken).ConfigureAwait(false);
+        var reason = string.IsNullOrWhiteSpace(outcome.Reason)
+            ? outcome.Status.ToString()
+            : outcome.Reason;
+        return new AutomationRunNowResult(outcome.Sent, readiness, outcome, reason);
+    }
+
+    /// <summary>A stable human reason for a refused run, matching the editor's disabled copy.</summary>
+    public static string ReadinessReason(AutomationRuleReadiness readiness) => readiness.Block switch
+    {
+        AutomationRuleBlock.RuleDisabled => "the rule is switched off",
+        AutomationRuleBlock.InvalidRule => "the rule is not valid: " + readiness.Detail,
+        AutomationRuleBlock.NotAuthorized => "allow automations, remote consent and a live sign-in are required",
+        AutomationRuleBlock.NoSelectedVehicle => "select a vehicle first",
+        AutomationRuleBlock.TargetNotSelected => "select this rule's vehicle first",
+        AutomationRuleBlock.MissingCapability => "the vehicle does not report this command",
+        AutomationRuleBlock.MissingGrant => "the account has no write grant for this command",
+        AutomationRuleBlock.InteractiveCommand => "this command needs a confirmation an unattended rule cannot answer",
+        AutomationRuleBlock.OwnerConfirmationRequired => "the rule needs its one-time confirmation",
+        AutomationRuleBlock.FleetOptInMissing => "turn on the fleet opt-in and select at least one vehicle",
+        AutomationRuleBlock.NoOptedInVehicle => "no opted-in vehicle is connected",
+        _ => "the rule cannot run right now"
+    };
+
     /// <summary>Runs an ordered routine with the host as its sink, starting from a clean outcome set.</summary>
     public RoutineReport RunRoutine(
         Routine routine, DateTimeOffset at, Func<CommandCase, bool>? capabilityCheck = null)
@@ -561,10 +628,29 @@ public sealed class AutomationHost : IAutomationSink
             {
                 skipped.Add(new BroadcastSkip(target, "vehicle not opted in"));
             }
-            else if (context.Session is { } session ? !session.Allows(target, rule.Command)
-                     : !context.Capabilities.Contains(rule.Command.ToString()))
+            else if (context.Session is { } session)
             {
-                skipped.Add(new BroadcastSkip(target, "capability or grant missing"));
+                var denial = session.DenialFor(target, rule.Command);
+                if (denial != AutomationAccessDenial.None)
+                {
+                    skipped.Add(new BroadcastSkip(target, AccessReason(denial, target, rule.Command)));
+                }
+                else
+                {
+                    var key = FormattableString.Invariant(
+                        $"broadcast|{rule.Id}|{target.Vin}|{(int)rule.Command}|{at.UtcTicks}");
+                    await DispatchAsync(new AutomationDispatch(
+                        rule.Id, rule.Command, at, "broadcast", key, target, rule.Parameters),
+                        cancellationToken).ConfigureAwait(false);
+                }
+            }
+            else if (!context.Capabilities.Contains(rule.Command.ToString()))
+            {
+                skipped.Add(new BroadcastSkip(target, "capability missing"));
+            }
+            else if (context.GrantedCommands?.Contains(rule.Command) != true)
+            {
+                skipped.Add(new BroadcastSkip(target, GrantName(target, rule.Command) + " grant missing"));
             }
             else
             {
@@ -578,6 +664,37 @@ public sealed class AutomationHost : IAutomationSink
 
         return new BroadcastReport(Outcomes, skipped);
     }
+
+    /// <summary>The skip line for a status surface. A redacted build never appends the VIN tail.</summary>
+    public static string DescribeSkip(BroadcastSkip skip, bool redactVin)
+    {
+        if (redactVin || string.IsNullOrWhiteSpace(skip.Target.Vin))
+        {
+            return skip.Reason;
+        }
+
+        var vin = skip.Target.Vin.ToUpperInvariant();
+        var suffix = vin.Length <= 4 ? vin : vin[^4..];
+        return suffix + " — " + skip.Reason;
+    }
+
+    private static string AccessReason(
+        AutomationAccessDenial denial, AutomationTarget target, CommandCase command) => denial switch
+        {
+            AutomationAccessDenial.NoSnapshot => "no live capability snapshot",
+            AutomationAccessDenial.NotAuthorized => "automation is not authorized",
+            AutomationAccessDenial.InvalidTarget => "invalid target",
+            AutomationAccessDenial.MissingCapabilities => "capability not proven for this vehicle",
+            AutomationAccessDenial.MissingCommandCapability => "capability missing",
+            AutomationAccessDenial.MissingGrant => GrantName(target, command) + " grant missing",
+            AutomationAccessDenial.MissingCommandGrant => GrantName(target, command) + " grant missing",
+            _ => "capability or grant missing"
+        };
+
+    private static string GrantName(AutomationTarget target, CommandCase command) =>
+        ProviderCommandCatalog.Binding(target.Provider, command)?.Grant == CredentialGrant.Write
+            ? "write"
+            : "read";
 
     /// <summary>
     /// The synchronous seam used by <see cref="AutomationEngine.Evaluate"/> and <see cref="Routine.Run"/>.

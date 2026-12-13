@@ -1,1 +1,0 @@
-- **Period reports follow screenshot privacy while open.** Comparisons update vehicle labels immediately. Copy and Export mask the VIN and omit vehicle names and maintenance titles, including when privacy is enabled while choosing a file.

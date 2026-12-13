@@ -57,6 +57,25 @@ public sealed class PolestarProviderTests
     }
 
     [TestMethod]
+    public async Task AReadOnlySignInCanUseChargeCommandsButNotInvocationCommands()
+    {
+        var store = new InMemoryCredentialStore();
+        var transport = new FakeTransport((uri, body) => CommandIdentityResponse(uri) ?? TokenResponse(uri, body));
+        var provider = Create(transport, store, new TokenLifecycle(Policy));
+        var readRequest = provider.BeginSignIn(PolestarMode.Consumer, Account, ReadRedirect, CredentialGrant.Read);
+        Assert.IsTrue((await provider.CompleteSignIn(readRequest, Callback(readRequest, "code-read"))).Accepted);
+        Assert.IsNull(store.Read(WriteScope));
+
+        var tokens = await provider.CommandTokensAsync(Account, needsCommandClient: false);
+
+        Assert.IsFalse(string.IsNullOrWhiteSpace(tokens.AccessToken));
+        Assert.IsNull(tokens.CommandToken,
+            "Charging, timers and OTA use the ordinary session token.");
+        await Assert.ThrowsExactlyAsync<PolestarProviderException>(
+            () => provider.CommandTokensAsync(Account, needsCommandClient: true));
+    }
+
+    [TestMethod]
     public async Task ACommandSignInForAnotherAccountDoesNotReplaceTheExistingGrant()
     {
         var store = new InMemoryCredentialStore();
@@ -84,11 +103,12 @@ public sealed class PolestarProviderTests
     public async Task AnAugmentedDiscoveryMarksConsumerCarsAsCachedWhenThePortalIsPrimary()
     {
         var transport = new FakeTransport((uri, _) =>
-            uri.AbsolutePath.EndsWith("/v1/vehicles", StringComparison.Ordinal)
+            CommandIdentityResponse(uri) ??
+            (uri.AbsolutePath.EndsWith("/v1/vehicles", StringComparison.Ordinal)
                 ? PolestarHttpResponse.Json(200, PortalVehiclesJson)
                 : uri.AbsolutePath.Contains("mystar-v2", StringComparison.Ordinal)
                     ? PolestarHttpResponse.Json(200, ConsumerCarsJson)
-                    : throw new InvalidOperationException("Unmapped URI; live calls are disabled."));
+                    : throw new InvalidOperationException("Unmapped URI; live calls are disabled.")));
         var provider = Create(transport, new InMemoryCredentialStore(), AdoptedTokens(), PolestarMode.Augmented);
 
         var discovery = await provider.DiscoverAsync(Vehicle);
@@ -99,7 +119,60 @@ public sealed class PolestarProviderTests
         Assert.AreEqual("Polestar 2 Portal", primary.ModelName.Value);
         Assert.AreEqual(ReadingProvenance.Cached, primary.ModelName.Provenance);
         Assert.AreEqual(ReadingProvenance.Cached, discovery.Provenance["YSMTEST0000000001"]);
-        Assert.AreEqual(2, transport.Calls.Count);
+        Assert.IsNull(discovery.OwnerFirstName);
+        // Portal list, consumer list, then the best-effort userinfo name read.
+        Assert.AreEqual(4, transport.Calls.Count);
+    }
+
+    [TestMethod]
+    public async Task DiscoveryCarriesGivenNameFromUserinfoToTheAdapterFleetVehicle()
+    {
+        var transport = new FakeTransport((uri, _) =>
+            UserinfoResponse(uri, """{"sub":"fixture-account","given_name":"Anna","firstname":"Wrong"}""") ??
+            (uri.AbsolutePath.Contains("mystar-v2", StringComparison.Ordinal)
+                ? PolestarHttpResponse.Json(200, ConsumerCarsJson)
+                : throw new InvalidOperationException("Unmapped URI; live calls are disabled.")));
+        var provider = Create(transport, new InMemoryCredentialStore(), AdoptedTokens());
+
+        var discovery = await provider.DiscoverAsync(Vehicle);
+
+        Assert.AreEqual("Anna", discovery.OwnerFirstName);
+
+        var vehicles = await new PolestarProviderAdapter(provider).DiscoverAsync(Account, CancellationToken.None);
+        Assert.AreEqual(2, vehicles.Count);
+        Assert.IsTrue(vehicles.All(vehicle => vehicle.OwnerFirstName == "Anna"));
+    }
+
+    [TestMethod]
+    public async Task DiscoveryFallsBackToFirstnameWhenGivenNameIsAbsent()
+    {
+        var transport = new FakeTransport((uri, _) =>
+            UserinfoResponse(uri, """{"sub":"fixture-account","firstname":"Freya"}""") ??
+            (uri.AbsolutePath.Contains("mystar-v2", StringComparison.Ordinal)
+                ? PolestarHttpResponse.Json(200, ConsumerCarsJson)
+                : throw new InvalidOperationException("Unmapped URI; live calls are disabled.")));
+        var provider = Create(transport, new InMemoryCredentialStore(), AdoptedTokens());
+
+        var discovery = await provider.DiscoverAsync(Vehicle);
+
+        Assert.AreEqual("Freya", discovery.OwnerFirstName);
+    }
+
+    [TestMethod]
+    public async Task DiscoveryOwnerFirstNameStaysNullWhenUserinfoReportsNoName()
+    {
+        var transport = new FakeTransport((uri, _) =>
+            CommandIdentityResponse(uri) ??
+            (uri.AbsolutePath.Contains("mystar-v2", StringComparison.Ordinal)
+                ? PolestarHttpResponse.Json(200, ConsumerCarsJson)
+                : throw new InvalidOperationException("Unmapped URI; live calls are disabled.")));
+        var provider = Create(transport, new InMemoryCredentialStore(), AdoptedTokens());
+
+        var discovery = await provider.DiscoverAsync(Vehicle);
+        var vehicles = await new PolestarProviderAdapter(provider).DiscoverAsync(Account, CancellationToken.None);
+
+        Assert.IsNull(discovery.OwnerFirstName);
+        Assert.IsTrue(vehicles.All(vehicle => vehicle.OwnerFirstName is null));
     }
 
     [TestMethod]
@@ -485,7 +558,7 @@ public sealed class PolestarProviderTests
         var transport = new FakeTransport((uri, _) =>
         {
             if (uri.AbsolutePath.EndsWith("/telemetry/location", StringComparison.Ordinal)
-                || uri.AbsolutePath.EndsWith("/telemetry/charge-locations", StringComparison.Ordinal))
+                || uri.AbsolutePath.EndsWith("/charging/charge-locations", StringComparison.Ordinal))
             {
                 return PolestarHttpResponse.Json(200, "{\"data\":{\"vin\":\"YSMTEST0000000001\"}}");
             }
@@ -500,7 +573,7 @@ public sealed class PolestarProviderTests
         // A location read also serves the saved charge locations, matching the macOS bundle.
         Assert.AreEqual(2, transport.Calls.Count);
         Assert.IsTrue(transport.Calls.Any(uri => uri.AbsolutePath.EndsWith("/telemetry/location", StringComparison.Ordinal)));
-        Assert.IsTrue(transport.Calls.Any(uri => uri.AbsolutePath.EndsWith("/telemetry/charge-locations", StringComparison.Ordinal)));
+        Assert.IsTrue(transport.Calls.Any(uri => uri.AbsolutePath.EndsWith("/charging/charge-locations", StringComparison.Ordinal)));
     }
 
     [TestMethod]
@@ -784,6 +857,15 @@ public sealed class PolestarProviderTests
             "/.well-known/openid-configuration" => PolestarHttpResponse.Json(200,
                 """{"userinfo_endpoint":"https://polestarid.eu.polestar.com/idp/userinfo.openid"}"""),
             "/idp/userinfo.openid" => PolestarHttpResponse.Json(200, JsonSerializer.Serialize(new { sub = subject })),
+            _ => null
+        };
+
+    private static PolestarHttpResponse? UserinfoResponse(Uri uri, string userinfoJson) =>
+        uri.AbsolutePath switch
+        {
+            "/.well-known/openid-configuration" => PolestarHttpResponse.Json(200,
+                """{"userinfo_endpoint":"https://polestarid.eu.polestar.com/idp/userinfo.openid"}"""),
+            "/idp/userinfo.openid" => PolestarHttpResponse.Json(200, userinfoJson),
             _ => null
         };
 

@@ -1,1 +1,0 @@
-- **Compact Settings keeps every section within reach.** Use More to change sections. Longer shortcut names wrap, and choosing the current section clears an active search.

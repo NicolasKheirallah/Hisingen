@@ -1,1 +1,0 @@
-- **Tray tinting now calls the Unicode GDI `GetObjectW` entry point.** The missing `GetObject` export made every tint attempt fall back to the plain glyph; the tinted icon now builds normally.

@@ -4,6 +4,7 @@ using Hisingen.Persistence.Updates;
 using Windows.ApplicationModel;
 using Windows.Management.Deployment;
 
+using Hisingen.App.Platform;
 namespace Hisingen.App.Platform;
 
 /// <summary>
@@ -105,7 +106,7 @@ internal sealed class WindowsPackageUpdater(Package package, Uri source)
         try
         {
             updates.ReportProgress(10, WindowsUpdatePhase.Downloading,
-                "Windows is downloading the signed package.");
+                AppStrings.Get("Parity.WindowsIsDownloadingTheSignedPackage", "Windows is downloading the signed package."));
             Publish();
             progress?.Report(updates.Progress);
 
@@ -121,7 +122,7 @@ internal sealed class WindowsPackageUpdater(Package package, Uri source)
                 return true;
             }
 
-            updates.Fail("Windows refused the update package.");
+            updates.Fail(AppStrings.Get("Parity.WindowsRefusedTheUpdatePackage", AppStrings.Get("Parity.WindowsRefusedTheUpdatePackage", "Windows refused the update package.")));
             Publish();
             progress?.Report(updates.Progress);
             return false;

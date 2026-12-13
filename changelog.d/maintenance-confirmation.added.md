@@ -1,1 +1,0 @@
-- **Review a maintenance entry before deleting it.** The confirmation shows its kind, date and recorded cost. Screenshot privacy hides the title in the log.

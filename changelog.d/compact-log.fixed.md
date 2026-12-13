@@ -1,1 +1,0 @@
-- **Log filters stay reachable in narrow panels.** More lists the available choices when they cannot fit on one row. Charging sessions replace empty driving totals in the overview.

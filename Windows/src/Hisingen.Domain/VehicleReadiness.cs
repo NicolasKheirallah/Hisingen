@@ -219,6 +219,15 @@ public enum ReadinessStatus
 {
     Reported,
     Attention,
+
+    /// <summary>
+    /// Everything reported so far passes, but the set is incomplete: some readings are still
+    /// unreported, so the verdict must not read as a complete pass. Mirrors
+    /// <see cref="NowOpeningsVerdict.PartiallyReported"/>; only the openings check produces it,
+    /// because every other check reads a single value.
+    /// </summary>
+    Partial,
+
     Unknown
 }
 
@@ -278,12 +287,22 @@ public static class VehicleReadiness
         if (inputs.Openings is { Count: > 0 } openings)
         {
             var fresh = VehicleFreshness.IsFresh(inputs.OpeningsReportedAt, inputs.IsCached, inputs.Now);
-            var anyUnknown = openings.Any(state => state == DomainOpeningState.Unknown);
-            var needsAttention = openings.Any(
-                state => state is DomainOpeningState.Open or DomainOpeningState.Ajar);
-            var status = !fresh || anyUnknown
+            // Judge the reported subset, as NowOpeningsSummary does for the Now card: a panel
+            // the car never reported must not turn reported-closed panels into Unknown, and a
+            // reported open panel needs attention even when others are unreported. Staleness
+            // still outranks every reported state, as it does for the checks above. Locking is
+            // judged by the locks row, so both all-closed verdicts collapse to Reported here.
+            var verdict = NowOpeningsPresentation.Summarize(openings, inputs.IsLocked).Verdict;
+            var status = !fresh
                 ? ReadinessStatus.Unknown
-                : needsAttention ? ReadinessStatus.Attention : ReadinessStatus.Reported;
+                : verdict switch
+                {
+                    NowOpeningsVerdict.Open => ReadinessStatus.Attention,
+                    NowOpeningsVerdict.PartiallyReported => ReadinessStatus.Partial,
+                    NowOpeningsVerdict.AllClosedLocked or NowOpeningsVerdict.AllClosed =>
+                        ReadinessStatus.Reported,
+                    _ => ReadinessStatus.Unknown
+                };
             checks.Add(new ReadinessCheck("openings", status));
         }
 

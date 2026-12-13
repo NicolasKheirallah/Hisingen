@@ -46,12 +46,34 @@ public sealed partial class App
             return DiagnosticsSnapshot.Unavailable(DiagnosticsAvailability.NoServices);
         }
 
-        var connected = accounts.Accounts;
+        // Connected and SignedIn are distinct signals, but Connected is the Accounts
+        // destination's own outcome (ReadSettingsAccountHealth), not fleet discovery: the
+        // two surfaces must never disagree about one provider in the same session. SignedIn
+        // stays the remembered-account list. Accounts restored from a grant stored before
+        // that list existed are not remembered, so their fleet account ids are consulted
+        // through the same health outcome too; fleet presence alone never marks Connected.
+        var signedInAccounts = accounts.Accounts;
+        var discoveredVehicles = providers.Fleet.Vehicles;
         var statuses = providers.Providers.Select(provider =>
-            new DiagnosticsProviderStatus(
-                provider,
-                connected.Any(account => string.Equals(account.Provider, provider, StringComparison.OrdinalIgnoreCase)),
-                connected.Any(account => string.Equals(account.Provider, provider, StringComparison.OrdinalIgnoreCase))))
+        {
+            var listed = signedInAccounts
+                .Where(account => string.Equals(
+                    account.Provider, provider, StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+            var fleetAccountIds = discoveredVehicles
+                .Where(vehicle => string.Equals(
+                    vehicle.Provider, provider, StringComparison.OrdinalIgnoreCase))
+                .Select(vehicle => vehicle.AccountId)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Where(accountId => listed.All(account => !string.Equals(
+                    account.AccountId, accountId, StringComparison.OrdinalIgnoreCase)));
+            var healths = listed
+                .Select(account => ReadSettingsAccountHealth(account.Provider, account.AccountId).State)
+                .Concat(fleetAccountIds.Select(
+                    accountId => ReadSettingsAccountHealth(provider, accountId).State));
+            return DiagnosticsProviderStatus.FromAccountHealth(
+                provider, listed.Length > 0, healths);
+        })
             .ToList();
         var retryAt = lastSnapshot?.Result.Reading?.RetryAt;
         var remaining = retryAt - DateTimeOffset.UtcNow;
@@ -110,6 +132,7 @@ public sealed partial class App
         }
 
         ApplyInterfaceLanguage();
+        ApplyTrayAnimations();
         ShellPresetChanged?.Invoke(CurrentShellPreset);
         if (lastSnapshot is { } previous)
         {
@@ -121,9 +144,10 @@ public sealed partial class App
 
         // Planner consents may have changed even when there is no snapshot to re-project.
         UpdateKeepAwake();
+        ReloadChargingPlanner();
         ApplyConfiguredHotkeys();
         panelController?.SetFloatingAutoShow(
-            TryGetPreference(PreferenceKeys.FloatingChargingPanel, true));
+            TryGetPreference(PreferenceKeys.FloatingChargingPanel, false));
         window?.UpdateSettingsDiagnostics(BuildDiagnosticsSnapshot());
     }
 
@@ -144,12 +168,6 @@ public sealed partial class App
     public ShellLayoutPreset CurrentShellPreset => new(
         TryGetPreference(PreferenceKeys.PanelSize, "standard"),
         TryGetPreference(PreferenceKeys.ContentDensity, "standard"));
-
-    /// <summary>
-    /// The constructed home-charger client. It owns no socket until a reader supplies an address;
-    /// exposed so the host can wire setup without constructing a second client.
-    /// </summary>
-    public HomeAssistantClient? HomeAssistant => homeAssistant;
 
     /// <summary>The home-charger setup host the reader's settings can bind to.</summary>
     public HomeAssistantSessionHost? HomeAssistantSession => homeAssistantSession;

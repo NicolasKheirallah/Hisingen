@@ -108,6 +108,70 @@ public sealed partial class App
     }
 
     /// <summary>
+    /// Maps the figures' planner notice onto the card's one status. An explicit notice always
+    /// wins: a planner the reader never turned on, a spot market with no token or zone, a
+    /// demand cap with no usable series, charging details switched off, a battery already
+    /// at its target, and Home Assistant owning the plan are each their own reason, not
+    /// missing prices, and the card must say so
+    /// (the Plan surface's own status panel already does). Only the inferred absence of a
+    /// current price falls back to naming the prices, splitting "some prices are shown below"
+    /// from "no prices at all" exactly as the Plan status does.
+    /// </summary>
+    internal static ChargingPlannerStatus PlannerStatusOf(
+        PlanPlannerNotice notice, bool hasPriceNow, bool hasPriceBars) => notice switch
+        {
+            PlanPlannerNotice.ChargeLongerThanOutlook => ChargingPlannerStatus.LongerThanOutlook,
+            PlanPlannerNotice.PricesArriveLater => ChargingPlannerStatus.TomorrowNotPublished,
+            PlanPlannerNotice.PlannerNotConfigured => ChargingPlannerStatus.PlannerNotConfigured,
+            PlanPlannerNotice.SpotNotConfigured => ChargingPlannerStatus.SpotNotConfigured,
+            PlanPlannerNotice.DemandCapNoData => ChargingPlannerStatus.DemandCapNoData,
+            PlanPlannerNotice.AlreadyAtTarget => ChargingPlannerStatus.AlreadyAtTarget,
+            PlanPlannerNotice.ChargingDetailsOff => ChargingPlannerStatus.ChargingDetailsOff,
+            PlanPlannerNotice.HomeAssistantOwnsCharging => ChargingPlannerStatus.HomeAssistantOwnsCharging,
+            PlanPlannerNotice.PricesUnavailable => hasPriceBars
+                ? ChargingPlannerStatus.CurrentPriceUnavailable
+                : ChargingPlannerStatus.NoPrices,
+            _ => hasPriceNow
+                ? ChargingPlannerStatus.None
+                : hasPriceBars
+                    ? ChargingPlannerStatus.CurrentPriceUnavailable
+                    : ChargingPlannerStatus.NoPrices
+        };
+
+    /// <summary>
+    /// True only while a price refresh is actually in flight and the figures carry no price
+    /// and no chart bars yet. A refresh that already delivered a series never shows the
+    /// loading ring over it, and an idle gate with no series is honestly "unavailable".
+    /// </summary>
+    internal static bool PlannerPricesLoading(
+        bool priceRefreshInFlight, bool hasPriceNow, bool hasPriceBars) =>
+        priceRefreshInFlight && !hasPriceNow && !hasPriceBars;
+
+    /// <summary>
+    /// Where the prices on the figures came from, taken from the first reading that carries
+    /// provenance. The producer stamps the same fallback flag and reason on every reading it
+    /// builds from a series, so the current price reading speaks for all of them; the window
+    /// reading is only consulted when there is no current price reading at all.
+    /// </summary>
+    internal static (string Source, bool UsedFallback, string? FallbackReason)? PlannerProvenanceOf(
+        PlanFigures? figures)
+    {
+        if (figures?.PriceNow is { } now)
+        {
+            return (now.Source, now.UsedFallback, now.FallbackReason);
+        }
+
+        if (figures?.PlannedAveragePrice is { } average)
+        {
+            return (average.Source, average.UsedFallback, average.FallbackReason);
+        }
+
+        return figures?.CheapestWindowStart is { } window
+            ? (window.Source, window.UsedFallback, window.FallbackReason)
+            : null;
+    }
+
+    /// <summary>
     /// The reusable planner card is mounted even without a price provider, but it reports the
     /// missing prices instead of inventing a cheap window or a saving.
     /// </summary>
@@ -152,6 +216,44 @@ public sealed partial class App
         {
             details.Add(Localized("NowPlannerModelCapacity", "Estimated using the model’s battery capacity"));
         }
+
+        var hasPriceNow = figures?.PriceNow?.Value is not null;
+        var isLoading = PlannerPricesLoading(
+            settingsPriceGate.CurrentCount == 0, hasPriceNow, hasPriceBars);
+        var provenance = PlannerProvenanceOf(figures);
+        var priceSourceIsFallback = provenance?.UsedFallback == true;
+        var fallbackDetail = priceSourceIsFallback
+            ? provenance?.FallbackReason ?? string.Empty
+            : string.Empty;
+        var requiredDuration = figures?.Notice == PlanPlannerNotice.ChargeLongerThanOutlook
+            ? figures.NoticeArgument ?? string.Empty
+            : string.Empty;
+        var requiredDurationAutomation = requiredDuration.Length > 0
+            ? Localized("NowPlannerRequiredDuration", "Charge needed {0}", requiredDuration)
+            : string.Empty;
+        var tomorrowPublicationTime = figures?.Notice == PlanPlannerNotice.PricesArriveLater
+            ? figures.NoticeArgument ?? string.Empty
+            : string.Empty;
+        var rawSource = figures?.PriceNow?.Source ?? string.Empty;
+        DateTimeOffset? fetchedAt = rawSource.StartsWith("Tibber", StringComparison.Ordinal)
+            ? tibberPrices?.CheckedAt
+            : rawSource.StartsWith("ENTSO-E", StringComparison.Ordinal)
+                ? europeanSpotPrices?.CheckedAt
+                : spotPrices is { } cached
+                    && cached.Zone == TryGetPreference(SettingsPreferences.PriceZone, "SE3")
+                    ? cached.CheckedAt
+                    : null;
+        var attributionText = TryGetPreference(SettingsPreferences.RateMode, "fixed") == "automatic"
+            && !priceSourceIsFallback
+            && rawSource.Length > 0
+            ? fetchedAt is { } fetched
+                ? Localized(
+                    "NowPlannerAttributionFetched",
+                    "Prices from {0} · fetched {1}",
+                    planningSource ?? rawSource,
+                    displayFormat.FormatTime(TimeZoneInfo.ConvertTime(fetched, planningZone)))
+                : Localized("NowPlannerAttribution", "Prices from {0}", planningSource ?? rawSource)
+            : string.Empty;
         return new ChargingPlannerViewModel
         {
             HasPlan = hasPlan,
@@ -167,16 +269,21 @@ public sealed partial class App
                     planningZone.Id),
             CurrentOnlyText = !hasPlan && figures?.PriceNow?.Value is { } current
                 ? Localized("NowPriceOnly", "Current price {0}", Price(current) + "/kWh") : string.Empty,
-            Status = figures?.Notice switch
-            {
-                PlanPlannerNotice.ChargeLongerThanOutlook => ChargingPlannerStatus.LongerThanOutlook,
-                PlanPlannerNotice.PricesArriveLater => ChargingPlannerStatus.TomorrowNotPublished,
-                _ => figures?.PriceNow?.Value is null
-                    ? hasPriceBars
-                        ? ChargingPlannerStatus.CurrentPriceUnavailable
-                        : ChargingPlannerStatus.NoPrices
-                    : ChargingPlannerStatus.None
-            },
+            Status = isLoading
+                ? ChargingPlannerStatus.None
+                : PlannerStatusOf(
+                    figures?.Notice ?? PlanPlannerNotice.None,
+                    hasPriceNow,
+                    hasPriceBars),
+            IsLoading = isLoading,
+            PriceSourceIsFallback = priceSourceIsFallback,
+            PriceSourceDetailText = fallbackDetail,
+            HasPriceSourceDetail = fallbackDetail.Length > 0,
+            RequiredDurationText = requiredDuration,
+            RequiredDurationAutomationName = requiredDurationAutomation,
+            TomorrowPublicationTimeText = tomorrowPublicationTime,
+            AttributionText = attributionText,
+            ShowAttribution = attributionText.Length > 0,
             WindowText = windowText,
             WindowAutomationName = hasPlan
                 ? Localized("NowPlannerCheapestWindow", "Cheapest window {0}", dayLabel.Length > 0
@@ -194,7 +301,10 @@ public sealed partial class App
             CurrentPriceAutomationName = figures?.PriceNow?.Value is { } currentForName
                 ? Localized("NowPlannerCurrentPrice", "Now {0}", Price(currentForName) + "/kWh")
                 : string.Empty,
-            ShowSourceRow = !summary && (figures?.PriceNow is not null || hasPriceBars),
+            // The summary card keeps the source row only when the series is a fallback the
+            // reader must be told about; the full card always names its source.
+            ShowSourceRow = (figures?.PriceNow is not null || hasPriceBars)
+                && (!summary || priceSourceIsFallback),
             PriceSourceText = figures?.PriceNow?.Source ?? string.Empty,
             PriceSourceAutomationName = figures?.PriceNow is { Source: { Length: > 0 } source }
                 ? Localized("NowPlannerPriceSource", "Prices from {0}", source)
@@ -219,8 +329,8 @@ public sealed partial class App
     private static string FormatPlannerTime(
         DateTimeOffset value, TimeZoneInfo planningZone, ClockCycle clock) =>
         TimeZoneInfo.ConvertTime(value, planningZone).ToString(
-            clock == ClockCycle.TwelveHour ? "hh:mm tt" : "HH:mm",
-            CultureInfo.InvariantCulture);
+            clock == ClockCycle.TwelveHour ? "h:mm tt" : "HH:mm",
+            CultureInfo.CurrentCulture);
 
     private string PlannerDayLabel(
         DateTimeOffset start, DateTimeOffset end, DateTimeOffset now, TimeZoneInfo planningZone)

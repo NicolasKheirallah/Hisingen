@@ -2,9 +2,13 @@ using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Win32.SafeHandles;
 using Hisingen.Domain;
+using Hisingen.Domain.Trips;
 using Hisingen.Persistence.CLI;
+using Hisingen.Persistence.History;
+using Microsoft.Data.Sqlite;
 
 namespace Hisingen.App.Platform;
 
@@ -70,6 +74,285 @@ public static class CliEntryPoint
         _ => ExitCode.Failure
     };
 
+    /// <summary>
+    /// Counts only for the read-only <c>coverage</c> verb: how much derived history a data
+    /// directory holds. No VIN, coordinate, location or payload value is ever part of a count.
+    /// Charging-session totals and its derived-energy/priced-cost splits are the export verb's
+    /// own parse (<see cref="CliSessionExport.Parse"/>): a session counts as derived when its
+    /// stored energy is known, and as priced when it carries a cost.
+    /// </summary>
+    public sealed record CliCoverageCounts(
+        [property: JsonPropertyName("chargingSessions")] long ChargingSessions,
+        [property: JsonPropertyName("chargingSessionsWithDerivedEnergy")] long ChargingSessionsWithDerivedEnergy,
+        [property: JsonPropertyName("chargingSessionsWithPricedCost")] long ChargingSessionsWithPricedCost,
+        [property: JsonPropertyName("trips")] long Trips,
+        [property: JsonPropertyName("odometerSamples")] long OdometerSamples,
+        [property: JsonPropertyName("batteryHealthReadings")] long BatteryHealthReadings);
+
+    private static readonly JsonSerializerOptions CoverageJsonOptions = new() { WriteIndented = true };
+
+    /// <summary>
+    /// True when an invocation names the offline <c>coverage</c> verb, after the same optional
+    /// <c>cli</c>/<c>send</c> prefixes <see cref="RunAsync"/> skips. The verb is answered in
+    /// <see cref="AppEntryPoint"/> before the XAML application exists, so it needs no selected
+    /// vehicle, no single-instance handoff and opens no store.
+    /// </summary>
+    public static bool IsCoverageInvocation(IReadOnlyList<string> args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        var tokens = args.Where(static token => !string.IsNullOrWhiteSpace(token)).ToArray();
+        var index = 0;
+        if (index < tokens.Length && string.Equals(tokens[index], "cli", StringComparison.OrdinalIgnoreCase))
+        {
+            index++;
+        }
+
+        if (index < tokens.Length && string.Equals(tokens[index], "send", StringComparison.OrdinalIgnoreCase))
+        {
+            index++;
+        }
+
+        return index < tokens.Length
+            && string.Equals(tokens[index], "coverage", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Runs the <c>coverage</c> verb over one data directory and returns the script exit code.
+    /// Plain lines are the default, exactly like the other read-only listings; <c>--json</c>
+    /// renders the same counts as one JSON document. Any other token is a usage failure, and a
+    /// store that cannot be read is a fixed-sentence failure: counts are the only output either
+    /// way, never a path or a payload value, which stays in the sanitized startup log.
+    /// </summary>
+    public static int RunCoverage(
+        IReadOnlyList<string> args, string dataDirectory, TextWriter output, TextWriter error)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(error);
+
+        var tokens = args.Where(static token => !string.IsNullOrWhiteSpace(token)).ToArray();
+        var index = 0;
+        if (index < tokens.Length && string.Equals(tokens[index], "cli", StringComparison.OrdinalIgnoreCase))
+        {
+            index++;
+        }
+
+        if (index < tokens.Length && string.Equals(tokens[index], "send", StringComparison.OrdinalIgnoreCase))
+        {
+            index++;
+        }
+
+        index++; // The coverage verb itself; IsCoverageInvocation is the caller's gate.
+        var json = false;
+        for (; index < tokens.Length; index++)
+        {
+            if (!string.Equals(tokens[index], "--json", StringComparison.Ordinal))
+            {
+                error.WriteLine("Usage: hisingen cli coverage [--json]");
+                return (int)ExitCode.Usage;
+            }
+
+            json = true;
+        }
+
+        try
+        {
+            output.WriteLine(RenderCoverage(CountCoverage(dataDirectory), json));
+            return (int)ExitCode.Success;
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("cli-coverage", exception);
+            error.WriteLine("Coverage counts are unavailable.");
+            return (int)ExitCode.Failure;
+        }
+    }
+
+    /// <summary>Renders coverage counts as plain <c>name=value</c> lines or one JSON document.</summary>
+    public static string RenderCoverage(CliCoverageCounts counts, bool json)
+    {
+        ArgumentNullException.ThrowIfNull(counts);
+        if (json)
+        {
+            return JsonSerializer.Serialize(counts, CoverageJsonOptions);
+        }
+
+        return FormattableString.Invariant($"""
+            chargingSessions={counts.ChargingSessions}
+            chargingSessionsWithDerivedEnergy={counts.ChargingSessionsWithDerivedEnergy}
+            chargingSessionsWithPricedCost={counts.ChargingSessionsWithPricedCost}
+            trips={counts.Trips}
+            odometerSamples={counts.OdometerSamples}
+            batteryHealthReadings={counts.BatteryHealthReadings}
+            """);
+    }
+
+    /// <summary>
+    /// Counts derived history in the data directory's history and trips databases without
+    /// opening either store: both files are read through read-only SQLite connections, so the
+    /// run creates no database, migrates no schema, enables no WAL and applies no retention,
+    /// and is safe on a copied directory as well as beside a live one. A missing database
+    /// counts as zero; a present but unreadable one throws. Odometer samples mirror the shell
+    /// reader's ConsumptionUnit projection (a parseable fetchedAt plus a numeric
+    /// values.odometerKm), battery-health readings mirror the family reader's health records
+    /// that carry a reported state of health and a positive odometer, and trips are the trip
+    /// store's own segmentation over every scope the samples hold.
+    /// </summary>
+    public static CliCoverageCounts CountCoverage(string dataDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
+        var root = Path.GetFullPath(dataDirectory);
+        long chargingSessions = 0;
+        long withDerivedEnergy = 0;
+        long withPricedCost = 0;
+        long odometerSamples = 0;
+        long batteryHealthReadings = 0;
+        var historyPath = Path.Combine(root, "history.sqlite3");
+        if (File.Exists(historyPath))
+        {
+            using var connection = OpenReadOnly(historyPath);
+            var sessions = ReadChargingSessions(connection);
+            chargingSessions = sessions.Count;
+            withDerivedEnergy = sessions.Count(session => session.EnergyKnown);
+            withPricedCost = sessions.Count(session => session.Cost is not null);
+            odometerSamples = CountWhere(connection,
+                (int)HistoryKind.ConsumptionUnit,
+                "typeof(json_extract(payload, '$.values.odometerKm')) IN ('integer', 'real')"
+                + " AND typeof(json_extract(payload, '$.fetchedAt')) = 'text'"
+                + " AND julianday(json_extract(payload, '$.fetchedAt')) IS NOT NULL");
+            batteryHealthReadings = CountWhere(connection,
+                (int)HistoryKind.Health,
+                "typeof(coalesce(json_extract(payload, '$.stateOfHealthPct'),"
+                + " json_extract(payload, '$.sohPercent'), json_extract(payload, '$.stateOfHealth'),"
+                + " json_extract(payload, '$.soh'))) IN ('integer', 'real')"
+                + " AND coalesce(json_extract(payload, '$.odometerKm'),"
+                + " json_extract(payload, '$.odometer')) > 0");
+        }
+
+        var trips = 0L;
+        var tripsPath = Path.Combine(root, "trips.sqlite3");
+        if (File.Exists(tripsPath))
+        {
+            using var connection = OpenReadOnly(tripsPath);
+            trips = CountDetectedTrips(connection);
+        }
+
+        return new CliCoverageCounts(
+            chargingSessions, withDerivedEnergy, withPricedCost, trips,
+            odometerSamples, batteryHealthReadings);
+    }
+
+    private static IReadOnlyList<CliChargingSession> ReadChargingSessions(SqliteConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, recorded_ticks, payload FROM history_records
+            WHERE kind = $kind ORDER BY recorded_ticks ASC, id ASC
+            """;
+        command.Parameters.AddWithValue("$kind", (int)HistoryKind.ChargingSession);
+        var records = new List<HistoryRecord>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            records.Add(new HistoryRecord(
+                reader.GetInt64(0), HistoryKind.ChargingSession,
+                new DateTimeOffset(reader.GetInt64(1), TimeSpan.Zero), reader.GetString(2)));
+        }
+
+        return CliSessionExport.Parse(records);
+    }
+
+    private static long CountWhere(SqliteConnection connection, int kind, string condition)
+    {
+        using var command = connection.CreateCommand();
+        // The json_valid guard keeps a malformed payload from raising inside json_extract,
+        // the same CASE shape the charging-session candidate scan uses.
+        command.CommandText = "SELECT COUNT(*) FROM history_records WHERE kind = $kind"
+            + " AND CASE WHEN json_valid(payload) THEN (" + condition + ") ELSE 0 END";
+        command.Parameters.AddWithValue("$kind", kind);
+        return (long)command.ExecuteScalar()!;
+    }
+
+    private static long CountDetectedTrips(SqliteConnection connection)
+    {
+        var scopes = new List<(string Provider, string AccountId, string Vin)>();
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "SELECT DISTINCT provider, account_id, vin FROM trip_samples";
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                scopes.Add((reader.GetString(0), reader.GetString(1), reader.GetString(2)));
+            }
+        }
+
+        long trips = 0;
+        foreach (var (provider, accountId, vin) in scopes)
+        {
+            var readings = new List<TripReading>();
+            using var command = connection.CreateCommand();
+            // The trip store's own read shape: newest-privacy pending erases hide the scope,
+            // and coordinates only join the segmentation when location persistence is on.
+            command.CommandText = """
+                SELECT s.id, s.recorded_ticks, s.odometer_km, s.auto_km, s.manual_km,
+                    s.consumption, s.ambient_c,
+                    CASE WHEN p.persist_location = 1 THEN s.latitude END,
+                    CASE WHEN p.persist_location = 1 THEN s.longitude END
+                FROM trip_samples s
+                LEFT JOIN trip_privacy p
+                    ON p.provider = s.provider AND p.account_id = s.account_id AND p.vin = s.vin
+                WHERE s.provider = $provider AND s.account_id = $account AND s.vin = $vin
+                    AND COALESCE(p.pending_erase, 0) <> 2
+                ORDER BY s.recorded_ticks ASC, s.id ASC
+                """;
+            command.Parameters.AddWithValue("$provider", provider);
+            command.Parameters.AddWithValue("$account", accountId);
+            command.Parameters.AddWithValue("$vin", vin);
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                readings.Add(new TripReading(
+                    reader.GetInt64(0),
+                    new DateTimeOffset(reader.GetInt64(1), TimeSpan.Zero),
+                    ReadNumber(reader, 2), ReadNumber(reader, 3), ReadNumber(reader, 4),
+                    ReadNumber(reader, 5), ReadNumber(reader, 6), ReadNumber(reader, 7),
+                    ReadNumber(reader, 8)));
+            }
+
+            // vin stays inside this process: only the segmentation count leaves it.
+            trips += TripSegmentation.Detect(
+                readings, vin, int.MaxValue, includeReconciledGaps: true).Count;
+        }
+
+        return trips;
+    }
+
+    private static double? ReadNumber(SqliteDataReader reader, int column) =>
+        reader.IsDBNull(column) ? null : reader.GetDouble(column);
+
+    private static SqliteConnection OpenReadOnly(string path)
+    {
+        var options = new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.GetFullPath(path),
+            Mode = SqliteOpenMode.ReadOnly,
+            DefaultTimeout = 5,
+            Pooling = false
+        };
+        var connection = new SqliteConnection(options.ToString());
+        try
+        {
+            connection.Open();
+            return connection;
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+    }
+
     /// <summary>Runs one invocation and returns its exit code. Text failures go to error, JSON to output.</summary>
     public static Task<int> RunAsync(
         string[] args,
@@ -129,9 +412,20 @@ public static class CliEntryPoint
             var message = string.IsNullOrWhiteSpace(result.Message)
                 ? MessageFor(result.Status)
                 : result.Message;
-            await WriteAsync(
-                json, status, message, command, dispatcher, output, error,
-                result.Vehicles, result.Outcome).ConfigureAwait(false);
+            if (result.Output is { Length: > 0 } rawOutput)
+            {
+                // Routines, chargers and an explicit export are already complete documents. The
+                // source surface prints these verbatim, including an export JSON document that
+                // was requested with --format rather than --json.
+                await WriteRawAsync(rawOutput, output).ConfigureAwait(false);
+            }
+            else
+            {
+                await WriteAsync(
+                    json, status, message, command, dispatcher, output, error,
+                    result.Vehicles, result.Outcome).ConfigureAwait(false);
+            }
+
             if (status == ReportStatus.Usage)
             {
                 // The parser refused the line before anything was dispatched; repeat the usage
@@ -148,9 +442,12 @@ public static class CliEntryPoint
                 command, dispatcher, output, error).ConfigureAwait(false);
             return (int)ExitCode.ConfirmationRequired;
         }
-        catch (Exception)
+        catch (Exception exception)
         {
-            // The exception can carry a token, a URL or a local path: report only a fixed sentence.
+            // The exception can carry a token, a URL or a local path: report only a fixed sentence
+            // to the caller. StartupLog sanitizes the message (paths, credentials and long tokens
+            // are masked) before it reaches a log, and the request itself is never logged.
+            StartupLog.Write("cli-run", exception);
             await WriteAsync(
                 json, ReportStatus.Failure, "The command could not be completed.",
                 command, dispatcher, output, error).ConfigureAwait(false);
@@ -181,6 +478,15 @@ public static class CliEntryPoint
             token.Any(char.IsWhiteSpace) ? "\"" + token + "\"" : token));
     }
 
+    private static async Task WriteRawAsync(string text, TextWriter output)
+    {
+        await output.WriteAsync(text).ConfigureAwait(false);
+        if (!text.EndsWith('\n'))
+        {
+            await output.WriteLineAsync().ConfigureAwait(false);
+        }
+    }
+
     private static async Task WriteAsync(
         bool json,
         ReportStatus status,
@@ -195,7 +501,8 @@ public static class CliEntryPoint
         if (json)
         {
             // A read-only answer carries vehicle data, never a top-level VIN in its diagnostics.
-            var readOnly = command is "help" or "status" or "list" or "refresh";
+            var readOnly = command is "help" or "status" or "list" or "refresh"
+                or "vehicles" or "routines" or "chargers" or "export" or "coverage";
             var vin = readOnly ? null : dispatcher.Scope?.Vin;
             await output.WriteLineAsync(CliReport.Json(
                 StatusText(status),
@@ -416,11 +723,22 @@ internal sealed class CliCommandHost : IDisposable
 
     private static string Identifier(string key, string fallback) => key;
 
+    private static readonly TimeSpan DisposeTimeout = TimeSpan.FromSeconds(2);
+
     private readonly Func<string[], string, CancellationToken, Task> dispatch;
     private readonly CancellationTokenSource cancellation = new();
     private readonly TaskCompletionSource<bool> ready =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Task worker;
+
+    // Guards the dispose bookkeeping below. Never held while cancelling, waiting, or
+    // disposing the token source, so continuations that take it cannot deadlock Dispose.
+    private readonly object dispatchGate = new();
+    private int inFlightDispatches;
+    private bool disposeRequested;
+    private bool cancelRequested;
+    private bool workerStopped;
+    private bool cancellationDisposed;
 
     private CliCommandHost(Func<string[], string, CancellationToken, Task> dispatch)
     {
@@ -469,7 +787,7 @@ internal sealed class CliCommandHost : IDisposable
                     continue;
                 }
 
-                _ = DispatchAsync(request);
+                AsyncFaults.FireAndForget("dispatch-cli-request", () => DispatchAsync(request));
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -481,19 +799,78 @@ internal sealed class CliCommandHost : IDisposable
             ready.TrySetResult(false);
             throw;
         }
+        finally
+        {
+            lock (dispatchGate)
+            {
+                workerStopped = true;
+            }
+
+            DisposeCancellationIfDrained();
+        }
     }
 
     private async Task DispatchAsync(Wire request)
     {
+        // Counted synchronously before the delegate can touch the token; once disposal is
+        // requested no new dispatch starts, so a late start cannot outlive the source.
+        lock (dispatchGate)
+        {
+            if (disposeRequested)
+            {
+                return;
+            }
+
+            inFlightDispatches++;
+        }
+
         try
         {
             await dispatch(request.Arguments.ToArray(), request.ReplyPipe, cancellation.Token)
                 .ConfigureAwait(false);
         }
-        catch (Exception)
+        catch (Exception exception)
         {
             // Dispatch reports its own bounded reply. A malformed or cancelled request never
-            // escapes this background worker.
+            // escapes this background worker, but the failure is logged (sanitized by
+            // StartupLog) instead of vanishing silently.
+            StartupLog.Write("cli-host-dispatch", exception);
+        }
+        finally
+        {
+            lock (dispatchGate)
+            {
+                inFlightDispatches--;
+                Monitor.PulseAll(dispatchGate);
+            }
+
+            DisposeCancellationIfDrained();
+        }
+    }
+
+    /// <summary>
+    /// Disposes the token source only once cancellation was requested, the worker stopped,
+    /// and no dispatch can still touch the token. Called by Dispose and by whichever of
+    /// the worker or the last dispatch finishes after a timed-out Dispose gave up waiting.
+    /// </summary>
+    private void DisposeCancellationIfDrained()
+    {
+        bool shouldDispose;
+        lock (dispatchGate)
+        {
+            shouldDispose = cancelRequested
+                && workerStopped
+                && inFlightDispatches == 0
+                && !cancellationDisposed;
+            if (shouldDispose)
+            {
+                cancellationDisposed = true;
+            }
+        }
+
+        if (shouldDispose)
+        {
+            cancellation.Dispose();
         }
     }
 
@@ -543,11 +920,35 @@ internal sealed class CliCommandHost : IDisposable
 
     public void Dispose()
     {
+        bool firstDispose;
+        lock (dispatchGate)
+        {
+            firstDispose = !disposeRequested;
+            disposeRequested = true;
+        }
+
+        if (!firstDispose)
+        {
+            return;
+        }
+
         cancellation.Cancel();
+        lock (dispatchGate)
+        {
+            cancelRequested = true;
+        }
+
         ready.TrySetResult(false);
+        var deadline = DateTime.UtcNow.Add(DisposeTimeout);
         try
         {
-            if (!worker.Wait(TimeSpan.FromSeconds(2)))
+            var remaining = deadline - DateTime.UtcNow;
+            if (remaining > TimeSpan.Zero)
+            {
+                _ = worker.Wait(remaining);
+            }
+
+            if (!worker.IsCompleted)
             {
                 StartupLog.Write("cli-host-stop", new TimeoutException(
                     "The command listener did not stop on time."));
@@ -557,10 +958,32 @@ internal sealed class CliCommandHost : IDisposable
         {
             StartupLog.Write("cli-host-stop", exception.GetBaseException());
         }
-        finally
+
+        bool drained;
+        lock (dispatchGate)
         {
-            cancellation.Dispose();
+            while (inFlightDispatches > 0)
+            {
+                var remaining = deadline - DateTime.UtcNow;
+                if (remaining <= TimeSpan.Zero || !Monitor.Wait(dispatchGate, remaining))
+                {
+                    break;
+                }
+            }
+
+            drained = inFlightDispatches == 0;
         }
+
+        if (!drained)
+        {
+            StartupLog.Write("cli-host-stop", new TimeoutException(
+                "A command dispatch did not stop on time."));
+        }
+
+        // Disposes the source when drained. When anything is still running the source is
+        // left alive: the worker's or last dispatch's finally disposes it via the same
+        // check, since no one may touch a disposed token in the meantime.
+        DisposeCancellationIfDrained();
     }
 
     private sealed record Wire(string ReplyPipe, IReadOnlyList<string> Arguments);

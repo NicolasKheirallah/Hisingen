@@ -27,6 +27,18 @@ public sealed class VehicleAvailabilityCadenceTests
     }
 
     [TestMethod]
+    public void AvailabilityCarriesTheUsageModeSeparately()
+    {
+        var message = ProtoMessage.TryParse(new ProtoWriter().Int(3, 1).Int(5, 5).ToArray())!;
+        var readings = new Dictionary<string, double?>();
+
+        PolestarNowClient.Availability(message, readings);
+
+        Assert.AreEqual(1d, readings[NowTelemetry.VehicleAvailable]);
+        Assert.AreEqual("DRIVING", PolestarNowClient.UsageMode(message));
+    }
+
+    [TestMethod]
     public void UnknownIsNotUnavailableAndOldReportsSlowIdlePolling()
     {
         var readings = new Dictionary<string, double?>();

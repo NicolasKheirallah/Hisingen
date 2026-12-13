@@ -524,7 +524,7 @@ public sealed class NowPresentationTests
     }
 
     [TestMethod]
-    public void CheapestWindowDoesNotSubstituteAListedPriceWhenTheCurrentSlotIsMissing()
+    public void CheapestWindowUsesTheFirstFutureSlotWhenNoPriceCoversNow()
     {
         PlannerPriceSlot[] prices =
         [
@@ -533,8 +533,13 @@ public sealed class NowPresentationTests
             Slot(At(2026, 2, 10, 3), 60, 0.9)
         ];
 
-        Assert.IsNull(ChargingPlanner.CheapestWindow(
-            prices, At(2026, 2, 10, 1, 15), energyKwh: 1, chargerPowerKw: 1));
+        var plan = ChargingPlanner.CheapestWindow(
+            prices, At(2026, 2, 10, 1, 15), energyKwh: 1, chargerPowerKw: 1);
+
+        Assert.IsNotNull(plan);
+        Assert.AreEqual(At(2026, 2, 10, 2), plan.Value.Start);
+        Assert.AreEqual(At(2026, 2, 10, 3), plan.Value.End);
+        Assert.AreEqual(0.8, plan.Value.CurrentPrice, 1e-9);
     }
 
     [TestMethod]

@@ -1,6 +1,7 @@
 using Hisingen.App.Platform;
 using System.ComponentModel;
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using Hisingen.App.Views.History;
 using Hisingen.Domain;
@@ -40,10 +41,29 @@ public sealed partial class LogPage
                         : WindowHandle == 0
                             ? Text("LogExportNoWindow", "A window is needed before a file can be chosen.")
                             : string.Empty;
+        // A battery car takes no fuel. Records that already exist stay editable.
+        var fuelVisibility = context.Powertrain == VehiclePowertrain.BatteryElectric && context.FuelFills.Count == 0
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+        AddFuelButton.Visibility = fuelVisibility;
+        EditFuelButton.Visibility = fuelVisibility;
         ExportSaveButton.IsEnabled = unavailable.Length == 0;
         AutomationProperties.SetHelpText(ExportSaveButton, unavailable);
         ExportAvailability.Text = unavailable;
         ExportAvailability.Visibility = unavailable.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        // Manual records are written to the same store the pending read is about to present.
+        // Hold the editors until that read finishes so the page cannot draw a pre-edit period.
+        var editNote = isLoading
+            ? Text("LogEditsLoading", "History is still loading. Editing is available when the read finishes.")
+            : string.Empty;
+        foreach (var editor in new[]
+                 {
+                     AddSessionButton, AddFuelButton, EditFuelButton, AddMaintenanceButton, EditMaintenanceButton
+                 })
+        {
+            editor.IsEnabled = !isLoading;
+            AutomationProperties.SetHelpText(editor, editNote);
+        }
         ExportLocationNote.Text = context.LocationConsent
             ? Text("LogExportLocationIncluded", "Precise coordinates will be included because location sharing is allowed.")
             : Text("LogExportLocationNote", "Precise coordinates are excluded until location sharing is allowed.");
@@ -152,25 +172,65 @@ public sealed partial class LogPage
 
         return exportDataset switch
         {
-            1 => Rows("Charging sessions",
-                ["Session", "Started", "Ended", "Location", "Energy (kWh)", "Energy source", "Cost", "Currency", "Note", "Overstay fee", "State"],
-                datasetSessions.Select(session => new[]
+            1 => Rows(Text("LogExport.ChargingSessions", "Charging sessions"),
+                [Text("LogExport.SessionId", "Session ID"), "VIN", Text("LogExport.StartedAt", "Started At"), Text("LogExport.EndedAt", "Ended At"), Text("LogExport.StartSoc", "Start SoC (%)"), Text("LogExport.EndSoc", "End SoC (%)"),
+                    Text("LogExport.EstimatedEnergyAddedKwh", "Estimated Energy Added (kWh)"), Text("LogExport.ObservedPeakPowerKw", "Observed Peak Power (kW)"), Text("LogExport.SampleAveragePowerKw", "Sample Average Power (kW)"),
+                    Text("LogExport.Location", "Location"), Text("LogExport.Lifecycle", "Lifecycle"), Text("LogExport.CompletionReason", "Completion Reason"), Text("LogExport.EnergySource", "Energy Source"), Text("LogExport.Confidence", "Confidence"),
+                    Text("LogExport.SampleCoverage", "Sample Coverage"), Text("LogExport.UsableCapacityKwh", "Usable Capacity (kWh)"), Text("LogExport.DayTariff", "Day Tariff"), Text("LogExport.NightTariffEnabled", "Night Tariff Enabled"),
+                    Text("LogExport.NightTariff", "Night Tariff"), Text("LogExport.NightStartHour", "Night Start Hour"), Text("LogExport.NightEndHour", "Night End Hour"), Text("LogExport.EstimatedCost", "Estimated Cost"), Text("LogExport.Currency", "Currency"),
+                    Text("LogExport.TargetSoc", "Target SoC"), Text("LogExport.SummaryVersion", "Summary Version"),
+                    Text("LogExport.ChargerEnergyKwh", "Charger Energy (kWh)"), Text("LogExport.ChargerEnergySource", "Charger Energy Source"), Text("LogExport.ChargerMeasuredAt", "Charger Measured At"), Text("LogExport.ChargerId", "Charger ID"),
+                    Text("LogExport.ChargerSessionKey", "Charger Session Key"), Text("LogExport.ChargerCost", "Charger Cost"), Text("LogExport.ChargerAveragePricePerKwh", "Charger Average Price (per kWh)"), Text("LogExport.CostMethod", "Cost Method"),
+                    Text("LogExport.PriceSource", "Price Source"), Text("LogExport.CostAssumptions", "Cost Assumptions"), Text("LogExport.MissingPriceEnergyKwh", "Missing Price Energy (kWh)"), Text("LogExport.Attribution", "Attribution")],
+                datasetSessions.Select(session =>
                 {
-                    session.Id,
-                    Instant(session.StartedAt),
-                    Instant(session.EndedAt),
-                    session.LocationName ?? string.Empty,
-                    Number(HistoryInsights.SessionEnergy(session).Kwh),
-                    HistoryInsights.SessionEnergy(session).Label,
-                    Number(ResolvedCost(session, format.CurrencySymbol)?.Amount),
-                    session.CurrencySymbol ?? format.CurrencySymbol,
-                    session.Note ?? string.Empty,
-                    Number(session.OverstayFee),
-                    session.IsActive ? "Active" : "Completed"
+                    var priced = ResolvedCost(session, costCurrency);
+                    return new[]
+                    {
+                        session.Id,
+                        context.Vin ?? string.Empty,
+                        Instant(session.StartedAt),
+                        Instant(session.EndedAt),
+                        Number(session.StartSocPercent, "0.#"),
+                        Number(session.EndSocPercent, "0.#"),
+                        Number(HistoryInsights.SessionEnergy(session).Kwh),
+                        Number(session.PeakPowerKw, "0.#"),
+                        Number(session.AveragePowerKw, "0.#"),
+                        session.LocationName ?? string.Empty,
+                        session.IsActive ? "active" : "completed",
+                        session.CompletionReason ?? string.Empty,
+                        session.EnergySource ?? HistoryInsights.SessionEnergy(session).Label,
+                        session.Confidence ?? string.Empty,
+                        Number(session.SampleCoverage, "0.###"),
+                        Number(session.UsableCapacityKwh, "0.##"),
+                        Number(session.TariffPricePerKwh, "0.####"),
+                        session.NightTariffEnabled is true ? "true" : "false",
+                        Number(session.NightTariffPricePerKwh, "0.####"),
+                        session.NightTariffStartHour?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
+                        session.NightTariffEndHour?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
+                        Number(priced?.Amount),
+                        priced?.Currency ?? session.CurrencySymbol ?? costCurrency,
+                        Number(session.TargetSocPercent, "0.#"),
+                        session.SummaryVersion?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
+                        Number(session.WallboxEnergyKwh, "0.###"),
+                        session.HasWallbox ? "charger" : string.Empty,
+                        Instant(session.WallboxEndedAt),
+                        session.ChargerId ?? string.Empty,
+                        session.Id,
+                        Number(session.WallboxCost),
+                        session.WallboxEnergyKwh is > 0 && session.WallboxCost is { } wallboxCost
+                            ? Number(wallboxCost / session.WallboxEnergyKwh.Value, "0.####")
+                            : string.Empty,
+                        session.HasWallbox ? "measured" : string.Empty,
+                        session.PricingBasis ?? string.Empty,
+                        string.Empty,
+                        string.Empty,
+                        HistoryInsights.SessionEnergy(session).Label
+                    };
                 })),
             2 => BuildSessionSamples(),
-            3 => Rows("Battery health",
-                ["Timestamp", "Value", "Unit", "Source"],
+            3 => Rows(Text("LogExport.BatteryHealth", "Battery health"),
+                [Text("LogExport.Timestamp", "Timestamp"), Text("LogExport.Value", "Value"), Text("LogExport.Unit", "Unit"), Text("LogExport.Source", "Source")],
                 datasetHealth
                     .OrderBy(reading => reading.Timestamp)
                     .Select(reading => new[]
@@ -180,8 +240,8 @@ public sealed partial class LogPage
                         reading.Unit,
                         reading.Note ?? string.Empty
                     })),
-            4 => Rows("Telemetry",
-                ["Timestamp", "Odometer (km)", "Average consumption", "Unit", "Ambient temperature (C)"],
+            4 => Rows(Text("LogExport.Telemetry", "Telemetry"),
+                [Text("LogExport.Timestamp", "Timestamp"), Text("LogExport.OdometerKm", "Odometer (km)"), Text("LogExport.AverageConsumption", "Average consumption"), Text("LogExport.Unit", "Unit"), Text("LogExport.AmbientTemperatureC", "Ambient temperature (C)")],
                 datasetSamples.Select(sample => new[]
                 {
                     Instant(sample.Timestamp),
@@ -190,8 +250,8 @@ public sealed partial class LogPage
                     sample.AverageConsumptionUnit ?? string.Empty,
                     Number(sample.AmbientTemperatureCelsius)
                 })),
-            5 => Rows("Fuel fill-ups",
-                ["Date", "Liters", "Price per liter", "Odometer (km)"],
+            5 => Rows(Text("LogExport.FuelFillUps", "Fuel fill-ups"),
+                [Text("LogExport.Date", "Date"), Text("LogExport.Liters", "Liters"), Text("LogExport.PricePerLiter", "Price per liter"), Text("LogExport.OdometerKm", "Odometer (km)"), Text("LogExport.Station", "Station"), Text("LogExport.Note", "Note")],
                 datasetFuel
                     .OrderByDescending(fill => fill.Date)
                     .Select(fill => new[]
@@ -199,25 +259,51 @@ public sealed partial class LogPage
                         Instant(fill.Date),
                         Number(fill.Liters, "0.0"),
                         Number(fill.PricePerLiter, "0.00"),
-                        Number(fill.OdometerKm)
+                        Number(fill.OdometerKm),
+                        fill.Station ?? string.Empty,
+                        fill.Note ?? string.Empty
                     })),
             6 => BuildObservationRows(datasetObservations, datasetMaintenance),
             7 => BuildPeriodReportDataset(),
-            8 => Rows("Remote commands",
-                ["Timestamp", "Command", "Outcome", "Latency (ms)", "Failure"],
-                context.CommandAudit
-                    .Where(item => exportScope == 1 || currentRange.Contains(item.Timestamp))
-                    .OrderByDescending(item => item.Timestamp)
-                    .Select(item => new[]
-                    {
-                        Instant(item.Timestamp),
-                        item.Command,
-                        item.Outcome,
-                        Number(item.LatencyMs),
-                        item.Failure ?? string.Empty
-                    })),
+            8 => BuildCommandAuditDataset(Number),
+            9 => BuildRecentSessionsDataset(Number),
             _ => null
         };
+    }
+
+    /// <summary>
+    /// The newest sessions with the fields a reader's own script needs. Exporting this data set
+    /// always forces JSON, so the caller never receives a CSV header and calls it JSON.
+    /// </summary>
+    private HistoryDataset? BuildRecentSessionsDataset(Func<double?, string, string> number)
+    {
+        var recent = (exportScope == 1 ? sessions : rangeSessions)
+            .OrderByDescending(session => session.StartedAt)
+            .Take(50)
+            .ToArray();
+        if (recent.Length == 0)
+        {
+            return null;
+        }
+
+        return new HistoryDataset(
+            Text("LogExport.RecentChargingSessions", "Recent charging sessions"),
+            (string[])[Text("LogExport.Session", "Session"), Text("LogExport.Started", "Started"), Text("LogExport.Ended", "Ended"), Text("LogExport.EnergyKwh", "Energy (kWh)"), Text("LogExport.Cost", "Cost"), Text("LogExport.Currency", "Currency"), Text("LogExport.Place", "Place"), Text("LogExport.Note", "Note")],
+            recent.Select(session =>
+            {
+                var cost = ResolvedCost(session, costCurrency);
+                return new[]
+                {
+                    session.Id,
+                    session.StartedAt.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+                    session.EndedAt?.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture) ?? string.Empty,
+                    number(HistoryInsights.SessionEnergy(session).Kwh, "0.##"),
+                    number(cost?.Amount, "0.00"),
+                    cost?.Currency ?? costCurrency,
+                    session.Place.ToString(),
+                    session.Note ?? string.Empty
+                };
+            }).ToArray());
     }
 
     private HistoryDataset? BuildSessionSamples()
@@ -225,14 +311,16 @@ public sealed partial class LogPage
         var session = filteredSessions.FirstOrDefault(item => item.Id == selectedSessionId);
         var detail = session is null
             ? null
-            : context.SessionDetails.FirstOrDefault(item => item.SessionId == session.Id);
+            : context.FindSessionDetail(session.Id);
         if (session is null || detail?.Samples is not { Count: > 0 } samples)
         {
             return null;
         }
 
-        return Rows($"Session samples · {session.StartedAt:yyyy-MM-dd HH:mm}",
-            ["Timestamp", "State of charge (%)", "Power (kW)", "Current (A)", "Voltage (V)", "Price per kWh", "Paused"],
+        return Rows(string.Format(CultureInfo.CurrentCulture,
+            Text("LogExport.SessionSamples", "Session samples · {0}"),
+            session.StartedAt.ToString("yyyy-MM-dd HH:mm", CultureInfo.CurrentCulture)),
+            [Text("LogExport.Timestamp", "Timestamp"), Text("LogExport.StateOfCharge", "State of charge (%)"), Text("LogExport.PowerKw", "Power (kW)"), Text("LogExport.CurrentA", "Current (A)"), Text("LogExport.VoltageV", "Voltage (V)"), Text("LogExport.PricePerKwh", "Price per kWh"), Text("LogExport.Paused", "Paused")],
             samples.OrderBy(sample => sample.Timestamp).Select(sample => new[]
             {
                 sample.Timestamp.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
@@ -241,8 +329,60 @@ public sealed partial class LogPage
                 sample.CurrentAmps?.ToString("0.#", CultureInfo.InvariantCulture) ?? string.Empty,
                 sample.VoltageVolts?.ToString("0.#", CultureInfo.InvariantCulture) ?? string.Empty,
                 sample.PricePerKwh?.ToString("0.####", CultureInfo.InvariantCulture) ?? string.Empty,
-                sample.IsPaused ? "Yes" : "No"
+                sample.IsPaused ? Text("LogExport.Yes", "Yes") : Text("LogExport.No", "No")
             }));
+    }
+
+    /// <summary>
+    /// The command ledger plus the same aggregate figures the audit card shows. A consumer can
+    /// check the success rate and per-command totals without re-parsing every receipt.
+    /// </summary>
+    private HistoryDataset? BuildCommandAuditDataset(Func<double?, string, string> number)
+    {
+        var rows = context.CommandAudit
+            .Where(item => exportScope == 1 || currentRange.Contains(item.Timestamp))
+            .OrderByDescending(item => item.Timestamp)
+            .ToArray();
+        if (rows.Length == 0)
+        {
+            return null;
+        }
+
+        var summary = HistoryInsights.SummarizeCommandAudit(
+            rows.Select(item => (item.Command, item.Outcome, item.LatencyMs)));
+        var output = new List<string[]>
+        {
+            new[]
+            {
+                string.Empty,
+                Text("LogExport.AllCommands", "All commands"),
+                summary.Succeeded + " / " + summary.Total,
+                number(summary.AverageLatencyMs, "0"),
+                summary.SuccessRate is { } rate
+                    ? (rate * 100).ToString("0.#", CultureInfo.InvariantCulture) + Text("LogExport.Success", " % success")
+                    : Text("LogExport.SuccessRateUnavailable", "success rate unavailable")
+            }
+        };
+        output.AddRange(summary.Commands.Select(command => new[]
+        {
+            string.Empty,
+            command.Name,
+            command.Succeeded + " / " + command.Total,
+            string.Empty,
+            "summary"
+        }));
+        output.AddRange(rows.Select(item => new[]
+        {
+            item.Timestamp.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+            item.Command,
+            item.Outcome,
+            item.LatencyMs?.ToString("0", CultureInfo.InvariantCulture) ?? string.Empty,
+            item.Failure ?? string.Empty
+        }));
+        return new HistoryDataset(
+            Text("LogExport.RemoteCommands", "Remote commands"),
+            (string[])[Text("LogExport.Timestamp", "Timestamp"), Text("LogExport.Command", "Command"), Text("LogExport.Outcome", "Outcome"), Text("LogExport.LatencyMs", "Latency (ms)"), Text("LogExport.Failure", "Failure")],
+            output);
     }
 
     private HistoryDataset? BuildObservationRows(
@@ -267,13 +407,16 @@ public sealed partial class LogPage
                 entry.Date.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
                 "Maintenance",
                 entry.Title,
-                entry.Kind.Title(),
-                entry.Cost?.ToString("0.00", CultureInfo.InvariantCulture) ?? string.Empty
+                entry.Kind.Title()
+                    + (entry.Cost is { } cost
+                        ? " · " + cost.ToString("0.00", CultureInfo.InvariantCulture)
+                        : string.Empty),
+                entry.Note ?? string.Empty
             ]);
         }
 
-        return Rows("Observations and maintenance",
-            ["Timestamp", "Family", "Title", "Value", "Note"], rows);
+        return Rows(Text("LogExport.ObservationsAndMaintenance", "Observations and maintenance"),
+            [Text("LogExport.Timestamp", "Timestamp"), Text("LogExport.Family", "Family"), Text("LogExport.Title", "Title"), Text("LogExport.Value", "Value"), Text("LogExport.Note", "Note")], rows);
     }
 
     private HistoryDataset? BuildPeriodReportDataset()
@@ -286,7 +429,8 @@ public sealed partial class LogPage
                 trip.DistanceKm.ToString("0.00", CultureInfo.InvariantCulture),
                 trip.EnergyKwh?.ToString("0.00", CultureInfo.InvariantCulture) ?? string.Empty,
                 trip.Cost?.ToString("0.00", CultureInfo.InvariantCulture) ?? string.Empty,
-                input.CurrencySymbol,
+                trip.Currency ?? input.CurrencySymbol,
+                string.Empty,
                 string.Empty,
                 string.Empty
             })
@@ -297,7 +441,8 @@ public sealed partial class LogPage
                 string.Empty,
                 charge.EnergyKwh.ToString("0.00", CultureInfo.InvariantCulture),
                 charge.Cost?.ToString("0.00", CultureInfo.InvariantCulture) ?? string.Empty,
-                input.CurrencySymbol,
+                charge.Currency ?? input.CurrencySymbol,
+                string.Empty,
                 string.Empty,
                 string.Empty
             }))
@@ -310,7 +455,8 @@ public sealed partial class LogPage
                 entry.Cost?.ToString("0.00", CultureInfo.InvariantCulture) ?? string.Empty,
                 input.CurrencySymbol,
                 entry.Kind.ToString().ToLowerInvariant(),
-                entry.Title
+                entry.Title,
+                entry.OdometerKm?.ToString(CultureInfo.InvariantCulture) ?? string.Empty
             }))
             .ToList();
         if (input.Depreciation is { } depreciation)
@@ -324,15 +470,19 @@ public sealed partial class LogPage
                 input.CurrencySymbol,
                 "value-at-start: " + depreciation.ValueAtStart.ToString("0.00", CultureInfo.InvariantCulture)
                     + "; value-at-end: " + depreciation.ValueAtEnd.ToString("0.00", CultureInfo.InvariantCulture),
-                input.DepreciationBasis ?? string.Empty
+                input.DepreciationBasis ?? string.Empty,
+                string.Empty
             ]);
         }
 
         return rows.Count == 0
             ? null
             : new HistoryDataset(
-                "Period report",
-                (string[])["Type", "Date", "Distance (km)", "Energy (kWh)", "Cost", "Currency", "Kind", "Title"],
+                Text("LogExport.PeriodReport", "Period report"),
+                (string[])[
+                    Text("LogExport.Type", "Type"), Text("LogExport.Date", "Date"), Text("LogExport.DistanceKm", "Distance (km)"), Text("LogExport.EnergyKwh", "Energy (kWh)"), Text("LogExport.Cost", "Cost"), Text("LogExport.Currency", "Currency"),
+                    Text("LogExport.Kind", "Kind"), Text("LogExport.Title", "Title"), Text("LogExport.OdometerKm", "Odometer (km)")
+                ],
                 rows);
     }
 
@@ -375,9 +525,12 @@ public sealed partial class LogPage
             }
 
             var reportTsv = exportDataset == 7 && exportFormat == 4;
-            var format = exportDataset == 7
-                ? reportTsv ? HistoryExportFormat.TabSeparated : HistoryExportFormat.Csv
-                : ExportFormatFromIndex(exportFormat == 2 ? 3 : exportFormat);
+            var recentJson = exportDataset == 9;
+            var format = recentJson
+                ? HistoryExportFormat.Json
+                : exportDataset == 7
+                    ? reportTsv ? HistoryExportFormat.TabSeparated : HistoryExportFormat.Csv
+                    : ExportFormatFromIndex(exportFormat == 2 ? 3 : exportFormat);
             var request = new HistoryExportRequest(
                 exportScope == 1 ? HistoryExportScope.FullHistory : HistoryExportScope.SelectedPeriod,
                 exportScope == 1 ? null : new HistoryExportPeriod(currentRange.Start, currentRange.End.AddTicks(-1)),
@@ -386,21 +539,59 @@ public sealed partial class LogPage
                 redactVin: true,
                 generatedAt: DateTimeOffset.Now,
                 string.IsNullOrWhiteSpace(context.VehicleName) ? "Hisingen" : context.VehicleName!.Trim());
-            var content = exportDataset == 7
-                ? reportTsv
-                    ? new HistoryExporter(request).Export(BuildPeriodReportDataset()!)
-                    : VehiclePeriodReport.Csv(BuildPeriodReportInput())
-                : new HistoryExporter(request).Export(dataset);
-            var extension = exportDataset == 7 && !reportTsv
-                ? ".csv"
-                : ExportExtension(exportFormat == 2 ? 3 : exportFormat);
-            var label = exportDataset == 7 && !reportTsv
-                ? "CSV document"
-                : ExportLabel(exportFormat == 2 ? 3 : exportFormat);
+            var extension = recentJson
+                ? ".json"
+                : exportDataset == 7 && !reportTsv
+                    ? ".csv"
+                    : ExportExtension(exportFormat == 2 ? 3 : exportFormat);
+            var label = recentJson
+                ? Text("LogExportJsonLabel", "JSON document")
+                : exportDataset == 7 && !reportTsv
+                    ? Text("LogExport.CsvDocument", "CSV document")
+                    : ExportLabel(exportFormat == 2 ? 3 : exportFormat);
             var name = "hisingen-" + DatasetSlug(exportDataset) + "-"
                 + DateTimeOffset.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-            var (done, error) = await LogExportFileService.SaveTextAsync(
-                WindowHandle, name, label, extension, content);
+            // Delimited datasets stream straight to the picked file: the audited writer checks
+            // every line before writing any of it, over a UTF-8-no-BOM writer matching
+            // SaveTextAsync's encoding, so neither the whole document string nor its byte[]
+            // copy is ever held. Other formats stream through the file service below; only
+            // the period-report dataset (7) keeps the string path.
+            if (exportDataset != 7 && format is HistoryExportFormat.Csv or HistoryExportFormat.TabSeparated)
+            {
+                var (pickPath, pickError) = await LogExportFileService.PickSavePathAsync(
+                    WindowHandle, name, label, extension);
+                if (pickPath is null)
+                {
+                    Notice(pickError ?? Text("LogExportCancelled", "No file was chosen."));
+                    return;
+                }
+
+                var streamExporter = new HistoryExporter(request);
+                var separator = format == HistoryExportFormat.TabSeparated ? '\t' : ',';
+                await Task.Run(() =>
+                {
+                    // Audit before opening the picked file, so a blocked export cannot
+                    // truncate a file the reader chose to overwrite.
+                    streamExporter.AuditDelimited(dataset, separator);
+                    using var stream = new FileStream(pickPath, FileMode.Create, FileAccess.Write, FileShare.None);
+                    using var writer = new StreamWriter(stream, new UTF8Encoding(false));
+                    streamExporter.WriteDelimited(writer, dataset, separator);
+                });
+                Notice(string.Format(CultureInfo.CurrentCulture,
+                    Text("LogExportDatasetSaved", "Saved {0} rows of {1}."),
+                    dataset.Rows.Count,
+                    dataset.Title));
+                return;
+            }
+
+            var (done, error) = exportDataset == 7
+                ? await LogExportFileService.SaveTextAsync(
+                    WindowHandle, name, label, extension,
+                    reportTsv
+                        ? new HistoryExporter(request).Export(BuildPeriodReportDataset()!)
+                        : VehiclePeriodReport.Csv(BuildPeriodReportInput()))
+                : await SaveStreamingDatasetExportAsync(
+                    new HistoryExporter(request), dataset, name, label, extension);
             Notice(error ?? (done
                 ? string.Format(CultureInfo.CurrentCulture,
                     Text("LogExportDatasetSaved", "Saved {0} rows of {1}."),
@@ -428,8 +619,9 @@ public sealed partial class LogPage
             Notice(Text("LogExportReadFailed",
                 "The stored history could not be read for this export. Refresh history and try again."));
         }
-        catch (Exception)
+        catch (Exception exception)
         {
+            StartupLog.Write("log-export-save", exception);
             Notice(Text("LogExportFailed", "The export could not be written."));
         }
     }
@@ -444,18 +636,46 @@ public sealed partial class LogPage
             return;
         }
 
+        var format = ExportFormatFromIndex(exportFormat);
         var request = new HistoryExportRequest(
             fullHistory ? HistoryExportScope.FullHistory : HistoryExportScope.SelectedPeriod,
             fullHistory ? null : new HistoryExportPeriod(currentRange.Start, currentRange.End.AddTicks(-1)),
             context.LocationConsent,
-            ExportFormatFromIndex(exportFormat),
+            format,
             redactVin: true,
             generatedAt: DateTimeOffset.Now,
             string.IsNullOrWhiteSpace(context.VehicleName) ? "Hisingen" : context.VehicleName!.Trim());
-        var content = new HistoryExporter(request).Export(rows);
-        var name = "hisingen-history-" + DateTimeOffset.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-        var (done, error) = await LogExportFileService.SaveTextAsync(
-            WindowHandle, name, ExportLabel(exportFormat), ExportExtension(exportFormat), content);
+        var tripName = "hisingen-history-" + DateTimeOffset.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        // Trip CSV/TSV takes the same streaming save as the datasets: audited line by line
+        // before anything is written, over UTF-8 without a BOM, with no whole-document string.
+        if (format is HistoryExportFormat.Csv or HistoryExportFormat.TabSeparated)
+        {
+            var (pickPath, pickError) = await LogExportFileService.PickSavePathAsync(
+                WindowHandle, tripName, ExportLabel(exportFormat), ExportExtension(exportFormat));
+            if (pickPath is null)
+            {
+                Notice(pickError ?? Text("LogExportCancelled", "No file was chosen."));
+                return;
+            }
+
+            var streamExporter = new HistoryExporter(request);
+            var separator = format == HistoryExportFormat.TabSeparated ? '\t' : ',';
+            await Task.Run(() =>
+            {
+                // Audit before opening the picked file, so a blocked export cannot
+                // truncate a file the reader chose to overwrite.
+                streamExporter.AuditDelimited(rows, separator);
+                using var stream = new FileStream(pickPath, FileMode.Create, FileAccess.Write, FileShare.None);
+                using var writer = new StreamWriter(stream, new UTF8Encoding(false));
+                streamExporter.WriteDelimited(writer, rows, separator);
+            });
+            Notice(string.Format(CultureInfo.CurrentCulture,
+                Text("LogExportSaved", "Saved {0} trips."), rows.Count));
+            return;
+        }
+
+        var (done, error) = await SaveStreamingTripExportAsync(
+            new HistoryExporter(request), rows, tripName, ExportLabel(exportFormat), ExportExtension(exportFormat));
         Notice(error ?? (done
             ? string.Format(CultureInfo.CurrentCulture,
                 Text("LogExportSaved", "Saved {0} trips."), rows.Count)
@@ -472,6 +692,7 @@ public sealed partial class LogPage
         6 => "observations",
         7 => "period-report",
         8 => "commands",
+        9 => "recent-sessions",
         _ => "history"
     };
 
@@ -484,8 +705,9 @@ public sealed partial class LogPage
                 ? Text("LogSummaryCopied", "Period summary copied.")
                 : Text("LogSummaryCopyFailed", "The summary could not be copied.")));
         }
-        catch (Exception)
+        catch (Exception exception)
         {
+            StartupLog.Write("log-export-copy", exception);
             Notice(Text("LogSummaryCopyFailed", "The summary could not be copied."));
         }
     }
@@ -533,6 +755,19 @@ public sealed partial class LogPage
 
     private async void OnShareClick(object sender, RoutedEventArgs e)
     {
+        try
+        {
+            await OnShareClickCoreAsync(sender, e);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-share-click", exception,
+                () => Notice(Text("LogActionFailed", "That did not finish. Nothing was changed. Details are in the log.")));
+        }
+    }
+
+    private async Task OnShareClickCoreAsync(object sender, RoutedEventArgs e)
+    {
         shareLocationCheck = null;
         if (XamlRoot is null || WindowHandle == 0)
         {
@@ -573,6 +808,9 @@ public sealed partial class LogPage
             var dialog = new ContentDialog
             {
                 XamlRoot = XamlRoot,
+                RequestedTheme = ActualTheme,
+                PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+                CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
                 Title = Text("Log.Share.Title", "Share period report"),
                 Content = content,
                 PrimaryButtonText = Text("Log.Share.Confirm", "Share"),

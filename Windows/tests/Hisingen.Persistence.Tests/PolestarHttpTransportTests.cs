@@ -26,6 +26,18 @@ public sealed class PolestarHttpTransportTests
     private static readonly Uri M2mEndpoint = new("https://pc-api.polestar.com/eu-north-1/data-portal/m2m/token");
 
     [TestMethod]
+    public void TrustedHttpRedirectsAreUpgradedBeforeTheNextHop()
+    {
+        var upgraded = PolestarHttpTransport.UpgradeTrustedRedirect(
+            new Uri("http://polestarid.eu.polestar.com/sp/8f3d/cb.openid?x=1"));
+        Assert.AreEqual(
+            "https://polestarid.eu.polestar.com/sp/8f3d/cb.openid?x=1", upgraded.AbsoluteUri);
+
+        var untrusted = new Uri("http://example.invalid/sp/cb");
+        Assert.AreEqual(untrusted, PolestarHttpTransport.UpgradeTrustedRedirect(untrusted));
+    }
+
+    [TestMethod]
     public async Task MobileLoginExchangesTheCodeAndKeepsTheGrantInMemory()
     {
         var handler = new FakeHandler(MobileSequence);
@@ -51,7 +63,7 @@ public sealed class PolestarHttpTransportTests
     public async Task PortalGrantUsesClientCredentialsWithoutKeepingTheSecret()
     {
         var handler = new FakeHandler(call => call.Uri == M2mEndpoint
-            ? Json("{\"access_token\":\"" + PortalAccess + "\",\"expires_in\":3600,\"token_type\":\"Bearer\"}")
+            ? Json("{\"accessToken\":\"" + PortalAccess + "\",\"expiresIn\":3600,\"tokenType\":\"Bearer\"}")
             : throw new InvalidOperationException("Unmapped request; live calls are disabled."));
         using var transport = new PolestarHttpTransport(handler, TimeSpan.FromSeconds(5), Options());
 

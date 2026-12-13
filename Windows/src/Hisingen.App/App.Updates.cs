@@ -25,8 +25,11 @@ public sealed partial class App
     private WindowsPackageUpdater? automaticUpdateUpdater;
     private CancellationTokenSource? automaticUpdateCancellation;
     private DateTimeOffset? lastAutomaticUpdateCheckAt;
-    private bool automaticUpdateCheckRunning;
-    private bool automaticUpdateInstallRunning;
+    // 0/1 flags touched from the UI tick and from threadpool continuations
+    // (ConfigureAwait(false) below), so they are only accessed via
+    // Interlocked/Volatile, never as plain bools outside automaticUpdateGate.
+    private int automaticUpdateCheckRunning;
+    private int automaticUpdateInstallRunning;
     private bool automaticUpdatesStarted;
 
     /// <summary>
@@ -66,7 +69,7 @@ public sealed partial class App
         // first tick after resume sees the wall-clock gap and re-evaluates the interval against
         // the persisted last completed check, so sleep never triggers a second download.
         automaticUpdateTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
-        automaticUpdateTimer.Tick += (_, _) => _ = RunAutomaticUpdateTickAsync();
+        automaticUpdateTimer.Tick += (_, _) => AsyncFaults.FireAndForget("run-automatic-update-tick", () => RunAutomaticUpdateTickAsync());
         automaticUpdateTimer.Start();
     }
 
@@ -97,8 +100,8 @@ public sealed partial class App
                 automaticallyDownload: store.Get(SettingsPreferences.AutomaticallyDownloadUpdates),
                 environmentAllows: AutomaticUpdatesEnvironmentAllows(),
                 suspended: false,
-                checkInFlight: automaticUpdateCheckRunning,
-                installInFlight: automaticUpdateInstallRunning,
+                checkInFlight: Volatile.Read(ref automaticUpdateCheckRunning) != 0,
+                installInFlight: Volatile.Read(ref automaticUpdateInstallRunning) != 0,
                 state: updater.State,
                 lastCompletedCheck: lastAutomaticUpdateCheckAt,
                 now: now,
@@ -121,7 +124,14 @@ public sealed partial class App
             return;
         }
 
-        automaticUpdateCheckRunning = true;
+        // Set before the first await of the check (still on the UI tick), atomically:
+        // a check that started between the decision above and here wins, and this
+        // tick stands down instead of running a second concurrent check.
+        if (Interlocked.CompareExchange(ref automaticUpdateCheckRunning, 1, 0) != 0)
+        {
+            return;
+        }
+
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         lock (automaticUpdateGate)
         {
@@ -160,7 +170,7 @@ public sealed partial class App
             // An attempt counts even when it failed, so an offline machine is retried on the
             // chosen interval instead of probing the channel every timer tick.
             MarkAutomaticUpdateCheckCompleted(store);
-            automaticUpdateCheckRunning = false;
+            Volatile.Write(ref automaticUpdateCheckRunning, 0);
             lock (automaticUpdateGate)
             {
                 if (ReferenceEquals(automaticUpdateCancellation, timeout))
@@ -174,12 +184,14 @@ public sealed partial class App
     private async Task InstallAutomaticUpdateAsync(
         WindowsPackageUpdater updater, PreferencesStore store)
     {
-        if (automaticUpdateInstallRunning)
+        // Atomic test-and-set: this runs both on the UI tick and on threadpool
+        // continuations after ConfigureAwait(false), so a plain read-then-write
+        // could let two installs through. The winner sets the flag before its
+        // first await, exactly as the plain bool did on the tick path.
+        if (Interlocked.CompareExchange(ref automaticUpdateInstallRunning, 1, 0) != 0)
         {
             return;
         }
-
-        automaticUpdateInstallRunning = true;
         try
         {
             var submitted = await updater.InstallAsync().ConfigureAwait(false);
@@ -201,7 +213,7 @@ public sealed partial class App
         }
         finally
         {
-            automaticUpdateInstallRunning = false;
+            Volatile.Write(ref automaticUpdateInstallRunning, 0);
         }
     }
 

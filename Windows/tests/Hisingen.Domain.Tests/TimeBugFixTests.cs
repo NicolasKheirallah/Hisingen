@@ -108,6 +108,29 @@ public sealed class HomeZoneFormattingTests
     }
 
     [TestMethod]
+    public void NextOccurrenceDateUsesTheSchedulesOwnWeekdayNotTheWholeWeek()
+    {
+        // Friday 27 March: the next Monday is after the spring jump. A time that is invalid on
+        // Sunday 29 March (02:30) is valid on the schedule's actual Monday occurrence.
+        var mondayEarly = new PlanSchedule(ScheduleKind.Climate, StartHour: 2, StartMinute: 30,
+            Weekdays: [PlanWeekday.Monday]);
+
+        Assert.AreEqual(new DateOnly(2026, 3, 30),
+            PlanTimeline.NextOccurrenceDate(mondayEarly, At(2026, 3, 27, 12), Stockholm));
+    }
+
+    [TestMethod]
+    public void NextOccurrenceDateMovesDailyChargingPastTodaysStart()
+    {
+        var daily = new PlanSchedule(ScheduleKind.GlobalCharging, StartHour: 7, StartMinute: 30);
+
+        Assert.AreEqual(new DateOnly(2026, 2, 10),
+            PlanTimeline.NextOccurrenceDate(daily, At(2026, 2, 10, 5), Stockholm));
+        Assert.AreEqual(new DateOnly(2026, 2, 11),
+            PlanTimeline.NextOccurrenceDate(daily, At(2026, 2, 10, 7), Stockholm));
+    }
+
+    [TestMethod]
     public void MonthlyWindowStartsAtHomeMidnightWithTheMonthsOwnOffset()
     {
         var july = ReportCadence.Monthly.PeriodContaining(At(2026, 7, 15, 12), zone: Stockholm);

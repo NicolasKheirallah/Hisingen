@@ -46,8 +46,11 @@
                         Visibility="{x:Bind Visible(ViewModel.HasDetail), Mode=OneWay}" />
                 </StackPanel>
                 <Button
+                    x:Name="DismissButton"
                     x:Uid="CommandReceiptDismissButton"
                     Grid.Column="2"
+                    MinWidth="32"
+                    MinHeight="32"
                     Style="{StaticResource HisTextButtonStyle}"
                     VerticalAlignment="Top"
                     Click="DismissClick">
@@ -120,8 +123,11 @@
                                 Text="{x:Bind ViewModel.FeedbackMessageText, Mode=OneWay}" />
                         </StackPanel>
                         <Button
+                            x:Name="DismissFeedbackButton"
                             x:Uid="CommandReceiptDismissFeedbackButton"
                             Grid.Column="1"
+                            MinWidth="32"
+                            MinHeight="32"
                             Style="{StaticResource HisTextButtonStyle}"
                             VerticalAlignment="Top"
                             Click="DismissFeedbackClick">

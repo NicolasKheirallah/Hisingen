@@ -29,6 +29,7 @@ using Hisingen.Domain.Trips;
 using Hisingen.Persistence.Trips;
 using System.Globalization;
 using System.Net.Http;
+using System.Reflection;
 using System.Net.NetworkInformation;
 using Windows.Graphics;
 using System.Runtime.InteropServices;
@@ -41,6 +42,12 @@ namespace Hisingen.App;
 
 public sealed partial class App
 {
+    // The tray icon's fixed compact-row text is a constructor-supplied field with no setter
+    // (TrayIcon is owned by the defer work and read-only here). It is refreshed in place on
+    // every menu build below, which TrayIcon invokes before it appends that row.
+    private static readonly FieldInfo? CompactLabelField = typeof(TrayIcon).GetField(
+        "compactLabel", BindingFlags.NonPublic | BindingFlags.Instance);
+
     private void WireTray(MainWindow main, WindowsPackageUpdater? updater)
     {
         var tray = main.Tray;
@@ -49,7 +56,7 @@ public sealed partial class App
             return;
         }
 
-        tray.SetChargingAnimation(true);
+        ApplyTrayAnimations(tray);
         compactPanel?.SetTrayActions(() => main.BuildTrayAccessibilityActions(this, OnRefreshRequested));
         compactPanel?.TabActivated += key => Enqueue(() =>
         {
@@ -57,23 +64,47 @@ public sealed partial class App
             window?.OpenTab(key);
         });
 
-        // Select and KeySelect drive the controller, never the expanded window.
-        tray.TogglePanel += anchor => Enqueue(() => panelController?.Toggle(
+        // Select and KeySelect drive the controller, never the expanded window. A Select
+        // toggle reaches here when the tray icon's double-click defer expires (or at once
+        // for KeySelect); capture the shell state at that fire time so a surface opened by
+        // another queued path before dispatch runs drops the stale toggle instead of
+        // being displaced by it.
+        tray.TogglePanel += anchor =>
+        {
+            var token = panelController?.CaptureDeferredToggleToken();
+            Enqueue(() =>
+            {
+                if (panelController is { } controller && token is { } captured)
+                {
+                    controller.ToggleDeferredIfUnchanged(
+                        new ShellPoint(anchor.Point.X, anchor.Point.Y),
+                        new ShellRect(anchor.Bounds.X, anchor.Bounds.Y, anchor.Bounds.Width, anchor.Bounds.Height),
+                        captured,
+                        anchor.ClickedAt);
+                }
+            });
+        };
+        // The menu row is a toggle: re-invoking it while compact is open closes compact
+        // (and never routes to the expanded window); while hidden it opens compact.
+        tray.OpenCompactPanel += anchor => Enqueue(() => panelController?.ToggleCompact(
             new ShellPoint(anchor.Point.X, anchor.Point.Y),
             new ShellRect(anchor.Bounds.X, anchor.Bounds.Y, anchor.Bounds.Width, anchor.Bounds.Height)));
-        tray.OpenCompactPanel += anchor => Enqueue(() => panelController?.OpenCompact(
-            new ShellPoint(anchor.Point.X, anchor.Point.Y),
-            new ShellRect(anchor.Bounds.X, anchor.Bounds.Y, anchor.Bounds.Width, anchor.Bounds.Height)));
-        tray.OpenMainWindow += () => Enqueue(ShowExpanded);
+        tray.OpenMainWindow += () => Enqueue(() =>
+        {
+            main.EnsureWindowOnScreen();
+            ShowExpanded();
+        });
         tray.RefreshRequested += () => Enqueue(OnRefreshRequested);
         tray.SettingsRequested += () => Enqueue(() =>
         {
+            main.EnsureWindowOnScreen();
             ShowExpanded();
             main.OpenSettings();
         });
         tray.SwitchCarRequested += id => Enqueue(() => SwitchCar(id));
         tray.SignInRequested += _ => Enqueue(() =>
         {
+            main.EnsureWindowOnScreen();
             ShowExpanded();
             main.OpenSettings();
         });
@@ -86,7 +117,7 @@ public sealed partial class App
             compactPanel?.UpdateRequested += () =>
                 Enqueue(() => _ = CheckForUpdateFromTrayAsync(main, updater, showExpanded: true));
             compactPanel?.SetUpdateAvailable(UpdateNoticeShown);
-            _ = CheckForTrayUpdateStateAsync(updater, explicitCheck: false);
+            AsyncFaults.FireAndForget("check-for-tray-update-state", () => CheckForTrayUpdateStateAsync(updater, explicitCheck: false));
         }
     }
 
@@ -134,18 +165,29 @@ public sealed partial class App
     /// </summary>
     internal TrayCommandModel BuildTrayCommandModel(NowVehicleSnapshot? now)
     {
+        // The tray icon builds its menu after this source returns, so refreshing the
+        // compact row's label here makes it follow the panel's live visibility on every
+        // menu open instead of staying at its construction-time "Open" text.
+        RefreshCompactTrayLabel();
+        var compactVisible = panelController?.CompactVisible == true;
+        var compactLabel = CompactTrayLabelText(compactVisible);
         var updateGroup = TrayUpdateGroup();
+        var layoutGroups = TrayLayoutGroups();
         var scope = session?.SelectedScope();
         if (scope is null || lastSnapshot is not { } snapshot || snapshot.Result.Scope != scope
             || now is not { IsSignedIn: true } || now.SelectedCarId != CarId(scope))
         {
-            return updateGroup is null
-                ? TrayCommandModel.Empty
-                : new TrayCommandModel((TrayCommandGroup[])[updateGroup], [], [], null);
+            var idle = new List<TrayCommandGroup>(layoutGroups);
+            if (updateGroup is not null)
+            {
+                idle.Add(updateGroup);
+            }
+
+            return new TrayCommandModel(idle, [], [], null, compactVisible, compactLabel);
         }
 
         var vehicleId = CarId(scope);
-        var groups = new List<TrayCommandGroup>();
+        var groups = new List<TrayCommandGroup>(layoutGroups);
         if (updateGroup is not null)
         {
             groups.Add(updateGroup);
@@ -179,8 +221,133 @@ public sealed partial class App
         }
 
         var fleet = TrayFleetEntries(scope);
-        return new TrayCommandModel(groups, fleet, [], TraySignInHint(fleet));
+        return new TrayCommandModel(groups, fleet, [], TraySignInHint(fleet), compactVisible, compactLabel);
     }
+
+    private string CompactTrayLabelText(bool compactVisible) =>
+        TrayCommandModel.CompactToggleLabel(
+            compactVisible,
+            Localized("OpenCompactPanel", "Open compact panel"),
+            Localized("CloseCompactPanel", "Close compact panel"));
+
+    /// <summary>
+    /// Points the tray icon's fixed compact row at its toggle label for the panel's current
+    /// visibility. Safe to call on every menu build: an unchanged label is left alone, and
+    /// any failure is logged and leaves the previous text in place.
+    /// </summary>
+    private void RefreshCompactTrayLabel()
+    {
+        if (window?.Tray is not { } tray || CompactLabelField is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var label = CompactTrayLabelText(panelController?.CompactVisible == true);
+            if (!string.Equals(CompactLabelField.GetValue(tray) as string, label, StringComparison.Ordinal))
+            {
+                CompactLabelField.SetValue(tray, label);
+            }
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("tray-compact-label", exception);
+        }
+    }
+
+    /// <summary>
+    /// The context-menu equivalents of the macOS Panel Size, Content Density, label and animation
+    /// switches. They are available before a car is selected because they only change local
+    /// presentation; the check mark and accessible name keep the current value explicit.
+    /// </summary>
+    private IReadOnlyList<TrayCommandGroup> TrayLayoutGroups()
+    {
+        var panel = preferences?.Get(PreferenceKeys.PanelSize) ?? "standard";
+        var density = preferences?.Get(PreferenceKeys.ContentDensity) ?? "standard";
+        var display = preferences?.Get(SettingsPreferences.StatusbarDisplayOption) ?? "battery";
+        var animations = preferences?.Get(SettingsPreferences.TrayAnimations) ?? true;
+        return new TrayCommandGroup[]
+        {
+            new TrayCommandGroup(
+                Localized("Settings.Panel.Size", "Panel size"),
+                TrayLayoutChoices(
+                    panel,
+                    value => SetLayoutPreference(PreferenceKeys.PanelSize, value),
+                    ("compact", "Settings.Panel.SizeCompact", Localized("Settings.Panel.SizeCompact", "Compact")),
+                    ("standard", "Settings.Panel.SizeStandard", Localized("Settings.Panel.SizeStandard", "Standard")),
+                    ("large", "Settings.Panel.SizeLarge", Localized("Settings.Panel.SizeLarge", "Large (tall)")),
+                    ("wide", "Settings.Panel.SizeWide", Localized("Settings.Panel.SizeWide", "Wide")),
+                    ("grand", "Settings.Panel.SizeGrand", Localized("Settings.Panel.SizeGrand", "Grand (wide and tall)")))),
+            new TrayCommandGroup(
+                Localized("Settings.Panel.Density", "Content density"),
+                TrayLayoutChoices(
+                    density,
+                    value => SetLayoutPreference(PreferenceKeys.ContentDensity, value),
+                    ("compact", "Settings.Panel.DensityCompact", Localized("Settings.Panel.DensityCompact", "Compact")),
+                    ("standard", "Settings.Panel.DensityStandard", Localized("Settings.Panel.DensityStandard", "Standard")),
+                    ("relaxed", "Settings.Panel.DensityRelaxed", Localized("Settings.Panel.DensityRelaxed", "Relaxed")))),
+            new TrayCommandGroup(
+                Localized("Settings.Tray.Display", "Tray label"),
+                TrayLayoutChoices(
+                    display,
+                    value => SetLayoutPreference(SettingsPreferences.StatusbarDisplayOption, value),
+                    ("battery", "Settings.Tray.DisplayBattery", Localized("Settings.Tray.DisplayBattery", "Battery percentage")),
+                    ("battery-and-range", "Settings.Tray.DisplayBatteryRange", Localized("Settings.Tray.DisplayBatteryRange", "Battery and range")),
+                    ("range", "Settings.Tray.DisplayRange", Localized("Settings.Tray.DisplayRange", "Range")),
+                    ("icon-only", "Settings.Tray.DisplayIconOnly", Localized("Settings.Tray.DisplayIconOnly", "Icon only")))),
+            new TrayCommandGroup(
+                Localized("Settings.Tray.Animations", "Animate the tray icon"),
+                new TrayCommandRequest[]
+                {
+                    TrayLayoutRow(
+                        Localized("Settings.Tray.AnimationsOn", "On"), animations,
+                        () => SetTrayAnimationPreference(true)),
+                    TrayLayoutRow(
+                        Localized("Settings.Tray.AnimationsOff", "Off"), !animations,
+                        () => SetTrayAnimationPreference(false))
+                })
+        };
+    }
+
+    private IReadOnlyList<TrayCommandRequest> TrayLayoutChoices(
+        string current,
+        Action<string> apply,
+        params (string Value, string Key, string Fallback)[] choices) =>
+        choices.Select(choice => TrayLayoutRow(
+            Localized(choice.Key, choice.Fallback),
+            string.Equals(choice.Value, current, StringComparison.Ordinal),
+            () => apply(choice.Value))).ToArray();
+
+    private TrayCommandRequest TrayLayoutRow(string label, bool selected, Action apply) =>
+        new(
+            CommandCase.Lock,
+            string.Empty,
+            (selected ? "✓ " : string.Empty) + label,
+            accessibilityName: label,
+            helpText: selected
+                ? Localized("Notification.Tray.Current", "Current setting")
+                : null,
+            invoke: apply);
+
+    private void SetLayoutPreference(PreferenceDescriptor<string> key, string value)
+    {
+        preferences?.Set(key, value);
+        PresentSettingsChange();
+    }
+
+    private void SetTrayAnimationPreference(bool enabled)
+    {
+        preferences?.Set(SettingsPreferences.TrayAnimations, enabled);
+        ApplyTrayAnimations();
+        PresentSettingsChange();
+    }
+
+    internal void ApplyTrayAnimations() => ApplyTrayAnimations(window?.Tray);
+
+    private void ApplyTrayAnimations(TrayIcon? tray) =>
+        tray?.SetChargingAnimation(
+            TryGetPreference(SettingsPreferences.TrayAnimations, true));
 
     private IReadOnlyList<TrayCommandRequest> TrayQuickControlRows(
         TripHistoryScope scope, string vehicleId)
@@ -545,6 +712,10 @@ public sealed partial class App
 
         var signedIn = lastSnapshot?.SignedIn == true;
         var display = AppDisplayPreferences.CreateFormatPolicy(preferences);
+        var trayStyle = preferences?.Get(SettingsPreferences.StatusbarDisplayOption) ?? "battery";
+        var showBattery = trayStyle is "battery" or "battery-and-range";
+        var showRange = trayStyle is "range" or "battery-and-range";
+        var showReadouts = trayStyle is not "icon-only";
         return fleet.VisibleVehicles.Select(vehicle =>
         {
             var reading = refresh?.Read(vehicle.Scope)?.Snapshot;
@@ -553,7 +724,7 @@ public sealed partial class App
             var range = NowTelemetry.Number(reading, VolvoProvider.ElectricRangeKey)
                 ?? NowTelemetry.Number(reading, NowTelemetry.FuelRange);
             var locked = NowTelemetry.Flag(reading, NowTelemetry.Locked);
-            var batteryText = battery is >= 0 and <= 100
+            var batteryText = showReadouts && showBattery && battery is >= 0 and <= 100
                 ? battery.Value.ToString("0.#", CultureInfo.CurrentCulture) + "%"
                 : null;
             if (batteryText is not null
@@ -570,17 +741,21 @@ public sealed partial class App
                 selected is { } scope && vehicle.Scope == scope,
                 !signedIn,
                 batteryText,
-                fuel is >= 0 and <= 100
+                showReadouts && showBattery && fuel is >= 0 and <= 100
                     ? Localized("TrayFleetFuelFormat", "{0}% fuel",
                         fuel.Value.ToString("0.#", CultureInfo.CurrentCulture))
                     : null,
-                range is >= 0 ? display.FormatDistance(range.Value) : null,
-                locked switch
-                {
-                    true => Localized("TrayMenuLocked", "Locked"),
-                    false => Localized("TrayMenuUnlocked", "Unlocked"),
-                    _ => null
-                });
+                showReadouts && showRange && range is >= 0
+                    ? display.FormatDistance(range.Value)
+                    : null,
+                showReadouts
+                    ? locked switch
+                    {
+                        true => Localized("TrayMenuLocked", "Locked"),
+                        false => Localized("TrayMenuUnlocked", "Unlocked"),
+                        _ => null
+                    }
+                    : null);
         }).ToArray();
     }
 
@@ -604,30 +779,49 @@ public sealed partial class App
     }
 
     /// <summary>
+    /// Whether a tray outcome banner may post under one notification snapshot: the snapshot
+    /// folds the Notifications feature gate and the master switch into its families, so no
+    /// enabled family reads as master-off (feature or master off), and quiet hours still apply.
+    /// </summary>
+    internal static bool ShouldPostTrayOutcome(NotificationPolicy policy, DateTimeOffset now) =>
+        policy.AnyEventEnabled && !policy.IsQuietHour(now);
+
+    /// <summary>The scrubbed tray outcome body, with the reader's private-details choice from
+    /// the same snapshot instead of a hardcoded always-scrub.</summary>
+    internal static string TrayOutcomeBody(
+        NotificationPolicy policy, string title, string text, string? vehicleId) =>
+        Redactor.Redact(
+            new NotificationDraft(
+                NotificationKind.VehicleWarning, title, text, false, vehicleId ?? string.Empty),
+            privateDetailsEnabled: policy.PrivateDetails).Body;
+
+    /// <summary>
     /// A native banner for a tray command whose outcome would otherwise land in a hidden
-    /// window. The text is scrubbed first; Settings' master switch and quiet hours still apply.
+    /// window. The text is scrubbed first; the snapshot's effective master switch (the
+    /// Notifications feature gate folded into the raw master switch) and quiet hours apply.
     /// </summary>
     internal void NotifyTrayCommandOutcome(string text, string? vehicleId = null)
     {
-        if (string.IsNullOrWhiteSpace(text)
-            || preferences?.Get(SettingsPreferences.MasterNotifications) == false)
+        if (string.IsNullOrWhiteSpace(text) || preferences is not { } store)
+        {
+            return;
+        }
+
+        if (vehicleId is { Length: > 0 } vin && IsNotificationMuted(vin))
         {
             return;
         }
 
         try
         {
-            if (preferences is { } store
-                && NotificationPreferences.Snapshot(store).IsQuietHour(DateTimeOffset.Now))
+            var policy = NotificationPreferences.Snapshot(store);
+            if (!ShouldPostTrayOutcome(policy, DateTimeOffset.Now))
             {
                 return;
             }
 
             var title = Localized("TrayCommandOutcomeTitle", "Hisingen");
-            var body = Redactor.Redact(
-                new NotificationDraft(
-                    NotificationKind.VehicleWarning, title, text, false, vehicleId ?? string.Empty),
-                privateDetailsEnabled: true).Body;
+            var body = TrayOutcomeBody(policy, title, text, vehicleId);
             var notification = new AppNotificationBuilder()
                 .AddText(title)
                 .AddText(body)
@@ -643,17 +837,45 @@ public sealed partial class App
         }
     }
 
+    /// <summary>
+    /// The tray's charge-finish instant, anchored to the report time exactly like the compact
+    /// panel's <see cref="CompactMinutesToTarget"/>: the estimate was made when the car
+    /// reported, so the fetch lag is subtracted instead of restarting the countdown at fetch
+    /// time. An estimate already elapsed at the report anchor shows no finish. Without a
+    /// report time the fetch instant stays the anchor, as on the compact panel.
+    /// </summary>
+    internal static DateTimeOffset? ChargeFinishAtOf(
+        ReadingSnapshot? reading, double? minutesToTarget, DateTimeOffset now)
+    {
+        if (reading is not { } read || minutesToTarget is not { } minutes
+            || minutes < 0 || minutes > 10080)
+        {
+            return null;
+        }
+
+        if (NewestReportTime(reading) is { } reported)
+        {
+            var anchored = minutes - (read.FetchedAt - reported).TotalMinutes;
+            if (anchored <= 0)
+            {
+                return null;
+            }
+
+            var finish = reported.AddMinutes(minutes);
+            return finish > now ? finish : null;
+        }
+
+        var estimate = read.FetchedAt.AddMinutes(minutes);
+        return estimate > now ? estimate : null;
+    }
+
     private TrayMenuInputs TrayMenuInputsOf(
         SessionRefreshResult result, NowVehicleSnapshot now, ReadingSnapshot? reading,
         double? minutesToTarget, bool exterior)
     {
-        DateTimeOffset? finish = null;
-        if (!result.IsCached && !result.IsOffline && result.Tray.IsCharging
-            && minutesToTarget is >= 0 and <= 10080 && reading is { } read)
-        {
-            var estimate = read.FetchedAt.AddMinutes(minutesToTarget.Value);
-            finish = estimate > DateTimeOffset.UtcNow ? estimate : null;
-        }
+        var finish = !result.IsCached && !result.IsOffline && result.Tray.IsCharging
+            ? ChargeFinishAtOf(reading, minutesToTarget, DateTimeOffset.UtcNow)
+            : null;
 
         var renderedCarId = now.SelectedCarId;
         var cars = providers?.Fleet.VisibleVehicles

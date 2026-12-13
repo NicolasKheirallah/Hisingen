@@ -110,6 +110,7 @@ public sealed class SettingsPanelBuilder
             "privacy" => Privacy(),
             "localData" => LocalDataPanel(),
             "garage" => GaragePanel(),
+            "remoteAuthorization" => RemoteAuthorizationPanel(),
             "vehicleReferences" => ReferencesPanel(),
             "homeCharging" => HomeChargingPanel(),
             "diagnostics" => new DiagnosticsSection(
@@ -162,6 +163,21 @@ public sealed class SettingsPanelBuilder
             CustomThemes());
     }
 
+    /// <summary>Only Polestar has a studio image service with angles; a Volvo's picture comes
+    /// with the car and is shown on the Car page.</summary>
+    internal static (string Key, string Fallback) VehicleImageNoteSource(string? provider) =>
+        string.Equals(provider, ProviderRegistry.VolvoProviderName, StringComparison.OrdinalIgnoreCase)
+            ? ("Settings.VehicleImage.NoteVolvo",
+                "The Car page shows the picture Volvo supplies. The angle choice applies to Polestar cars.")
+            : ("Settings.VehicleImage.Note",
+                "Polestar studio images. The outline shows until an image is downloaded.");
+
+    private static string VehicleImageNote(string? provider)
+    {
+        var (key, fallback) = VehicleImageNoteSource(provider);
+        return Loc(key, fallback);
+    }
+
     /// <summary>Which studio render Now and Car ask the image service for. A model that lacks the
     /// chosen angle gets the service's nearest one.</summary>
     private UIElement VehiclePicture()
@@ -186,8 +202,7 @@ public sealed class SettingsPanelBuilder
                         preferences.Set(PreferenceKeys.CarRenderAngle, angle);
                         Saved?.Invoke();
                     }),
-                Loc("Settings.VehicleImage.Note",
-                    "Polestar studio images. The outline shows until an image is downloaded.")),
+                VehicleImageNote(context.SelectedScope?.Invoke()?.Provider)),
             Row(Loc("Settings.VehicleImage.LabelFormat", "Vehicle name"),
                 Choice(
                     Loc("Settings.VehicleImage.LabelFormat", "Vehicle name"),
@@ -271,20 +286,6 @@ public sealed class SettingsPanelBuilder
                         preferences.Set(SettingsPreferences.NowFirstReading, value);
                         Saved?.Invoke();
                     })),
-            Row(Loc("Settings.Panel.WideLayout", "Wide card layout"),
-                Choice(
-                    Loc("Settings.Panel.WideLayout", "Wide card layout"),
-                    new[]
-                    {
-                        (Loc("Settings.Panel.WideFullWidth", "Full width"), "full-width"),
-                        (Loc("Settings.Panel.WideTwoColumns", "Two columns"), "two-columns")
-                    },
-                    preferences.Get(SettingsPreferences.WideCardLayout),
-                    value =>
-                    {
-                        preferences.Set(SettingsPreferences.WideCardLayout, value);
-                        Saved?.Invoke();
-                    })),
             new Controls.CarGallery());
     }
 
@@ -347,7 +348,15 @@ public sealed class SettingsPanelBuilder
                         (Loc("Settings.Choice.Miles", "Miles"), "miles")
                     },
                     preferences.Get(PreferenceKeys.DistanceUnit),
-                    value => { preferences.Set(PreferenceKeys.DistanceUnit, value); Saved?.Invoke(); })),
+                    value =>
+                    {
+                        preferences.Set(PreferenceKeys.DistanceUnit, value);
+                        // The macOS picker cascades the tyre unit so miles never starts on kPa.
+                        preferences.Set(
+                            PreferenceKeys.TyrePressureUnit,
+                            SettingsBindings.TyrePressureUnitForDistance(value));
+                        Saved?.Invoke();
+                    })),
             UnitChoice(
                 Loc("Settings.General.Temperature", "Temperature unit"),
                 PreferenceKeys.TemperatureUnit,
@@ -501,6 +510,41 @@ public sealed class SettingsPanelBuilder
                 Saved?.Invoke();
             });
 
+        var reset = SettingsUi.Button(
+            Loc("Settings.Panel.ResetSizes", "Reset panel sizes"),
+            Loc("Settings.Panel.ResetSizesHelp",
+                "Restores the standard size, density and dimensions."));
+        reset.Click += (_, _) =>
+        {
+            preferences.Set(PreferenceKeys.PanelSize, "standard");
+            preferences.Set(PreferenceKeys.ContentDensity, "standard");
+            preferences.Set(SettingsPreferences.CustomPanelSizeEnabled, false);
+            preferences.Set(SettingsPreferences.CustomPanelWidth, 440);
+            preferences.Set(SettingsPreferences.CustomPanelHeight, 620);
+            preferences.Set(SettingsPreferences.PanelCloseBehavior, "keep-open");
+            custom.IsOn = false;
+            width.Text = SettingsUi.Format(440);
+            height.Text = SettingsUi.Format(620);
+            width.IsEnabled = height.IsEnabled = false;
+            Select(size, "standard");
+            Select(density, "standard");
+            Select(close, "keep-open");
+            Saved?.Invoke();
+        };
+
+        static void Select(ComboBox combo, string value)
+        {
+            for (var index = 0; index < combo.Items.Count; index++)
+            {
+                if (combo.Items[index] is ComboBoxItem item
+                    && string.Equals(item.Tag as string, value, StringComparison.Ordinal))
+                {
+                    combo.SelectedIndex = index;
+                    return;
+                }
+            }
+        }
+
         return Rows(
             FloatingPanelRow(),
             Row(Loc("Settings.Panel.Size", "Panel size"), size,
@@ -511,7 +555,8 @@ public sealed class SettingsPanelBuilder
                 Loc("Settings.Panel.CustomSizeNote", "Overrides the preset with an exact width and height.")),
             Row(Loc("Settings.Panel.CustomWidth", "Width"), width),
             Row(Loc("Settings.Panel.CustomHeight", "Height"), height),
-            Row(Loc("Settings.Panel.Close", "When another app takes focus"), close));
+            Row(Loc("Settings.Panel.Close", "When another app takes focus"), close),
+            Row(Loc("Settings.Panel.ResetSizes", "Reset panel sizes"), reset));
     }
 
     /// <summary>
@@ -526,7 +571,7 @@ public sealed class SettingsPanelBuilder
             SettingsUi.Label(Loc("Settings.Hotkeys.Heading", "Keyboard shortcuts")),
             SettingsUi.Label(
                 Loc("Settings.Hotkeys.Note",
-                    "Work while Hisingen runs. These shortcuts never send commands to a car."),
+                    "Work while Hisingen runs. These shortcuts never send commands to a car. Use a modifier and a letter, for example Ctrl+Alt+P."),
                 "HisLabelTextStyle", muted: true)
         };
 
@@ -591,9 +636,7 @@ public sealed class SettingsPanelBuilder
                 }
             };
 
-            rows.Add(SettingsUi.Row(
-                actionLabel, field,
-                Loc("Settings.Hotkeys.Format", "Use a modifier and a letter, for example Ctrl+Alt+P.")));
+            rows.Add(SettingsUi.Row(actionLabel, field));
             rows.Add(error);
         }
 
@@ -781,6 +824,17 @@ public sealed class SettingsPanelBuilder
         return section.Content;
     }
 
+    /// <summary>
+    /// The authorization summary is the same section the Remote Controls card embeds. Both
+    /// entries build it here so the context wiring and disposal stay in one place.
+    /// </summary>
+    private UIElement RemoteAuthorizationPanel()
+    {
+        var section = new RemoteAuthorizationSection(context, preferences);
+        activeSections.Add(section);
+        return section.Content;
+    }
+
     private UIElement ReferencesPanel()
     {
         var section = new VehicleReferencesSection(preferences, context);
@@ -826,6 +880,8 @@ public sealed class SettingsPanelBuilder
         Apply(status, Res("HisBodyTextStyle"));
         button.Click += async (_, _) =>
         {
+            // One export at a time: a second press while the picker is open would open another.
+            button.IsEnabled = false;
             try
             {
                 if (windowHandle() == 0)
@@ -850,6 +906,10 @@ public sealed class SettingsPanelBuilder
             {
                 StartupLog.Write("diagnostics-export", exception);
                 status.Text = Loc("Settings.Privacy.DiagnosticsFailed", "Diagnostics could not be exported.");
+            }
+            finally
+            {
+                button.IsEnabled = true;
             }
 
             status.Visibility = Visibility.Visible;
@@ -876,11 +936,10 @@ public sealed class SettingsPanelBuilder
                     PreferenceKeys.RequireBiometricsForRemoteControls),
                 Loc("Settings.Privacy.OwnerAuthenticationNote",
                     "Applies to remote commands. On Windows this uses Windows Hello when the host wires it.")),
-            Row(Loc("Settings.Privacy.Storage", "Where secrets are stored"),
-                SettingsUi.Label(
-                    Loc("Settings.Privacy.StorageNote",
-                        "Windows uses DPAPI-protected files and SQLite databases. There is no Keychain copy; nothing here exports a credential."),
-                    "HisLabelTextStyle", muted: true))
+            SettingsUi.Explained(
+                Loc("Settings.Privacy.Storage", "Where secrets are stored"),
+                Loc("Settings.Privacy.StorageNote",
+                    "Windows uses DPAPI-protected files and SQLite databases. There is no Keychain copy; nothing here exports a credential."))
         };
         if (Diagnostics is { } log)
         {
@@ -908,12 +967,8 @@ public sealed class SettingsPanelBuilder
             {
                 (Loc("Settings.Tray.DisplayBattery", "Battery percentage"), "battery"),
                 (Loc("Settings.Tray.DisplayBatteryRange", "Battery and range"), "battery-and-range"),
-                (Loc("Settings.Tray.DisplayCharging", "Charging aware"), "charging-aware"),
-                (Loc("Settings.Tray.DisplayCompactCharging", "Compact charging"), "compact-charging"),
-                (Loc("Settings.Tray.DisplayBatteryPower", "Battery and power"), "battery-and-power"),
                 (Loc("Settings.Tray.DisplayRange", "Range"), "range"),
-                (Loc("Settings.Tray.DisplayIconOnly", "Icon only"), "icon-only"),
-                (Loc("Settings.Tray.DisplayLockBattery", "Lock status and battery"), "lock-and-battery")
+                (Loc("Settings.Tray.DisplayIconOnly", "Icon only"), "icon-only")
             },
             preferences.Get(SettingsPreferences.StatusbarDisplayOption),
             value =>
@@ -921,14 +976,35 @@ public sealed class SettingsPanelBuilder
                 preferences.Set(SettingsPreferences.StatusbarDisplayOption, value);
                 Saved?.Invoke();
             });
+        static string PreviewText(string style) => style switch
+        {
+            "battery-and-range" => AppStrings.Get("Parity.Hisingen82312Km", "Hisingen · 82% · 312 km"),
+            "range" => AppStrings.Get("Parity.Hisingen312Km", "Hisingen · 312 km"),
+            "icon-only" => "Hisingen",
+            _ => AppStrings.Get("Parity.Hisingen82", "Hisingen · 82%")
+        };
+        var preview = SettingsUi.Label(
+            PreviewText(preferences.Get(SettingsPreferences.StatusbarDisplayOption)),
+            "HisBodyTextStyle");
+        statusbar.SelectionChanged += (_, _) =>
+        {
+            if (SettingsUi.Selected<string>(statusbar) is { Length: > 0 } selected)
+            {
+                preview.Text = PreviewText(selected);
+            }
+        };
         return Stack(
             Rows(
                 Setting(Loc("Settings.Tray.StatusIcon", "Show vehicle status in the tray icon"),
                     PreferenceKeys.TrayStatusIcon),
                 Row(Loc("Settings.Tray.Display", "Tray label"), statusbar,
-                    Loc("Settings.Tray.DisplayNote", "Text shown beside or instead of the tray icon.")),
+                    Loc("Settings.Tray.DisplayNote",
+                        "The figures shown in the tray tooltip and menu.")),
+                Row(Loc("Settings.Tray.Preview", "Preview"), preview),
                 Setting(Loc("Settings.Tray.Tint", "Tint the tray icon with the theme"),
                     SettingsPreferences.TintMenuBarIcon),
+                Setting(Loc("Settings.Tray.Animations", "Animate the tray icon"),
+                    SettingsPreferences.TrayAnimations),
                 Setting(Loc("Settings.Tray.VehicleTooltip", "Show vehicle details in the tray tooltip"),
                     PreferenceKeys.TrayVehicleTooltip),
                 Setting(Loc("Settings.Tray.TaskbarProgress", "Show charging progress on the taskbar"),
@@ -1136,8 +1212,7 @@ public sealed class SettingsPanelBuilder
 
         void Save()
         {
-            var ordered = NowQuickControls.All.Where(selected.Contains).ToList();
-            preferences.Set(App.NowControlsKey, NowQuickControls.Serialize(ordered));
+            preferences.Set(App.NowControlsKey, NowQuickControls.Serialize(selected));
             Saved?.Invoke();
         }
 

@@ -26,6 +26,43 @@ def load_module(name, filename):
 localization = load_module("localization", "check-localization.py")
 sync = load_module("sync", "check-sync.py")
 notices = load_module("notices", "check-third-party-notices.py")
+windows_l10n = load_module("windows_l10n", "verify-windows-l10n.py")
+
+
+class WindowsLiteralAuditTests(unittest.TestCase):
+    def test_preference_values_identifiers_and_unit_formats_are_not_copy(self):
+        for value in (
+            "saved-charge-locations",
+            "USAGE_MODE_",
+            "startLatitude",
+            "CarCardSelector",
+            "Settings.Panel.SizeCompact",
+            ".tsv",
+            "notification-claims.sqlite3",
+            "{0:0.#} kW",
+            "5 min",
+            "SELECT COUNT(*) FROM t",
+        ):
+            self.assertFalse(windows_l10n.candidate(value), value)
+
+    def test_sentences_and_capitalized_labels_stay_copy(self):
+        for value in (
+            "Charging sessions",
+            "{0} of {1}",
+            "No signal",
+            "Compact",
+            "Battery health",
+            "Select a car first. Nothing was sent.",
+            "Create and edit charge windows and departure timers.",
+        ):
+            self.assertTrue(windows_l10n.candidate(value), value)
+
+    def test_only_a_real_sql_shape_is_exempt(self):
+        self.assertTrue(windows_l10n.SQL_STATEMENT_RE.search("SELECT COUNT(*) FROM history"))
+        self.assertIsNone(windows_l10n.SQL_STATEMENT_RE.search("Select a car first. Nothing was sent."))
+        self.assertIsNone(windows_l10n.SQL_STATEMENT_RE.search("Create and edit charge windows."))
+        for value in ("_account", "direct_charger_", "conve:lock", "SQLite format 3", "True"):
+            self.assertFalse(windows_l10n.candidate(value), value)
 
 
 class ThirdPartyNoticeFixTests(unittest.TestCase):

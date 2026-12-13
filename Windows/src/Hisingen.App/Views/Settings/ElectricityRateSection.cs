@@ -16,15 +16,18 @@ namespace Hisingen.App.Views.Settings;
 internal sealed class ElectricityRateSection
 {
     private readonly PreferencesStore preferences;
+    private readonly Func<IReadOnlyList<EnergySourceChoice>>? solarLocationChoices;
     private readonly TextBlock carbonStatus;
     private readonly PasswordBox carbonKey;
     private readonly TextBlock tibberStatus;
     private readonly TextBlock meterStatus;
     private readonly StackPanel overstayRules;
 
-    public ElectricityRateSection(PreferencesStore preferences)
+    public ElectricityRateSection(PreferencesStore preferences,
+        Func<IReadOnlyList<EnergySourceChoice>>? solarLocationChoices = null)
     {
         this.preferences = preferences;
+        this.solarLocationChoices = solarLocationChoices;
 
         carbonStatus = SettingsUi.Label(string.Empty, "HisLabelTextStyle", muted: true);
         carbonKey = SettingsUi.Password(
@@ -170,6 +173,7 @@ internal sealed class ElectricityRateSection
             NumberRow(
                 SettingsUi.Loc("Settings.Electricity.SolarAzimuth", "Panel azimuth (degrees)"),
                 SettingsPreferences.SolarAzimuth, -180, 180),
+            SolarLocationRow(),
             SettingsUi.Row(
                 SettingsUi.Loc("Settings.Electricity.PlannerAutoStart", "Auto-start charging in the window"),
                 Toggle(SettingsPreferences.PlannerAutoStart,
@@ -187,9 +191,9 @@ internal sealed class ElectricityRateSection
     /// <summary>The planner destination owns the feature switch that reveals it and its alerts.</summary>
     private UIElement PlannerFeatureRow()
     {
+        var id = AppFeatures.Id(AppFeature.SmartChargingPlanner);
         var chosen = new HashSet<string>(
             preferences.Get(PreferenceKeys.EnabledDataFeatures), StringComparer.Ordinal);
-        var id = AppFeatures.Id(AppFeature.SmartChargingPlanner);
         var label = SettingsUi.Loc("Settings.Electricity.PlannerFeature", "Smart Charging Planner");
         var toggle = SettingsUi.Toggle(label, chosen.Contains(id),
             SettingsUi.Loc("Settings.Electricity.PlannerFeatureNote",
@@ -197,6 +201,10 @@ internal sealed class ElectricityRateSection
         AutomationProperties.SetName(toggle, label);
         toggle.Toggled += (_, _) =>
         {
+            // Re-read the saved set: another section may have changed a data feature since
+            // this panel was built, and writing the old snapshot back would undo it.
+            chosen = new HashSet<string>(
+                preferences.Get(PreferenceKeys.EnabledDataFeatures), StringComparer.Ordinal);
             if (toggle.IsOn)
             {
                 chosen.Add(id);
@@ -271,7 +279,8 @@ internal sealed class ElectricityRateSection
         void Commit()
         {
             if (SettingsUi.TryDecimal(field.Field.Text, out var value)
-                && value >= min && value <= max)
+                && value >= min && value <= max
+                && Math.Abs(preferences.Get(descriptor) - value) > 1e-12)
             {
                 preferences.Set(descriptor, value);
                 Saved?.Invoke();
@@ -332,12 +341,57 @@ internal sealed class ElectricityRateSection
 
         void Commit()
         {
-            if (int.TryParse(field.Field.Text.Trim(), out var value) && value >= min && value <= max)
+            if (int.TryParse(field.Field.Text.Trim(), out var value) && value >= min && value <= max
+                && preferences.Get(descriptor) != value)
             {
                 preferences.Set(descriptor, value);
                 Saved?.Invoke();
             }
         }
+    }
+
+    /// <summary>The solar-forecast place: the car's own position by default, or one saved charge
+    /// location. The choice writes the key the forecast reads; with no saved place the row is
+    /// disabled and says the car's position is used, rather than offering a place that is not there.</summary>
+    private UIElement SolarLocationRow()
+    {
+        var label = SettingsUi.Loc("Settings.Electricity.SolarLocation", "Solar forecast location");
+        var saved = solarLocationChoices?.Invoke()
+            ?? (Application.Current as App)?.SolarForecastLocationChoices()
+            ?? [];
+        var options = SolarLocationOptions(saved,
+            SettingsUi.Loc("Settings.Electricity.SolarVehiclePosition", "Car's position"));
+        var combo = SettingsUi.Choice(label, options, preferences.Get(App.SolarForecastLocationId));
+        combo.SelectionChanged += (_, _) =>
+        {
+            if (SettingsUi.Selected<string>(combo) is { } value)
+            {
+                preferences.Set(App.SolarForecastLocationId, value);
+                Saved?.Invoke();
+            }
+        };
+        if (saved.Count == 0)
+        {
+            combo.IsEnabled = false;
+            return SettingsUi.Row(label, combo,
+                SettingsUi.Loc("Settings.Electricity.SolarLocationNone",
+                    "No saved charge locations are available. The car's position is used for the solar forecast."));
+        }
+
+        return SettingsUi.Row(label, combo,
+            SettingsUi.Loc("Settings.Electricity.SolarLocationNote",
+                "Forecasts use this place instead of the car's position."));
+    }
+
+    /// <summary>The picker options: the car's position first (the empty id), then each saved
+    /// place in the order the car reported them.</summary>
+    internal static IReadOnlyList<(string Label, string Value)> SolarLocationOptions(
+        IReadOnlyList<EnergySourceChoice> saved, string vehicleLabel)
+    {
+        ArgumentNullException.ThrowIfNull(saved);
+        var options = new List<(string Label, string Value)> { (vehicleLabel, string.Empty) };
+        options.AddRange(saved.Select(place => (place.Name, place.Id)));
+        return options;
     }
 
     private UIElement CarbonKeyButtons()
@@ -349,8 +403,18 @@ internal sealed class ElectricityRateSection
             SettingsUi.Loc("Settings.Electricity.EraseKey", "Erase key"),
             SettingsUi.Loc("Settings.Electricity.EraseKeyHelp", "Remove the stored key."));
         Button[] actions = [save, erase];
-        save.Click += (_, _) => _ = SendCarbonKeyAsync(erase: false, actions);
-        erase.Click += (_, _) => _ = SendCarbonKeyAsync(erase: true, actions);
+        save.Click += (_, _) => AsyncFaults.FireAndForget("send-carbon-key", () => SendCarbonKeyAsync(erase: false, actions));
+        erase.Click += (_, _) => AsyncFaults.FireAndForget("send-carbon-key", async () =>
+        {
+            if (await SettingsUi.ConfirmAsync(erase.XamlRoot,
+                    SettingsUi.Loc("Settings.Electricity.EraseKeyTitle", "Erase the saved key?"),
+                    SettingsUi.Loc("Settings.Electricity.EraseKeyBody",
+                        "Grid carbon figures stop updating until you save a key again."),
+                    SettingsUi.Loc("Settings.Electricity.EraseKey", "Erase key")))
+            {
+                await SendCarbonKeyAsync(erase: true, actions);
+            }
+        });
         var buttons = new NowWrapPanel();
         buttons.Children.Add(save);
         buttons.Children.Add(erase);
@@ -537,6 +601,9 @@ internal sealed class ElectricityRateSection
             SettingsUi.Loc("Settings.Electricity.OverstayGrace", "Grace minutes"), "15");
         var amount = SettingsUi.TextBox(
             SettingsUi.Loc("Settings.Electricity.OverstayAmount", "Fee"), "0");
+        var currency = SettingsUi.TextBox(
+            SettingsUi.Loc("Settings.Electricity.OverstayCurrency", "Currency"),
+            preferences.Get(PreferenceKeys.ElectricityCurrencySymbol));
         var unit = SettingsUi.Choice(
             SettingsUi.Loc("Settings.Electricity.OverstayUnit", "Charged per"),
             new[]
@@ -563,7 +630,7 @@ internal sealed class ElectricityRateSection
 
             error.Visibility = Visibility.Collapsed;
             var rules = ReadRules();
-            rules.Add(new OverstayRule
+            var candidate = new OverstayRule
             {
                 Id = Guid.NewGuid().ToString("N"),
                 Scope = SettingsUi.Selected<string>(scope) ?? "charger",
@@ -571,20 +638,39 @@ internal sealed class ElectricityRateSection
                 GraceMinutes = minutes,
                 Amount = fee,
                 Unit = SettingsUi.Selected<string>(unit) ?? "per_hour",
-                CurrencySymbol = preferences.Get(PreferenceKeys.ElectricityCurrencySymbol)
-            });
-            WriteRules(rules);
-            RefreshRules();
+                CurrencySymbol = string.IsNullOrWhiteSpace(currency.Text)
+                    ? preferences.Get(PreferenceKeys.ElectricityCurrencySymbol)
+                    : currency.Text.Trim()
+            };
+            // A second press on the same entry must not save the same rule twice.
+            if (!rules.Any(existing => SameRule(existing, candidate)))
+            {
+                rules.Add(candidate);
+                WriteRules(rules);
+                RefreshRules();
+            }
+
+            target.Text = string.Empty;
         };
         return SettingsUi.Rows(
             SettingsUi.Row(SettingsUi.Loc("Settings.Electricity.OverstayScope", "Applies to"), scope),
             SettingsUi.Row(SettingsUi.Loc("Settings.Electricity.OverstayTarget", "Charger or location"), target),
             SettingsUi.Row(SettingsUi.Loc("Settings.Electricity.OverstayGrace", "Grace minutes"), grace),
             SettingsUi.Row(SettingsUi.Loc("Settings.Electricity.OverstayAmount", "Fee"), amount),
+            SettingsUi.Row(SettingsUi.Loc("Settings.Electricity.OverstayCurrency", "Currency"), currency),
             SettingsUi.Row(SettingsUi.Loc("Settings.Electricity.OverstayUnit", "Charged per"), unit),
             error,
             add);
     }
+
+    internal static bool SameRule(
+        object first, object second) => first is OverstayRule a && second is OverstayRule b
+        && a.Scope == b.Scope
+        && string.Equals(a.Target, b.Target, StringComparison.OrdinalIgnoreCase)
+        && a.GraceMinutes == b.GraceMinutes
+        && Math.Abs(a.Amount - b.Amount) < 1e-9
+        && a.Unit == b.Unit
+        && string.Equals(a.CurrencySymbol, b.CurrencySymbol, StringComparison.OrdinalIgnoreCase);
 
     private void RefreshRules()
     {
@@ -608,9 +694,18 @@ internal sealed class ElectricityRateSection
                 WriteRules(ReadRules().Where(item => item.Id != rule.Id).ToList());
                 RefreshRules();
             };
-            overstayRules.Children.Add(SettingsUi.Row(
-                $"{rule.Target} · {rule.GraceMinutes} min · {SettingsUi.Format(rule.Amount)} {rule.CurrencySymbol}/{rule.Unit}",
-                remove));
+            var summary = string.Format(
+                System.Globalization.CultureInfo.CurrentCulture,
+                SettingsUi.Loc("Settings.Electricity.RuleSummary", "{0} · {1} min grace · {2} {3} per {4}"),
+                rule.Target, rule.GraceMinutes, SettingsUi.Format(rule.Amount), rule.CurrencySymbol,
+                (rule.Unit == "per_minute"
+                    ? SettingsUi.Loc("Settings.Electricity.PerMinute", "Minute")
+                    : SettingsUi.Loc("Settings.Electricity.PerHour", "Hour"))
+                    .ToLower(System.Globalization.CultureInfo.CurrentCulture));
+            AutomationProperties.SetName(remove, string.Format(
+                System.Globalization.CultureInfo.CurrentCulture,
+                SettingsUi.Loc("Settings.Electricity.RemoveRuleNamed", "Remove rule: {0}"), summary));
+            overstayRules.Children.Add(SettingsUi.Row(summary, remove));
         }
     }
 
@@ -662,23 +757,33 @@ internal sealed class ElectricityRateSection
         {
             var value = secret.Password;
             secret.Password = string.Empty;
-            _ = SendProviderAsync(provider, SettingsProviderAction.Connect, status, sources, providerActions,
-                login: tibber ? null : login.Text, secret: value);
+            AsyncFaults.FireAndForget("send-provider", () => SendProviderAsync(provider, SettingsProviderAction.Connect, status, sources, providerActions,
+                login: tibber ? null : login.Text, secret: value));
         };
         var refresh = SettingsUi.Button(
             SettingsUi.Loc("Settings.Electricity.Refresh", "Refresh status…"),
             SettingsUi.Loc("Settings.Electricity.RefreshHelp", "Ask the host for the current connection state."));
-        refresh.Click += (_, _) => _ = SendProviderAsync(
-            provider, SettingsProviderAction.Refresh, status, sources, providerActions);
+        refresh.Click += (_, _) => AsyncFaults.FireAndForget("send-provider", () => SendProviderAsync(
+            provider, SettingsProviderAction.Refresh, status, sources, providerActions));
         var disconnect = SettingsUi.Button(
             SettingsUi.Loc("Settings.Electricity.Disconnect", "Disconnect…"),
             SettingsUi.Loc("Settings.Electricity.DisconnectHelp", "Ask the host to remove the connection."));
-        disconnect.Click += (_, _) => _ = SendProviderAsync(
-            provider, SettingsProviderAction.Disconnect, status, sources, providerActions);
+        disconnect.Click += (_, _) => AsyncFaults.FireAndForget("send-provider", async () =>
+        {
+            if (await SettingsUi.ConfirmAsync(disconnect.XamlRoot,
+                    SettingsUi.Loc("Settings.Electricity.DisconnectTitle", "Disconnect this supplier?"),
+                    SettingsUi.Loc("Settings.Electricity.DisconnectBody",
+                        "The saved login is removed and its prices stop updating. You can connect again later."),
+                    SettingsUi.Loc("Settings.Electricity.DisconnectAccept", "Disconnect")))
+            {
+                await SendProviderAsync(
+                    provider, SettingsProviderAction.Disconnect, status, sources, providerActions);
+            }
+        });
         var useSource = SettingsUi.Button(SettingsUi.Loc("Settings.Electricity.UseSource", "Use selected source"), sourceLabel);
-        useSource.Click += (_, _) => _ = SendProviderAsync(
+        useSource.Click += (_, _) => AsyncFaults.FireAndForget("send-provider", () => SendProviderAsync(
             provider, SettingsProviderAction.Select, status, sources, providerActions,
-            sourceId: sources.SelectedValue as string);
+            sourceId: sources.SelectedValue as string));
         providerActions.AddRange((Button[])[connect, refresh, disconnect, useSource]);
         var buttons = new NowWrapPanel();
         buttons.Children.Add(connect);

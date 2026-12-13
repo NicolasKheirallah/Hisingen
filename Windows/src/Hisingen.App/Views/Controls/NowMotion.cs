@@ -55,6 +55,38 @@ internal static class NowMotion
     /// <summary>True when one-shot and continuous motion may run for this surface.</summary>
     public static bool AllowsMotion(bool reducedMotion) => !reducedMotion && AnimationsEnabled;
 
+    private static bool windowMotionAllowed = true;
+
+    /// <summary>
+    /// False while the main window is hidden, minimized or deactivated. The host sets it on the
+    /// UI thread; every continuous cue (looping pulse) stops while it is false, because a
+    /// looping storyboard keeps waking the UI thread for something nobody can see.
+    /// </summary>
+    public static bool WindowMotionAllowed => windowMotionAllowed;
+
+    /// <summary>Raised on the UI thread when <see cref="WindowMotionAllowed"/> flips.</summary>
+    public static event Action? WindowMotionChanged;
+
+    public static void SetWindowMotionAllowed(bool allowed)
+    {
+        if (windowMotionAllowed == allowed)
+        {
+            return;
+        }
+
+        windowMotionAllowed = allowed;
+        WindowMotionChanged?.Invoke();
+    }
+
+    /// <summary>Whether a looping cue may run: reader preference, system setting and window state.</summary>
+    public static bool AllowsContinuousMotion(bool reducedMotion) =>
+        ContinuousMotionPermitted(reducedMotion, AnimationsEnabled, windowMotionAllowed);
+
+    /// <summary>The pure rule behind <see cref="AllowsContinuousMotion"/>.</summary>
+    internal static bool ContinuousMotionPermitted(
+        bool reducedMotion, bool animationsEnabled, bool windowAllowed) =>
+        !reducedMotion && animationsEnabled && windowAllowed;
+
     /// <summary>The capped delay for a card arriving in reading order.</summary>
     public static TimeSpan EntranceDelay(int index) =>
         TimeSpan.FromMilliseconds(Math.Clamp(index, 0, EntranceStaggerLimit) * 40);

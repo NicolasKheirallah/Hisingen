@@ -93,9 +93,9 @@ public sealed record VehicleHealthState(
     {
         get
         {
-            if (Powertrain == VehiclePowertrain.PlugInHybrid && PhevPack is { } phev)
+            if (Powertrain == VehiclePowertrain.PlugInHybrid)
             {
-                return phev.NominalKwh;
+                return PhevPack is { } phev ? phev.NominalKwh : 0;
             }
 
             return HasShared2024Pack ? Shared2024PackNominalKwh : ModelNominalCapacityKwh(Model);
@@ -106,9 +106,9 @@ public sealed record VehicleHealthState(
     {
         get
         {
-            if (Powertrain == VehiclePowertrain.PlugInHybrid && PhevPack is { } phev)
+            if (Powertrain == VehiclePowertrain.PlugInHybrid)
             {
-                return phev.UsableKwh;
+                return PhevPack is { } phev ? phev.UsableKwh : 0;
             }
 
             return HasShared2024Pack ? Shared2024PackUsableKwh : ModelUsableCapacityKwh(Model);
@@ -138,10 +138,10 @@ public sealed record VehicleHealthState(
                 case VehicleHealthModel.VolvoV90:
                     // SPA packs have no electric WLTP of their own, so range health stays
                     // unavailable until the reader supplies one. A missing year is unknown,
-                    // not a claim that this is the older pack.
+                    // not a claim that this is the older pack, so no pack reference is given.
                     if (ModelYear is not { } yearText || !int.TryParse(yearText, out var year))
                     {
-                        return new PhevPackReference(0, 0, null);
+                        return null;
                     }
 
                     return year >= 2022
@@ -536,7 +536,9 @@ public sealed record PricedChargingSession(
     double? StoredCost = null,
     double? TariffPricePerKwh = null,
     string? CurrencySymbol = null,
-    bool CostManuallyEdited = false);
+    bool CostManuallyEdited = false,
+    double? SpotEstimatedCost = null,
+    double? EstimatedCost = null);
 
 /// <summary>
 /// The home-versus-public split of stored charging cost. One pure calculation, so the trend total
@@ -584,16 +586,14 @@ public sealed record ChargingCostSplit
         ArgumentNullException.ThrowIfNull(sessions);
         var items = sessions.ToArray();
         var currencies = items
-            .Select(session => string.IsNullOrWhiteSpace(session.CurrencySymbol)
-                ? defaultCurrency
-                : session.CurrencySymbol!.Trim())
+            .Select(session => EffectiveCurrency(session, defaultCurrency))
             .ToHashSet(StringComparer.Ordinal);
         if (currencies.Count > 1)
         {
             return null;
         }
 
-        var split = new ChargingCostSplit(currencies.FirstOrDefault() ?? defaultCurrency);
+        var split = new ChargingCostSplit(CurrencyCode.Normalize(currencies.FirstOrDefault(), defaultCurrency));
         foreach (var session in items)
         {
             var resolved = EnergyPricing.ResolveCost(
@@ -606,7 +606,9 @@ public sealed record ChargingCostSplit
                 session.TariffPricePerKwh,
                 fallbackPricePerKwh,
                 session.Place,
-                session.CostManuallyEdited);
+                session.CostManuallyEdited,
+                session.SpotEstimatedCost,
+                estimatedCost: session.EstimatedCost);
             if (resolved.UsedFallback)
             {
                 split.FallbackSessions++;
@@ -624,5 +626,21 @@ public sealed record ChargingCostSplit
         }
 
         return split;
+    }
+
+    /// <summary>The currency a session's resolved amount is actually denominated in. A session
+    /// with no price of its own takes the reader's fixed fallback, which is in the default
+    /// currency even when the stored label says otherwise.</summary>
+    private static string EffectiveCurrency(PricedChargingSession session, string defaultCurrency)
+    {
+        var hasOwnPrice = session.WallboxCost is not null
+            || session.StoredCost is not null
+            || session.TariffPricePerKwh is not null
+            || session.SpotCost is not null
+            || session.SpotEstimatedCost is not null
+            || session.CostManuallyEdited;
+        return hasOwnPrice
+            ? CurrencyCode.Normalize(session.CurrencySymbol, defaultCurrency)
+            : CurrencyCode.Normalize(null, defaultCurrency);
     }
 }

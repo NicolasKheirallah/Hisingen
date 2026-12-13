@@ -1,1 +1,0 @@
-- **Save a settings profile with a layout.** Optionally include units, menu bar style and quiet hours. Existing layouts continue to change only the panel.

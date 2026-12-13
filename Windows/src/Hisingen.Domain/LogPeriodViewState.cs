@@ -29,11 +29,11 @@ public sealed record LogPeriodViewState(
         bool storeUnreadable)
     {
         var periodSamples = samples.Where(sample => range.Contains(sample.Timestamp))
-            .OrderByDescending(sample => sample.Timestamp).Take(MaxRows).ToArray();
+            .OrderByDescending(sample => sample.Timestamp).ToArray();
         var periodTrips = trips.Where(trip => !hiddenTripIds.Contains(trip.Id) && range.Contains(trip.EndedAt))
-            .OrderByDescending(trip => trip.EndedAt).Take(MaxRows).ToArray();
+            .OrderByDescending(trip => trip.EndedAt).ToArray();
         var periodSessions = sessions.Where(session => range.Contains(session.StartedAt))
-            .OrderByDescending(session => session.StartedAt).Take(MaxRows).ToArray();
+            .OrderByDescending(session => session.StartedAt).ToArray();
 
         var status = LogPeriodStatus.HasData;
         if (storeUnreadable)

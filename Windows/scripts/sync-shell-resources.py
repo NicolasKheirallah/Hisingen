@@ -38,6 +38,7 @@ LOG_PAGE_STRINGS = load_table("log_page_strings")
 CAR_PAGE_STRINGS = load_table("car_page_strings")
 SETTINGS_PAGE_STRINGS = load_table("settings_page_strings")
 ONBOARDING_AUTOMATION_STRINGS = load_table("onboarding_automation_strings")
+PARITY_STRINGS = load_table("parity_strings")
 CARD_NAME_SOURCES = load_table("card_name_sources")
 
 
@@ -78,17 +79,174 @@ def has_fixed_tokens(value):
     return any(token in value for token in FIXED_TOKENS)
 
 
+# A few shared English words have a different sense in this app than the macOS string of the
+# same spelling. "Cleared" here means a warning was resolved, not clear weather.
+TRANSLATION_OVERRIDES = {
+    "sv": {"Cleared": "Åtgärdad"},
+    "da": {"Cleared": "Afhjulpet"},
+    "nb": {"Cleared": "Løst"},
+    "nn": {"Cleared": "Løyst"},
+    "de": {"Cleared": "Behoben"},
+    "fr": {"Cleared": "Résolu"},
+    "es": {"Cleared": "Resuelto"},
+    "it": {"Cleared": "Risolto"},
+    "pl": {"Cleared": "Wyczyszczone"},
+    "pt": {"Cleared": "Resolvido"},
+    "fi": {"Cleared": "Poistunut"},
+    "ko": {"Cleared": "해제됨"},
+    "nl": {"Cleared": "Opgelost"},
+    "zh-Hans": {"Cleared": "已解除"},
+}
+
+
+# Carrying a macOS translation over to a Windows string that differs only in form: placeholder
+# syntax, end punctuation, "&" against "and", hyphens, litre spelling and letter case. Anything
+# that changes a word is listed by hand in mac_aliases.json. Nothing is machine translated.
+MAC_PLACEHOLDER_RE = re.compile(
+    r"%(?:(\d+)\$)?[-+ 0#]*\d*(?:\.\d+)?(?:lld|llu|ld|lu|d|i|u|f|s|@)|%%")
+WINDOWS_PLACEHOLDER_RE = re.compile(r"\{\d+(?:[,:][^{}]*)?\}")
+STRINGS_ENTRY_RE = re.compile(r'^("(?:[^"\\]|\\.)*")\s*=\s*("(?:[^"\\]|\\.)*");', re.MULTILINE)
+TRAILING_PUNCTUATION_RE = re.compile(r"(?:\.\.\.|[.:?!\u2026\u3002\uff1a\uff1f\uff01])$")
+CJK_PUNCTUATION = {".": "\u3002", ":": "\uff1a", "?": "\uff1f", "!": "\uff01"}
+_PARSED = {}
+
+
+def strings_table(source):
+    table = _PARSED.get(source)
+    if table is None:
+        table = {}
+        for key, value in STRINGS_ENTRY_RE.findall(source):
+            try:
+                table[json.loads(key)] = json.loads(value)
+            except json.JSONDecodeError:
+                continue
+        _PARSED[source] = table
+    return table
+
+
+def trailing_punctuation(value):
+    match = TRAILING_PUNCTUATION_RE.search(value)
+    return match.group(0) if match else ""
+
+
+def normal_form(value):
+    value = MAC_PLACEHOLDER_RE.sub(lambda m: "%" if m.group(0) == "%%" else "\x01", value)
+    value = WINDOWS_PLACEHOLDER_RE.sub("\x01", value)
+    for old, new in (("\u2019", "'"), ("\u2018", "'"), ("\u201c", '"'), ("\u201d", '"'),
+                     (" & ", " and "), ("litre", "liter"), ("-", " ")):
+        value = value.replace(old, new)
+    value = " ".join(value.split())
+    return value[:len(value) - len(trailing_punctuation(value))].casefold()
+
+
+def mac_index():
+    global _MAC_INDEX
+    if _MAC_INDEX is None:
+        english = strings_table((STRINGS / "en.lproj/Localizable.strings").read_text(encoding="utf-8-sig"))
+        _MAC_INDEX = {}
+        for key in english:
+            _MAC_INDEX.setdefault(normal_form(key), []).append(key)
+    return _MAC_INDEX
+
+
+_MAC_INDEX = None
+MAC_ALIASES = load_table("mac_aliases")
+
+
+def mac_candidates(fallback):
+    alias = MAC_ALIASES.get(fallback)
+    if alias is not None:
+        return [alias]
+    wanted = trailing_punctuation(fallback)
+    # Closest first: the same letter case, then the same end punctuation.
+    return sorted(
+        mac_index().get(normal_form(fallback), []),
+        key=lambda key: (
+            key != fallback,
+            key[:1].isupper() != fallback[:1].isupper(),
+            trailing_punctuation(key) != wanted,
+            sum(word[:1].isupper() for word in key.split()) != sum(word[:1].isupper() for word in fallback.split()),
+            key))
+
+
+def convert_placeholders(mac_key, translation, fallback):
+    """Rewrite %@ and %d as the Windows fallback's {n}. None when they cannot be paired."""
+    wanted = WINDOWS_PLACEHOLDER_RE.findall(fallback)
+    source = [m for m in MAC_PLACEHOLDER_RE.finditer(mac_key) if m.group(0) != "%%"]
+    if not source:
+        return None if wanted else translation
+    if len(source) != len(wanted):
+        return None
+    position = 0
+
+    def replace(match):
+        nonlocal position
+        if match.group(0) == "%%":
+            return "%"
+        if match.group(1):
+            index = int(match.group(1)) - 1
+        else:
+            index = position
+            position += 1
+        if not 0 <= index < len(wanted):
+            raise IndexError(match.group(0))
+        return wanted[index]
+
+    try:
+        converted = MAC_PLACEHOLDER_RE.sub(replace, translation)
+    except IndexError:
+        return None
+    return converted if sorted(WINDOWS_PLACEHOLDER_RE.findall(converted)) == sorted(wanted) else None
+
+
+def match_form(locale, mac_key, translation, fallback):
+    """Give a carried translation the end punctuation and first-letter case of the fallback."""
+    wanted, had = trailing_punctuation(fallback), trailing_punctuation(mac_key)
+    if wanted != had:
+        translation = translation[:len(translation) - len(trailing_punctuation(translation))].rstrip()
+        if locale == "zh-Hans":
+            wanted = CJK_PUNCTUATION.get(wanted, wanted)
+        translation += wanted
+    first, rest = translation[:1], translation[1:]
+    if fallback[:1].isupper() and first.islower() and not rest[:1].isupper():
+        return first.upper() + rest
+    # German nouns keep their capital; an acronym keeps its second one.
+    if locale != "de" and fallback[:1].islower() and first.isupper() and not rest[:1].isupper():
+        return first.lower() + rest
+    return translation
+
+
+UNIT_SUFFIX_RE = re.compile(r"^(.*) (\((?:kWh|kW|km|A)\))$")
+
+
+def carried_translation(locale, table, fallback):
+    unit = UNIT_SUFFIX_RE.match(fallback)
+    if unit and not mac_candidates(fallback):
+        base = carried_translation(locale, table, unit.group(1))
+        return None if base is None else f"{base} {unit.group(2)}"
+    for key in mac_candidates(fallback):
+        if key not in table:
+            continue
+        converted = convert_placeholders(key, table[key], fallback)
+        if converted is None:
+            continue
+        # A brand or unit the macOS table leaves alone stays in the fallback's own form.
+        return fallback if table[key] == key else match_form(locale, key, converted, fallback)
+    return None
+
+
 def localized_value(locale, source, fallback):
+    override = TRANSLATION_OVERRIDES.get(locale, {}).get(fallback)
+    if override is not None:
+        return override
     stats = TRANSLATION_STATS.setdefault(locale, {"translated": 0, "english": 0, "fallback": []})
-    if has_fixed_tokens(fallback):
+    if locale == "en-US":
+        stats["english"] += 1
+        return fallback
+    value = carried_translation(locale, strings_table(source), fallback)
+    if value is None:
         stats["fallback"].append(fallback)
         return fallback
-    pattern = rf'^"{re.escape(fallback)}"\s*=\s*("(?:[^"\\]|\\.)*");'
-    matches = re.findall(pattern, source, re.MULTILINE)
-    if len(matches) != 1:
-        stats["fallback"].append(fallback)
-        return fallback
-    value = json.loads(matches[0])
     stats["translated" if value != fallback else "english"] += 1
     return value
 
@@ -203,6 +361,7 @@ def resources(locale, source):
         *((name, localized_value(locale, source, value)) for name, value in REDESIGN_STRINGS.items()),
         *((name, localized_value(locale, source, value)) for name, value in SETTINGS_AGENT_STRINGS.items()),
         *((name, localized_value(locale, source, value)) for name, value in ONBOARDING_AUTOMATION_STRINGS.items()),
+        *((name, localized_value(locale, source, value)) for name, value in PARITY_STRINGS.items()),
         *((name, localized_value(locale, source, value)) for name, value in SHELL_AGENT_STRINGS.items()),
         *((name, localized_value(locale, source, value)) for name, value in TRAY_MENU_STRINGS.items()),
         *((name, localized_value(locale, source, value)) for name, value in COMPACT_FLYOUT_STRINGS.items()),

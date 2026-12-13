@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Hisingen.App.Platform;
 using Hisingen.Domain;
+using Hisingen.Persistence.Energy;
 using Hisingen.Persistence.Http;
 using Hisingen.Persistence.Preferences;
 using Hisingen.Persistence.Refresh;
@@ -16,8 +17,10 @@ public sealed partial class App
     private sealed record NowWeather(TripHistoryScope Scope, (double Latitude, double Longitude) Location,
         double Temperature, int? Code, DateTimeOffset? ObservedAt, DateTimeOffset CheckedAt,
         IReadOnlyList<HourlyWeather> Hourly, double? FeelsLike, int? Humidity,
-        double? WindSpeed, double? WindGusts, int? AirQualityIndex, DateTimeOffset? AirQualityObservedAt);
+        double? WindSpeed, double? WindGusts, int? AirQualityIndex, DateTimeOffset? AirQualityObservedAt,
+        double? Precipitation, double? VisibilityMeters, bool AirQualityIsEuropean);
     private NowWeather? nowWeather;
+    private DateTimeOffset weatherRetryAt;
 
     private bool CanShareWeatherLocation()
     {
@@ -41,23 +44,33 @@ public sealed partial class App
         && weather.Location == WeatherLocation(reading) && at - weather.CheckedAt < TimeSpan.FromHours(1)
             ? weather : null;
 
+    /// <summary>True while a failed forecast read is waiting out its retry, so a refresh pass
+    /// does not ask again. A clock set back cannot stretch the wait past one retry.</summary>
+    internal static bool WeatherBacksOff(DateTimeOffset retryAt, DateTimeOffset now)
+    {
+        var wait = retryAt - now;
+        return wait > TimeSpan.Zero && wait <= EnergyFreshness.FailureRetry;
+    }
+
     private async Task RefreshNowWeatherAsync(SessionRefreshResult result, CancellationToken token)
     {
         if (!CanShareWeatherLocation() || result.IsCached || result.IsOffline
             || result.Scope is not { } scope || session?.SelectedScope() != scope
             || WeatherLocation(result.Reading?.Snapshot) is not { } location
             || (nowWeather is { } cached && cached.Scope == scope && cached.Location == location
-                && DateTimeOffset.UtcNow - cached.CheckedAt < TimeSpan.FromMinutes(20)))
+                && DateTimeOffset.UtcNow - cached.CheckedAt < TimeSpan.FromMinutes(20))
+            || WeatherBacksOff(weatherRetryAt, DateTimeOffset.UtcNow))
         {
             return;
         }
 
-        var url = FormattableString.Invariant($"https://api.open-meteo.com/v1/forecast?latitude={location.Latitude:0.00}&longitude={location.Longitude:0.00}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,wind_gusts_10m&hourly=temperature_2m,precipitation,wind_speed_10m,wind_gusts_10m,weather_code,snowfall&timeformat=unixtime&forecast_days=2");
+        var url = FormattableString.Invariant($"https://api.open-meteo.com/v1/forecast?latitude={location.Latitude:0.00}&longitude={location.Longitude:0.00}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,wind_gusts_10m,precipitation,visibility&hourly=temperature_2m,precipitation,wind_speed_10m,wind_gusts_10m,weather_code,snowfall&timeformat=unixtime&forecast_days=2");
         try
         {
             using var response = await NowWeatherHttp.GetAsync(url, token).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
+                weatherRetryAt = DateTimeOffset.UtcNow + EnergyFreshness.FailureRetry;
                 return;
             }
 
@@ -75,18 +88,28 @@ public sealed partial class App
                     && relative is >= 0 and <= 100 ? (int?)Math.Round(relative) : null;
                 var wind = WindOf(current, "wind_speed_10m");
                 var gusts = WindOf(current, "wind_gusts_10m");
+                var precipitation = Number(current, "precipitation") is { } rain
+                    && rain is >= 0 and <= 500 ? rain : (double?)null;
+                var visibility = Number(current, "visibility") is { } sight
+                    && sight is >= 0 and <= 250_000 ? sight : (double?)null;
                 var air = await AirQualityOfAsync(location, token).ConfigureAwait(false);
                 if (!token.IsCancellationRequested && CanShareWeatherLocation() && session?.SelectedScope() == scope)
                 {
                     nowWeather = new(scope, location, temperature, Int(current, "weather_code"), observed,
                         DateTimeOffset.UtcNow, HourlyOf(root), feelsLike, humidity, wind, gusts,
-                        air.Index, air.ObservedAt);
+                        air.Index, air.ObservedAt, precipitation, visibility, air.European);
                 }
+            }
+            else
+            {
+                weatherRetryAt = DateTimeOffset.UtcNow + EnergyFreshness.FailureRetry;
             }
         }
         catch (Exception exception) when (!token.IsCancellationRequested
             && exception is HttpRequestException or OperationCanceledException or JsonException)
         {
+            weatherRetryAt = DateTimeOffset.UtcNow + EnergyFreshness.FailureRetry;
+            StartupLog.Write("vehicle-weather", exception);
         }
     }
 
@@ -105,9 +128,8 @@ public sealed partial class App
             _ => null
         };
 
-        // The condition field carries the flyout's short weather report too, so the page shows
-        // feels-like, humidity, wind, the next wet hour and air quality without inventing a field
-        // the API did not return. A weather object from another code is left alone.
+        // The condition field carries every returned readout as one newline-separated block. The
+        // Now flyout writes each line separately, and the older surfaces still read it as text.
         if (nowWeather is not { } current || current.Code != code
             || session?.SelectedScope() != current.Scope
             || DateTimeOffset.UtcNow - current.CheckedAt >= TimeSpan.FromHours(1))
@@ -115,15 +137,27 @@ public sealed partial class App
             return condition;
         }
 
-        var details = WeatherDetailText(current);
-        return string.Join(" · ", new[] { condition, details }
-            .Where(part => !string.IsNullOrWhiteSpace(part)));
+        var rows = new List<string>();
+        if (condition is not null)
+        {
+            rows.Add(Localized("NowWeatherCondition", "Condition") + ": " + condition);
+        }
+
+        var readout = WeatherDetailText(current);
+        if (readout is not null)
+        {
+            rows.AddRange(readout.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+        }
+
+        return rows.Count == 0 ? null : string.Join("\n", rows);
     }
 
     private string? WeatherDetailText(NowWeather weather)
     {
         var parts = new List<string>();
         var format = AppDisplayPreferences.CreateFormatPolicy(preferences);
+        parts.Add(Localized("NowWeatherOutside", "Outside temperature") + ": "
+            + format.FormatTemperature(weather.Temperature));
         if (weather.FeelsLike is { } feelsLike)
         {
             parts.Add(Localized("NowWeatherFeelsLike", "Feels like {0}",
@@ -135,30 +169,59 @@ public sealed partial class App
             parts.Add(Localized("NowWeatherHumidity", "Humidity {0}%", humidity));
         }
 
+        // Gusts earn their segment only above the mean wind, and report even when the mean
+        // itself was not reported (macOS NowWeatherReadout reads gusts against wind ?? 0).
+        var windSegments = new List<string>();
         if (weather.WindSpeed is { } wind)
         {
-            var text = Localized("NowWeatherWind", "Wind {0} km/h",
-                wind.ToString("0", CultureInfo.CurrentCulture));
-            if (weather.WindGusts is { } gusts && gusts > wind)
+            windSegments.Add(Localized("NowWeatherWindLabel", "Wind") + ": " + SpeedText(wind, format));
+        }
+
+        if (weather.WindGusts is { } gusts && gusts > (weather.WindSpeed ?? 0d))
+        {
+            windSegments.Add(Localized("NowWeatherGustsLabel", "Gusts") + ": " + SpeedText(gusts, format));
+        }
+
+        if (windSegments.Count > 0)
+        {
+            parts.Add(string.Join(" · ", windSegments));
+        }
+
+        if (weather.Precipitation is { } precipitation)
+        {
+            parts.Add(Localized("NowWeatherPrecipitationLabel", "Precipitation") + ": "
+                + precipitation.ToString("0.#", CultureInfo.CurrentCulture) + " mm");
+        }
+
+        if (weather.VisibilityMeters is { } visibility)
+        {
+            var kilometres = visibility / 1000d;
+            parts.Add(Localized("NowWeatherVisibilityLabel", "Visibility") + ": "
+                + format.FormatDistance(kilometres, kilometres < 1d ? 2 : kilometres < 10d ? 1 : 0));
+        }
+
+        if (ForecastText(weather) is { } forecast)
+        {
+            parts.Add(Localized("NowWeatherForecastLabel", "Forecast") + ": " + forecast);
+        }
+
+        if (weather.AirQualityIndex is { } airQuality)
+        {
+            // The European and US scales are not interchangeable numbers, so the row names
+            // the one it came from and when it was observed; the air reading lags the weather.
+            var text = weather.AirQualityIsEuropean
+                ? Localized("NowWeatherAirQualityEuropean", "Air quality (EAQI) {0}", airQuality)
+                : Localized("NowWeatherAirQualityUs", "Air quality (US AQI) {0}", airQuality);
+            if (weather.AirQualityObservedAt is { } airObserved)
             {
-                text += " " + Localized("NowWeatherGusts", "Gusts {0} km/h",
-                    gusts.ToString("0", CultureInfo.CurrentCulture));
+                text += " · " + Localized("NowWeatherObserved", "Observed {0}",
+                    AgePhrase(airObserved, DateTimeOffset.UtcNow));
             }
 
             parts.Add(text);
         }
 
-        if (ForecastText(weather) is { } forecast)
-        {
-            parts.Add(forecast);
-        }
-
-        if (weather.AirQualityIndex is { } airQuality)
-        {
-            parts.Add(Localized("NowWeatherAirQuality", "Air quality {0}", airQuality));
-        }
-
-        return parts.Count == 0 ? null : string.Join(" · ", parts);
+        return parts.Count == 0 ? null : string.Join("\n", parts);
     }
 
     /// <summary>The first wet hour inside the short window, or a proved dry window.</summary>
@@ -178,7 +241,7 @@ public sealed partial class App
         HourlyWeather? wet = null;
         foreach (var hour in upcoming)
         {
-            if (IsWet(hour.WeatherCode) || hour.PrecipitationMm is { } rain && rain > 0.05)
+            if (IsWetHour(hour))
             {
                 wet = hour;
                 break;
@@ -188,26 +251,33 @@ public sealed partial class App
         if (wet is { } wetHour)
         {
             var time = wetHour.Time.ToLocalTime().ToString("t", CultureInfo.CurrentCulture);
-            return IsSnow(wetHour.WeatherCode)
+            return IsSnow(wetHour.WeatherCode) || wetHour.SnowfallCm is > 0
                 ? Localized("NowWeatherSnowForecast", "Snow around {0}", time)
                 : Localized("NowWeatherRainForecast", "Rain around {0}", time);
         }
 
-        return upcoming.All(hour => hour.PrecipitationMm is not null)
+        // A dry window is proved only when every hour reported both rain and snowfall.
+        return upcoming.All(hour => hour.PrecipitationMm is not null && hour.SnowfallCm is not null)
             ? Localized("NowWeatherDryForecast", "No precipitation in the next 12 hours")
             : null;
     }
 
+    // Internal so the wet/snow hour rule is pinned by tests without an App instance.
+    internal static bool IsWetHour(HourlyWeather hour) =>
+        IsWet(hour.WeatherCode)
+        || hour.PrecipitationMm is { } rain && rain > 0.05
+        || hour.SnowfallCm is > 0;
+
     private static bool IsWet(int? code) => code is
         >= 51 and <= 67 or >= 80 and <= 82 or >= 95 and <= 99;
 
-    private static bool IsSnow(int? code) => code is
+    internal static bool IsSnow(int? code) => code is
         >= 71 and <= 77 or 85 or 86;
 
     private static double? WindOf(JsonElement element, string name) =>
         Number(element, name) is { } value && value is >= 0 and <= 500 ? value : null;
 
-    private static async Task<(int? Index, DateTimeOffset? ObservedAt)> AirQualityOfAsync(
+    private static async Task<(int? Index, DateTimeOffset? ObservedAt, bool European)> AirQualityOfAsync(
         (double Latitude, double Longitude) location, CancellationToken token)
     {
         var url = FormattableString.Invariant($"https://air-quality-api.open-meteo.com/v1/air-quality?latitude={location.Latitude:0.00}&longitude={location.Longitude:0.00}&current=european_aqi,us_aqi&timeformat=unixtime");
@@ -216,7 +286,7 @@ public sealed partial class App
             using var response = await NowWeatherHttp.GetAsync(url, token).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
-                return (null, null);
+                return (null, null, false);
             }
 
             using var document = JsonDocument.Parse(
@@ -225,18 +295,25 @@ public sealed partial class App
                 || !document.RootElement.TryGetProperty("current", out var current)
                 || current.ValueKind != JsonValueKind.Object)
             {
-                return (null, null);
+                return (null, null, false);
             }
 
+            var european = Int(current, "european_aqi") is >= 0 and <= 1000;
             var index = Int(current, "european_aqi") ?? Int(current, "us_aqi");
+            if (index is < 0 or > 1000)
+            {
+                index = null;
+            }
+
             var observed = Number(current, "time") is > 0 and <= 253402300799 and { } seconds
                 ? DateTimeOffset.FromUnixTimeSeconds((long)seconds) : (DateTimeOffset?)null;
-            return (index, observed);
+            return (index, observed, european);
         }
         catch (Exception exception) when (!token.IsCancellationRequested
             && exception is HttpRequestException or OperationCanceledException or JsonException)
         {
-            return (null, null);
+            StartupLog.Write("vehicle-weather", exception);
+            return (null, null, false);
         }
     }
 

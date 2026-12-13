@@ -24,7 +24,8 @@ public sealed class PlanScheduleCommandTests
         authority.SetOptIn(AppFeatures.Id(AppFeature.RemoteSchedules), true);
         authority.SetCapability(Car, nameof(CommandCase.SetClimateTimer), true);
         var credentials = new InMemoryCredentialStore();
-        credentials.Write(new CredentialScope(Car.Provider, Car.AccountId, CredentialGrant.Write), "fixture");
+        // SetClimateTimer is a Polestar chronos write: it rides the ordinary read grant.
+        credentials.Write(new CredentialScope(Car.Provider, Car.AccountId, CredentialGrant.Read), "fixture");
         var router = new CommandRouter(authority, credentials);
         var sink = new RecordingSink();
 
@@ -82,7 +83,7 @@ public sealed class PlanScheduleCommandTests
         Assert.AreNotEqual(CommandStatus.Delivered, noGrant.Status);
         Assert.IsNull(sink.Scope);
 
-        credentials.Write(new CredentialScope(Car.Provider, Car.AccountId, CredentialGrant.Write), "fixture");
+        credentials.Write(new CredentialScope(Car.Provider, Car.AccountId, CredentialGrant.Read), "fixture");
         authority.Select(Car.Provider, Car.AccountId, "VIN2");
         var switched = await router.DispatchAsync(request, new Verifier(), sink);
         Assert.AreEqual(CommandStatus.DeniedScope, switched.Status);

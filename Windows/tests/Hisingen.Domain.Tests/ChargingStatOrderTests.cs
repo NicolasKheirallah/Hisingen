@@ -30,4 +30,22 @@ public sealed class ChargingStatOrderTests
         CollectionAssert.AreEqual(expected, ChargingStatOrder.Read("[]"));
         CollectionAssert.AreEqual(expected, ChargingStatOrder.Read("malformed"));
     }
+
+    [TestMethod]
+    public void TheCardAdvertisesEveryMacOSRowPlusLivePower()
+    {
+        Assert.HasCount(12, ChargingStatOrder.MacOSStats);
+        Assert.HasCount(13, ChargingStatOrder.All);
+        CollectionAssert.AreEqual(
+            new[]
+            {
+                ChargingStat.Connection, ChargingStat.Type, ChargingStat.Draw,
+                ChargingStat.Limit, ChargingStat.Voltage, ChargingStat.Target,
+                ChargingStat.PowerModule, ChargingStat.TimeToTarget,
+                ChargingStat.TimeToMinSoc, ChargingStat.AvgConsumption,
+                ChargingStat.AvgSinceCharge, ChargingStat.EnergySinceCharge
+            },
+            ChargingStatOrder.MacOSStats.ToArray());
+        Assert.AreEqual(ChargingStat.Power, ChargingStatOrder.All[^1]);
+    }
 }

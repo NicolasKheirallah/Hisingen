@@ -97,9 +97,30 @@ public sealed class AdaptiveColumns : Panel
 
     protected override Size ArrangeOverride(Size finalSize)
     {
+        var remeasure = false;
         foreach (var child in Children)
         {
-            child.Arrange(slots.TryGetValue(child, out var slot) ? slot : new Rect(0d, 0d, 0d, 0d));
+            if (slots.TryGetValue(child, out var slot))
+            {
+                child.Arrange(slot);
+            }
+            else if (child.Visibility != Visibility.Collapsed && child.DesiredSize.Height > 0d)
+            {
+                // The child became visible after the last measure, so it has no slot. Draw it
+                // full-width for this pass and ask for a measure that can place it properly;
+                // otherwise it would be arranged at zero size until something forces a resize.
+                child.Arrange(new Rect(0d, 0d, finalSize.Width, child.DesiredSize.Height));
+                remeasure = true;
+            }
+            else
+            {
+                child.Arrange(new Rect(0d, 0d, 0d, 0d));
+            }
+        }
+
+        if (remeasure)
+        {
+            InvalidateMeasure();
         }
 
         return finalSize;

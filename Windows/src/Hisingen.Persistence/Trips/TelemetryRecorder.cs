@@ -12,6 +12,14 @@ namespace Hisingen.Persistence.Trips;
 public delegate void TelemetryPrivacyGate(
     PreferencesStore preferences, TripHistoryStore trips, TripHistoryScope scope);
 
+/// <summary>The price of one charging instant, in both market and billed terms. A null context
+/// leaves the session unpriced rather than inventing a zero.</summary>
+public readonly record struct ChargingPriceContext(
+    double SpotPricePerKwh,
+    double RetailPricePerKwh,
+    string Currency,
+    string Basis);
+
 /// <summary>A reading with absent provider fields left absent and non-finite numbers discarded.</summary>
 public readonly record struct TelemetryReading(
     DateTimeOffset FetchedAt,
@@ -83,13 +91,17 @@ public sealed class TelemetryRecorder
     private readonly PreferencesStore preferences;
     private readonly TelemetryPrivacyGate privacyGate;
     private readonly Func<DateTimeOffset> now;
+    private readonly Func<DateTimeOffset, ChargingPriceContext?>? chargingPrice;
+    private readonly Func<TripHistoryScope, double?>? usableCapacity;
 
     public TelemetryRecorder(
         TripHistoryStore trips,
         VehicleHistoryStore history,
         PreferencesStore preferences,
         TelemetryPrivacyGate? privacyGate = null,
-        Func<DateTimeOffset>? now = null)
+        Func<DateTimeOffset>? now = null,
+        Func<DateTimeOffset, ChargingPriceContext?>? chargingPrice = null,
+        Func<TripHistoryScope, double?>? usableCapacity = null)
     {
         ArgumentNullException.ThrowIfNull(trips);
         ArgumentNullException.ThrowIfNull(history);
@@ -100,6 +112,8 @@ public sealed class TelemetryRecorder
         CoordinatedEraseRegistry.Register(history, trips);
         this.privacyGate = privacyGate ?? ApplyBridge;
         this.now = now ?? (() => DateTimeOffset.UtcNow);
+        this.chargingPrice = chargingPrice;
+        this.usableCapacity = usableCapacity;
         Scope = null;
     }
 
@@ -109,8 +123,10 @@ public sealed class TelemetryRecorder
         VehicleHistoryStore history,
         PreferencesStore preferences,
         TelemetryPrivacyGate? privacyGate = null,
-        Func<DateTimeOffset>? now = null)
-        : this(trips, history, preferences, privacyGate, now)
+        Func<DateTimeOffset>? now = null,
+        Func<DateTimeOffset, ChargingPriceContext?>? chargingPrice = null,
+        Func<TripHistoryScope, double?>? usableCapacity = null)
+        : this(trips, history, preferences, privacyGate, now, chargingPrice, usableCapacity)
     {
         ArgumentNullException.ThrowIfNull(scope);
         Scope = scope;
@@ -233,10 +249,20 @@ public sealed class TelemetryRecorder
         double? voltage = NowTelemetry.Number(snapshot, NowTelemetry.ChargingVoltage)
             is >= 0 and <= 2_000 and { } volts ? volts : null;
         double? capacity = NowTelemetry.Number(snapshot, "usableBatteryCapacityKwh")
-            is > 0 and <= 500 and { } usable ? usable : null;
+            is > 0 and <= 500 and { } usable
+                ? usable
+                : usableCapacity?.Invoke(refresh.Scope) is > 0 and <= 500 and { } configured
+                    ? configured
+                    : null;
+        var price = chargingPrice?.Invoke(at);
         return history.RecordCharging(refresh.Scope, refresh.HistoryRevision,
             new ChargingObservation(at, state, watts, battery, current, voltage,
-                UsableBatteryCapacityKwh: capacity));
+                UsableBatteryCapacityKwh: capacity,
+                SpotCost: price?.SpotPricePerKwh,
+                TariffPricePerKwh: price?.RetailPricePerKwh,
+                CurrencySymbol: price?.Currency,
+                CostManuallyEdited: null,
+                PricingBasis: price?.Basis));
     }
 
     private static DateTimeOffset? ReportedTime(ReadingSnapshot snapshot, string key) =>

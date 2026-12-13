@@ -413,6 +413,9 @@ public sealed class CommandEntryPointTests
     private static InMemoryCredentialStore WriteGrant()
     {
         var credentials = new InMemoryCredentialStore();
+        // A fully authorized account holds both slots. Volvo climate rides the read grant;
+        // restricted commands still need the command write grant.
+        credentials.Write(new CredentialScope("volvo", "account-1", CredentialGrant.Read), "fixture-read-token");
         credentials.Write(new CredentialScope("volvo", "account-1", CredentialGrant.Write), "fixture-token");
         return credentials;
     }

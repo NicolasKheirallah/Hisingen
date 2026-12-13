@@ -16,24 +16,24 @@ public enum SettingsPageId
     Updates
 }
 
-internal static class SettingsNavigation
+public static class SettingsNavigation
 {
-    internal sealed record Destination(string Id, string? AliasTarget = null)
+    public sealed record Destination(string Id, string? AliasTarget = null)
     {
-        internal string Target => AliasTarget ?? Id;
+        public string Target => AliasTarget ?? Id;
     }
 
-    internal sealed record Section(SettingsPageId Id, Func<string> ReadTitle, Func<string> ReadDescription, Destination[] Destinations)
+    public sealed record Section(SettingsPageId Id, Func<string> ReadTitle, Func<string> ReadDescription, Destination[] Destinations)
     {
-        internal string Title => ReadTitle();
-        internal string Description => ReadDescription();
+        public string Title => ReadTitle();
+        public string Description => ReadDescription();
     }
 
     /// <summary>
     /// The ten macOS sections in their source order. The All row stays first in the sidebar; the
     /// nine grouped sections below mirror SettingsSection in the macOS app.
     /// </summary>
-    internal static readonly Section[] Sections =
+    public static readonly Section[] Sections =
     [
         new(SettingsPageId.Accounts, () => SettingsPage.Text("Settings.Section.accounts", "Accounts"),
             () => Summary("account", "garage", "vehicleReferences"),
@@ -95,7 +95,7 @@ internal static class SettingsNavigation
         return null;
     }
 
-    internal static IEnumerable<SettingsRow> Search(
+    public static IEnumerable<SettingsRow> Search(
         Section section, string? query, bool signedIn, IReadOnlySet<string> features)
     {
         foreach (var target in section.Destinations.GroupBy(destination => destination.Target))
@@ -129,12 +129,12 @@ internal static class SettingsNavigation
     /// stays reachable while signed out because it is where sign-in starts. Charging Planner owns
     /// the feature switch that reveals it, so it cannot itself be gated on that feature.
     /// </summary>
-    internal static bool CanShow(
+    public static bool CanShow(
         SettingsDestination destination, bool signedIn, IReadOnlySet<string> features) =>
         destination.StableId is "account" or "plannerSettings"
         || SettingsCatalog.Visible(new[] { destination }, signedIn, features).Count > 0;
 
-    internal static string Label(SettingsDestination destination) => destination.StableId == "electricitySupplier"
+    public static string Label(SettingsDestination destination) => destination.StableId == "electricitySupplier"
         ? SettingsPage.Text("Settings.Electricity.Tibber", "Tibber")
         : SettingsPage.Text($"Settings.{destination.StableId}.Label", destination.LabelKey);
 

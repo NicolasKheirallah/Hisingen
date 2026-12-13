@@ -104,6 +104,7 @@ public sealed partial class MainWindow
             setupPassPage = page;
             HideOnboardingNotice();
             onboardingActive = true;
+            HideStaleShellNoticeForSignInSurface();
             MainTabs.Visibility = Visibility.Collapsed;
             SettingsButton.Visibility = Visibility.Collapsed;
             RefreshButton.Visibility = Visibility.Collapsed;
@@ -145,6 +146,7 @@ public sealed partial class MainWindow
             OnboardingHost.Content = page;
             OnboardingHost.Visibility = Visibility.Visible;
             onboardingActive = true;
+            HideStaleShellNoticeForSignInSurface();
             UpdateTitleBarLayout();
             if (reconnect is { } vehicle)
             {

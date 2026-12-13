@@ -82,6 +82,32 @@ public sealed class PolestarCommandClientTests
     }
 
     [TestMethod]
+    public async Task ClimateEncodesEveryExplicitSeatAndTheSteeringWheel()
+    {
+        var handler = new Handler(request => request.Method == HttpMethod.Get
+            ? Discovery() : Reply(Invocation(status: 1)));
+        var values = new Dictionary<string, string>
+        {
+            ["temperature"] = "22.5",
+            ["frontLeftSeat"] = "1",
+            ["frontRightSeat"] = "2",
+            ["rearLeftSeat"] = "3",
+            ["rearRightSeat"] = "0",
+            ["steeringWheel"] = "1"
+        };
+
+        Assert.IsTrue((await Client(handler).SendAsync(
+            CommandCase.StartClimate, Vin, values, Tokens)).Accepted);
+
+        var payload = ProtoMessage.TryParse(handler.Requests[1].Body[5..])!;
+        Assert.AreEqual(3UL, payload.Number(4));
+        Assert.AreEqual(2UL, payload.Number(5));
+        Assert.AreEqual(1UL, payload.Number(6));
+        Assert.AreEqual(4UL, payload.Number(7));
+        Assert.AreEqual(2UL, payload.Number(8));
+    }
+
+    [TestMethod]
     public async Task ClimateTimerMaximumComesOnlyFromTheSelectedVehicle()
     {
         var car = new ProtoWriter().String(1, Vin)
@@ -99,6 +125,93 @@ public sealed class PolestarCommandClientTests
         Assert.IsFalse(profile.AdvertisedCapabilities.ContainsKey(VehicleCapability.EngineStart));
         Assert.IsTrue(profile.Supported.Contains(CommandCase.SetClimateTimer));
         Assert.IsNull((await Client(handler).ReadCommandProfileAsync("YSMTEST0000000001", Tokens.AccessToken)).ClimateTimerMaximum);
+    }
+
+    [TestMethod]
+    public async Task BackendCapabilityInspectorReadsIdentityEquipmentAndControlSettings()
+    {
+        var charging = new ProtoWriter()
+            .String(3, "BAT-9000")
+            .Int(2, 3)
+            .Int(16, 8)
+            .Int(13, 4)
+            .Int(18, 6)
+            .Int(17, 1)
+            .Int(4, 1)
+            .Int(29, 1)
+            .Int(36, 1);
+        var locks = new ProtoWriter().Int(6, 1);
+        var climate = new ProtoWriter().Int(8, 1).Int(9, 1).Int(10, 1)
+            .Message(13, new ProtoWriter().Int(7, 5));
+        var car = new ProtoWriter()
+            .String(1, Vin)
+            .String(9, "P3.1.9")
+            .Int(43, 5)
+            .Int(46, 1)
+            .String(47, "CODE1-CODE2")
+            .Int(70, 1)
+            .Int(99, 7)
+            .Message(35, charging)
+            .Message(36, locks)
+            .Message(37, climate);
+        var myCar = new ProtoWriter().Message(1, car).Int(2, 1).Int(3, 0)
+            .String(4, "ABC 123");
+        var handler = new Handler(request => request.Method == HttpMethod.Get
+            ? Discovery()
+            : Reply(new ProtoWriter().Message(1, myCar).ToArray()));
+
+        var profile = await Client(handler).ReadCommandProfileAsync(Vin, Tokens.AccessToken);
+        var backend = profile.Backend!;
+
+        Assert.AreEqual(true, backend.AccountLinked);
+        Assert.AreEqual(false, backend.AccountOwner);
+        Assert.AreEqual("ABC 123", backend.RegistrationPlate);
+        Assert.AreEqual("P3.1.9", backend.InstalledSoftwareVersion);
+        Assert.AreEqual("BAT-9000", backend.BatterySerial);
+        Assert.AreEqual(true, backend.PerformanceSoftwareUpgrade);
+        Assert.AreEqual(true, backend.SunroofControl);
+        Assert.AreEqual(true, backend.PlugAndCharge);
+        Assert.AreEqual(8, backend.ControlSettings!.ChargeLocationMaximum);
+        Assert.AreEqual(4, backend.ControlSettings.TimersPerLocationMaximum);
+        Assert.AreEqual(6, backend.ControlSettings.DepartureTimesPerLocationMaximum);
+        Assert.AreEqual(5, backend.ControlSettings.ClimateTimerMaximum);
+        Assert.AreEqual(true, backend.ControlSettings.LocationDepartureTimes);
+        Assert.AreEqual(true, backend.ControlSettings.LocationOptimisation);
+        Assert.IsTrue(backend.Equipment!.Any(field => field.Title == "Doors" && field.Value == "5"));
+        Assert.IsTrue(backend.Equipment!.Any(field => field.Title == "Charge port" && field.Value == "Right"));
+        Assert.IsNotNull(backend.RawFields);
+        Assert.IsTrue(backend.RawFields!.Any(field => field.StartsWith("99:", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public async Task RawCapabilityFieldsRenderBinaryAsHexStringsAsTextAndScalarsAsNumbers()
+    {
+        // Unknown fields must never be blind-decoded as UTF-8: a binary length-delimited
+        // payload renders as hex instead of replacement-char tofu, while a valid string
+        // and a varint keep their readable rendering.
+        var car = new ProtoWriter()
+            .String(1, Vin)
+            .Bytes(92, [0xFF, 0x00, 0xFE, 0x80])
+            .String(93, "raw-label")
+            .Int(94, 42)
+            .Bytes(95, [0x01, 0x02])
+            .Float(97, 1.5f);
+        var myCar = new ProtoWriter().Message(1, car);
+        var handler = new Handler(request => request.Method == HttpMethod.Get
+            ? Discovery()
+            : Reply(new ProtoWriter().Message(1, myCar).ToArray()));
+
+        var profile = await Client(handler).ReadCommandProfileAsync(Vin, Tokens.AccessToken);
+        var raw = profile.Backend!.RawFields!;
+
+        Assert.IsNotNull(raw);
+        CollectionAssert.Contains(raw.ToArray(), "92: FF00FE80");
+        CollectionAssert.Contains(raw.ToArray(), "93: raw-label");
+        CollectionAssert.Contains(raw.ToArray(), "94: 42");
+        CollectionAssert.Contains(raw.ToArray(), "95: 0102");
+        CollectionAssert.Contains(raw.ToArray(), "97: 1.5");
+        Assert.IsFalse(raw.Any(field => field.Contains('\uFFFD')),
+            "A binary raw field rendered replacement-char tofu instead of hex.");
     }
 
     [TestMethod]
@@ -432,6 +545,110 @@ public sealed class PolestarCommandClientTests
     }
 
     [TestMethod]
+    public async Task GlobalChargeTimerFollowsTheChargingScheduleFlagAndKeepsASafeLegacyFallback()
+    {
+        static PolestarCommandClient ClientFor(ProtoWriter charging)
+        {
+            var car = new ProtoWriter().String(1, Vin).Message(35, charging);
+            var response = new ProtoWriter()
+                .Message(1, new ProtoWriter().Message(1, car)).ToArray();
+            return Client(new Handler(request => request.Method == HttpMethod.Get
+                ? Discovery()
+                : Reply(response)));
+        }
+
+        // Charging.11 is the macOS capability. It wins over Charging.1 in either direction.
+        var currentWins = await ClientFor(new ProtoWriter().Int(11, 1).Int(1, 0))
+            .ReadCommandProfileAsync(Vin, Tokens.AccessToken);
+        Assert.IsTrue(currentWins.Supported.Contains(CommandCase.SetGlobalChargeTimer));
+        Assert.AreEqual(true, currentWins.AdvertisedCapabilities![VehicleCapability.ChargingSchedule]);
+
+        var currentDisables = await ClientFor(new ProtoWriter().Int(11, 0).Int(1, 1))
+            .ReadCommandProfileAsync(Vin, Tokens.AccessToken);
+        Assert.IsFalse(currentDisables.Supported.Contains(CommandCase.SetGlobalChargeTimer));
+        Assert.AreEqual(false, currentDisables.AdvertisedCapabilities![VehicleCapability.ChargingSchedule]);
+
+        // Older payloads without 11 still advertise charging functions in 1.
+        var legacy = await ClientFor(new ProtoWriter().Int(1, 1))
+            .ReadCommandProfileAsync(Vin, Tokens.AccessToken);
+        Assert.IsTrue(legacy.Supported.Contains(CommandCase.SetGlobalChargeTimer));
+        Assert.AreEqual(true, legacy.AdvertisedCapabilities![VehicleCapability.ChargingSchedule]);
+
+        // Location-based timers (type 3) make the legacy flag unsafe to borrow for a global timer.
+        var locationTimers = await ClientFor(new ProtoWriter().Int(1, 1).Int(10, 3))
+            .ReadCommandProfileAsync(Vin, Tokens.AccessToken);
+        Assert.IsFalse(locationTimers.Supported.Contains(CommandCase.SetGlobalChargeTimer));
+        Assert.AreEqual(false, locationTimers.AdvertisedCapabilities![VehicleCapability.ChargingSchedule]);
+    }
+
+    [TestMethod]
+    public async Task LocationCommandsFollowTheChargingProfileWriteFlags()
+    {
+        var currentSettings = new ProtoWriter().Int(1, 1).Int(2, 1).Int(3, 6).Int(4, 64);
+        var charging = new ProtoWriter()
+            .Int(1, 1)
+            .Int(4, 1)
+            .Int(10, 3)
+            .Int(16, 4)
+            .Message(9, currentSettings);
+        var car = new ProtoWriter().String(1, Vin).Message(35, charging);
+        var response = new ProtoWriter()
+            .Message(1, new ProtoWriter().Message(1, car)).ToArray();
+        var handler = new Handler(request => request.Method == HttpMethod.Get
+            ? Discovery()
+            : Reply(response));
+
+        var profile = await Client(handler).ReadCommandProfileAsync(Vin, Tokens.AccessToken);
+
+        foreach (var command in new[]
+                 {
+                     CommandCase.CreateChargeLocationAtCar,
+                     CommandCase.UpdateChargeLocationAlias,
+                     CommandCase.UpdateChargeLocationAmpLimit,
+                     CommandCase.UpdateChargeLocationMinimumSoc,
+                     CommandCase.SetChargeLocationOptimisedCharging,
+                     CommandCase.DeleteChargeLocation
+                 })
+        {
+            Assert.IsTrue(profile.Supported.Contains(command), command.ToString());
+        }
+
+        Assert.AreEqual(true, profile.LocationAmperage);
+        Assert.AreEqual(true, profile.LocationOptimisation);
+        Assert.AreEqual(4, profile.ChargeLocationMaximum);
+        Assert.AreEqual(true, profile.AdvertisedCapabilities![VehicleCapability.ChargeLocations]);
+
+        var plainCar = new ProtoWriter().String(1, Vin);
+        var plain = await Client(new Handler(request => request.Method == HttpMethod.Get
+                ? Discovery()
+                : Reply(new ProtoWriter().Message(1,
+                    new ProtoWriter().Message(1, plainCar)).ToArray())))
+            .ReadCommandProfileAsync(Vin, Tokens.AccessToken);
+        Assert.IsFalse(plain.Supported.Contains(CommandCase.DeleteChargeLocation));
+    }
+
+    [TestMethod]
+    public void SavedLocationCoordinatesAreReadFromTheirNestedMessage()
+    {
+        var location = new ProtoWriter()
+            .String(2, "loc-1")
+            .String(3, "Home")
+            .Message(4, new ProtoWriter().Float(1, 11.9f).Float(2, 57.7f))
+            .Int(5, 16)
+            .Int(6, 40)
+            .Int(7, 1);
+        var reply = new ProtoWriter().Message(3, location).ToArray();
+
+        var places = PolestarCarDataClient.Locations(ProtoMessage.TryParse(reply)!);
+
+        var place = places.Single();
+        Assert.AreEqual("loc-1", place.Id);
+        Assert.AreEqual("Home", place.Name);
+        Assert.AreEqual(11.9, place.Longitude!.Value, 0.0001);
+        Assert.AreEqual(57.7, place.Latitude!.Value, 0.0001);
+    }
+
+    [TestMethod]
     public async Task CapabilitiesDoNotUseAFrameFollowedByARefusal()
     {
         var car = new ProtoWriter().String(1, Vin).Message(36, new ProtoWriter().Int(1, 2));
@@ -616,6 +833,62 @@ public sealed class PolestarCommandClientTests
         Assert.AreEqual("read-token", sent.Token);
         // {2: 80, 3: 3 (custom)} follow the request envelope.
         CollectionAssert.AreEqual(new byte[] { 0x10, 0x50, 0x18, 0x03 }, sent.Body[^4..]);
+    }
+
+    [TestMethod]
+    public async Task TheAdvertisedChargeRangeDrivesTheChargingCommandValidation()
+    {
+        var targetSettings = new ProtoWriter().Int(1, 1).Int(2, 20).Int(5, 60).Int(6, 1);
+        var currentSettings = new ProtoWriter().Int(1, 1).Int(3, 6).Int(4, 64);
+        var climate = new ProtoWriter().Message(6, new ProtoWriter().Int(1, 1))
+            .Int(8, 1).Int(9, 1).Int(10, 1);
+        var car = new ProtoWriter().String(1, Vin)
+            .Message(35, new ProtoWriter().Int(1, 1)
+                .Message(8, targetSettings)
+                .Message(9, currentSettings))
+            .Message(37, climate);
+        var profileBody = new ProtoWriter()
+            .Message(1, new ProtoWriter().Message(1, car)).ToArray();
+        var handler = new Handler(request => request.RequestUri!.AbsolutePath.Contains("GetMyCars", StringComparison.Ordinal)
+            ? Reply(profileBody)
+            : request.Method == HttpMethod.Get ? Discovery()
+            : Reply(new ProtoWriter().Int(3, 1).ToArray()));
+
+        var client = Client(handler);
+        var profile = await client.ReadCommandProfileAsync(Vin, Tokens.AccessToken);
+
+        Assert.AreEqual(20, profile.TargetMinimum);
+        Assert.AreEqual(6, profile.CurrentMinimum);
+        Assert.AreEqual(64, profile.CurrentMaximum);
+        Assert.AreEqual(60, profile.DailyTarget);
+        Assert.IsTrue(profile.FrontSeatHeating);
+        Assert.IsTrue(profile.RearSeatHeating);
+        Assert.IsTrue(profile.SteeringWheelHeating);
+        Assert.IsTrue(profile.ClimateTemperature);
+
+        var target = await client.SendAsync(CommandCase.SetChargeTarget, Vin,
+            new Dictionary<string, string> { ["percent"] = "20" }, Tokens);
+        var current = await client.SendAsync(CommandCase.SetAmpLimit, Vin,
+            new Dictionary<string, string> { ["amps"] = "64" }, Tokens);
+        Assert.IsTrue(target.Accepted, target.Refusal);
+        Assert.IsTrue(current.Accepted, current.Refusal);
+
+        var targetRequest = ProtoMessage.TryParse(handler.Requests
+            .Single(request => request.Url.EndsWith("/SetTargetSoc", StringComparison.Ordinal))
+            .Body[5..])!;
+        var currentRequest = ProtoMessage.TryParse(handler.Requests
+            .Single(request => request.Url.EndsWith("/SetAmpLimit", StringComparison.Ordinal))
+            .Body[5..])!;
+        Assert.AreEqual(20UL, targetRequest.Number(2));
+        Assert.AreEqual(3UL, targetRequest.Number(3));
+        Assert.AreEqual(64UL, currentRequest.Number(2));
+
+        var sent = handler.Requests.Count;
+        Assert.IsFalse((await client.SendAsync(CommandCase.SetChargeTarget, Vin,
+            new Dictionary<string, string> { ["percent"] = "19" }, Tokens)).Accepted);
+        Assert.IsFalse((await client.SendAsync(CommandCase.SetAmpLimit, Vin,
+            new Dictionary<string, string> { ["amps"] = "65" }, Tokens)).Accepted);
+        Assert.AreEqual(sent, handler.Requests.Count);
     }
 
     [TestMethod]
@@ -820,7 +1093,8 @@ public sealed class PolestarCommandClientTests
         authority.SetOptIn(CommandAuthority.RemoteCommandsFeature, true);
         authority.SetCapability(scope, nameof(CommandCase.StopChargingOverride), true);
         var credentials = new InMemoryCredentialStore();
-        credentials.Write(new CredentialScope("polestar", "default", CredentialGrant.Write), "refresh");
+        // StopChargingOverride is a Polestar chronos write: it rides the ordinary read grant.
+        credentials.Write(new CredentialScope("polestar", "default", CredentialGrant.Read), "refresh");
         var handler = new Handler(_ => new HttpResponseMessage(HttpStatusCode.GatewayTimeout));
         var sink = new PolestarLiveCommandSink(Client(handler), (_, _, _) => Task.FromResult(Tokens));
 

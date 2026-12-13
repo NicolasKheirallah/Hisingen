@@ -71,6 +71,12 @@ public static class Statistics
         return new LinearFit(slope, (sumY - slope * sumX) / n);
     }
 
+    // Theil-Sen is O(n^2) in time and memory. Beyond this many points an evenly spaced
+    // sample (first and last kept) bounds the pair count instead of letting a dense
+    // series allocate hundreds of millions of slopes; at or below it the exact median
+    // of every pair is returned unchanged.
+    private const int MaxTheilSenPoints = 2000;
+
     public static double? TheilSenSlope(IReadOnlyList<(double X, double Y)> points)
     {
         if (points.Count < 2)
@@ -78,20 +84,48 @@ public static class Statistics
             return null;
         }
 
-        var slopes = new List<double>(points.Count * (points.Count - 1) / 2);
-        for (var i = 0; i < points.Count; i++)
+        var effective = EvenlyThinned(points, MaxTheilSenPoints);
+        // Long arithmetic: Count * (Count - 1) overflows int long before the cap above
+        // is reached, and the capped pair count comfortably fits a list capacity.
+        var pairCount = (long)effective.Count * (effective.Count - 1) / 2;
+        var slopes = new List<double>((int)pairCount);
+        for (var i = 0; i < effective.Count; i++)
         {
-            for (var j = i + 1; j < points.Count; j++)
+            for (var j = i + 1; j < effective.Count; j++)
             {
-                var dx = points[j].X - points[i].X;
+                var dx = effective[j].X - effective[i].X;
                 if (dx != 0)
                 {
-                    slopes.Add((points[j].Y - points[i].Y) / dx);
+                    slopes.Add((effective[j].Y - effective[i].Y) / dx);
                 }
             }
         }
 
         return Median(slopes);
+    }
+
+    /// <summary>
+    /// At most <paramref name="limit"/> evenly spaced points, keeping the first and last,
+    /// mirroring the stride selection the log charts use before a quadratic fit. A series
+    /// already within the limit is returned as-is, so small inputs stay bit-identical.
+    /// </summary>
+    private static IReadOnlyList<(double X, double Y)> EvenlyThinned(
+        IReadOnlyList<(double X, double Y)> points, int limit)
+    {
+        if (points.Count <= limit || limit < 2)
+        {
+            return points;
+        }
+
+        var stride = (double)(points.Count - 1) / (limit - 1);
+        var thinned = new (double X, double Y)[limit];
+        for (var index = 0; index < limit; index++)
+        {
+            var sourceIndex = (int)Math.Round(index * stride);
+            thinned[index] = points[Math.Min(sourceIndex, points.Count - 1)];
+        }
+
+        return thinned;
     }
 
     public static double? PearsonCorrelation(IReadOnlyList<(double X, double Y)> points)

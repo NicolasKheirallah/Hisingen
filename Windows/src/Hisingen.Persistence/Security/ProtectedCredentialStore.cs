@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using Hisingen.Persistence.Storage;
 
 namespace Hisingen.Persistence.Security;
 
@@ -52,6 +53,22 @@ public interface IProtectedCredentialStore
     string? Read(CredentialScope scope);
     bool Delete(CredentialScope scope);
     int DeleteAccount(string provider, string accountId);
+
+    /// <summary>
+    /// Writes <paramref name="secret"/> only when the slot still holds <paramref name="expected"/>.
+    /// A rotated token from a stale provider must not resurrect a deleted grant or overwrite a
+    /// newer rotation. Returns false without writing when the slot changed.
+    /// </summary>
+    bool TryWriteIfUnchanged(CredentialScope scope, string? expected, string secret)
+    {
+        if (!string.Equals(Read(scope), expected, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        Write(scope, secret);
+        return true;
+    }
 }
 
 /// <summary>
@@ -59,16 +76,15 @@ public interface IProtectedCredentialStore
 /// user scope, so decrypting them needs this Windows user. Nothing in this store is ever
 /// included in a preferences or history export.
 /// </summary>
-public sealed class DpapiCredentialStore(string directory, byte[]? entropy = null) : IProtectedCredentialStore
+public sealed class DpapiCredentialStore(
+    string directory, byte[]? entropy = null, Action<Exception>? report = null) : IProtectedCredentialStore
 {
     private static readonly byte[] DefaultEntropy = "Hisingen.Windows.Credentials.v1"u8.ToArray();
     // A replacement fails while any handle is reading the old file, so instances take turns.
     private static readonly object FileGate = new();
     private readonly byte[] entropy = entropy ?? DefaultEntropy;
 
-    public DpapiCredentialStore() : this(Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Hisingen", "Credentials"))
+    public DpapiCredentialStore() : this(AppDataDirectory.Combine("Credentials"))
     {
     }
 
@@ -126,16 +142,38 @@ public sealed class DpapiCredentialStore(string directory, byte[]? entropy = nul
                 return null;
             }
         }
-
         try
         {
             return Encoding.UTF8.GetString(Unprotect(blob));
         }
-        catch (System.ComponentModel.Win32Exception)
+        catch (System.ComponentModel.Win32Exception exception)
         {
             // Unreadable here, perhaps only for now. Report it absent so the caller can sign in
             // again, and leave the file: a new grant replaces it and sign-out removes it.
+            try
+            {
+                report?.Invoke(exception);
+            }
+            catch (Exception)
+            {
+            }
+
             return null;
+        }
+    }
+
+    public bool TryWriteIfUnchanged(CredentialScope scope, string? expected, string secret)
+    {
+        ArgumentNullException.ThrowIfNull(secret);
+        lock (FileGate)
+        {
+            if (!string.Equals(Read(scope), expected, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            Write(scope, secret);
+            return true;
         }
     }
 
@@ -333,6 +371,21 @@ public sealed class InMemoryCredentialStore : IProtectedCredentialStore
         lock (gate)
         {
             return secrets.GetValueOrDefault(scope);
+        }
+    }
+
+    public bool TryWriteIfUnchanged(CredentialScope scope, string? expected, string secret)
+    {
+        ArgumentNullException.ThrowIfNull(secret);
+        lock (gate)
+        {
+            if (!string.Equals(secrets.GetValueOrDefault(scope), expected, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            secrets[scope] = secret;
+            return true;
         }
     }
 

@@ -1,6 +1,7 @@
 using Hisingen.Domain;
 using Windows.ApplicationModel.Appointments;
 
+using Hisingen.App.Platform;
 namespace Hisingen.App.Platform;
 
 /// <summary>
@@ -104,7 +105,7 @@ internal sealed class WindowsCalendarWriteBack : IPlanCalendarWriter
                 .AsTask(cancellationToken)
                 .ConfigureAwait(false);
             store = requested
-                ?? throw new InvalidOperationException("The Windows appointment store is unavailable.");
+                ?? throw new InvalidOperationException(AppStrings.Get("Parity.TheWindowsAppointmentStoreIsUnavailable", AppStrings.Get("Parity.TheWindowsAppointmentStoreIsUnavailable", "The Windows appointment store is unavailable.")));
         }
 
         var calendars = await store.FindAppointmentCalendarsAsync()

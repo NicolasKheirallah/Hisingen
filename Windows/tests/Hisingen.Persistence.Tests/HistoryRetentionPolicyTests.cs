@@ -75,6 +75,42 @@ public sealed class HistoryRetentionPolicyTests
     }
 
     [TestMethod]
+    public void WarningRetentionAndEpisodeReaderAgreeOnClosedLegacyShapes()
+    {
+        foreach (var closed in new[]
+        {
+            """{"clearedAt":"2026-02-01T10:00:00Z"}""",
+            """{"cleared_at":"2026-02-01T10:00:00Z"}""",
+            """{"endedAt":"2026-02-01T10:00:00Z"}""",
+            """{"closedAt":"2026-02-01T10:00:00Z"}""",
+            """{"resolvedAt":"2026-02-01T10:00:00Z"}""",
+            """{"closed":true}""",
+            """{"resolved":true}""",
+            """{"isOpen":false}""",
+            """{"status":"cleared"}"""
+        })
+        {
+            Assert.IsFalse(WarningRetention.IsOpen(closed), $"retention: {closed}");
+            Assert.IsFalse(HistoryFamilies.IsWarningOpen(closed), $"timeline: {closed}");
+        }
+
+        foreach (var open in new[]
+        {
+            """{"isOpen":true}""",
+            """{"clearedAt":null}""",
+            """{"clearedAt":""}""",
+            """{"closed":false}""",
+            """{"status":"active"}""",
+            "not json",
+            "[]"
+        })
+        {
+            Assert.IsTrue(WarningRetention.IsOpen(open), $"retention: {open}");
+            Assert.IsTrue(HistoryFamilies.IsWarningOpen(open), $"timeline: {open}");
+        }
+    }
+
+    [TestMethod]
     public void CacheExpirationUsesRankCapInsteadOfAge()
     {
         var old = Now.AddDays(-1000);

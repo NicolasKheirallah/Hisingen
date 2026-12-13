@@ -8,6 +8,10 @@ public sealed partial class LogPage
 {
     private int tripPageSize = 5;
     private int sessionPageSize = 8;
+    private int fuelPageSize = 8;
+    private int warningPageSize = 10;
+    private int activityPageSize = 5;
+    private int airCleaningPageSize = 10;
     private int tripsShown = 5;
     private int sessionsShown = 8;
     private DispatcherTimer? refreshWatchdog;
@@ -25,7 +29,17 @@ public sealed partial class LogPage
             composition, pageSizes, TabItemId.HistoryTrips, fallback: 5);
         var sessions = HistoryPageSizePolicy.Resolve(
             composition, pageSizes, TabItemId.HistoryChargingSessions, fallback: 8);
-        var changed = reset || trips != tripPageSize || sessions != sessionPageSize;
+        var fuel = HistoryPageSizePolicy.Resolve(
+            composition, pageSizes, TabItemId.HistoryRecentFills, fallback: 8);
+        var warnings = HistoryPageSizePolicy.Resolve(
+            composition, pageSizes, TabItemId.HistoryWarnings, fallback: 10);
+        var activity = HistoryPageSizePolicy.Resolve(
+            composition, pageSizes, TabItemId.HistoryActivity, fallback: 5);
+        var airCleaning = HistoryPageSizePolicy.Resolve(
+            composition, pageSizes, TabItemId.HistoryAirCleaning, fallback: 10);
+        var changed = reset || trips != tripPageSize || sessions != sessionPageSize
+            || fuel != fuelPageSize || warnings != warningPageSize
+            || activity != activityPageSize || airCleaning != airCleaningPageSize;
         if (reset || trips != tripPageSize)
         {
             tripsShown = trips;
@@ -38,6 +52,10 @@ public sealed partial class LogPage
 
         tripPageSize = trips;
         sessionPageSize = sessions;
+        fuelPageSize = fuel;
+        warningPageSize = warnings;
+        activityPageSize = activity;
+        airCleaningPageSize = airCleaning;
         return changed;
     }
 

@@ -11,7 +11,8 @@
 <ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:controls="using:Microsoft.UI.Xaml.Controls">
+    xmlns:controls="using:Microsoft.UI.Xaml.Controls"
+    xmlns:local="using:Hisingen.App.Views">
 
     <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
@@ -19,16 +20,19 @@
             <SolidColorBrush x:Key="HisingenInkBrush" Color="#FF000000" />
             <SolidColorBrush x:Key="HisingenStudioBrush" Color="#FFEFEFEF" />
             <SolidColorBrush x:Key="HisingenLiveBrush" Color="#FFB5770F" />
+            <SolidColorBrush x:Key="HisingenLiveTextBrush" Color="#FF8F5C00" />
             <SolidColorBrush x:Key="HisingenMutedBrush" Color="#FF666666" />
             <SolidColorBrush x:Key="HisingenHairlineBrush" Color="#1F000000" />
             <SolidColorBrush x:Key="HisingenLiveOnBrush" Color="#FF000000" />
             <SolidColorBrush x:Key="HisingenLiveWashBrush" Color="#1FB5770F" />
             <SolidColorBrush x:Key="HisingenWarningBrush" Color="#FF8A4B08" />
+            <SolidColorBrush x:Key="HisingenWarningWashBrush" Color="#1F8A4B08" />
             <SolidColorBrush x:Key="HisingenCriticalBrush" Color="#FFB3261E" />
             <SolidColorBrush x:Key="HisingenChartPositiveBrush" Color="#FF15965F" />
             <SolidColorBrush x:Key="HisingenChartInfoBrush" Color="#FF063270" />
             <SolidColorBrush x:Key="HisingenChartAttentionBrush" Color="#FFB5770F" />
             <SolidColorBrush x:Key="HisingenChartHealthBrush" Color="#FF8A8A8A" />
+            <SolidColorBrush x:Key="HisingenChartBarBrush" Color="#FF7A7A7A" />
             <Thickness x:Key="HisingenNoticeEdgeThickness">2,0,0,0</Thickness>
             <StaticResource x:Key="FocusVisualPrimaryBrush" ResourceKey="HisingenInkBrush" />
             <StaticResource x:Key="FocusVisualSecondaryBrush" ResourceKey="HisingenCanvasBrush" />
@@ -70,6 +74,15 @@
             <StaticResource x:Key="ToggleSwitchFillOnPressed" ResourceKey="HisingenMutedBrush" />
             <StaticResource x:Key="ToggleSwitchStrokeOnPressed" ResourceKey="HisingenMutedBrush" />
             <StaticResource x:Key="ToggleSwitchKnobFillOnPressed" ResourceKey="HisingenCanvasBrush" />
+            <StaticResource x:Key="ToggleSwitchFillOff" ResourceKey="HisingenStudioBrush" />
+            <StaticResource x:Key="ToggleSwitchStrokeOff" ResourceKey="HisingenHairlineBrush" />
+            <StaticResource x:Key="ToggleSwitchKnobFillOff" ResourceKey="HisingenMutedBrush" />
+            <StaticResource x:Key="ToggleSwitchFillOffPointerOver" ResourceKey="HisingenStudioBrush" />
+            <StaticResource x:Key="ToggleSwitchStrokeOffPointerOver" ResourceKey="HisingenMutedBrush" />
+            <StaticResource x:Key="ToggleSwitchKnobFillOffPointerOver" ResourceKey="HisingenMutedBrush" />
+            <StaticResource x:Key="ToggleSwitchFillOffPressed" ResourceKey="HisingenStudioBrush" />
+            <StaticResource x:Key="ToggleSwitchStrokeOffPressed" ResourceKey="HisingenInkBrush" />
+            <StaticResource x:Key="ToggleSwitchKnobFillOffPressed" ResourceKey="HisingenInkBrush" />
             <StaticResource x:Key="SliderTrackValueFill" ResourceKey="HisingenInkBrush" />
             <StaticResource x:Key="SliderThumbBackground" ResourceKey="HisingenInkBrush" />
             <StaticResource x:Key="SliderTrackValueFillPointerOver" ResourceKey="HisingenMutedBrush" />
@@ -96,22 +109,29 @@
             <StaticResource x:Key="RadioButtonCheckGlyphFillPressed" ResourceKey="HisingenCanvasBrush" />
             <StaticResource x:Key="ProgressBarForeground" ResourceKey="HisingenInkBrush" />
             <StaticResource x:Key="ProgressRingForegroundThemeBrush" ResourceKey="HisingenInkBrush" />
+            <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="Transparent" />
+            <SolidColorBrush x:Key="ExpanderContentBackground" Color="Transparent" />
+            <Thickness x:Key="ExpanderHeaderBorderThickness">0,0,0,1</Thickness>
+            <Thickness x:Key="ExpanderContentDownBorderThickness">0,0,0,1</Thickness>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Default">
             <SolidColorBrush x:Key="HisingenCanvasBrush" Color="#FF000000" />
             <SolidColorBrush x:Key="HisingenInkBrush" Color="#FFFFFFFF" />
             <SolidColorBrush x:Key="HisingenStudioBrush" Color="#FF1A1A1A" />
             <SolidColorBrush x:Key="HisingenLiveBrush" Color="#FFE8A93A" />
+            <SolidColorBrush x:Key="HisingenLiveTextBrush" Color="#FFE8A93A" />
             <SolidColorBrush x:Key="HisingenMutedBrush" Color="#FFA3A3A3" />
             <SolidColorBrush x:Key="HisingenHairlineBrush" Color="#1FFFFFFF" />
             <SolidColorBrush x:Key="HisingenLiveOnBrush" Color="#FF000000" />
             <SolidColorBrush x:Key="HisingenLiveWashBrush" Color="#1FE8A93A" />
             <SolidColorBrush x:Key="HisingenWarningBrush" Color="#FFF0B429" />
+            <SolidColorBrush x:Key="HisingenWarningWashBrush" Color="#1FF0B429" />
             <SolidColorBrush x:Key="HisingenCriticalBrush" Color="#FFFF6B62" />
             <SolidColorBrush x:Key="HisingenChartPositiveBrush" Color="#FF37B862" />
             <SolidColorBrush x:Key="HisingenChartInfoBrush" Color="#FFFFFFFF" />
             <SolidColorBrush x:Key="HisingenChartAttentionBrush" Color="#FFE8A93A" />
             <SolidColorBrush x:Key="HisingenChartHealthBrush" Color="#FF7A7A7A" />
+            <SolidColorBrush x:Key="HisingenChartBarBrush" Color="#FF7A7A7A" />
             <Thickness x:Key="HisingenNoticeEdgeThickness">2,0,0,0</Thickness>
             <StaticResource x:Key="FocusVisualPrimaryBrush" ResourceKey="HisingenInkBrush" />
             <StaticResource x:Key="FocusVisualSecondaryBrush" ResourceKey="HisingenCanvasBrush" />
@@ -153,6 +173,15 @@
             <StaticResource x:Key="ToggleSwitchFillOnPressed" ResourceKey="HisingenMutedBrush" />
             <StaticResource x:Key="ToggleSwitchStrokeOnPressed" ResourceKey="HisingenMutedBrush" />
             <StaticResource x:Key="ToggleSwitchKnobFillOnPressed" ResourceKey="HisingenCanvasBrush" />
+            <StaticResource x:Key="ToggleSwitchFillOff" ResourceKey="HisingenStudioBrush" />
+            <StaticResource x:Key="ToggleSwitchStrokeOff" ResourceKey="HisingenHairlineBrush" />
+            <StaticResource x:Key="ToggleSwitchKnobFillOff" ResourceKey="HisingenMutedBrush" />
+            <StaticResource x:Key="ToggleSwitchFillOffPointerOver" ResourceKey="HisingenStudioBrush" />
+            <StaticResource x:Key="ToggleSwitchStrokeOffPointerOver" ResourceKey="HisingenMutedBrush" />
+            <StaticResource x:Key="ToggleSwitchKnobFillOffPointerOver" ResourceKey="HisingenMutedBrush" />
+            <StaticResource x:Key="ToggleSwitchFillOffPressed" ResourceKey="HisingenStudioBrush" />
+            <StaticResource x:Key="ToggleSwitchStrokeOffPressed" ResourceKey="HisingenInkBrush" />
+            <StaticResource x:Key="ToggleSwitchKnobFillOffPressed" ResourceKey="HisingenInkBrush" />
             <StaticResource x:Key="SliderTrackValueFill" ResourceKey="HisingenInkBrush" />
             <StaticResource x:Key="SliderThumbBackground" ResourceKey="HisingenInkBrush" />
             <StaticResource x:Key="SliderTrackValueFillPointerOver" ResourceKey="HisingenMutedBrush" />
@@ -179,22 +208,29 @@
             <StaticResource x:Key="RadioButtonCheckGlyphFillPressed" ResourceKey="HisingenCanvasBrush" />
             <StaticResource x:Key="ProgressBarForeground" ResourceKey="HisingenInkBrush" />
             <StaticResource x:Key="ProgressRingForegroundThemeBrush" ResourceKey="HisingenInkBrush" />
+            <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="Transparent" />
+            <SolidColorBrush x:Key="ExpanderContentBackground" Color="Transparent" />
+            <Thickness x:Key="ExpanderHeaderBorderThickness">0,0,0,1</Thickness>
+            <Thickness x:Key="ExpanderContentDownBorderThickness">0,0,0,1</Thickness>
         </ResourceDictionary>
         <ResourceDictionary x:Key="HighContrast">
             <SolidColorBrush x:Key="HisingenCanvasBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="HisingenInkBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <SolidColorBrush x:Key="HisingenStudioBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="HisingenLiveBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="HisingenLiveTextBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <SolidColorBrush x:Key="HisingenMutedBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <SolidColorBrush x:Key="HisingenHairlineBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <SolidColorBrush x:Key="HisingenLiveOnBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
             <SolidColorBrush x:Key="HisingenLiveWashBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="HisingenWarningBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="HisingenWarningWashBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="HisingenCriticalBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <SolidColorBrush x:Key="HisingenChartPositiveBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <SolidColorBrush x:Key="HisingenChartInfoBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <SolidColorBrush x:Key="HisingenChartAttentionBrush" Color="{ThemeResource SystemColorHighlightColor}" />
             <SolidColorBrush x:Key="HisingenChartHealthBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="HisingenChartBarBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <CornerRadius x:Key="ControlCornerRadius">0</CornerRadius>
             <CornerRadius x:Key="OverlayCornerRadius">0</CornerRadius>
             <Thickness x:Key="HisingenNoticeEdgeThickness">4,0,0,0</Thickness>
@@ -209,6 +245,22 @@
     <x:Double x:Key="HisContentMaxWidth">760</x:Double>
 
     <!-- Type ramp. Segoe UI Variable comes from the system default font; never set FontFamily. -->
+    <!-- Selects are text over one ink rule on every page, as Settings draws them. -->
+    <Style TargetType="ComboBox" BasedOn="{StaticResource DefaultComboBoxStyle}">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="{ThemeResource HisingenInkBrush}" />
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
+        <Setter Property="CornerRadius" Value="0" />
+        <Setter Property="Padding" Value="0,6,0,6" />
+        <Setter Property="UseSystemFocusVisuals" Value="True" />
+    </Style>
+
+    <!-- Disclosures are flat rows that span their section, not a floating fixed-width box. -->
+    <Style TargetType="Expander" BasedOn="{StaticResource DefaultExpanderStyle}">
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+
     <Style x:Key="HisDisplayFigureTextStyle" TargetType="TextBlock">
         <Setter Property="FontSize" Value="44" />
         <Setter Property="FontWeight" Value="Normal" />
@@ -769,7 +821,7 @@
       Tab strip item for SelectorBar. Same template parts and visual states as the default
       SelectorBarItem; the pill becomes a 2px ink underline the width of the label.
     -->
-    <Style x:Key="HisTabStripItemStyle" TargetType="controls:SelectorBarItem">
+    <Style x:Key="HisTabStripItemStyle" TargetType="local:MainTabItem">
         <Setter Property="Foreground" Value="{ThemeResource HisingenMutedBrush}" />
         <Setter Property="Background" Value="Transparent" />
         <!-- Item is 56 DIP tall: text centred in the upper part, underline on the header rule. Margin gives the 24 DIP gap; no horizontal padding keeps the underline the width of the label. -->
@@ -785,7 +837,7 @@
         <Setter Property="FocusVisualMargin" Value="-8,-2,-8,-2" />
         <Setter Property="Template">
             <Setter.Value>
-                <ControlTemplate TargetType="controls:SelectorBarItem">
+                <ControlTemplate TargetType="local:MainTabItem">
                     <Grid x:Name="PART_ContainerRoot" Background="{TemplateBinding Background}"
                         Padding="{TemplateBinding Padding}" RowDefinitions="Auto, Auto">
                         <VisualStateManager.VisualStateGroups>

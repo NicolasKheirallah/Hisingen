@@ -102,6 +102,158 @@ public sealed class VehicleHistoryStoreTests
     }
 
     [TestMethod]
+    public void A_pause_poll_does_not_let_stale_power_cover_the_pause_interval()
+    {
+        var store = new VehicleHistoryStore(filePath);
+        var revision = store.BeginWriter(Vehicle)!;
+        ChargingObservation Sample(int minutes, DomainChargingState state, double? watts, double soc) =>
+            new(Epoch.AddMinutes(minutes), state, watts, soc, UsableBatteryCapacityKwh: 75);
+
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision, Sample(0, DomainChargingState.Charging, 11_000, 40)));
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision, Sample(10, DomainChargingState.Charging, 11_000, 42)));
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision, Sample(20, DomainChargingState.Charging, 11_000, 44)));
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision, Sample(30, DomainChargingState.Charging, 11_000, 46)));
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision, Sample(35, DomainChargingState.Paused, null, 47)));
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision, Sample(40, DomainChargingState.Charging, 11_000, 48)));
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision, Sample(45, DomainChargingState.Complete, null, 50)));
+
+        using var document = System.Text.Json.JsonDocument.Parse(
+            store.Read(Vehicle, HistoryKind.ChargingSession).Single().Payload);
+        var root = document.RootElement;
+        Assert.AreEqual(7.5, root.GetProperty("energyKwh").GetDouble(), 0.001,
+            "Only the 30 observed minutes integrate; the pause is not charged at the old power.");
+        Assert.AreEqual("socCapacityEstimate", root.GetProperty("energySource").GetString());
+        Assert.IsTrue(root.GetProperty("sampleCoverage").GetDouble() < 0.70);
+    }
+
+    [TestMethod]
+    public void A_partial_integration_that_undercounts_the_soc_gain_uses_the_soc_gain()
+    {
+        var store = new VehicleHistoryStore(filePath);
+        var revision = store.BeginWriter(Vehicle)!;
+        ChargingObservation Sample(int minutes, DomainChargingState state, double? watts, double soc) =>
+            new(Epoch.AddMinutes(minutes), state, watts, soc, UsableBatteryCapacityKwh: 75);
+
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision, Sample(0, DomainChargingState.Charging, 11_000, 40)));
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision, Sample(5, DomainChargingState.Charging, 11_000, 42)));
+        // Exactly the 15-minute gap boundary still integrates.
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision, Sample(20, DomainChargingState.Charging, 11_000, 45)));
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision, Sample(25, DomainChargingState.Complete, null, 50)));
+
+        using var document = System.Text.Json.JsonDocument.Parse(
+            store.Read(Vehicle, HistoryKind.ChargingSession).Single().Payload);
+        var root = document.RootElement;
+        Assert.AreEqual(7.5, root.GetProperty("energyKwh").GetDouble(), 0.001);
+        Assert.AreEqual("socCapacityEstimate", root.GetProperty("energySource").GetString());
+        Assert.AreEqual("medium", root.GetProperty("confidence").GetString());
+        Assert.AreEqual(0.8, root.GetProperty("sampleCoverage").GetDouble(), 0.01);
+    }
+
+    [TestMethod]
+    public void A_stale_session_closes_at_its_last_observation_without_using_later_state()
+    {
+        var store = new VehicleHistoryStore(filePath);
+        var revision = store.BeginWriter(Vehicle)!;
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision,
+            new ChargingObservation(Epoch, DomainChargingState.Charging, 11_000, 40,
+                UsableBatteryCapacityKwh: 75)));
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision,
+            new ChargingObservation(Epoch.AddHours(13), DomainChargingState.Complete, null, 50)));
+
+        using var document = System.Text.Json.JsonDocument.Parse(
+            store.Read(Vehicle, HistoryKind.ChargingSession).Single().Payload);
+        var root = document.RootElement;
+        Assert.AreEqual(Epoch, root.GetProperty("endedAt").GetDateTimeOffset());
+        Assert.AreEqual(0, root.GetProperty("energyKwh").GetDouble(), 0.001,
+            "State that arrived after a 12-hour gap cannot prove energy for the stale session.");
+    }
+
+    [TestMethod]
+    public void A_two_idle_completion_uses_the_terminal_soc_instead_of_full_coverage()
+    {
+        var store = new VehicleHistoryStore(filePath);
+        var revision = store.BeginWriter(Vehicle)!;
+        ChargingObservation Sample(int minutes, DomainChargingState state, double? watts, double soc) =>
+            new(Epoch.AddMinutes(minutes), state, watts, soc, UsableBatteryCapacityKwh: 75);
+
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision, Sample(0, DomainChargingState.Charging, 11_000, 40)));
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision, Sample(10, DomainChargingState.Charging, 11_000, 42)));
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision, Sample(20, DomainChargingState.Idle, 0, 43)));
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision, Sample(30, DomainChargingState.Idle, null, 45)));
+
+        using var document = System.Text.Json.JsonDocument.Parse(
+            store.Read(Vehicle, HistoryKind.ChargingSession).Single().Payload);
+        var root = document.RootElement;
+        Assert.AreEqual(Epoch.AddMinutes(30), root.GetProperty("endedAt").GetDateTimeOffset());
+        Assert.IsTrue(root.GetProperty("sampleCoverage").GetDouble() < 0.90,
+            "A nil terminal poll is uncovered time, not full coverage.");
+        Assert.AreEqual("socCapacityEstimate", root.GetProperty("energySource").GetString());
+        Assert.IsTrue(root.GetProperty("energyKwh").GetDouble() > 2.75,
+            "The terminal 45% SoC must feed the SoC gain.");
+    }
+
+    [TestMethod]
+    public void A_stale_session_closes_at_the_last_poll_even_when_it_was_paused()
+    {
+        var store = new VehicleHistoryStore(filePath);
+        var revision = store.BeginWriter(Vehicle)!;
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision,
+            new ChargingObservation(Epoch, DomainChargingState.Charging, 11_000, 40,
+                UsableBatteryCapacityKwh: 75)));
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision,
+            new ChargingObservation(Epoch.AddMinutes(10), DomainChargingState.Charging, 11_000, 42,
+                UsableBatteryCapacityKwh: 75)));
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision,
+            new ChargingObservation(Epoch.AddMinutes(20), DomainChargingState.Paused, null, 46)));
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision,
+            new ChargingObservation(Epoch.AddHours(13), DomainChargingState.Complete, null, 50)));
+
+        using var document = System.Text.Json.JsonDocument.Parse(
+            store.Read(Vehicle, HistoryKind.ChargingSession).Single().Payload);
+        var root = document.RootElement;
+        Assert.AreEqual(Epoch.AddMinutes(20), root.GetProperty("endedAt").GetDateTimeOffset());
+        Assert.AreEqual("socCapacityEstimate", root.GetProperty("energySource").GetString());
+        Assert.AreEqual(4.5, root.GetProperty("energyKwh").GetDouble(), 0.001,
+            "The paused poll's 46% is the last observed state, not the post-gap 50%.");
+    }
+
+    [TestMethod]
+    public void A_session_crossing_a_tariff_boundary_keeps_its_weighted_cost()
+    {
+        var store = new VehicleHistoryStore(filePath);
+        var revision = store.BeginWriter(Vehicle)!;
+        ChargingObservation Sample(int minutes, double rate) =>
+            new(Epoch.AddMinutes(minutes), DomainChargingState.Charging, 10_000, 40 + minutes / 6d,
+                TariffPricePerKwh: rate);
+
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision, Sample(0, 1.0)));
+        Assert.IsNotNull(store.ReadActiveChargingSession(Vehicle));
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision, Sample(10, 1.0)));
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision, Sample(20, 1.0)));
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision, Sample(30, 1.0)));
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision, Sample(40, 2.0)));
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision, Sample(50, 2.0)));
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision, Sample(59, 2.0)));
+        var active = store.ReadActiveChargingSession(Vehicle);
+        Assert.IsNotNull(active);
+        Assert.IsTrue(active.EnergyKwh is > 0, "active energy " + active.EnergyKwh);
+        Assert.IsTrue(store.RecordCharging(Vehicle, revision,
+            new ChargingObservation(Epoch.AddMinutes(60), DomainChargingState.Complete,
+                null, 50, TariffPricePerKwh: 2.0)));
+
+        using var document = System.Text.Json.JsonDocument.Parse(
+            store.Read(Vehicle, HistoryKind.ChargingSession).Single().Payload);
+        var root = document.RootElement;
+        Assert.AreEqual(System.Text.Json.JsonValueKind.Number,
+            root.GetProperty("estimatedCost").ValueKind, root.ToString());
+        var weighted = root.GetProperty("estimatedCost").GetDouble();
+        Assert.IsTrue(weighted is > 13 and < 15.2,
+            "The weighted cost must sit between an all-day one-rate and an all-final-rate figure; actual "
+            + weighted.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.AreEqual(9.833, root.GetProperty("energyKwh").GetDouble(), 0.01);
+    }
+
+    [TestMethod]
     public void UpdatingASessionMergesOnlyTheFactsTheHostSupplies()
     {
         var store = new VehicleHistoryStore(filePath);

@@ -1,1 +1,0 @@
-- **Windows Polestar sign-in now discovers the account's cars before asking for a VIN.** The regular flow signs in first, lists the garage and lets the reader pick a car when more than one is present; a typed VIN remains the fallback and the Developer Portal still requires one.

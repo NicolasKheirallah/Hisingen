@@ -174,7 +174,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ToggleSwitch">
-                        <Grid x:Name="Root" Background="Transparent">
+                        <Grid x:Name="Root" Background="Transparent" MinHeight="32">
                             <VisualStateManager.VisualStateGroups>
                                 <VisualStateGroup x:Name="CommonStates">
                                     <VisualState x:Name="Normal" />

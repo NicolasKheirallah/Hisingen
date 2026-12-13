@@ -275,12 +275,45 @@ public sealed partial class TabLayoutSection : UserControl
         Commit(() => editor!.MoveTab(selectedTab, 1));
 
     private void OnResetTabClick(object sender, RoutedEventArgs e) =>
-        Commit(() => editor!.ResetTab(selectedTab));
+        AsyncFaults.FireAndForget("tab-reset", async () =>
+        {
+            var tab = selectedTab;
+            if (editor is not null && await SettingsUi.ConfirmAsync(XamlRoot,
+                    Localized("TabLayout.ResetTitle", "Reset this tab?"),
+                    Localized("TabLayout.ResetBody",
+                        "The cards you added, removed and reordered on this tab return to the default."),
+                    Localized("TabLayout.ResetAccept", "Reset")))
+            {
+                Commit(() => editor!.ResetTab(tab));
+            }
+        });
 
     private void OnRestoreOrderClick(object sender, RoutedEventArgs e) =>
-        Commit(() => editor!.Composition.ResetTabOrder());
+        AsyncFaults.FireAndForget("tab-order-reset", async () =>
+        {
+            if (editor is not null && await SettingsUi.ConfirmAsync(XamlRoot,
+                    Localized("TabLayout.RestoreOrderTitle", "Restore the default tab order?"),
+                    Localized("TabLayout.RestoreOrderBody", "Your tab order is replaced. Cards are not changed."),
+                    Localized("TabLayout.RestoreOrderAccept", "Restore")))
+            {
+                Commit(() => editor!.Composition.ResetTabOrder());
+            }
+        });
 
     private async void OnDeleteTabClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await OnDeleteTabClickCoreAsync(sender, e);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-delete-tab-click", exception,
+                () => ShowStatus(Localized("TabLayout.ActionFailed", "That did not finish. Your tabs were not changed. Details are in the log.")));
+        }
+    }
+
+    private async Task OnDeleteTabClickCoreAsync(object sender, RoutedEventArgs e)
     {
         if (editor is not { } current || loadFailed || selectedTab.CustomId is not { } id)
         {
@@ -290,6 +323,9 @@ public sealed partial class TabLayoutSection : UserControl
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+            CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
             Title = Localized("TabLayout.DeleteTab.Title", "Delete this tab?"),
             Content = Localized(
                 "TabLayout.DeleteTab.Body",
@@ -346,6 +382,19 @@ public sealed partial class TabLayoutSection : UserControl
 
     private async void OnRenameTabClick(object sender, RoutedEventArgs e)
     {
+        try
+        {
+            await OnRenameTabClickCoreAsync(sender, e);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-rename-tab-click", exception,
+                () => ShowStatus(Localized("TabLayout.ActionFailed", "That did not finish. Your tabs were not changed. Details are in the log.")));
+        }
+    }
+
+    private async Task OnRenameTabClickCoreAsync(object sender, RoutedEventArgs e)
+    {
         if (editor is not { } current || loadFailed || selectedTab.CustomId is not { } id
             || current.Composition.CustomTab(id) is not { } tab)
         {
@@ -357,12 +406,18 @@ public sealed partial class TabLayoutSection : UserControl
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+            CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
             Title = Localized("TabLayout.RenameTab.Title", "Rename this tab"),
             Content = name,
             PrimaryButtonText = Localized("TabLayout.RenameTab.Confirm", "Rename"),
             CloseButtonText = Localized("TabLayout.Cancel", "Cancel"),
-            DefaultButton = ContentDialogButton.Primary
+            DefaultButton = ContentDialogButton.Primary,
+            IsPrimaryButtonEnabled = name.Text.Trim().Length > 0
         };
+        // A blank name keeps Rename off, so the dialog never closes and drops the reader's edit.
+        name.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = name.Text.Trim().Length > 0;
 
         ContentDialogResult result;
         try
@@ -382,7 +437,6 @@ public sealed partial class TabLayoutSection : UserControl
         var trimmed = name.Text.Trim();
         if (trimmed.Length == 0)
         {
-            ShowStatus(Localized("TabLayout.NameRequired", "Enter a name for the tab."));
             return;
         }
 
@@ -442,6 +496,19 @@ public sealed partial class TabLayoutSection : UserControl
     }
 
     private async void OnCardOptionsClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await OnCardOptionsClickCoreAsync(sender, e);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-card-options-click", exception,
+                () => ShowStatus(Localized("TabLayout.ActionFailed", "That did not finish. Your tabs were not changed. Details are in the log.")));
+        }
+    }
+
+    private async Task OnCardOptionsClickCoreAsync(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { Tag: TabCardRow row }
             || editor is not { } current || loadFailed || store is not { } preferences)
@@ -515,6 +582,9 @@ public sealed partial class TabLayoutSection : UserControl
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+            CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
             Title = string.Format(
                 System.Globalization.CultureInfo.CurrentCulture,
                 Localized("TabLayout.CardOptions.Title", "Options for {0}"), row.Title),

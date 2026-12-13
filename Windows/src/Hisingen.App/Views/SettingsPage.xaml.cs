@@ -6,10 +6,12 @@ using System.Text.Json;
 using Hisingen.App.Platform;
 using Hisingen.App.Views.Settings;
 using Hisingen.Domain;
+using Hisingen.Persistence.Diagnostics;
 using Hisingen.Persistence.Export;
 using Hisingen.Persistence.Lifecycle;
 using Hisingen.Persistence.Preferences;
 using Hisingen.Persistence.Release;
+using Hisingen.Persistence.Storage;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -127,6 +129,28 @@ public sealed partial class SettingsPage : UserControl
             args.Handled = true;
         };
         KeyboardAccelerators.Add(quickSearch);
+        DetailScroll.GotFocus += OnDetailGotFocus;
+    }
+
+    /// <summary>
+    /// A tabbable detail row below the fold must scroll into view when keyboard focus
+    /// lands on it; the detail ScrollViewer does not guarantee that on its own. Any
+    /// focused element already visible is unaffected (BringIntoView no-ops), matching
+    /// the StartBringIntoView pattern OpenSettingsRow uses for its anchors.
+    /// </summary>
+    private void OnDetailGotFocus(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (e.OriginalSource is UIElement focused)
+            {
+                focused.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+            }
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("settings-focus-scroll", exception);
+        }
     }
 
     /// <summary>
@@ -154,8 +178,10 @@ public sealed partial class SettingsPage : UserControl
             panelBuilder.DiagnosticsSnapshot = value;
             if (diagnosticsContent is { } content)
             {
+                var focused = CaptureFocus(content);
                 content.Child = panelBuilder.Build("diagnostics");
                 ApplyAccessibility(content, int.MaxValue - 32);
+                RestoreFocus(content, focused);
             }
         }
     }
@@ -384,15 +410,15 @@ public sealed partial class SettingsPage : UserControl
             this,
             new Hisingen.Persistence.Refresh.FleetVehicle(
                 Hisingen.Persistence.Refresh.ProviderRegistry.PolestarProviderName, string.Empty, vin));
+        // The section constructs its status before the page can attach these handlers; refresh it
+        // once they exist so a wired build does not claim account actions are unavailable.
+        section.RefreshActionAvailability();
         return section.Content;
     }
 
-    private UIElement RemoteControlsPanel()
-    {
-        var section = new RemoteAuthorizationSection(serviceContext, preferences);
-        localSections.Add(section);
-        return Panel(RemoteFeaturesPanel(), section.Content);
-    }
+    private UIElement RemoteControlsPanel() => Panel(
+        RemoteFeaturesPanel(),
+        panelBuilder.Build("remoteAuthorization")!);
 
     internal void RefreshRemoteStatus()
     {
@@ -753,7 +779,14 @@ public sealed partial class SettingsPage : UserControl
             Text("Settings.VehicleData.MultipleVehiclesNote", "Move between cars on the same account.")),
         (AppFeature.VehicleWeather, "Weather",
             Text("Settings.VehicleData.Weather", "Weather"),
-            Text("Settings.VehicleData.WeatherNote", "Weather reported for the car."))
+            Text("Settings.VehicleData.WeatherNote",
+                "Weather reported for the car. Uses the same rounded vehicle-location consent as parking; nothing is fetched silently.")),
+        (AppFeature.Notifications, "Notifications",
+            Text("Settings.VehicleData.Notifications", "Notifications"),
+            Text("Settings.VehicleData.NotificationsNote", "Allow notification banners and the daily summary.")),
+        (AppFeature.UpdateChecks, "UpdateChecks",
+            Text("Settings.VehicleData.UpdateChecks", "Update checks"),
+            Text("Settings.VehicleData.UpdateChecksNote", "Allow the app to check its signed update channel."))
     ];
 
     private readonly record struct RemoteCommandInfo(
@@ -762,23 +795,23 @@ public sealed partial class SettingsPage : UserControl
     /// <summary>One row per remote-command family, with the capability and Volvo scope it needs.</summary>
     private static RemoteCommandInfo? RemoteCommandChoice(AppFeature feature) => feature switch
     {
-        AppFeature.RemoteClimate => new("Climate", "Remote climate",
-            "Start and stop cabin preconditioning.", [VehicleCapability.ClimateStartStop], []),
-        AppFeature.RemoteLocks => new("Locks", "Remote locks",
-            "Central lock and unlock.", [VehicleCapability.Locks], ["conve:lock", "conve:unlock"]),
-        AppFeature.RemoteCharging => new("Charging", "Remote charging",
-            "Set the charge target, current limit and charge now.", [VehicleCapability.ChargeTarget], []),
-        AppFeature.RemoteSchedules => new("Schedules", "Charging and climate timers",
-            "Create and edit charge windows and departure timers.",
+        AppFeature.RemoteClimate => new("Climate", Text("Parity.RemoteClimateTitle", "Remote climate"),
+            Text("Parity.RemoteClimateDetail", "Start and stop cabin preconditioning."), [VehicleCapability.ClimateStartStop], []),
+        AppFeature.RemoteLocks => new("Locks", Text("Parity.RemoteLocksTitle", "Remote locks"),
+            Text("Parity.RemoteLocksDetail", "Central lock and unlock."), [VehicleCapability.Locks], ["conve:lock", "conve:unlock"]),
+        AppFeature.RemoteCharging => new("Charging", Text("Parity.RemoteChargingTitle", "Remote charging"),
+            Text("Parity.RemoteChargingDetail", "Set the charge target, current limit and charge now."), [VehicleCapability.ChargeTarget], []),
+        AppFeature.RemoteSchedules => new("Schedules", Text("Parity.RemoteSchedulesTitle", "Charging and climate timers"),
+            Text("Parity.RemoteSchedulesDetail", "Create and edit charge windows and departure timers."),
             [VehicleCapability.ChargingSchedule, VehicleCapability.ClimateTimers], []),
-        AppFeature.RemoteWindows => new("Windows", "Window controls",
-            "Vent or close the windows.", [VehicleCapability.Windows], []),
-        AppFeature.RemoteHonkFlash => new("HonkFlash", "Locate vehicle",
-            "Flash the headlights and sound the horn.", [VehicleCapability.HonkAndFlash], ["conve:honk_flash"]),
-        AppFeature.RemotePreCleaning => new("PreCleaning", "Cabin air cleaning",
-            "Run PM2.5 pre-cleaning filtration.", [VehicleCapability.PreCleaning], []),
-        AppFeature.RemoteOta => new("Software", "Vehicle software controls",
-            "Install or cancel a pending software update.", [VehicleCapability.SoftwareInstallControl], []),
+        AppFeature.RemoteWindows => new("Windows", Text("Parity.RemoteWindowsTitle", "Window controls"),
+            Text("Parity.RemoteWindowsDetail", "Vent or close the windows."), [VehicleCapability.Windows], []),
+        AppFeature.RemoteHonkFlash => new("HonkFlash", Text("Parity.RemoteHonkTitle", "Locate vehicle"),
+            Text("Parity.RemoteHonkDetail", "Flash the headlights and sound the horn."), [VehicleCapability.HonkAndFlash], ["conve:honk_flash"]),
+        AppFeature.RemotePreCleaning => new("PreCleaning", Text("Parity.RemoteCleaningTitle", "Cabin air cleaning"),
+            Text("Parity.RemoteCleaningDetail", "Run PM2.5 pre-cleaning filtration."), [VehicleCapability.PreCleaning], []),
+        AppFeature.RemoteOta => new("Software", Text("Parity.RemoteOtaTitle", "Vehicle software controls"),
+            Text("Parity.RemoteOtaDetail", "Install or cancel a pending software update."), [VehicleCapability.SoftwareInstallControl], []),
         _ => null
     };
 
@@ -822,6 +855,9 @@ public sealed partial class SettingsPage : UserControl
             var dialog = new ContentDialog
             {
                 XamlRoot = XamlRoot,
+                RequestedTheme = ActualTheme,
+                PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+                CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
                 Title = Text("Settings.RemoteFeatures.ConfirmTitle", "Enable remote controls?"),
                 Content = new TextBlock
                 {
@@ -848,14 +884,22 @@ public sealed partial class SettingsPage : UserControl
         // Both branches carry the same footer: version, author, platform and the channel this
         // package was bound to. A missing channel is stated, never hidden behind the feed state.
         var footer = Label(VersionLine(), "HisLabelTextStyle", muted: true);
+        var hasChannel = WindowsUpdateChannel.InstalledChannelLabel
+            != WindowsUpdateChannel.NoChannelLabel;
         var channel = Label(
             Text("Settings.Updates.Channel", "Update channel") + ": "
                 + WindowsUpdateChannel.InstalledChannelLabel,
             "HisBodyTextStyle");
+        var channelNote = hasChannel
+            ? null
+            : Label(
+                Text("Settings.Updates.NoChannelNote",
+                    "This unpackaged build has no signed update channel, so the automatic checks below are inert. Install the App Installer package to enable them."),
+                "HisLabelTextStyle", muted: true);
 
         var autoCheck = SettingsUi.Toggle(
             Text("Settings.Updates.AutomaticChecks", "Check for updates automatically"),
-            preferences.Get(PreferenceKeys.AutomaticallyCheckForUpdates),
+            hasChannel && preferences.Get(PreferenceKeys.AutomaticallyCheckForUpdates),
             Text("Settings.Updates.AutomaticChecksNote",
                 "Checks the signed channel in the background and reports an available update."));
         var autoDownload = SettingsUi.Toggle(
@@ -863,17 +907,21 @@ public sealed partial class SettingsPage : UserControl
             preferences.Get(SettingsPreferences.AutomaticallyDownloadUpdates),
             Text("Settings.Updates.AutomaticDownloadsNote",
                 "Off by default. Turning this on lets Windows install a signed update without asking again."));
-        autoDownload.IsEnabled = autoCheck.IsOn;
+        autoCheck.IsEnabled = hasChannel;
+        autoDownload.IsEnabled = hasChannel && autoCheck.IsOn;
         var interval = SettingsUi.Choice(
             Text("Settings.Updates.Interval", "Check frequency"),
             new (string Label, string Value)[]
             {
+                (Text("Settings.Updates.IntervalHour", "Hourly"), "hour"),
+                (Text("Settings.Updates.IntervalSixHours", "Every six hours"), "six_hours"),
                 (Text("Settings.Updates.IntervalDaily", "Daily"), "daily"),
                 (Text("Settings.Updates.IntervalWeekly", "Weekly"), "weekly"),
+                (Text("Settings.Updates.IntervalMonthly", "Monthly"), "monthly"),
                 (Text("Settings.Updates.IntervalManual", "Manual"), "manual")
             },
             preferences.Get(SettingsPreferences.UpdateCheckInterval));
-        interval.IsEnabled = autoCheck.IsOn;
+        interval.IsEnabled = hasChannel && autoCheck.IsOn;
         autoCheck.Toggled += (_, _) =>
         {
             preferences.Set(PreferenceKeys.AutomaticallyCheckForUpdates, autoCheck.IsOn);
@@ -883,8 +931,8 @@ public sealed partial class SettingsPage : UserControl
                 autoDownload.IsOn = false;
             }
 
-            autoDownload.IsEnabled = autoCheck.IsOn;
-            interval.IsEnabled = autoCheck.IsOn;
+            autoDownload.IsEnabled = hasChannel && autoCheck.IsOn;
+            interval.IsEnabled = hasChannel && autoCheck.IsOn;
         };
         autoDownload.Toggled += (_, _) =>
             preferences.Set(SettingsPreferences.AutomaticallyDownloadUpdates, autoDownload.IsOn);
@@ -948,7 +996,16 @@ public sealed partial class SettingsPage : UserControl
             }
         };
 
-        return Panel(footer, channel, check, status, settings);
+        var rows = new List<UIElement> { footer, channel };
+        if (channelNote is not null)
+        {
+            rows.Add(channelNote);
+        }
+
+        rows.Add(check);
+        rows.Add(status);
+        rows.Add(settings);
+        return Panel(rows.ToArray());
     }
 
     /// <summary>
@@ -960,8 +1017,9 @@ public sealed partial class SettingsPage : UserControl
         var display = version is null
             ? "development"
             : $"{version.Major}.{version.Minor}.{Math.Max(0, version.Build)}";
-        return $"Hisingen {display} \u00B7 Nicolas Kheirallah \u00B7 Windows \u00B7 "
-            + WindowsUpdateChannel.InstalledChannelLabel;
+        return string.Format(CultureInfo.CurrentCulture,
+            Text("Parity.VersionLine", "Hisingen {0} · Nicolas Kheirallah · Windows · {1}"),
+            display, WindowsUpdateChannel.InstalledChannelLabel);
     }
 
     /// <summary>
@@ -986,6 +1044,12 @@ public sealed partial class SettingsPage : UserControl
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         transferStatus = status;
 
+        var reset = ActionButton(
+            Text("Settings.Backup.Reset", "Reset transferable settings"),
+            Text("Settings.Backup.ResetHelp",
+                "Restore transferable preferences to their defaults. Accounts and consent are kept."));
+        reset.Click += OnResetClick;
+
         return Panel(
             Row(
                 Text("Settings.Backup.Export", "Export settings…"), export,
@@ -994,6 +1058,9 @@ public sealed partial class SettingsPage : UserControl
             Row(
                 Text("Settings.Backup.Import", "Import settings…"), import,
                 Text("Settings.Backup.ImportNote", "Replaces the transferable settings in the file.")),
+            Row(
+                Text("Settings.Backup.Reset", "Reset transferable settings"), reset,
+                Text("Settings.Backup.ResetNote", "Restores the transferable preferences to their defaults.")),
             status);
     }
 
@@ -1010,7 +1077,11 @@ public sealed partial class SettingsPage : UserControl
         {
             var picker = new FileSavePicker { SuggestedFileName = "hisingen-settings" };
             picker.FileTypeChoices.Add(
-                Text("Settings.Backup.FileType", "Hisingen settings"), new List<string> { ".json" });
+                Text("Settings.Backup.FileTypePlist", "Hisingen settings (macOS)"),
+                new List<string> { ".plist" });
+            picker.FileTypeChoices.Add(
+                Text("Settings.Backup.FileType", "Hisingen settings (JSON)"),
+                new List<string> { ".json" });
             InitializeWithWindow.Initialize(picker, WindowHandle);
             var file = await picker.PickSaveFileAsync();
             if (file is null)
@@ -1025,7 +1096,9 @@ public sealed partial class SettingsPage : UserControl
                 var transferable = stored
                     .Where(entry => SettingsResetScope.IsResettable(entry.Key))
                     .ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal);
-                return (SettingsTransfer.Export(transferable), transferable.Count);
+                return (file.FileType == ".plist"
+                    ? SettingsTransfer.ExportPropertyList(transferable)
+                    : SettingsTransfer.Export(transferable), transferable.Count);
             });
             await FileIO.WriteTextAsync(file, archive);
             SetTransferStatus(string.Format(
@@ -1033,7 +1106,8 @@ public sealed partial class SettingsPage : UserControl
                 Text("Settings.Backup.ExportedCount", "Exported {0} settings."),
                 count));
         }
-        catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is InvalidDataException or IOException
+            or UnauthorizedAccessException or ExportAuditException or ArgumentException)
         {
             SetTransferStatus(Text("Settings.Backup.ExportFailed", "Settings could not be exported."));
         }
@@ -1075,15 +1149,19 @@ public sealed partial class SettingsPage : UserControl
             }
 
             var archive = await FileIO.ReadTextAsync(file);
+            SettingsImportResult imported = null!;
             await Task.Run(() =>
             {
-                var migrated = SettingsTransfer.Import(archive);
-                preferences.ImportTransferable(JsonSerializer.Serialize(migrated));
+                imported = SettingsTransfer.ImportWithReport(archive);
+                preferences.ImportTransferable(JsonSerializer.Serialize(imported.Values));
                 SettingsParityPreferences.MigrateEraseHistoryKey(preferences);
             });
             RebuildDestinationPanel();
             PreferencesChanged?.Invoke();
-            SetTransferStatus(Text("Settings.Backup.Imported", "Settings imported."));
+            var skipped = imported.Notes.Count == 0
+                ? string.Empty
+                : " " + string.Join(" ", imported.Notes.Select(note => note.Reason));
+            SetTransferStatus(Text("Settings.Backup.Imported", "Settings imported.") + skipped);
         }
         catch (InvalidDataException)
         {
@@ -1141,15 +1219,6 @@ public sealed partial class SettingsPage : UserControl
 
         transferStatus.Text = text;
         transferStatus.Visibility = Visibility.Visible;
-    }
-
-    private UIElement ToggleRow(string label, PreferenceDescriptor<bool> descriptor, string note)
-    {
-        var toggle = new ToggleSwitch { IsOn = preferences.Get(descriptor) };
-        AutomationProperties.SetName(toggle, label);
-        AutomationProperties.SetHelpText(toggle, note);
-        toggle.Toggled += (_, _) => preferences.Set(descriptor, toggle.IsOn);
-        return Row(label, toggle, note);
     }
 
     private static Grid Row(string label, FrameworkElement control, string? note = null)
@@ -1229,6 +1298,118 @@ public sealed partial class SettingsPage : UserControl
     /// The builder's controls are named but not ordered for keyboard use. Give every interactive
     /// control a tab stop and a Narrator name and help fallback without overwriting supplied copy.
     /// </summary>
+    /// <summary>A focused control as its replacement can be recognised: what it is, what it is
+    /// called, which of the same-named ones it is, how it was focused and any typed text.</summary>
+    internal readonly record struct FocusMark(
+        Type Kind, string Name, int Occurrence, FocusState State, string? Text, int Caret);
+
+    /// <summary>The position of the marked control in the rebuilt section, or -1.</summary>
+    internal static int FindFocusMatch(
+        IReadOnlyList<(Type Kind, string Name)> controls, Type kind, string name, int occurrence)
+    {
+        var seen = 0;
+        for (var index = 0; index < controls.Count; index++)
+        {
+            if (controls[index].Kind == kind
+                && string.Equals(controls[index].Name, name, StringComparison.Ordinal)
+                && seen++ == occurrence)
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
+    private static FocusMark? CaptureFocus(FrameworkElement section)
+    {
+        if (section.XamlRoot is not { } root
+            || FocusManager.GetFocusedElement(root) is not Control focused
+            || !IsWithin(focused, section))
+        {
+            return null;
+        }
+
+        var name = AutomationProperties.GetName(focused);
+        var occurrence = 0;
+        foreach (var control in ControlsUnder(section))
+        {
+            if (ReferenceEquals(control, focused))
+            {
+                break;
+            }
+
+            if (control.GetType() == focused.GetType()
+                && AutomationProperties.GetName(control) == name)
+            {
+                occurrence++;
+            }
+        }
+
+        var box = focused as TextBox;
+        return new FocusMark(focused.GetType(), name, occurrence, focused.FocusState,
+            box?.Text, box?.SelectionStart ?? 0);
+    }
+
+    /// <summary>Without this, removing the focused control makes WinUI move focus to the first
+    /// tab stop of the window, which is a tab.</summary>
+    private static void RestoreFocus(FrameworkElement section, FocusMark? mark)
+    {
+        if (mark is not { } wanted)
+        {
+            return;
+        }
+
+        section.UpdateLayout();
+        var controls = ControlsUnder(section).ToList();
+        var match = FindFocusMatch(
+            controls.Select(control => (control.GetType(), AutomationProperties.GetName(control))).ToList(),
+            wanted.Kind, wanted.Name, wanted.Occurrence);
+        if (match < 0)
+        {
+            return;
+        }
+
+        var target = controls[match];
+        if (target is TextBox box && wanted.Text is { } text)
+        {
+            box.Text = text;
+            box.SelectionStart = Math.Min(wanted.Caret, text.Length);
+        }
+
+        target.Focus(wanted.State == FocusState.Unfocused ? FocusState.Programmatic : wanted.State);
+    }
+
+    private static bool IsWithin(DependencyObject element, DependencyObject ancestor)
+    {
+        for (DependencyObject? node = element; node is not null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (ReferenceEquals(node, ancestor))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static IEnumerable<Control> ControlsUnder(DependencyObject node)
+    {
+        if (node is Control control)
+        {
+            yield return control;
+        }
+
+        var children = VisualTreeHelper.GetChildrenCount(node);
+        for (var index = 0; index < children; index++)
+        {
+            foreach (var below in ControlsUnder(VisualTreeHelper.GetChild(node, index)))
+            {
+                yield return below;
+            }
+        }
+    }
+
     private static void ApplyAccessibility(UIElement root, int firstTabIndex)
     {
         var tabIndex = firstTabIndex;
@@ -1505,6 +1686,19 @@ public sealed partial class SettingsPage : UserControl
 
     private async void OnResetClick(object sender, RoutedEventArgs e)
     {
+        try
+        {
+            await OnResetClickCoreAsync(sender, e);
+        }
+        catch (Exception exception)
+        {
+            AsyncFaults.Report("on-reset-click", exception,
+                () => viewModel.FailReset());
+        }
+    }
+
+    private async Task OnResetClickCoreAsync(object sender, RoutedEventArgs e)
+    {
         if (resetDialogOpen || !SettingsResetScope.HasTransferableKeys || XamlRoot is null)
         {
             return;
@@ -1513,8 +1707,10 @@ public sealed partial class SettingsPage : UserControl
         resetDialogOpen = true;
         try
         {
+            // The prompt count must never understate the deletion: count with the exact
+            // predicate ResetTransferable deletes by, not the narrower Domain-only scope.
             var count = await Task.Run(() =>
-                preferences.Keys(PreferenceScope.Global).Count(SettingsResetScope.IsResettable));
+                preferences.Keys(PreferenceScope.Global).Count(PreferenceKeys.IsTransferable));
             var dialog = new ContentDialog
             {
                 XamlRoot = XamlRoot,
@@ -1536,12 +1732,30 @@ public sealed partial class SettingsPage : UserControl
                 return;
             }
 
-            viewModel.CompleteReset(await Task.Run(() => preferences.ResetTransferable()));
+            viewModel.CompleteReset(await Task.Run(() =>
+            {
+                var removed = preferences.ResetTransferable();
+                // A settings reset is a reader-requested erase: crash dumps beside the logs
+                // can carry process memory, so they go with the reset even though the log
+                // files stay. A dump-erase failure is reported, not allowed to contradict
+                // the completed reset.
+                try
+                {
+                    new FileLog(AppDataDirectory.Combine("Logs")).EraseCrashDumps();
+                }
+                catch (Exception exception)
+                {
+                    StartupLog.Write("settings-reset-dumps", exception);
+                }
+
+                return removed;
+            }));
             RebuildDestinationPanel();
             PreferencesChanged?.Invoke();
         }
-        catch (Exception)
+        catch (Exception exception)
         {
+            StartupLog.Write("settings-reset", exception);
             viewModel.FailReset();
         }
         finally
@@ -1556,8 +1770,7 @@ public sealed partial class SettingsPage : UserControl
 
     private static PreferencesStore CreateDefaultStore()
     {
-        var directory = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hisingen");
+        var directory = AppDataDirectory.Current;
         Directory.CreateDirectory(directory);
         return new PreferencesStore(Path.Combine(directory, "preferences.sqlite3"));
     }

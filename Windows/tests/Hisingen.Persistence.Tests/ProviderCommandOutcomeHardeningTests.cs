@@ -53,7 +53,7 @@ public sealed class ProviderCommandOutcomeHardeningTests
 
             Assert.IsFalse(delivery.Accepted, status);
             Assert.IsNull(delivery.RemoteReceipt, status);
-            Assert.AreEqual("transport_failed", delivery.Error, status);
+            Assert.AreEqual("rejected", delivery.Error, status);
         }
     }
 
@@ -171,6 +171,9 @@ public sealed class ProviderCommandOutcomeHardeningTests
         store.Write(
             new CredentialScope("volvo", VolvoScope.AccountId, CredentialGrant.Identity),
             "subject");
+        store.Write(
+            new CredentialScope("volvo", VolvoScope.AccountId, CredentialGrant.Read),
+            "read-refresh");
         store.Write(
             new CredentialScope("volvo", VolvoScope.AccountId, CredentialGrant.Write),
             JsonSerializer.Serialize(new

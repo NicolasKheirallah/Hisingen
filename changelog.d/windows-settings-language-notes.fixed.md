@@ -1,1 +1,0 @@
-- **Windows language application and Settings notes no longer carry stale copies.** The app now applies the stored interface language through Platform/AppLanguage, retention and private-detail notes say the change applies immediately, and the fuel/energy unit rows no longer claim Windows does not convert them.

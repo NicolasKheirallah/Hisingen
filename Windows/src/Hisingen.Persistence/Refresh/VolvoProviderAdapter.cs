@@ -28,11 +28,14 @@ public sealed class VolvoProviderAdapter : IProviderAdapter
     ];
 
     private readonly VolvoProvider? provider;
+    private readonly Action<Exception>? report;
     private readonly Func<IReadOnlySet<string>>? nowFeatures;
 
-    public VolvoProviderAdapter(VolvoProvider? provider, Func<IReadOnlySet<string>>? nowFeatures = null)
+    public VolvoProviderAdapter(
+        VolvoProvider? provider, Func<IReadOnlySet<string>>? nowFeatures = null, Action<Exception>? report = null)
     {
         this.provider = provider;
+        this.report = report;
         this.nowFeatures = nowFeatures;
     }
 
@@ -60,11 +63,17 @@ public sealed class VolvoProviderAdapter : IProviderAdapter
                 Name, accountId, vehicle.Vin.Trim(), Label(vehicle), vehicle.Powertrain,
                 new FactoryBuild(vehicle.Vin.Trim(), ModelName: Label(vehicle),
                     ModelYear: vehicle.ModelYear?.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ExteriorColour: vehicle.ExteriorColour, DriveType: vehicle.DriveType,
-                    EnginePowerKw: vehicle.EnginePowerKw),
+                    ExteriorColour: vehicle.ExteriorColour, Upholstery: vehicle.Upholstery,
+                    NumberOfSeats: vehicle.NumberOfSeats, DriveType: vehicle.DriveType,
+                    EnginePowerKw: vehicle.EnginePowerKw, Gearbox: vehicle.Gearbox,
+                    GrossWeightKg: vehicle.GrossWeightKg,
+                    FuelType: vehicle.FuelType, SteeringOrientation: vehicle.SteeringOrientation),
                 reportedBatteryCapacityKwh: vehicle.ReportedBatteryCapacityKwh)
             {
-                VolvoCapabilities = vehicle.Capabilities
+                VolvoCapabilities = vehicle.Capabilities,
+                ExteriorImageUri = HttpsUri(vehicle.ExteriorImageUrl),
+                InteriorImageUri = HttpsUri(vehicle.InteriorImageUrl),
+                NumberOfDoors = vehicle.NumberOfDoors
             })];
     }
 
@@ -79,9 +88,26 @@ public sealed class VolvoProviderAdapter : IProviderAdapter
         }
 
         var request = new VolvoRequestScope(scope.AccountId, scope.Vin);
-        var reading = await provider.ReadTelemetryDetailedAsync(request, cancellationToken, nowFeatures?.Invoke())
-            .ConfigureAwait(false);
-        return reading.Snapshot with { RetryAfter = reading.RetryAfter };
+        try
+        {
+            var reading = await provider.ReadTelemetryDetailedAsync(request, cancellationToken, nowFeatures?.Invoke())
+                .ConfigureAwait(false);
+            return reading.Snapshot with { RetryAfter = reading.RetryAfter };
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // Mirrors PolestarProviderAdapter: the refresh authority reports only a status, so
+            // the reason is recorded here before the fault surfaces unchanged.
+            try
+            {
+                report?.Invoke(exception);
+            }
+            catch (Exception)
+            {
+            }
+
+            throw;
+        }
     }
 
     public void SignOut(string accountId)
@@ -96,6 +122,11 @@ public sealed class VolvoProviderAdapter : IProviderAdapter
 
     private static string? Label(VolvoDiscoveredVehicle vehicle) =>
         string.IsNullOrWhiteSpace(vehicle.Model) ? null : vehicle.Model.Trim();
+
+    private static Uri? HttpsUri(string? value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
+            ? uri
+            : null;
 
     private static ReadingSnapshot EmptySnapshot() =>
         new(DateTimeOffset.UtcNow,

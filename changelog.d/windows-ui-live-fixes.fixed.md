@@ -1,0 +1,1 @@
+- **Windows charts and car drawings are corrected.** Chart times use local time, the openings schematic draws the car, upright Volvos get an SUV outline, and date labels no longer repeat.

@@ -73,6 +73,7 @@ public sealed partial class MainWindow : Window
     private bool trayRestartHooked;
     private bool quitting;
     private bool panelHideAfterCloseNoted;
+    private Action<string>? startupMilestoneProbe;
 
     // The last Now snapshot shown and the quick-control results it carries. A tap replaces its own
     // receipt; the Now page shows it in place of the control's state.
@@ -88,7 +89,9 @@ public sealed partial class MainWindow : Window
     private NoticeContent? shellNoticeContent;
 
     /// <summary>Words about one send. A receipt id lets a later snapshot settle them.</summary>
-    private sealed record CommandMessage(string Text, string? ReceiptId = null, bool AwaitsProof = false);
+    // CardText is the short form a control card shows when the shell notice carries the sentence.
+    private sealed record CommandMessage(
+        string Text, string? ReceiptId = null, bool AwaitsProof = false, string? CardText = null);
 
     /// <summary>The host's answer for a filed receipt; null when it holds none.</summary>
     internal Func<string, CommandSettlement?>? SettlementOf { get; set; }
@@ -119,7 +122,8 @@ public sealed partial class MainWindow : Window
     /// Kept as a callback so the window never owns a provider or a client secret.</summary>
     internal Func<string, string, Task<(bool Ok, string Message)>>? ConnectDataPortalAsync;
 
-    private readonly VolvoSignInHost? volvoSignIn;
+    // Not readonly: saving a Volvo registration on the sign-in page rebuilds the host in place.
+    private VolvoSignInHost? volvoSignIn;
     private string pendingAccountId = AccountSessions.DefaultAccountId;
     private string? pendingPolestarVin;
 
@@ -174,9 +178,12 @@ public sealed partial class MainWindow : Window
         LaunchAtLoginController? launchAtLogin = null,
         FileLog? diagnostics = null,
         VolvoSignInHost? volvoSignIn = null,
-        InteractiveSignInHost? remoteSignIn = null)
+        InteractiveSignInHost? remoteSignIn = null,
+        Action<string>? startupMilestone = null)
     {
+        startupMilestoneProbe = startupMilestone;
         InitializeComponent();
+        startupMilestoneProbe?.Invoke("startup-window-xaml");
         ShellNoticeBanner.Dismissed += OnShellNoticeDismissed;
         ShellNoticeBanner.HelpRequested += OnShellNoticeHelpRequested;
         this.launchAtLogin = launchAtLogin;
@@ -221,6 +228,7 @@ public sealed partial class MainWindow : Window
             StartupLog.Write("tray", exception);
         }
 
+        startupMilestoneProbe?.Invoke("startup-window-tray");
         if (Application.Current is App host)
         {
             host.SetupPassRequested += OnSetupPassRequested;
@@ -230,8 +238,13 @@ public sealed partial class MainWindow : Window
 
         trayRestartProcedure = OnTrayRestartMessage;
         InstallTrayRestartHook();
+        // Install the session-end hook now, not lazily on first show (RestoreExpanded):
+        // a shutdown before the first show must still quit instead of hiding to the tray.
+        // EnsureSessionEndHook is idempotent, so the later call remains a no-op.
+        EnsureSessionEndHook();
         ConfigureTitleBar();
         InstallShortcuts();
+        startupMilestoneProbe?.Invoke("startup-window-ctor-tail");
 
         // No theme work here. The palette is applied by Start() once XAML construction succeeds,
         // so a resource lookup failure cannot stop the window from opening.
@@ -240,6 +253,9 @@ public sealed partial class MainWindow : Window
         AppWindow.Changed += OnAppWindowChanged;
         Closed += (_, _) =>
         {
+            // Last chance to write a frame still waiting on the debounce (quit and
+            // session-end paths flush earlier; this covers every other close). Never-throw.
+            FlushPendingFrame();
             if (appearance is { } service)
             {
                 service.AppearanceChanged -= OnAppearanceChanged;
@@ -250,6 +266,7 @@ public sealed partial class MainWindow : Window
             trayStatusTimer?.Stop();
             trayIcon?.Dispose();
             RemoveTrayRestartHook();
+            RemoveSessionEndHook();
         };
         Activated += (_, args) =>
         {
@@ -258,11 +275,14 @@ public sealed partial class MainWindow : Window
                 // Ambient motion belongs to the focused window; an inactive window is not a
                 // reason to keep animating. Minimized and merely unfocused both stop it.
                 FindPage<NowPage>()?.SetAmbientMotionAllowed(false);
+                UpdateWindowMotion(active: false);
                 WindowDeactivated?.Invoke();
             }
             else
             {
                 FindPage<NowPage>()?.SetAmbientMotionAllowed(true);
+                UpdateWindowMotion(shown: true, active: true);
+                FlushHiddenPresent();
                 WindowActivated?.Invoke();
                 UpdateTrayStatus();
             }
@@ -288,11 +308,13 @@ public sealed partial class MainWindow : Window
     {
         // Size first, so the first Activate shows the finished window instead of a jump.
         ApplyInitialSizeFromMonitor();
+        startupMilestoneProbe?.Invoke("startup-window-size");
 
         // XAML uses static fallback colours so construction cannot fail on a resource lookup.
         // Apply the system palette only now that the window exists and appearance is tracked.
         SubscribeAppearanceChanges();
         ApplyTheme();
+        startupMilestoneProbe?.Invoke("startup-window-theme");
 
         // The host injected one PreferencesStore; reuse it for the first-launch decision.
         var needsOnboarding = preferences?.Get(PreferenceKeys.OnboardingComplete) is not true;
@@ -305,14 +327,12 @@ public sealed partial class MainWindow : Window
             ComposePages();
         }
 
+        startupMilestoneProbe?.Invoke("startup-window-pages");
         UpdateTrayStatus();
-        if (trayIcon?.IsRegistered == true && !needsOnboarding)
-        {
-            // A working tray keeps the app resident there until the reader asks for a surface.
-            // First launch still shows the window so onboarding can be completed.
-            return;
-        }
 
+        // An explicit cold launch always shows the window. Tray residency begins only when the
+        // reader closes the window to the tray (OnClosing); returning silently here left a
+        // launched app with no visible surface whenever the tray icon registered.
         try
         {
             ShowExpanded();
@@ -321,6 +341,8 @@ public sealed partial class MainWindow : Window
         {
             StartupLog.Write("tray-fallback", exception);
         }
+
+        startupMilestoneProbe?.Invoke("startup-window-show-queued");
     }
 
     private string Localized(string key, string fallback)

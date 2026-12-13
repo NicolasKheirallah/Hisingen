@@ -59,23 +59,71 @@ public static class ProviderCommandDeliverySupport
 public readonly record struct ProviderCommandBinding(string Capability, CredentialGrant Grant, bool HasReversal);
 
 /// <summary>
-/// Maps each of the 33 command cases to its provider capability and grant. A write is never
-/// dispatched with a read-only grant, and an unsupported vehicle variant is refused before the
-/// provider sees the request.
+/// Maps each of the 33 command cases to its provider capability and grant. The grant is
+/// provider-aware: Polestar's vehicle invocations need the command-client grant, while its
+/// charging, timer and software services ride the ordinary read grant. Volvo climate rides the
+/// standard read grant and its restricted scopes need the command grant. An unsupported vehicle
+/// variant is refused before the provider sees the request.
 /// </summary>
 public static class ProviderCommandCatalog
 {
-    private static readonly Dictionary<CommandCase, ProviderCommandBinding> Bindings = Enum
+    private static readonly Dictionary<CommandCase, ProviderCommandBinding> DefaultBindings =
+        BuildBindings(static _ => CredentialGrant.Write);
+
+    private static readonly Dictionary<CommandCase, ProviderCommandBinding> PolestarBindings =
+        BuildBindings(static command => PolestarCommandClient.NeedsCommandToken(command)
+            ? CredentialGrant.Write
+            : CredentialGrant.Read);
+
+    // Volvo cabin climate rides `conve:climatization_start_stop`, which the ordinary read grant
+    // holds. Lock, unlock, honk/flash and engine commands use restricted scopes and stay writes.
+    private static readonly Dictionary<CommandCase, ProviderCommandBinding> VolvoBindings =
+        BuildBindings(static command => command is CommandCase.StartClimate or CommandCase.StopClimate
+            ? CredentialGrant.Read
+            : CredentialGrant.Write);
+
+    /// <summary>
+    /// The capability and reversal view for callers that do not know a provider. The grant stays
+    /// <see cref="CredentialGrant.Write"/> because an unknown provider is never granted less.
+    /// </summary>
+    public static ProviderCommandBinding? Binding(CommandCase command) =>
+        DefaultBindings.GetValueOrDefault(command);
+
+    /// <summary>
+    /// The binding for one provider. A known provider selects its own grant matrix; an unknown or
+    /// missing provider keeps the conservative write requirement.
+    /// </summary>
+    public static ProviderCommandBinding? Binding(string? provider, CommandCase command) =>
+        BindingsFor(provider).GetValueOrDefault(command);
+
+    /// <summary>A write grant holds every permission a read grant holds; the reverse is not true.</summary>
+    public static bool SatisfiesGrant(CredentialGrant held, CredentialGrant required) =>
+        held == required || held == CredentialGrant.Write;
+
+    public static int Count => DefaultBindings.Count;
+
+    private static Dictionary<CommandCase, ProviderCommandBinding> BindingsFor(string? provider)
+    {
+        if (string.Equals(provider, PolestarProvider.ProviderName, StringComparison.OrdinalIgnoreCase))
+        {
+            return PolestarBindings;
+        }
+
+        if (string.Equals(provider, VolvoCommandSink.ProviderName, StringComparison.OrdinalIgnoreCase))
+        {
+            return VolvoBindings;
+        }
+
+        return DefaultBindings;
+    }
+
+    private static Dictionary<CommandCase, ProviderCommandBinding> BuildBindings(
+        Func<CommandCase, CredentialGrant> grant) => Enum
         .GetValues<CommandCase>()
         .ToDictionary(command => command, command => new ProviderCommandBinding(
             command.ToString(),
-            CredentialGrant.Write,
+            grant(command),
             Reversible(command)));
-
-    public static ProviderCommandBinding? Binding(CommandCase command) =>
-        Bindings.GetValueOrDefault(command);
-
-    public static int Count => Bindings.Count;
 
     private static bool Reversible(CommandCase command) => command is
         CommandCase.Lock or CommandCase.Unlock or CommandCase.OpenWindows or CommandCase.CloseWindows
@@ -156,7 +204,7 @@ public sealed class CommandRouter
             return new CommandResult(CommandStatus.DeniedCapability, string.Empty, now());
         }
 
-        var binding = ProviderCommandCatalog.Binding(request.Case);
+        var binding = ProviderCommandCatalog.Binding(request.Scope.Provider, request.Case);
         if (binding is null)
         {
             return new CommandResult(CommandStatus.DeniedParameters, string.Empty, now());
@@ -182,17 +230,20 @@ public sealed class CommandRouter
     }
 
     /// <summary>
-    /// Read-only view of every case including whether the required write grant is present. The
-    /// reason is safe to render: it names a case or a grant, never a VIN, account or token.
+    /// Read-only view of every case including whether the required grant is present. The reason is
+    /// safe to render: it names a case or a grant, never a VIN, account or token.
     /// </summary>
-    public IReadOnlyList<CommandCaseAvailability> DescribeAll() =>
-        authority.DescribeAll().Select(WithGrant).ToArray();
+    public IReadOnlyList<CommandCaseAvailability> DescribeAll()
+    {
+        var scope = authority.SelectedScope;
+        return authority.DescribeAll().Select(availability => WithGrant(availability, scope)).ToArray();
+    }
 
     /// <summary>Read-only view of the concrete request, used before showing a control as enabled.</summary>
     public CommandCaseAvailability Describe(CommandRequest request)
     {
         ArgumentNullException.ThrowIfNull(request.Scope);
-        return WithGrant(authority.Describe(request));
+        return WithGrant(authority.Describe(request), request.Scope);
     }
 
     /// <summary>Read-only confirmation prompt for a case, before any dialog or send.</summary>
@@ -213,12 +264,13 @@ public sealed class CommandRouter
 
     public TimeSpan ReceiptRemaining(string receiptId) => authority.ReceiptRemaining(receiptId);
 
-    private CommandCaseAvailability WithGrant(CommandCaseAvailability availability)
+    private CommandCaseAvailability WithGrant(
+        CommandCaseAvailability availability, TripHistoryScope? scope)
     {
-        var scope = authority.SelectedScope;
+        var requiredGrant = ProviderCommandCatalog.Binding(scope?.Provider, availability.Case)?.Grant
+            ?? availability.RequiredGrant;
         var hasGrant = scope is not null
-            && credentials.Read(new CredentialScope(scope.Provider, scope.AccountId,
-                availability.RequiredGrant)) is not null;
+            && credentials.Read(new CredentialScope(scope.Provider, scope.AccountId, requiredGrant)) is not null;
         if (scope is not null
             && (!availability.Blocked
                 || availability.BlockingStatus == CommandStatus.DeniedCapability)
@@ -226,6 +278,7 @@ public sealed class CommandRouter
         {
             return availability with
             {
+                RequiredGrant = requiredGrant,
                 GrantAvailable = hasGrant,
                 Blocked = true,
                 BlockingStatus = CommandStatus.DeniedCapability,
@@ -235,15 +288,16 @@ public sealed class CommandRouter
 
         if (hasGrant || (availability.Blocked && availability.BlockingStatus != CommandStatus.DeniedCapability))
         {
-            return availability with { GrantAvailable = hasGrant };
+            return availability with { RequiredGrant = requiredGrant, GrantAvailable = hasGrant };
         }
 
         return availability with
         {
+            RequiredGrant = requiredGrant,
             GrantAvailable = false,
             Blocked = true,
             BlockingStatus = CommandStatus.DeniedCapability,
-            Reason = $"A {availability.RequiredGrant} grant is required before {availability.CommandName} can be sent."
+            Reason = $"A {requiredGrant} grant is required before {availability.CommandName} can be sent."
         };
     }
 

@@ -27,7 +27,8 @@
             PointerCanceled="OnCardPointerEnded"
             PointerCaptureLost="OnCardPointerEnded"
             KeyDown="OnCardKeyDown"
-            KeyUp="OnCardKeyUp">
+            KeyUp="OnCardKeyUp"
+            LostFocus="OnCardLostFocus">
             <Button.RenderTransform>
                 <ScaleTransform x:Name="CardPressScale" ScaleX="1" ScaleY="1" />
             </Button.RenderTransform>
@@ -169,7 +170,8 @@
             PointerCanceled="OnEditPointerEnded"
             PointerCaptureLost="OnEditPointerEnded"
             KeyDown="OnEditKeyDown"
-            KeyUp="OnEditKeyUp">
+            KeyUp="OnEditKeyUp"
+            LostFocus="OnEditLostFocus">
             <Button.RenderTransform>
                 <ScaleTransform x:Name="EditPressScale" ScaleX="1" ScaleY="1" />
             </Button.RenderTransform>

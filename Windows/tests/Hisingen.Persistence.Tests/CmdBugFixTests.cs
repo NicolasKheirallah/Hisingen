@@ -59,7 +59,7 @@ public sealed class CmdBugFixTests
 
         Assert.AreEqual(CliDispatchStatus.Delivered,
             (await dispatcher.DispatchAsync(
-                "set-climate-timer --start 07:30 --stop 17:00 --inactive --confirm")).Status);
+                "set-climate-timer --start 07:30 --weekdays mon,tue --inactive --confirm")).Status);
         var timer = transport.LastRequest!.Value.Parameters;
         Assert.AreEqual("false", timer["active"]);
         Assert.AreEqual("7", timer["hour"]);

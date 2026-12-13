@@ -88,7 +88,8 @@ public sealed class PreferenceDescriptor<T> : IPreferenceDescriptor
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         if (!nonSecretIdentityKey && CredentialKeyDetector.IsCredentialKey(key))
         {
-            throw new ArgumentException("A preference key must not name a credential.", nameof(key));
+            throw new ArgumentException(
+                $"A preference key must not name a credential: '{key}'.", nameof(key));
         }
 
         return key;
@@ -126,7 +127,7 @@ public static class PreferenceKeys
         new("time_format", "24h", value => value is "12h" ? "12h" : "24h", transferable: true);
 
     public static readonly PreferenceDescriptor<string> InterfaceLanguage =
-        new("interface_language", "system", value => string.IsNullOrWhiteSpace(value) ? "system" : value, true);
+        new("interface_language", "system", SettingsBindings.NormalizeLanguage, true);
 
     public static readonly PreferenceDescriptor<string> AppearanceMode =
         new("his_appearanceMode", "system", value => value is "light" or "dark" ? value : "system", true);
@@ -149,7 +150,7 @@ public static class PreferenceKeys
 
     /// <summary>Auto-show follows charging until the reader dismisses the floating panel.</summary>
     public static readonly PreferenceDescriptor<bool> FloatingChargingPanel =
-        new("floating_charging_panel", true, value => value, true);
+        new("floating_charging_panel", false, value => value, true);
 
     public static readonly PreferenceDescriptor<string> DistanceUnit =
         new("distance_unit", "kilometers", value => value is "miles" ? value : "kilometers", true);
@@ -174,7 +175,10 @@ public static class PreferenceKeys
         new("temperature_unit", "celsius", value => value is "fahrenheit" ? value : "celsius", true);
 
     public static readonly PreferenceDescriptor<string> TyrePressureUnit =
-        new("pressure_unit", "kpa", value => value is "bar" or "psi" ? value : "kpa", true);
+        new("pressure_unit", "kpa",
+            value => value is "bar" or "bars" ? "bar"
+                : value is "psi" ? "psi"
+                : value is "kpa" or "kilopascals" or "kPa" ? "kpa" : "kpa", true);
 
     /// <summary>The render angle the image service is asked for: 1 is front three-quarter, then
     /// 2 front, 0 side, 3 rear three-quarter, 4 rear and 5 overhead, as on macOS. 100 and above
@@ -263,13 +267,13 @@ public static class PreferenceKeys
         new("consent_remote_controls", false, value => value, transferable: false);
 
     /// <summary>
-    /// Which remote-command families the reader allowed after granting consent. The default is
-    /// every command so an installation that only stored consent keeps all of them. Not
-    /// transferable: a settings archive must never grant remote access.
+    /// Which remote-command families the reader explicitly allowed after granting consent. The
+    /// default is empty: consent alone never opts into a family. Not transferable: a settings
+    /// archive must never grant remote access.
     /// </summary>
     public static readonly PreferenceDescriptor<string[]> EnabledRemoteFeatures =
         new("enabled_remote_features_v1",
-            AppFeatures.All.Where(AppFeatures.IsRemoteControl).Select(AppFeatures.Id).ToArray(),
+            Array.Empty<string>(),
             value => AppFeatures.All.Where(AppFeatures.IsRemoteControl)
                 .Select(AppFeatures.Id)
                 .Where(value.Contains)
@@ -285,15 +289,15 @@ public static class PreferenceKeys
     public static readonly PreferenceDescriptor<PolestarQuotaBudgetState> PolestarQuotaBudget =
         new("polestar_quota_budget", default, value => value, transferable: false);
 
-    // The source key names the identity-provider kind ("legacy" or "volvoID"), not a token.
-    // It carries no secret and is required for Volvo scope fallback decisions.
-    public static readonly PreferenceDescriptor<string> VolvoSessionIdentity =
-        new("volvo_session_identity", "legacy",
-            value => value is "volvoID" or "legacy" ? value : "legacy", nonSecretIdentityKey: true);
+    /// <summary>The read grant's requested/granted scopes, tier and grant time. Non-transferable
+    /// and non-secret: a settings archive must not imply an authorization.</summary>
+    public static readonly PreferenceDescriptor<string> VolvoScopeRecord =
+        new("volvo_scope_record_v1", string.Empty, value => value, transferable: false);
 
     /// <summary>Vehicle-derived mirrors that a full vehicle erase removes before reader-authored ones.</summary>
     public static readonly string[] VehicleDerivedKeys =
-        ["cached_vehicle_snapshots_v1", "command_receipts_v1", "charging_baselines_v1", "planner_notified_window_ends_v2"];
+        ["cached_vehicle_snapshots_v1", "command_receipts_v1", "charging_baselines_v1",
+         "planner_notified_window_ends_v2", "planner_window_v1"];
 
     /// <summary>All per-VIN keys, in erase order: derived state first, then reader-authored state.</summary>
     public static readonly string[] VehicleKeys =
@@ -318,7 +322,9 @@ public static class PreferenceKeys
         }
 
         var parts = value.Split(',');
-        return parts.Length == 4
+        // x,y,width,height, then the DPI they were written at, then "1" when maximized.
+        return parts.Length is >= 4 and <= 6
+            && parts.Skip(4).All(part => int.TryParse(part, out _))
             && int.TryParse(parts[0], out _)
             && int.TryParse(parts[1], out _)
             && int.TryParse(parts[2], out var width)
@@ -340,7 +346,7 @@ public static class PreferenceKeys
         PrivateNotificationDetails, RequireBiometricsForRemoteControls, AutomaticallyCheckForUpdates,
         LaunchAtLogin, EnabledDataFeatures, OnboardingComplete, AutomationEnabled, OnboardingPreset, RemoteControlsConsent,
         EnabledRemoteFeatures,
-        PolestarConnectionMode, VolvoSessionIdentity, SettingsBindings.QuietHoursEnabled,
+        PolestarConnectionMode, SettingsBindings.QuietHoursEnabled,
         SettingsBindings.QuietHoursStart, SettingsBindings.QuietHoursEnd
     ];
 

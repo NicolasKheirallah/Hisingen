@@ -133,6 +133,7 @@ public sealed partial class MainWindow
             MainTabs.SizeChanged += (_, _) => UpdateTitleBarLayout();
             SettingsButton.SizeChanged += (_, _) => UpdateTitleBarLayout();
             RefreshButton.SizeChanged += (_, _) => UpdateTitleBarLayout();
+            AppMenuButton.SizeChanged += (_, _) => UpdateTitleBarLayout();
             RootPanel.Loaded += (_, _) =>
             {
                 if (Content.XamlRoot is { } root)
@@ -150,8 +151,9 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Keeps the caption buttons clear of the gear and carves the tabs and the gear out of the
-    /// drag region so they stay clickable. Rectangles are physical pixels in client space.
+    /// Keeps the caption buttons clear of the gear and carves the tabs, the app-menu button and
+    /// the gear out of the drag region so they stay clickable. Rectangles are physical pixels
+    /// in client space.
     /// </summary>
     private void UpdateTitleBarLayout()
     {
@@ -204,7 +206,7 @@ public sealed partial class MainWindow
             }
 
             var regions = new List<RectInt32>();
-            foreach (var element in new FrameworkElement[] { MainTabs, RefreshButton, SettingsButton })
+            foreach (var element in new FrameworkElement[] { MainTabs, RefreshButton, SettingsButton, AppMenuButton })
             {
                 if (element.Visibility != Visibility.Visible
                     || !double.IsFinite(element.ActualWidth) || element.ActualWidth <= 0
@@ -348,21 +350,30 @@ public sealed partial class MainWindow
         try
         {
             var hwnd = WindowNative.GetWindowHandle(this);
-            var monitor = MonitorFromWindow(hwnd, 2);
-            var info = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
-            if (monitor == 0 || !GetMonitorInfo(monitor, ref info))
+            var saved = SavedMainWindowFrame();
+
+            // A saved frame names its own monitor: sizing from the fresh window's monitor would
+            // clamp a secondary-monitor placement onto the primary and read the wrong DPI.
+            // The nearest surviving display takes a frame from a disconnected monitor.
+            var centre = saved is { } frame
+                ? new PointInt32(frame.Rect.X + frame.Rect.Width / 2, frame.Rect.Y + frame.Rect.Height / 2)
+                : AppWindow.Position;
+            if (!MonitorProbe.TryAt(centre.X, centre.Y, out var work, out var dpi))
             {
                 return;
             }
 
-            ApplyInitialSize(
-                new ShellRect(
-                    info.Work.Left,
-                    info.Work.Top,
-                    info.Work.Right - info.Work.Left,
-                    info.Work.Bottom - info.Work.Top),
-                TrayIcon.GetWindowDpi(hwnd),
-                SavedMainWindowFrame());
+            if (saved is null)
+            {
+                dpi = TrayIcon.GetWindowDpi(hwnd);
+            }
+
+            ShellRect? scaled = saved is { } kept
+                ? ScaleSavedFrameForDpi(kept.Rect, kept.Dpi, dpi)
+                : null;
+            // Set first: the move below raises Changed, which must not record a normal window.
+            maximizeOnFirstShow = saved?.Maximized == true;
+            ApplyInitialSize(work, dpi, scaled);
         }
         catch (Exception exception)
         {
@@ -383,7 +394,7 @@ public sealed partial class MainWindow
 
         try
         {
-            AppWindow.MoveAndResize(new RectInt32(bounds.X, bounds.Y, bounds.Width, bounds.Height));
+            MonitorProbe.MoveAndResize(AppWindow, new RectInt32(bounds.X, bounds.Y, bounds.Width, bounds.Height));
         }
         catch (Exception exception)
         {
@@ -393,7 +404,23 @@ public sealed partial class MainWindow
 
     private const string MainWindowFrameKey = "main_window_frame_v1";
 
-    private ShellRect? SavedMainWindowFrame()
+    // A size in physical pixels changes meaning with the scale: one saved at 150% restored at
+    // 100% would open half again too large. Monitor origins do not move with scale, so the
+    // position is kept and the work-area clamp handles the rest.
+    internal static ShellRect ScaleSavedFrameForDpi(ShellRect frame, int savedDpi, int currentDpi)
+    {
+        if (savedDpi <= 0 || currentDpi <= 0 || savedDpi == currentDpi)
+        {
+            return frame;
+        }
+
+        var ratio = currentDpi / (double)savedDpi;
+        int Scaled(int value) =>
+            (int)Math.Clamp(Math.Round(value * ratio), 0, 4_000_000);
+        return new ShellRect(frame.X, frame.Y, Scaled(frame.Width), Scaled(frame.Height));
+    }
+
+    private SavedWindowFrame? SavedMainWindowFrame()
     {
         var text = preferences?.Get(PreferenceKeys.MainWindowFrame);
         if (string.IsNullOrWhiteSpace(text)
@@ -404,23 +431,15 @@ public sealed partial class MainWindow
             text = ReadPackagedMainWindowFrame();
         }
 
-        if (string.IsNullOrWhiteSpace(text))
+        if (!WindowGeometry.TryParseFrame(text, out var frame))
         {
             return null;
         }
 
-        var parts = text.Split(',');
-        if (parts.Length == 4
-            && int.TryParse(parts[0], out var x)
-            && int.TryParse(parts[1], out var y)
-            && int.TryParse(parts[2], out var width)
-            && int.TryParse(parts[3], out var height)
-            && width > 0 && height > 0)
-        {
-            return new ShellRect(x, y, width, height);
-        }
-
-        return null;
+        // Seed the last-saved frame from the stored text itself, so applying it unchanged does
+        // not write it back.
+        lastSavedFrame = text;
+        return frame;
     }
 
     private static string? ReadPackagedMainWindowFrame()
@@ -436,8 +455,86 @@ public sealed partial class MainWindow
         }
     }
 
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? frameSaveTimer;
+    private string? pendingFrame;
+    private string? lastSavedFrame;
+    private bool maximizeOnFirstShow;
+
+    // A window shown again at a stranded position (monitor disconnected while it sat in the
+    // tray, dragged fully off-screen) is "visible" yet unreachable: nothing on the show path
+    // re-checked placement. Relocate only when the window no longer meaningfully intersects
+    // its monitor's work area, so a deliberate partial overlap (parked half off an edge)
+    // survives a hide/show cycle untouched.
+    internal void EnsureWindowOnScreen()
+    {
+        try
+        {
+            if (Content is null
+                || (expandedPresenter.State is OverlappedPresenterState.Minimized
+                    or OverlappedPresenterState.Maximized))
+            {
+                return;
+            }
+
+            var position = AppWindow.Position;
+            var size = AppWindow.Size;
+            if (size.Width <= 0 || size.Height <= 0)
+            {
+                return;
+            }
+
+            var current = new ShellRect(position.X, position.Y, size.Width, size.Height);
+            if (!NeedsRelocation(current, MonitorProbe.WorkAreas())
+                || !MonitorProbe.TryAt(
+                    current.X + current.Width / 2, current.Y + current.Height / 2, out var work, out _))
+            {
+                return;
+            }
+
+            var clamped = ShellViewModel.ClampToWorkArea(current, work);
+            if (clamped != current && clamped.Width > 0 && clamped.Height > 0)
+            {
+                MonitorProbe.MoveAndResize(
+                    AppWindow, new RectInt32(clamped.X, clamped.Y, clamped.Width, clamped.Height));
+            }
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("window-onscreen", exception);
+        }
+    }
+
+    /// <summary>
+    /// True when the title bar cannot be grabbed on any monitor, so the reader cannot move or
+    /// see the window. Unknown or degenerate geometry never relocates.
+    /// </summary>
+    internal static bool NeedsRelocation(ShellRect window, IReadOnlyList<ShellRect> workAreas)
+    {
+        var usable = workAreas.Where(work => work.Width > 0 && work.Height > 0).ToArray();
+        return usable.Length > 0 && window.Width > 0 && window.Height > 0
+            && !WindowGeometry.IsReachable(window, usable);
+    }
+
     private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
     {
+        // Every show path funnels through here, including tray recovery and taskbar activation
+        // that this file does not own: a stranded window is pulled back on screen as it appears.
+        if (args.DidVisibilityChange)
+        {
+            UpdateWindowMotion(shown: sender.IsVisible);
+            if (sender.IsVisible)
+            {
+                EnsureWindowOnScreen();
+                // The pages skipped while hidden catch up once the show has been issued.
+                DispatcherQueue.TryEnqueue(FlushHiddenPresent);
+            }
+        }
+        else if (args.DidPresenterChange)
+        {
+            UpdateWindowMotion();
+            DispatcherQueue.TryEnqueue(FlushHiddenPresent);
+        }
+
         if (!args.DidPositionChange && !args.DidSizeChange)
         {
             return;
@@ -447,16 +544,81 @@ public sealed partial class MainWindow
         {
             var position = sender.Position;
             var size = sender.Size;
-            if (size.Width <= 0 || size.Height <= 0)
+            // Minimized geometry (-32000,-32000 at snapshot size) and the maximized rect are
+            // states, not placements. Persisting them overwrote the reader's normal frame,
+            // so the next launch lost the size it should have reopened with.
+            if (size.Width <= 0 || size.Height <= 0
+                || (position.X == -32000 && position.Y == -32000)
+                || maximizeOnFirstShow
+                || expandedPresenter.State == OverlappedPresenterState.Minimized)
             {
                 return;
             }
 
-            SaveMainWindowFrame($"{position.X},{position.Y},{size.Width},{size.Height}");
+            string text;
+            if (expandedPresenter.State == OverlappedPresenterState.Maximized)
+            {
+                // Keep the normal bounds to restore to; only record that it is maximized.
+                if (!WindowGeometry.TryParseFrame(pendingFrame ?? lastSavedFrame, out var normal))
+                {
+                    return;
+                }
+
+                text = WindowGeometry.FormatFrame(normal with { Maximized = true });
+            }
+            else
+            {
+                var dpi = TrayIcon.GetWindowDpi(WindowNative.GetWindowHandle(this));
+                text = WindowGeometry.FormatFrame(new SavedWindowFrame(
+                    new ShellRect(position.X, position.Y, size.Width, size.Height), dpi, false));
+            }
+
+            if (string.Equals(text, pendingFrame, StringComparison.Ordinal)
+                || string.Equals(text, lastSavedFrame, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            // A resize drag raises Changed continuously and each save opens the preferences
+            // database; coalesce to one trailing write per pause instead of one per step.
+            pendingFrame = text;
+            frameSaveTimer ??= CreateFrameSaveTimer();
+            frameSaveTimer.Stop();
+            frameSaveTimer.Start();
         }
         catch (Exception exception)
         {
             StartupLog.Write("window-frame-save", exception);
+        }
+    }
+
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer CreateFrameSaveTimer()
+    {
+        var timer = DispatcherQueue.CreateTimer();
+        timer.IsRepeating = false;
+        timer.Interval = TimeSpan.FromMilliseconds(250);
+        timer.Tick += (_, _) => FlushPendingFrame();
+        return timer;
+    }
+
+    private void FlushPendingFrame()
+    {
+        try
+        {
+            if (pendingFrame is { } text
+                && !string.Equals(text, lastSavedFrame, StringComparison.Ordinal))
+            {
+                SaveMainWindowFrame(text);
+                lastSavedFrame = text;
+            }
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("window-frame-save", exception);
+        }
+        finally
+        {
+            pendingFrame = null;
         }
     }
 
@@ -465,6 +627,13 @@ public sealed partial class MainWindow
         if (preferences is { } store)
         {
             store.Set(PreferenceKeys.MainWindowFrame, text);
+            return;
+        }
+
+        if (!OAuthProtocolRegistration.HasPackagedIdentity())
+        {
+            // Unpackaged builds never touch ApplicationData (frame persistence is unavailable
+            // without preferences), so a missing package identity cannot become a warning.
             return;
         }
 

@@ -172,6 +172,18 @@ public sealed record HomeChargingSessionCandidate
     public string? StartReason { get; init; }
     public string? StopReason { get; init; }
 
+    /// <summary>The vendor's own cost for the session, when its API reports one.</summary>
+    public double? Cost { get; init; }
+
+    /// <summary>The currency of <see cref="Cost"/>.</summary>
+    public string? Currency { get; init; }
+
+    /// <summary>How strongly the vendor's figures are trusted, when it says.</summary>
+    public string? Confidence { get; init; }
+
+    /// <summary>The share of the session the vendor's readings cover, when it says.</summary>
+    public double? SampleCoverage { get; init; }
+
     public bool IsUsable => !string.IsNullOrWhiteSpace(Key) && !string.IsNullOrWhiteSpace(ChargerId)
         && EndedAt > StartedAt && double.IsFinite(EnergyKwh)
         && EnergyKwh >= HomeSessionReconstructor.MinimumSessionKwh;
@@ -195,8 +207,30 @@ public static class HomeSessionReconstructor
             return null;
         }
 
-        return NormalizedChargingSession.Measured(
+        var session = NormalizedChargingSession.Measured(
             kind, candidate.ChargerId, candidate.StartedAt, candidate.EndedAt, candidate.EnergyKwh);
+        return session with
+        {
+            Key = candidate.Key,
+            KeyKind = candidate.KeyKind == HomeChargingSessionKeyKind.VendorSessionId
+                ? "vendor_session_id"
+                : "vendor_window",
+            EnergySource = candidate.EnergySource,
+            MeasuredAt = candidate.MeasuredAt,
+            Intervals = candidate.Intervals
+                .Where(interval => interval.End > interval.Start
+                    && double.IsFinite(interval.Kwh) && interval.Kwh > 0)
+                .Select(interval => new ChargingEnergyInterval(
+                    interval.Start, interval.End, interval.Kwh))
+                .ToArray(),
+            Cost = candidate.Cost is { } cost && double.IsFinite(cost) && cost >= 0 ? cost : null,
+            Currency = string.IsNullOrWhiteSpace(candidate.Currency) ? null : candidate.Currency,
+            Confidence = string.IsNullOrWhiteSpace(candidate.Confidence) ? null : candidate.Confidence,
+            SampleCoverage = candidate.SampleCoverage is { } coverage
+                && double.IsFinite(coverage) && coverage is >= 0 and <= 1
+                    ? coverage
+                    : null
+        };
     }
 }
 

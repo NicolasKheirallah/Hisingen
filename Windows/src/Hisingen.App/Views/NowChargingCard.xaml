@@ -28,15 +28,16 @@
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <Grid
+                        x:Name="IconTile"
                         Width="36"
                         Height="36"
-                        Background="{ThemeResource HisingenLiveWashBrush}">
+                        Background="{ThemeResource HisingenStudioBrush}">
                         <FontIcon
                             x:Name="ChargingIcon"
                             FontFamily="{ThemeResource SymbolThemeFontFamily}"
                             FontSize="20"
                             Glyph="&#xE945;"
-                            Foreground="{ThemeResource HisingenLiveBrush}"
+                            Foreground="{ThemeResource HisingenLiveTextBrush}"
                             HorizontalAlignment="Center"
                             VerticalAlignment="Center"
                             AutomationProperties.AccessibilityView="Raw" />
@@ -186,6 +187,28 @@
                                 Fill="{ThemeResource HisingenInkBrush}" />
                         </Grid>
                     </Grid>
+                </StackPanel>
+
+                <StackPanel x:Name="NarrativePanel" Spacing="4" Visibility="Collapsed" />
+
+                <StackPanel x:Name="CurveBlock" Spacing="4" Visibility="Collapsed">
+                    <TextBlock
+                        x:Name="CurveLabel"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        TextWrapping="Wrap" />
+                    <Canvas
+                        x:Name="CurveCanvas"
+                        Height="72"
+                        SizeChanged="CurveCanvasSizeChanged"
+                        AutomationProperties.Name="Charging curve" x:Uid="ParityXaml.ChargingCurve" />
+                </StackPanel>
+
+                <StackPanel x:Name="HistoryBlock" Spacing="4" Visibility="Collapsed">
+                    <TextBlock
+                        x:Name="HistoryLabel"
+                        Style="{StaticResource HisLabelTextStyle}"
+                        TextWrapping="Wrap" />
+                    <StackPanel x:Name="HistoryRows" Spacing="3" />
                 </StackPanel>
 
                 <local:AdaptiveColumns

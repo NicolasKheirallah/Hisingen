@@ -1,1 +1,0 @@
-- **Windows Volvo cars now keep the preferred workshop the diagnostics endpoint reports.** The workshop name and id decode beside the service countdown and reach the Car service rows; an absent or literal "null" field stays unknown.

@@ -1,1 +1,0 @@
-- **Keep vehicle identifiers out of handover packs by default.** Choose to include them in the save panel. Hisingen checks screenshot privacy again before writing the files.

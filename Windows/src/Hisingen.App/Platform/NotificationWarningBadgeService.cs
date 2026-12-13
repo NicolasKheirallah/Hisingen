@@ -58,9 +58,11 @@ internal sealed class NotificationWarningBadgeService
             try
             {
                 var description = warningVehicleCount > 1
-                    ? warningVehicleCount.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                        + " vehicles need attention"
-                    : "Vehicle warning";
+                    ? string.Format(
+                        System.Globalization.CultureInfo.CurrentCulture,
+                        AppStrings.Get("Notification.WarningBadge.Multiple", "{0} vehicles need attention"),
+                        warningVehicleCount)
+                    : AppStrings.Get("Notification.WarningBadge.VehicleWarning", "Vehicle warning");
                 if (SetOverlay(window, icon, description))
                 {
                     visible = true;

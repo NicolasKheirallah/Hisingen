@@ -16,6 +16,18 @@ public readonly record struct FleetVehicle(
 {
     public IReadOnlyDictionary<string, VolvoCapabilityFlag>? VolvoCapabilities { get; init; }
 
+    /// <summary>Provider-supplied HTTPS pictures, when the provider reported them.</summary>
+    public Uri? ExteriorImageUri { get; init; }
+    public Uri? InteriorImageUri { get; init; }
+
+    /// <summary>A door count the provider reported separately from the factory build record.</summary>
+    public int? NumberOfDoors { get; init; }
+
+    /// <summary>Account holder's first name when the provider reported one. Only a provider with a
+    /// name source sets it (Polestar today; Volvo reports none, so it stays null there). PII kept
+    /// per scope; the hero greeting is the only display and it is redaction-gated.</summary>
+    public string? OwnerFirstName { get; init; }
+
     public FleetVehicle(
         string provider, string accountId, string vin, string? label = null,
         VehiclePowertrain powertrain = VehiclePowertrain.Unknown, FactoryBuild? build = null,
@@ -130,7 +142,7 @@ public sealed class Fleet(Func<TripHistoryScope, bool>? isHidden = null)
         {
             foreach (var vehicle in vehicles)
             {
-                if (vehicle.Scope is null || string.IsNullOrWhiteSpace(vehicle.Vin))
+                if (string.IsNullOrWhiteSpace(vehicle.Vin))
                 {
                     continue;
                 }
@@ -140,11 +152,82 @@ public sealed class Fleet(Func<TripHistoryScope, bool>? isHidden = null)
                     added++;
                 }
 
-                entries[vehicle.Scope] = vehicle with { Label = Normalize(vehicle.Label) };
+                entries[vehicle.Scope] = vehicle with
+                {
+                    Label = Normalize(vehicle.Label),
+                    OwnerFirstName = Normalize(vehicle.OwnerFirstName)
+                };
             }
         }
 
         return added;
+    }
+
+    /// <summary>
+    /// Replaces one account's discovered cars with the provider's current answer. A sold or
+    /// removed car disappears, while a hidden/detached preference stays independent of this set.
+    /// If the selected car is gone, the first remaining visible car of that account is selected;
+    /// when none remains the selection clears. A selection change advances the generation so work
+    /// started for the missing car is dropped.
+    /// </summary>
+    public int Reconcile(string provider, string accountId, IEnumerable<FleetVehicle> vehicles)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(provider);
+        ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+        ArgumentNullException.ThrowIfNull(vehicles);
+        lock (gate)
+        {
+            var next = new Dictionary<TripHistoryScope, FleetVehicle>();
+            foreach (var vehicle in vehicles)
+            {
+                if (string.IsNullOrWhiteSpace(vehicle.Vin)
+                    || !string.Equals(vehicle.Provider, provider, StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(vehicle.AccountId, accountId, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                next[vehicle.Scope] = vehicle with
+                {
+                    Label = Normalize(vehicle.Label),
+                    OwnerFirstName = Normalize(vehicle.OwnerFirstName)
+                };
+            }
+
+            var removed = entries
+                .Where(entry => string.Equals(entry.Key.Provider, provider, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(entry.Key.AccountId, accountId, StringComparison.Ordinal)
+                    && !next.ContainsKey(entry.Key))
+                .Select(entry => entry.Key)
+                .ToArray();
+            foreach (var scope in removed)
+            {
+                entries.Remove(scope);
+            }
+
+            foreach (var (scope, vehicle) in next)
+            {
+                entries[scope] = vehicle;
+            }
+
+            if (selected is { } current
+                && string.Equals(current.Provider, provider, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(current.AccountId, accountId, StringComparison.Ordinal)
+                && !entries.ContainsKey(current))
+            {
+                selected = entries
+                    .Where(entry => string.Equals(entry.Key.Provider, provider, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(entry.Key.AccountId, accountId, StringComparison.Ordinal)
+                        && IsVisible(entry.Key))
+                    .OrderBy(entry => entry.Value.Label, StringComparer.Ordinal)
+                    .ThenBy(entry => entry.Key.Vin, StringComparer.Ordinal)
+                    .Select(entry => (TripHistoryScope?)entry.Key)
+                    .FirstOrDefault();
+                Generation++;
+            }
+
+            return removed.Length;
+        }
     }
 
     /// <summary>Switches the selected car. Selecting the same car again is not a switch and leaves
@@ -287,18 +370,23 @@ public sealed class ProviderRegistry
         var adapter = AdapterFor(provider);
         long generation;
         CancellationTokenSource current;
-        CancellationToken selectionToken;
-        lock (gate)
-        {
-            generation = Fleet.Generation;
-            current = selection;
-            selectionToken = current.Token;
-        }
-
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, selectionToken);
+        CancellationTokenSource? linked = null;
         IReadOnlyList<FleetVehicle> discovered;
         try
         {
+            lock (gate)
+            {
+                generation = Fleet.Generation;
+                current = selection;
+                // Create the linked source while holding the gate. CancelSelection
+                // swaps the selection source and cancels+disposes the previous one
+                // only under this same gate, so no thread can dispose the captured
+                // token between capture and registration of the linked callback on
+                // it. Creating after releasing the gate raced that disposal and
+                // threw ObjectDisposedException outside any try.
+                linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, current.Token);
+            }
+
             discovered = await adapter.DiscoverAsync(accountId, linked.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -309,6 +397,19 @@ public sealed class ProviderRegistry
         {
             // The reader left this scope while discovery was in flight; no car is admitted.
             return [];
+        }
+        catch (ObjectDisposedException) when (linked is null)
+        {
+            // Defense in depth (unreachable under the gate invariant above): a
+            // disposed token during linked creation means the selection changed
+            // before discovery started, so no car is admitted, matching the
+            // cancellation case. An ObjectDisposedException from the adapter
+            // itself (linked already created) still propagates.
+            return [];
+        }
+        finally
+        {
+            linked?.Dispose();
         }
 
         var scoped = discovered
@@ -322,7 +423,7 @@ public sealed class ProviderRegistry
                 return [];
             }
 
-            Fleet.Add(scoped);
+            Fleet.Reconcile(adapter.Name, accountId, scoped);
             return Fleet.For(adapter.Name, accountId);
         }
     }
@@ -433,15 +534,20 @@ public sealed class ProviderRegistry
 
     private void CancelSelection()
     {
-        CancellationTokenSource previous;
         lock (gate)
         {
-            previous = selection;
+            var previous = selection;
             selection = new CancellationTokenSource();
+            // Cancel and dispose under the gate, after the field swap. DiscoverAsync
+            // creates its linked source under this gate, so by the time disposal
+            // here can run, every linked source registered on the previous token
+            // has already completed registration (it holds the gate to create),
+            // and no future discoverer can capture the previous token because the
+            // field already points at the new source. Cancelling first fires the
+            // linked callbacks while the source is still alive.
+            previous.Cancel();
+            previous.Dispose();
         }
-
-        previous.Cancel();
-        previous.Dispose();
     }
 
     private IProviderAdapter AdapterFor(string provider)

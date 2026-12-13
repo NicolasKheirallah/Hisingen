@@ -1,1 +1,0 @@
-- **Keep cached readings separate during a live refresh.** Plan identifies missing values and ignores invalid battery or target percentages when checking departure readiness.

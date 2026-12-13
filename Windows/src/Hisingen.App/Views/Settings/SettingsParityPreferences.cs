@@ -111,17 +111,20 @@ internal static class SettingsParityPreferences
         return vehicles
             .OrderBy(vehicle => order.TryGetValue(StorageKey(vehicle.Scope), out var rank) ? rank : int.MaxValue)
             .ThenBy(vehicle => vehicle.Vin, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(vehicle => StorageKey(vehicle.Scope), StringComparer.Ordinal)
             .ToArray();
     }
 
+    /// <summary>
+    /// Moves the row at <paramref name="index"/>. The same VIN can be held by two accounts, so a
+    /// caller that already knows the row passes its position rather than a VIN.
+    /// </summary>
     public static void MoveFleetVehicle(
-        PreferencesStore preferences, IReadOnlyList<FleetVehicle> ordered, string vin, int offset)
+        PreferencesStore preferences, IReadOnlyList<FleetVehicle> ordered, int index, int offset)
     {
         ArgumentNullException.ThrowIfNull(preferences);
         ArgumentNullException.ThrowIfNull(ordered);
         var keys = ordered.Select(vehicle => StorageKey(vehicle.Scope)).ToList();
-        var index = ordered.ToList().FindIndex(vehicle =>
-            string.Equals(vehicle.Vin, vin, StringComparison.OrdinalIgnoreCase));
         var target = index + offset;
         if (index < 0 || target < 0 || target >= keys.Count)
         {

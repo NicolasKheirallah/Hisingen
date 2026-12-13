@@ -39,7 +39,8 @@ public sealed record LogChargeSample(
     double? PricePerKwh = null,
     bool IsPaused = false,
     double? CurrentAmps = null,
-    double? VoltageVolts = null);
+    double? VoltageVolts = null,
+    string? ChargingType = null);
 
 /// <summary>Details a charging session may have. Nothing here is inferred when it is missing.</summary>
 public sealed record LogSessionDetail(
@@ -97,7 +98,49 @@ public sealed class LogHistoryContext
 
     public IReadOnlyList<LogObservation> Observations { get; set; } = Array.Empty<LogObservation>();
 
-    public IReadOnlyList<LogSessionDetail> SessionDetails { get; set; } = Array.Empty<LogSessionDetail>();
+    public IReadOnlyList<LogSessionDetail> SessionDetails
+    {
+        get => sessionDetails;
+        set => sessionDetails = value ?? Array.Empty<LogSessionDetail>();
+    }
+
+    /// <summary>
+    /// The detail row for a session id, or null. The index is built once per assigned list, so a
+    /// per-session lookup is constant time instead of a scan of every detail row. The first row
+    /// for an id wins, matching the scan it replaces.
+    /// </summary>
+    public LogSessionDetail? FindSessionDetail(string? sessionId)
+    {
+        if (string.IsNullOrEmpty(sessionId))
+        {
+            return null;
+        }
+
+        lock (detailIndexGate)
+        {
+            if (!ReferenceEquals(detailIndexSource, sessionDetails) || detailIndex is null)
+            {
+                var index = new Dictionary<string, LogSessionDetail>(sessionDetails.Count, StringComparer.Ordinal);
+                foreach (var detail in sessionDetails)
+                {
+                    if (detail is not null)
+                    {
+                        index.TryAdd(detail.SessionId, detail);
+                    }
+                }
+
+                detailIndex = index;
+                detailIndexSource = sessionDetails;
+            }
+
+            return detailIndex.GetValueOrDefault(sessionId);
+        }
+    }
+
+    private readonly object detailIndexGate = new();
+    private IReadOnlyList<LogSessionDetail> sessionDetails = Array.Empty<LogSessionDetail>();
+    private IReadOnlyList<LogSessionDetail>? detailIndexSource;
+    private Dictionary<string, LogSessionDetail>? detailIndex;
 
     public IReadOnlyList<OdometerSample> OdometerSamples { get; set; } = Array.Empty<OdometerSample>();
 
@@ -108,6 +151,31 @@ public sealed class LogHistoryContext
     public IReadOnlyList<LogAuditRow> CommandAudit { get; set; } = Array.Empty<LogAuditRow>();
 
     public IReadOnlyList<MaintenanceEntry> Maintenance { get; set; } = Array.Empty<MaintenanceEntry>();
+
+    public IReadOnlyList<AirQualityReading> AirQualityReadings { get; set; } = Array.Empty<AirQualityReading>();
+
+    public IReadOnlyList<TyrePressureReading> TyrePressureReadings { get; set; } = Array.Empty<TyrePressureReading>();
+
+    public IReadOnlyList<BatteryLevelPoint> BatteryLevels { get; set; } = Array.Empty<BatteryLevelPoint>();
+
+    public IReadOnlyList<HistoryInsights.SoftwareChange> SoftwareChanges { get; set; } =
+        Array.Empty<HistoryInsights.SoftwareChange>();
+
+    public IReadOnlyList<HistoryInsights.SavedChargingLocation> SavedLocations { get; set; } =
+        Array.Empty<HistoryInsights.SavedChargingLocation>();
+
+    public IReadOnlyList<EnergyBreakdownReading> EnergyBreakdowns { get; set; } =
+        Array.Empty<EnergyBreakdownReading>();
+
+    public VehiclePowertrain Powertrain { get; set; } = VehiclePowertrain.Unknown;
+
+    /// <summary>Provider-reported warranty limits, when this vehicle exposes them.</summary>
+    public Warranty? Warranty { get; set; }
+
+    /// <summary>The vehicle's own service countdown, when it reports one.</summary>
+    public Service? Service { get; set; }
+
+    public double? OdometerKm { get; set; }
 
     public LogRecordingCoverage? Coverage { get; set; }
 

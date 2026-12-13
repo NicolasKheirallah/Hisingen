@@ -5,4 +5,9 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Hisingen.Persistence/Hisingen.Persistence.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="../../../Tests/HisingenTests/Fixtures/*.json"
+          Link="Fixtures/%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

@@ -1,1 +1,0 @@
-- **Review energy connections alongside your vehicle accounts.** Open Connected Services to see charger and meter status, refresh their readings or go straight to supplier and rate settings.

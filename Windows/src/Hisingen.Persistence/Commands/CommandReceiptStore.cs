@@ -276,7 +276,10 @@ public sealed class CommandReceiptStore
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
-            records.Add(ReadRecord(reader));
+            if (ReadRecord(reader) is { } record)
+            {
+                records.Add(record);
+            }
         }
 
         return records;
@@ -319,7 +322,10 @@ public sealed class CommandReceiptStore
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
-            records.Add(ReadRecord(reader));
+            if (ReadRecord(reader) is { } record)
+            {
+                records.Add(record);
+            }
         }
 
         return records;
@@ -517,10 +523,15 @@ public sealed class CommandReceiptStore
             return false;
         }
 
-        var state = (CommandReceiptStatus)(int)reader.GetInt64(0);
-        if (state == CommandReceiptStatus.Expired || (state == CommandReceiptStatus.Pending && reader.GetInt64(3) != 0)
-            || !IsUndoable(Enum.Parse<CommandCase>(reader.GetString(2))))
+        var stateValue = reader.GetInt64(0);
+        var state = (CommandReceiptStatus)(int)stateValue;
+        if (stateValue < int.MinValue || stateValue > int.MaxValue || !Enum.IsDefined(state)
+            || state == CommandReceiptStatus.Expired || (state == CommandReceiptStatus.Pending && reader.GetInt64(3) != 0)
+            || !TryParseCommandCase(reader.GetString(2), out var commandCase)
+            || !IsUndoable(commandCase))
         {
+            // An unknown case (e.g. written by a newer build) is never undoable;
+            // it must not throw and poison this receipt's undo check.
             return false;
         }
 
@@ -571,9 +582,46 @@ public sealed class CommandReceiptStore
     private static void BindTicks(SqliteCommand command, string parameter, DateTimeOffset? value) =>
         command.Parameters.Add(parameter, SqliteType.Integer).Value = (object?)value?.UtcTicks ?? DBNull.Value;
 
-    private static CommandReceiptRecord ReadRecord(SqliteDataReader reader)
+    private static readonly string[] CommandCaseNames = Enum.GetNames<CommandCase>();
+
+    /// <summary>Exact ordinal name match only: the store writes enum names, so a numeric
+    /// string such as "18" is an unknown case even though <see cref="Enum.TryParse{T}"/> would
+    /// accept it as the underlying value.</summary>
+    private static bool TryParseCommandCase(string? value, out CommandCase commandCase)
     {
-        var state = (CommandReceiptStatus)(int)reader.GetInt64(3);
+        foreach (var name in CommandCaseNames)
+        {
+            if (string.Equals(name, value, StringComparison.Ordinal))
+            {
+                commandCase = Enum.Parse<CommandCase>(name);
+                return true;
+            }
+        }
+
+        commandCase = default;
+        return false;
+    }
+
+    private static CommandReceiptRecord? ReadRecord(SqliteDataReader reader)
+    {
+        if (!TryParseCommandCase(reader.GetString(1), out var commandCase))
+        {
+            // A row written by a newer build can name a case this build does not
+            // know. Skip that row instead of poisoning the whole read; never
+            // invent a receipt for it.
+            return null;
+        }
+
+        var stateValue = reader.GetInt64(3);
+        if (stateValue < int.MinValue || stateValue > int.MaxValue
+            || !Enum.IsDefined((CommandReceiptStatus)(int)stateValue))
+        {
+            // A state this build does not define is not a receipt this build may
+            // surface; skip the row instead of inventing an undefined lifecycle.
+            return null;
+        }
+
+        var state = (CommandReceiptStatus)(int)stateValue;
         DateTimeOffset? observed = reader.IsDBNull(4)
             ? null
             : new DateTimeOffset(reader.GetInt64(4), TimeSpan.Zero);
@@ -582,7 +630,7 @@ public sealed class CommandReceiptStore
             : new DateTimeOffset(reader.GetInt64(5), TimeSpan.Zero);
         return new CommandReceiptRecord(
             reader.GetString(0),
-            Enum.Parse<CommandCase>(reader.GetString(1)),
+            commandCase,
             new DateTimeOffset(reader.GetInt64(2), TimeSpan.Zero),
             state,
             observed,

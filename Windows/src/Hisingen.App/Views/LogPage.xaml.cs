@@ -18,7 +18,6 @@ namespace Hisingen.App.Views;
 /// </summary>
 public sealed partial class LogPage : Page
 {
-    private const int MaxRows = LogPeriodViewState.MaxRows;
     private static string NotReported => Text("LogNotReported", "Not reported by this vehicle");
 
     private static readonly ElectricityRatePolicy NeutralPolicy =
@@ -41,6 +40,7 @@ public sealed partial class LogPage : Page
     private IReadOnlyList<HistoryChargingSession> filteredSessions = Array.Empty<HistoryChargingSession>();
     private IReadOnlyList<DetectedTrip> visibleTrips = Array.Empty<DetectedTrip>();
     private IReadOnlyList<HistoryChargingSession> visibleSessions = Array.Empty<HistoryChargingSession>();
+    private IReadOnlyDictionary<string, string> placeNames = new Dictionary<string, string>(StringComparer.Ordinal);
 
     private IReadOnlyList<LogValueRow> tripRows = Array.Empty<LogValueRow>();
     private IReadOnlyList<LogSessionRow> sessionRows = Array.Empty<LogSessionRow>();
@@ -103,6 +103,9 @@ public sealed partial class LogPage : Page
     private TabComposition composition = TabComposition.Default;
     private ElectricityRatePolicy ratePolicy = NeutralPolicy;
     private double fallbackPricePerKwh;
+    private string costCurrency = "SEK";
+    private bool priceSlotsAreAllIn;
+    private IReadOnlyList<PlannerPriceSlot> priceSlots = [];
 
     /// <summary>Totals for one set of records. Unknown values stay null; the average uses only priced energy.</summary>
     private sealed record PeriodTotals(
@@ -111,14 +114,20 @@ public sealed partial class LogPage : Page
         double? Cost,
         double DistanceKm,
         bool HasKnownEnergy,
-        double? DrivingKwhPer100Km)
+        double? DrivingKwhPer100Km,
+        string? Currency,
+        double? PricedCost = null)
     {
-        public double? AverageRate => Cost is { } total && PricedKwh > 0 ? total / PricedKwh : null;
+        /// <summary>Cost over priced energy. A priced session with no attributed energy (a charger
+        /// total alone) counts toward the cost total, never toward this rate's numerator.</summary>
+        public double? AverageRate => PricedCost is { } priced && PricedKwh > 0 ? priced / PricedKwh : null;
     }
 
     public LogPage()
     {
         InitializeComponent();
+        History.HistoryChartRendering.DisplayZone = format.HomeZone;
+        History.HistoryChartRendering.DisplayClock = format.EffectiveClock;
         defaultUnreadableReason = UnreadableReason.Text;
         AutomationProperties.SetName(PeriodChoices, Text("LogPeriodFilterLabel.Text", "Period"));
         AutomationProperties.SetName(GroupChoices, Text("LogGroupFilterLabel.Text", "Group"));
@@ -127,7 +136,7 @@ public sealed partial class LogPage : Page
         SessionPlaceLabel.Text = Text("LogFilterPlace", "Place");
         SessionMonthLabel.Text = Text("LogFilterMonth", "Month");
         SessionTimeLabel.Text = Text("LogFilterTime", "Time of day");
-        SessionPriceFilterLabel.Text = Text("LogFilterPrice", "Price");
+        SessionPriceFilterLabel.Text = Text("LogFilterPeakPower", "Peak power");
         CustomRangeFlyout.Closed += (_, _) => SyncChoices();
         BuildNavigationMenus();
         BuildObservedSections();
@@ -234,6 +243,8 @@ public sealed partial class LogPage : Page
     public void ApplyFormatPolicy(FormatPolicy? policy)
     {
         format = policy ?? CreateFormat();
+        History.HistoryChartRendering.DisplayZone = format.HomeZone;
+        History.HistoryChartRendering.DisplayClock = format.EffectiveClock;
         Recompute();
         Refresh();
     }
@@ -243,11 +254,35 @@ public sealed partial class LogPage : Page
     /// policy as the planner: a metered charger total wins, then the session's own spot/stored
     /// price, then the fixed tariff.
     /// </summary>
-    public void ApplyCostPolicy(ElectricityRatePolicy policy, double fixedPricePerKwh)
+    /// <summary>
+    /// Money in the currency the total was actually priced in. When it differs from the configured
+    /// display currency the ISO code is shown instead of the configured symbol, so a EUR total is
+    /// never labelled as kronor.
+    /// </summary>
+    private string Money(double amount, string? currency)
+    {
+        var configured = CurrencyCode.Normalize(format.CurrencySymbol, "SEK");
+        var resolved = CurrencyCode.Normalize(currency, configured);
+        return CurrencyCode.Same(configured, resolved)
+            ? format.FormatCurrency(amount)
+            : (format with { CurrencySymbol = resolved }).FormatCurrency(amount);
+    }
+
+    public void ApplyCostPolicy(
+        ElectricityRatePolicy policy, double fixedPricePerKwh, string? currency = null)
     {
         ratePolicy = policy;
         fallbackPricePerKwh = double.IsFinite(fixedPricePerKwh) && fixedPricePerKwh >= 0
             ? fixedPricePerKwh : 0;
+        costCurrency = CurrencyCode.Normalize(currency, format.CurrencySymbol);
+        Recompute();
+        Refresh();
+    }
+
+    public void ApplyPriceSlots(IReadOnlyList<PlannerPriceSlot>? slots, bool allIn = false)
+    {
+        priceSlots = slots ?? [];
+        priceSlotsAreAllIn = allIn || !CurrencyCode.Same(costCurrency, "SEK");
         Recompute();
         Refresh();
     }
@@ -288,7 +323,11 @@ public sealed partial class LogPage : Page
         Refresh();
     }
 
-    private bool Composed(TabItemId item) => composition.Shows(item, TabRef.History);
+    /// <summary>
+    /// A card draws only when the reader placed it on the Log tab and did not switch it off.
+    /// Checking the switch alone left removed cards visible; PlanPage gates the same way.
+    /// </summary>
+    private bool Composed(TabItemId item) => LogCompositionPlan.IsComposed(composition, item);
 
     private static FormatPolicy CreateFormat() =>
         new(LocaleCatalog.Resolve(CultureInfo.CurrentUICulture.Name));

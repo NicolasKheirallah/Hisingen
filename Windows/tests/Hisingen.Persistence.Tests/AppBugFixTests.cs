@@ -171,15 +171,32 @@ public sealed class AppBugFixTests
 
     private static string AppSource(string relativePath)
     {
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory);
-             directory is not null;
-             directory = directory.Parent)
+        if (Environment.GetEnvironmentVariable("HISINGEN_REPO_ROOT") is { Length: > 0 } root)
         {
-            var candidate = Path.Combine(
-                directory.FullName, "Windows", "src", "Hisingen.App", relativePath);
-            if (File.Exists(candidate))
+            var rooted = Path.Combine(root, "Windows", "src", "Hisingen.App", relativePath);
+            if (File.Exists(rooted))
             {
-                return File.ReadAllText(candidate);
+                return File.ReadAllText(rooted);
+            }
+        }
+
+        var roots = new List<string?>
+        {
+            Environment.GetEnvironmentVariable("HISINGEN_REPO_ROOT"),
+            AppContext.BaseDirectory
+        };
+        foreach (var searchRoot in roots.Where(candidate => !string.IsNullOrWhiteSpace(candidate)))
+        {
+            for (var directory = new DirectoryInfo(searchRoot!);
+                 directory is not null;
+                 directory = directory.Parent)
+            {
+                var candidate = Path.Combine(
+                    directory.FullName, "Windows", "src", "Hisingen.App", relativePath);
+                if (File.Exists(candidate))
+                {
+                    return File.ReadAllText(candidate);
+                }
             }
         }
 

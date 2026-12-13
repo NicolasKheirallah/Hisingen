@@ -45,9 +45,30 @@ public sealed partial class MainWindow
 
     private void OnSettingsPreferencesChanged()
     {
+        var settingsShowing = PageHost.Content is SettingsPage;
         ApplyAppearancePreference();
         ApplyTheme();
         ReloadTabComposition();
+        if (settingsShowing && PageHost.Content is not SettingsPage && settingsPage is not null)
+        {
+            // Applying a preference (Appearance above all) must not carry the reader out
+            // of Settings. If the theme re-apply or the tab-bar rebuild swapped the hosted
+            // surface, put the same SettingsPage back with no tab selected, exactly as
+            // SelectSettings leaves it; the page instance keeps its selected destination.
+            suppressTabSelection = true;
+            try
+            {
+                MainTabs.SelectedItem = null;
+            }
+            finally
+            {
+                suppressTabSelection = false;
+            }
+
+            PageHost.Content = settingsPage;
+            SettingsUnderline.Opacity = 1;
+        }
+
         SettingsChanged?.Invoke();
     }
 
@@ -74,6 +95,7 @@ public sealed partial class MainWindow
         HomeAssistantSessionHost? HomeAssistant = null,
         DiagnosticsSnapshot? DiagnosticsSnapshot = null,
         Func<IReadOnlyList<HotkeyApplyResult>>? ApplyHotkeys = null,
+        Func<IReadOnlyList<string>>? ReadDatabaseStatistics = null,
         bool UpdateCheckAvailable = false);
 
     internal void AttachSettingsServices(SettingsHostServices services)
@@ -121,7 +143,7 @@ public sealed partial class MainWindow
         if (Application.Current is App app)
         {
             context.ApplyGarageVisibility = app.ApplyGarageVisibility;
-            context.RefreshEnergyPrices = () => _ = app.RefreshEnergySettingsAsync();
+            context.RefreshEnergyPrices = () => AsyncFaults.FireAndForget("refresh-energy-settings", () => app.RefreshEnergySettingsAsync());
             context.ApplyGaragePreferences = () =>
             {
                 ApplyTheme();
@@ -130,15 +152,81 @@ public sealed partial class MainWindow
             context.ReadRemoteStatus = app.ReadSettingsRemoteStatus;
             context.ReadVehicleCapabilities = app.ReadVehicleCapabilities;
             context.ReadAccountHealth = app.ReadSettingsAccountHealth;
+            context.AutomationReadiness = app.AutomationReadiness;
         }
         context.AutomationRules = services.AutomationRules;
         context.DatabaseStatistics = services.DatabaseStatistics;
+        context.DatabaseStatisticsSource = services.ReadDatabaseStatistics;
         context.ApiLogEntries = services.ApiLogEntries;
         context.HomeAssistant = services.HomeAssistant;
         settingsPage.DiagnosticsSnapshot = services.DiagnosticsSnapshot;
         settingsPage.ApplyHotkeys = services.ApplyHotkeys;
         context.UpdateCheckAvailable = services.UpdateCheckAvailable;
+        ParkFocusBeforeSettingsRebuild();
         settingsPage.RefreshServices();
+    }
+
+    /// <summary>A present arrived since Settings last rebuilt, so its host readings may be old.</summary>
+    private bool settingsReadingsStale;
+
+    /// <summary>
+    /// Whether the host context differs from what the page already shows. Both values are
+    /// dependency properties that rebuild the whole destination panel when assigned, and a
+    /// present supplies a new feature set every time.
+    /// </summary>
+    internal static bool SettingsContextChanged(
+        bool shownSignedIn, IReadOnlySet<string> shownFeatures, bool signedIn, IReadOnlySet<string> features) =>
+        shownSignedIn != signedIn || !shownFeatures.SetEquals(features);
+
+    private void ApplySettingsContext(
+        SettingsPage settings, bool signedIn, IReadOnlySet<string> features, bool carChanged)
+    {
+        var changed = SettingsContextChanged(settings.SignedIn, settings.EnabledFeatures, signedIn, features);
+        if (!changed && !carChanged)
+        {
+            // Rebuilding under the reader removes the focused control, and WinUI then moves
+            // focus to the first tab, which selects it and leaves Settings for Now.
+            settingsReadingsStale = true;
+            return;
+        }
+
+        ParkFocusBeforeSettingsRebuild();
+        settingsReadingsStale = false;
+        if (changed)
+        {
+            settings.SignedIn = signedIn;
+            settings.EnabledFeatures = features;
+        }
+        else
+        {
+            settings.RefreshServices();
+        }
+    }
+
+    /// <summary>Keeps focus off the tab strip when a rebuild is about to remove the focused control.</summary>
+    private void ParkFocusBeforeSettingsRebuild()
+    {
+        if (PageHost.Content is not SettingsPage page || RootPanel.XamlRoot is not { } root)
+        {
+            return;
+        }
+
+        for (var element = FocusManager.GetFocusedElement(root) as DependencyObject;
+             element is not null;
+             element = VisualTreeHelper.GetParent(element))
+        {
+            // The search box and section picker survive a rebuild.
+            if (element is FrameworkElement { Name: "SearchBox" or "CompactDestinationPicker" })
+            {
+                return;
+            }
+
+            if (ReferenceEquals(element, page))
+            {
+                SettingsButton.Focus(FocusState.Programmatic);
+                return;
+            }
+        }
     }
 
     internal void RefreshSettingsRemoteStatus() => settingsPage?.RefreshRemoteStatus();
@@ -244,7 +332,7 @@ public sealed partial class MainWindow
         settingsPage.BackupActionRequested += async (_, args) =>
         {
             var result = await InvokeOrDefault(
-                () => settingsServices?.OnBackupAction?.Invoke(args), Unavailable("Local data backup"));
+                () => settingsServices?.OnBackupAction?.Invoke(args), Unavailable(AppStrings.Get("Parity.LocalDataBackup", "Local data backup")));
             args.Completion?.TrySetResult(result);
         };
         settingsPage.HistoryExportRequested += async (_, args) =>

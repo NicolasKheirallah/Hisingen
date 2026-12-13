@@ -58,7 +58,10 @@ public sealed record HistoryChartSpec(
     double? MaxGapX = null,
     string? XAxisLabel = null,
     string? YAxisLabel = null,
-    bool Loading = false);
+    bool Loading = false,
+    double? YFloor = null,
+    double? YCeiling = null,
+    bool IntegerYAxis = false);
 
 /// <summary>
 /// A no-animation WinUI chart with grid, unit labels, legend, accessible summary/table text, and
@@ -78,8 +81,9 @@ public sealed class HistoryChart : Canvas
     private readonly Border callout = new();
     private readonly TextBlock calloutText = new();
     private readonly List<(HistoryChartSeries Series, HistoryChartPoint Point)> scrubPoints = new();
+    private double[] scrubXs = Array.Empty<double>();
     private IReadOnlyList<double> xTicks = Array.Empty<double>();
-    private double plotLeft;
+    private double plotLeft = LeftMargin;
     private double plotTop;
     private double plotWidth;
     private double plotHeight;
@@ -96,10 +100,17 @@ public sealed class HistoryChart : Canvas
         MinWidth = 220;
         HorizontalAlignment = HorizontalAlignment.Stretch;
         IsTabStop = true;
+        // A Canvas with no background is hit-tested only where its children are drawn, so
+        // hover used to die between lines/markers and only worked exactly on the ink. A
+        // transparent background makes the whole plot area receive pointer events.
+        Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
         PointerMoved += OnPointerMoved;
         PointerPressed += OnPointerPressed;
         PointerExited += OnPointerExited;
+        PointerCanceled += OnPointerExited;
         KeyDown += OnKeyDown;
+        GotFocus += OnGotFocus;
+        LostFocus += (_, _) => HideCursor();
         SizeChanged += (_, args) => Draw(args.NewSize.Width, args.NewSize.Height);
         cursor.IsHitTestVisible = false;
         callout.IsHitTestVisible = false;
@@ -125,6 +136,14 @@ public sealed class HistoryChart : Canvas
         {
             Draw(ActualWidth, Height);
         }
+        else
+        {
+            // No layout yet: drop any cursor/readout left over from the previous spec.
+            ResetCursor();
+            scrubPoints.Clear();
+            scrubXs = Array.Empty<double>();
+            hasPlot = false;
+        }
     }
 
     protected override Size MeasureOverride(Size availableSize)
@@ -140,10 +159,15 @@ public sealed class HistoryChart : Canvas
         ResetCursor();
         hasPlot = false;
         scrubPoints.Clear();
+        scrubXs = Array.Empty<double>();
         plotLeft = LeftMargin;
         plotTop = TopMargin;
         plotWidth = Math.Max(1, width - LeftMargin - RightMargin);
         plotHeight = Math.Max(1, height - TopMargin - BottomMargin);
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
 
         if (spec is { Loading: true })
         {
@@ -177,9 +201,16 @@ public sealed class HistoryChart : Canvas
         var yScale = HistoryChartRendering.Scale(
             points.Select(point => point.Y),
             includeZero: spec.Kind == HistoryChartKind.Bars,
-            targetIntervals: plotHeight < 100 ? 3 : 4);
+            targetIntervals: plotHeight < 100 ? 3 : 4,
+            floor: spec.YFloor,
+            ceiling: spec.YCeiling,
+            integerSteps: spec.IntegerYAxis);
         minY = yScale.Minimum;
         maxY = yScale.Maximum;
+        // Wide labels (1 234 kWh) widen the gutter instead of being cut with an ellipsis.
+        plotLeft = Math.Clamp(
+            MeasureYLabels(yScale.Ticks) + 14, LeftMargin, Math.Max(LeftMargin, Math.Min(120, width * 0.4)));
+        plotWidth = Math.Max(1, width - plotLeft - RightMargin);
         xTicks = HistoryChartRendering.XTicks(points.Select(point => point.X), width < 440 ? 3 : 5);
         hasPlot = true;
         IsTabStop = true;
@@ -215,6 +246,35 @@ public sealed class HistoryChart : Canvas
             var x = left.Point.X.CompareTo(right.Point.X);
             return x != 0 ? x : StringComparer.Ordinal.Compare(left.Series.Title, right.Series.Title);
         });
+        scrubXs = scrubPoints.Select(entry => entry.Point.X).ToArray();
+    }
+
+    private double MeasureYLabels(IReadOnlyList<double> ticks)
+    {
+        var widest = 0d;
+        foreach (var text in AxisTexts(ticks))
+        {
+            var probe = new TextBlock { Text = text, FontSize = 10, MaxLines = 1 };
+            probe.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            widest = Math.Max(widest, probe.DesiredSize.Width);
+        }
+
+        return widest;
+    }
+
+    private IReadOnlyList<string> AxisTexts(IReadOnlyList<double> ticks) =>
+        HistoryChartRendering.TrimZeroDecimals(
+            ticks.Select(value => spec!.FormatY(value)).ToArray(),
+            System.Globalization.CultureInfo.CurrentCulture.NumberFormat.NumberDecimalSeparator);
+
+    private void OnGotFocus(object sender, RoutedEventArgs args)
+    {
+        // Keyboard focus has no visual of its own on a Canvas, so land on the latest reading:
+        // the cursor and readout show where the chart is focused and what it holds.
+        if (FocusState == FocusState.Keyboard && hasPlot && scrubIndex < 0 && scrubPoints.Count > 0)
+        {
+            Scrub(scrubPoints.Count - 1);
+        }
     }
 
     private void DrawState(string text)
@@ -250,9 +310,27 @@ public sealed class HistoryChart : Canvas
                 continue;
             }
 
+            if (to - from < 3)
+            {
+                // A marker (a software change) is a sliver of pale wash: draw it as a muted rule
+                // so it stays visible against the canvas.
+                var marker = (from + to) / 2;
+                Children.Add(new Line
+                {
+                    X1 = marker,
+                    X2 = marker,
+                    Y1 = plotTop,
+                    Y2 = plotTop + plotHeight,
+                    Stroke = Brush("HisingenMutedBrush"),
+                    StrokeThickness = 1.5,
+                    StrokeDashArray = HistoryChartRendering.DoubleCollectionFrom(new[] { 3d, 2d })
+                });
+                continue;
+            }
+
             var shade = new Rectangle
             {
-                Width = Math.Max(1, to - from),
+                Width = to - from,
                 Height = plotHeight,
                 Fill = Brush("HisingenLiveWashBrush"),
                 Opacity = 0.72
@@ -265,12 +343,19 @@ public sealed class HistoryChart : Canvas
 
     private void DrawGrid(IReadOnlyList<double> ticks)
     {
-        foreach (var value in ticks)
+        var labelsToShow = new HashSet<int>(
+            HistoryChartRendering.LabelIndexesToShow(ticks.Select(Y).ToArray()));
+        var axisTexts = AxisTexts(ticks);
+        for (var index = 0; index < ticks.Count; index++)
         {
+            var value = ticks[index];
             var y = Y(value);
             var major = Math.Abs(value) < minY - 1 ? false : Math.Abs(value) < 1e-12;
             AddRule(plotLeft, y, plotLeft + plotWidth, y, major ? 1.25 : 1, major ? 0.42 : 0.18);
-            AddYAxisLabel(spec!.FormatY(value), y);
+            if (labelsToShow.Contains(index))
+            {
+                AddYAxisLabel(axisTexts[index], y);
+            }
             var guide = plotTop + plotHeight * 0.5;
             if (Math.Abs(y - guide) < 1.5 || ticks.Count <= 4)
             {
@@ -410,15 +495,27 @@ public sealed class HistoryChart : Canvas
     {
         if (xTicks.Count > 0)
         {
-            for (var index = 0; index < xTicks.Count; index++)
+            // Ticks sit on readings, which cluster: a label that would repeat its neighbour or
+            // crowd it is left out, and the gridline stays.
+            var texts = xTicks.Select(value => spec!.FormatX(value)).ToArray();
+            var positions = xTicks.Select(X).ToArray();
+            var shown = HistoryChartRendering.VisibleAxisLabels(positions, texts, 64);
+            var spacing = double.PositiveInfinity;
+            for (var index = 1; index < shown.Count; index++)
             {
-                var value = xTicks[index];
+                spacing = Math.Min(spacing, Math.Abs(positions[shown[index]] - positions[shown[index - 1]]));
+            }
+
+            var labelWidth = double.IsInfinity(spacing) ? 94 : Math.Clamp(spacing - 4, 32, 94);
+            foreach (var index in shown)
+            {
                 AddXLabel(
-                    spec!.FormatX(value),
+                    texts[index],
                     index == 0 ? TextAlignment.Left : index == xTicks.Count - 1
                         ? TextAlignment.Right
                         : TextAlignment.Center,
-                    X(value));
+                    positions[index],
+                    labelWidth);
             }
         }
     }
@@ -513,7 +610,7 @@ public sealed class HistoryChart : Canvas
             Foreground = Brush("HisingenMutedBrush"),
             TextAlignment = TextAlignment.Right,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            Width = LeftMargin - 9,
+            Width = plotLeft - 9,
             MaxLines = 1
         };
         Canvas.SetLeft(label, 0);
@@ -521,9 +618,8 @@ public sealed class HistoryChart : Canvas
         Children.Add(label);
     }
 
-    private void AddXLabel(string text, TextAlignment alignment, double x)
+    private void AddXLabel(string text, TextAlignment alignment, double x, double width)
     {
-        const double width = 94;
         var left = alignment switch
         {
             TextAlignment.Left => x,
@@ -540,7 +636,7 @@ public sealed class HistoryChart : Canvas
             MaxLines = 1,
             Width = width
         };
-        Canvas.SetLeft(label, Math.Clamp(left, plotLeft, plotLeft + plotWidth - width));
+        Canvas.SetLeft(label, Math.Clamp(left, plotLeft, Math.Max(plotLeft, plotLeft + plotWidth - width)));
         Canvas.SetTop(label, plotTop + plotHeight + 5);
         Children.Add(label);
     }
@@ -579,6 +675,13 @@ public sealed class HistoryChart : Canvas
 
     private void OnPointerExited(object sender, PointerRoutedEventArgs args)
     {
+        // A tap lifts the finger straight into PointerExited; keep the readout it just opened
+        // until focus moves elsewhere.
+        if (args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch)
+        {
+            return;
+        }
+
         HideCursor();
     }
 
@@ -589,11 +692,15 @@ public sealed class HistoryChart : Canvas
             return;
         }
 
+        var from = scrubIndex < 0 ? -1 : scrubIndex;
         var next = args.Key switch
         {
-            VirtualKey.Left => Math.Max(0, (scrubIndex < 0 ? scrubPoints.Count : scrubIndex) - 1),
-            VirtualKey.Right => Math.Min(scrubPoints.Count - 1,
-                (scrubIndex < 0 ? -1 : scrubIndex) + 1),
+            VirtualKey.Left or VirtualKey.Up =>
+                Math.Max(0, (from < 0 ? scrubPoints.Count : from) - 1),
+            VirtualKey.Right or VirtualKey.Down =>
+                Math.Min(scrubPoints.Count - 1, from + 1),
+            VirtualKey.PageUp => Math.Max(0, (from < 0 ? scrubPoints.Count : from) - 10),
+            VirtualKey.PageDown => Math.Min(scrubPoints.Count - 1, (from < 0 ? -1 : from) + 10),
             VirtualKey.Home => 0,
             VirtualKey.End => scrubPoints.Count - 1,
             _ => -1
@@ -609,20 +716,30 @@ public sealed class HistoryChart : Canvas
 
     private void ScrubToX(double x)
     {
-        if (scrubPoints.Count == 0)
+        if (scrubPoints.Count == 0 || scrubXs.Length == 0)
         {
             return;
         }
 
-        var target = scrubPoints
-            .Select((entry, index) => (index, distance: Math.Abs(X(entry.Point.X) - x)))
-            .MinBy(entry => entry.distance);
-        Scrub(target.index);
+        // Position is in this element's DIP space (WinUI applies DPI/ancestor transforms), the
+        // same space the plot was drawn in. Clamping to the plot means every position inside
+        // the plot resolves to the nearest displayed point; no dead zones at the edges.
+        var targetX = HistoryChartRendering.DataValueForPosition(x, plotLeft, plotWidth, minX, maxX);
+        var index = HistoryChartRendering.NearestIndex(scrubXs, targetX);
+        if (index >= 0)
+        {
+            Scrub(index);
+        }
     }
 
     private void Scrub(int index)
     {
         if ((uint)index >= (uint)scrubPoints.Count || spec is null)
+        {
+            return;
+        }
+
+        if (index == scrubIndex && cursor.Visibility == Visibility.Visible)
         {
             return;
         }
@@ -642,10 +759,12 @@ public sealed class HistoryChart : Canvas
         var width = Math.Max(96, callout.DesiredSize.Width);
         Canvas.SetLeft(callout, Math.Clamp(
             atX - width / 2, plotLeft, Math.Max(plotLeft, plotLeft + plotWidth - width)));
+        var calloutTopMax = Math.Max(
+            plotTop + 4, plotTop + plotHeight - Math.Max(18, callout.DesiredSize.Height));
         Canvas.SetTop(callout, Math.Clamp(
             atY - callout.DesiredSize.Height - 7,
             plotTop + 4,
-            plotTop + plotHeight - Math.Max(18, callout.DesiredSize.Height)));
+            calloutTopMax));
         callout.Visibility = Visibility.Visible;
         AutomationProperties.SetItemStatus(
             this,
@@ -656,22 +775,50 @@ public sealed class HistoryChart : Canvas
 
     private string Readout((HistoryChartSeries Series, HistoryChartPoint Point) selected)
     {
-        var text = new StringBuilder();
-        if (selected.Point.Timestamp is { } timestamp)
+        // Every series plotted at this X belongs in the readout. Several series share an X
+        // (reported vs smoothed, four tyre pressures at one timestamp, the air-quality
+        // threshold at the ends); showing only the first sorted point hid the rest.
+        var (start, count) = HistoryChartRendering.EqualValueRange(scrubXs, scrubIndex);
+        if (count <= 1)
         {
-            text.Append(timestamp.ToString("g", System.Globalization.CultureInfo.CurrentCulture));
-        }
-        else
-        {
-            text.Append(spec!.FormatX(selected.Point.X));
+            return ReadoutOne(selected);
         }
 
+        // One entry per series at this X: duplicate points of the same series carrying the
+        // same value (replayed readings, shared buckets) must not repeat "Charge level: 62 %"
+        // a dozen times. Distinct series values are preserved by the dedupe key.
+        var entries = HistoryChartRendering.DistinctReadoutEntries(
+            Enumerable.Range(start, count).Select(index =>
+                (scrubPoints[index].Series.Title, spec!.FormatY(scrubPoints[index].Point.Y))));
+
+        var text = new StringBuilder();
+        text.Append(ReadoutPrefix(selected.Point));
+        for (var index = 0; index < entries.Count; index++)
+        {
+            text.Append(index == 0 ? " · " : "; ");
+            text.Append(entries[index].SeriesTitle);
+            text.Append(": ");
+            text.Append(entries[index].ValueText);
+        }
+
+        return text.ToString();
+    }
+
+    private string ReadoutOne((HistoryChartSeries Series, HistoryChartPoint Point) selected)
+    {
+        var text = new StringBuilder();
+        text.Append(ReadoutPrefix(selected.Point));
         text.Append(" · ");
         text.Append(selected.Series.Title);
         text.Append(": ");
         text.Append(spec!.FormatY(selected.Point.Y));
         return text.ToString();
     }
+
+    private string ReadoutPrefix(HistoryChartPoint point) =>
+        point.Timestamp is { } timestamp
+            ? HistoryChartRendering.ReadoutTime(timestamp)
+            : spec!.FormatX(point.X);
 
     private void HideCursor()
     {
@@ -707,16 +854,46 @@ public sealed class HistoryChart : Canvas
             this,
             JoinAccessible(
                 value.Description,
-                value.DataTableText,
+                RangeSummary(value),
+                HistoryChartRendering.TruncateTable(value.DataTableText),
                 Text("LogChartScrubHelp",
-                    "Use Left and Right arrows to inspect readings; Home and End jump to the edges.")));
+                    "Use Left, Right, PageUp and PageDown arrows to inspect readings; Home and End jump to the edges.")));
+    }
+
+    /// <summary>Series, period and value range for the accessibility descriptor (LOG-22).</summary>
+    private static string RangeSummary(HistoryChartSpec value)
+    {
+        var points = value.Series
+            .SelectMany(series => series.Points)
+            .Where(point => double.IsFinite(point.X) && double.IsFinite(point.Y))
+            .ToArray();
+        if (points.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        var titles = value.Series
+            .Where(series => series.Points.Count > 0 && !string.IsNullOrWhiteSpace(series.Title))
+            .Select(series => series.Title)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var minPoint = points.MinBy(point => point.Y)!;
+        var maxPoint = points.MaxBy(point => point.Y)!;
+        return string.Format(
+            System.Globalization.CultureInfo.CurrentCulture,
+            Text("LogChartRangeSummary", "{0}. {1} to {2}. {3} to {4}."),
+            string.Join(", ", titles),
+            value.FormatX(points.Min(point => point.X)),
+            value.FormatX(points.Max(point => point.X)),
+            value.FormatY(minPoint.Y),
+            value.FormatY(maxPoint.Y));
     }
 
     private double X(double value) =>
-        plotLeft + (value - minX) / (maxX - minX) * plotWidth;
+        plotLeft + Math.Clamp((value - minX) / (maxX - minX), -0.05, 1.05) * plotWidth;
 
     private double Y(double value) =>
-        plotTop + plotHeight - (value - minY) / (maxY - minY) * plotHeight;
+        plotTop + plotHeight - Math.Clamp((value - minY) / (maxY - minY), -0.05, 1.05) * plotHeight;
 
     private static bool HasData(HistoryChartSpec? value) =>
         value is { Loading: false }

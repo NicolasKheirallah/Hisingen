@@ -1,1 +1,0 @@
-- **Now shows changes since your previous visit.** Expand Since last visit to compare battery level, range, charging and warnings for the same vehicle. Comparisons stay in memory and disappear when you erase the vehicle.

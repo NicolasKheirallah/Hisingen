@@ -83,14 +83,15 @@ public sealed partial class App
             if (scope.Provider != PolestarProvider.ProviderName || session?.SelectedScope() != scope
                 || polestarProvider is not { } provider || polestarCommandClient is not { } client
                 || !TryGetPreference(PreferenceKeys.RemoteControlsConsent, false)
-                || !provider.HasCommandGrant(scope.AccountId)
                 || (polestarCommandCapabilities is { } cached && cached.Scope == scope
                     && !cached.IsRefreshDue(DateTimeOffset.UtcNow)))
             {
                 return false;
             }
 
-            var tokens = await provider.CommandTokensAsync(scope.AccountId, true, token).ConfigureAwait(false);
+            var tokens = await provider.CommandTokensAsync(
+                    scope.AccountId, provider.HasCommandGrant(scope.AccountId), token)
+                .ConfigureAwait(false);
             var profile = await client.ReadCommandProfileAsync(
                     scope.Vin, tokens.AccessToken, tokens.CommandToken, token)
                 .ConfigureAwait(false);
@@ -139,10 +140,11 @@ public sealed partial class App
         try
         {
             commands.Select(scope.Provider, scope.AccountId, scope.Vin);
-            var authorized = consent
-                && scope.Provider == ProviderRegistry.PolestarProviderName
-                && polestarProvider?.HasCommandGrant(scope.AccountId) == true;
-            var supported = consent && (authorized || scope.Provider == ProviderRegistry.VolvoProviderName)
+            // The grant matrix is per command: a Polestar charging, timer or OTA control only
+            // needs the ordinary read grant, so the command-client authorization must not hide it.
+            var supported = consent
+                && (scope.Provider == ProviderRegistry.PolestarProviderName
+                    || scope.Provider == ProviderRegistry.VolvoProviderName)
                 ? CommandCapabilitiesFor(scope) : NoPolestarCapabilities;
             commands.SetCapabilities(scope, supported.Select(command => command.ToString()));
         }

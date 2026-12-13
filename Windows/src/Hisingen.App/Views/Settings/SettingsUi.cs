@@ -1,3 +1,4 @@
+using Hisingen.App.Platform;
 using Hisingen.Domain;
 using Hisingen.Persistence.Preferences;
 using Microsoft.UI.Xaml;
@@ -92,6 +93,51 @@ internal static class SettingsUi
         return grid;
     }
 
+    /// <summary>A full-width label and explanation for a row that has no control on the right.</summary>
+    public static Grid Explained(string label, string note)
+    {
+        var text = new StackPanel { Spacing = 2 };
+        text.Children.Add(Label(label));
+        text.Children.Add(Label(note, "HisLabelTextStyle", muted: true));
+        var grid = new Grid();
+        grid.Children.Add(text);
+        return grid;
+    }
+
+    /// <summary>
+    /// Asks before an action that removes something. Cancel is the default, so Enter and Escape
+    /// both keep it. A dialog that cannot open counts as a refusal.
+    /// </summary>
+    public static async Task<bool> ConfirmAsync(XamlRoot? root, string title, string body, string confirm)
+    {
+        if (root is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = root,
+                PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+                CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
+                Title = title,
+                Content = Label(body),
+                PrimaryButtonText = confirm,
+                CloseButtonText = Loc("Settings.Common.Cancel", "Cancel"),
+                DefaultButton = ContentDialogButton.Close
+            };
+            DialogTheme.Apply(dialog);
+            return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        }
+        catch (Exception exception)
+        {
+            Platform.StartupLog.Write("settings-confirm-dialog", exception);
+            return false;
+        }
+    }
+
     public static StackPanel Stack(params UIElement[] children)
     {
         var panel = new StackPanel { Spacing = 6 };
@@ -183,10 +229,50 @@ internal static class SettingsUi
         return (field, error);
     }
 
-    public static bool TryDecimal(string? text, out double value) =>
-        double.TryParse(text?.Trim(), System.Globalization.NumberStyles.Number,
-            System.Globalization.CultureInfo.CurrentCulture, out value)
-        && double.IsFinite(value);
+    /// <summary>
+    /// Reads a typed decimal. A dot is accepted as the decimal mark even where the culture groups
+    /// thousands with a dot, so "1.5" is never read as 15; grouping is accepted only when the
+    /// culture's decimal and group marks differ and the plain forms did not parse.
+    /// </summary>
+    public static bool TryDecimal(string? text, out double value)
+    {
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        var trimmed = text?.Trim();
+        value = 0;
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return false;
+        }
+
+        // "." and "," are each either the culture's decimal mark or the other one. The other one
+        // is a thousands separator only when the digits are grouped in threes; a lone one that is
+        // not grouped that way is read as a decimal mark ("1.5" in de-DE, "1,5" in en-US).
+        var format = culture.NumberFormat;
+        var decimalMark = format.NumberDecimalSeparator;
+        var other = decimalMark == "," ? "." : ",";
+        if (trimmed.Contains(other, StringComparison.Ordinal))
+        {
+            var grouped = format.NumberGroupSeparator == other
+                && System.Text.RegularExpressions.Regex.IsMatch(
+                    trimmed,
+                    @"^[+-]?[1-9][0-9]{0,2}(" + System.Text.RegularExpressions.Regex.Escape(other)
+                        + @"[0-9]{3})+(" + System.Text.RegularExpressions.Regex.Escape(decimalMark) + @"[0-9]*)?$");
+            if (!grouped)
+            {
+                if (trimmed.Contains(decimalMark, StringComparison.Ordinal)
+                    || trimmed.IndexOf(other, StringComparison.Ordinal)
+                        != trimmed.LastIndexOf(other, StringComparison.Ordinal))
+                {
+                    return false;
+                }
+
+                trimmed = trimmed.Replace(other, decimalMark, StringComparison.Ordinal);
+            }
+        }
+
+        return double.TryParse(trimmed, System.Globalization.NumberStyles.Number, culture, out value)
+            && double.IsFinite(value);
+    }
 
     public static string Format(double value) =>
         value.ToString("0.##", System.Globalization.CultureInfo.CurrentCulture);

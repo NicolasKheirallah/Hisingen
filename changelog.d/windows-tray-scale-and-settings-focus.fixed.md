@@ -1,0 +1,1 @@
+- **The Windows tray icon and Settings keep up with changes while they are open.** The tray icon is reloaded at the right size when the display scale changes, and a diagnostics update in Settings keeps keyboard focus and the typed log filter instead of moving focus to a tab.

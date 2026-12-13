@@ -6,14 +6,27 @@ namespace Hisingen.App.Views;
 
 public sealed partial class LogPage
 {
+    private double? referenceCapacityKwh;
+
     /// <summary>
     /// Overlays the stored families and reader-owned trip facts onto the context the shell
     /// supplied. The Vin gate keeps a supplement read for one car from appearing under another.
     /// </summary>
     private void ApplySupplement(LogHistorySupplement? value)
     {
-        if (value is null || context.Vin is null
-            || !string.Equals(value.Vin, context.Vin, StringComparison.OrdinalIgnoreCase))
+        if (value is null)
+        {
+            return;
+        }
+
+        // The supplement is built for the selected scope in the same read that supplies the
+        // context VIN, so a missing context VIN adopts the supplement's. A different car's
+        // supplement is still refused outright.
+        if (string.IsNullOrWhiteSpace(context.Vin))
+        {
+            context.Vin = value.Vin;
+        }
+        else if (!string.Equals(value.Vin, context.Vin, StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
@@ -50,10 +63,45 @@ public sealed partial class LogPage
             context.Maintenance = value.Maintenance;
         }
 
+        if (value.ReferenceCapacityKwh is { } reference)
+        {
+            referenceCapacityKwh = reference;
+        }
+
         if (value.Coverage is { } coverage)
         {
             context.Coverage = coverage;
             context.DataConfidenceNote ??= coverage.ConfidenceNote;
+        }
+
+        if (context.AirQualityReadings.Count == 0)
+        {
+            context.AirQualityReadings = value.AirQuality ?? [];
+        }
+
+        if (context.TyrePressureReadings.Count == 0)
+        {
+            context.TyrePressureReadings = value.TyrePressures ?? [];
+        }
+
+        if (context.BatteryLevels.Count == 0)
+        {
+            context.BatteryLevels = value.BatteryLevels ?? [];
+        }
+
+        if (context.SoftwareChanges.Count == 0)
+        {
+            context.SoftwareChanges = value.SoftwareChanges ?? [];
+        }
+
+        if (context.SavedLocations.Count == 0)
+        {
+            context.SavedLocations = value.SavedLocations ?? [];
+        }
+
+        if (context.EnergyBreakdowns.Count == 0)
+        {
+            context.EnergyBreakdowns = value.EnergyBreakdowns ?? [];
         }
     }
 

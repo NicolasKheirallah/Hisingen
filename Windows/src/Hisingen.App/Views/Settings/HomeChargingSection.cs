@@ -3,11 +3,13 @@ using Hisingen.Domain;
 using Hisingen.Persistence.Energy;
 using Hisingen.Persistence.Preferences;
 using Hisingen.Persistence.Security;
+using Hisingen.Persistence.Storage;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 
+using Hisingen.App.Platform;
 namespace Hisingen.App.Views.Settings;
 
 /// <summary>
@@ -33,6 +35,11 @@ internal sealed class HomeChargingSection
     private readonly Button erase;
     private readonly List<Button> actions = [];
     private bool actionPending;
+    // Unsaved account/username text per direct source, so switching vendor never carries
+    // one vendor's typed account id into another vendor's save.
+    private readonly Dictionary<string, (string Account, string Username)> directDrafts = new(StringComparer.Ordinal);
+    private string? directDraftSource;
+
     private readonly List<(string Label, Func<HomeChargerEntityMap, string?> Get,
         Action<HomeChargerEntityMap, string?> Set)> fields = EntityFields();
     private readonly Dictionary<string, ComboBox> entityChoices = new(StringComparer.Ordinal);
@@ -110,33 +117,33 @@ internal sealed class HomeChargingSection
         var connect = SettingsUi.Button(
             SettingsUi.Loc("Settings.HomeCharging.Connect", "Connect…"),
             SettingsUi.Loc("Settings.HomeCharging.ConnectHelp", "Validate the address and token, then discover chargers."));
-        connect.Click += (_, _) => _ = SendConnectAsync(forceStoredToken: false);
+        connect.Click += (_, _) => AsyncFaults.FireAndForget("send-connect", () => SendConnectAsync(forceStoredToken: false));
 
         reconnect = SettingsUi.Button(
             SettingsUi.Loc("Settings.HomeCharging.Reconnect", "Reconnect with saved token…"),
             SettingsUi.Loc("Settings.HomeCharging.ReconnectHelp", "Use the token already in protected storage."));
-        reconnect.Click += (_, _) => _ = SendConnectAsync(forceStoredToken: true);
+        reconnect.Click += (_, _) => AsyncFaults.FireAndForget("send-connect", () => SendConnectAsync(forceStoredToken: true));
 
         discover = SettingsUi.Button(
             SettingsUi.Loc("Settings.HomeCharging.Discover", "Refresh discovery…"),
             SettingsUi.Loc("Settings.HomeCharging.DiscoverHelp", "Ask the configured session for its charger list."));
-        discover.Click += (_, _) => _ = SendHomeAsync(SettingsHomeAssistantAction.RefreshDiscovery);
+        discover.Click += (_, _) => AsyncFaults.FireAndForget("send-home", () => SendHomeAsync(SettingsHomeAssistantAction.RefreshDiscovery));
 
         pair = SettingsUi.Button(
             SettingsUi.Loc("Settings.HomeCharging.Pair", "Pair charger…"),
             SettingsUi.Loc("Settings.HomeCharging.PairHelp", "Save the selected entity mapping for this charger."));
-        pair.Click += (_, _) => _ = Pair();
+        pair.Click += (_, _) => AsyncFaults.FireAndForget("send-pair", Pair);
 
         erase = SettingsUi.Button(
             SettingsUi.Loc("Settings.HomeCharging.Erase", "Erase connection…"),
             SettingsUi.Loc("Settings.HomeCharging.EraseHelp", "Remove the stored token and paired session."));
-        erase.Click += async (_, _) =>
+        erase.Click += (_, _) => AsyncFaults.FireAndForget("send-erase", async () =>
         {
             if (await ConfirmEraseAsync())
             {
                 await SendHomeAsync(SettingsHomeAssistantAction.Erase);
             }
-        };
+        });
 
         actions.AddRange(new[] { connect, reconnect, discover, pair, erase });
         var actionPanel = new NowWrapPanel();
@@ -316,9 +323,25 @@ internal sealed class HomeChargingSection
     {
         directForm.Children.Clear();
         var source = SettingsUi.Selected<string>(directSource) ?? "easee";
-        if (directAccount.Text.Length == 0)
+        if (!string.Equals(directDraftSource, source, StringComparison.Ordinal))
         {
-            directAccount.Text = preferences.Get(SettingsParityPreferences.DirectChargerAccount(source));
+            if (directDraftSource is not null)
+            {
+                directDrafts[directDraftSource] = (directAccount.Text, directUsername.Text);
+            }
+
+            if (directDrafts.TryGetValue(source, out var draft))
+            {
+                directAccount.Text = draft.Account;
+                directUsername.Text = draft.Username;
+            }
+            else
+            {
+                directAccount.Text = preferences.Get(SettingsParityPreferences.DirectChargerAccount(source));
+                directUsername.Text = string.Empty;
+            }
+
+            directDraftSource = source;
         }
 
         directForm.Children.Add(SettingsUi.Row(
@@ -512,11 +535,10 @@ internal sealed class HomeChargingSection
     {
         try
         {
-            var directory = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Hisingen", "Credentials");
+            var directory = AppDataDirectory.Combine("Credentials");
             Directory.CreateDirectory(directory);
-            return new DpapiCredentialStore(directory);
+            return new DpapiCredentialStore(directory,
+                report: exception => StartupLog.Write("credential-store", exception));
         }
         catch (Exception)
         {
@@ -531,6 +553,8 @@ internal sealed class HomeChargingSection
             var dialog = new ContentDialog
             {
                 XamlRoot = directStatus.XamlRoot,
+                PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+                CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
                 Title = SettingsUi.Loc(
                     "Settings.HomeCharging.DirectDisconnectTitle", "Remove charger account?"),
                 Content = SettingsUi.Label(SettingsUi.Loc(
@@ -541,6 +565,7 @@ internal sealed class HomeChargingSection
                 CloseButtonText = SettingsUi.Loc("Settings.Common.Cancel", "Cancel"),
                 DefaultButton = ContentDialogButton.Close
             };
+            DialogTheme.Apply(dialog);
             return await dialog.ShowAsync() == ContentDialogResult.Primary;
         }
         catch (Exception)
@@ -758,6 +783,8 @@ internal sealed class HomeChargingSection
             var dialog = new ContentDialog
             {
                 XamlRoot = status.XamlRoot,
+                PrimaryButtonStyle = (Style)Application.Current.Resources["HisPrimaryButtonStyle"],
+                CloseButtonStyle = (Style)Application.Current.Resources["HisOutlinedButtonStyle"],
                 Title = SettingsUi.Loc("Settings.HomeCharging.EraseTitle", "Erase Home Assistant?"),
                 Content = SettingsUi.Label(SettingsUi.Loc("Settings.HomeCharging.EraseBody",
                     "This removes the stored token and the paired session. The address is kept.")),
@@ -765,6 +792,7 @@ internal sealed class HomeChargingSection
                 CloseButtonText = SettingsUi.Loc("Settings.Common.Cancel", "Cancel"),
                 DefaultButton = ContentDialogButton.Close
             };
+            DialogTheme.Apply(dialog);
             return await dialog.ShowAsync() == ContentDialogResult.Primary;
         }
         catch (Exception)

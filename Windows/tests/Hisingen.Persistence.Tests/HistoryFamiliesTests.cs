@@ -90,6 +90,44 @@ public sealed class HistoryFamiliesTests
     }
 
     [TestMethod]
+    public void UnknownCableStateStaysUnknownInsteadOfParked()
+    {
+        var store = new VehicleHistoryStore(filePath);
+        store.Append(Vehicle, HistoryKind.BatteryLevel, Origin,
+            """{"batteryPercent":62}""");
+        store.Append(Vehicle, HistoryKind.BatteryLevel, Origin.AddMinutes(10),
+            """{"batteryPercent":61,"plugged":true}""");
+        store.Append(Vehicle, HistoryKind.BatteryLevel, Origin.AddMinutes(20),
+            """{"batteryPercent":60,"plugged":false}""");
+
+        var observations = HistoryFamilies.Read(store, Vehicle).Observations
+            .Where(item => item.Family == HistoryObservationFamily.BatteryLevel)
+            .OrderBy(item => item.At)
+            .ToArray();
+
+        Assert.HasCount(3, observations);
+        Assert.IsNull(observations[0].Note);
+        Assert.AreEqual("Cable connected", observations[1].Note);
+        Assert.AreEqual("Cable disconnected", observations[2].Note);
+    }
+
+    [TestMethod]
+    public void HealthWithoutAnOdometerNeverBecomesAZeroKilometreRecord()
+    {
+        var store = new VehicleHistoryStore(filePath);
+        store.Append(Vehicle, HistoryKind.Health, Origin,
+            """{"usableBatteryCapacityKwh":67.5}""");
+
+        var families = HistoryFamilies.Read(store, Vehicle, referenceCapacityKwh: 75);
+
+        Assert.IsEmpty(families.BatteryHealth);
+        Assert.IsTrue(families.Observations.Any(item =>
+            item.Family == HistoryObservationFamily.Health
+            && item.Title == "State of health"
+            && item.OdometerKm is null));
+    }
+
+    [TestMethod]
     public void CoverageNamesTheSpanAndThinSampling()
     {
         var store = new VehicleHistoryStore(filePath);
@@ -137,5 +175,38 @@ public sealed class HistoryFamiliesTests
         var completed = store.Read(Vehicle, HistoryKind.ChargingSession).Single().Payload;
         StringAssert.Contains(completed, "\"note\":\"Edited while charging\"");
         StringAssert.Contains(completed, "\"overstayFee\":7");
+    }
+
+    [TestMethod]
+    public void ImportedAirQualityFilterAndWarningClearStateDecode()
+    {
+        var store = new VehicleHistoryStore(filePath);
+        store.Append(Vehicle, HistoryKind.AirQuality, Origin,
+            "{\"airQualityIndex\":32,\"particulateMatter25\":6.5,"
+            + "\"particulateMatter10\":11,\"filterPercent\":80}");
+        store.Append(Vehicle, HistoryKind.Warning, Origin.AddHours(1),
+            "{\"warning\":\"washerFluid\",\"firstSeen\":\""
+            + Origin.AddHours(1).ToString("O")
+            + "\",\"clearedAt\":\"" + Origin.AddHours(2).ToString("O")
+            + "\",\"status\":\"cleared\",\"detail\":\"Top up washer fluid\","
+            + "\"isOpen\":false,\"active\":false}");
+        store.Append(Vehicle, HistoryKind.Warning, Origin.AddHours(3),
+            "{\"warning\":\"serviceWarning\",\"firstSeen\":\""
+            + Origin.AddHours(3).ToString("O") + "\",\"clearedAt\":null,"
+            + "\"status\":\"open\",\"isOpen\":true,\"active\":true}");
+
+        var families = HistoryFamilies.Read(store, Vehicle);
+
+        var air = families.Observations.Single(item =>
+            item.Family == HistoryObservationFamily.AirQuality);
+        StringAssert.Contains(air.Value, "Filter 80 %");
+        var cleared = families.Observations.Single(item =>
+            item.Family == HistoryObservationFamily.Warning && item.Title == "washerFluid");
+        Assert.AreEqual("Clear", cleared.Value);
+        StringAssert.Contains(cleared.Note, "Top up washer fluid");
+        StringAssert.Contains(cleared.Note, "Cleared");
+        var open = families.Observations.Single(item =>
+            item.Family == HistoryObservationFamily.Warning && item.Title == "serviceWarning");
+        Assert.AreEqual("Active", open.Value);
     }
 }

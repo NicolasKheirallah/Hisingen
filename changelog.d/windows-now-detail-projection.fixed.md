@@ -1,1 +1,0 @@
-- **Now no longer aborts its projection while rebuilding the detail-card layout.** The receipts slot now moves its container instead of a nested card, and the layout rebuild deduplicates and reattaches children in one pass. Controls, readings, Plan, Log and Car receive their updates again.

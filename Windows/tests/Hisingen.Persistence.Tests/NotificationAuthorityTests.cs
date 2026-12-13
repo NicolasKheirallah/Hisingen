@@ -35,7 +35,7 @@ public sealed class NotificationAuthorityTests
 
         // Swift d.bool: absent means off.
         Assert.IsFalse(policy.DailySummary);
-        Assert.IsFalse(policy.UsageConvenience);
+        Assert.IsFalse(policy.PlannerPricesPublished);
         Assert.IsFalse(policy.PriceThreshold);
         Assert.IsFalse(policy.QuietHours);
         Assert.IsFalse(policy.ShowWarningBadge);
@@ -51,7 +51,10 @@ public sealed class NotificationAuthorityTests
 
         foreach (var kind in Enum.GetValues<NotificationKind>())
         {
-            var expected = kind is not (NotificationKind.PriceAlert or NotificationKind.DailySummary);
+            var expected = kind is not (
+                NotificationKind.PriceAlert
+                or NotificationKind.DailySummary
+                or NotificationKind.PlannerPricesPublished);
             Assert.AreEqual(expected, policy.IsEnabled(kind), kind.ToString());
         }
 

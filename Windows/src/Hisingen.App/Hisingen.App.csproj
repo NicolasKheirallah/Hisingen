@@ -31,19 +31,42 @@
     <ProjectReference Include="../Hisingen.Persistence/Hisingen.Persistence.csproj" />
   </ItemGroup>
   <!--
-    The Polestar render-service key, embedded at build time from the POLESTAR_IMAGE_API_KEY
-    environment variable or the untracked .env.secrets at the repository root, as the macOS build
-    does. Fixture builds embed nothing. The key is never written into tracked source.
+    The Polestar render-service key and the Volvo client registration, embedded at build time
+    from environment variables or the untracked .env.secrets at the repository root, as the
+    macOS build does. Fixture builds embed nothing. The values are never written into tracked
+    source: they land only in the generated assembly-info file under obj/ and the built binary.
+    The Volvo set is embedded all-or-nothing, like the macOS placeholder when any value is
+    missing, so a partial registration can never half-configure sign-in.
   -->
   <PropertyGroup Condition="'$(HISINGEN_BUILD_CONFIGURATION)' != 'fixture'">
     <HisingenImageKey>$(POLESTAR_IMAGE_API_KEY)</HisingenImageKey>
+    <HisingenVolvoClientId>$(VOLVO_CLIENT_ID)</HisingenVolvoClientId>
+    <HisingenVolvoClientSecret>$(VOLVO_CLIENT_SECRET)</HisingenVolvoClientSecret>
+    <HisingenVolvoApiKey>$(VOLVO_VCC_API_KEY)</HisingenVolvoApiKey>
     <HisingenSecretsFile>$(MSBuildThisFileDirectory)../../../.env.secrets</HisingenSecretsFile>
     <HisingenImageKey Condition="'$(HisingenImageKey)' == '' And Exists('$(HisingenSecretsFile)')">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(HisingenSecretsFile)')), `(?&lt;=(?:^|\n)[ \t]*(?:export[ \t]+)?POLESTAR_IMAGE_API_KEY=[\x22\x27]?)[A-Za-z0-9_\-]+`).Value)</HisingenImageKey>
+    <HisingenVolvoClientId Condition="'$(HisingenVolvoClientId)' == '' And Exists('$(HisingenSecretsFile)')">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(HisingenSecretsFile)')), `(?&lt;=(?:^|\n)[ \t]*(?:export[ \t]+)?VOLVO_CLIENT_ID=[\x22\x27]?)[A-Za-z0-9_\-]+`).Value)</HisingenVolvoClientId>
+    <HisingenVolvoClientSecret Condition="'$(HisingenVolvoClientSecret)' == '' And Exists('$(HisingenSecretsFile)')">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(HisingenSecretsFile)')), `(?&lt;=(?:^|\n)[ \t]*(?:export[ \t]+)?VOLVO_CLIENT_SECRET=[\x22\x27]?)[A-Za-z0-9_\-]+`).Value)</HisingenVolvoClientSecret>
+    <HisingenVolvoApiKey Condition="'$(HisingenVolvoApiKey)' == '' And Exists('$(HisingenSecretsFile)')">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(HisingenSecretsFile)')), `(?&lt;=(?:^|\n)[ \t]*(?:export[ \t]+)?VOLVO_VCC_API_KEY=[\x22\x27]?)[A-Za-z0-9_\-]+`).Value)</HisingenVolvoApiKey>
   </PropertyGroup>
   <ItemGroup Condition="'$(HisingenImageKey)' != ''">
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>PolestarImageApiKey</_Parameter1>
       <_Parameter2>$(HisingenImageKey)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+  <ItemGroup Condition="'$(HisingenVolvoClientId)' != '' And '$(HisingenVolvoClientSecret)' != '' And '$(HisingenVolvoApiKey)' != ''">
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>VolvoClientId</_Parameter1>
+      <_Parameter2>$(HisingenVolvoClientId)</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>VolvoClientSecret</_Parameter1>
+      <_Parameter2>$(HisingenVolvoClientSecret)</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>VolvoVccApiKey</_Parameter1>
+      <_Parameter2>$(HisingenVolvoApiKey)</_Parameter2>
     </AssemblyAttribute>
   </ItemGroup>
 </Project>

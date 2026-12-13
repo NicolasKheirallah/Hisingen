@@ -264,7 +264,7 @@
       "hisingen.persistence": {
         "type": "Project",
         "dependencies": {
-          "Hisingen.Domain": "[3.1.1, )",
+          "Hisingen.Domain": "[3.1.3, )",
           "Microsoft.Data.Sqlite": "[11.0.0, )",
           "Microsoft.Extensions.Http": "[11.0.0, )"
         }

@@ -66,7 +66,7 @@ public sealed partial class App
                     var point = location!.Value;
                     rows.Add(TrayActionRow(
                         Localized("TrayMenuOpenParking", "Open parking location in Maps"),
-                        () => Enqueue(() => _ = OpenParkingInMapsAsync(point.Latitude, point.Longitude)),
+                        () => Enqueue(() => AsyncFaults.FireAndForget("open-parking-in-maps", () => OpenParkingInMapsAsync(point.Latitude, point.Longitude))),
                         Localized("TrayMenuOpenParkingHelp", "Opens the last reported parking position.")));
                     break;
                 case TrayIdentityAction.OpenHistory:

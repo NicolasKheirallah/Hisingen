@@ -142,6 +142,45 @@ public sealed class CompactReadoutProjectionTests
 
         Assert.AreEqual("312 km", readouts.Range.DisplayText);
         Assert.AreEqual("07:05", readouts.Departure.DisplayText);
+
+        var imperial = CompactReadoutProjection.Project(new CompactVehicleReading(
+            50d, DomainChargingState.Idle, 80d, null, RangeKm: 312.4,
+            DistanceUnit: DistanceUnit.Miles));
+        Assert.AreEqual("194 mi", imperial.Range.DisplayText);
+    }
+
+    [TestMethod]
+    public void LastKnownTimeIsWhenTheCarReportedNotWhenItWasChecked()
+    {
+        var reported = new DateTimeOffset(2026, 11, 30, 6, 0, 0, TimeSpan.Zero);
+        var checkedAt = reported.AddHours(5);
+        var readouts = CompactReadoutProjection.Project(new CompactVehicleReading(
+            50d, DomainChargingState.Idle, 80d, null, CheckedAt: checkedAt, IsStale: true,
+            Zone: PlusOne, ReportedAt: reported, Now: checkedAt));
+
+        Assert.AreEqual("07:00", readouts.CheckedAtClock);
+    }
+
+    [TestMethod]
+    public void LastKnownTimeCarriesTheDateWhenItIsNotToday()
+    {
+        var reported = new DateTimeOffset(2026, 11, 30, 6, 0, 0, TimeSpan.Zero);
+        var readouts = CompactReadoutProjection.Project(new CompactVehicleReading(
+            50d, DomainChargingState.Idle, 80d, null, IsCached: true,
+            Zone: PlusOne, ReportedAt: reported, Now: reported.AddDays(2)));
+
+        StringAssert.StartsWith(readouts.CheckedAtClock, "30 ");
+        StringAssert.EndsWith(readouts.CheckedAtClock, "07:00");
+    }
+
+    [TestMethod]
+    public void LastKnownTimeIsAbsentWhenTheCarGaveNone()
+    {
+        var readouts = CompactReadoutProjection.Project(new CompactVehicleReading(
+            50d, DomainChargingState.Idle, 80d, null,
+            CheckedAt: new DateTimeOffset(2026, 11, 30, 11, 0, 0, TimeSpan.Zero), IsCached: true));
+
+        Assert.IsNull(readouts.CheckedAtClock);
     }
 
     [TestMethod]
@@ -149,7 +188,7 @@ public sealed class CompactReadoutProjectionTests
     {
         var utcReading = new DateTimeOffset(2026, 11, 30, 18, 5, 0, TimeSpan.Zero);
         var twelve = CompactReadoutProjection.Project(new CompactVehicleReading(
-            50d, DomainChargingState.Idle, 80d, null, CheckedAt: utcReading, IsOffline: true,
+            50d, DomainChargingState.Idle, 80d, null, CheckedAt: utcReading, ReportedAt: utcReading, IsOffline: true,
             NextDeparture: utcReading, Clock: ClockCycle.TwelveHour, Zone: PlusOne));
         var twentyFour = CompactReadoutProjection.Project(new CompactVehicleReading(
             50d, DomainChargingState.Idle, 80d, null, CheckedAt: utcReading, NextDeparture: utcReading,
@@ -205,6 +244,44 @@ public sealed class CompactReadoutProjectionTests
         Assert.IsTrue(cached.IsLastKnown);
         Assert.IsFalse(cached.IsOffline);
         Assert.IsFalse(cached.IsLiveCharging);
+    }
+
+    [TestMethod]
+    public void StaleByAgeReadingIsLastKnownNeverLiveAndNamesReportedState()
+    {
+        var stale = CompactReadoutProjection.Project(new CompactVehicleReading(
+            50d, DomainChargingState.Charging, 80d, 11_000d, IsStale: true, CheckedAt: Checked,
+            MinutesToTarget: 30d, IsLocked: true, ClimateActive: false));
+
+        Assert.IsTrue(stale.IsStale);
+        Assert.IsTrue(stale.IsLastKnown);
+        Assert.IsFalse(stale.IsLiveCharging);
+        Assert.IsFalse(stale.Power.HasValue);
+        Assert.IsFalse(stale.Finish.HasValue);
+        Assert.AreEqual("Charging", stale.Charge.DisplayText);
+        Assert.AreEqual(CompactControlVerb.None, stale.LockVerb);
+        Assert.AreEqual(CompactControlVerb.None, stale.ClimateVerb);
+        Assert.AreEqual(CompactControlVerb.None, stale.ChargingVerb);
+    }
+
+    [TestMethod]
+    public void StaleSmartChargingNamesSmartChargingButIsNotLive()
+    {
+        var stale = CompactReadoutProjection.Project(new CompactVehicleReading(
+            50d, DomainChargingState.SmartCharging, 80d, 7_400d, IsStale: true));
+
+        Assert.IsFalse(stale.IsLiveCharging);
+        Assert.AreEqual("Smart charging", stale.Charge.DisplayText);
+    }
+
+    [TestMethod]
+    public void StaleChargingWithoutPowerStaysUnavailable()
+    {
+        var stale = CompactReadoutProjection.Project(new CompactVehicleReading(
+            50d, DomainChargingState.Charging, 80d, null, IsStale: true));
+
+        Assert.IsFalse(stale.IsLiveCharging);
+        Assert.IsFalse(stale.Charge.HasValue);
     }
 
     [TestMethod]

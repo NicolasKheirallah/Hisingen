@@ -319,6 +319,10 @@ public sealed class ShellViewModelTests
         // Below the threshold in either dimension is enough to reject a saved size.
         Assert.AreEqual(new ShellRect(410, 156, 1100, 720),
             ShellViewModel.ResolveInitialBounds(area, 96, new ShellRect(0, 0, 1200, 300)));
+        // A height in the old 480-559 gap was accepted here and clamped up by the window's
+        // enforced 560 minimum; the restore floor now rejects it up front.
+        Assert.AreEqual(new ShellRect(410, 156, 1100, 720),
+            ShellViewModel.ResolveInitialBounds(area, 96, new ShellRect(0, 0, 1200, 500)));
         Assert.AreEqual(new ShellRect(410, 156, 1100, 720),
             ShellViewModel.ResolveInitialBounds(area, 96, new ShellRect(0, 0, 500, 600)));
     }
@@ -343,7 +347,7 @@ public sealed class ShellViewModelTests
         Assert.AreEqual(new ShellRect(200, 200, 600, 400), bounds);
         Assert.AreEqual(ShellViewModel.MaximumWindowSize(area), (bounds.Width, bounds.Height));
         Assert.IsTrue(bounds.Width >= Math.Min(720, area.Width));
-        Assert.IsTrue(bounds.Height >= Math.Min(480, area.Height));
+        Assert.IsTrue(bounds.Height >= Math.Min(560, area.Height));
     }
 
     [TestMethod]
@@ -381,11 +385,15 @@ public sealed class ShellViewModelTests
     {
         Assert.AreEqual(660, ShellViewModel.FiveTabMinimumWidthDip);
         Assert.AreEqual(720, ShellViewModel.MinimumWindowWidthDip);
+        // 560 is the height the window enforces via MINMAXINFO (MainWindow.MinimumHeightDip);
+        // the restore floor must match it, or saved heights of 480-559 round-trip into an
+        // OS clamp on the first frame.
+        Assert.AreEqual(560, ShellViewModel.MinimumWindowHeightDip);
         Assert.AreEqual(1100, ShellViewModel.StandardWidthDip);
         Assert.AreEqual(1440, ShellViewModel.WideWidthDip);
 
-        Assert.AreEqual((720, 480), ShellViewModel.MinimumWindowSize(96));
-        Assert.AreEqual((1440, 960), ShellViewModel.MinimumWindowSize(192));
+        Assert.AreEqual((720, 560), ShellViewModel.MinimumWindowSize(96));
+        Assert.AreEqual((1440, 1120), ShellViewModel.MinimumWindowSize(192));
         Assert.AreEqual((1100, 720), ShellViewModel.PresetSize(ShellWindowPreset.Standard, 96));
         Assert.AreEqual((1440, 900), ShellViewModel.PresetSize(ShellWindowPreset.Wide, 96));
         Assert.AreEqual((420, 260), ShellViewModel.PresetSize(ShellWindowPreset.Compact, 96));

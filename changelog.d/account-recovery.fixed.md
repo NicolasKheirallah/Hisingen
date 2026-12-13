@@ -1,1 +1,0 @@
-- **Retry the sign-in method that failed.** First-run errors appear beside the attempted method. Settings removes repeated disconnected notices and Volvo flags an invalid VIN while you edit.

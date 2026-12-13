@@ -1,5 +1,9 @@
 # Windows port master plan
 
+> **10 Dec 2026:** commits `597055c0` and `d05ca896` complete the current P1/P2 wave and the
+> final live-review fixes. Use [WINDOWS-PARITY-STATUS.md](../../WINDOWS-PARITY-STATUS.md) for the
+> current per-row state and evidence; the phase checklist below retains the execution history.
+
 Full parity means every applicable macOS user-facing behavior and supported integration is available on Windows. A Windows equivalent must preserve the outcome, permissions, privacy and failure behavior. A platform difference needs a recorded reason and maintainer acceptance. The baseline is upstream [a228c8a](https://github.com/NicolasKheirallah/Hisingen/commit/a228c8aeb62f6f11df04d31aa4093c4edce816a6). Track baseline changes that affect features already ported.
 
 This is the execution checklist. The [feature matrix](FEATURE-PARITY.md) owns the detailed behavior inventory, including cards, settings destinations, feature permissions and command cases. The [implementation status](IMPLEMENTATION-STATUS.md) records actual checks and their results. Keep these in the original Windows checkout on `feature/windows-foundation` so the existing work and each new increment stay together. Remote publication, live vehicle tests and production signing require the applicable authorization.

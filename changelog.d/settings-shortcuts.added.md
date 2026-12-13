@@ -1,1 +1,0 @@
-- **Jump to a settings search result or return to recent changes.** Use the menu beside Search to open a matching section. Clear the search to see up to five recently changed sections.

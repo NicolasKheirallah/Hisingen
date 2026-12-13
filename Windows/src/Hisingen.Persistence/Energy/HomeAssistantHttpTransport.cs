@@ -26,33 +26,38 @@ public sealed class HomeAssistantHttpTransport : IHomeAssistantTransport, IDispo
     private readonly bool ownsClient;
     private readonly string apiPrefix;
     private readonly Uri socketUri;
+    private readonly Action<Exception>? report;
     private int disposed;
 
     /// <summary>Uses the shared policy's Home Assistant client. Callers that manage their own
     /// client pass it in and keep ownership.</summary>
-    public HomeAssistantHttpTransport(Uri baseUri, string token, HttpClient? client = null)
+    public HomeAssistantHttpTransport(Uri baseUri, string token, HttpClient? client = null,
+        Action<Exception>? report = null)
         : this(baseUri, token,
             client ?? TypedHttpClientFactory.Default.CreateClient(ClientNames.HomeAssistant),
-            RequestTimeout, ownsClient: false)
+            RequestTimeout, ownsClient: false, report)
     {
     }
 
     /// <summary>Uses the Home Assistant client supplied by a factory. The factory keeps ownership.</summary>
-    public HomeAssistantHttpTransport(Uri baseUri, string token, Func<string, HttpClient> clientFactory)
+    public HomeAssistantHttpTransport(Uri baseUri, string token, Func<string, HttpClient> clientFactory,
+        Action<Exception>? report = null)
         : this(baseUri, token,
             (clientFactory ?? throw new ArgumentNullException(nameof(clientFactory)))(ClientNames.HomeAssistant),
-            RequestTimeout, ownsClient: false)
+            RequestTimeout, ownsClient: false, report)
     {
     }
 
     /// <summary>Exposes the timeout for deterministic tests; the default is <see cref="RequestTimeout"/>.</summary>
-    public HomeAssistantHttpTransport(Uri baseUri, string token, HttpClient? client, TimeSpan requestTimeout)
-        : this(baseUri, token, client, requestTimeout, ownsClient: client is null)
+    public HomeAssistantHttpTransport(Uri baseUri, string token, HttpClient? client, TimeSpan requestTimeout,
+        Action<Exception>? report = null)
+        : this(baseUri, token, client, requestTimeout, ownsClient: client is null, report)
     {
     }
 
     private HomeAssistantHttpTransport(
-        Uri baseUri, string token, HttpClient? client, TimeSpan requestTimeout, bool ownsClient)
+        Uri baseUri, string token, HttpClient? client, TimeSpan requestTimeout, bool ownsClient,
+        Action<Exception>? report = null)
     {
         ArgumentNullException.ThrowIfNull(baseUri);
         ArgumentException.ThrowIfNullOrWhiteSpace(token);
@@ -71,6 +76,7 @@ public sealed class HomeAssistantHttpTransport : IHomeAssistantTransport, IDispo
         this.token = token;
         this.requestTimeout = requestTimeout;
         this.ownsClient = ownsClient;
+        this.report = report;
         this.client = client ?? new HttpClient { Timeout = requestTimeout };
         apiPrefix = baseUri.AbsolutePath.TrimEnd('/');
         socketUri = WebSocketUri(baseUri);
@@ -128,7 +134,12 @@ public sealed class HomeAssistantHttpTransport : IHomeAssistantTransport, IDispo
             var status = (int)response.StatusCode;
             if (status is < 200 or > 299)
             {
-                return new HomeAssistantResponse(status, RejectedBody);
+                // A rejected HA body is normally replaced so no upstream text can leak a token.
+                // The one exception is the component-missing message, which is what lets the plan
+                // editor offer installation instead of a generic failure.
+                var errorBody = await ReadBoundedAsync(response.Content, MaxResponseBytes, timeout.Token)
+                    .ConfigureAwait(false);
+                return new HomeAssistantResponse(status, SafeErrorBody(errorBody));
             }
 
             var body = await ReadBoundedAsync(response.Content, MaxResponseBytes, timeout.Token)
@@ -146,6 +157,36 @@ public sealed class HomeAssistantHttpTransport : IHomeAssistantTransport, IDispo
         }
     }
 
+    private static string SafeErrorBody(string? body)
+    {
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return RejectedBody;
+        }
+
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(body);
+            if (document.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object
+                || !document.RootElement.TryGetProperty("message", out var message)
+                || message.ValueKind != System.Text.Json.JsonValueKind.String
+                || message.GetString() is not { Length: > 0 } text
+                || !text.Contains("service", StringComparison.OrdinalIgnoreCase)
+                || (!text.Contains("not found", StringComparison.OrdinalIgnoreCase)
+                    && !text.Contains("not_found", StringComparison.OrdinalIgnoreCase)))
+            {
+                return RejectedBody;
+            }
+
+            var safe = new string(text.Where(character => !char.IsControl(character)).Take(200).ToArray());
+            return "{\"message\":\"" + System.Text.Json.JsonEncodedText.Encode(safe).ToString() + "\"}";
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return RejectedBody;
+        }
+    }
+
     /// <summary>Opens the websocket derived from the configured base address, never an arbitrary URL.</summary>
     public IHomeAssistantSocket OpenSocket(Uri url)
     {
@@ -160,7 +201,7 @@ public sealed class HomeAssistantHttpTransport : IHomeAssistantTransport, IDispo
             throw new HomeAssistantException(HomeAssistantError.InvalidAddress);
         }
 
-        return new HomeAssistantWebSocket(url, token);
+        return new HomeAssistantWebSocket(url, token, report: report);
     }
 
     public void Dispose()
@@ -220,7 +261,6 @@ public sealed class HomeAssistantHttpTransport : IHomeAssistantTransport, IDispo
             !string.Equals(uri.Host, baseUri.Host, StringComparison.OrdinalIgnoreCase) ||
             uri.Port != baseUri.Port ||
             !string.IsNullOrEmpty(uri.UserInfo) ||
-            !string.IsNullOrEmpty(uri.Query) ||
             !string.IsNullOrEmpty(uri.Fragment))
         {
             return false;
@@ -236,9 +276,28 @@ public sealed class HomeAssistantHttpTransport : IHomeAssistantTransport, IDispo
         }
 
         var comparable = "/" + path.TrimStart('/');
-        return comparable.StartsWith(expected, StringComparison.Ordinal) ||
+        var insideApi = comparable.StartsWith(expected, StringComparison.Ordinal) ||
             comparable.Equals(expected.TrimEnd('/'), StringComparison.Ordinal);
+        if (!insideApi)
+        {
+            return false;
+        }
+
+        if (uri.Query.Length == 0)
+        {
+            return true;
+        }
+
+        // Home Assistant takes return_response as a query flag on a service POST, never as a body
+        // key. Allow exactly that query on a service path; every other query stays refused.
+        return string.Equals(method, "POST", StringComparison.Ordinal)
+            && comparable.StartsWith(expected + "services/", StringComparison.Ordinal)
+            && IsServiceResponseQuery(uri.Query);
     }
+
+    private static bool IsServiceResponseQuery(string query) =>
+        string.Equals(query, "?return_response", StringComparison.Ordinal) ||
+        string.Equals(query, "?return_response=", StringComparison.Ordinal);
 
     /// <summary>
     /// Plain http would send the bearer token in clear text. It is allowed only when the host is

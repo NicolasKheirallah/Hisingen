@@ -39,7 +39,7 @@ public sealed class ChargeLocationCommandTests
             new Dictionary<string, string> { ["id"] = "loc-1", ["minimumSoc"] = "40" }, out _));
         Assert.IsFalse(CommandParameters.Validate(
             CommandCase.UpdateChargeLocationAmpLimit,
-            new Dictionary<string, string> { ["id"] = "loc-1", ["amps"] = "40" }, out _));
+            new Dictionary<string, string> { ["id"] = "loc-1", ["amps"] = "65" }, out _));
     }
 
     [TestMethod]
@@ -47,7 +47,7 @@ public sealed class ChargeLocationCommandTests
     {
         var authority = new CommandAuthority();
         authority.Select(Car.Provider, Car.AccountId, Car.Vin);
-        authority.SetOptIn(AppFeatures.Id(AppFeature.RemoteSchedules), true);
+        authority.SetOptIn(AppFeatures.Id(AppFeature.RemoteCharging), true);
         foreach (var command in new[]
                  {
                      CommandCase.UpdateChargeLocationAlias,
@@ -61,7 +61,8 @@ public sealed class ChargeLocationCommandTests
         }
 
         var credentials = new InMemoryCredentialStore();
-        credentials.Write(new CredentialScope(Car.Provider, Car.AccountId, CredentialGrant.Write), "fixture");
+        // Charge-location edits are Polestar chronos writes: they ride the ordinary read grant.
+        credentials.Write(new CredentialScope(Car.Provider, Car.AccountId, CredentialGrant.Read), "fixture");
         var router = new CommandRouter(authority, credentials);
         var sink = new RecordingSink();
 
@@ -69,7 +70,7 @@ public sealed class ChargeLocationCommandTests
             CommandCase.UpdateChargeLocationMinimumSoc,
             Car,
             new Dictionary<string, string> { ["id"] = "loc-1", ["percent"] = "40" },
-            AppFeatures.Id(AppFeature.RemoteSchedules),
+            AppFeatures.Id(AppFeature.RemoteCharging),
             CommandCase.UpdateChargeLocationMinimumSoc.ToString(),
             RequiresConfirmation: false);
         var result = await router.DispatchAsync(request, new Verifier(), sink);

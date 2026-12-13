@@ -24,6 +24,55 @@ public sealed class SettingsBindingsTests
     }
 
     [TestMethod]
+    public void ImportedMacLanguageNamesNormalizeOnWrite()
+    {
+        var store = new PreferencesStore(filePath);
+        store.Set(PreferenceKeys.InterfaceLanguage, "swedish");
+        Assert.AreEqual("sv", store.Get(PreferenceKeys.InterfaceLanguage));
+        store.Set(PreferenceKeys.InterfaceLanguage, "chinese");
+        Assert.AreEqual("zh-Hans", store.Get(PreferenceKeys.InterfaceLanguage));
+        store.Set(PreferenceKeys.InterfaceLanguage, "sv");
+        Assert.AreEqual("sv", store.Get(PreferenceKeys.InterfaceLanguage));
+    }
+
+    [TestMethod]
+    public void MacPressureUnitSpellingsRoundTrip()
+    {
+        var store = new PreferencesStore(filePath);
+        store.Set(PreferenceKeys.TyrePressureUnit, "kilopascals");
+        Assert.AreEqual("kpa", store.Get(PreferenceKeys.TyrePressureUnit));
+        store.Set(PreferenceKeys.TyrePressureUnit, "bars");
+        Assert.AreEqual("bar", store.Get(PreferenceKeys.TyrePressureUnit));
+        store.Set(PreferenceKeys.TyrePressureUnit, "psi");
+        Assert.AreEqual("psi", store.Get(PreferenceKeys.TyrePressureUnit));
+    }
+
+    [TestMethod]
+    public void DistanceChoiceCascadesTheMacTyreUnit()
+    {
+        Assert.AreEqual("psi", SettingsBindings.TyrePressureUnitForDistance("miles"));
+        Assert.AreEqual("kpa", SettingsBindings.TyrePressureUnitForDistance("kilometers"));
+        Assert.AreEqual("kpa", SettingsBindings.TyrePressureUnitForDistance(null));
+    }
+
+    [TestMethod]
+    public void PriceThresholdsAreKeptPerCurrency()
+    {
+        var map = SettingsBindings.SetPriceThresholdFor("EUR", 0.30, "{}");
+        Assert.AreEqual(0.30, SettingsBindings.PriceThresholdFor("EUR", 1.25, map), 1e-9);
+        Assert.AreEqual(1.25, SettingsBindings.PriceThresholdFor("SEK", 1.25, map), 1e-9);
+        Assert.AreEqual(0, SettingsBindings.PriceThresholdFor("USD", 1.25, map), 1e-9);
+
+        map = SettingsBindings.SetPriceThresholdFor("€", 0.42, map);
+        Assert.AreEqual(0.42, SettingsBindings.PriceThresholdFor("EUR", 1.25, map), 1e-9);
+
+        // SEK is the original scalar preference; setting it leaves the other currencies alone.
+        var afterSek = SettingsBindings.SetPriceThresholdFor("kr", 2.0, map);
+        Assert.AreEqual(0.42, SettingsBindings.PriceThresholdFor("EUR", 2.0, afterSek), 1e-9);
+        Assert.AreEqual("{}", SettingsBindings.NormalizePriceThresholdMap("not json"));
+    }
+
+    [TestMethod]
     public void QuietHoursOutOfRangeFallBackToDefaults()
     {
         var store = new PreferencesStore(filePath);
@@ -71,6 +120,8 @@ public sealed class SettingsBindingsTests
         Assert.AreEqual("light", SettingsBindings.NormalizeAppearanceMode("light"));
         Assert.AreEqual("system", SettingsBindings.NormalizeLanguage("xx-YY"));
         Assert.AreEqual("sv", SettingsBindings.NormalizeLanguage("sv"));
+        Assert.AreEqual("sv", SettingsBindings.NormalizeLanguage("swedish"));
+        Assert.AreEqual("zh-Hans", SettingsBindings.NormalizeLanguage("chinese"));
         Assert.AreEqual("00:00", SettingsBindings.HourLabel(-3));
     }
 

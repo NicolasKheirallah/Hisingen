@@ -1,1 +1,0 @@
-- **Choose a compact summary on Now.** Keep readings, warnings and the first applicable control visible. Show All brings back the artwork and remaining controls.

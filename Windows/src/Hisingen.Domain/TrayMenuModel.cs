@@ -141,9 +141,12 @@ public static class TrayMenuComposer
             return Cap(title + tail);
         }
 
-        var figures = Separator + Clean(inputs.BatteryText) + Separator + Clean(inputs.RangeText);
+        var figures = string.Join(Separator, new[] { inputs.BatteryText, inputs.RangeText }
+            .Where(value => !string.IsNullOrWhiteSpace(value))
+            .Select(value => Clean(value)));
+        var figureTail = figures.Length > 0 ? Separator + figures : string.Empty;
         var name = Clean(inputs.CarName);
-        var room = TooltipLimit - title.Length - 1 - figures.Length - tail.Length;
+        var room = TooltipLimit - title.Length - 1 - figureTail.Length - tail.Length;
         if (name.Length > room)
         {
             var end = room - 1;
@@ -156,13 +159,19 @@ public static class TrayMenuComposer
         }
 
         var line2 = name.Length == 0 && room < 2
-            ? Clean(inputs.BatteryText) + Separator + Clean(inputs.RangeText)
-            : name + figures;
+            ? figures
+            : name + figureTail;
         return Cap(title + "\n" + line2 + tail);
     }
 
-    private static string Summary(TrayMenuInputs inputs) =>
-        string.Join(Separator, Clean(inputs.CarName), Clean(inputs.BatteryText), Clean(inputs.RangeText));
+    private static string? Summary(TrayMenuInputs inputs)
+    {
+        var parts = new[] { inputs.CarName, inputs.BatteryText, inputs.RangeText }
+            .Where(value => !string.IsNullOrWhiteSpace(value))
+            .Select(value => Clean(value))
+            .ToArray();
+        return parts.Length == 0 ? null : string.Join(Separator, parts);
+    }
 
     private static string? StatusRow(TrayMenuInputs inputs, TrayMenuText text, DateTimeOffset now)
     {

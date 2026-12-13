@@ -98,7 +98,7 @@ public sealed class VehicleNotificationRulesTests
 
         Assert.AreEqual(1, drafts.Count);
         Assert.AreEqual(NotificationKind.LowBattery, drafts[0].Kind);
-        Assert.AreEqual("Battery at 20%", drafts[0].Title);
+        Assert.AreEqual("Low battery", drafts[0].Title);
         Assert.AreEqual("Battery is low at 19%.", drafts[0].Body);
     }
 
@@ -134,7 +134,8 @@ public sealed class VehicleNotificationRulesTests
         var drafts = Evaluate(Snapshot(battery: 55, power: 0), Snapshot(battery: 50, power: 0), threshold: 80);
 
         Assert.AreEqual(1, drafts.Count);
-        Assert.AreEqual("Battery at 50%", drafts[0].Title);
+        Assert.AreEqual("Low battery", drafts[0].Title);
+        StringAssert.Contains(drafts[0].Body, "50%");
     }
 
     [TestMethod]

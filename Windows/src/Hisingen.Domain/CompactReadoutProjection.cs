@@ -37,7 +37,11 @@ public readonly record struct CompactVehicleReading(
     DateTimeOffset? NextDeparture = null,
     double? MinutesToTarget = null,
     ClockCycle Clock = ClockCycle.TwentyFourHour,
-    TimeZoneInfo? Zone = null)
+    TimeZoneInfo? Zone = null,
+    DistanceUnit DistanceUnit = DistanceUnit.Kilometers,
+    bool IsStale = false,
+    DateTimeOffset? ReportedAt = null,
+    DateTimeOffset? Now = null)
 {
     /// <summary>
     /// Reads a 0/1 flag from a provider value map. Absent, null and non-finite values stay null,
@@ -91,14 +95,19 @@ public readonly record struct CompactReadouts(
 
     public string? SelectedCarId { get; init; }
 
-    /// <summary>The panel is showing readings the car did not just report: offline or cached.</summary>
+    /// <summary>The panel is showing readings the car did not just report: offline, cached or stale by age.</summary>
     public bool IsLastKnown { get; init; }
+
+    /// <summary>The reading was fetched long enough ago to be stale even though it arrived intact.</summary>
+    public bool IsStale { get; init; }
 
     public bool IsOffline { get; init; }
 
     public DateTimeOffset? CheckedAt { get; init; }
 
-    /// <summary>The check time in the reader's clock cycle and zone, for "Last known readings".</summary>
+    /// <summary>When the car reported, in the reader's clock cycle and zone, for "Last known
+    /// readings". Carries the date when that was not today; null when the car gave no time, because
+    /// the check time would make an old reading look recent.</summary>
     public string? CheckedAtClock { get; init; }
 
     public bool? IsLocked { get; init; }
@@ -118,8 +127,9 @@ public readonly record struct CompactReadouts(
 /// <summary>
 /// Pure projection from a vehicle reading to compact panel readouts. Unknown stays unknown: a
 /// missing, non-finite or out-of-range value becomes an Unavailable readout, never zero or a
-/// stale figure. The panel shows "charging" only when the vehicle reports an active charging
-/// state and a power figure above zero, and never from an offline or cached reading.
+/// stale figure. The panel shows live charging only when the vehicle reports an active charging
+/// state and a power figure above zero, and never from an offline, cached or stale-by-age reading;
+/// a last-known reading that reported active charging still names that state, labelled last known.
 /// </summary>
 public static class CompactReadoutProjection
 {
@@ -144,7 +154,7 @@ public static class CompactReadoutProjection
             ? SurfaceReadouts.Ready(FormatPercent(goal))
             : Unavailable("not-reported");
 
-        var lastKnown = value.IsOffline || value.IsCached;
+        var lastKnown = value.IsOffline || value.IsCached || value.IsStale;
         var power = Power(value.PowerWatts);
         var liveCharging = !lastKnown && value.ChargingState.IsActivelyCharging() && power is not null;
 
@@ -159,8 +169,12 @@ public static class CompactReadoutProjection
         }
         else if (value.ChargingState.IsActivelyCharging())
         {
-            // Charging without a power figure above zero is not shown as charging.
-            readout = Unavailable("no-power");
+            // A last-known reading that reported active charging with power still names the
+            // state (the panel then labels it last known); it never reads as live. Charging
+            // without a power figure above zero is not shown as charging.
+            readout = lastKnown && power is not null
+                ? SurfaceReadouts.Ready(StateLabel(value.ChargingState), "last-known")
+                : Unavailable("no-power");
         }
         else
         {
@@ -172,7 +186,9 @@ public static class CompactReadoutProjection
             : Unavailable(value.PowerWatts is { } watts && IsFinite(watts) ? "not-charging" : "not-reported");
 
         var range = value.RangeKm is { } km && IsFinite(km) && km >= 0d
-            ? SurfaceReadouts.Ready(Math.Round(km).ToString("0", CultureInfo.InvariantCulture) + " km")
+            ? SurfaceReadouts.Ready(
+                Math.Round(value.DistanceUnit.ConvertedKm(km)).ToString("0", CultureInfo.CurrentCulture)
+                + " " + value.DistanceUnit.Suffix())
             : Unavailable("not-reported");
 
         var departure = value.NextDeparture is { } leaves
@@ -210,9 +226,10 @@ public static class CompactReadoutProjection
             Cars = value.Cars ?? [],
             SelectedCarId = value.SelectedCarId,
             IsLastKnown = lastKnown,
+            IsStale = value.IsStale,
             IsOffline = value.IsOffline,
             CheckedAt = value.CheckedAt,
-            CheckedAtClock = value.CheckedAt is { } at ? Clock(at, value) : null,
+            CheckedAtClock = value.ReportedAt is { } reported ? DatedClock(reported, value) : null,
             IsLocked = value.IsLocked,
             ClimateActive = value.ClimateActive,
             LockVerb = lockVerb,
@@ -225,6 +242,15 @@ public static class CompactReadoutProjection
     private static string Clock(DateTimeOffset instant, CompactVehicleReading value) =>
         TimeZoneInfo.ConvertTime(instant, value.Zone ?? TimeZoneInfo.Local)
             .ToString(value.Clock.Pattern(), CultureInfo.InvariantCulture);
+
+    private static string DatedClock(DateTimeOffset instant, CompactVehicleReading value)
+    {
+        var zone = value.Zone ?? TimeZoneInfo.Local;
+        var day = TimeZoneInfo.ConvertTime(instant, zone);
+        return value.Now is { } now && TimeZoneInfo.ConvertTime(now, zone).Date != day.Date
+            ? day.ToString("d MMM ", CultureInfo.CurrentCulture) + Clock(instant, value)
+            : Clock(instant, value);
+    }
 
     private static SurfaceReadout Unavailable(string reason) => SurfaceReadouts.Unavailable(reason);
 
@@ -245,6 +271,8 @@ public static class CompactReadoutProjection
 
     private static string StateLabel(DomainChargingState state) => state switch
     {
+        DomainChargingState.Charging => "Charging",
+        DomainChargingState.SmartCharging => "Smart charging",
         DomainChargingState.Paused => "Paused",
         DomainChargingState.Scheduled => "Scheduled",
         DomainChargingState.Idle => "Idle",

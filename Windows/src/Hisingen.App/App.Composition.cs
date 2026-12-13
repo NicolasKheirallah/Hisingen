@@ -38,6 +38,9 @@ namespace Hisingen.App;
 
 public sealed partial class App
 {
+    // Guards the one deferred resource-coverage sweep (see ScheduleDeferredResourceCoverage).
+    private int resourceCoverageScheduled;
+
     private void InitializeSubsystems()
     {
         ConfigureApiLogging();
@@ -88,23 +91,10 @@ public sealed partial class App
 
         TryRun("resources", () => shellResources = new ResourceLoader());
 
-        // A missing shell string is a packaging defect, not a launch blocker: report the gap and
-        // let the callers' English fallbacks render. Never log the strings themselves.
-        TryRun("resource-coverage", () =>
-        {
-            if (shellResources is null)
-            {
-                return;
-            }
-
-            var report = LocaleCatalog.CheckResourceCoverage(
-                key => MainWindow.LookUp(shellResources, key) is not null);
-            if (!report.IsComplete)
-            {
-                StartupLog.Write("resource-coverage", new InvalidOperationException(
-                    $"{report.MissingCount} of {report.CheckedCount} shell resource keys are missing."));
-            }
-        });
+        // The resource-coverage sweep used to run here, synchronously over every shell key
+        // before the window existed. Its report has no consumer beyond the log line below
+        // (callers render their English fallbacks per key), so it is deferred instead:
+        // ScheduleDeferredResourceCoverage runs it at Low priority after the first frame.
 
         shellHistoryReader = new ShellHistoryReader(history, trips, () =>
             Localized("LogReadFailed", "History could not be read. Nothing was changed."));
@@ -123,8 +113,14 @@ public sealed partial class App
         TryRun("auth", () =>
         {
             Directory.CreateDirectory(Path.Combine(DataDirectory, "Credentials"));
-            credentials = new DpapiCredentialStore(Path.Combine(DataDirectory, "Credentials"));
-            oauthAuthority = new OAuthCallbackAuthority(() => DateTimeOffset.UtcNow);
+            credentials = new DpapiCredentialStore(Path.Combine(DataDirectory, "Credentials"),
+                report: exception => StartupLog.Write("credential-read", exception));
+            // Type-only for the callback authority: a faulted validation must never log a
+            // callback value, so only the exception type name reaches the log.
+            oauthAuthority = new OAuthCallbackAuthority(
+                () => DateTimeOffset.UtcNow,
+                report: exception => StartupLog.Write("oauth-callback",
+                    new InvalidOperationException(exception.GetType().Name)));
             // No provider token exchange is wired to the UI yet. Fail closed: never store a raw
             // authorization code as if it were a token (the coordinator's default stand-in).
             TokenLifecycle.Grant FailClosedExchange(string code, string verifier, CredentialGrant grant) =>
@@ -132,7 +128,8 @@ public sealed partial class App
                     "A provider token exchange is not wired; no authorization code is persisted.");
             signIn = new SignInCoordinator(
                 oauthAuthority, credentials, () => DateTimeOffset.UtcNow, trips, preferences,
-                FailClosedExchange);
+                FailClosedExchange,
+                report: exception => StartupLog.Write("signin-token-lifecycle", exception));
 
             // Interactive Polestar sign-in uses the provider's own public-client PKCE exchange,
             // which needs no client secret. The transport reads endpoints/settings from the
@@ -152,14 +149,20 @@ public sealed partial class App
                 }
 
                 var transport = new PolestarHttpTransport(ApiHttpClients, options);
-                var readLifecycle = new TokenLifecycle(new TokenLifecycle.Policy(_ => 60, TimeSpan.FromMinutes(1)));
+                var readLifecycle = new TokenLifecycle(
+                    new TokenLifecycle.Policy(_ => 60, TimeSpan.FromMinutes(1)),
+                    report: exception => StartupLog.Write("polestar-token-lifecycle", exception));
                 polestarCommandClient = new PolestarCommandClient(PolestarCommandClient.CreateHttpClient(
                     apiHttpFactory ?? TypedHttpClientFactory.Default));
                 // The daily portal budget survives a restart; an archive never carries it.
                 var quota = new PolestarQuotaBudget(
                     preferences?.Get(PreferenceKeys.PolestarQuotaBudget) ?? default);
-                var connectionMode = preferences?.Get(PreferenceKeys.PolestarConnectionMode) == "dataPortal"
-                    ? PolestarMode.DataPortal : PolestarMode.Consumer;
+                var connectionMode = preferences?.Get(PreferenceKeys.PolestarConnectionMode) switch
+                {
+                    "dataPortal" => PolestarMode.DataPortal,
+                    "augmented" => PolestarMode.Augmented,
+                    _ => PolestarMode.Consumer
+                };
                 var provider = new PolestarProvider(
                     transport, credentials, readLifecycle, () => DateTimeOffset.UtcNow,
                     mode: connectionMode,
@@ -167,7 +170,8 @@ public sealed partial class App
                     quota: quota,
                     persistQuota: state => preferences?.Set(PreferenceKeys.PolestarQuotaBudget, state),
                     carDataDiagnostics: message => StartupLog.Write("polestar-car-data",
-                        new InvalidOperationException(message)));
+                        new InvalidOperationException(message)),
+                    report: exception => StartupLog.Write("polestar-provider", exception));
                 interactiveSignIn = new InteractiveSignInHost(provider);
                 polestarProvider = provider;
             }
@@ -180,38 +184,27 @@ public sealed partial class App
 
         TryRun("volvo", () =>
         {
-            if (credentials is null || oauthAuthority is null)
+            // First-time users have no stored client registration yet: the build-time embedded
+            // registration (see Hisingen.App.csproj) lets the first sign-in proceed, and the
+            // process environment stays the last-resort developer fallback. No complete tier
+            // leaves volvoSignIn null; the sign-in page then offers credential entry instead.
+            if (BuildVolvoRegistration() is { } built)
             {
-                return;
+                volvoProvider = built.Provider;
+                volvoSignIn = built.SignIn;
             }
-
-            var storedClient = ProviderClientCredentialsStore.Read(
-                credentials, ProviderRegistry.VolvoProviderName);
-            if (storedClient is null && !VolvoHttpTransport.IsConfigured)
-            {
-                return;
-            }
-
-            var transport = storedClient is null
-                ? new VolvoHttpTransport()
-                : new VolvoHttpTransport(
-                    ApiHttpClients,
-                    storedClient.ClientId, storedClient.ClientSecret, storedClient.ApiKey!);
-            var tokens = new TokenLifecycle(new TokenLifecycle.Policy(
-                lifetime => lifetime > 0 ? Math.Min(300, lifetime / 2) : 300, TimeSpan.FromSeconds(10)));
-            volvoProvider = new VolvoProvider(
-                transport, credentials, tokens, () => DateTimeOffset.UtcNow,
-                options: transport.CreateProviderOptions(), authority: oauthAuthority);
-            volvoSignIn = new VolvoSignInHost(volvoProvider);
         });
 
         TryRun("refresh", () =>
         {
             refresh = new VehicleRefreshCoordinator(
-                snapshotCache: history is null ? null : new HistorySnapshotCache(history));
+                snapshotCache: history is null ? null : new HistorySnapshotCache(history),
+                report: exception => StartupLog.Write("refresh-coordinator", exception));
             // A provider that could not be built stays null: its adapter lists no cars and
             // reports every reading missing.
-            var volvo = new VolvoProviderAdapter(volvoProvider, EnabledFeaturesOf);
+            var volvo = new VolvoProviderAdapter(
+                volvoProvider, EnabledFeaturesOf,
+                report: exception => StartupLog.Write("volvo-read", exception));
             var polestar = new PolestarProviderAdapter(
                 polestarProvider, exception => StartupLog.Write("polestar-read", exception), EnabledFeaturesOf);
             providers = new ProviderRegistry(refresh, new IProviderAdapter[] { volvo, polestar }, scope =>
@@ -228,10 +221,19 @@ public sealed partial class App
 
             carImageCache = new VehicleImageCache(Path.Combine(DataDirectory, "Images"));
             carImages = new PolestarImageClient(ApiHttpClients, BuiltinImageKey());
-            recorder = new TelemetryRecorder(trips, history, preferences);
+            recorder = new TelemetryRecorder(trips, history, preferences,
+                chargingPrice: ChargingPriceAt,
+                usableCapacity: scope =>
+                    VehiclePreferenceStore.Specification(preferences, scope.Vin).Capacity
+                    ?? providers.Fleet.Vehicles
+                        .Where(vehicle => vehicle.Scope.Equals(scope))
+                        .Select(vehicle => vehicle.ReportedBatteryCapacityKwh)
+                        .FirstOrDefault());
             session = new VehicleSessionHost(
                 providers, recorder, history, trips, preferences, retention, receipts,
-                () => DateTimeOffset.UtcNow, credentials, null);
+                () => DateTimeOffset.UtcNow, credentials, null,
+                priceSlots: _ => PlannerMarketSlots(),
+                historicalPriceSlots: HistoricalMarketSlotsAsync);
 
             lifecycle = new AppLifecycleCoordinator(
                 new VehicleRefreshLifecycleAdapter(refresh),
@@ -243,13 +245,18 @@ public sealed partial class App
         TryRun("commands", () =>
         {
             Directory.CreateDirectory(DataDirectory);
-            var store = credentials ?? new DpapiCredentialStore(Path.Combine(DataDirectory, "Credentials"));
+            var store = credentials ?? new DpapiCredentialStore(
+                Path.Combine(DataDirectory, "Credentials"),
+                report: exception => StartupLog.Write("credential-read", exception));
             credentials = store;
-            commands = new CommandAuthority(receiptStore: receipts);
+            commands = new CommandAuthority(
+                receiptStore: receipts,
+                report: exception => StartupLog.Write("command-unknown-receipt", exception));
             // Fail closed: a missing or unreadable consent preference leaves remote commands denied.
             SyncRemoteCommandConsent();
             commandRouter = new CommandRouter(commands, store);
-            commandSink = new ProviderCommandSink(volvo: volvoProvider?.CreateCommandSink(), polestar: PolestarCommands());
+            commandSink = ProviderCommandSink.Create(
+                volvo: volvoProvider?.CreateCommandSink(), polestar: PolestarCommands());
             // The verifier is bound to the main window after it exists (below). Until then the
             // command path stays fail-closed; no command is sent from a window without an HWND.
             ownerVerifier = new WindowsHelloOwnerVerifier(IntPtr.Zero, RequireOwnerForEveryCommand);
@@ -262,14 +269,13 @@ public sealed partial class App
                 return;
             }
 
-            // No charger address or token is configured yet: the client is constructed with a
-            // fail-closed transport that opens no socket and returns no charger reading. Setup can
-            // rebind it to HomeAssistantHttpTransport when the reader supplies an address.
-            homeAssistant = new HomeAssistantClient(
-                credentials, new UnconfiguredHomeAssistantTransport());
             // The session host owns real setup and discovery. It stays unconfigured until a reader
             // supplies an address and token; no socket opens and no charger is invented before then.
-            homeAssistantSession = new HomeAssistantSessionHost(credentials);
+            homeAssistantSession = new HomeAssistantSessionHost(
+                credentials,
+                (address, token) => new HomeAssistantHttpTransport(
+                    address, token,
+                    report: exception => StartupLog.Write("home-assistant-socket", exception)));
             // Direct vendor accounts live in protected storage. Each adapter is built only when its
             // saved account and credential are both readable; a missing one stays absent.
             RestoreDirectChargers();
@@ -296,6 +302,216 @@ public sealed partial class App
             notifications.ActivationRequested += OnNotificationActivated;
             notificationRegistrationUnavailable = !notifications.Register();
         });
+    }
+
+    /// <summary>
+    /// Runs the shell resource-coverage sweep once, at Low priority after the window milestone
+    /// (the same first-frame hook ObserveFirstSnapshot uses). The sweep walks every required
+    /// shell key through AppStrings.Find; that lookup is serialized by its own gate and is read
+    /// from background threads elsewhere, but its lazy ResourceManager map creation marks a
+    /// subtree permanently unavailable when the first creation attempt fails, so the sweep
+    /// stays on the UI thread rather than becoming the first caller from a worker thread. A
+    /// missing shell string is a packaging defect, not a launch blocker: report the gap and
+    /// let the callers' English fallbacks render. Never log the strings themselves, and never
+    /// throw: a failed enqueue or sweep only loses this diagnostic.
+    /// </summary>
+    private void ScheduleDeferredResourceCoverage()
+    {
+        try
+        {
+            if (Interlocked.Exchange(ref resourceCoverageScheduled, 1) != 0)
+            {
+                return;
+            }
+
+            var queue = dispatcher ?? DispatcherQueue.GetForCurrentThread();
+            if (queue is null || !queue.TryEnqueue(
+                    DispatcherQueuePriority.Low, RunDeferredResourceCoverage))
+            {
+                // No dispatcher to defer to (the CLI path never reaches here, and a dropped
+                // enqueue loses only the diagnostic): run nothing rather than paying the
+                // sweep synchronously ahead of the first frame.
+                StartupLog.Write("resource-coverage", new InvalidOperationException(
+                    "The deferred resource-coverage sweep could not be queued."));
+            }
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("resource-coverage", exception);
+        }
+    }
+
+    private void RunDeferredResourceCoverage()
+    {
+        try
+        {
+            if (shellResources is null)
+            {
+                return;
+            }
+
+            var report = LocaleCatalog.CheckResourceCoverage(
+                key => MainWindow.LookUp(shellResources, key) is not null);
+            if (!report.IsComplete)
+            {
+                StartupLog.Write("resource-coverage", new InvalidOperationException(
+                    $"{report.MissingCount} of {report.CheckedCount} shell resource keys are missing."));
+            }
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("resource-coverage", exception);
+        }
+    }
+
+    /// <summary>Volvo client registration precedence: the DPAPI-stored registration wins, then
+    /// the build-time embedded one, then the process environment. A tier counts only when it is
+    /// complete (Volvo needs all three values); an incomplete tier falls through instead of
+    /// failing transport construction, and no complete tier resolves to null.</summary>
+    internal static ProviderClientCredentials? ResolveVolvoClientCredentials(
+        ProviderClientCredentials? stored, ProviderClientCredentials? embedded,
+        ProviderClientCredentials? environment) =>
+        CompleteVolvoCredentials(stored) ?? CompleteVolvoCredentials(embedded)
+        ?? CompleteVolvoCredentials(environment);
+
+    /// <summary>The registration embedded at build time as assembly metadata (see
+    /// Hisingen.App.csproj), read the same way as the Polestar image key. Fixture builds and
+    /// builds without the values embed nothing and resolve to null.</summary>
+    internal static ProviderClientCredentials? EmbeddedVolvoClientCredentials() =>
+        CompleteVolvoCredentials(
+            EmbeddedMetadata("VolvoClientId"), EmbeddedMetadata("VolvoClientSecret"),
+            EmbeddedMetadata("VolvoVccApiKey"));
+
+    /// <summary>The registration from the process environment, the developer fallback the
+    /// env-only transport construction read before embedding existed.</summary>
+    internal static ProviderClientCredentials? EnvironmentVolvoClientCredentials() =>
+        CompleteVolvoCredentials(
+            Environment.GetEnvironmentVariable(VolvoHttpTransport.ClientIdVariable),
+            Environment.GetEnvironmentVariable(VolvoHttpTransport.ClientSecretVariable),
+            Environment.GetEnvironmentVariable(VolvoHttpTransport.ApiKeyVariable));
+
+    private static string? EmbeddedMetadata(string key) => typeof(App).Assembly
+        .GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+        .OfType<System.Reflection.AssemblyMetadataAttribute>()
+        .FirstOrDefault(attribute => attribute.Key == key)?.Value;
+
+    private static ProviderClientCredentials? CompleteVolvoCredentials(
+        ProviderClientCredentials? credentials) =>
+        credentials is null
+            ? null
+            : CompleteVolvoCredentials(credentials.ClientId, credentials.ClientSecret, credentials.ApiKey);
+
+    private static ProviderClientCredentials? CompleteVolvoCredentials(
+        string? clientId, string? clientSecret, string? apiKey) =>
+        string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret)
+            || string.IsNullOrWhiteSpace(apiKey)
+            ? null
+            : new ProviderClientCredentials(clientId.Trim(), clientSecret.Trim(), apiKey.Trim());
+
+    /// <summary>Builds the Volvo provider and its sign-in host from the best complete
+    /// registration tier, or null when no tier is complete. The single construction site, so
+    /// startup and a credentials save rebuild exactly the same objects.</summary>
+    internal (VolvoProvider Provider, VolvoSignInHost SignIn)? BuildVolvoRegistration()
+    {
+        if (credentials is null || oauthAuthority is null)
+        {
+            return null;
+        }
+
+        var storedClient = ProviderClientCredentialsStore.Read(
+            credentials, ProviderRegistry.VolvoProviderName);
+        var resolvedClient = ResolveVolvoClientCredentials(
+            storedClient, EmbeddedVolvoClientCredentials(), EnvironmentVolvoClientCredentials());
+        if (resolvedClient is null)
+        {
+            return null;
+        }
+
+        var transport = new VolvoHttpTransport(
+            ApiHttpClients,
+            resolvedClient.ClientId, resolvedClient.ClientSecret, resolvedClient.ApiKey!);
+        var tokens = new TokenLifecycle(new TokenLifecycle.Policy(
+            lifetime => lifetime > 0 ? Math.Min(300, lifetime / 2) : 300, TimeSpan.FromSeconds(10)),
+            report: exception => StartupLog.Write("volvo-token-lifecycle", exception));
+        var provider = new VolvoProvider(
+            transport, credentials, tokens, () => DateTimeOffset.UtcNow,
+            options: transport.CreateProviderOptions(), authority: oauthAuthority,
+            scopeStore: preferences is null ? null : new PreferencesVolvoScopeStore(preferences),
+            report: exception => StartupLog.Write("volvo-provider", exception));
+        return (provider, new VolvoSignInHost(provider));
+    }
+
+    /// <summary>Rebuilds the Volvo registration from protected storage and swaps it into every
+    /// slot that captured the startup provider or host: the sign-in host, the provider
+    /// registry adapter (Register replaces by name), the command sink and the window's host.
+    /// Without the adapter and sink swaps a save would let sign-in start while reads still
+    /// went through the null startup provider. False leaves the previous registration.</summary>
+    internal bool RebuildVolvoRegistration()
+    {
+        try
+        {
+            if (BuildVolvoRegistration() is not { } built)
+            {
+                return false;
+            }
+
+            volvoSignIn?.Cancel();
+            volvoProvider = built.Provider;
+            volvoSignIn = built.SignIn;
+            providers?.Register(new VolvoProviderAdapter(
+                built.Provider, EnabledFeaturesOf,
+                report: exception => StartupLog.Write("volvo-read", exception)));
+            commandSink = ProviderCommandSink.Create(
+                volvo: built.Provider.CreateCommandSink(), polestar: PolestarCommands());
+            if (window is { } created && commandRouter is { } router && ownerVerifier is { } verifier
+                && commandSink is { } sink)
+            {
+                created.AttachCommandPath(router, verifier, sink);
+            }
+
+            window?.SetVolvoSignIn(built.SignIn);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("volvo-credentials-rebuild", exception);
+            return false;
+        }
+    }
+
+    /// <summary>Stores the Volvo registration entered on the sign-in page and applies it
+    /// without a restart. Errors are generic text for the page; credential values are never
+    /// returned or logged (the store's own exceptions carry no values).</summary>
+    internal (bool Saved, string? Error) SaveVolvoCredentials(
+        string clientId, string clientSecret, string apiKey)
+    {
+        if (credentials is null)
+        {
+            return (false, Localized("SignInVolvoCredentialsUnavailable",
+                "Protected credential storage is not available in this build."));
+        }
+
+        try
+        {
+            ProviderClientCredentialsStore.Write(
+                credentials, ProviderRegistry.VolvoProviderName, clientId, clientSecret, apiKey);
+        }
+        catch (ArgumentException)
+        {
+            return (false, Localized("SignInVolvoCredentialsIncomplete",
+                "Enter the client ID, client secret and VCC API key."));
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("volvo-credentials-save", exception);
+            return (false, Localized("SignInVolvoCredentialsFailed",
+                "The credentials could not be saved. Nothing changed."));
+        }
+
+        return RebuildVolvoRegistration()
+            ? (true, null)
+            : (false, Localized("SignInVolvoCredentialsApplyFailed",
+                "The credentials were saved but Volvo sign-in could not start. Restart Hisingen and try again."));
     }
 
     private async Task<(bool Ok, string Message)> ConnectPolestarDataPortalAsync(
@@ -329,9 +545,12 @@ public sealed partial class App
             }
 
             using var transport = new PolestarHttpTransport(ApiHttpClients, options);
-            var tokens = new TokenLifecycle(new TokenLifecycle.Policy(_ => 60, TimeSpan.Zero));
+            var tokens = new TokenLifecycle(
+                new TokenLifecycle.Policy(_ => 60, TimeSpan.Zero),
+                report: exception => StartupLog.Write("polestar-token-lifecycle", exception));
             var provider = new PolestarProvider(
-                transport, credentials, tokens, () => DateTimeOffset.UtcNow, PolestarMode.DataPortal);
+                transport, credentials, tokens, () => DateTimeOffset.UtcNow, PolestarMode.DataPortal,
+                report: exception => StartupLog.Write("polestar-provider", exception));
             var discovery = await provider.DiscoverAsync(accountId, CancellationToken.None)
                 .ConfigureAwait(false);
             if (!discovery.Cars.Any(car => string.Equals(car.Vin.Value, vin, StringComparison.OrdinalIgnoreCase)))
@@ -362,18 +581,29 @@ public sealed partial class App
     {
         try
         {
+            var startupProbeActive = true;
             var created = new MainWindow(
                 preferences, signIn, session, interactiveSignIn: interactiveSignIn,
                 launchAtLogin: launchAtLogin, diagnostics: fileLog, volvoSignIn: volvoSignIn,
-                remoteSignIn: polestarProvider is { } provider ? new InteractiveSignInHost(provider) : null);
+                remoteSignIn: polestarProvider is { } provider ? new InteractiveSignInHost(provider) : null,
+                startupMilestone: stage =>
+                {
+                    if (startupProbeActive)
+                    {
+                        LogStartupMilestone(stage);
+                    }
+                });
             window = created;
             created.ConnectDataPortalAsync = ConnectPolestarDataPortalAsync;
+            created.SaveVolvoCredentialsHandler = SaveVolvoCredentials;
             var updater = WindowsPackageUpdater.FromInstalledPackage();
             packageUpdater = updater;
             if (updater is not null)
             {
-                _ = CheckForUpdateInBackgroundAsync(updater);
+                AsyncFaults.FireAndForget("check-for-update-in-background", () => CheckForUpdateInBackgroundAsync(updater));
             }
+
+            LogStartupMilestone("startup-window-construct");
             created.AttachSettingsServices(new MainWindow.SettingsHostServices(
                 accounts?.Accounts ?? Array.Empty<ConnectedAccount>(), providers?.Fleet.Vehicles ?? Array.Empty<FleetVehicle>(), automationRules,
                 // Database statistics remain host-supplied; the API inspector reads the live
@@ -388,9 +618,11 @@ public sealed partial class App
                 OnNotificationTest: HandleSettingsNotificationTest,
                 OnUpdateCheck: updater is null ? null : _ => created.CheckForPackageUpdateAsync(updater),
                 UpdateCheckAvailable: updater is not null,
+                ReadDatabaseStatistics: ReadLocalDatabaseStatistics,
                 HomeAssistant: homeAssistantSession,
                 DiagnosticsSnapshot: BuildDiagnosticsSnapshot(),
                 ApplyHotkeys: ApplyConfiguredHotkeys));
+            LogStartupMilestone("startup-window-attach-settings");
             // Give Log its real trip/history store. A store the guard refused stays null, so Log
             // keeps its explicit unavailable state instead of inventing persisted rows.
             if (history is { } historyStore)
@@ -401,7 +633,7 @@ public sealed partial class App
             created.SettingsChanged += () => Enqueue(PresentSettingsChange);
             created.FloatingAutoShowChanged += () => Enqueue(() =>
                 panelController?.SetFloatingAutoShow(
-                    TryGetPreference(PreferenceKeys.FloatingChargingPanel, true)));
+                    TryGetPreference(PreferenceKeys.FloatingChargingPanel, false)));
             // Bind the owner verifier to the real window so Hello prompts have an owner. A failure
             // clears the verifier below, leaving every command entry point inert.
             try
@@ -422,6 +654,8 @@ public sealed partial class App
             {
                 created.AttachCommandPath(router, verifier, sink);
             }
+
+            LogStartupMilestone("startup-window-attach-command");
             created.Closed += OnWindowClosed;
             taskbarProgress = new TaskbarProgressService();
             created.TaskbarProgress = taskbarProgress;
@@ -438,6 +672,10 @@ public sealed partial class App
                 keepAwakeTimer.Tick += (_, _) => TryRun("keep-awake-tick", UpdateKeepAwake);
                 keepAwakeTimer.Start();
             });
+            // The planner owns its minute tick, persisted window and keep-awake assertion once
+            // these services exist; no panel has to be open for a window to start.
+            StartChargingPlannerController();
+            LogStartupMilestone("startup-window-services");
 
             // Two distinct Window instances: the expanded app and its transient tray panel.
             var panelWindow = new CompactPanelWindow();
@@ -450,9 +688,31 @@ public sealed partial class App
                 () => DesktopWorkArea(
                     DisplayArea.GetFromWindowId(panelWindow.AppWindow.Id, DisplayAreaFallback.Nearest)),
                 panelWindow,
-                ShowExpandedSurface,
+                ShowExpandedSurfaceForActivation,
                 HideExpandedSurface,
                 preferences);
+            panelController.ExpandedOnScreen = () => created.IsOnScreen;
+            panelController.ReturnToExpanded = activate => created.ShowExpanded(activate);
+            panelController.TrayAnchorProbe = () => created.Tray?.GetAnchor() is { Bounds.Width: > 0 } anchor
+                ? (new ShellPoint(anchor.Point.X, anchor.Point.Y),
+                    new ShellRect(anchor.Bounds.X, anchor.Bounds.Y, anchor.Bounds.Width, anchor.Bounds.Height))
+                : null;
+            created.HiddenToTray += () => panelController?.NotifyExpandedHidden();
+            created.DisplayChanged += () => Enqueue(OnDisplayChanged);
+            // A compact Open while a car is showing is a shell request, not a plain expand:
+            // route it through the same connected-account-to-Now logic as a plain second launch.
+            panelWindow.OpenSignedInShellRequested += () => Enqueue(ShowExpandedForPlainActivation);
+            // A delegated compact tab (Plan/Log/Car/Settings/custom) expands the main window
+            // AT that tab: the destination key rides the controller seam end-to-end and is
+            // never dropped for the generic destination-less expand. The tray wiring
+            // (App.Tray) subscribes the same landing directly on the panel; both enqueued
+            // landings name the same key, so the second is an idempotent re-selection.
+            panelController.TabActivated += key => Enqueue(() =>
+            {
+                ShowExpanded();
+                window?.OpenTab(key);
+            });
+            LogStartupMilestone("startup-window-compact-panel");
             // The floating charge readout is always-on-top and remembers its own frame. The host
             // owns only its creation, auto-show preference and the live charging feed.
             var floating = new FloatingChargingPanel();
@@ -460,29 +720,15 @@ public sealed partial class App
             panelController.AttachFloatingPanel(floating, preferences);
             try
             {
-                var floatingArea = DesktopWorkArea(DisplayArea.GetFromWindowId(
-                    floating.AppWindow.Id, DisplayAreaFallback.Nearest));
-                var scale = TrayIcon.GetWindowDpi(WindowNative.GetWindowHandle(floating)) / 96d;
-                if (!double.IsFinite(scale) || scale <= 0)
-                {
-                    scale = 1;
-                }
-
-                var width = (int)Math.Round(320 * scale);
-                var height = (int)Math.Round(180 * scale);
-                var margin = (int)Math.Round(16 * scale);
-                var defaultFrame = new RectInt32(
-                    floatingArea.X + floatingArea.Width - width - margin,
-                    floatingArea.Y + floatingArea.Height - height - margin,
-                    width, height);
                 panelController.SetFloatingAutoShow(
-                    preferences?.Get(PreferenceKeys.FloatingChargingPanel) ?? true, defaultFrame);
+                    preferences?.Get(PreferenceKeys.FloatingChargingPanel) ?? false);
             }
             catch (Exception exception)
             {
                 StartupLog.Write("floating-panel-frame", exception);
             }
 
+            LogStartupMilestone("startup-window-floating-panel");
             panelController.FloatingPanelCloseRequested += () => Enqueue(() =>
             {
                 try
@@ -511,11 +757,13 @@ public sealed partial class App
             TrackAnimationSetting();
 
             WireTray(created, updater);
+            LogStartupMilestone("startup-window-tray-wire");
             created.ExplorerRestarted += () => Enqueue(() =>
             {
                 panelController?.OnExplorerRestart();
                 if (created.Tray?.IsRegistered != true)
                 {
+                    created.EnsureWindowOnScreen();
                     ShowExpanded();
                 }
             });
@@ -536,22 +784,41 @@ public sealed partial class App
             created.AccountSignedIn += (provider, account, polestarVin) =>
             {
                 accountPresent = true;
-                _ = ConnectAccountAsync(provider, account, polestarVin);
+                AsyncFaults.FireAndForget("connect-account", () => ConnectAccountAsync(provider, account, polestarVin));
             };
+
+            // Start() freezes its onboarding decision from OnboardingComplete alone, before
+            // the async account restore below runs, and a reader who skipped Welcome has no
+            // completion recorded. A remembered or restorable account has already signed in
+            // on an earlier launch, so record completion now or this window stays on
+            // Welcome for the whole session (and every re-activation lands there).
+            if (HasAnyAccountForActivationRouting())
+            {
+                TryRun("onboarding-complete",
+                    () => preferences?.Set(PreferenceKeys.OnboardingComplete, true));
+            }
 
             // MainWindow sizes itself from its own monitor before it is first shown.
             created.Start();
-            PresentUnavailable();
-            if (created.Tray?.IsRegistered != true)
-            {
-                // No tray: keep the original first-run behaviour and open the app window.
-                panelController.OpenExpanded();
-            }
+            startupProbeActive = false;
+            LogStartupMilestone("startup-window-started");
+            TryRun("startup-landing", PresentStartupLanding);
+            LogStartupMilestone("startup-window-landing");
+
+            // A cold launch opens the expanded surface through the shell controller so its
+            // state matches the visible window, tray icon or not. The tray keeps the app
+            // resident only after a close-to-tray, never instead of the first window.
+            panelController.OpenExpanded();
+            LogStartupMilestone("startup-window-open-expanded");
 
             RegisterPanelHotkey(created);
             StartRefreshSchedule();
             startupAccountRestore = RestoreAccountsAsync();
+            AsyncFaults.FireAndForget("startup-landing-settle",
+                () => SettleStartupLandingAsync(startupAccountRestore));
             startupHomeAssistantRestore = RestoreHomeAssistantAsync();
+            startupEnergyProvidersRestore = RestoreEnergyProvidersAsync();
+            LogStartupMilestone("startup-window-restores-started");
         }
         catch (Exception exception)
         {

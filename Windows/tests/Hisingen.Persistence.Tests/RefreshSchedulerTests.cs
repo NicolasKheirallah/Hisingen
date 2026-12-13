@@ -36,6 +36,89 @@ public sealed class RefreshSchedulerTests
             RefreshCadence.Interval(false, true, true, TimeSpan.FromSeconds(7_200)));
     }
 
+    // The availability frame timestamp is a last-change time: a fresh battery report proves
+    // the car is awake even when that frame is old, so the idle cadence is not stretched.
+    [TestMethod]
+    public void FreshBatteryReportKeepsIdleCadenceWhenAvailabilityFrameIsOld()
+    {
+        var now = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        var reading = ReadingWithReports(
+            availabilityAt: now.AddSeconds(-2_400),
+            batteryAt: now.AddSeconds(-60),
+            chargingAt: null);
+
+        Assert.AreEqual(
+            RefreshCadence.IdleInterval,
+            RefreshCadence.ForReading(reading, now));
+    }
+
+    [TestMethod]
+    public void FreshChargingReportKeepsIdleCadenceWhenAvailabilityFrameIsOld()
+    {
+        var now = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        var reading = ReadingWithReports(
+            availabilityAt: now.AddSeconds(-2_400),
+            batteryAt: now.AddSeconds(-3_600),
+            chargingAt: now.AddSeconds(-120));
+
+        Assert.AreEqual(
+            RefreshCadence.IdleInterval,
+            RefreshCadence.ForReading(reading, now));
+    }
+
+    [TestMethod]
+    public void OldBatteryAndChargingReportsStretchToTheAsleepCadence()
+    {
+        var now = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        var reading = ReadingWithReports(
+            availabilityAt: now.AddSeconds(-2_400),
+            batteryAt: now.AddSeconds(-3_600),
+            chargingAt: now.AddSeconds(-2_700));
+
+        Assert.AreEqual(
+            RefreshCadence.VehicleAsleepInterval,
+            RefreshCadence.ForReading(reading, now));
+    }
+
+    [TestMethod]
+    public void MissingBatteryAndChargingReportsStretchExactlyAsBefore()
+    {
+        var now = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        var reading = ReadingWithReports(
+            availabilityAt: now.AddSeconds(-2_400),
+            batteryAt: null,
+            chargingAt: null);
+
+        Assert.AreEqual(
+            RefreshCadence.VehicleAsleepInterval,
+            RefreshCadence.ForReading(reading, now));
+    }
+
+    private static ReadingSnapshot ReadingWithReports(
+        DateTimeOffset? availabilityAt, DateTimeOffset? batteryAt, DateTimeOffset? chargingAt)
+    {
+        var values = new Dictionary<string, double?>
+        {
+            [NowTelemetry.VehicleAvailable] = 1d
+        };
+        if (availabilityAt is { } available)
+        {
+            values[NowTelemetry.AvailabilityReportedAt] = available.ToUnixTimeSeconds();
+        }
+
+        if (batteryAt is { } battery)
+        {
+            values["reportedAtUnixSeconds"] = battery.ToUnixTimeSeconds();
+        }
+
+        if (chargingAt is { } charging)
+        {
+            values[NowTelemetry.ChargingReportedAt] = charging.ToUnixTimeSeconds();
+        }
+
+        return new ReadingSnapshot(DateTimeOffset.UtcNow, values, []);
+    }
+
     [TestMethod]
     public void JitterIsCappedByIntervalAndScaledByUnit()
     {
@@ -428,6 +511,97 @@ public sealed class RefreshSchedulerTests
         Assert.IsFalse(harness.Delay.HasActive);
         Assert.IsNull(scheduler.NextRefresh);
         Assert.AreEqual(1, harness.Attempt.Calls);
+    }
+
+    [TestMethod]
+    public async Task CompletedAttemptSourceIsDisposedOnceItsOutcomeIsApplied()
+    {
+        var harness = new Harness();
+        using var scheduler = harness.Create();
+        scheduler.RequestRefresh();
+        await WaitUntilAsync(() => harness.Attempt.Calls == 1);
+        var token = harness.Attempt.LastToken;
+
+        harness.Attempt.Complete(0, RefreshOutcome.Succeeded(TimeSpan.FromSeconds(120)));
+        await WaitUntilAsync(() => scheduler.NextRefresh is not null && IsDisposed(token));
+
+        // Reading the flag after disposal must stay safe (no ObjectDisposedException).
+        Assert.IsFalse(token.IsCancellationRequested);
+        Assert.AreEqual(1, harness.Attempt.Calls);
+    }
+
+    [TestMethod]
+    public async Task ReplacedTimerSourceIsDisposedOnceItsFireCompletes()
+    {
+        var clock = new FakeClock();
+        var tokens = new List<CancellationToken>();
+        var delayGate = new object();
+        using var scheduler = new RefreshScheduler(
+            () => clock.Now,
+            _ => Task.FromResult(RefreshOutcome.Succeeded(TimeSpan.FromSeconds(60))),
+            (wait, token) =>
+            {
+                lock (delayGate)
+                {
+                    tokens.Add(token);
+                }
+
+                var source = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _ = token.Register(() => source.TrySetCanceled(token));
+                return source.Task;
+            },
+            () => 0.0);
+
+        scheduler.ScheduleAfter(TenMinutes, addsJitter: false);
+        CancellationToken first;
+        lock (delayGate)
+        {
+            first = tokens[0];
+        }
+
+        scheduler.ScheduleAfter(TenMinutes, addsJitter: false);
+        await WaitUntilAsync(() => IsDisposed(first));
+
+        Assert.IsTrue(first.IsCancellationRequested);
+    }
+
+    [TestMethod]
+    public async Task RepeatedSchedulingAndAttemptsDisposeWithoutEscapingObjectDisposed()
+    {
+        var harness = new Harness();
+        using var scheduler = harness.Create();
+
+        for (var index = 0; index < 5; index++)
+        {
+            scheduler.ScheduleAfter(TimeSpan.FromSeconds(60), addsJitter: false);
+            scheduler.ScheduleAfter(TimeSpan.FromSeconds(60), addsJitter: false);
+            scheduler.RequestRefresh();
+            var attemptIndex = index;
+            await WaitUntilAsync(() => harness.Attempt.Calls == attemptIndex + 1);
+            var token = harness.Attempt.LastToken;
+            harness.Attempt.Complete(attemptIndex, RefreshOutcome.Succeeded(TimeSpan.FromSeconds(120)));
+            await WaitUntilAsync(() => scheduler.NextRefresh is not null && IsDisposed(token));
+            Assert.IsFalse(token.IsCancellationRequested);
+        }
+
+        Assert.AreEqual(5, harness.Attempt.Calls);
+    }
+
+    /// <summary>
+    /// The WaitHandle getter throws once the source is disposed; on a live source it succeeds.
+    /// (Register is not a probe: in modern .NET it quietly returns a no-op for a disposed source.)
+    /// </summary>
+    private static bool IsDisposed(CancellationToken token)
+    {
+        try
+        {
+            _ = token.WaitHandle;
+            return false;
+        }
+        catch (ObjectDisposedException)
+        {
+            return true;
+        }
     }
 
     private static bool CallCountIs(List<TaskCompletionSource<RefreshOutcome>> calls, int expected)
