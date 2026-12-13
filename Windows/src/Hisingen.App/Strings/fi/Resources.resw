@@ -3202,10 +3202,10 @@
     <value>HisingenLaunchAtSignIn</value>
   </data>
   <data name="Settings.General.Temperature" xml:space="preserve">
-    <value>Temperature unit</value>
+    <value>Lämpötilan yksikkö</value>
   </data>
   <data name="Settings.General.TyrePressure" xml:space="preserve">
-    <value>Tyre pressure unit</value>
+    <value>Rengaspaineen yksikkö</value>
   </data>
   <data name="Settings.HomeCharging.ActionsUnavailable" xml:space="preserve">
     <value>Connect Home Assistant before reconnecting, discovering or pairing a charger.</value>
@@ -3637,7 +3637,7 @@
     <value>Quiet until</value>
   </data>
   <data name="Settings.Notifications.QuietHours" xml:space="preserve">
-    <value>Quiet hours</value>
+    <value>Hiljaiset tunnit</value>
   </data>
   <data name="Settings.Notifications.QuietStart" xml:space="preserve">
     <value>Quiet from</value>
@@ -3700,7 +3700,7 @@
     <value>Ajoneuvon varoitus</value>
   </data>
   <data name="Settings.Notifications.WarningBadge" xml:space="preserve">
-    <value>Warning badge</value>
+    <value>Varoitusmerkki</value>
   </data>
   <data name="Settings.Panel.Close" xml:space="preserve">
     <value>When another app takes focus</value>
@@ -3829,7 +3829,7 @@
     <value>Require Windows Hello for remote controls</value>
   </data>
   <data name="Settings.RemoteAuthorization.Restricted" xml:space="preserve">
-    <value>restricted</value>
+    <value>rajoitettu</value>
   </data>
   <data name="Settings.RemoteFeatures.Allow" xml:space="preserve">
     <value>Allow remote commands</value>
@@ -8800,10 +8800,10 @@
     <value>Asetusten varmuuskopio</value>
   </data>
   <data name="Settings.diagnostics.Label" xml:space="preserve">
-    <value>Diagnostics</value>
+    <value>Diagnostiikka</value>
   </data>
   <data name="Settings.diagnostics.AutomationProperties.Name" xml:space="preserve">
-    <value>Diagnostics</value>
+    <value>Diagnostiikka</value>
   </data>
   <data name="Settings.updates.Label" xml:space="preserve">
     <value>Hisingen-päivitykset</value>
