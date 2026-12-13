@@ -128,7 +128,8 @@ struct SessionCurveCharts: View {
         let priceSlots = prices?.slots ?? []
         let hasPrice = !priceSlots.isEmpty
         // The only thing a scrub changes: which sample the cursor sits on.
-        let hit = scrub.flatMap { HistoryInsights.nearest(to: $0, in: curve, timestamp: \.timestamp) }
+        let selected = scrub.flatMap { HistoryInsights.sampleIndex(at: $0, in: curve) }
+        let hit = selected.map { curve[$0] }
 
         VStack(alignment: .leading, spacing: 6) {
             socChart(segments: socSegments, domain: domain, gaps: geometry.gapIntervals,
@@ -160,6 +161,37 @@ struct SessionCurveCharts: View {
             if hasVoltage {
                 voltageChart(line: voltageLine, outliers: voltageOutliers, segments: voltageSegments,
                              domain: domain, hit: hit)
+            }
+            if curve.count > 1 {
+                sampleControl(selected: selected)
+            }
+        }
+        .onChange(of: animationKey) { _, _ in scrub = nil }
+    }
+
+    private func sampleControl(selected: Int?) -> some View {
+        let last = curve.count - 1
+        let reading = callout(for: curve[selected ?? 0])
+        return VStack(alignment: .leading, spacing: 4) {
+            Slider(value: Binding(
+                get: { Double(selected ?? 0) },
+                set: { value in
+                    let index = Int(value.rounded())
+                    if curve.indices.contains(index) { scrub = curve[index].timestamp }
+                }
+            ), in: 0...Double(last), step: 1)
+            .accessibilityLabel(L10n.text("Charging Curve"))
+            .accessibilityValue(reading)
+            HStack {
+                Text(reading)
+                    .hisType(.label)
+                    .monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHidden(true)
+                Spacer(minLength: 4)
+                Button(L10n.text("Clear")) { scrub = nil }
+                    .disabled(selected == nil)
+                    .controlSize(.small)
             }
         }
     }

@@ -1025,14 +1025,14 @@ final class HomeChargingModel: ObservableObject {
     /// import. The share says which one it came from. Production is Tibber's alone to report, so it
     /// rides along only with the Tibber share.
     func houseLoadShare(from: Date, to: Date, sessions: [HistoricalChargingSession]) async -> HouseLoadShare? {
-        if tibberHome != nil, let hours = await houseConsumption(from: from, to: to),
-           let share = HouseLoad.share(hours: hours, sessions: sessions, gridTariff: gridTariff) {
-            var share = share
-            // An empty answer is a home without a production metering point, so the row stays out.
-            if let production = await houseProduction(from: from, to: to), !production.isEmpty {
-                share.productionKwh = production.reduce(0) { $0 + $1.kwh }
+        if let home = tibberHome, let hours = await houseConsumption(from: from, to: to),
+           tibberHome?.id == home.id, !Task.isCancelled {
+            let production = await houseProduction(from: from, to: to)
+            guard !Task.isCancelled, tibberHome?.id == home.id else { return nil }
+            if let share = HouseLoad.share(hours: hours, sessions: sessions, gridTariff: gridTariff,
+                                           production: production ?? []) {
+                return share
             }
-            return share
         }
         guard houseMeter.isConnected, let hours = await houseMeter.hourlyImport(from: from, to: to),
               var share = HouseLoad.share(hours: hours, sessions: sessions) else { return nil }

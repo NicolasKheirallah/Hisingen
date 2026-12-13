@@ -606,7 +606,7 @@ extension HistoryDashboardView {
         }
     }
 
-    private func auditOutcome(_ status: String) -> (symbol: String, color: Color, label: String) {
+    func auditOutcome(_ status: String) -> (symbol: String, color: Color, label: String) {
         switch status {
         case "confirmed":
             ("checkmark.circle.fill", HisingenTheme.semanticGood, L10n.text("Matching vehicle reading observed"))

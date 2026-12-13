@@ -1,0 +1,1 @@
+- **Compare charging times in Plan.** Preview battery level, range and costs for immediate, low-cost and departure charging without changing vehicle settings.

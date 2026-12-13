@@ -1,0 +1,1 @@
+- **See how much electricity the house produced during charging hours.** Log compares matching Tibber readings, reports coverage and excludes public sessions.

@@ -1,0 +1,1 @@
+- **Open account settings while waiting for the first reading.** When no refresh is running, the panel offers a retry or explains why it must wait.

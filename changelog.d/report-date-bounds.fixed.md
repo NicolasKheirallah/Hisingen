@@ -1,0 +1,1 @@
+- **Reports include sessions right up to midnight.** Date filters now run before the record limit. You can also add expenses in an empty period.

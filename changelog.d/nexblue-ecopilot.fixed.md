@@ -1,0 +1,1 @@
+- **Explain when EcoPilot controls charging.** The NexBlue timer identifies EcoPilot and leaves its schedule untouched. Unsupported configurations no longer show an incorrect country restriction.

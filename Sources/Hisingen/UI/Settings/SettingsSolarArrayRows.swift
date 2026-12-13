@@ -8,16 +8,10 @@ import SwiftUI
 @MainActor
 struct SettingsSolarArrayRows: View {
     let binder: PreferenceBinder
-    @State private var sizeText = ""
+    @State private var draft = SolarSizeDraft()
+    @FocusState private var editingSize: Bool
 
     private var prefs: PreferencesStore { binder.preferences }
-
-    private var sizeIsValid: Bool {
-        let trimmed = sizeText.trimmingCharacters(in: .whitespaces)
-        if trimmed.isEmpty { return true }
-        guard let value = NumberParsing.decimal(from: trimmed) else { return false }
-        return (0...SolarArray.maximumKwp).contains(value)
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -37,20 +31,27 @@ struct SettingsSolarArrayRows: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                HisTextField("0", text: $sizeText)
+                HisTextField("0", text: Binding(
+                    get: { draft.text ?? savedSize },
+                    set: { draft.text = $0 }
+                ))
                     .frame(width: 55)
                     .multilineTextAlignment(.trailing)
                     .controlSize(.small)
                     .accessibilityLabel(L10n.text("Array size"))
-                    .onChange(of: sizeText) { _, _ in commitSize() }
+                    .focused($editingSize)
+                    .onSubmit { commitSize() }
+                    .onChange(of: editingSize) { _, focused in
+                        if !focused { commitSize() }
+                    }
                 Text(verbatim: "kWp")
                     .hisType(.label)
                     .foregroundStyle(.secondary)
             }
-            if !sizeIsValid {
+            if draft.text != nil && draft.value == nil {
                 InlineValidationLabel(message: L10n.text("Enter a size between 0 and 100 kWp."))
             }
-            if prefs.solarArrayKwp > 0 {
+            if (draft.value ?? prefs.solarArrayKwp) > 0 {
                 HStack {
                     Text(L10n.text("Panel tilt"))
                         .hisType(.body)
@@ -82,22 +83,36 @@ struct SettingsSolarArrayRows: View {
                 }
             }
         }
-        .onAppear {
-            sizeText = prefs.solarArrayKwp > 0 ? Format.number(prefs.solarArrayKwp, decimals: 1) : ""
-        }
+        .onDisappear { commitSize() }
     }
 
-    /// An empty field turns the estimate off; a number outside 0 to 100 is left uncommitted and
-    /// the validation line says why.
+    private var savedSize: String {
+        guard prefs.solarArrayKwp > 0 else { return "" }
+        return prefs.solarArrayKwp.formatted(.number.locale(L10n.displayLocale).precision(.fractionLength(1...12)))
+    }
+
     private func commitSize() {
-        let trimmed = sizeText.trimmingCharacters(in: .whitespaces)
-        if trimmed.isEmpty {
-            prefs.solarArrayKwp = 0
-        } else if let value = NumberParsing.decimal(from: trimmed), (0...SolarArray.maximumKwp).contains(value) {
-            prefs.solarArrayKwp = value
-        } else {
-            return
-        }
+        guard let value = draft.commit(), value != prefs.solarArrayKwp else { return }
+        prefs.solarArrayKwp = value
         binder.bump()
+    }
+}
+
+struct SolarSizeDraft {
+    var text: String?
+
+    var value: Double? {
+        guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
+        if trimmed.isEmpty { return 0 }
+        guard !(trimmed.contains(",") && trimmed.contains(".")),
+              let value = NumberParsing.decimal(from: trimmed),
+              (0...SolarArray.maximumKwp).contains(value) else { return nil }
+        return value
+    }
+
+    mutating func commit() -> Double? {
+        guard let value else { return nil }
+        text = nil
+        return value
     }
 }

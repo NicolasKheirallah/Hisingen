@@ -1,0 +1,1 @@
+- **Measurement units follow distance preferences until you choose an override.** Opening Settings no longer saves the displayed defaults. Reset the Units section to remove your overrides.

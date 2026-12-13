@@ -1,0 +1,1 @@
+- **Inspect a charging curve with the keyboard.** Move one sample at a time across linked charts and hear the selected readings with VoiceOver.

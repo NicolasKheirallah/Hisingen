@@ -24,7 +24,7 @@ struct NotificationToggleRow: View {
                 Text(L10n.text(title))
                     .hisType(.label, weight: .medium)
                 Text(L10n.text(detail))
-                    .hisType(.micro, weight: HisingenTheme.captionWeight)
+                    .hisType(.label, weight: HisingenTheme.captionWeight)
                     .foregroundStyle(.secondary)
             }
             Spacer()

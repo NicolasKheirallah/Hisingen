@@ -1,0 +1,1 @@
+- **Maintenance reports failed deletions.** The log refreshes only after the selected record is removed from the current vehicle.

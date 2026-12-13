@@ -1,0 +1,1 @@
+- **Now explains why remote controls are disabled.** Missing cabin cleaning and window readings appear as unreported. The compact panel leaves more room for controls and marks warnings with an icon.

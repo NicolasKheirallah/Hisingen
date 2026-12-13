@@ -1,0 +1,1 @@
+- **Keep the saved solar array size when an edit is invalid.** Return or leaving the field saves the completed value, including fractional sizes. Clearing the field turns off panel estimates.

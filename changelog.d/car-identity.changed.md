@@ -1,0 +1,1 @@
+- **Read vehicle details before identifiers.** Car keeps the VIN and registration under Vehicle References, hides them in screenshot privacy mode and gives small vehicle outlines stronger contrast.

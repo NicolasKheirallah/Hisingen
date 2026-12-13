@@ -11,10 +11,12 @@ struct SettingsNowControls: View {
 
     private var preferences: PreferencesStore { binder.preferences }
 
+    private var vin: String { state?.identity.vin.normalizedVIN ?? "" }
+    private var chosen: [NowQuickControl] { preferences.customNowControls(for: vin) ?? preferences.nowQuickControls }
+
     /// Which control cards sit under the car on Now, drawn as the cards themselves. A chosen tile
     /// carries its position on Now; the order is the order the reader picked them in.
     var body: some View {
-        let chosen = preferences.nowQuickControls
         return VStack(alignment: .leading, spacing: 8) {
             Text(L10n.text("Controls on Now"))
                 .hisType(.label, weight: .semibold)
@@ -24,6 +26,32 @@ struct SettingsNowControls: View {
                 .hisType(.caption)
                 .foregroundStyle(HisingenTheme.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
+            Toggle(L10n.text("Compact summary"), isOn: binder.toggle(\.compactNowSummary, .panelLayout))
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .settingsMatch(L10n.text("Compact summary"))
+            if !vin.isEmpty {
+                Toggle(L10n.text("Customize controls for this vehicle"), isOn: Binding(
+                    get: { preferences.customNowControls(for: vin) != nil },
+                    set: { enabled in
+                        preferences.setCustomNowControls(enabled ? preferences.nowQuickControls : nil, for: vin)
+                        binder.bump()
+                        binder.notify(.panelLayout)
+                    }
+                ))
+                .toggleStyle(.switch)
+                .settingsMatch(L10n.text("Customize controls for this vehicle"))
+                .controlSize(.small)
+            }
+            if let first = chosen.first, chosen.count > 1 {
+                Picker(L10n.text("First control"), selection: Binding(
+                    get: { first },
+                    set: { primary in save([primary] + chosen.filter { $0 != primary }) }
+                )) {
+                    ForEach(chosen, id: \.self) { Text($0.title).tag($0) }
+                }
+                .settingsMatch(L10n.text("First control"))
+            }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 8, alignment: .top)],
                       alignment: .leading, spacing: 8) {
                 ForEach(NowQuickControl.allCases, id: \.self) { control in
@@ -35,6 +63,7 @@ struct SettingsNowControls: View {
                     Text(step.title).tag(step)
                 }
             }
+            .settingsMatch(L10n.text("Limit step"))
             .padding(.top, 4)
             Text(L10n.text("Each press raises a limit by this share of the highest value your car allows."))
                 .hisType(.caption)
@@ -44,14 +73,22 @@ struct SettingsNowControls: View {
     }
 
     private func toggleNowControl(_ control: NowQuickControl) {
-        var chosen = preferences.nowQuickControls
+        var chosen = self.chosen
         if let index = chosen.firstIndex(of: control) {
             chosen.remove(at: index)
         } else {
             chosen.append(control)
         }
+        save(chosen)
+    }
+
+    private func save(_ controls: [NowQuickControl]) {
         withAnimation(reduceMotion ? nil : Motion.selection) {
-            preferences.nowQuickControls = chosen
+            if preferences.customNowControls(for: vin) != nil {
+                preferences.setCustomNowControls(controls, for: vin)
+            } else {
+                preferences.nowQuickControls = controls
+            }
         }
         binder.bump()
         binder.notify(.panelLayout)
@@ -128,7 +165,7 @@ struct SettingsNowControls: View {
         }
         .buttonStyle(.pressable)
         .accessibilityLabel(control.title)
-        .accessibilityValue([position.map { L10n.format("%d of %d cards", $0, preferences.nowQuickControls.count) }, blocker]
+        .accessibilityValue([position.map { L10n.format("%d of %d cards", $0, chosen.count) }, blocker]
             .compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
     }

@@ -102,6 +102,7 @@ struct HisingenContentView: View {
     @State private var reorderDragActive = false
     /// The panel's material arrival: scale + opacity travel the entrance curve once per open.
     @State private var hasMaterialized = false
+    @State private var panelVisit = UUID()
     /// Drives ``EnvironmentValues/ambientMotionAllowed``. Starts true: the panel is built while the
     /// app is becoming active, and a first frame of frozen motion would be the bug in reverse.
     @State private var isAppActive = true
@@ -274,9 +275,12 @@ struct HisingenContentView: View {
                 // Deliberately not gated on `state`. SetupPassView only needs the brand, and
                 // requiring vehicle data meant an account with no VIN, or a first fetch that
                 // failed, could never reach the pass that explains what to do next.
-                SetupPassView(brand: commandBrand,
+                SetupPassView(brand: commandBrand, modelName: state?.identity.modelName,
                               onSettingsChanged: onSettingsChanged,
-                              onComplete: onCompleteSetup)
+                              onComplete: { destination in
+                                  onCompleteSetup()
+                                  if let destination { navigateToSettings(destination) }
+                              })
                     .id(state?.identity.vin ?? commandBrand.rawValue)
                     .transition(modeTransition)
             } else if let state {
@@ -402,7 +406,9 @@ struct HisingenContentView: View {
         .background { HisingenTheme.popoverSurface }
         .opacity(hasMaterialized ? 1 : 0)
         .hisAnimation(Motion.materialize, value: hasMaterialized)
+        .environment(\.panelVisitID, panelVisit)
         .onAppear { hasMaterialized = true }
+        .onDisappear { PanelVisitHistory.shared.close(panelVisit) }
         .animation(reduceMotion ? nil : Motion.layout, value: panelLayout)
         .animation(reduceMotion ? nil : Motion.entrance, value: setupMode)
         .animation(reduceMotion ? nil : Motion.entrance, value: signInRequired)
@@ -680,7 +686,7 @@ struct HisingenContentView: View {
                 HistoryDashboardView(state: state, history: history,
                                      initialSection: historyJumpTarget,
                                      layout: TabLayout.resolve(tabComposition, for: tab),
-                                     initialChargingSessionID: historySessionTarget)
+                                     initialChargingSessionID: historySessionTarget, fleet: fleet)
                     .id(navigationRevision)
                 placedExtras(for: tab, state: state)
             }
@@ -697,6 +703,7 @@ struct HisingenContentView: View {
                                 imageCache: imageCache,
                                 onRemoteCommand: onRemoteCommand,
                                 onRefresh: onRefresh,
+                                refreshStatus: PanelRefreshStatus(signInRequired: signInRequired, diagnostics: diagnostics),
                                 onDismissCommandReceipt: onDismissCommandReceipt,
                                 onAuthorizeRemoteCommands: { onSettingsChanged(.polestarCommandAuthorization) },
                                 layout: TabLayout.resolve(tabComposition, for: tab),
@@ -1000,31 +1007,38 @@ struct HisingenContentView: View {
     /// spinning made "still connecting" and "this failed for good" look identical, and left
     /// the user watching an indicator that would never resolve.
     private var placeholderView: some View {
-        VStack(spacing: 12) {
-            if let error {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .hisSymbolSize(22)
-                    .foregroundStyle(HisingenTheme.semanticWarning)
-                Text(error)
-                    .hisType(.body)
-                    .foregroundStyle(HisingenTheme.ink)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 8) {
-                    Button(L10n.text("Refresh Now")) { onRefresh() }
-                        .buttonStyle(.hisProminent)
-                    // The header's gear already owns ⌘, ; a second binding here would be ambiguous.
-                    Button(L10n.text("Open Settings")) { onSettings() }
-                        .buttonStyle(.hisSecondary)
+        let status = PanelRefreshStatus(signInRequired: signInRequired, diagnostics: diagnostics)
+        return TimelineView(.explicit(status.updates)) { context in
+            let reason = status.reason(at: context.date)
+            let loading = error == nil && (diagnostics == nil || diagnostics?.refreshInProgress == true)
+            VStack(spacing: 12) {
+                if loading {
+                    ProgressView().controlSize(.regular).accessibilityHidden(true)
+                    Text(L10n.format("Connecting to %@…", preferences.activeBrand.displayName))
+                        .hisType(.heading)
+                } else {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .hisSymbolSize(22)
+                        .foregroundStyle(HisingenTheme.semanticWarning)
+                        .accessibilityHidden(true)
+                    Text(error ?? L10n.text("No vehicle data yet"))
+                        .hisType(.body)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if reason == nil {
+                        Button(L10n.text("Refresh Now"), action: onRefresh)
+                            .buttonStyle(.hisProminent)
+                    }
                 }
-                .controlSize(.small)
-            } else {
-                ProgressView()
-                    .controlSize(.regular)
-                Text(L10n.format("Connecting to %@…", preferences.activeBrand.displayName))
-                    .hisType(.body)
-                    .foregroundStyle(.secondary)
+                if let reason, !loading || diagnostics?.networkAvailable == false {
+                    Text(reason)
+                        .hisType(.body)
+                        .foregroundStyle(HisingenTheme.inkMuted)
+                }
+                Button(L10n.text("Open Settings")) { navigateToSettings(.account) }
+                    .buttonStyle(.hisSecondary)
             }
+            .foregroundStyle(HisingenTheme.ink)
         }
         .padding(.horizontal, HisingenTheme.sectionSpacing)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1234,10 +1248,10 @@ struct HisingenContentView: View {
             }
             if currentTab != .vehicle || !TabLayout.resolve(tabComposition, for: .vehicle).draws(.vehicleHero),
                let fetchedAt = state?.freshness.fetchedAt, state?.hasOldData() == false {
-                Text(L10n.format("Updated %@", Format.relativeAge(since: fetchedAt)))
+                Text(L10n.format("Checked %@", Format.relativeAge(since: fetchedAt)))
                     .hisType(.label)
                     .foregroundStyle(HisingenTheme.inkMuted)
-                    .help(L10n.format("Last updated %@", Format.dateTimeFormatter.string(from: fetchedAt)))
+                    .help(L10n.format("Checked %@", Format.dateTimeFormatter.string(from: fetchedAt)))
             }
             if diagnostics?.liveStreamConnected == true {
                 HStack(spacing: 3) {
@@ -1278,25 +1292,29 @@ struct HisingenContentView: View {
             // No idle "Check for Updates" glyph here: beside Refresh it read as a second refresh
             // button. Checking lives in the status item's menu and Settings → Updates; the
             // footer speaks only when an update is actually available.
-            Button {
-                NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
-                withAnimation(reduceMotion ? nil : Motion.refreshSweep) {
-                    refreshRotation += 360
+            let status = PanelRefreshStatus(signInRequired: signInRequired, diagnostics: diagnostics)
+            TimelineView(.explicit(status.updates)) { context in
+                let reason = status.reason(at: context.date)
+                Button {
+                    NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+                    withAnimation(reduceMotion ? nil : Motion.refreshSweep) {
+                        refreshRotation += 360
+                    }
+                    onRefresh()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .hisType(.body, weight: .medium)
+                        .foregroundStyle(HisingenTheme.inkMuted)
+                        .rotationEffect(.degrees(refreshRotation))
+                        .frame(width: 28, height: 28)
                 }
-                onRefresh()
-            } label: {
-                Image(systemName: "arrow.clockwise")
-                    .hisType(.body, weight: .medium)
-                    .foregroundStyle(HisingenTheme.inkMuted)
-                    .rotationEffect(.degrees(refreshRotation))
-                    .frame(width: 28, height: 28)
+                .buttonStyle(.pressable)
+                .help(reason ?? L10n.text("Refresh Telemetry (⌘R)"))
+                .accessibilityLabel(L10n.text("Refresh Telemetry"))
+                .keyboardShortcut("r", modifiers: .command)
+                .accessibilityHint(reason ?? "")
+                .disabled(reason != nil)
             }
-            .buttonStyle(.pressable)
-            .focusEffectDisabled()
-            .help(L10n.text("Refresh Telemetry (⌘R)"))
-            .accessibilityLabel(L10n.text("Refresh Telemetry"))
-            .keyboardShortcut("r", modifiers: .command)
-            .disabled(signInRequired)
 
         }
         .padding(.horizontal, HisingenTheme.sectionSpacing + HisingenTheme.cardPadding)

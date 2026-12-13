@@ -11,7 +11,7 @@ struct InlineValidationLabel: View {
 
     var body: some View {
         Label(message, systemImage: "exclamationmark.circle.fill")
-            .hisType(.micro, weight: .medium)
+            .hisType(.label, weight: .medium)
             .foregroundStyle(HisingenTheme.semanticCritical)
             .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
             .accessibilityLabel(message)

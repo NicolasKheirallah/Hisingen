@@ -1,0 +1,1 @@
+- **Compare grid prices and solar output before departure.** Plan shows each window’s average rate and potential solar contribution, adds a price chart and solar forecast for European spot zones, and keeps prices visible at the charge limit.

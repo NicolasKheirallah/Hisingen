@@ -1,0 +1,1 @@
+- **Check when the vehicle reported each reading.** Select the time in Now to see individual report times and the last app check. Shared missing timestamps appear once.

@@ -6,6 +6,26 @@ import Testing
 
 @Suite("House load share")
 struct HouseLoadShareTests {
+    @Test
+    func productionRequiresMatchingIntervalsAndSeparatesZeroFromMissing() throws {
+        let readings = hours(4)
+        let car = session(startHour: 1.5, endHour: 3, wallboxKwh: 2)
+        let generated = readings.enumerated().map { index, hour in
+            TibberProductionHour(start: hour.start, end: hour.end, kwh: Double(index))
+        }
+        let partial = try #require(HouseLoad.share(hours: readings, sessions: [car],
+                                                   production: [generated[0], generated[2], generated[3]]))
+        #expect(partial.productionHours == 3 && partial.productionKwh == 5)
+        #expect(partial.productionInChargingHours == 2 && partial.chargingHoursWithProductionReading == 1)
+        #expect(partial.chargingHours == 2)
+        let duplicate = try #require(HouseLoad.share(hours: readings, sessions: [car],
+                                                     production: [generated[0], generated[2], generated[2]]))
+        #expect(duplicate.productionKwh == 0 && duplicate.productionInChargingHours == nil)
+        var away = car
+        away.place = .publicCharging
+        #expect(HouseLoad.share(hours: readings, sessions: [away]) == nil)
+    }
+
     private let base = Date(timeIntervalSince1970: 1_793_998_800)   // on the hour
 
     private func hours(_ count: Int, kwh: Double = 2.0, unitPrice: Double? = nil, currency: String? = "SEK") -> [TibberConsumptionHour] {

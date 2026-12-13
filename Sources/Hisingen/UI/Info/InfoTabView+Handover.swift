@@ -13,12 +13,12 @@ extension InfoTabView {
             target: nil,
             action: nil
         )
-        includeCheckbox.state = redacting ? .off : .on
+        includeCheckbox.state = .off
         includeCheckbox.isEnabled = !redacting
 
         let hint = NSTextField(wrappingLabelWithString: redacting
             ? L10n.text("Screenshot privacy is on, so the VIN and registration stay out of this pack. Turn it off in Appearance settings to include them.")
-            : L10n.text("A buyer usually needs the VIN and registration. Untick this to leave them out."))
+            : L10n.text("Only include vehicle identifiers if the buyer needs them."))
         hint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         hint.textColor = .secondaryLabelColor
         hint.preferredMaxLayoutWidth = 340
@@ -48,7 +48,7 @@ extension InfoTabView {
             let maintenance = history.maintenanceEntries(for: vin)
             let pack = HandoverPackBuilder.build(
                 handoverInput(sessions: sessions, trips: trips, maintenance: maintenance,
-                              includesIdentifiers: includesIdentifiers)
+                              includesIdentifiers: includesIdentifiers && !preferences.privacyRedactionEnabled)
             )
             do {
                 try Self.writeHandoverPack(pack, into: destination)

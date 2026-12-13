@@ -44,6 +44,7 @@ struct SettingsTabsAndCardsCard: View {
         Card {
             VStack(alignment: .leading, spacing: 12) {
                 header
+                SavedLayoutsView(binder: binder).settingsMatch(L10n.text("Saved layouts"))
                 wideCardLayoutRow
                 tabStrip
                 Divider().opacity(HisingenTheme.dividerOpacity)

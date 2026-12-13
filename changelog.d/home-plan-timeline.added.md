@@ -1,0 +1,1 @@
+- **See home charging windows beside vehicle timers.** Plan shows the paired charger’s active schedule on the next 24 hours and reads its times aloud with VoiceOver.

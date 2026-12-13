@@ -1,0 +1,1 @@
+- **Find related readings in Car.** Filter by overview, vehicle health, parking and access, battery, specifications, service or diagnostics. Empty groups stay hidden.

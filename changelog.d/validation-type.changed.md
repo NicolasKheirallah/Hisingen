@@ -1,0 +1,1 @@
+- **Read validation errors at label size.** Sign-in and settings forms keep the error symbol and spoken announcement.

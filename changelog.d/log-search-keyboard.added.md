@@ -1,0 +1,1 @@
+- **Open a single matching charging session with Return in Log search.** The search updates with refreshed history and clears the query when screenshot privacy changes.

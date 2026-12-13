@@ -1,0 +1,1 @@
+- **Plan uses reported charging durations.** An unknown end time no longer adds an hour of charging. Overnight windows follow the local clock when daylight saving changes.

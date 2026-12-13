@@ -1,0 +1,1 @@
+- **Charging notes keep their drafts when switching sessions.** Retry failed saves in Log. Screenshot privacy hides notes and named locations in the session list and curve.

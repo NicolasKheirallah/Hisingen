@@ -1,0 +1,1 @@
+- **Report values are grouped by metric for assistive technology.** The comparison keeps each pair of periods together so readers can navigate directly between figures.

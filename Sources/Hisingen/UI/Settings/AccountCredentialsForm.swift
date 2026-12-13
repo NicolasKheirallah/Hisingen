@@ -19,6 +19,21 @@ struct AccountCredentialsForm: View {
         ConnectionCheck(success: false, message: L10n.text("Connection testing is not available."), failureKind: nil)
     }
     @ObservedObject var model: AccountConnectionModel
+    var signInError: String? = nil
+    enum Route: Hashable { case web, credentials, volvo }
+    @State var attemptedRoute: Route?
+    @State var failedRoute: Route?
+    @FocusState var retryFocus: Route?
+    @State var manualExpanded = false
+
+    @ViewBuilder
+    func failure(for route: Route?) -> some View {
+        if let signInError, !signInError.isEmpty, failedRoute == route,
+           selectedBrand == preferences.activeBrand || route != nil {
+            InlineValidationLabel(message: signInError)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
 
     @State var selectedBrand = VehicleBrand.polestar
     @Environment(\.preferencesStore) var preferences
@@ -37,7 +52,6 @@ struct AccountCredentialsForm: View {
     /// window is the way back in. The card copy adapts to which failure it represents.
     @State var polestarFallbackKind: SignInFailureKind?
     @State var attemptedPolestarSignIn = false
-    @State var attemptedVolvoSignIn = false
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     private enum ConnectionHealth { case active, connectedInactive, sessionExpired, notConnected }
@@ -72,10 +86,11 @@ struct AccountCredentialsForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: style == .welcoming ? 16 : 10) {
             brandPicker
+            failure(for: nil)
 
             // First sign-in already says it is not connected: the header is the whole message.
             // A renewal or a mismatch is news, so those states keep their notice.
-            if style != .welcoming || connectionHealth != .notConnected {
+            if connectionHealth != .notConnected {
                 accountStatusBanner
             }
 
@@ -86,6 +101,12 @@ struct AccountCredentialsForm: View {
                     volvoFields
                 }
             }
+        }
+        .onChange(of: signInError) { _, message in
+            failedRoute = message?.isEmpty == false ? attemptedRoute : nil
+            guard let attemptedRoute = failedRoute else { return }
+            if attemptedRoute == .credentials { manualExpanded = true }
+            retryFocus = attemptedRoute
         }
         .onAppear {
             credentialSelection = AccountConnectionModel.PolestarCredentialSelection(
@@ -108,6 +129,9 @@ struct AccountCredentialsForm: View {
                 keychainError = nil
                 polestarFallbackKind = nil
                 showUpdateFields = false
+                attemptedRoute = nil
+                failedRoute = nil
+                manualExpanded = false
             }
         }
     }

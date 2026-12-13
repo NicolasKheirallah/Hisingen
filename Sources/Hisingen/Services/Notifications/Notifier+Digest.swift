@@ -11,7 +11,7 @@ struct DailySummaryVehicle: Equatable, Sendable {
     var chargedKwh: Double?
     var chargedKwhIsEstimate = false
     var healthReported = false
-    var warningCount = 0
+    var warningCount: Int?
     var alarmTriggered = false
     var serviceDueSoon = false
     var failedCommands = 0
@@ -76,7 +76,11 @@ extension Notifier {
 
     private func dailySummaryVehicle(for state: VehicleState, chargedSince: Date, now: Date) -> DailySummaryVehicle {
         let vin = state.identity.vin
-        let batteryFresh = state.hasFreshReading(.battery, now: now)
+        func fresh(_ reading: VehicleReading) -> Bool {
+            state.hasFreshReading(reading, now: now)
+        }
+        let warnings = warningLabels(state)
+        let hasWarningData = !warnings.isEmpty || state.maintenance.details?.reportedWarnings.isEmpty == false
         let sessions = stateStore.database.charging.recentChargingSessions(for: vin, limit: 50, since: chargedSince)
         let observed = sessions.filter { $0.energyDeliveredKwh > 0 }
         let kwh = observed.reduce(0) { $0 + $1.energyDeliveredKwh }
@@ -86,20 +90,18 @@ extension Notifier {
             .count
         return DailySummaryVehicle(
             name: displayName(for: state),
-            batteryPercent: batteryFresh ? state.energy.batteryPercentage : nil,
-            rangeKm: batteryFresh ? state.energy.rangeKm : nil,
+            batteryPercent: fresh(.battery) ? state.energy.batteryPercentage.flatMap { (0...100).contains($0) ? $0 : nil } : nil,
+            rangeKm: fresh(.range) ? state.energy.rangeKm.flatMap { $0 >= 0 ? $0 : nil } : nil,
             chargedKwh: kwh > 0 ? kwh : nil,
             chargedKwhIsEstimate: observed.contains { $0.energySource != .observedPowerIntegration },
-            healthReported: state.hasFreshReading(.health, now: now),
-            warningCount: warningLabels(state).count,
-            alarmTriggered: state.hasFreshReading(.openings, now: now) && state.exteriorStatus?.alarmTriggered == true,
+            healthReported: fresh(.health),
+            warningCount: hasWarningData ? warnings.count : nil,
+            alarmTriggered: fresh(.openings) && state.exteriorStatus?.alarmTriggered == true,
             serviceDueSoon: Self.serviceDueSoon(state.maintenance.service),
             failedCommands: failed
         )
     }
 
-    /// One line per vehicle, each a short run of facts joined by middots. Zero warnings and a
-    /// clean command log are stated, not left blank, because a blank could mean either.
     static func dailySummaryBody(_ vehicles: [DailySummaryVehicle], distanceUnit: DistanceUnit) -> String {
         vehicles.map { vehicle in
             var pieces: [String] = []
@@ -115,9 +117,10 @@ extension Notifier {
             }
             if vehicle.healthReported {
                 switch vehicle.warningCount {
-                case 0: pieces.append(L10n.text("No warnings"))
+                case nil: pieces.append(L10n.format("%@ · %@", L10n.text("Warnings"), L10n.text("Not reported")))
+                case 0: pieces.append(L10n.text("No warnings reported"))
                 case 1: pieces.append(L10n.text("1 warning"))
-                default: pieces.append(L10n.format("%d warnings", vehicle.warningCount))
+                case let count?: pieces.append(L10n.format("%d warnings", count))
                 }
                 if vehicle.serviceDueSoon { pieces.append(L10n.text("Service due soon")) }
             } else {

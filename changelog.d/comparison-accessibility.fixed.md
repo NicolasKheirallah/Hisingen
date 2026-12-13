@@ -1,0 +1,1 @@
+- **Period comparisons identify each value for screen readers.** Date fields and report cells include their period number and metric.

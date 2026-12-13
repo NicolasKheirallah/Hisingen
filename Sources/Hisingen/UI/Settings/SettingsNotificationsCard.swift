@@ -121,7 +121,7 @@ struct SettingsNotificationsCard: View {
         notificationRow(
             symbol: "bell.badge.fill",
             title: "Notifications",
-            detail: "Master switch for every local alert below",
+            detail: "Enable local alerts on this Mac",
             isOn: Binding(
                 get: { prefs.features.contains(.notifications) },
                 set: { enabled in
@@ -322,8 +322,8 @@ struct SettingsNotificationsCard: View {
 
         notificationRow(
             symbol: "bolt.car",
-            title: "Left in Convenience Mode",
-            detail: "Alert after 30 minutes in convenience mode, which keeps systems on and drains the 12 V battery",
+            title: "Left in convenience mode",
+            detail: "Alert after 30 minutes to protect the 12 V battery",
             \.notifyUsageModeConvenience
         )
     }
@@ -371,15 +371,15 @@ struct SettingsNotificationsCard: View {
 
         notificationRow(
             symbol: "cable.connector",
-            title: "Cable Connect / Disconnect",
-            detail: "Confirm when a charge cable is plugged in or unplugged",
+            title: "Charging cable",
+            detail: "Notify when the cable connects or disconnects",
             \.notifyChargerConnection
         )
 
         notificationRow(
             symbol: "windshield.front.and.heat.waves",
-            title: "Climate Start / Stop",
-            detail: "Alert when cabin preconditioning starts or stops",
+            title: "Climate start & stop",
+            detail: "Notify when cabin climate starts or stops",
             \.notifyClimateChanges
         )
 
@@ -445,8 +445,8 @@ struct SettingsNotificationsCard: View {
 
         notificationRow(
             symbol: "list.bullet.rectangle",
-            title: "Daily Summary",
-            detail: "One notification a day with battery, range, charging, warnings, service and failed commands",
+            title: "Daily summary",
+            detail: "Battery, range, charging, warnings, service and failed commands",
             \.notifyDailySummary
         )
         if prefs.notifyDailySummary {
@@ -467,15 +467,15 @@ struct SettingsNotificationsCard: View {
 
         notificationRow(
             symbol: "speaker.wave.2",
-            title: "Notification Sounds",
-            detail: "Play a sound on urgent alerts: alarms, warnings and charging problems",
+            title: "Notification sounds",
+            detail: "Play sounds for alarms, warnings and charging problems",
             \.notifySounds
         )
 
         notificationRow(
             symbol: "moon.zzz",
             title: "Quiet Hours",
-            detail: "Hold non-urgent alerts until the morning; security alerts always come through",
+            detail: "Delay non-urgent alerts until quiet hours end",
             \.quietHoursEnabled
         )
         if prefs.quietHoursEnabled {
@@ -520,7 +520,7 @@ struct SettingsNotificationsCard: View {
     private var badgeAndMuteRows: some View {
         notificationRow(
             symbol: "app.badge.fill",
-            title: "Warning Badge",
+            title: "Warning badge",
             // A badge on a hidden tile paints nothing, so the row says what it needs instead
             // of reading as broken. The badge shows once the Dock icon is on.
             detail: prefs.showDockIcon

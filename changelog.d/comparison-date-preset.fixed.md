@@ -1,0 +1,1 @@
+- **Comparison date fields follow the selected preset.** Choosing Same dates or Earlier period updates both displayed dates to match the report.

@@ -18,6 +18,20 @@ enum HistoryInsights {
         let currentAmps: Double?
     }
 
+    static func sampleIndex(at time: Date, in curve: [ChargingCurvePoint]) -> Int? {
+        guard !curve.isEmpty else { return nil }
+        var lower = 0
+        var upper = curve.count
+        while lower < upper {
+            let mid = lower + (upper - lower) / 2
+            if curve[mid].timestamp < time { lower = mid + 1 } else { upper = mid }
+        }
+        guard lower > 0 else { return 0 }
+        if lower == curve.count || time.timeIntervalSince(curve[lower - 1].timestamp)
+            <= curve[lower].timestamp.timeIntervalSince(time) { return lower - 1 }
+        return lower
+    }
+
     struct EfficiencyPoint: Identifiable, Equatable, Sendable {
         let id: Int64
         let timestamp: Date

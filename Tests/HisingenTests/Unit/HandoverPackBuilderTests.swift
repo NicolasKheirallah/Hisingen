@@ -11,6 +11,17 @@ struct HandoverPackBuilderTests {
         from: DateComponents(year: 2026, month: 10, day: 31, hour: 12)
     ) ?? Date()
 
+    @Test
+    func insurancePaymentsStayOutOfBuyerFiles() {
+        let premium = MaintenanceEntry(vin: vin, date: generatedAt, odometerKm: nil,
+                                       kind: .insurance, title: "Private premium", notes: nil, cost: 900)
+        for include in [false, true] {
+            let pack = HandoverPackBuilder.build(input(maintenance: [premium], includesIdentifiers: include))
+            #expect(!pack.files.contains { $0.name == HandoverPackBuilder.maintenanceFileName })
+            #expect(!pack.files.contains { $0.contents.contains("Private premium") })
+        }
+    }
+
     @Test("The pack holds the summary, both CSV exports and the factory passport")
     func packContainsExpectedFiles() throws {
         let pack = HandoverPackBuilder.build(input())

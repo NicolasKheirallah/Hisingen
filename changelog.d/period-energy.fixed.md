@@ -1,0 +1,1 @@
+- **Recurring reports count charging costs once.** The summary keeps estimated trip costs separate from charging expenses and identifies energy delivered by charging sessions.

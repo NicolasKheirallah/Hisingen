@@ -727,3 +727,35 @@ private actor FetchCounter {
         return forecast
     }
 }
+
+struct SolarSizeDraftTests {
+    @Test
+    func invalidCompletionDoesNotSaveAPrefix() {
+        var draft = SolarSizeDraft()
+        var saved = 9.55
+        for input in ["1", "10", "101"] {
+            draft.text = input
+            _ = draft.value
+        }
+        if let value = draft.commit() { saved = value }
+        #expect(saved == 9.55)
+        #expect(draft.text == "101")
+        for invalid in ["-1", "nan", "1,2.3", "100.01"] {
+            draft.text = invalid
+            let result = draft.commit()
+            #expect(result == nil)
+        }
+    }
+
+    @Test
+    func completedEditsCommitOnceAndClearingDisablesPanels() {
+        var draft = SolarSizeDraft()
+        for (text, expected) in [("9,55", 9.55), ("0.05", 0.05), ("100", 100), ("", 0)] {
+            draft.text = text
+            let first = draft.commit()
+            let duplicate = draft.commit()
+            #expect(first == expected)
+            #expect(duplicate == nil)
+        }
+    }
+}

@@ -1,0 +1,1 @@
+- **Use the full panel width for settings on compact screens.** Search highlights more appearance controls and moves to matching rows when they appear.

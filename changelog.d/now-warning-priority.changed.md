@@ -1,0 +1,1 @@
+- **Give vehicle warnings priority on Now.** While a warning is visible, running controls keep a thin activity mark and their written status. VoiceOver reads pending confirmation once.

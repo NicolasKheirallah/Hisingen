@@ -1,0 +1,1 @@
+- **See when you can refresh again.** Plan and the footer explain a pending refresh, a lost connection, a sign-in requirement or a provider pause.

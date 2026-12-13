@@ -1,0 +1,1 @@
+- **Compare home and public charging in Log.** See energy, cost and weighted prices for completed sessions with price coverage and separate totals by energy source.

@@ -1,0 +1,1 @@
+- **Review ownership costs in the period report.** Record insurance payments and see charging, maintenance, insurance and depreciation together with cost coverage and cost per 100 km or miles. Handover packs exclude insurance entries.

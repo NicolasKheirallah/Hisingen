@@ -4,7 +4,7 @@ import Testing
 @testable import HisingenDomain
 @testable import HisingenSupport
 
-/// D11: erasing a vehicle means everything keyed to that VIN – all twelve `UserDefaults`
+/// D11: erasing a vehicle means everything keyed to that VIN – all per-vehicle `UserDefaults`
 /// stores, the SQLite rows, the image tier and the in-memory caches. D12: the fleet-wide erase
 /// is a named call of its own, never the meaning of an omitted argument. A fleet-wide *sign-out*
 /// is the narrower case: with no vehicle known it takes only the stores the vehicle reported,
@@ -73,6 +73,8 @@ struct VehicleEraseScopeTests {
             ("muted_vehicle_vins_v1", true, { preferences.isMuted(vin: $0) }),
             // The Volvo brand has no `theme_for_volvo` key here, so a vehicle whose per-VIN
             // theme was erased reads back the brand default rather than the seeded theme.
+            ("vehicle_log_filters_v1", true, { !preferences.logFilters(for: $0).isEmpty }),
+            ("vehicle_now_controls_v1", true, { preferences.customNowControls(for: $0) == [.climate] }),
             ("vehicle_themes_v1", true, { preferences.theme(for: $0, brand: .volvo) == .aurora }),
         ]
     }
@@ -107,6 +109,8 @@ struct VehicleEraseScopeTests {
             vin: vin, state: .idle, connection: .disconnected, batteryPercentage: 50,
             targetPercentage: 80, vehicleReportedAt: Date(), sampledAt: Date(),
             chargingSessionActive: false, interruptionSamples: 0, lowBatteryNotified: false))
+        harness.preferences.setLogFilter(LogFilter(category: .charging), saved: true, for: vin)
+        harness.preferences.setCustomNowControls([.climate], for: vin)
         harness.preferences.setVehicleNickname("Nickname \(vin)", for: vin)
         harness.preferences.setPlannerNotifiedWindowEnd(
             Date(timeIntervalSince1970: 1_700_000_000), for: vin)
@@ -130,12 +134,12 @@ struct VehicleEraseScopeTests {
     }
 
     @Test
-    func erasingOneVehicleEmptiesAllTwelvePerVINStoresAndKeepsTheOthers() throws {
+    func erasingOneVehicleEmptiesAllPerVINStoresAndKeepsTheOthers() throws {
         let harness = Harness()
         try seed(harness, vin: vinA)
         try seed(harness, vin: vinB)
         let stores = perVehicleStores(harness)
-        #expect(stores.count == 12, "every per-VIN store has to be covered by this erase")
+        #expect(stores.count == 14, "every per-VIN store has to be covered by this erase")
 
         for store in stores {
             #expect(store.isPresent(vinA), "\(store.key) was not seeded for the erased vehicle")
@@ -494,6 +498,20 @@ struct VehicleEraseScopeTests {
         #expect(counts == [1, 0, 1, 0])
         #expect(harness.defaults.dictionary(forKey: "notifier_service_due_v1")?[vin] == nil)
         #expect(harness.defaults.dictionary(forKey: "notifier_sustained_starts_v1")?["\(vin).stale"] == nil)
+    }
+
+    @Test func customControlOrderPreservesSharedDefaultsAndEmptySelection() {
+        let harness = Harness()
+        let store = harness.preferences
+        store.nowQuickControls = [.locks, .climate]
+        #expect(store.customNowControls(for: vinA) == nil)
+        store.setCustomNowControls([.climate, .locks], for: vinA)
+        store.setCustomNowControls([], for: vinB)
+        #expect(store.customNowControls(for: "  \(vinA.lowercased())  ") == [.climate, .locks])
+        #expect(store.customNowControls(for: vinB) == [])
+        store.setCustomNowControls(nil, for: vinA)
+        #expect(store.customNowControls(for: vinA) == nil)
+        #expect(store.nowQuickControls == [.locks, .climate])
     }
 }
 

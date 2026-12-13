@@ -1,0 +1,1 @@
+- **Find charger-only sessions by measured energy.** Log search prepares text once per index and clears the active search when switching vehicles.

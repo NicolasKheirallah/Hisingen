@@ -1,0 +1,1 @@
+- **Reports distinguish missing trips from zero distance.** The card, comparison and exported text agree when no trips are recorded. The export no longer describes every cost as an electricity rate estimate.

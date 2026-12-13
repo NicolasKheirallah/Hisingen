@@ -1,0 +1,1 @@
+- **Save and restore named layouts.** Preview the tabs, cards, columns and shared Now controls in Settings before applying a layout.

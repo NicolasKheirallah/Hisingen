@@ -127,7 +127,9 @@ struct PanelInspectionTests {
                 } else if size == .grand {
                     screens += tabs.map { ("layout-\($0.0)", $0.1) } + [("layout-custom", custom)]
                 }
+                if size == .compact { screens.append(("now-summary", .vehicle)) }
                 for (title, tab) in screens {
+                    preferences.compactNowSummary = title == "now-summary"
                     var state = reading
                     preferences.tabComposition = title.hasPrefix("layout-") ? arrangement : .default
                     if title == "layout-plan" {

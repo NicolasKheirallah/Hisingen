@@ -33,6 +33,7 @@ struct VehicleActivityTests {
         current.energy.chargingState = .charging
         current.energy.connection = .connected
         current.freshness.readingDates = [.battery: now, .charging: now]
+        current.energy.targetPercentageReportedAt = now
         current.energy.estimatedTimeToTargetMinutes = 20
         current.energy.estimatedTimeToFullMinutes = 90
         #expect(current.remainingChargingMinutes == 20)

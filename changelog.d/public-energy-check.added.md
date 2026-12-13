@@ -1,0 +1,1 @@
+- **Check electricity and solar forecasts together.** An opt-in test runs a departure preview with public SE3 prices and Stockholm radiation data without accessing a vehicle account.
