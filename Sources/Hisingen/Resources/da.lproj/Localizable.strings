@@ -2574,7 +2574,7 @@
 "≈%@ to target at your %@/kWh setting" = "≈%@ til mål ved din indstilling på %@/kWh";
 
 "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept." = "Øjebliksbilleder, cachede billeder, opladnings- og brændstofhistorik, telemetri, sundhedslogge, luftkvalitet, kommandorevisioner samt dette køretøjs navn og tema fjernes permanent. Kontolegitimationsoplysninger bevares.";
-"Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, and command audits will be permanently removed for every vehicle, together with the names, themes and other per-vehicle settings kept on this Mac. Account credentials are kept." = "Øjebliksbilleder, cachede billeder, opladnings- og brændstofhistorik, telemetri, sundhedslogge, luftkvalitet og kommandorevisioner fjernes permanent for alle køretøjer sammen med navne, temaer og andre indstillinger pr. køretøj, der er gemt på denne Mac. Kontolegitimationsoplysninger bevares.";
+"This permanently deletes all vehicle history, cached images, settings for each vehicle, and saved vehicle and home charging credentials from this Mac." = "Dette sletter permanent al køretøjshistorik, gemte billeder, indstillinger for hvert køretøj og gemte loginoplysninger til køretøjer og hjemmeopladning fra denne Mac.";
 "Erase Everything Permanently" = "Slet alt permanent";
 "Clear All Vehicles’ Locations" = "Ryd alle køretøjers steder";
 "Clear saved locations for every vehicle?" = "Ryd gemte steder for alle køretøjer?";

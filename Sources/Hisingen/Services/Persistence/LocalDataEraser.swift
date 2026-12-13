@@ -28,7 +28,7 @@ enum VehicleScope: Equatable {
 ///
 /// The individual `DELETE` and `PRAGMA` statements stay on `VehicleDatabase`; what lives here is
 /// the order they run in and the tiers SQL cannot reach – the `UserDefaults` mirrors, the image
-/// cache, the in-memory per-VIN caches, and the preference flags that describe what is still on
+/// cache and its decoded artwork tier, the in-memory per-VIN caches, and the preference flags that describe what is still on
 /// disk. Callers used to reassemble that sequence themselves, in two different orders, from two
 /// different files.
 @MainActor
@@ -63,6 +63,7 @@ final class LocalDataEraser {
     private let database: VehicleDatabase
     private let preferences: PreferencesStore
     private let imageCache: CarImageCache
+    private let artworkStore: VehicleArtworkStore
     private let memoryCaches: VehicleMemoryCacheRegistry
     private let beforeSQL: (@Sendable () -> Void)?
     /// Removes the desktop widget's App Group mirror. Injectable so a test can assert the erase
@@ -72,15 +73,17 @@ final class LocalDataEraser {
     /// `nil` means the real account store. Injectable for the same reason as
     /// `clearWidgetSnapshot`: a full-fleet erase must clear accounts in the app, but no test
     /// should block on an interactive Keychain authorization prompt to finish.
-    private let clearAccounts: (() -> Void)?
+    private let clearAccounts: (() throws -> Void)?
 
     init(database: VehicleDatabase, preferences: PreferencesStore, imageCache: CarImageCache,
+         artworkStore: VehicleArtworkStore = .shared,
          memoryCaches: VehicleMemoryCacheRegistry = .shared, beforeSQL: (@Sendable () -> Void)? = nil,
          clearWidgetSnapshot: @escaping @Sendable () -> Void = { WidgetSnapshotWriter.remove() },
-         clearAccounts: (() -> Void)? = nil) {
+         clearAccounts: (() throws -> Void)? = nil) {
         self.database = database
         self.preferences = preferences
         self.imageCache = imageCache
+        self.artworkStore = artworkStore
         self.memoryCaches = memoryCaches
         self.beforeSQL = beforeSQL
         self.clearWidgetSnapshot = clearWidgetSnapshot
@@ -94,7 +97,7 @@ final class LocalDataEraser {
         defer { database.endHistoryErase(lease) }
         beforeSQL?()
         try database.eraseWithHistoryBarrier { try Self.runSQL(scope, database: database) }
-        applyLocalTiers(scope)
+        try applyLocalTiers(scope)
     }
 
     /// The same sequence with the SQL half on a utility task. The Settings actions use this
@@ -109,7 +112,7 @@ final class LocalDataEraser {
             beforeSQL?()
             try database.eraseWithHistoryBarrier { try Self.runSQL(scope, database: database) }
         }.value
-        applyLocalTiers(scope)
+        try applyLocalTiers(scope)
     }
 
     /// SQL only, so it can run on any thread. Ordered before `applyLocalTiers` everywhere: the
@@ -147,11 +150,16 @@ final class LocalDataEraser {
         }
     }
 
-    private func applyLocalTiers(_ scope: Scope) {
+    private func applyLocalTiers(_ scope: Scope) throws {
+        var credentialsCleared = true
         // A full erase is the only destructive action that also takes every account. A
         // per-vehicle erase and a sign-out leave other accounts alone.
         if case .everything(.all) = scope {
-            if let clearAccounts { clearAccounts() } else { preferences.accountStore.removeAll() }
+            do {
+                if let clearAccounts { try clearAccounts() } else { try preferences.accountStore.removeAll() }
+            } catch {
+                credentialsCleared = false
+            }
         }
         // The widget mirrors the active car from an App Group file the database never touches.
         // A wipe that covers that car, or the whole fleet, has to take it too: otherwise
@@ -173,6 +181,7 @@ final class LocalDataEraser {
             clearSessionDefaults(vehicles)
             memoryCaches.drop(vehicles)
             dropImageTier(vehicles)
+            dropArtworkTier(vehicles)
         case .detach(let vehicles):
             clearVehicleDerivedDefaults(vehicles)
             memoryCaches.drop(vehicles)
@@ -180,7 +189,8 @@ final class LocalDataEraser {
             clearLocalDefaults(vehicles)
             memoryCaches.drop(vehicles)
             dropImageTier(vehicles)
-            eraseHomeCharging(vehicles)
+            dropArtworkTier(vehicles)
+            if !eraseHomeCharging(vehicles) { credentialsCleared = false }
             eraseDiagnosticLogs(vehicles)
         case .locations(let vehicles):
             // Turning the preference off is what keeps the cleared coordinates cleared. The
@@ -193,6 +203,7 @@ final class LocalDataEraser {
         case .samples, .compact:
             break
         }
+        guard credentialsCleared else { throw CredentialEraseError() }
     }
 
     /// The `UserDefaults` half of a session teardown. A known vehicle loses all twelve stores,
@@ -246,22 +257,24 @@ final class LocalDataEraser {
     /// The Home Assistant pairing is the reader's, tied to one vehicle. Erasing that vehicle removes
     /// the pairing; erasing everything also removes the access token from the Keychain. A sign-out
     /// touches neither: Home Assistant is a separate account. The running model is told to let go.
-    private func eraseHomeCharging(_ vehicles: VehicleScope) {
+    private func eraseHomeCharging(_ vehicles: VehicleScope) -> Bool {
+        var complete = true
         let store = HomeChargingStore(defaults: preferences.d, keychain: preferences.keychain)
         switch vehicles {
         case .all:
-            store.eraseAll()
+            complete = store.eraseAll()
             // The live-carbon token is account-wide too, so it goes with the other provider
             // secrets rather than with one vehicle's history.
-            preferences.clearElectricityMapsKey()
-            try? preferences.keychain.deleteENTSOEToken()
+            do { try preferences.keychain.deleteElectricityMapsKey() } catch { complete = false }
+            do { try preferences.keychain.deleteENTSOEToken() } catch { complete = false }
             preferences.europeanSpotZone = nil
             Task { await ENTSOEDayAheadClient.shared.reset() }
         case .vehicle:
-            guard let pairing = store.pairing, vehicles.covers(pairing.vin) else { return }
+            guard let pairing = store.pairing, vehicles.covers(pairing.vin) else { return true }
             store.clearPairing()
         }
         NotificationCenter.default.post(name: .homeChargingDataErased, object: nil)
+        return complete
     }
 
     /// The redacted request log is the one tier that names a vehicle in no other way, so an
@@ -283,6 +296,17 @@ final class LocalDataEraser {
             imageCache.forget(vin: vin)
         case .all:
             imageCache.forgetAll()
+        }
+    }
+
+    /// The decoded tier above the raw bytes. It follows the image tier into exactly the scopes
+    /// that drop that tier: a detach keeps both, because Bring Back draws the same artwork again.
+    private func dropArtworkTier(_ vehicles: VehicleScope) {
+        switch vehicles {
+        case .vehicle(let vin):
+            artworkStore.forget(vin: vin)
+        case .all:
+            artworkStore.forgetAll()
         }
     }
 }

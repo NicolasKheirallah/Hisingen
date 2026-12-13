@@ -569,8 +569,10 @@ for credentials.
 * **Erase.** **Settings → Privacy & Data → Erase This Vehicle’s Local Data** and **Erase All Local Vehicle Data**
   remove history, snapshots, activity and cached car artwork from memory, disk and SQLite.
   Recording stays paused for the affected vehicles until the cleanup finishes, so queued writes
-  cannot bring erased data back. A failure in local erasure is reported separately from a
-  failure to clear credential storage.
+  cannot bring erased data back. Erasing one vehicle keeps account credentials. Erasing all
+  vehicles also removes saved vehicle and home charging credentials. If Keychain blocks a
+  deletion, the vehicle data is already gone. Allow Keychain access and repeat **Erase All
+  Local Vehicle Data** before reconnecting. This also erases any data added since the first attempt.
 * **Sign out keeps you on another registered car.** Signing out an account with more than one
   car signs out only the active car. The car leaves Garage & Fleet, keeps the same local-history
   rules, and the next car becomes active while the account stays signed in. Settings → Accounts →

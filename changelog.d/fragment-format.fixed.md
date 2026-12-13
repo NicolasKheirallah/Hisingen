@@ -1,0 +1,1 @@
+- **Five changelog entries now pass the format check.** Each explanation starts on the same line as the bold summary.

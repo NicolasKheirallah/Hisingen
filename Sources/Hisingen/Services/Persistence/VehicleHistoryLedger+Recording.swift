@@ -294,14 +294,17 @@ extension VehicleHistoryLedger {
         let sql = """
         UPDATE remote_commands_log
         SET status = ?, error_message = COALESCE(?, error_message)
-        WHERE id = ?;
+        WHERE id = ? RETURNING id;
         """
         return (try? self.sql.query(sql: sql) { stmt in
             try stmt.bindText(status, at: 1)
             try stmt.bindText(error, at: 2)
             try stmt.bindText(id, at: 3)
+        } process: { stmt in
+            guard try stmt.stepOrThrow() else { return false }
             try stmt.executeUpdate()
-        } process: { _ in }) != nil
+            return true
+        }) ?? false
     }
 
     @discardableResult

@@ -55,7 +55,7 @@ extension PreferencesStore {
 
     func priceAlertThresholdPerKwh(currency: String) -> Double {
         if currency == "SEK" { return priceAlertThresholdSekPerKwh }
-        let levels = d.dictionary(forKey: "notify_price_threshold_by_currency") as? [String: Double]
+        let levels: [String: Double]? = map("notify_price_threshold_by_currency")
         return levels?[currency] ?? 0
     }
 
@@ -65,7 +65,7 @@ extension PreferencesStore {
             return
         }
         let key = "notify_price_threshold_by_currency"
-        var levels = d.dictionary(forKey: key) as? [String: Double] ?? [:]
+        var levels: [String: Double] = map(key) ?? [:]
         levels[currency] = min(max(value, 0), 1_000)
         d.set(levels, forKey: key)
     }
@@ -101,12 +101,12 @@ extension PreferencesStore {
     }
 
     private func dictionaryDate(key: String, zone: ElspotZone) -> Date? {
-        (d.dictionary(forKey: key) as? [String: Double])?[zone.rawValue]
+        (map(key))?[zone.rawValue]
             .map(Date.init(timeIntervalSince1970:))
     }
 
     private func setDictionaryDate(_ date: Date?, key: String, zone: ElspotZone) {
-        var all = d.dictionary(forKey: key) as? [String: Double] ?? [:]
+        var all: [String: Double] = map(key) ?? [:]
         if let date { all[zone.rawValue] = date.timeIntervalSince1970 } else { all.removeValue(forKey: zone.rawValue) }
         d.set(all, forKey: key)
     }

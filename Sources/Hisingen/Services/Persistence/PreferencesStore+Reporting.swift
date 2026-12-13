@@ -27,7 +27,7 @@ extension PreferencesStore {
     func recurringReportLastPeriod(for vin: String) -> String? {
         let key = vin.normalizedVIN
         guard !key.isEmpty,
-              let all = d.dictionary(forKey: Self.recurringReportLastPeriodKey) as? [String: String] else {
+              let all = map(Self.recurringReportLastPeriodKey) as [String: String]? else {
             return nil
         }
         return all[key]
@@ -36,7 +36,7 @@ extension PreferencesStore {
     func setRecurringReportLastPeriod(_ periodKey: String?, for vin: String) {
         let key = vin.normalizedVIN
         guard !key.isEmpty else { return }
-        var all = d.dictionary(forKey: Self.recurringReportLastPeriodKey) as? [String: String] ?? [:]
+        var all: [String: String] = map(Self.recurringReportLastPeriodKey) ?? [:]
         if let periodKey { all[key] = periodKey } else { all.removeValue(forKey: key) }
         d.set(all, forKey: Self.recurringReportLastPeriodKey)
     }

@@ -365,7 +365,7 @@ final class HomeChargingModel: ObservableObject {
             } catch let error as HomeAssistantError {
                 link = lastContact == nil ? .unreachable(error.localizedDescription) : .reconnecting
                 tick()
-                logger.notice("Home Assistant unavailable: \(String(describing: error), privacy: .private)")
+                logger.notice("Home Assistant unavailable: kind=\(error.logKind, privacy: .public) transient=\(error.isTransient, privacy: .public) details: \(String(describing: error), privacy: .private)")
             } catch {
                 link = .reconnecting
                 tick()
@@ -421,7 +421,7 @@ final class HomeChargingModel: ObservableObject {
             } catch let error as DirectChargerError {
                 link = lastContact == nil ? .unreachable(error.localizedDescription) : .reconnecting
                 tick()
-                logger.notice("\(pairing.source.providerName, privacy: .public) unavailable: \(String(describing: error), privacy: .private)")
+                logger.notice("\(pairing.source.providerName, privacy: .public) unavailable: kind=\(error.logKind, privacy: .public) transient=\(error.isTransient, privacy: .public) details: \(String(describing: error), privacy: .private)")
                 if case .rateLimited(let retryAfter) = error {
                     let delay = retryAfter.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? Self.pollInterval
                     backoff = max(backoff, min(delay, 86_400))

@@ -463,6 +463,16 @@ extension HistoryDashboardView {
                         .buttonStyle(.pressable)
                         .help(L10n.text("Hide this trip if segmentation combined or invented it"))
                     }
+                    if let edit = failedTripEdit, edit.vin == trip.vin, edit.id == trip.id {
+                        HStack {
+                            Text(L10n.text("The entry could not be saved."))
+                                .hisType(.label)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Button(L10n.text("Retry")) { setPurpose(edit.purpose, for: trip) }
+                                .buttonStyle(.hisSecondary(HisingenTheme.inkMuted))
+                                .controlSize(.small)
+                        }
+                    }
                 }
                 .padding(.leading, 16)
                 .transition(.opacity.combined(with: .move(edge: .top)))
@@ -502,9 +512,12 @@ extension HistoryDashboardView {
     }
 
     func setPurpose(_ purpose: TripPurpose?, for trip: TripHistoryEntry) {
-        history.setTripPurpose(purpose, tripID: trip.id, vin: trip.vin)
-        if let purpose { snapshot.tripPurposes[trip.id] = purpose }
-        else { snapshot.tripPurposes.removeValue(forKey: trip.id) }
+        guard history.setTripPurpose(purpose, tripID: trip.id, vin: trip.vin) else {
+            failedTripEdit = (trip.vin, trip.id, purpose)
+            return
+        }
+        failedTripEdit = nil
+        snapshot.tripPurposes[trip.id] = purpose
     }
 
     func tripRowAccessibilityLabel(_ trip: TripHistoryEntry) -> String {

@@ -290,7 +290,9 @@ final class HistoryWorkspace {
         let database = database
         let calendar = ElectricityPriceService.stockholmCalendar
         return await detached { () -> Int in
+            guard !Task.isCancelled else { return 0 }
             var prices = await ElectricityPriceService.shared.prices(for: zone)
+            guard !Task.isCancelled else { return 0 }
             let uncovered = database.charging.sessionsMissingSpotCost(vin: vin, limit: 400)
             let covered = Set(prices.map { calendar.startOfDay(for: $0.startDate) })
             let days = Set(uncovered.compactMap { session -> Date? in
@@ -300,10 +302,10 @@ final class HistoryWorkspace {
             })
             for day in days.sorted(by: >).prefix(7)
             where Date().timeIntervalSince(day) < 8 * 86_400 {
-                guard !Task.isCancelled else { break }
+                guard !Task.isCancelled else { return 0 }
                 prices = await ElectricityPriceService.shared.historicalPrices(zone: zone, day: day)
             }
-            guard !prices.isEmpty else { return 0 }
+            guard !Task.isCancelled, !prices.isEmpty else { return 0 }
             return database.charging.backfillSpotEstimatedCosts(vin: vin, prices: contract.settle(prices))
         }
     }

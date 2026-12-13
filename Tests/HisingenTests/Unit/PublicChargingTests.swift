@@ -213,14 +213,14 @@ struct PublicChargingTests {
         let id = database.charging.startChargingSession(
             vin: vin, startSoc: 20, startedAt: start
         )
-        database.charging.completeChargingSession(
+        database.charging.completeChargingSession(ChargingSessionCompletion(
             id: id, endSoc: 60, energyDeliveredKwh: 30,
             peakPowerKw: 11, averagePowerKw: 11,
             endedAt: start.addingTimeInterval(3_600),
             lifecycleState: .completed, completionReason: .targetReached,
             energySource: .socCapacityEstimate, confidence: .medium,
             estimatedCost: 42
-        )
+        ))
         #expect(try #require(database.charging.recentChargingSessions(for: vin).first).place == .home)
 
         // Rewind the store to the shape a v9 build wrote, then let this build migrate it.

@@ -1,0 +1,1 @@
+- **Erasing all vehicles now reports Keychain failures.** Hisingen remembers which account bundles still need deletion so you can retry after restarting. Erasing one vehicle keeps account credentials.

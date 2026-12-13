@@ -125,6 +125,7 @@ struct HistoryDashboardView: View {
     @State var sessionPricePerKwhText = ""
     @State var sessionPlace: ChargingSessionPlace = .publicCharging
 
+    @State var failedTripEdit: (vin: String, id: String, purpose: TripPurpose?)?
     @State var exportError: String?
 
     @State var exportNotice: String?

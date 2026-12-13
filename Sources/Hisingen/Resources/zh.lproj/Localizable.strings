@@ -2567,7 +2567,7 @@
 "≈%@ to target at your %@/kWh setting" = "距离目标约 %@（按您设置的 %@/kWh 计）";
 
 "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept." = "快照、缓存图片、充电与加油历史、遥测数据、健康日志、空气质量、指令审计记录，以及此车辆的名称和主题将被永久删除。账户凭据将保留。";
-"Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, and command audits will be permanently removed for every vehicle, together with the names, themes and other per-vehicle settings kept on this Mac. Account credentials are kept." = "所有车辆的快照、缓存图片、充电与加油历史、遥测数据、健康日志、空气质量及指令审计记录将被永久删除，本 Mac 上保存的车辆名称、主题及其他单车设置也会一并删除。账户凭据将保留。";
+"This permanently deletes all vehicle history, cached images, settings for each vehicle, and saved vehicle and home charging credentials from this Mac." = "此操作会从这台 Mac 上永久删除所有车辆历史记录、缓存图片、各车辆的设置，以及已保存的车辆和家庭充电登录凭据。";
 "Erase Everything Permanently" = "永久清除全部内容";
 "Clear All Vehicles’ Locations" = "清除所有车辆的地点";
 "Clear saved locations for every vehicle?" = "要清除所有车辆已保存的地点吗？";

@@ -1,0 +1,1 @@
+- **Trips keep their previous label when a save fails.** History shows an error so you can try the change again.

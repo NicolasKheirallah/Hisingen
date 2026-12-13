@@ -37,6 +37,20 @@ enum HomeAssistantError: Error, Equatable, LocalizedError, Sendable {
         default: return false
         }
     }
+
+    /// Public-only classification for unified-log lines, matching DirectChargerError.logKind.
+    var logKind: String {
+        switch self {
+        case .invalidAddress: return "invalidAddress"
+        case .unauthorized: return "unauthorized"
+        case .forbidden: return "forbidden"
+        case .notFound: return "notFound"
+        case .shuttingDown: return "shuttingDown"
+        case .rejected(let status, _): return "rejected(status:\(status))"
+        case .unreachable: return "unreachable"
+        case .malformedResponse: return "malformedResponse"
+        }
+    }
 }
 
 /// The one seam between the client and the network. Tests answer from a route table; the app

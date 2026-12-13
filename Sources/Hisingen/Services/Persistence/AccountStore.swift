@@ -56,6 +56,7 @@ final class AccountStore {
     private let defaults: UserDefaults
     private(set) var accounts: [StoredAccount] = []
 
+    private static let pendingDeletionKey = "pending_account_bundle_deletions_v1"
     static let accountsKey = "accounts_v1"
     /// Written before a switch starts moving secrets and removed once the target's credentials
     /// are in place. It holds the id of the account being switched to, so a launch can tell a
@@ -212,7 +213,8 @@ final class AccountStore {
                 try restoreCredentials(for: replacement)
             } else {
                 try clearCredentials(for: target.brand)
-                clearBrandState(target.brand)
+                if target.brand == .polestar { preferences.email = "" }
+                clearBrandDefaults(target.brand)
                 if preferences.activeBrand == target.brand,
                    let otherBrand = VehicleBrand.allCases.first(where: { !accounts(for: $0).isEmpty }) {
                     preferences.activeBrand = otherBrand
@@ -227,20 +229,33 @@ final class AccountStore {
         save()
     }
 
-    /// Erase every account and every exported bundle. The active slots go too, so an erase
-    /// cannot leave one account's credentials behind in the Keychain.
-    func removeAll() {
-        for account in accounts {
-            try? keychain.deleteAccountCredentialBundle(accountID: account.id)
+    /// A blocked Keychain deletion needs the bundle ID on the next erase, even after relaunch.
+    func removeAll() throws {
+        var ids = Set(defaults.stringArray(forKey: Self.pendingDeletionKey) ?? [])
+        ids.formUnion(accounts.map(\.id))
+        var pending: [String] = []
+        for id in ids {
+            do { try keychain.deleteAccountCredentialBundle(accountID: id) }
+            catch { pending.append(id) }
         }
+        if pending.isEmpty {
+            defaults.removeObject(forKey: Self.pendingDeletionKey)
+        } else {
+            defaults.set(pending, forKey: Self.pendingDeletionKey)
+        }
+        defaults.removeObject(forKey: "polestar_password")
+        defaults.removeObject(forKey: "polestar_email")
         accounts = []
         for brand in VehicleBrand.allCases {
+            preferences.setExplicitSignOut(for: brand)
+            clearBrandDefaults(brand)
             defaults.removeObject(forKey: activeKey(for: brand))
         }
         defaults.removeObject(forKey: Self.accountsKey)
         defaults.removeObject(forKey: Self.switchMarkerKey)
-        for brand in VehicleBrand.allCases { try? clearCredentials(for: brand) }
+        let cleared = keychain.eraseVehicleCredentials()
         preferences.invalidateSessionCache()
+        guard cleared && pending.isEmpty else { throw CredentialEraseError() }
     }
 
     // MARK: - Migration
@@ -459,12 +474,11 @@ final class AccountStore {
         preferences.setVin(account.vin, for: account.brand)
     }
 
-    private func clearBrandState(_ brand: VehicleBrand) {
+    private func clearBrandDefaults(_ brand: VehicleBrand) {
         preferences.setVin("", for: brand)
         preferences.clearKnownVINs(for: brand)
         preferences.clearDetachedVehicles(for: brand)
         if brand == .polestar {
-            preferences.email = ""
             preferences.polestarDataPortalAccountID = ""
             preferences.polestarDataPortalClientID = ""
         } else {
@@ -482,6 +496,12 @@ final class AccountStore {
     private func save() {
         guard let data = try? JSONEncoder().encode(accounts) else { return }
         defaults.set(data, forKey: Self.accountsKey)
+    }
+}
+
+struct CredentialEraseError: LocalizedError {
+    var errorDescription: String? {
+        L10n.text("Couldn't remove credentials from the Keychain. Please try again.")
     }
 }
 

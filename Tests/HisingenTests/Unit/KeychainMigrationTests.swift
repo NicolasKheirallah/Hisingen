@@ -14,6 +14,8 @@ private final class RecordingKeychainSecurity: KeychainSecurity, @unchecked Send
     var legacyReads = 0
     var legacyDeletes = 0
     var writes = 0
+    var deniedDeletion: String?
+    var deletionAttempts: Set<String> = []
 
     func copy(_ query: [String: Any]) -> (OSStatus, Data?) {
         reads += 1
@@ -30,6 +32,10 @@ private final class RecordingKeychainSecurity: KeychainSecurity, @unchecked Send
     }
     func add(_ attributes: [String: Any]) -> OSStatus { errSecSuccess }
     func delete(_ query: [String: Any]) -> OSStatus {
+        if let account = query[kSecAttrAccount as String] as? String {
+            deletionAttempts.insert(account)
+            if account == deniedDeletion { return errSecInteractionRequired }
+        }
         if query[kSecUseDataProtectionKeychain as String] as? Bool != true {
             legacyDeletes += 1
             legacyValue = nil
@@ -42,6 +48,44 @@ struct KeychainMigrationTests {
     private func store(_ security: RecordingKeychainSecurity) -> KeychainStore {
         // This service deliberately exercises the injected Security boundary.
         KeychainStore(service: "migration-regression.\(UUID())", security: security)
+    }
+
+    @MainActor
+    @Test(arguments: ["bundle", "polestar-password", "volvo-refresh-token",
+                      "polestar-oauth-session", "home-assistant-long-lived-token"])
+    func failedFleetEraseCanRetryAfterRelaunch(denied: String) async throws {
+        let scoped = ScopedPreferences(label: "erase-retry")
+        let security = RecordingKeychainSecurity()
+        let keychain = store(security)
+        let preferences = PreferencesStore(defaults: scoped.defaults, keychain: keychain)
+        preferences.vin = "YSMERASE00000001"
+        scoped.defaults.set("legacy", forKey: "polestar_password")
+        let account = try #require(preferences.accountStore.activeAccount(for: .polestar))
+        let bundle = "account-credentials-\(account.id)"
+        let item = denied == "bundle" ? bundle : denied
+        security.deniedDeletion = item
+        let database = VehicleDatabase.inMemory()
+        let eraser = LocalDataEraser(database: database, preferences: preferences,
+                                    imageCache: CarImageCache(), clearWidgetSnapshot: {})
+        do {
+            try await eraser.performInBackground(.everything(.all))
+            Issue.record("A denied credential deletion must fail the erase")
+        } catch is CredentialEraseError {}
+        #expect(security.deletionAttempts.contains(item))
+        #expect(security.deletionAttempts.contains("entsoe-transparency-token"))
+        #expect(preferences.accountStore.accounts.isEmpty)
+        #expect(scoped.defaults.string(forKey: "polestar_password") == nil)
+
+        security.deniedDeletion = nil
+        security.deletionAttempts.removeAll()
+        let reopened = PreferencesStore(defaults: scoped.defaults, keychain: keychain)
+        let retry = LocalDataEraser(database: database, preferences: reopened,
+                                  imageCache: CarImageCache(), clearWidgetSnapshot: {})
+        try retry.perform(.everything(.all))
+        #expect(security.deletionAttempts.contains(item))
+        security.deletionAttempts.removeAll()
+        try retry.perform(.everything(.all))
+        #expect(!security.deletionAttempts.contains(bundle))
     }
 
     @Test func unavailableDestinationPreservesLegacyCredential() throws {
@@ -146,5 +190,30 @@ struct KeychainMigrationTests {
         #expect(security.writes == 1)
         try keychain.saveSessionToken("token-b")
         #expect(security.writes == 2)
+    }
+
+    @MainActor
+    @Test func legacyPasswordMigratesIntoTheInjectedKeychain() throws {
+        let scoped = ScopedPreferences(label: "legacy-password")
+        scoped.defaults.set("legacy-secret", forKey: "polestar_password")
+
+        scoped.store.migrateLegacyPassword()
+
+        // The migration must land in the store this PreferencesStore was built with, never the
+        // static app store: under test the static store is the real login Keychain seam.
+        #expect(try scoped.keychain.readPassword() == "legacy-secret")
+        #expect(scoped.defaults.string(forKey: "polestar_password") == nil)
+    }
+
+    @MainActor
+    @Test func legacyPasswordMigrationKeepsAnExistingPassword() throws {
+        let scoped = ScopedPreferences(label: "legacy-password-existing")
+        try scoped.keychain.savePassword("existing-secret")
+        scoped.defaults.set("legacy-secret", forKey: "polestar_password")
+
+        scoped.store.migrateLegacyPassword()
+
+        #expect(try scoped.keychain.readPassword() == "existing-secret")
+        #expect(scoped.defaults.string(forKey: "polestar_password") == nil)
     }
 }

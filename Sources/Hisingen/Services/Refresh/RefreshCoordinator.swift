@@ -357,7 +357,7 @@ final class RefreshCoordinator {
 
     init(api: any VehicleProviding, stateStore: VehicleStateStore,
          observesEnvironment: Bool = true,
-         imageCache: CarImageCache = CarImageCache(),
+         imageCache: CarImageCache = CarImageCache.shared,
          preferences: PreferencesStore,
          sessionManager: SessionManager = SessionManager(),
          retryDelay: @escaping (_ failureCount: Int, _ retryAfter: TimeInterval?, _ requiresNewSession: Bool) -> TimeInterval = RefreshPolicy.retryDelay,

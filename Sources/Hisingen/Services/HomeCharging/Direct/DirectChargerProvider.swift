@@ -38,6 +38,26 @@ enum DirectChargerError: Error, Equatable, LocalizedError, Sendable {
         default: return false
         }
     }
+
+    /// Public-only classification for unified-log lines. The vendor's message text stays
+    /// private at the call site; this carries the kind (and status code) so a redacted
+    /// export still tells unreachable apart from refused.
+    var logKind: String {
+        switch self {
+        case .unauthorized: return "unauthorized"
+        case .forbidden: return "forbidden"
+        case .notFound: return "notFound"
+        case .rateLimited(let retryAfter):
+            if let retryAfter, retryAfter > 0, let seconds = Int(exactly: retryAfter.rounded(.down)) {
+                return "rateLimited(retryAfter:\(seconds))"
+            }
+            return "rateLimited(retryAfter:nil)"
+        case .rejected(let status, _): return "rejected(status:\(status))"
+        case .unreachable: return "unreachable"
+        case .chargerOffline: return "chargerOffline"
+        case .malformedResponse: return "malformedResponse"
+        }
+    }
 }
 
 /// One vendor's cloud, reduced to what the card and the history need.

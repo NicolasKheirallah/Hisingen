@@ -1,6 +1,32 @@
 import Foundation
 @testable import HisingenDomain
 
+/// The values one session-completion UPDATE binds, in the column order of that statement.
+/// Defaults match the long parameter list this replaced, so a completion built from the five
+/// required figures alone still writes a completed, stopped, low-confidence row.
+struct ChargingSessionCompletion {
+    let id: String
+    let endSoc: Double
+    let energyDeliveredKwh: Double
+    let peakPowerKw: Double
+    let averagePowerKw: Double
+    var endedAt: Date = Date()
+    var lifecycleState: ChargingSessionLifecycleState = .completed
+    var completionReason: ChargingSessionCompletionReason = .stopped
+    var energySource: ChargingSessionEnergySource = .socCapacityEstimate
+    var confidence: ChargingSessionConfidence = .low
+    var usableCapacityKwh: Double? = nil
+    var tariffPricePerKwh: Double? = nil
+    var nightTariffEnabled: Bool = false
+    var nightTariffPricePerKwh: Double? = nil
+    var nightTariffStartHour: Int? = nil
+    var nightTariffEndHour: Int? = nil
+    var currencySymbol: String? = nil
+    var targetSoc: Double? = nil
+    var sampleCoverage: Double? = nil
+    var estimatedCost: Double? = nil
+}
+
 extension ChargingSessionLedger {
     // MARK: - Session storage
 
@@ -87,23 +113,7 @@ extension ChargingSessionLedger {
         }
     }
 
-    func completeChargingSession(id: String, endSoc: Double, energyDeliveredKwh: Double,
-                                 peakPowerKw: Double, averagePowerKw: Double,
-                                 endedAt: Date = Date(),
-                                 lifecycleState: ChargingSessionLifecycleState = .completed,
-                                 completionReason: ChargingSessionCompletionReason = .stopped,
-                                 energySource: ChargingSessionEnergySource = .socCapacityEstimate,
-                                 confidence: ChargingSessionConfidence = .low,
-                                 usableCapacityKwh: Double? = nil,
-                                 tariffPricePerKwh: Double? = nil,
-                                 nightTariffEnabled: Bool = false,
-                                 nightTariffPricePerKwh: Double? = nil,
-                                 nightTariffStartHour: Int? = nil,
-                                 nightTariffEndHour: Int? = nil,
-                                 currencySymbol: String? = nil,
-                                 targetSoc: Double? = nil,
-                                 sampleCoverage: Double? = nil,
-                                 estimatedCost: Double? = nil) {
+    func completeChargingSession(_ completion: ChargingSessionCompletion) {
         let statement = """
         UPDATE charging_sessions SET
             ended_at = ?,
@@ -127,27 +137,27 @@ extension ChargingSessionLedger {
         """
         logOnFailure("session completion") {
             try sql.query(sql: statement) { stmt in
-                try stmt.bindDate(endedAt, at: 1)
-                try stmt.bindDouble(endSoc, at: 2)
-                try stmt.bindDouble(energyDeliveredKwh, at: 3)
-                try stmt.bindDouble(peakPowerKw, at: 4)
-                try stmt.bindDouble(averagePowerKw, at: 5)
-                try stmt.bindText(lifecycleState.rawValue, at: 6)
-                try stmt.bindText(completionReason.rawValue, at: 7)
-                try stmt.bindText(energySource.rawValue, at: 8)
-                try stmt.bindText(confidence.rawValue, at: 9)
-                try stmt.bindDouble(sampleCoverage, at: 10)
-                try stmt.bindDouble(usableCapacityKwh, at: 11)
-                try stmt.bindDouble(tariffPricePerKwh, at: 12)
-                try stmt.bindInt64(nightTariffEnabled ? 1 : 0, at: 13)
-                try stmt.bindDouble(nightTariffPricePerKwh, at: 14)
-                try stmt.bindInt64(nightTariffStartHour.map(Int64.init), at: 15)
-                try stmt.bindInt64(nightTariffEndHour.map(Int64.init), at: 16)
-                try stmt.bindText(currencySymbol, at: 17)
-                try stmt.bindDouble(targetSoc, at: 18)
-                try stmt.bindDate(endedAt, at: 19)
-                try stmt.bindDouble(estimatedCost, at: 20)
-                try stmt.bindText(id, at: 21)
+                try stmt.bindDate(completion.endedAt, at: 1)
+                try stmt.bindDouble(completion.endSoc, at: 2)
+                try stmt.bindDouble(completion.energyDeliveredKwh, at: 3)
+                try stmt.bindDouble(completion.peakPowerKw, at: 4)
+                try stmt.bindDouble(completion.averagePowerKw, at: 5)
+                try stmt.bindText(completion.lifecycleState.rawValue, at: 6)
+                try stmt.bindText(completion.completionReason.rawValue, at: 7)
+                try stmt.bindText(completion.energySource.rawValue, at: 8)
+                try stmt.bindText(completion.confidence.rawValue, at: 9)
+                try stmt.bindDouble(completion.sampleCoverage, at: 10)
+                try stmt.bindDouble(completion.usableCapacityKwh, at: 11)
+                try stmt.bindDouble(completion.tariffPricePerKwh, at: 12)
+                try stmt.bindInt64(completion.nightTariffEnabled ? 1 : 0, at: 13)
+                try stmt.bindDouble(completion.nightTariffPricePerKwh, at: 14)
+                try stmt.bindInt64(completion.nightTariffStartHour.map(Int64.init), at: 15)
+                try stmt.bindInt64(completion.nightTariffEndHour.map(Int64.init), at: 16)
+                try stmt.bindText(completion.currencySymbol, at: 17)
+                try stmt.bindDouble(completion.targetSoc, at: 18)
+                try stmt.bindDate(completion.endedAt, at: 19)
+                try stmt.bindDouble(completion.estimatedCost, at: 20)
+                try stmt.bindText(completion.id, at: 21)
                 try stmt.executeUpdate()
             } process: { _ in }
         }

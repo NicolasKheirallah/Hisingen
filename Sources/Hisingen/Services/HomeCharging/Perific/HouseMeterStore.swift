@@ -45,8 +45,9 @@ struct HouseMeterStore {
     }
 
     /// The meter and the login. Signing in again is all it takes to come back.
-    func eraseAll() {
+    @discardableResult
+    func eraseAll() -> Bool {
         defaults.removeObject(forKey: Self.meterKey)
-        try? keychain.deleteChargerCredentials(vendor: Self.vendor)
+        return (try? keychain.deleteChargerCredentials(vendor: Self.vendor)) != nil
     }
 }

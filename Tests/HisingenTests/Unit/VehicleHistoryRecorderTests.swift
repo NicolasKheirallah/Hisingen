@@ -119,6 +119,40 @@ struct VehicleHistoryRecorderTests {
         #expect(session.place == (latitude == 11 ? .publicCharging : .home))
     }
 
+    @Test func dcChargingAtHomeGPSIsRecordedAsPublic() async throws {
+        let suite = "HisingenTests.VehicleHistoryRecorder.DCPlace.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = PreferencesStore(defaults: defaults)
+        preferences.storeChargingHistory = true
+        let database = VehicleDatabase.inMemory()
+        let recorder = VehicleHistoryRecorder(database: database, preferences: preferences)
+        let vin = "YSM-DC-PLACE"
+        let home = ChargeLocationSnapshot(
+            id: "paired-home", alias: "Garage", latitude: 10, longitude: 10, ampLimit: 16, minimumSoc: 0,
+            optimisedChargingEnabled: false, optimisedChargingMode: 0, kind: ChargeLocationKind.saved.rawValue
+        )
+        let store = HomeChargingStore(defaults: defaults, keychain: preferences.keychain)
+        store.pairings = [HomeChargingPairing(
+            baseURL: "", chargerID: "wallbox", chargerName: "Garage", entities: HomeChargerEntityMap(),
+            vin: vin, locationID: home.id, locationAlias: home.alias
+        )]
+        var state = vehicle(
+            vin: vin, state: .charging, connection: .connected, chargingType: .dc,
+            powerWatts: 120_000, location: VehicleLocation(latitude: 10, longitude: 10)
+        )
+        state.energy.locations = [home]
+        state.chargeLocationPresence = ChargeLocationPresence.resolve(
+            location: state.location, locations: state.energy.locations, previous: nil
+        )
+
+        recorder.record(state)
+        await recorder.drain()
+
+        let session = try #require(database.charging.activeChargingSession(for: vin))
+        #expect(session.place == .publicCharging)
+    }
+
     @Test(arguments: [true, false])
     func repeatedChargesUseTheSavedAliasOnlyWhenLocationHistoryIsEnabled(persistLocation: Bool) async throws {
         let suite = "HisingenTests.VehicleHistoryRecorder.Alias.\(UUID())"

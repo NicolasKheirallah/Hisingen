@@ -2567,7 +2567,7 @@
 "≈%@ to target at your %@/kWh setting" = "≈%@ do celu przy ustawionej cenie %@/kWh";
 
 "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept." = "Zrzuty stanu, obrazy w pamięci podręcznej, historia ładowania i tankowania, telemetria, dzienniki kondycji, jakość powietrza, audyty poleceń oraz nazwa i motyw tego pojazdu zostaną trwale usunięte. Dane logowania do konta zostaną zachowane.";
-"Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, and command audits will be permanently removed for every vehicle, together with the names, themes and other per-vehicle settings kept on this Mac. Account credentials are kept." = "Zrzuty stanu, obrazy w pamięci podręcznej, historia ładowania i tankowania, telemetria, dzienniki kondycji, jakość powietrza i audyty poleceń zostaną trwale usunięte dla wszystkich pojazdów. Razem z nimi znikną nazwy, motywy i inne ustawienia pojazdów zapisane na tym Macu. Dane logowania do konta zostaną zachowane.";
+"This permanently deletes all vehicle history, cached images, settings for each vehicle, and saved vehicle and home charging credentials from this Mac." = "Z tego Maca zostaną trwale usunięte cała historia pojazdów, obrazy z pamięci podręcznej, ustawienia każdego pojazdu oraz zapisane dane logowania do pojazdów i ładowania w domu.";
 "Erase Everything Permanently" = "Trwale usuń wszystko";
 "Clear All Vehicles’ Locations" = "Wyczyść lokalizacje wszystkich pojazdów";
 "Clear saved locations for every vehicle?" = "Wyczyścić zapisane lokalizacje wszystkich pojazdów?";

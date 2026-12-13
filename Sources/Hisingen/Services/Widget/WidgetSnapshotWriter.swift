@@ -262,9 +262,27 @@ enum WidgetSnapshotWriter {
     private static func encodeAndWrite(_ value: some Encodable, to url: URL) -> Bool {
         do {
             let data = try JSONEncoder().encode(value)
-            try data.write(to: url, options: .atomic)
+            let directory = url.deletingLastPathComponent()
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            do {
+                try data.write(to: url, options: .atomic)
+            } catch {
+                // .atomic stages via mktemp in the destination directory; when that
+                // staging is denied (seen as EPERM on the App Group container),
+                // retry once without staging. A non-staged write can tear on crash,
+                // so the bytes are read back and a mismatch removes the partial file.
+                try data.write(to: url, options: [])
+                guard (try? Data(contentsOf: url)) == data else {
+                    try? FileManager.default.removeItem(at: url)
+                    throw CocoaError(.fileWriteUnknown)
+                }
+            }
         } catch {
-            logger.error("Widget snapshot write failed: \(String(describing: error), privacy: .public)")
+            let directory = url.deletingLastPathComponent()
+            var isDirectory: ObjCBool = false
+            let exists = FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory)
+            let writable = FileManager.default.isWritableFile(atPath: directory.path)
+            logger.error("Widget snapshot write failed: \(String(describing: error), privacy: .public) dirExists=\(exists, privacy: .public) isDir=\(isDirectory.boolValue, privacy: .public) writable=\(writable, privacy: .public)")
             return false
         }
         return true

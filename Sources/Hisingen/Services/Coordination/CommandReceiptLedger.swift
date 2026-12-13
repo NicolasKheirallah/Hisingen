@@ -148,8 +148,9 @@ final class CommandReceiptLedger {
             if previous.status.isAwaiting, updated.status.isConfirmed {
                 records[index].confirmationDeadline = nil
                 confirmed = true
-                if let auditID = updated.auditID {
-                    store.database.history.updateCommandAudit(id: auditID, status: "confirmed")
+                if let auditID = updated.auditID,
+                   !store.database.history.updateCommandAudit(id: auditID, status: "confirmed") {
+                    logger.error("Could not save command confirmation to the audit log")
                 }
                 logger.info(
                     "Command confirmation matched fresh telemetry for \(updated.commandIdentifier, privacy: .public)"
@@ -180,8 +181,9 @@ final class CommandReceiptLedger {
                   deadline <= currentDate else { continue }
             records[index].receipt.status = .timedOut(at: deadline)
             records[index].confirmationDeadline = nil
-            if let auditID = records[index].receipt.auditID {
-                store.database.history.updateCommandAudit(id: auditID, status: "confirmation_timed_out")
+            if let auditID = records[index].receipt.auditID,
+               !store.database.history.updateCommandAudit(id: auditID, status: "confirmation_timed_out") {
+                logger.error("Could not save command timeout to the audit log")
             }
             changed = true
             logger.info(

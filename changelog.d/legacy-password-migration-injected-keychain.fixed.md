@@ -1,0 +1,1 @@
+- **The legacy password migration now uses the injected keychain.** It previously read and wrote the static app keychain regardless of the store the preferences were built with, which bypassed the test seam and could touch the real login keychain from a scoped store.

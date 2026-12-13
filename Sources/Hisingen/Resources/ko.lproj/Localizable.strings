@@ -2567,7 +2567,7 @@
 "≈%@ to target at your %@/kWh setting" = "목표까지 약 %@ (설정한 %@/kWh 기준)";
 
 "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept." = "스냅샷, 캐시된 이미지, 충전 및 주유 기록, 텔레메트리, 상태 로그, 공기 질, 명령 감사 기록, 이 차량의 이름과 테마가 영구 삭제됩니다. 계정 자격 증명은 유지됩니다.";
-"Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, and command audits will be permanently removed for every vehicle, together with the names, themes and other per-vehicle settings kept on this Mac. Account credentials are kept." = "모든 차량의 스냅샷, 캐시된 이미지, 충전 및 주유 기록, 텔레메트리, 상태 로그, 공기 질, 명령 감사 기록이 이 Mac에 저장된 이름, 테마, 기타 차량별 설정과 함께 영구 삭제됩니다. 계정 자격 증명은 유지됩니다.";
+"This permanently deletes all vehicle history, cached images, settings for each vehicle, and saved vehicle and home charging credentials from this Mac." = "이 Mac에서 모든 차량 기록, 캐시된 이미지, 차량별 설정, 차량 및 가정 충전용으로 저장된 로그인 정보가 영구적으로 삭제됩니다.";
 "Erase Everything Permanently" = "모든 항목 영구 삭제";
 "Clear All Vehicles’ Locations" = "모든 차량의 위치 지우기";
 "Clear saved locations for every vehicle?" = "모든 차량의 저장된 위치를 지울까요?";

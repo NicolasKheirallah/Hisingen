@@ -181,7 +181,21 @@ struct AccountStoreTests {
         let store = preferences.accountStore
         _ = try store.addAccount(brand: .polestar, label: "Second")
 
-        store.removeAll()
+        scoped.defaults.set("old@example.invalid", forKey: "polestar_email")
+        preferences.setVin("YSMERASE00000002", for: .polestar)
+        preferences.polestarDataPortalClientID = "test-client"
+        preferences.volvoClientID = "test-volvo-client"
+        try store.removeAll()
+
+        let reopened = PreferencesStore(defaults: scoped.defaults, keychain: scoped.keychain)
+        #expect(reopened.accountStore.accounts.isEmpty)
+        #expect(reopened.email.isEmpty)
+        #expect(scoped.defaults.string(forKey: "polestar_email") == nil)
+        for brand in VehicleBrand.allCases {
+            #expect(reopened.vin(for: brand).isEmpty)
+            #expect(reopened.knownVINs(for: brand).isEmpty)
+            #expect(reopened.hasExplicitSignOut(for: brand))
+        }
 
         #expect(store.accounts.isEmpty)
         #expect(scoped.defaults.data(forKey: AccountStore.accountsKey) == nil)

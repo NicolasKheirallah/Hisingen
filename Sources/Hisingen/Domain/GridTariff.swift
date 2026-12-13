@@ -349,6 +349,8 @@ struct GridTariff: Codable, Equatable, Sendable {
 }
 
 /// The public holidays that Swedish grid companies leave out of high-load time when they fall on a weekday.
+/// Only weekday-relevant days are listed: Easter Sunday, Whit Sunday and Midsummer Day always fall
+/// on a weekend, and `isPeak` short-circuits weekends before consulting this list.
 enum SwedishHolidays {
     static func isNamedHoliday(year: Int, month: Int, day: Int) -> Bool {
         switch (month, day) {

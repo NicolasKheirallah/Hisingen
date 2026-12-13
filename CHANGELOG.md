@@ -3,6 +3,25 @@
 All notable changes to Hisingen are documented in this file. The project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.1.3] - 2026-12-08
+
+### Changed
+
+- **Charger outages stay diagnosable after redaction.** NexBlue, Perific, Tibber and
+  Home Assistant unavailability lines now carry a public error kind and transient flag, with
+  only the vendor detail kept private, so the next unified-log export tells unreachable apart
+  from refused without leaking tokens or account text.
+
+### Fixed
+
+- **Widget snapshots survive a missing folder and report why a write fails.** The writer
+  creates the App Group directory before the atomic write, retries once without staging when
+  the staged write is denied, and logs whether the folder exists and is writable so the next
+  export tells a missing folder apart from denied access.
+- **A retried widget snapshot write is verified before it counts.** When the staged write is
+  denied and the writer falls back to a direct write, it reads the bytes back and removes a
+  partial file on mismatch, so a torn snapshot can no longer pass as written.
+
 ## [3.1.2] - 2026-12-07
 
 ### Added

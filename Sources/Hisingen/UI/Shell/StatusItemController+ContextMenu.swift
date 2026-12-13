@@ -145,84 +145,8 @@ extension StatusItemController {
             // rebuild window the two can disagree and the quick-controls layout must
             // match the session that would receive the commands.
             let isVolvo = onCommandBrand() == .volvo
-            let controlsMenu = NSMenu()
-
-            if isVolvo {
-                controlsMenu.addItem(lockMenuItem(for: state))
-                controlsMenu.addItem(climateMenuItem(for: state))
-                controlsMenu.addItem(flashLightsMenuItem())
-                controlsMenu.addItem(honkHornMenuItem())
-                controlsMenu.addItem(honkAndFlashMenuItem())
-            } else {
-                // Polestar quick controls
-                controlsMenu.addItem(lockMenuItem(for: state))
-
-                // Tailgate toggle if supported
-                if state.otaCapabilities?.supportsTrunkControl == true {
-                    let tailgateIsOpen = state.exteriorStatus?.isTailgateOpen ?? false
-                    let tailgateItem = NSMenuItem(
-                        title: tailgateIsOpen ? L10n.text("Close Tailgate") : L10n.text("Open Tailgate"),
-                        action: #selector(contextToggleTailgate),
-                        keyEquivalent: ""
-                    )
-                    tailgateItem.image = NSImage(systemSymbolName: tailgateIsOpen ? "car.side" : "car.side.rear.open",
-                                                accessibilityDescription: nil)
-                    tailgateItem.target = self
-                    controlsMenu.addItem(tailgateItem)
-                }
-
-                // Trunk unlock if supported
-                if state.otaCapabilities?.supportsTrunkUnlock == true {
-                    let trunkItem = NSMenuItem(
-                        title: L10n.text("Unlock Trunk"),
-                        action: #selector(contextUnlockTrunk),
-                        keyEquivalent: ""
-                    )
-                    trunkItem.target = self
-                    controlsMenu.addItem(trunkItem)
-                }
-
-                controlsMenu.addItem(.separator())
-
-                // Windows and charging were reachable only by opening the panel. They use the
-                // same command path as the cards, so capability, authorization and confirmation
-                // behave identically.
-                if state.capabilityProfile.permits(.windows) {
-                    let windowsOpen = state.exteriorStatus?.windowStates.contains { $0 == .open || $0 == .ajar } ?? false
-                    let windowsItem = NSMenuItem(
-                        title: windowsOpen ? L10n.text("Close Windows") : L10n.text("Vent Windows"),
-                        action: #selector(contextToggleWindows),
-                        keyEquivalent: ""
-                    )
-                    windowsItem.target = self
-                    controlsMenu.addItem(windowsItem)
-                }
-
-                let chargeNow = state.energy.chargeNowActive == true
-                let chargeItem = NSMenuItem(
-                    title: chargeNow ? L10n.text("Resume Schedule") : L10n.text("Charge Now"),
-                    action: #selector(contextToggleChargingOverride),
-                    keyEquivalent: ""
-                )
-                chargeItem.target = self
-                controlsMenu.addItem(chargeItem)
-
-                if state.airQuality?.canTogglePreCleaning == true {
-                    let cleaning = state.airQuality?.cleaningState == .on || state.airQuality?.cleaningState == .pending
-                    let cleanItem = NSMenuItem(
-                        title: cleaning ? L10n.text("Stop Pre-cleaning") : L10n.text("Start Pre-cleaning"),
-                        action: #selector(contextTogglePreCleaning),
-                        keyEquivalent: ""
-                    )
-                    cleanItem.target = self
-                    controlsMenu.addItem(cleanItem)
-                }
-
-                controlsMenu.addItem(climateMenuItem(for: state))
-                controlsMenu.addItem(flashLightsMenuItem())
-                controlsMenu.addItem(honkAndFlashMenuItem())
-            }
-
+            let controlsMenu = Self.quickControlsMenu(
+                for: state, isVolvo: isVolvo, preferences: preferences, target: self)
             let remoteSection = menu.addItem(withTitle: L10n.text("Quick Controls"), action: nil, keyEquivalent: "")
             remoteSection.submenu = controlsMenu
 
@@ -296,61 +220,146 @@ extension StatusItemController {
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
     }
 
+    /// Adds one action row wired to `target`. The brand extras in `quickControlsMenu` are all
+    /// this shape; keeping the target assignment in one place stops a row being added unwired.
+    @discardableResult
+    private static func addTargetItem(
+        to menu: NSMenu, title: String, action: Selector, target: NSObject?
+    ) -> NSMenuItem {
+        let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+        item.target = target
+        return item
+    }
+
+    /// Both brands' quick-controls submenu in one builder, so the entries that differ by
+    /// brand and the order they appear in are characterised in one place. Static with an
+    /// explicit target (the controller in production) so menu construction can be tested
+    /// without a status item.
+    static func quickControlsMenu(
+        for state: VehicleState, isVolvo: Bool, preferences: PreferencesStore, target: NSObject?
+    ) -> NSMenu {
+        let controlsMenu = NSMenu()
+
+        if isVolvo {
+            controlsMenu.addItem(lockMenuItem(for: state, target: target))
+            controlsMenu.addItem(climateMenuItem(for: state, preferences: preferences, target: target))
+            controlsMenu.addItem(flashLightsMenuItem(target: target))
+            controlsMenu.addItem(honkHornMenuItem(target: target))
+            controlsMenu.addItem(honkAndFlashMenuItem(target: target))
+        } else {
+            // Polestar quick controls
+            controlsMenu.addItem(lockMenuItem(for: state, target: target))
+
+            // Tailgate toggle if supported
+            if state.otaCapabilities?.supportsTrunkControl == true {
+                let tailgateIsOpen = state.exteriorStatus?.isTailgateOpen ?? false
+                let tailgateItem = addTargetItem(
+                    to: controlsMenu,
+                    title: tailgateIsOpen ? L10n.text("Close Tailgate") : L10n.text("Open Tailgate"),
+                    action: #selector(contextToggleTailgate),
+                    target: target
+                )
+                tailgateItem.image = NSImage(systemSymbolName: tailgateIsOpen ? "car.side" : "car.side.rear.open",
+                                            accessibilityDescription: nil)
+            }
+
+            // Trunk unlock if supported
+            if state.otaCapabilities?.supportsTrunkUnlock == true {
+                addTargetItem(
+                    to: controlsMenu, title: L10n.text("Unlock Trunk"),
+                    action: #selector(contextUnlockTrunk), target: target)
+            }
+
+            controlsMenu.addItem(.separator())
+
+            // Windows and charging were reachable only by opening the panel. They use the
+            // same command path as the cards, so capability, authorization and confirmation
+            // behave identically.
+            if state.capabilityProfile.permits(.windows) {
+                let windowsOpen = state.exteriorStatus?.windowStates.contains { $0 == .open || $0 == .ajar } ?? false
+                addTargetItem(
+                    to: controlsMenu,
+                    title: windowsOpen ? L10n.text("Close Windows") : L10n.text("Vent Windows"),
+                    action: #selector(contextToggleWindows), target: target)
+            }
+
+            let chargeNow = state.energy.chargeNowActive == true
+            addTargetItem(
+                to: controlsMenu,
+                title: chargeNow ? L10n.text("Resume Schedule") : L10n.text("Charge Now"),
+                action: #selector(contextToggleChargingOverride), target: target)
+
+            if state.airQuality?.canTogglePreCleaning == true {
+                let cleaning = state.airQuality?.cleaningState == .on || state.airQuality?.cleaningState == .pending
+                addTargetItem(
+                    to: controlsMenu,
+                    title: cleaning ? L10n.text("Stop Pre-cleaning") : L10n.text("Start Pre-cleaning"),
+                    action: #selector(contextTogglePreCleaning), target: target)
+            }
+
+            controlsMenu.addItem(climateMenuItem(for: state, preferences: preferences, target: target))
+            controlsMenu.addItem(flashLightsMenuItem(target: target))
+            controlsMenu.addItem(honkAndFlashMenuItem(target: target))
+        }
+
+        return controlsMenu
+    }
+
     // MARK: - Quick-control menu items
 
     // Both brands show the same lock, climate, flash and honk/flash entries; only the
     // brand-specific extras and their order differ. One factory each keeps the titles,
     // selectors and target wiring from being edited in two places.
 
-    private func lockMenuItem(for state: VehicleState) -> NSMenuItem {
+    private static func lockMenuItem(for state: VehicleState, target: NSObject?) -> NSMenuItem {
         let isLocked = state.exteriorStatus?.isLocked == true
         let item = NSMenuItem(
             title: isLocked ? L10n.text("Unlock Doors") : L10n.text("Lock Doors"),
             action: #selector(contextToggleLock),
             keyEquivalent: ""
         )
-        item.target = self
+        item.target = target
         return item
     }
 
-    private func climateMenuItem(for state: VehicleState) -> NSMenuItem {
+    private static func climateMenuItem(for state: VehicleState, preferences: PreferencesStore, target: NSObject?) -> NSMenuItem {
         let active = state.isClimateActive
         let item = NSMenuItem(
             title: active ? L10n.text("Stop Climate") : L10n.format("Start Climate (%@)", Format.temperature(celsius: preferences.remoteClimateTemperature, unit: preferences.temperatureUnit, decimals: 0)),
             action: #selector(contextToggleClimate),
             keyEquivalent: ""
         )
-        item.target = self
+        item.target = target
         return item
     }
 
-    private func flashLightsMenuItem() -> NSMenuItem {
+    private static func flashLightsMenuItem(target: NSObject?) -> NSMenuItem {
         let item = NSMenuItem(
             title: L10n.text("Flash Lights"),
             action: #selector(contextFlashLights),
             keyEquivalent: ""
         )
-        item.target = self
+        item.target = target
         return item
     }
 
-    private func honkHornMenuItem() -> NSMenuItem {
+    private static func honkHornMenuItem(target: NSObject?) -> NSMenuItem {
         let item = NSMenuItem(
             title: L10n.text("Honk Horn"),
             action: #selector(contextHonkHorn),
             keyEquivalent: ""
         )
-        item.target = self
+        item.target = target
         return item
     }
 
-    private func honkAndFlashMenuItem() -> NSMenuItem {
+    private static func honkAndFlashMenuItem(target: NSObject?) -> NSMenuItem {
         let item = NSMenuItem(
             title: L10n.text("Honk & Flash"),
             action: #selector(contextHonkAndFlash),
             keyEquivalent: ""
         )
-        item.target = self
+        item.target = target
         return item
     }
 

@@ -196,11 +196,11 @@ actor VolvoAPI {
     var nextCommandDispatchAt: Date?
 
     @MainActor
-    init(keychain: KeychainStore = .app, imageCache: CarImageCache = CarImageCache()) {
+    init(keychain: KeychainStore = .app, imageCache: CarImageCache = CarImageCache.shared) {
         self.init(keychain: keychain, imageCache: imageCache, preferences: .shared)
     }
 
-    init(keychain: KeychainStore = .app, imageCache: CarImageCache = CarImageCache(),
+    init(keychain: KeychainStore = .app, imageCache: CarImageCache = CarImageCache.shared,
          preferences: PreferencesStore, backoffs: ProviderBackoffStore = ProviderBackoffStore()) {
         self.keychain = keychain
         self.imageCache = imageCache

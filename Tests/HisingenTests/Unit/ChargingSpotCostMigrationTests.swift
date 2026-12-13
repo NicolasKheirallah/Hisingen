@@ -42,11 +42,11 @@ struct ChargingSpotCostMigrationTests {
         let database = VehicleDatabase.inMemory()
         let ledger = database.charging
         let id = ledger.startChargingSession(vin: "MIG-VIN", startSoc: 20, startedAt: Date())
-        ledger.completeChargingSession(id: id, endSoc: 40, energyDeliveredKwh: 15,
+        ledger.completeChargingSession(ChargingSessionCompletion(id: id, endSoc: 40, energyDeliveredKwh: 15,
                                        peakPowerKw: 11, averagePowerKw: 11,
                                        endedAt: Date().addingTimeInterval(3_600),
                                        lifecycleState: .completed, completionReason: .targetReached,
-                                       energySource: .observedPowerIntegration, confidence: .high)
+                                       energySource: .observedPowerIntegration, confidence: .high))
         let session = try #require(ledger.recentChargingSessions(for: "MIG-VIN").first)
         #expect(session.spotEstimatedCost == nil)
     }
@@ -88,8 +88,8 @@ struct ChargingSpotCostMigrationTests {
         let dcID = latest.charging.startChargingSession(vin: "MIG-V11", startSoc: 20, place: .home, startedAt: start)
         latest.charging.recordChargingSample(sessionId: dcID, vin: "MIG-V11", soc: 20, powerKw: 120,
                                              voltage: nil, current: nil, chargingType: ChargingType.dc.rawValue, timestamp: start)
-        latest.charging.completeChargingSession(id: dcID, endSoc: 60, energyDeliveredKwh: 30, peakPowerKw: 120,
-                                                averagePowerKw: 100, endedAt: start.addingTimeInterval(1_800))
+        latest.charging.completeChargingSession(ChargingSessionCompletion(id: dcID, endSoc: 60, energyDeliveredKwh: 30, peakPowerKw: 120,
+                                                averagePowerKw: 100, endedAt: start.addingTimeInterval(1_800)))
 
         let manualID = latest.charging.addManualChargingSession(
             vin: "MIG-V11", startedAt: start.addingTimeInterval(3_600), endedAt: start.addingTimeInterval(5_400),

@@ -2567,7 +2567,7 @@
 "≈%@ to target at your %@/kWh setting" = "≈%@ tavoitteeseen asetuksellasi %@/kWh";
 
 "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept." = "Tilannekuvat, välimuistissa olevat kuvat, lataus- ja polttoainehistoria, telemetria, kuntolokit, ilmanlaatu, komentojen tarkastusloki sekä tämän ajoneuvon nimi ja teema poistetaan pysyvästi. Tilin tunnistetiedot säilyvät.";
-"Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, and command audits will be permanently removed for every vehicle, together with the names, themes and other per-vehicle settings kept on this Mac. Account credentials are kept." = "Tilannekuvat, välimuistissa olevat kuvat, lataus- ja polttoainehistoria, telemetria, kuntolokit, ilmanlaatu ja komentojen tarkastusloki poistetaan pysyvästi kaikilta ajoneuvoilta. Samalla poistuvat tämän Macin nimet, teemat ja muut ajoneuvokohtaiset asetukset. Tilin tunnistetiedot säilyvät.";
+"This permanently deletes all vehicle history, cached images, settings for each vehicle, and saved vehicle and home charging credentials from this Mac." = "Tältä Macilta poistetaan pysyvästi kaikkien ajoneuvojen historia, välimuistissa olevat kuvat, ajoneuvokohtaiset asetukset sekä ajoneuvojen ja kotilatauksen tallennetut kirjautumistiedot.";
 "Erase Everything Permanently" = "Poista kaikki pysyvästi";
 "Clear All Vehicles’ Locations" = "Tyhjennä kaikkien ajoneuvojen paikat";
 "Clear saved locations for every vehicle?" = "Tyhjennetäänkö tallennetut paikat kaikilta ajoneuvoilta?";

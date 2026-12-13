@@ -1,0 +1,1 @@
+- **Preference dictionary reads go through one helper.** Twenty-seven typed `dictionary(forKey:) as?` casts across the preferences extensions now call `PreferencesStore.map(_:)`, so the cast contract lives in one place; the remaining untyped `[String: Any]` reads (page sizes, service dates) keep their shape.
