@@ -20,8 +20,8 @@ The jobs are:
 | `changes` | Reports whether the diff can affect the app and whether packaging is required. Drafts and documentation-only changes skip native work; pull requests do not repeat release packaging. |
 | `portable-checks` | Shared lint, workflow security audit (zizmor), source hygiene, localization, documentation, notices, VIN scoping, contrast, source invariants, updater checks, and release/test-runner regressions. |
 | `build-and-test (macos-15)` | Native arm64 build, tests and coverage floor on the deployment baseline. |
-| `build-and-test (macos-26-intel)` | Native x86_64 build, tests and coverage floor on the newer supported runtime. |
-| `package-arch (arm64)`, `package-arch (x86_64)` | Each architecture's release binary, built natively on its own runner for main, merge-group and manual runs. |
+| `build-and-test (macos-26)` | x86_64 cross-build on an arm64 runner, with tests run under Rosetta, and the coverage floor on the newer supported runtime. |
+| `package-arch (arm64)`, `package-arch (x86_64)` | Each architecture's release binary, built on its own arm64 runner (x86_64 is cross-built) for main, merge-group and manual runs. |
 | `package` | Merges the two binaries, builds the ad-hoc app and DMG, validates both and runs the smoke test on main, merge-group and manual runs. |
 | `ci-required` | Runs even after failure or cancellation. It accepts the exact selected lane contract from `changes`: selected jobs must succeed and unselected jobs must skip. |
 

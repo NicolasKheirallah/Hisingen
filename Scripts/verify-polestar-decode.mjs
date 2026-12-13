@@ -42,7 +42,8 @@ require_(grpc.includes("static func rawField("), "rawField capture missing");
 require_(grpc.includes("Transport error"), "availability reason 7 missing");
 require_(grpc.includes("Unknown reason (%d)"), "availability unknown-reason passthrough missing");
 
-const caps = read("Sources/Hisingen/Services/API/PolestarGRPCCapabilities.swift");
+const caps = ["PolestarGRPCCapabilities", "PolestarGRPCParsing", "PolestarGRPCFetchers"]
+  .map(name => read(`Sources/Hisingen/Services/API/${name}.swift`)).join("\n");
 require_(caps.includes("qbCode:"), "parseSoftware qbCode missing");
 require_(caps.includes("originator:"), "parseSoftware originator missing");
 require_(caps.includes("shortDescription:"), "parseSoftware shortDescription missing");
