@@ -23,10 +23,11 @@ runs:
       shell: bash
       env:
         EXPECTED_ARCH: ${{ inputs.expected-arch }}
-        RUNNER_ARCH: ${{ inputs.runner-arch }}
+        # GitHub reserves RUNNER_*: a step cannot override RUNNER_ARCH, which reads ARM64.
+        HOST_ARCH: ${{ inputs.runner-arch }}
       run: |
         set -euo pipefail
-        test "$(uname -m)" = "${RUNNER_ARCH:-$EXPECTED_ARCH}"
+        test "$(uname -m)" = "${HOST_ARCH:-$EXPECTED_ARCH}"
         xcodebuild -version
         swift --version
     - name: Cache dependency repositories and binary artifacts
