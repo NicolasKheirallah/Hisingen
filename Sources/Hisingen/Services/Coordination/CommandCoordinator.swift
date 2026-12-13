@@ -254,6 +254,7 @@ final class CommandCoordinator {
         let previousChargeTarget = state.energy.targetPercentage
         let approved: Bool
         isAuthorizing = true
+        defer { isAuthorizing = false }
         switch origin {
         case .userInitiated, .deepLink, .widget, .commandLine:
             approved = await self.authorizer.authorize(
@@ -267,7 +268,6 @@ final class CommandCoordinator {
             // fires. Anything non-routine still requires an explicit person.
             approved = adapted.risk == .routine
         }
-        isAuthorizing = false
         guard approved else { return .refused(reason: L10n.text("Authorization was not granted.")) }
         guard !isInProgress else {
             return .deferred(reason: RemoteCommandError.busy.localizedDescription)
@@ -311,7 +311,7 @@ final class CommandCoordinator {
             let result = try await executor.executeRemoteCommand(command, vin: target.vin)
             let receiptID = UUID()
             if mayWriteAudit(for: target) {
-                database.history.recordCommandAudit(
+                let recorded = database.history.recordCommandAudit(
                     id: receiptID.uuidString,
                     vin: target.vin,
                     command: command.identifier,
@@ -319,6 +319,9 @@ final class CommandCoordinator {
                     durationMs: Int(max(0, now().timeIntervalSince(startedAt)) * 1_000),
                     timestamp: startedAt
                 )
+                if !recorded {
+                    logger.error("Remote command audit row was not written for \(command.identifier, privacy: .public)")
+                }
             }
             logger.info("Remote command \(command.identifier, privacy: .public) outcome \(result.outcome.rawValue, privacy: .public)")
             let targetIsCurrent = isCurrentExecutionContext(target)
@@ -377,7 +380,9 @@ final class CommandCoordinator {
             )
             if !receipt.supportsTelemetryConfirmation {
                 receipt.status = .acknowledged(at: now())
-                database.history.updateCommandAudit(id: receiptID.uuidString, status: "acknowledged")
+                if !database.history.updateCommandAudit(id: receiptID.uuidString, status: "acknowledged") {
+                    logger.error("Remote command audit update was not written for \(command.identifier, privacy: .public)")
+                }
             }
             context.beginCommandConfirmation(
                 receipt,
@@ -389,7 +394,7 @@ final class CommandCoordinator {
             logger.error("Remote command \(command.identifier, privacy: .public) failed: \(String(describing: error), privacy: .public)")
             let message = mapped?.errorDescription ?? error.localizedDescription
             if mayWriteAudit(for: target) {
-                database.history.recordCommandAudit(
+                let recorded = database.history.recordCommandAudit(
                     vin: target.vin,
                     command: command.identifier,
                     status: "failed",
@@ -397,6 +402,9 @@ final class CommandCoordinator {
                     error: message,
                     timestamp: startedAt
                 )
+                if !recorded {
+                    logger.error("Failed-command audit row was not written for \(command.identifier, privacy: .public)")
+                }
             }
             context.presentResult(
                 title: L10n.text("Command failed"),

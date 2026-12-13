@@ -100,6 +100,14 @@ struct HomeAssistantClientTests {
         }
     }
 
+    @Test("Unavailable kinds stay public so a redacted log still tells them apart")
+    func unavailableKindsArePublic() {
+        #expect(HomeAssistantError.invalidAddress.logKind == "invalidAddress")
+        #expect(HomeAssistantError.unauthorized.logKind == "unauthorized")
+        #expect(HomeAssistantError.rejected(status: 500, message: "boom").logKind == "rejected(status:500)")
+        #expect(!HomeAssistantError.rejected(status: 500, message: "secret").logKind.contains("secret"))
+    }
+
     @Test("The token never appears in an error description, the client description or a request URL")
     func tokenStaysOutOfText() async throws {
         let transport = MockHomeAssistantTransport()

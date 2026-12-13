@@ -2111,7 +2111,7 @@
 "Saved coordinates for every vehicle will be permanently removed. Live parking location will still work." = "Saved coordinates for every vehicle will be permanently removed. Live parking location will still work.";
 "Export All History (JSON)" = "Export All History (JSON)";
 "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept." = "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept.";
-"Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, and command audits will be permanently removed for every vehicle, together with the names, themes and other per-vehicle settings kept on this Mac. Account credentials are kept." = "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, and command audits will be permanently removed for every vehicle, together with the names, themes and other per-vehicle settings kept on this Mac. Account credentials are kept.";
+"This permanently deletes all vehicle history, cached images, settings for each vehicle, and saved vehicle and home charging credentials from this Mac." = "This permanently deletes all vehicle history, cached images, settings for each vehicle, and saved vehicle and home charging credentials from this Mac.";
 "Erase Everything Permanently" = "Erase Everything Permanently";
 "Clear All Vehicles’ Locations" = "Clear All Vehicles’ Locations";
 "Clear saved locations for every vehicle?" = "Clear saved locations for every vehicle?";
@@ -3275,6 +3275,7 @@
 "Bulb failure" = "Bulb failure";
 "Include VIN and registration" = "Include VIN and registration";
 "Screenshot privacy is on, so the VIN and registration stay out of this pack. Turn it off in Appearance settings to include them." = "Screenshot privacy is on, so the VIN and registration stay out of this pack. Turn it off in Appearance settings to include them.";
+"Only include vehicle identifiers if the buyer needs them." = "Only include vehicle identifiers if the buyer needs them.";
 "Choose where to create the handover folder." = "Choose where to create the handover folder.";
 "Estimated Service Date" = "Estimated Service Date";
 "Due around %@ at your current driving rate" = "Due around %@ at your current driving rate";
@@ -3653,6 +3654,8 @@
 "Charging is disabled on this charger." = "Charging is disabled on this charger.";
 "Another user is using this charger." = "Another user is using this charger.";
 "Current charger status is required to send this command." = "Current charger status is required to send this command.";
+"This charger configuration does not support a NexBlue timer." = "This charger configuration does not support a NexBlue timer.";
+"EcoPilot controls charging. Hisingen left the charger schedule unchanged." = "EcoPilot controls charging. Hisingen left the charger schedule unchanged.";
 "An active schedule is already set in myNexBlue." = "An active schedule is already set in myNexBlue.";
 "Both schedule slots are in use. You can manage them in myNexBlue." = "Both schedule slots are in use. You can manage them in myNexBlue.";
 "Spot prices for the whole overnight period are not available yet." = "Spot prices for the whole overnight period are not available yet.";
@@ -4525,9 +4528,11 @@
 "%@, key" = "%@, key";
 "%@ %@/kW · top %d" = "%@ %@/kW · top %d";
 "Priced from day-ahead spot prices, so this is an estimate." = "Priced from day-ahead spot prices, so this is an estimate.";
-"Only include vehicle identifiers if the buyer needs them." = "Only include vehicle identifiers if the buyer needs them.";
-"This charger configuration does not support a NexBlue timer." = "This charger configuration does not support a NexBlue timer.";
-"EcoPilot controls charging. Hisingen left the charger schedule unchanged." = "EcoPilot controls charging. Hisingen left the charger schedule unchanged.";
+"Accessibility permission granted" = "Accessibility permission granted";
+"Accessibility permission not granted" = "Accessibility permission not granted";
+"Global shortcuts work in other apps." = "Global shortcuts work in other apps.";
+"Global shortcuts only work while Hisingen is active until macOS grants Accessibility permission in System Settings." = "Global shortcuts only work while Hisingen is active until macOS grants Accessibility permission in System Settings.";
+"Open Accessibility Settings" = "Open Accessibility Settings";
 "Customize controls for this vehicle" = "Customize controls for this vehicle";
 "First control" = "First control";
 "Since last visit" = "Since last visit";

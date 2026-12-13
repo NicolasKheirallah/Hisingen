@@ -72,7 +72,8 @@ actor HomeAssistantSocket {
 
     /// Connects and authenticates. Throws `.unauthorized` when Home Assistant refuses the token.
     static func open(baseURL: URL, token: String,
-                     connector: any HomeAssistantSocketConnecting = URLSessionSocketConnector()) async throws -> HomeAssistantSocket {
+                     connector: any HomeAssistantSocketConnecting = URLSessionSocketConnector(),
+                     handshakeTimeout: Duration = .seconds(15)) async throws -> HomeAssistantSocket {
         guard var components = HomeAssistantAddress.endpoint(baseURL, path: "/api/websocket") else {
             throw HomeAssistantError.invalidAddress
         }
@@ -80,10 +81,10 @@ actor HomeAssistantSocket {
         guard let url = components.url else { throw HomeAssistantError.invalidAddress }
         let connection = connector.connect(to: url)
         do {
-            let first = try await connection.receive()
+            let first = try await Self.receive(from: connection, deadline: handshakeTimeout)
             guard Self.type(of: first) == "auth_required" else { throw HomeAssistantError.malformedResponse }
             try await connection.send(try Self.encode(["type": .string("auth"), "access_token": .string(token)]))
-            let reply = try await connection.receive()
+            let reply = try await Self.receive(from: connection, deadline: handshakeTimeout)
             switch Self.type(of: reply) {
             case "auth_ok": break
             case "auth_invalid": throw HomeAssistantError.unauthorized
@@ -112,6 +113,26 @@ actor HomeAssistantSocket {
         subscriptionID = id
         _ = try await roundTrip(id: id, fields: ["type": .string("subscribe_events"), "event_type": .string("state_changed")])
         return stream
+    }
+
+    /// One receive with a deadline. A server that accepts the socket and then never
+    /// answers must not stall `open` forever: the caller falls through to polling only
+    /// when `open` throws, and the catch there closes the connection either way.
+    private static func receive(from connection: any HomeAssistantSocketConnection,
+                                deadline: Duration) async throws -> String {
+        try await withThrowingTaskGroup(of: String.self) { group in
+            group.addTask { try await connection.receive() }
+            group.addTask {
+                try await Task.sleep(for: deadline)
+                throw HomeAssistantError.unreachable("timed out waiting for Home Assistant")
+            }
+            let first = try await group.next()
+            group.cancelAll()
+            guard let first else {
+                throw HomeAssistantError.unreachable("timed out waiting for Home Assistant")
+            }
+            return first
+        }
     }
 
     /// Sends a command and waits for its `result`. Used for the best-effort discovery calls.

@@ -36,7 +36,7 @@ struct ChargingSpotCostLedgerTests {
         )
     }
 
-    @Test func backfillPricesCoveredSessionsOnce() throws {
+    @Test func backfillPricesCoveredSessionsOnce() async throws {
         let database = VehicleDatabase.inMemory()
         let ledger = database.charging
         // 10:00 → 12:00 at 11 kW, ending on the second stop observation.
@@ -50,6 +50,13 @@ struct ChargingSpotCostLedgerTests {
         #expect(session.spotEstimatedCost == nil)
 
         let prices = [price(startHour: 0, hours: 3, sek: 1.0)]
+        let vehicle = vin
+        let cancelled = await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return ledger.backfillSpotEstimatedCosts(vin: vehicle, prices: prices)
+        }.value
+        #expect(cancelled == 0)
+        #expect(ledger.recentChargingSessions(for: vin).first?.spotEstimatedCost == nil)
         let updated = ledger.backfillSpotEstimatedCosts(vin: vin, prices: prices)
         #expect(updated == 1)
         let priced = try #require(ledger.recentChargingSessions(for: vin).first)
@@ -117,9 +124,9 @@ struct ChargingSpotCostLedgerTests {
         // 2. Home AC session recorded and then manually edited with a receipt stays excluded.
         let homeID = ledger.startChargingSession(vin: vin, startSoc: 20, place: .home,
                                                  startedAt: base.addingTimeInterval(7_200))
-        ledger.completeChargingSession(id: homeID, endSoc: 50, energyDeliveredKwh: 20,
+        ledger.completeChargingSession(ChargingSessionCompletion(id: homeID, endSoc: 50, energyDeliveredKwh: 20,
                                        peakPowerKw: 11, averagePowerKw: 11,
-                                       endedAt: base.addingTimeInterval(10_800))
+                                       endedAt: base.addingTimeInterval(10_800)))
         let originalHome = try #require(ledger.sessionsMissingSpotCost(vin: vin).first)
         #expect(ledger.updateSpotEstimatedCost(for: originalHome, cost: 18))
         ledger.updateChargingSessionDetails(
@@ -144,10 +151,10 @@ struct ChargingSpotCostLedgerTests {
         let ledger = database.charging
         let end = start.addingTimeInterval(3_600)
         let id = ledger.startChargingSession(vin: vin, startSoc: 20, startedAt: start)
-        ledger.completeChargingSession(
+        ledger.completeChargingSession(ChargingSessionCompletion(
             id: id, endSoc: 50, energyDeliveredKwh: 20, peakPowerKw: 11, averagePowerKw: 11,
             endedAt: end, tariffPricePerKwh: 2, estimatedCost: 40
-        )
+        ))
         let original = try #require(ledger.sessionsMissingSpotCost(vin: vin).first)
         #expect(ledger.updateSpotEstimatedCost(for: original, cost: 18))
 

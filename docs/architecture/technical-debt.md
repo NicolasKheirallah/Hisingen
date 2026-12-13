@@ -10,8 +10,9 @@ audit (SQLITE_TRANSIENT binds, Keychain migration ordering, refresh credential r
 `PRAGMA user_version` migrations, transactional wipes/prunes, session epoch guards, hot-key
 modifier gating, dead `Preferences` removal) landed in code.
 
-1. **Large implementation files remain.** `HisingenContentView.swift` and
-   `VehicleDatabase.swift` are still large. `CommandCoordinator`, `VehicleSessionController`,
+1. **Large implementation files remain.** `HisingenContentView.swift`, `HomeChargingModel.swift`
+   and `PolestarAPI.swift` are still large; `PolestarGRPCCapabilities.swift` was split into
+   fetcher and parser files in Dec 2026. `CommandCoordinator`, `VehicleSessionController`,
    and `VehicleHistoryRecorder` now hide their end-to-end workflows behind smaller interfaces,
    so future work should deepen a concrete query/export workflow when it changes rather than
    mechanically splitting SQL into shallow repository wrappers.

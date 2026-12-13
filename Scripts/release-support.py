@@ -38,7 +38,7 @@ MACOS_MANIFEST_FILES = (
 # Check runs that must all have succeeded, from GitHub Actions, on the commit being released
 # before Release may skip its own test job.
 GITHUB_ACTIONS_APP_ID = 15368
-CI_PROOF_CHECKS = ("ci-required", "build-and-test (macos-15)", "build-and-test (macos-26-intel)", "package")
+CI_PROOF_CHECKS = ("ci-required", "build-and-test (macos-15)", "build-and-test (macos-26)", "package")
 WINDOWS_CI_PROOF_CHECKS = ("windows-required",)
 COMBINED_CI_PROOF_CHECKS = (*CI_PROOF_CHECKS, *WINDOWS_CI_PROOF_CHECKS)
 

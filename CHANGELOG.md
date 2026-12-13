@@ -446,6 +446,11 @@ All notable changes to Hisingen are documented in this file. The project follows
 
 ### Changed
 
+- **Charger outages stay diagnosable after redaction.** NexBlue, Perific, Tibber and
+  Home Assistant unavailability lines now carry a public error kind and transient flag, with
+  only the vendor detail kept private, so the next unified-log export tells unreachable apart
+  from refused without leaking tokens or account text.
+
 - **Plan now names its groups, cards and disabled reasons for assistive technology and shows real loading, empty and no-control states.** Each card carries a state-aware accessible name, disabled controls explain why they cannot be used in the current car and account, the page has one keyboard order, the day ruler and price chart expose text descriptors, every open receipt is drawn, and retrying a read works without a command host.
 
 - **Grid tariff month, weekday and region rules are adjustable.** Custom tariffs now keep their selected months and weekday rule, and published presets are filtered by the chosen grid market.
@@ -551,6 +556,14 @@ All notable changes to Hisingen are documented in this file. The project follows
 - **Read validation errors at label size.** Sign-in and settings forms keep the error symbol and spoken announcement.
 
 ### Fixed
+
+- **Widget snapshots survive a missing folder and report why a write fails.** The writer
+  creates the App Group directory before the atomic write, retries once without staging when
+  the staged write is denied, and logs whether the folder exists and is writable so the next
+  export tells a missing folder apart from denied access.
+- **A retried widget snapshot write is verified before it counts.** When the staged write is
+  denied and the writer falls back to a direct write, it reads the bytes back and removes a
+  partial file on mismatch, so a torn snapshot can no longer pass as written.
 
 - **Plan now carries NexBlue repeat days through the charger schedule model.** The parser reads repeat-day lists from charger timer rows, and the row model preserves them so the Plan surface and retries can show and restore the saved schedule instead of dropping its days.
 

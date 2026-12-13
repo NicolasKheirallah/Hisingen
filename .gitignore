@@ -49,6 +49,12 @@ sparkle-private.key
 hisingen_diagnostics_*.json
 exported_logs/
 *.log
+# Local history databases and backups carry VINs, telemetry and coordinates.
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.db
+*.bak
 
 
 .agent-teams/*

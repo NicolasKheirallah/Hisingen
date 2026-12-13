@@ -96,9 +96,8 @@ enum FocusFilterMapping {
 /// choice stays until the reader or another Focus changes it.
 ///
 /// System-wide discovery of Hisingen's AppIntents (Shortcuts, Focus configuration) is
-/// currently blocked by the SwiftPM AppIntents metadata issue tracked as a separate work
-/// item; this intent compiles and its mapping is unit-tested here, but it cannot be
-/// picked up by the system until that metadata ships.
+/// now discoverable in packaged builds: `make app` generates `Metadata.appintents`
+/// (see docs/development/app-intents-metadata.md), and its mapping is unit-tested here.
 struct SetHisingenFocusFilterIntent: SetFocusFilterIntent {
     static let title: LocalizedStringResource = "Hisingen Focus Filter"
     static let description = IntentDescription("Sets the active vehicle and whether that vehicle's notifications are muted when a Focus turns on.")

@@ -110,6 +110,25 @@ struct DirectChargerSessionTests {
         #expect(!DirectChargerError.unauthorized.isTransient)
     }
 
+    @Test("Unavailable kinds stay public so a redacted log still tells them apart")
+    func unavailableKindsArePublic() {
+        #expect(DirectChargerError.unauthorized.logKind == "unauthorized")
+        #expect(DirectChargerError.forbidden.logKind == "forbidden")
+        #expect(DirectChargerError.notFound.logKind == "notFound")
+        #expect(DirectChargerError.rateLimited(retryAfter: nil).logKind == "rateLimited(retryAfter:nil)")
+        #expect(DirectChargerError.rateLimited(retryAfter: 30).logKind == "rateLimited(retryAfter:30)")
+        #expect(DirectChargerError.rateLimited(retryAfter: 30.5).logKind == "rateLimited(retryAfter:30)")
+        for interval in [Double.greatestFiniteMagnitude, .infinity, .nan, -1] {
+            #expect(DirectChargerError.rateLimited(retryAfter: interval).logKind == "rateLimited(retryAfter:nil)")
+        }
+        #expect(DirectChargerError.rejected(status: 503, message: "nope").logKind == "rejected(status:503)")
+        #expect(DirectChargerError.unreachable.logKind == "unreachable")
+        #expect(DirectChargerError.chargerOffline.logKind == "chargerOffline")
+        #expect(DirectChargerError.malformedResponse.logKind == "malformedResponse")
+        // The vendor message never leaks into the public kind.
+        #expect(!DirectChargerError.rejected(status: 500, message: "secret-token").logKind.contains("secret"))
+    }
+
     @Test("The stored login is a Keychain value whose description is redacted")
     func credentialsAreRedacted() {
         #expect(!String(describing: credentials).contains("example.se"))

@@ -196,7 +196,7 @@ struct VehicleCrossModelTests {
             chargingPowerWatts: nil, chargingCurrentAmps: nil, chargingVoltageVolts: nil,
             chargingType: .unknown, chargerConnection: .disconnected, availability: .available,
             modelName: "Polestar 2", modelYear: "2023", registrationNo: "ZCJ06G",
-            vin: "YSMVSEDE6PL147228", ownerFirstName: "Nico", odometerKm: 35000,
+            vin: "YSMTEST0000000001", ownerFirstName: "Nico", odometerKm: 35000,
             daysToService: 180, distanceToServiceKm: 15000, serviceWarning: false,
             fluidWarnings: [], powertrain: .bev, reportedBatteryCapacityKwh: nil,
             imageData: nil, fetchedAt: Date(), vehicleReportedAt: Date(), dataWarnings: []
@@ -284,7 +284,7 @@ struct VehicleCrossModelTests {
     @Test
     func testChargingSessionSynthesisWithEffectiveCapacity() {
         var startState = makeVehicleState(
-            vin: "YSMVSEDE6PL147228",
+            vin: "YSMTEST0000000001",
             modelName: "Polestar 2",
             battery: 20.0,
             chargingState: .charging,
@@ -297,7 +297,7 @@ struct VehicleCrossModelTests {
         ]
 
         let endState = makeVehicleState(
-            vin: "YSMVSEDE6PL147228",
+            vin: "YSMTEST0000000001",
             modelName: "Polestar 2",
             battery: 80.0,
             chargingState: .idle,
@@ -315,7 +315,7 @@ struct VehicleCrossModelTests {
 
     @Test
     func testWorkshopIDAndPlugInReminder() {
-        var state = makeVehicleState(vin: "YSMVSEDE6PL147228", modelName: "Polestar 2", battery: 35.0)
+        var state = makeVehicleState(vin: "YSMTEST0000000001", modelName: "Polestar 2", battery: 35.0)
         state.maintenance.service.preferredWorkshopID = "SE-GOT-001"
         state.maintenance.service.preferredWorkshopName = "Bilia Sisjön"
         #expect(state.maintenance.service.preferredWorkshopID == "SE-GOT-001")
@@ -324,7 +324,7 @@ struct VehicleCrossModelTests {
         #expect(Notifier.plugInReminderCondition(state))
 
         let pluggedIn = makeVehicleState(
-            vin: "YSMVSEDE6PL147228",
+            vin: "YSMTEST0000000001",
             modelName: "Polestar 2",
             battery: 35.0,
             chargerConnection: .connected
@@ -332,7 +332,7 @@ struct VehicleCrossModelTests {
         #expect(!(Notifier.plugInReminderCondition(pluggedIn)))
 
         let fullBattery = makeVehicleState(
-            vin: "YSMVSEDE6PL147228",
+            vin: "YSMTEST0000000001",
             modelName: "Polestar 2",
             battery: 75.0,
             chargerConnection: .disconnected

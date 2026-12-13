@@ -30,7 +30,7 @@ enum DiagnosticRedaction {
     /// survives. `(?!…)` leaves an already-redacted value and the `Bearer` word of an
     /// `Authorization` header to the rules above.
     private static let delimiterSecretExpression = try? NSRegularExpression(
-        pattern: "(?i)([\"']?(?:bearer|token|authorization|client_secret|password|api[_-]?key)[\"']?\\s*[=:]\\s*)(?!<redacted>|bearer\\s)(?:(\")[^\"]*(\")|(')[^']*(')|[^,;\\s\"'}\\]]+)")
+        pattern: "(?i)([\"']?(?:bearer|token|authorization|client[_]?secret|code_verifier|code|password|api[_-]?key)[\"']?\\s*[=:]\\s*)(?!<redacted>|bearer\\s)(?:(\")[^\"]*(\")|(')[^']*(')|[^,;\\s\"'}\\]]+)")
     /// `Authorization: Bearer eyJ…` – the canonical header form has a space after the
     /// colon, which the no-space rule above never matches.
     private static let authorizationBearerExpression = try? NSRegularExpression(
@@ -38,6 +38,13 @@ enum DiagnosticRedaction {
     /// A bare `Bearer <token>` run long enough to be a credential rather than a word.
     private static let bearerTokenExpression = try? NSRegularExpression(
         pattern: "(?i)\\b(bearer)\\s+[A-Za-z0-9._~-]{16,}")
+    /// Bare email addresses in log text (sign-in errors are known to echo them).
+    private static let emailExpression = try? NSRegularExpression(
+        pattern: "(?i)[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}")
+    /// A JSON coordinate array in free text (`"coordinates": [lon, lat, alt]`): the key
+    /// survives so the shape stays readable, the numbers do not.
+    private static let coordinatesExpression = try? NSRegularExpression(
+        pattern: "(?i)\"coordinates\"\\s*:\\s*\\[[^\\]]*\\]")
 
     private static func redactVINShapedTokens(_ value: String) -> String {
         guard let expression = vinExpression else { return value }
@@ -68,6 +75,8 @@ enum DiagnosticRedaction {
         result = replacingMatches(in: result, expression: authorizationBearerExpression, replacement: "$1Bearer <redacted>")
         result = replacingMatches(in: result, expression: bearerTokenExpression, replacement: "$1 <redacted>")
         result = replacingMatches(in: result, expression: uuidExpression, replacement: "<identifier>")
+        result = replacingMatches(in: result, expression: emailExpression, replacement: "<redacted>")
+        result = replacingMatches(in: result, expression: coordinatesExpression, replacement: "\"coordinates\": [<redacted>]")
         // Groups: 1 key and separator, 2/3 double quotes, 4/5 single quotes. Unmatched groups
         // expand to nothing, so an unquoted value yields just the placeholder.
         result = replacingMatches(in: result, expression: delimiterSecretExpression, replacement: "$1$2$4<redacted>$3$5")
@@ -149,7 +158,7 @@ enum DiagnosticLogExporter {
                 "commandAuditMaximumEntries": 25,
             ],
             "redactionNote": "Vehicle identification numbers, UUID-shaped identifiers, and credential-bearing substrings are replaced with placeholders before export.",
-            "apiRequestsNote": "apiRequests is keyed by log partition: account-level traffic, rows recorded before per-vehicle logs existed (legacy), and one entry per vehicle whose id is a truncated SHA-256 digest of its VIN. The digest is stable across exports and cannot be reversed to a VIN.",
+            "apiRequestsNote": "apiRequests is keyed by log partition: account-level traffic, rows recorded before per-vehicle logs existed (legacy), and one entry per vehicle whose id is a truncated SHA-256 digest of its VIN. The digest is stable across exports; anyone holding a candidate VIN can confirm a match against it, so treat vehicle partitions as identifying their vehicle.",
         ]
     }
 

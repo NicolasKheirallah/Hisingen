@@ -37,11 +37,12 @@ Before submitting a change:
 
 1. Read the [development guide](docs/development/getting-started.md).
 2. Run `make ci` and make sure it passes.
-3. Add or update tests where practical.
-4. Keep vehicle behaviour tied to what the individual car supports (capability-aware, no model-wide guesses).
-5. Don't commit real credentials, access tokens, secrets or full VINs.
-6. Keep detailed implementation documentation under `/docs` rather than growing the root README indefinitely.
-7. Run `Scripts/check-docs-links.py` if you changed documentation links, and `Scripts/check-localization.py` if you touched user-facing strings.
+3. Add a changelog fragment in `changelog.d/` (see its README), or an entry in the prepared release section of `CHANGELOG.md`.
+4. Add or update tests where practical.
+5. Keep vehicle behaviour tied to what the individual car supports (capability-aware, no model-wide guesses).
+6. Don't commit real credentials, access tokens, secrets or full VINs.
+7. Keep detailed implementation documentation under `/docs` rather than growing the root README indefinitely.
+8. Run `Scripts/check-docs-links.py` if you changed documentation links, and `Scripts/check-localization.py` if you touched user-facing strings.
 
 ## Code style notes
 

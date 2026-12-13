@@ -57,7 +57,7 @@ struct SettingsChargingStatOrderCard: View {
                     .foregroundStyle(.secondary)
                 ForEach(Array(order.enumerated()), id: \.element) { index, id in
                     HStack {
-                        Text(Self.titles[id] ?? id).hisType(.label)
+                        Text(L10n.text(Self.titles[id] ?? id)).hisType(.label)
                         Spacer()
                         Button {
                             guard index > 0 else { return }
@@ -67,6 +67,8 @@ struct SettingsChargingStatOrderCard: View {
                         } label: { Image(systemName: "arrow.up") }
                         .buttonStyle(.pressable)
                         .disabled(index == 0)
+                        .help(L10n.text("Move Up"))
+                        .accessibilityLabel(L10n.text("Move Up"))
                         Button {
                             guard index < order.count - 1 else { return }
                             var updated = order
@@ -75,13 +77,15 @@ struct SettingsChargingStatOrderCard: View {
                         } label: { Image(systemName: "arrow.down") }
                         .buttonStyle(.pressable)
                         .disabled(index == order.count - 1)
+                        .help(L10n.text("Move Down"))
+                        .accessibilityLabel(L10n.text("Move Down"))
                     }
                     .padding(.vertical, 1)
                 }
                 // Remaining unlisted rows, offered for adoption into the order.
                 ForEach(unorderedTitles, id: \.self) { pending in
                     HStack {
-                        Text(pending).hisType(.caption).foregroundStyle(.secondary)
+                        Text(L10n.text(pending)).hisType(.caption).foregroundStyle(.secondary)
                         Spacer()
                         Button(L10n.text("Add")) {
                             let key = Self.knownKeys.first { Self.titles[$0] == pending } ?? pending

@@ -354,7 +354,7 @@ final class SignInCoordinator {
         } else {
             message = error.localizedDescription
         }
-        logger.error("Volvo sign-in failed: \(String(describing: error), privacy: .public)")
+        logger.error("Volvo sign-in failed: \(String(describing: error), privacy: .private)")
         resultPresenter.present(
             title: L10n.text("Volvo sign-in failed"),
             message: message, success: false
@@ -466,7 +466,7 @@ final class SignInCoordinator {
                     startedAt: startedAt, error: error,
                     semanticErrorType: "command-authorization"
                 )
-                logger.error("Polestar command authorization failed: \(String(describing: error), privacy: .public)")
+                logger.error("Polestar command authorization failed: \(String(describing: error), privacy: .private)")
                 // In-window, not a notification: with notifications off or Focus on, the
                 // notification never appeared and the click read as a no-op.
                 let failure = CommandAuthorizationFailure.make(for: error)
@@ -542,7 +542,7 @@ final class SignInCoordinator {
                 if error is CancellationError { return }
                 guard !Task.isCancelled else { return }
                 let mapped = error as? LocalizedError
-                logger.error("Polestar interactive web sign-in failed: \(String(describing: error), privacy: .public)")
+                logger.error("Polestar interactive web sign-in failed: \(String(describing: error), privacy: .private)")
                 resultPresenter.present(
                     title: L10n.text("Sign-in failed"),
                     message: mapped?.errorDescription ?? error.localizedDescription,

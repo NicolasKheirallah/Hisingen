@@ -226,7 +226,7 @@ extension PreferencesStore {
     func plannerWindow(for vin: String) -> DateInterval? {
         let key = vin.normalizedVIN
         guard !key.isEmpty,
-              let all = d.dictionary(forKey: "planner_windows_v1") as? [String: [Double]],
+              let all = map("planner_windows_v1") as [String: [Double]]?,
               let pair = all[key], pair.count == 2 else { return nil }
         let start = Date(timeIntervalSince1970: pair[0])
         let end = Date(timeIntervalSince1970: pair[1])
@@ -237,7 +237,7 @@ extension PreferencesStore {
     func setPlannerWindow(_ window: DateInterval?, for vin: String) {
         let key = vin.normalizedVIN
         guard !key.isEmpty else { return }
-        var all = d.dictionary(forKey: "planner_windows_v1") as? [String: [Double]] ?? [:]
+        var all: [String: [Double]] = map("planner_windows_v1") ?? [:]
         if let window {
             all[key] = [window.start.timeIntervalSince1970, window.end.timeIntervalSince1970]
         } else {

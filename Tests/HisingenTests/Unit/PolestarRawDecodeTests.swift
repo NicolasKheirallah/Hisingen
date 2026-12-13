@@ -598,7 +598,7 @@ private final class AvailabilityReasonTransport: URLProtocol {
             availability += Protobuf.intField(4, 7)
             data = Protobuf.grpcFrame(Protobuf.messageField(3, availability))
         } else {
-            data = Data(#"{"c3":{"grpcHost":"grpc.example","grpcPort":443}}"#.utf8)
+            data = Data(#"{"c3":{"grpcHost":"c3.example.volvocars.com","grpcPort":443}}"#.utf8)
         }
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
                                        headerFields: nil)!

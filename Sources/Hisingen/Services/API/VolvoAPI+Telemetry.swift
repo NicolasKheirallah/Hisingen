@@ -43,37 +43,37 @@ extension VolvoAPI {
         let needsWeather = features.contains(.vehicleWeather)
         let needsLocation = features.contains(.vehicleLocation) || needsWeather
         async let fuelTask: VolvoFuelDTO? = optional(enabled: needsFuel, key: "fuel", vin: vin, bypassCache: bypassCache) {
-            try await self.get("/connected-vehicle/v2/vehicles/\(vin)/fuel", scope: .vehicle(vin))
+            try await self.get("/connected-vehicle/v2/vehicles/\(Self.encodePathComponent(vin))/fuel", scope: .vehicle(vin))
         }
 
         async let energyTask: VolvoEnergyStateDTO? = optional(enabled: needsEnergy, key: "energy-state", vin: vin, bypassCache: bypassCache) {
-            try await self.get("/energy/v2/vehicles/\(vin)/state", scope: .vehicle(vin))
+            try await self.get("/energy/v2/vehicles/\(Self.encodePathComponent(vin))/state", scope: .vehicle(vin))
         }
         async let doorsTask: VolvoDoorsDTO? = optional(
             enabled: features.contains(.exteriorStatus) || features.contains(.remoteLocks), key: "doors", vin: vin, bypassCache: bypassCache
-        ) { try await self.get("/connected-vehicle/v2/vehicles/\(vin)/doors", scope: .vehicle(vin)) }
+        ) { try await self.get("/connected-vehicle/v2/vehicles/\(Self.encodePathComponent(vin))/doors", scope: .vehicle(vin)) }
         async let windowsTask: VolvoWindowsDTO? = optional(
             enabled: features.contains(.exteriorStatus) || features.contains(.remoteWindows), key: "windows", vin: vin, bypassCache: bypassCache
-        ) { try await self.get("/connected-vehicle/v2/vehicles/\(vin)/windows", scope: .vehicle(vin)) }
+        ) { try await self.get("/connected-vehicle/v2/vehicles/\(Self.encodePathComponent(vin))/windows", scope: .vehicle(vin)) }
         async let tyresTask: VolvoTyresDTO? = optional(
             enabled: features.contains(.tyreAndWarnings), key: "tyres", vin: vin, bypassCache: bypassCache
-        ) { try await self.get("/connected-vehicle/v2/vehicles/\(vin)/tyres", scope: .vehicle(vin)) }
+        ) { try await self.get("/connected-vehicle/v2/vehicles/\(Self.encodePathComponent(vin))/tyres", scope: .vehicle(vin)) }
         async let diagnosticsTask: VolvoDiagnosticsDTO? = optional(
             enabled: features.contains(.vehicleHealth) || features.contains(.tyreAndWarnings), key: "diagnostics", vin: vin, bypassCache: bypassCache
-        ) { try await self.get("/connected-vehicle/v2/vehicles/\(vin)/diagnostics", scope: .vehicle(vin)) }
+        ) { try await self.get("/connected-vehicle/v2/vehicles/\(Self.encodePathComponent(vin))/diagnostics", scope: .vehicle(vin)) }
         async let engineDiagnosticsTask: VolvoDiagnosticsDTO? = optional(
             enabled: features.contains(.vehicleHealth) || features.contains(.tyreAndWarnings), key: "engine-diagnostics", vin: vin, bypassCache: bypassCache
-        ) { try await self.get("/connected-vehicle/v2/vehicles/\(vin)/engine", scope: .vehicle(vin)) }
+        ) { try await self.get("/connected-vehicle/v2/vehicles/\(Self.encodePathComponent(vin))/engine", scope: .vehicle(vin)) }
         async let odometerTask: VolvoOdometerDTO? = optional(
             enabled: features.contains(.vehicleHealth), key: "odometer", vin: vin, bypassCache: bypassCache
-        ) { try await self.get("/connected-vehicle/v2/vehicles/\(vin)/odometer", scope: .vehicle(vin)) }
+        ) { try await self.get("/connected-vehicle/v2/vehicles/\(Self.encodePathComponent(vin))/odometer", scope: .vehicle(vin)) }
         async let statisticsTask: VolvoStatisticsDTO? = optional(
             enabled: needsStatistics, key: "statistics", vin: vin, bypassCache: bypassCache
-        ) { try await self.get("/connected-vehicle/v2/vehicles/\(vin)/statistics", scope: .vehicle(vin)) }
+        ) { try await self.get("/connected-vehicle/v2/vehicles/\(Self.encodePathComponent(vin))/statistics", scope: .vehicle(vin)) }
         async let locationAndWeatherTask: (VolvoLocationDTO?, VehicleWeather?) = {
             let loc: VolvoLocationDTO? = try await optional(
                 enabled: needsLocation && locationScopeGranted != false, key: "location", vin: vin, bypassCache: bypassCache
-            ) { try await self.get("/location/v1/vehicles/\(vin)/location", scope: .vehicle(vin)) }
+            ) { try await self.get("/location/v1/vehicles/\(Self.encodePathComponent(vin))/location", scope: .vehicle(vin)) }
             let fetchedWeather: VehicleWeather?
             if needsWeather, let coords = loc?.geometry?.coordinates, coords.count >= 2 {
                 fetchedWeather = await self.weather(latitude: coords[1], longitude: coords[0], vin: vin, bypassCache: bypassCache)
@@ -84,10 +84,10 @@ extension VolvoAPI {
         }()
         async let brakesTask: VolvoBrakesDTO? = optional(
             enabled: features.contains(.vehicleHealth) || features.contains(.tyreAndWarnings), key: "brakes", vin: vin, bypassCache: bypassCache
-        ) { try await self.get("/connected-vehicle/v2/vehicles/\(vin)/brakes", scope: .vehicle(vin)) }
+        ) { try await self.get("/connected-vehicle/v2/vehicles/\(Self.encodePathComponent(vin))/brakes", scope: .vehicle(vin)) }
         async let warningsTask: VolvoWarningsDTO? = optional(
             enabled: features.contains(.vehicleHealth) || features.contains(.tyreAndWarnings), key: "warnings", vin: vin, bypassCache: bypassCache
-        ) { try await self.get("/connected-vehicle/v2/vehicles/\(vin)/warnings", scope: .vehicle(vin)) }
+        ) { try await self.get("/connected-vehicle/v2/vehicles/\(Self.encodePathComponent(vin))/warnings", scope: .vehicle(vin)) }
         // engine-status only feeds `fuelSystem.isEngineRunning`, so fetch it when the
         // fuel/powertrain information is actually part of the requested features instead of
         // paying two round trips on every narrow fetch (garage scans, trip-meters-only).
@@ -98,14 +98,14 @@ extension VolvoAPI {
                 && powertrain != .bev)
         async let engineStatusTask: VolvoEngineStatusDTO? = optional(
             enabled: needsEngineStatus, key: "engine-status", vin: vin, bypassCache: bypassCache
-        ) { try await self.get("/connected-vehicle/v2/vehicles/\(vin)/engine-status", scope: .vehicle(vin)) }
+        ) { try await self.get("/connected-vehicle/v2/vehicles/\(Self.encodePathComponent(vin))/engine-status", scope: .vehicle(vin)) }
         // command-accessibility backs the availability badge and the remote-control cards;
         // its results are TTL-throttled, so fetch it only when one of those is requested.
         let needsCommandAccessibility = features.contains(.vehicleAvailability)
             || !features.enabled.isDisjoint(with: AppFeature.remoteFeatures)
         async let commandAccessibilityTask: VolvoCommandAccessibilityDTO? = optional(
             enabled: needsCommandAccessibility, key: "command-accessibility", vin: vin, bypassCache: bypassCache
-        ) { try await self.get("/connected-vehicle/v2/vehicles/\(vin)/command-accessibility", scope: .vehicle(vin)) }
+        ) { try await self.get("/connected-vehicle/v2/vehicles/\(Self.encodePathComponent(vin))/command-accessibility", scope: .vehicle(vin)) }
         // The command list gates the remote controls, so it has its own age rule rather than the
         // display TTL the other optional endpoints use: refreshed once it is older than the
         // freshness window, and kept (marked stale) when that refresh fails.
@@ -576,9 +576,18 @@ extension VolvoAPI {
         return weather
     }
 
+    /// Car imagery arrives as a server-named URL. It is fetched without credentials, but
+    /// only from Polestar/Volvo hosts over https: anything else is ignored, not fetched.
+    private static func allowedImageURL(_ text: String) -> URL? {
+        guard let url = URL(string: text), url.scheme == "https", let host = url.host?.lowercased(),
+              host == "volvocars.com" || host.hasSuffix(".volvocars.com")
+              || host == "polestar.com" || host.hasSuffix(".polestar.com") else { return nil }
+        return url
+    }
+
     private func fetchCarImage(vin: String, imageUrlString: String?) async {
         if carImageData[vin] != nil || imageCache.image(for: vin) != nil { return }
-        guard let imageUrlString, let url = URL(string: imageUrlString), url.scheme == "https" else { return }
+        guard let imageUrlString, let url = Self.allowedImageURL(imageUrlString) else { return }
         guard let (bytes, response) = try? await perform(URLRequest(url: url), limit: 5_000_000,
                                                         operation: "vehicle image",
                                                         scope: .vehicle(vin)),
@@ -590,7 +599,7 @@ extension VolvoAPI {
 
     private func fetchInteriorImage(vin: String, imageUrlString: String?) async {
         if interiorImageData[vin] != nil || imageCache.interiorImage(for: vin) != nil { return }
-        guard let imageUrlString, let url = URL(string: imageUrlString), url.scheme == "https" else { return }
+        guard let imageUrlString, let url = Self.allowedImageURL(imageUrlString) else { return }
         guard let (bytes, response) = try? await perform(URLRequest(url: url), limit: 5_000_000,
                                                         operation: "vehicle interior image",
                                                         scope: .vehicle(vin)),

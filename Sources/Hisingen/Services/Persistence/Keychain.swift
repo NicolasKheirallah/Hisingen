@@ -221,11 +221,26 @@ struct KeychainStore: Sendable {
         self.memoryCache = InMemorySecretCache()
     }
 
-    private static let passwordAccount = "polestar-password"
-    private static let emailAccount = "polestar-email"
-    private static let sessionAccount = "polestar-refresh-token"
+    /// One single-value account and the non-secret presence bit that mirrors it in defaults.
+    /// Keeping the account name and its bit together here means a copy-paste slip cannot pair
+    /// one account's writes with another account's bit. The command session is the one account
+    /// that does not mirror under a test service, because its reader asks the test store
+    /// directly and a mirrored bit would leak one test's grant into another's keychain.
+    private struct PresenceAccount {
+        let name: String
+        let presenceKey: String
+        let mirrorsUnderTestService: Bool
+    }
+
+    private static let passwordAccount = PresenceAccount(
+        name: "polestar-password", presenceKey: "has_polestar_password", mirrorsUnderTestService: true)
+    private static let emailAccount = PresenceAccount(
+        name: "polestar-email", presenceKey: "has_polestar_email", mirrorsUnderTestService: true)
+    private static let sessionAccount = PresenceAccount(
+        name: "polestar-refresh-token", presenceKey: "has_polestar_session", mirrorsUnderTestService: true)
     private static let volvoBundleAccount = "volvo-credentials-bundle"
-    private static let commandSessionAccount = "polestar-command-refresh-token"
+    private static let commandSessionAccount = PresenceAccount(
+        name: "polestar-command-refresh-token", presenceKey: "has_polestar_cmd_session", mirrorsUnderTestService: false)
     private static let polestarDataPortalBundleAccount = "polestar-dataportal-credentials"
     private static let polestarDataPortalTokenAccount = "polestar-dataportal-token"
     private static let homeAssistantTokenAccount = "home-assistant-long-lived-token"
@@ -233,33 +248,10 @@ struct KeychainStore: Sendable {
 
     /// Non-secret mirrors used only to decide whether an explicit restore attempt is useful.
     /// Authentication still reads and validates the real Keychain values.
-    var hasStoredPolestarSession: Bool {
-        if isTestService {
-            return Self.testStore.get(cacheKey(account: Self.sessionAccount))?.isEmpty == false
-        }
-        return UserDefaults.standard.bool(forKey: "has_polestar_session")
-    }
-    var hasStoredPolestarPassword: Bool {
-        if isTestService {
-            return Self.testStore.get(cacheKey(account: Self.passwordAccount))?.isEmpty == false
-        }
-        return UserDefaults.standard.bool(forKey: "has_polestar_password")
-    }
-    var hasStoredPolestarEmail: Bool {
-        if isTestService {
-            return Self.testStore.get(cacheKey(account: Self.emailAccount))?.isEmpty == false
-        }
-        return UserDefaults.standard.bool(forKey: "has_polestar_email")
-    }
-    var hasStoredCommandSession: Bool {
-        // Test services keep their secrets in the process-wide test store, while the mirror
-        // below is one app-wide defaults key: reading it here would report one test's command
-        // grant for another test's keychain. Ask the store this service actually writes to.
-        if isTestService {
-            return Self.testStore.get(cacheKey(account: Self.commandSessionAccount))?.isEmpty == false
-        }
-        return UserDefaults.standard.bool(forKey: "has_polestar_cmd_session")
-    }
+    var hasStoredPolestarSession: Bool { hasPresence(Self.sessionAccount) }
+    var hasStoredPolestarPassword: Bool { hasPresence(Self.passwordAccount) }
+    var hasStoredPolestarEmail: Bool { hasPresence(Self.emailAccount) }
+    var hasStoredCommandSession: Bool { hasPresence(Self.commandSessionAccount) }
     var hasStoredVolvoSession: Bool {
         UserDefaults.standard.bool(forKey: "has_volvo_session")
     }
@@ -279,84 +271,94 @@ struct KeychainStore: Sendable {
         return UserDefaults.standard.bool(forKey: "has_polestar_dataportal_credentials")
     }
 
+    /// Presence-aware forms of the generic account operations below. Every save, read and
+    /// delete of a `PresenceAccount` maintains its bit here, so the per-account methods under
+    /// this comment carry no defaults writes of their own.
+    private func setPresence(_ present: Bool, for account: PresenceAccount) {
+        guard account.mirrorsUnderTestService || !isTestService else { return }
+        UserDefaults.standard.set(present, forKey: account.presenceKey)
+    }
+
+    private func hasPresence(_ account: PresenceAccount) -> Bool {
+        if isTestService {
+            return Self.testStore.get(cacheKey(account: account.name))?.isEmpty == false
+        }
+        return UserDefaults.standard.bool(forKey: account.presenceKey)
+    }
+
+    private func save(_ value: String, account: PresenceAccount) throws {
+        try save(value, account: account.name)
+        setPresence(!value.isEmpty, for: account)
+    }
+
+    private func read(account: PresenceAccount) throws -> String? {
+        let value = try read(account: account.name)
+        setPresence(value?.isEmpty == false, for: account)
+        return value
+    }
+
+    private func readFresh(account: PresenceAccount) throws -> String? {
+        let value = try readFresh(account: account.name)
+        setPresence(value?.isEmpty == false, for: account)
+        return value
+    }
+
+    private func delete(account: PresenceAccount) throws {
+        try delete(account: account.name)
+        setPresence(false, for: account)
+    }
+
     func saveEmail(_ email: String) throws {
         try save(email, account: Self.emailAccount)
-        UserDefaults.standard.set(!email.isEmpty, forKey: "has_polestar_email")
     }
     func readEmail() throws -> String? {
-        let value = try read(account: Self.emailAccount)
-        UserDefaults.standard.set(value?.isEmpty == false, forKey: "has_polestar_email")
-        return value
+        try read(account: Self.emailAccount)
     }
     func deleteEmail() throws {
         try delete(account: Self.emailAccount)
-        UserDefaults.standard.set(false, forKey: "has_polestar_email")
     }
 
     func savePassword(_ password: String) throws {
         try save(password, account: Self.passwordAccount)
-        UserDefaults.standard.set(!password.isEmpty, forKey: "has_polestar_password")
     }
     func readPassword() throws -> String? {
-        let value = try read(account: Self.passwordAccount)
-        UserDefaults.standard.set(value?.isEmpty == false, forKey: "has_polestar_password")
-        return value
+        try read(account: Self.passwordAccount)
     }
     func deletePassword() throws {
         try delete(account: Self.passwordAccount)
-        UserDefaults.standard.set(false, forKey: "has_polestar_password")
     }
 
     func saveSessionToken(_ token: String) throws {
         try save(token, account: Self.sessionAccount)
         clearMismatchedOAuthSession(slot: .polestarSession, expectedRefreshToken: token)
-        UserDefaults.standard.set(!token.isEmpty, forKey: "has_polestar_session")
     }
     func readSessionToken() throws -> String? {
-        let value = try read(account: Self.sessionAccount)
-        UserDefaults.standard.set(value?.isEmpty == false, forKey: "has_polestar_session")
-        return value
+        try read(account: Self.sessionAccount)
     }
     func readFreshSessionToken() throws -> String? {
-        let value = try readFresh(account: Self.sessionAccount)
-        UserDefaults.standard.set(value?.isEmpty == false, forKey: "has_polestar_session")
-        return value
+        try readFresh(account: Self.sessionAccount)
     }
     func deleteSessionToken() throws {
         try delete(account: Self.sessionAccount)
         try? deleteOAuthSession(slot: .polestarSession)
-        UserDefaults.standard.set(false, forKey: "has_polestar_session")
     }
 
     /// Refresh token for the Polestar command client, kept separate from the primary session
     /// because the two are issued to different OAuth clients and expire independently.
-    /// Test services skip the defaults mirror so one test's grant cannot surface in another's
-    /// keychain; `hasStoredCommandSession` reads their store instead.
+    /// Its `PresenceAccount` is the one that does not mirror into defaults under a test service.
     func saveCommandSessionToken(_ token: String) throws {
         try save(token, account: Self.commandSessionAccount)
         clearMismatchedOAuthSession(slot: .polestarCommand, expectedRefreshToken: token)
-        guard !isTestService else { return }
-        UserDefaults.standard.set(!token.isEmpty, forKey: "has_polestar_cmd_session")
     }
     func readCommandSessionToken() throws -> String? {
-        let value = try read(account: Self.commandSessionAccount)
-        if !isTestService {
-            UserDefaults.standard.set(value?.isEmpty == false, forKey: "has_polestar_cmd_session")
-        }
-        return value
+        try read(account: Self.commandSessionAccount)
     }
     func readFreshCommandSessionToken() throws -> String? {
-        let value = try readFresh(account: Self.commandSessionAccount)
-        if !isTestService {
-            UserDefaults.standard.set(value?.isEmpty == false, forKey: "has_polestar_cmd_session")
-        }
-        return value
+        try readFresh(account: Self.commandSessionAccount)
     }
     func deleteCommandSessionToken() throws {
         try delete(account: Self.commandSessionAccount)
         try? deleteOAuthSession(slot: .polestarCommand)
-        guard !isTestService else { return }
-        UserDefaults.standard.set(false, forKey: "has_polestar_cmd_session")
     }
 
     /// Stores one account's exported credential bundle. The active account continues to use the
@@ -371,6 +373,31 @@ struct KeychainStore: Sendable {
         guard let encoded = try read(account: "account-credentials-\(accountID)"),
               let data = Data(base64Encoded: encoded) else { return nil }
         return data
+    }
+
+    /// Delete whole bundles on a full erase. Reading them first can migrate old secrets back in.
+    func eraseVehicleCredentials() -> Bool {
+        var complete = true
+        for account in [Self.emailAccount, Self.passwordAccount, Self.sessionAccount, Self.commandSessionAccount] {
+            do { try delete(account: account) } catch { complete = false }
+        }
+        for slot in OAuthSessionSlot.allCases {
+            do { try deleteOAuthSession(slot: slot) } catch { complete = false }
+        }
+        do { try deletePolestarDataPortalToken() } catch { complete = false }
+        do {
+            try delete(account: Self.polestarDataPortalBundleAccount)
+            Self.updatePolestarDataPortalPresenceFlags(PolestarDataPortalSecretBundle())
+        } catch { complete = false }
+        var volvoCleared = true
+        for account in [Self.volvoBundleAccount, "volvo-client-secret", "volvo-vcc-api-key", "volvo-refresh-token"] {
+            do { try delete(account: account) } catch { volvoCleared = false }
+        }
+        if volvoCleared {
+            Self.updateVolvoPresenceFlags(VolvoSecretBundle(clientSecret: nil, apiKey: nil, sessionToken: nil))
+        }
+        invalidateMemoryCache()
+        return complete && volvoCleared
     }
 
     func deleteAccountCredentialBundle(accountID: String) throws {
@@ -677,7 +704,7 @@ struct KeychainStore: Sendable {
             return
         }
         let data = try JSONEncoder().encode(bundle)
-        guard let str = String(data: data, encoding: .utf8) else { return }
+        let str = String(decoding: data, as: UTF8.self)
         try save(str, account: Self.volvoBundleAccount)
         Self.updateVolvoPresenceFlags(bundle)
     }
@@ -721,7 +748,7 @@ struct KeychainStore: Sendable {
             return
         }
         let data = try JSONEncoder().encode(bundle)
-        guard let str = String(data: data, encoding: .utf8) else { return }
+        let str = String(decoding: data, as: UTF8.self)
         try save(str, account: Self.polestarDataPortalBundleAccount)
         Self.updatePolestarDataPortalPresenceFlags(bundle)
     }
@@ -737,7 +764,6 @@ struct KeychainStore: Sendable {
     private var isTestService: Bool {
         service.hasPrefix("io.kheirallah.hisingen.tests.")
             || service.hasPrefix("io.kheirallah.hisingen.live-")
-            || service.hasPrefix("io.kheirallah.hisingen.diagnostic-")
     }
 
     private static let testStore = TestSecretStore()

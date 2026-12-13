@@ -96,17 +96,29 @@ actor TibberLiveSocket {
     /// Connects and subscribes. A token the API refuses shows up as the reader's own homes query
     /// failing before this is ever reached, not as a stream error.
     static func open(url: URL, token: String, homeID: String,
-                     connector: any TibberSocketConnecting = URLSessionTibberSocketConnector()) async throws -> TibberLiveSocket {
+                     connector: any TibberSocketConnecting = URLSessionTibberSocketConnector(),
+                     handshakeTimeout: Duration = .seconds(20)) async throws -> TibberLiveSocket {
         let connection = connector.connect(to: url)
         do {
             try await connection.send(Self.encode(["type": "connection_init", "payload": ["token": token]]))
             // The protocol acknowledges a connection before anything may be subscribed to it.
-            // A keepalive ping first is answered and skipped.
-            while true {
-                let text = try await connection.receive()
-                guard let object = Self.decode(text), let type = object["type"] as? String else { continue }
-                if type == "connection_ack" { break }
-                if type == "ping" { try await connection.send(Self.encode(["type": "pong"])) }
+            // A keepalive ping first is answered and skipped. The wait is deadline-bounded:
+            // a server that accepts and never acks must not stall the caller's loop forever.
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask {
+                    while true {
+                        let text = try await connection.receive()
+                        guard let object = Self.decode(text), let type = object["type"] as? String else { continue }
+                        if type == "connection_ack" { break }
+                        if type == "ping" { try await connection.send(Self.encode(["type": "pong"])) }
+                    }
+                }
+                group.addTask {
+                    try await Task.sleep(for: handshakeTimeout)
+                    throw DirectChargerError.unreachable
+                }
+                try await group.next()
+                group.cancelAll()
             }
             let escaped = homeID.replacingOccurrences(of: "\\", with: "\\\\")
                 .replacingOccurrences(of: "\"", with: "\\\"")

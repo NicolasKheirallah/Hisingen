@@ -1,3 +1,5 @@
+import AppKit
+import ApplicationServices
 import SwiftUI
 @testable import HisingenDomain
 @testable import HisingenSupport
@@ -8,6 +10,7 @@ struct SettingsHotkeysSection: View {
     let binder: PreferenceBinder
 
     @State private var hotkeys: GlobalHotkeySet = .default
+    @State private var accessibilityTrusted: Bool = AXIsProcessTrusted()
     private var preferences: PreferencesStore { binder.preferences }
 
     private static let keyOptions: [String] = ["p", "h", "d", "k", "g", "v", "c", "[", "]"]
@@ -35,6 +38,7 @@ struct SettingsHotkeysSection: View {
                     .controlSize(.small)
                 }
             }
+            trustStatusRow
             hotkeyRow(
                 title: L10n.text("Toggle Panel"),
                 binding: $hotkeys.togglePanel,
@@ -63,7 +67,46 @@ struct SettingsHotkeysSection: View {
         }
         .onAppear {
             hotkeys = preferences.globalHotkeys
+            accessibilityTrusted = AXIsProcessTrusted()
         }
+    }
+
+    /// Global monitors install only when macOS trusts this process for Accessibility.
+    /// Without the grant the bindings below silently do nothing outside the panel, so
+    /// the section states the trust up front and links to the setting that grants it.
+    private var trustStatusRow: some View {
+        HStack(alignment: .top, spacing: 6) {
+            Image(systemName: accessibilityTrusted ? "checkmark.circle" : "exclamationmark.triangle")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(L10n.text(accessibilityTrusted
+                    ? "Accessibility permission granted"
+                    : "Accessibility permission not granted"))
+                    .hisType(.body, weight: .medium)
+                Text(L10n.text(accessibilityTrusted
+                    ? "Global shortcuts work in other apps."
+                    : "Global shortcuts only work while Hisingen is active until macOS grants Accessibility permission in System Settings."))
+                    .hisType(.caption)
+                    .hisCaptionLeading()
+                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if !accessibilityTrusted {
+                Button(L10n.text("Open Accessibility Settings")) {
+                    openAccessibilitySettings()
+                }
+                .buttonStyle(.hisSecondary)
+                .controlSize(.small)
+            }
+        }
+    }
+
+    private func openAccessibilitySettings() {
+        accessibilityTrusted = AXIsProcessTrusted()
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") else { return }
+        NSWorkspace.shared.open(url)
     }
 
     private func hotkeyRow(

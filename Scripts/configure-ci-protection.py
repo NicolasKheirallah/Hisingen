@@ -94,21 +94,25 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", default="NicolasKheirallah/Hisingen")
     parser.add_argument("--apply", action="store_true")
-    parser.add_argument("--aggregate", action="store_true", help="Switch required check after ci-required is deployed and successful on main")
+    parser.add_argument("--aggregate", action="store_true", help="Require the ci-required aggregate (the default; kept for explicitness)")
+    parser.add_argument("--legacy", action="store_true", help="Require the legacy per-job contexts instead (downgrade; explicit opt-in only)")
     parser.add_argument("--enable-immutable", action="store_true")
     parser.add_argument("--secrets-env", help="Owner-private env file; migrate only recognized release configuration values without executing it")
     parser.add_argument("--secrets-json", help="Private local JSON containing original release secret values; migrate after applying ref restrictions")
     parser.add_argument("--backup-dir", default=".unlazy/ci-stability-20261031/protection-backup")
     args = parser.parse_args()
+    # The deployed contract is the ci-required aggregate (docs/operations/ci.md); the
+    # legacy contexts are available only behind the explicit --legacy downgrade flag.
+    aggregate = args.aggregate or not args.legacy
     rulesets = api(args.repo, "rulesets?per_page=100")
     found = next((rule for rule in rulesets if rule["name"] == "protect-main"), None)
     current = api(args.repo, f"rulesets/{found['id']}") if found else {}
     existing_names = {env["name"] for env in api(args.repo, "environments?per_page=100")["environments"]}
     environments = {name: api(args.repo, f"environments/{name}") if name in existing_names else {} for name in ["production-release", "github-pages", "live-integration"]}
     immutable = api(args.repo, "immutable-releases")
-    desired = main_rule(current, args.aggregate)
+    desired = main_rule(current, aggregate)
     if args.apply:
-        if args.aggregate:
+        if aggregate:
             checks = api(args.repo, "commits/main/check-runs?per_page=100")["check_runs"]
             if not any(check["name"] == "ci-required" and check["conclusion"] == "success" and check["app"]["id"] == 15368 for check in checks):
                 raise RuntimeError("ci-required must first succeed on deployed main; legacy checks remain required until then")
@@ -147,7 +151,7 @@ def main():
         raise RuntimeError("Main protection is not active")
     status_rule = next((rule for rule in actual_main["rules"] if rule["type"] == "required_status_checks"), {})
     contexts = [row["context"] for row in status_rule.get("parameters", {}).get("required_status_checks", [])]
-    if set(contexts) != set(["ci-required"] if args.aggregate else LEGACY_CHECKS):
+    if set(contexts) != set(["ci-required"] if aggregate else LEGACY_CHECKS):
         raise RuntimeError(f"Required checks differ from rollout contract: {contexts}")
     for name in environments:
         env = api(args.repo, f"environments/{name}")

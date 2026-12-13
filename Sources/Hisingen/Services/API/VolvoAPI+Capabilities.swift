@@ -6,7 +6,7 @@ extension VolvoAPI {
         let subject = Self.endpointBackoffSubject("energy-capabilities", vin: vin)
         if let until = backoffs.blockedUntil(subject), until > Date() { return nil }
         do {
-            let caps: VolvoEnergyCapabilitiesDTO = try await get("/energy/v2/vehicles/\(vin)/capabilities",
+            let caps: VolvoEnergyCapabilitiesDTO = try await get("/energy/v2/vehicles/\(Self.encodePathComponent(vin))/capabilities",
                                                                  scope: .vehicle(vin))
             capabilityCache[vin] = (caps, Date().addingTimeInterval(3_600))
             backoffs.unblock(subject)

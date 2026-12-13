@@ -48,10 +48,10 @@ struct HistoryWorkspaceTests {
             database.charging.recordChargingSample(sessionId: id, vin: vin, soc: endSoc, powerKw: 7,
                                                    voltage: nil, current: nil,
                                                    timestamp: startedAt.addingTimeInterval(1_800))
-            database.charging.completeChargingSession(
+            database.charging.completeChargingSession(ChargingSessionCompletion(
                 id: id, endSoc: endSoc, energyDeliveredKwh: energyKwh,
                 peakPowerKw: 7, averagePowerKw: 7,
-                endedAt: startedAt.addingTimeInterval(1_800))
+                endedAt: startedAt.addingTimeInterval(1_800)))
             return id
         }
     }
@@ -287,9 +287,12 @@ struct HistoryWorkspaceTests {
         let harness = Harness(label: "workspace-trip-purpose")
         defer { harness.close() }
 
-        harness.workspace.setTripPurpose(.business, tripID: "trip-1", vin: vin)
+        #expect(harness.workspace.setTripPurpose(.business, tripID: "trip-1", vin: vin))
         #expect(harness.database.history.tripPurposes(for: vin)["trip-1"] == .business)
-        harness.workspace.setTripPurpose(nil, tripID: "trip-1", vin: vin)
+        #expect(harness.workspace.setTripPurpose(nil, tripID: "trip-1", vin: vin))
         #expect(harness.database.history.tripPurposes(for: vin)["trip-1"] == nil)
+        harness.database.db.close()
+        #expect(!harness.workspace.setTripPurpose(.business, tripID: "trip-1", vin: vin))
+        #expect(!harness.workspace.setTripPurpose(nil, tripID: "trip-1", vin: vin))
     }
 }

@@ -24,7 +24,7 @@ extension VolvoAPI {
         }
         do {
             let list: [VolvoCommandDTO] = try await getList(
-                "/connected-vehicle/v2/vehicles/\(vin)/commands", scope: .vehicle(vin))
+                "/connected-vehicle/v2/vehicles/\(Self.encodePathComponent(vin))/commands", scope: .vehicle(vin))
             let value = AdvertisedCommandList(
                 names: Set(list.compactMap(\.normalizedName)), fetchedAt: Date(), isStale: false)
             commandListCache[vin] = value

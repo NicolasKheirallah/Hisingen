@@ -243,10 +243,11 @@ struct HomeChargingStore {
     func tibberToken() throws -> String? { try keychain.readChargerCredentials(vendor: Self.tibberVendor) }
     func saveTibberToken(_ token: String) throws { try keychain.saveChargerCredentials(token, vendor: Self.tibberVendor) }
 
-    func clearTibber() {
+    @discardableResult
+    func clearTibber() -> Bool {
         defaults.removeObject(forKey: Self.tibberHomeKey)
         defaults.removeObject(forKey: Self.tibberNetworkFeeKey)
-        try? keychain.deleteChargerCredentials(vendor: Self.tibberVendor)
+        return (try? keychain.deleteChargerCredentials(vendor: Self.tibberVendor)) != nil
     }
 
     // MARK: Direct chargers
@@ -302,14 +303,19 @@ struct HomeChargingStore {
     }
 
     /// Everything Home Charging holds, token included.
-    func eraseAll() {
+    @discardableResult
+    func eraseAll() -> Bool {
         clearPairing()
         defaults.removeObject(forKey: Self.addressKey)
         defaults.removeObject(forKey: Self.capturePresenceKey)
-        try? keychain.deleteHomeAssistantToken()
-        for source in ChargerSource.allCases where source.isDirect { deleteCredentials(for: source) }
-        clearTibber()
+        var complete = (try? keychain.deleteHomeAssistantToken()) != nil
+        for source in ChargerSource.allCases where source.isDirect {
+            do { try keychain.deleteChargerCredentials(vendor: source.rawValue) }
+            catch { complete = false }
+        }
+        if !clearTibber() { complete = false }
         defaults.removeObject(forKey: Self.gridTariffKey)
-        HouseMeterStore(defaults: defaults, keychain: keychain).eraseAll()
+        if !HouseMeterStore(defaults: defaults, keychain: keychain).eraseAll() { complete = false }
+        return complete
     }
 }

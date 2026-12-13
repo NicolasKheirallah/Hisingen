@@ -134,6 +134,7 @@ struct PanelCustomSizeControls: View {
                 Spacer()
                 Toggle("", isOn: $isEnabled)
                     .labelsHidden()
+                    .accessibilityLabel(L10n.text("Custom Size"))
                     .toggleStyle(.switch)
                     .controlSize(.small)
                     .onChange(of: isEnabled) { _, newValue in

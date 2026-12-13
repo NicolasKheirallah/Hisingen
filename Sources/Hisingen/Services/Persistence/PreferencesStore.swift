@@ -43,6 +43,13 @@ final class PreferencesStore {
         cachedHasResumableSession.removeAll()
     }
 
+    /// Typed read of a property-list dictionary value. The cast is the contract: a stored
+    /// value of another shape reads as absent, exactly as a `dictionary(forKey:) as?` cast
+    /// at each old call site did.
+    func map<T>(_ key: String) -> [String: T]? {
+        d.dictionary(forKey: key) as? [String: T]
+    }
+
     /// Whose fact a store holds, which is what decides the fleet-wide erases that may take it.
     enum Ownership {
         /// Reported by the vehicle, so a session that ends discards it: a snapshot, a command

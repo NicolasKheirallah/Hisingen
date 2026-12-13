@@ -2575,7 +2575,7 @@
 "≈%@ to target at your %@/kWh setting" = "≈%@ tot het doel bij je instelling van %@/kWh";
 
 "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept." = "Snapshots, opgeslagen afbeeldingen, laad- en brandstofgeschiedenis, telemetrie, gezondheidslogboeken, luchtkwaliteit, opdrachtlogboeken, en de naam en het thema van dit voertuig worden permanent verwijderd. Accountgegevens blijven bewaard.";
-"Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, and command audits will be permanently removed for every vehicle, together with the names, themes and other per-vehicle settings kept on this Mac. Account credentials are kept." = "Snapshots, opgeslagen afbeeldingen, laad- en brandstofgeschiedenis, telemetrie, gezondheidslogboeken, luchtkwaliteit en opdrachtlogboeken worden voor alle voertuigen permanent verwijderd, samen met de namen, thema's en andere instellingen per voertuig die op deze Mac worden bewaard. Accountgegevens blijven bewaard.";
+"This permanently deletes all vehicle history, cached images, settings for each vehicle, and saved vehicle and home charging credentials from this Mac." = "Hiermee verwijder je alle voertuiggeschiedenis, afbeeldingen in de cache, instellingen per voertuig en opgeslagen inloggegevens voor voertuigen en thuisladen definitief van deze Mac.";
 "Erase Everything Permanently" = "Alles permanent wissen";
 "Clear All Vehicles’ Locations" = "Locaties van alle voertuigen wissen";
 "Clear saved locations for every vehicle?" = "Opgeslagen locaties voor alle voertuigen wissen?";
@@ -3236,6 +3236,7 @@
 "Bulb failure" = "Lampdefect";
 "Include VIN and registration" = "VIN en registratie opnemen";
 "Screenshot privacy is on, so the VIN and registration stay out of this pack. Turn it off in Appearance settings to include them." = "Schermafbeeldingsprivacy staat aan, dus het VIN en de registratie blijven buiten dit pakket. Zet dit uit in de weergave-instellingen om ze op te nemen.";
+"Only include vehicle identifiers if the buyer needs them." = "Voeg voertuigidentificatie alleen toe als de koper die nodig heeft.";
 "Choose where to create the handover folder." = "Kies waar de overdrachtsmap wordt aangemaakt.";
 "Estimated Service Date" = "Geschatte onderhoudsdatum";
 "Due around %@ at your current driving rate" = "Verschuldigd rond %@ bij je huidige rijtempo";
@@ -3619,6 +3620,8 @@
 "Charging is disabled on this charger." = "Laden is op deze lader uitgeschakeld.";
 "Another user is using this charger." = "Iemand anders gebruikt deze lader.";
 "Current charger status is required to send this command." = "Voor deze opdracht is een actuele laderstatus nodig.";
+"This charger configuration does not support a NexBlue timer." = "Deze laderconfiguratie ondersteunt geen NexBlue-timer.";
+"EcoPilot controls charging. Hisingen left the charger schedule unchanged." = "EcoPilot regelt het laden. Hisingen heeft het laadschema niet gewijzigd.";
 "An active schedule is already set in myNexBlue." = "Er is al een actief schema ingesteld in myNexBlue.";
 "Both schedule slots are in use. You can manage them in myNexBlue." = "Beide tijdslots zijn in gebruik. Je kunt ze beheren in myNexBlue.";
 "Spot prices for the whole overnight period are not available yet." = "De stroomprijzen voor de hele nacht zijn nog niet beschikbaar.";
@@ -4517,9 +4520,11 @@
 "%@, key" = "%@, toets";
 "%@ %@/kW · top %d" = "%@ %@/kW · %d hoogste pieken";
 "Priced from day-ahead spot prices, so this is an estimate." = "Berekend met day-ahead-spotprijzen, dus dit is een schatting.";
-"Only include vehicle identifiers if the buyer needs them." = "Voeg voertuigidentificatie alleen toe als de koper die nodig heeft.";
-"This charger configuration does not support a NexBlue timer." = "Deze laderconfiguratie ondersteunt geen NexBlue-timer.";
-"EcoPilot controls charging. Hisingen left the charger schedule unchanged." = "EcoPilot regelt het laden. Hisingen heeft het laadschema niet gewijzigd.";
+"Accessibility permission granted" = "Toegankelijkheidstoestemming verleend";
+"Accessibility permission not granted" = "Toegankelijkheidstoestemming niet verleend";
+"Global shortcuts work in other apps." = "Globale sneltoetsen werken in andere apps.";
+"Global shortcuts only work while Hisingen is active until macOS grants Accessibility permission in System Settings." = "Globale sneltoetsen werken alleen zolang Hisingen actief is, totdat macOS toegankelijkheidstoestemming verleent in Systeeminstellingen.";
+"Open Accessibility Settings" = "Open toegankelijkheidsinstellingen";
 "Customize controls for this vehicle" = "Bediening voor dit voertuig aanpassen";
 "First control" = "Eerste bedieningselement";
 "Since last visit" = "Sinds het vorige bezoek";

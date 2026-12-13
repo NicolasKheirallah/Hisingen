@@ -58,9 +58,9 @@ let package = Package(
         .package(url: "https://github.com/grpc/grpc-swift-nio-transport.git", exact: "2.13.3"),
         .package(url: "https://github.com/apple/swift-async-algorithms.git", exact: "1.1.7"),
         .package(url: "https://github.com/apple/swift-http-types.git", exact: "1.8.0"),
-        .package(url: "https://github.com/apple/swift-nio.git", exact: "2.105.2"),
+        .package(url: "https://github.com/apple/swift-nio.git", exact: "2.105.3"),
         .package(url: "https://github.com/apple/swift-log.git", exact: "1.17.2"),
-        .package(url: "https://github.com/apple/swift-collections.git", exact: "1.7.6"),
+        .package(url: "https://github.com/apple/swift-collections.git", exact: "1.7.7"),
         .package(url: "https://github.com/apple/swift-nio-http2.git", exact: "1.46.1"),
         .package(url: "https://github.com/apple/swift-nio-ssl.git", exact: "2.37.8"),
     ],
@@ -87,6 +87,11 @@ let package = Package(
             path: "Sources/Hisingen/Domain",
             swiftSettings: layerSwiftSettings
         ),
+        // Services and UI share this executable target on purpose: notifiers, presenters and
+        // the command authorizer are coupled to AppKit/SwiftUI types, so a compiler boundary
+        // here would first need protocols around those types. The Domain/Support boundary
+        // above IS compiler-enforced; Services/UI separation is convention, held by the
+        // verify-ui-discipline and verify-surface-discipline checks.
         .executableTarget(
             name: "Hisingen",
             dependencies: [

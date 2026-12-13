@@ -13,7 +13,7 @@ namespace Hisingen.Persistence.Tests;
 [TestClass]
 public sealed class SignInReviewTests
 {
-    private const string Vin = "YSMVSEDE6PL147228";
+    private const string Vin = "YSMTEST0000000001";
     private const string Redirect = "http://127.0.0.1:49152/callback";
     private static readonly DateTimeOffset Now = new(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
 

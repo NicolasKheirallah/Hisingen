@@ -573,7 +573,7 @@ struct PolestarDataPortalTests {
         }
 
         let state = try await api.fetchVehicleState(
-            vin: "YSMVSEDE6PL147228",
+            vin: "YSMTEST0000000001",
             features: FeatureSelection(enabled: Set(AppFeature.allCases))
         )
 
@@ -675,7 +675,7 @@ struct PolestarDataPortalTests {
         }
 
         let state = try await api.fetchVehicleState(
-            vin: "YSMVSEDE6PL147228",
+            vin: "YSMTEST0000000001",
             features: FeatureSelection(enabled: [.vehicleWeather, .vehicleLocation])
         )
 
@@ -713,7 +713,7 @@ struct PolestarDataPortalTests {
         }
 
         let state = try await api.fetchVehicleState(
-            vin: "YSMVSEDE6PL147228",
+            vin: "YSMTEST0000000001",
             features: FeatureSelection(enabled: [.vehicleWeather, .vehicleLocation])
         )
 
@@ -745,13 +745,13 @@ struct PolestarDataPortalTests {
         }
 
         let features = FeatureSelection(enabled: [.vehicleWeather, .vehicleLocation])
-        let first = try await api.fetchVehicleState(vin: "YSMVSEDE6PL147228", features: features)
+        let first = try await api.fetchVehicleState(vin: "YSMTEST0000000001", features: features)
         #expect(first.weather?.temperatureCelsius == 14.1)
 
         // A second refresh back-to-back must reuse the cached reading even though the
         // upstream now answers differently; it is within the five-minute TTL.
         temperature = 21.0
-        let second = try await api.fetchVehicleState(vin: "YSMVSEDE6PL147228", features: features)
+        let second = try await api.fetchVehicleState(vin: "YSMTEST0000000001", features: features)
         #expect(second.weather?.temperatureCelsius == 14.1)
         #expect(openMeteoCalls == 1)
     }
@@ -779,7 +779,7 @@ struct PolestarDataPortalTests {
         }
 
         let state = try await api.fetchVehicleState(
-            vin: "YSMVSEDE6PL147228",
+            vin: "YSMTEST0000000001",
             features: FeatureSelection(enabled: [.vehicleLocation])
         )
 
@@ -1545,7 +1545,7 @@ struct PolestarDataPortalTests {
         // 2. Vehicles
         let vehiclesData = try fixtureData(named: "polestar-portal-vehicles")
         let vehicles = try JSONDecoder().decode(PolestarDataPortalVehiclesDTO.self, from: vehiclesData)
-        #expect(vehicles.vins.contains("YSMVSEDE6PL147228"))
+        #expect(vehicles.vins.contains("YSMTEST0000000001"))
 
         // 3. Availability
         let availData = try fixtureData(named: "polestar-portal-availability")

@@ -1,0 +1,1 @@
+- **Cancelled price updates stop processing charging sessions.** Hisingen checks for cancellation before settling prices and between writes.

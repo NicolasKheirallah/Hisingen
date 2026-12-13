@@ -2577,7 +2577,7 @@
 "≈%@ to target at your %@/kWh setting" = "≈%@ bis zum Ziel bei deiner Einstellung %@/kWh";
 
 "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept." = "Snapshots, zwischengespeicherte Bilder, Lade- und Tankverlauf, Telemetrie, Gesundheitsprotokolle, Luftqualität, Befehlsprüfungen sowie Name und Design dieses Fahrzeugs werden dauerhaft entfernt. Kontozugangsdaten bleiben erhalten.";
-"Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, and command audits will be permanently removed for every vehicle, together with the names, themes and other per-vehicle settings kept on this Mac. Account credentials are kept." = "Snapshots, zwischengespeicherte Bilder, Lade- und Tankverlauf, Telemetrie, Gesundheitsprotokolle, Luftqualität und Befehlsprüfungen werden für alle Fahrzeuge dauerhaft entfernt, zusammen mit den Namen, Designs und anderen fahrzeugbezogenen Einstellungen auf diesem Mac. Kontozugangsdaten bleiben erhalten.";
+"This permanently deletes all vehicle history, cached images, settings for each vehicle, and saved vehicle and home charging credentials from this Mac." = "Der gesamte Fahrzeugverlauf, zwischengespeicherte Bilder, Einstellungen für jedes Fahrzeug und gespeicherte Zugangsdaten für Fahrzeuge und das Laden zu Hause werden dauerhaft von diesem Mac gelöscht.";
 "Erase Everything Permanently" = "Alles dauerhaft löschen";
 "Clear All Vehicles’ Locations" = "Orte aller Fahrzeuge leeren";
 "Clear saved locations for every vehicle?" = "Gespeicherte Orte für alle Fahrzeuge löschen?";
@@ -3238,6 +3238,7 @@
 "Bulb failure" = "Lampenausfall";
 "Include VIN and registration" = "VIN und Zulassung einschließen";
 "Screenshot privacy is on, so the VIN and registration stay out of this pack. Turn it off in Appearance settings to include them." = "Der Datenschutz für Screenshots ist aktiv, daher bleiben VIN und Zulassung aus diesem Paket. Schalte ihn unter Erscheinungsbild aus, um sie einzuschließen.";
+"Only include vehicle identifiers if the buyer needs them." = "Fahrzeugkennungen nur angeben, wenn der Käufer sie benötigt.";
 "Choose where to create the handover folder." = "Wähle, wo der Übergabeordner erstellt werden soll.";
 "Estimated Service Date" = "Geschätztes Service-Datum";
 "Due around %@ at your current driving rate" = "Fällig etwa am %@ bei deiner aktuellen Fahrweise";
@@ -3621,6 +3622,8 @@
 "Charging is disabled on this charger." = "Das Laden ist an dieser Ladestation deaktiviert.";
 "Another user is using this charger." = "Eine andere Person verwendet diese Ladestation.";
 "Current charger status is required to send this command." = "Für diesen Befehl ist ein aktueller Ladestatus erforderlich.";
+"This charger configuration does not support a NexBlue timer." = "Diese Ladekonfiguration unterstützt keinen NexBlue-Timer.";
+"EcoPilot controls charging. Hisingen left the charger schedule unchanged." = "EcoPilot steuert den Ladevorgang. Hisingen hat den Ladeplan nicht geändert.";
 "An active schedule is already set in myNexBlue." = "In myNexBlue ist bereits ein Zeitplan aktiv.";
 "Both schedule slots are in use. You can manage them in myNexBlue." = "Beide Zeitplanplätze sind belegt. Du kannst sie in myNexBlue verwalten.";
 "Spot prices for the whole overnight period are not available yet." = "Die Börsenstrompreise für die ganze Nacht sind noch nicht verfügbar.";
@@ -4519,9 +4522,11 @@
 "%@, key" = "%@, Taste";
 "%@ %@/kW · top %d" = "%@ %@/kW · Top %d";
 "Priced from day-ahead spot prices, so this is an estimate." = "Aus Day-Ahead-Spotpreisen berechnet, daher eine Schätzung.";
-"Only include vehicle identifiers if the buyer needs them." = "Fahrzeugkennungen nur angeben, wenn der Käufer sie benötigt.";
-"This charger configuration does not support a NexBlue timer." = "Diese Ladekonfiguration unterstützt keinen NexBlue-Timer.";
-"EcoPilot controls charging. Hisingen left the charger schedule unchanged." = "EcoPilot steuert den Ladevorgang. Hisingen hat den Ladeplan nicht geändert.";
+"Accessibility permission granted" = "Zugriff auf Bedienungshilfen gewährt";
+"Accessibility permission not granted" = "Zugriff auf Bedienungshilfen nicht gewährt";
+"Global shortcuts work in other apps." = "Globale Tastaturkurzbefehle funktionieren in anderen Apps.";
+"Global shortcuts only work while Hisingen is active until macOS grants Accessibility permission in System Settings." = "Globale Tastaturkurzbefehle funktionieren nur, solange Hisingen aktiv ist, bis macOS die Zugriffsrechte für Bedienungshilfen in den Systemeinstellungen gewährt.";
+"Open Accessibility Settings" = "Einstellungen für Bedienungshilfen öffnen";
 "Customize controls for this vehicle" = "Bedienelemente für dieses Fahrzeug anpassen";
 "First control" = "Erstes Bedienelement";
 "Since last visit" = "Seit dem letzten Besuch";

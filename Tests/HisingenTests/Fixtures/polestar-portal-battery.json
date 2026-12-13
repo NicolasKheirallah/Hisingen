@@ -1,6 +1,6 @@
 {
   "data": {
-    "vin": "YSMVSEDE6PL147228",
+    "vin": "YSMTEST0000000001",
     "timestamp": {
       "seconds": "1716300120",
       "nanos": 500000000
@@ -82,7 +82,7 @@
     "metaEventId": "evt-bat-123456"
   },
   "meta": {
-    "vin": "YSMVSEDE6PL147228",
+    "vin": "YSMTEST0000000001",
     "domain": "battery"
   }
 }

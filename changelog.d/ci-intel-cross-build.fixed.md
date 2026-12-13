@@ -1,0 +1,1 @@
+- **Releases wait for the check that CI actually reports.** The release proof and the CI contract checks now expect the cross-built Intel leg, and the Polestar decode check reads the split gRPC sources.

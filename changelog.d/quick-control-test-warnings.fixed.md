@@ -1,0 +1,1 @@
+- **Menu tests now compare action names directly.** This avoids Swift compiler warnings when checking private menu actions.

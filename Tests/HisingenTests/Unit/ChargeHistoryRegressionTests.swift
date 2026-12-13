@@ -23,11 +23,11 @@ struct ChargeHistoryRegressionTests {
         #expect(database.charging.activeChargingSession(for: vin)?.id == id)
         #expect(database.charging.recentChargingSessions(for: vin).isEmpty)
 
-        database.charging.completeChargingSession(
+        database.charging.completeChargingSession(ChargingSessionCompletion(
             id: id, endSoc: 62, energyDeliveredKwh: 0,
             peakPowerKw: 4, averagePowerKw: 4,
             endedAt: startedAt.addingTimeInterval(60)
-        )
+        ))
         #expect(database.charging.recentChargingSessions(for: vin).isEmpty)
     }
 
@@ -51,10 +51,10 @@ struct ChargeHistoryRegressionTests {
             voltage: nil, current: nil, timestamp: endedAt
         )
         // Reproduce the old failure: the durable final values were all written as zero.
-        database.charging.completeChargingSession(
+        database.charging.completeChargingSession(ChargingSessionCompletion(
             id: id, endSoc: 42, energyDeliveredKwh: 0,
             peakPowerKw: 4, averagePowerKw: 4, endedAt: endedAt
-        )
+        ))
 
         let record = try #require(database.charging.recentChargingSessions(for: vin).first)
         let session = database.charging.domainSession(from: record, usableCapacityKwh: 79)

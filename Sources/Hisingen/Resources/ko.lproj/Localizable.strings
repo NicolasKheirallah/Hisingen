@@ -2567,7 +2567,7 @@
 "≈%@ to target at your %@/kWh setting" = "목표까지 약 %@ (설정한 %@/kWh 기준)";
 
 "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept." = "스냅샷, 캐시된 이미지, 충전 및 주유 기록, 텔레메트리, 상태 로그, 공기 질, 명령 감사 기록, 이 차량의 이름과 테마가 영구 삭제됩니다. 계정 자격 증명은 유지됩니다.";
-"Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, and command audits will be permanently removed for every vehicle, together with the names, themes and other per-vehicle settings kept on this Mac. Account credentials are kept." = "모든 차량의 스냅샷, 캐시된 이미지, 충전 및 주유 기록, 텔레메트리, 상태 로그, 공기 질, 명령 감사 기록이 이 Mac에 저장된 이름, 테마, 기타 차량별 설정과 함께 영구 삭제됩니다. 계정 자격 증명은 유지됩니다.";
+"This permanently deletes all vehicle history, cached images, settings for each vehicle, and saved vehicle and home charging credentials from this Mac." = "이 Mac에서 모든 차량 기록, 캐시된 이미지, 차량별 설정, 차량 및 가정 충전용으로 저장된 로그인 정보가 영구적으로 삭제됩니다.";
 "Erase Everything Permanently" = "모든 항목 영구 삭제";
 "Clear All Vehicles’ Locations" = "모든 차량의 위치 지우기";
 "Clear saved locations for every vehicle?" = "모든 차량의 저장된 위치를 지울까요?";
@@ -3228,6 +3228,7 @@
 "Bulb failure" = "전구 고장";
 "Include VIN and registration" = "VIN 및 등록 정보 포함";
 "Screenshot privacy is on, so the VIN and registration stay out of this pack. Turn it off in Appearance settings to include them." = "스크린샷 개인정보 보호가 켜져 있어 VIN과 등록 정보는 이 팩에서 제외됩니다. 포함하려면 외관 설정에서 끄세요.";
+"Only include vehicle identifiers if the buyer needs them." = "구매자가 필요로 하는 경우에만 차량 식별 정보를 포함하세요.";
 "Choose where to create the handover folder." = "인수인계 폴더를 만들 위치를 선택하세요.";
 "Estimated Service Date" = "예상 정비 날짜";
 "Due around %@ at your current driving rate" = "현재 주행 속도 기준 %@ 무렵 예정";
@@ -3611,6 +3612,8 @@
 "Charging is disabled on this charger." = "이 충전기에서 충전이 비활성화되어 있습니다.";
 "Another user is using this charger." = "다른 사용자가 이 충전기를 사용 중입니다.";
 "Current charger status is required to send this command." = "이 명령을 보내려면 충전기의 최신 상태가 필요합니다.";
+"This charger configuration does not support a NexBlue timer." = "이 충전기 설정에서는 NexBlue 타이머를 사용할 수 없습니다.";
+"EcoPilot controls charging. Hisingen left the charger schedule unchanged." = "EcoPilot이 충전을 제어합니다. Hisingen은 충전 일정을 변경하지 않았습니다.";
 "An active schedule is already set in myNexBlue." = "myNexBlue에 이미 활성 예약이 있습니다.";
 "Both schedule slots are in use. You can manage them in myNexBlue." = "예약 칸 두 개가 모두 사용 중입니다. myNexBlue에서 관리할 수 있습니다.";
 "Spot prices for the whole overnight period are not available yet." = "밤 시간 전체의 전력 현물 가격이 아직 제공되지 않았습니다.";
@@ -4509,9 +4512,11 @@
 "%@, key" = "%@, 키";
 "%@ %@/kW · top %d" = "%@ %@/kW · 상위 %d개";
 "Priced from day-ahead spot prices, so this is an estimate." = "하루 전 현물 가격으로 계산한 추정치입니다.";
-"Only include vehicle identifiers if the buyer needs them." = "구매자가 필요로 하는 경우에만 차량 식별 정보를 포함하세요.";
-"This charger configuration does not support a NexBlue timer." = "이 충전기 설정에서는 NexBlue 타이머를 사용할 수 없습니다.";
-"EcoPilot controls charging. Hisingen left the charger schedule unchanged." = "EcoPilot이 충전을 제어합니다. Hisingen은 충전 일정을 변경하지 않았습니다.";
+"Accessibility permission granted" = "접근성 권한이 부여되었습니다";
+"Accessibility permission not granted" = "접근성 권한이 부여되지 않았습니다";
+"Global shortcuts work in other apps." = "전역 단축키는 다른 앱에서도 작동합니다.";
+"Global shortcuts only work while Hisingen is active until macOS grants Accessibility permission in System Settings." = "macOS가 시스템 설정에서 접근성 권한을 부여할 때까지 전역 단축키는 Hisingen이 활성화되어 있을 때만 작동합니다.";
+"Open Accessibility Settings" = "접근성 설정 열기";
 "Customize controls for this vehicle" = "이 차량의 제어 항목 사용자화";
 "First control" = "첫 번째 제어 항목";
 "Since last visit" = "지난 방문 이후";

@@ -612,7 +612,7 @@ struct SettingsDatabaseCard: View {
                 }
                 Button(L10n.text("Cancel"), role: .cancel) {}
             } message: {
-                Text(L10n.text("Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, and command audits will be permanently removed for every vehicle, together with the names, themes and other per-vehicle settings kept on this Mac. Account credentials are kept."))
+                Text(L10n.text("This permanently deletes all vehicle history, cached images, settings for each vehicle, and saved vehicle and home charging credentials from this Mac."))
             }
     }
 
@@ -684,6 +684,10 @@ struct SettingsDatabaseCard: View {
                 case .clearLocations: setFeedback((L10n.text("Saved location history was cleared."), false))
                 case .wipe: setFeedback((L10n.text("Local vehicle data was erased."), false))
                 }
+            } catch let error as CredentialEraseError {
+                await loadStats()
+                let erased = L10n.text("Local vehicle data was erased.")
+                setFeedback(("\(erased) \(error.localizedDescription)", true))
             } catch {
                 setFeedback((L10n.format("Database maintenance failed: %@", error.localizedDescription), true))
             }

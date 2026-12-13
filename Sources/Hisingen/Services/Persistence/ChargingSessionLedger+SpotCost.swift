@@ -114,9 +114,10 @@ extension ChargingSessionLedger {
     /// so a later pass with a wider series can still price them. Returns the update count.
     @discardableResult
     func backfillSpotEstimatedCosts(vin: String, prices: [ElectricityPricePoint]) -> Int {
-        guard !prices.isEmpty else { return 0 }
+        guard !Task.isCancelled, !prices.isEmpty else { return 0 }
         var updated = 0
         for session in sessionsMissingSpotCost(vin: vin) {
+            guard !Task.isCancelled else { break }
             guard let endedAt = session.endedAt else { continue }
             let samples = chargingSamples(for: session.id)
             guard samples.count >= 2 else { continue }
@@ -125,6 +126,7 @@ extension ChargingSessionLedger {
                 sessionStart: session.startedAt, sessionEnd: endedAt,
                 scaleToEnergyKwh: session.energyDeliveredKwh
             ) else { continue }
+            guard !Task.isCancelled else { break }
             if updateSpotEstimatedCost(for: session, cost: cost) { updated += 1 }
         }
         return updated

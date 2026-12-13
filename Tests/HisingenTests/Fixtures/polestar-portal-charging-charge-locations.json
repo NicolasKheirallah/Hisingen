@@ -1,6 +1,6 @@
 {
   "data": {
-    "vin": "YSMVSEDE6PL147228",
+    "vin": "YSMTEST0000000001",
     "id": "charge-locations-01",
     "chargeLocations": [
       {
@@ -40,7 +40,7 @@
     "metaEventId": "evt-locs-778811"
   },
   "meta": {
-    "vin": "YSMVSEDE6PL147228",
+    "vin": "YSMTEST0000000001",
     "domain": "charge-locations"
   }
 }

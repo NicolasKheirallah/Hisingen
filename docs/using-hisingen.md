@@ -244,9 +244,13 @@ Hisingen can start automatically using the normal macOS Login Items system.
 
 ### Keyboard shortcuts
 
-Keyboard shortcuts are available for common actions such as navigating the app or switching between vehicles.
-
-Global shortcuts can require macOS Accessibility permission.
+In the panel: ⌘1 to ⌘9 select the first nine tabs, ⌘R refreshes telemetry, ⌘, opens
+Settings, and ⌘K opens the command palette for quick navigation, vehicle switching and
+remote commands (through the same capability and confirmation gates as the cards).
+Globally: ⌃⌥P toggles the panel, ⌃⌥[ and ⌃⌥] (or ⌃⌥1 to ⌃⌥9) switch vehicles, and ⌃⌥D
+opens the detached dashboard window. The global keys are rebindable in Settings → Hotkeys
+and work while another app is active once macOS has granted Accessibility permission;
+without that trust they stay inert, and Settings shows the state.
 
 ### VoiceOver and keyboard
 
@@ -261,6 +265,11 @@ Motion keeps a quiet cross-fade where a transition would otherwise move.
 
 Search your car's nickname and see battery, range and charging state right in Spotlight
 results. Entirely local, and the VIN is kept out of the index.
+
+### Focus filter
+
+The Hisingen Focus filter appears in Focus configuration: when a Focus carrying it turns
+on, Hisingen applies the vehicle and notification muting choice saved for that Focus.
 
 ### Screenshot Privacy Mode
 
@@ -560,8 +569,10 @@ for credentials.
 * **Erase.** **Settings → Privacy & Data → Erase This Vehicle’s Local Data** and **Erase All Local Vehicle Data**
   remove history, snapshots, activity and cached car artwork from memory, disk and SQLite.
   Recording stays paused for the affected vehicles until the cleanup finishes, so queued writes
-  cannot bring erased data back. A failure in local erasure is reported separately from a
-  failure to clear credential storage.
+  cannot bring erased data back. Erasing one vehicle keeps account credentials. Erasing all
+  vehicles also removes saved vehicle and home charging credentials. If Keychain blocks a
+  deletion, the vehicle data is already gone. Allow Keychain access and repeat **Erase All
+  Local Vehicle Data** before reconnecting. This also erases any data added since the first attempt.
 * **Sign out keeps you on another registered car.** Signing out an account with more than one
   car signs out only the active car. The car leaves Garage & Fleet, keeps the same local-history
   rules, and the next car becomes active while the account stays signed in. Settings → Accounts →

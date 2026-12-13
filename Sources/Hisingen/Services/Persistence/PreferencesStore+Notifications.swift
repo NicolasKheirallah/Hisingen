@@ -23,24 +23,24 @@ extension PreferencesStore {
     func plannerNotifiedWindowEnd(for vin: String) -> Date? {
         let key = vin.normalizedVIN
         guard !key.isEmpty,
-              let all = d.dictionary(forKey: "planner_notified_window_ends_v2") as? [String: Double] else { return nil }
+              let all = map("planner_notified_window_ends_v2") as [String: Double]? else { return nil }
         return all[key].map(Date.init(timeIntervalSince1970:))
     }
     func setPlannerNotifiedWindowEnd(_ date: Date?, for vin: String) {
         let key = vin.normalizedVIN
         guard !key.isEmpty else { return }
-        var all = d.dictionary(forKey: "planner_notified_window_ends_v2") as? [String: Double] ?? [:]
+        var all: [String: Double] = map("planner_notified_window_ends_v2") ?? [:]
         if let date { all[key] = date.timeIntervalSince1970 } else { all.removeValue(forKey: key) }
         d.set(all, forKey: "planner_notified_window_ends_v2")
     }
     /// Prices-published notification dedupe: zone → publication-day epoch day. One banner
     /// per zone per day, even across relaunches.
     func plannerPricesNotifiedDay(for zone: ElspotZone) -> Int? {
-        let all = d.dictionary(forKey: "planner_prices_notified_v1") as? [String: Double]
+        let all: [String: Double]? = map("planner_prices_notified_v1")
         return all?[zone.rawValue].map(Int.init)
     }
     func setPlannerPricesNotifiedDay(_ day: Int?, for zone: ElspotZone) {
-        var all = d.dictionary(forKey: "planner_prices_notified_v1") as? [String: Double] ?? [:]
+        var all: [String: Double] = map("planner_prices_notified_v1") ?? [:]
         if let day { all[zone.rawValue] = Double(day) } else { all.removeValue(forKey: zone.rawValue) }
         d.set(all, forKey: "planner_prices_notified_v1")
     }

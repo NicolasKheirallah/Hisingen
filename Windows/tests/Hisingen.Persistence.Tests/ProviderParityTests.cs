@@ -30,7 +30,7 @@ public sealed class ProviderParityTests
             uri.AbsolutePath.Contains("mystar-v2", StringComparison.Ordinal)
                 ? PolestarHttpResponse.Json(200, """
                     {"data":{"getConsumerCarsV2":[
-                      {"vin":"YSMVSEDE6PL147228","modelName":"Polestar 2","modelYear":2024},
+                      {"vin":"YSMTEST0000000001","modelName":"Polestar 2","modelYear":2024},
                       {"vin":"YSMTEST0000000001","modelName":"Polestar 3","modelYear":2025}
                     ]}}
                     """)
@@ -43,7 +43,7 @@ public sealed class ProviderParityTests
 
         Assert.AreEqual(2, discovery.Cars.Count);
         CollectionAssert.AreEquivalent(
-            new[] { "YSMVSEDE6PL147228", "YSMTEST0000000001" },
+            new[] { "YSMTEST0000000001", "YSMTEST0000000001" },
             discovery.Cars.Select(car => car.Vin.Value).ToArray());
     }
 

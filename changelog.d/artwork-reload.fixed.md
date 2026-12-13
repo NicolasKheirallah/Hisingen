@@ -1,0 +1,1 @@
+- **Vehicle artwork can reload immediately after an erase.** A previous request can no longer discard the new image.

@@ -199,6 +199,11 @@ struct C3DiscoveryParsingTests {
         #expect(url(#"{"c3":{"grpcHost":"","grpcPort":443}}"#) == nil)
     }
 
+    @Test func rejectsHostsOutsidePolestarAndVolvoDomains() {
+        #expect(url(#"{"c3":{"grpcHost":"grpc.evil.com","grpcPort":443}}"#) == nil)
+        #expect(url(#"{"c3":{"grpcHost":"c3.polestar.com","grpcPort":443}}"#)?.host == "c3.polestar.com")
+    }
+
     @Test func rejectsPortsOutOfRangeAndMissingFields() {
         #expect(url(#"{"c3":{"grpcHost":"c3.example.com","grpcPort":0}}"#) == nil)
         #expect(url(#"{"c3":{"grpcHost":"c3.example.com","grpcPort":70000}}"#) == nil)

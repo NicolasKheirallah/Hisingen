@@ -10,7 +10,7 @@ namespace Hisingen.Persistence.Tests;
 [TestClass]
 public sealed class PolestarC3DecodeTests
 {
-    private const string Vin = "YSMVSEDE6PL147228";
+    private const string Vin = "YSMTEST0000000001";
 
     [TestMethod]
     public async Task C3BatteryDecodesRangeFallbackConsumptionAndDischargeInfo()

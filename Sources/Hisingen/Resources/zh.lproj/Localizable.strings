@@ -2567,7 +2567,7 @@
 "≈%@ to target at your %@/kWh setting" = "距离目标约 %@（按您设置的 %@/kWh 计）";
 
 "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept." = "快照、缓存图片、充电与加油历史、遥测数据、健康日志、空气质量、指令审计记录，以及此车辆的名称和主题将被永久删除。账户凭据将保留。";
-"Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, and command audits will be permanently removed for every vehicle, together with the names, themes and other per-vehicle settings kept on this Mac. Account credentials are kept." = "所有车辆的快照、缓存图片、充电与加油历史、遥测数据、健康日志、空气质量及指令审计记录将被永久删除，本 Mac 上保存的车辆名称、主题及其他单车设置也会一并删除。账户凭据将保留。";
+"This permanently deletes all vehicle history, cached images, settings for each vehicle, and saved vehicle and home charging credentials from this Mac." = "此操作会从这台 Mac 上永久删除所有车辆历史记录、缓存图片、各车辆的设置，以及已保存的车辆和家庭充电登录凭据。";
 "Erase Everything Permanently" = "永久清除全部内容";
 "Clear All Vehicles’ Locations" = "清除所有车辆的地点";
 "Clear saved locations for every vehicle?" = "要清除所有车辆已保存的地点吗？";
@@ -3228,6 +3228,7 @@
 "Bulb failure" = "灯泡故障";
 "Include VIN and registration" = "包含 VIN 和登记信息";
 "Screenshot privacy is on, so the VIN and registration stay out of this pack. Turn it off in Appearance settings to include them." = "截图隐私模式已开启，因此 VIN 和登记信息不会包含在此包中。如需包含，请在外观设置中关闭该模式。";
+"Only include vehicle identifiers if the buyer needs them." = "仅在买家需要时包含车辆标识信息。";
 "Choose where to create the handover folder." = "选择创建交接文件夹的位置。";
 "Estimated Service Date" = "预计保养日期";
 "Due around %@ at your current driving rate" = "按当前驾驶速度，约于 %@ 到期";
@@ -3611,6 +3612,8 @@
 "Charging is disabled on this charger." = "此充电桩已禁用充电。";
 "Another user is using this charger." = "其他用户正在使用此充电桩。";
 "Current charger status is required to send this command." = "发送此指令前需要获取充电桩的最新状态。";
+"This charger configuration does not support a NexBlue timer." = "此充电器配置不支持 NexBlue 定时器。";
+"EcoPilot controls charging. Hisingen left the charger schedule unchanged." = "EcoPilot 正在控制充电。Hisingen 未更改充电计划。";
 "An active schedule is already set in myNexBlue." = "myNexBlue 中已有生效的预约。";
 "Both schedule slots are in use. You can manage them in myNexBlue." = "两个预约位置均已占用。你可以在 myNexBlue 中管理它们。";
 "Spot prices for the whole overnight period are not available yet." = "全夜的现货电价尚未公布。";
@@ -4509,9 +4512,11 @@
 "%@, key" = "%@，按键";
 "%@ %@/kW · top %d" = "%@ %@/kW · 最高 %d 个";
 "Priced from day-ahead spot prices, so this is an estimate." = "按日前现货价格计算，因此为估算值。";
-"Only include vehicle identifiers if the buyer needs them." = "仅在买家需要时包含车辆标识信息。";
-"This charger configuration does not support a NexBlue timer." = "此充电器配置不支持 NexBlue 定时器。";
-"EcoPilot controls charging. Hisingen left the charger schedule unchanged." = "EcoPilot 正在控制充电。Hisingen 未更改充电计划。";
+"Accessibility permission granted" = "已授予辅助功能权限";
+"Accessibility permission not granted" = "未授予辅助功能权限";
+"Global shortcuts work in other apps." = "全局快捷键在其他应用中也有效。";
+"Global shortcuts only work while Hisingen is active until macOS grants Accessibility permission in System Settings." = "在 macOS 于系统设置中授予辅助功能权限之前，全局快捷键仅在 Hisingen 处于活动状态时有效。";
+"Open Accessibility Settings" = "打开辅助功能设置";
 "Customize controls for this vehicle" = "自定义此车辆的控制项";
 "First control" = "首个控制项";
 "Since last visit" = "自上次查看以来";

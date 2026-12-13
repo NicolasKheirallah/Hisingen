@@ -17,7 +17,7 @@ struct VehiclePresentationAnimationTests {
 
     @Test
     func telemetryRefreshIsNotAPictureChange() {
-        let identity = VehiclePresentationIdentity(vin: "YSMVSEDE6PL147228", angle: 1)
+        let identity = VehiclePresentationIdentity(vin: "YSMTEST0000000001", angle: 1)
         let bytes = Data(repeating: 0xAB, count: 3_037_436)
 
         // Every refresh hands back the same picture from the image cache, and the
@@ -47,7 +47,7 @@ struct VehiclePresentationAnimationTests {
     @Test
     func ledgerRollsInOnFirstSightAndHoldsBackAfterwards() {
         let ledger = VehicleEntranceLedger()
-        let identity = VehiclePresentationIdentity(vin: "YSMVSEDE6PL147228", angle: 1)
+        let identity = VehiclePresentationIdentity(vin: "YSMTEST0000000001", angle: 1)
         let opened = Date(timeIntervalSince1970: 1_000_000)
 
         #expect(ledger.style(for: identity, now: opened) == .full)
@@ -74,8 +74,8 @@ struct VehiclePresentationAnimationTests {
     func angleChangeTravelsTheWayTheSelectionMoved() {
         func direction(_ from: Int, _ to: Int) -> VehicleTransitionDirection {
             .between(
-                VehiclePresentationIdentity(vin: "YSMVSEDE6PL147228", angle: from),
-                VehiclePresentationIdentity(vin: "YSMVSEDE6PL147228", angle: to)
+                VehiclePresentationIdentity(vin: "YSMTEST0000000001", angle: from),
+                VehiclePresentationIdentity(vin: "YSMTEST0000000001", angle: to)
             )
         }
 
@@ -98,7 +98,7 @@ struct VehiclePresentationAnimationTests {
         #expect(direction(VehiclePresentationIdentity.cabinAngle, 0) == .none)
         #expect(direction(0, 99) == .none)
         #expect(VehicleTransitionDirection.between(
-                VehiclePresentationIdentity(vin: "YSMVSEDE6PL147228", angle: 0),
+                VehiclePresentationIdentity(vin: "YSMTEST0000000001", angle: 0),
                 VehiclePresentationIdentity(vin: "YV1XZEHR2R2371256", angle: 4)
             ) == .none)
         #expect(VehicleTransitionDirection.none.outgoingSign == 0)
@@ -190,7 +190,7 @@ struct VehiclePresentationAnimationTests {
         func entrance(_ angle: Int) -> VehicleEntranceMotion? {
             VehicleEntranceMotion.resolve(
                 style: .full,
-                identity: VehiclePresentationIdentity(vin: "YSMVSEDE6PL147228", angle: angle),
+                identity: VehiclePresentationIdentity(vin: "YSMTEST0000000001", angle: angle),
                 reduceMotion: false
             )
         }
@@ -230,8 +230,8 @@ struct VehiclePresentationAnimationTests {
 
     @Test
     func reduceMotionRemovesTheTravel() {
-        let exterior = VehiclePresentationIdentity(vin: "YSMVSEDE6PL147228", angle: 1)
-        let cabin = VehiclePresentationIdentity(vin: "YSMVSEDE6PL147228", angle: VehiclePresentationIdentity.cabinAngle)
+        let exterior = VehiclePresentationIdentity(vin: "YSMTEST0000000001", angle: 1)
+        let cabin = VehiclePresentationIdentity(vin: "YSMTEST0000000001", angle: VehiclePresentationIdentity.cabinAngle)
         let reduced = VehicleEntranceMotion.resolve(style: .full, identity: exterior, reduceMotion: true)
         #expect(reduced?.travel == 0)
         #expect(reduced?.startScale == 1)
@@ -306,7 +306,7 @@ struct VehiclePresentationAnimationTests {
         // picks its own direction, and there is no accumulated state to unwind:
         // the view renders whichever identity arrived last.
         let clicks = [1, 0, 4, 2]
-        var current = VehiclePresentationIdentity(vin: "YSMVSEDE6PL147228", angle: 1)
+        var current = VehiclePresentationIdentity(vin: "YSMTEST0000000001", angle: 1)
         var directions: [VehicleTransitionDirection] = []
 
         for angle in clicks {

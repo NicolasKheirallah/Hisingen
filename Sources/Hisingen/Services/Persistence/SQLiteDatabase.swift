@@ -184,6 +184,9 @@ final class SQLiteDatabase: @unchecked Sendable {
     /// Executes a read on the WAL snapshot handle. Disk-backed databases therefore keep
     /// history scans independent from the writer connection; in-memory databases fall back
     /// to `query` because separate `:memory:` handles would name separate databases.
+    ///
+    /// Never call this from inside `withTransaction`: the read handle cannot see rows the
+    /// writer transaction has not committed yet, so such a read must stay on `query`.
     func readQuery<T>(sql: String, bindings: (SQLiteStatement) throws -> Void = { _ in },
                       process: (SQLiteStatement) throws -> T) throws -> T {
         readLock.lock()
@@ -347,8 +350,10 @@ final class SQLiteStatement: @unchecked Sendable {
 
     func executeUpdate() throws {
         let status = sqlite3_step(stmt)
-        guard status == SQLITE_DONE || status == SQLITE_ROW else {
-            throw SQLiteError.stepExecution(errorMessage)
+        switch status {
+        case SQLITE_DONE, SQLITE_ROW: return
+        case SQLITE_BUSY, SQLITE_LOCKED: throw SQLiteError.busy
+        default: throw SQLiteError.stepExecution(errorMessage)
         }
     }
 

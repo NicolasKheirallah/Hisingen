@@ -1,0 +1,1 @@
+- **Large retry intervals no longer crash charger logging.** Hisingen omits the interval when it cannot represent the number of seconds.

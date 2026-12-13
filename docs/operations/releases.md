@@ -204,6 +204,21 @@ The workflow checks required configuration before its production build. Do not
 change the signing key pair casually: installed clients trust their embedded
 public key, so rotation needs a compatible updater migration.
 
+## Rotating embedded app credentials
+
+The Volvo client ID/secret, VCC API key and Polestar image API key are embedded in
+every release build (values are recoverable from the binary by design; see the table
+above). Rotation is a release, not a settings change:
+
+1. Rotate or reissue the credential at the provider.
+2. Update the production environment secret (`VOLVO_CLIENT_ID`,
+   `VOLVO_CLIENT_SECRET`, `VOLVO_VCC_API_KEY`, `POLESTAR_IMAGE_API_KEY`).
+3. Ship the next signed release and run `Scripts/validate-release.sh` on its
+   artifacts before publishing.
+
+Installed clients pick the new values up with that release. Local builds use
+`.env.secrets` through `Scripts/inject-secrets.sh` instead.
+
 ## Live integration
 
 Live Account Integration is manual and uses a dedicated test account. It never

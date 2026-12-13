@@ -22,7 +22,7 @@ extension VolvoAPI {
         let dto: VolvoVOCSubscriptionDTO? = try await optional(
             enabled: true, key: "voc-subscription", vin: vin
         ) {
-            try await self.get("/energy/v2/vehicles/\(vin)/voc-subscription", scope: .vehicle(vin))
+            try await self.get("/energy/v2/vehicles/\(Self.encodePathComponent(vin))/voc-subscription", scope: .vehicle(vin))
         }
         return dto?.hasPremiumSubscription
     }

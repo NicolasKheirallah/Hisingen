@@ -41,12 +41,12 @@ extension PreferencesStore {
     }
 
     func scheduledCommandFiredOccurrence(for id: UUID) -> String? {
-        let all = d.dictionary(forKey: Self.scheduledCommandFiredKey) as? [String: String]
+        let all: [String: String]? = map(Self.scheduledCommandFiredKey)
         return all?[id.uuidString]
     }
 
     func setScheduledCommandFiredOccurrence(_ key: String?, for id: UUID) {
-        var all = d.dictionary(forKey: Self.scheduledCommandFiredKey) as? [String: String] ?? [:]
+        var all: [String: String] = map(Self.scheduledCommandFiredKey) ?? [:]
         if let key { all[id.uuidString] = key } else { all.removeValue(forKey: id.uuidString) }
         d.set(all, forKey: Self.scheduledCommandFiredKey)
     }
@@ -54,7 +54,7 @@ extension PreferencesStore {
     /// Drops ledger rows whose schedule no longer exists, so deleting a schedule does not leave
     /// its last occurrence on disk forever.
     func pruneScheduledCommandFiredOccurrences(keeping ids: Set<UUID>) {
-        let all = d.dictionary(forKey: Self.scheduledCommandFiredKey) as? [String: String] ?? [:]
+        let all: [String: String] = map(Self.scheduledCommandFiredKey) ?? [:]
         let known = Set(ids.map(\.uuidString))
         let remaining = all.filter { known.contains($0.key) }
         guard remaining.count != all.count else { return }

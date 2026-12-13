@@ -119,13 +119,13 @@ extension PreferencesStore {
 
     func vehicleNickname(for vin: String) -> String {
         let key = vin.normalizedVIN; guard !key.isEmpty else { return "" }
-        if let values = d.dictionary(forKey: "polestar_vehicle_nicknames_v1") as? [String: String], let value = values[key] { return value }
+        if let values = map("polestar_vehicle_nicknames_v1") as [String: String]?, let value = values[key] { return value }
         guard key == self.vin.uppercased() else { return "" }
         return d.string(forKey: "polestar_vehicle_nickname") ?? ""
     }
     func setVehicleNickname(_ nickname: String, for vin: String) {
         let key = vin.normalizedVIN; guard !key.isEmpty else { return }
-        var values = d.dictionary(forKey: "polestar_vehicle_nicknames_v1") as? [String: String] ?? [:]
+        var values: [String: String] = map("polestar_vehicle_nicknames_v1") ?? [:]
         let value = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
         if value.isEmpty { values.removeValue(forKey: key) } else { values[key] = value }
         d.set(values, forKey: "polestar_vehicle_nicknames_v1")
@@ -137,13 +137,13 @@ extension PreferencesStore {
     func selectedHistorySession(for vin: String) -> String? {
         let key = vin.normalizedVIN
         guard !key.isEmpty else { return nil }
-        return (d.dictionary(forKey: "history_selected_session_v1") as? [String: String])?[key]
+        return (map("history_selected_session_v1"))?[key]
     }
 
     func setSelectedHistorySession(_ sessionID: String?, for vin: String) {
         let key = vin.normalizedVIN
         guard !key.isEmpty else { return }
-        var values = (d.dictionary(forKey: "history_selected_session_v1") as? [String: String]) ?? [:]
+        var values: [String: String] = (map("history_selected_session_v1")) ?? [:]
         if let sessionID { values[key] = sessionID } else { values.removeValue(forKey: key) }
         d.set(values, forKey: "history_selected_session_v1")
     }
@@ -153,14 +153,14 @@ extension PreferencesStore {
     func hiddenTripIDs(for vin: String) -> Set<String> {
         let key = vin.normalizedVIN
         guard !key.isEmpty,
-              let all = d.dictionary(forKey: "history_hidden_trips_v1") as? [String: [String]] else { return [] }
+              let all = map("history_hidden_trips_v1") as [String: [String]]? else { return [] }
         return Set(all[key] ?? [])
     }
 
     func setTripHidden(_ hidden: Bool, id: String, for vin: String) {
         let key = vin.normalizedVIN
         guard !key.isEmpty else { return }
-        var all = (d.dictionary(forKey: "history_hidden_trips_v1") as? [String: [String]]) ?? [:]
+        var all: [String: [String]] = (map("history_hidden_trips_v1")) ?? [:]
         var ids = Set(all[key] ?? [])
         if hidden { ids.insert(id) } else { ids.remove(id) }
         if ids.isEmpty { all.removeValue(forKey: key) } else { all[key] = Array(ids) }
@@ -189,7 +189,7 @@ extension PreferencesStore {
     func vehicleSpecificationOverride(for vin: String) -> VehicleSpecificationOverride? {
         let key = vin.normalizedVIN
         guard !key.isEmpty,
-              let all = d.dictionary(forKey: "vehicle_specification_overrides_v1") as? [String: Data],
+              let all = map("vehicle_specification_overrides_v1") as [String: Data]?,
               let data = all[key],
               let value = try? JSONDecoder().decode(VehicleSpecificationOverride.self, from: data),
               !value.isEmpty else { return nil }
@@ -199,7 +199,7 @@ extension PreferencesStore {
     func setVehicleSpecificationOverride(_ value: VehicleSpecificationOverride?, for vin: String) {
         let key = vin.normalizedVIN
         guard !key.isEmpty else { return }
-        var all = d.dictionary(forKey: "vehicle_specification_overrides_v1") as? [String: Data] ?? [:]
+        var all: [String: Data] = map("vehicle_specification_overrides_v1") ?? [:]
         if let value, !value.isEmpty, let data = try? JSONEncoder().encode(value) {
             all[key] = data
         } else {
@@ -211,13 +211,13 @@ extension PreferencesStore {
     func dismissedSoftwareEventIdentifier(for vin: String) -> String? {
         let key = vin.normalizedVIN
         guard !key.isEmpty else { return nil }
-        return (d.dictionary(forKey: "dismissed_software_events_v1") as? [String: String])?[key]
+        return (map("dismissed_software_events_v1"))?[key]
     }
 
     func setDismissedSoftwareEventIdentifier(_ identifier: String?, for vin: String) {
         let key = vin.normalizedVIN
         guard !key.isEmpty else { return }
-        var values = d.dictionary(forKey: "dismissed_software_events_v1") as? [String: String] ?? [:]
+        var values: [String: String] = map("dismissed_software_events_v1") ?? [:]
         if let identifier { values[key] = identifier } else { values.removeValue(forKey: key) }
         d.set(values, forKey: "dismissed_software_events_v1")
     }

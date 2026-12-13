@@ -364,7 +364,9 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn("if: always()\n    needs: [portable-checks, changes, build-and-test, package-arch, package]", workflow)
         self.assertNotIn("secrets.", workflow)
         self.assertIn("macos-15", workflow)
-        self.assertIn("macos-26-intel", workflow)
+        # The x86_64 leg cross-builds on an arm64 runner; hosted Intel runners are being retired.
+        self.assertIn("- os: macos-26\n            arch: x86_64\n            host-arch: arm64", workflow)
+        self.assertIn("HISINGEN_CI_TARGET_ARCH: ${{ matrix.arch }}", workflow)
         self.assertIn("${{ github.event.pull_request.number || github.sha }}", workflow)
         self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", workflow)
 

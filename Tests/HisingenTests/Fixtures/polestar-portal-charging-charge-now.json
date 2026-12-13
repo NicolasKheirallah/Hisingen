@@ -1,6 +1,6 @@
 {
   "data": {
-    "vin": "YSMVSEDE6PL147228",
+    "vin": "YSMTEST0000000001",
     "id": "charge-now-01",
     "syncedOverrideChargeTimer": {
       "override": true,
@@ -14,7 +14,7 @@
     "metaEventId": "evt-chargenow-556678"
   },
   "meta": {
-    "vin": "YSMVSEDE6PL147228",
+    "vin": "YSMTEST0000000001",
     "domain": "charge-now"
   }
 }

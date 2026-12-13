@@ -2567,7 +2567,7 @@
 "≈%@ to target at your %@/kWh setting" = "≈%@ til målet ved innstillinga di på %@/kWh";
 
 "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept." = "Snapshotar, mellomlagra bilete, lade- og drivstoffhistorikk, telemetri, helselogger, luftkvalitet, kommandorevisjonar, og namn og tema for dette køyretøyet blir sletta for godt. Kontoinnloggingane blir verande.";
-"Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, and command audits will be permanently removed for every vehicle, together with the names, themes and other per-vehicle settings kept on this Mac. Account credentials are kept." = "Snapshotar, mellomlagra bilete, lade- og drivstoffhistorikk, telemetri, helselogger, luftkvalitet og kommandorevisjonar blir sletta for godt for alle køyretøy, saman med namn, tema og andre innstillingar per køyretøy som er lagra på denne Macen. Kontoinnloggingane blir verande.";
+"This permanently deletes all vehicle history, cached images, settings for each vehicle, and saved vehicle and home charging credentials from this Mac." = "Dette slettar all køyretøyhistorikk, mellomlagra bilete, innstillingar for kvart køyretøy og lagra påloggingsinformasjon for køyretøy og heimelading permanent frå denne Macen.";
 "Erase Everything Permanently" = "Slett alt for godt";
 "Clear All Vehicles’ Locations" = "Tøm ladeplassar for alle køyretøy";
 "Clear saved locations for every vehicle?" = "Tøme lagra ladeplassar for alle køyretøy?";
@@ -3228,6 +3228,7 @@
 "Bulb failure" = "Pæresvikt";
 "Include VIN and registration" = "Ta med VIN og registrering";
 "Screenshot privacy is on, so the VIN and registration stay out of this pack. Turn it off in Appearance settings to include them." = "Personvern for skjermbilete er på, så VIN og registrering blir verande utanfor denne pakken. Slå det av i innstillingane for utsjånad for å ta dei med.";
+"Only include vehicle identifiers if the buyer needs them." = "Ta berre med identifikatorane til køyretøyet dersom kjøparen treng dei.";
 "Choose where to create the handover folder." = "Vel kvar overleveringsmappa skal opprettast.";
 "Estimated Service Date" = "Berekna servicedato";
 "Due around %@ at your current driving rate" = "Forfell rundt %@ i ditt noverande køyretempo";
@@ -3611,6 +3612,8 @@
 "Charging is disabled on this charger." = "Lading er slått av på denne ladaren.";
 "Another user is using this charger." = "Ein annan brukar nyttar ladaren.";
 "Current charger status is required to send this command." = "Kommandoen krev oppdatert status frå ladaren.";
+"This charger configuration does not support a NexBlue timer." = "Dette ladaroppsettet støttar ikkje ein NexBlue-tidsurfunksjon.";
+"EcoPilot controls charging. Hisingen left the charger schedule unchanged." = "EcoPilot styrer ladinga. Hisingen endra ikkje ladeplanen.";
 "An active schedule is already set in myNexBlue." = "Det finst alt ein aktiv tidsplan i myNexBlue.";
 "Both schedule slots are in use. You can manage them in myNexBlue." = "Begge plassane er i bruk. Du kan endre dei i myNexBlue.";
 "Spot prices for the whole overnight period are not available yet." = "Spotprisane for heile natta er ikkje tilgjengelege enno.";
@@ -4509,9 +4512,11 @@
 "%@, key" = "%@, tast";
 "%@ %@/kW · top %d" = "%@ %@/kW · topp %d";
 "Priced from day-ahead spot prices, so this is an estimate." = "Prisa ut frå day-ahead-spotprisar, så dette er eit overslag.";
-"Only include vehicle identifiers if the buyer needs them." = "Ta berre med identifikatorane til køyretøyet dersom kjøparen treng dei.";
-"This charger configuration does not support a NexBlue timer." = "Dette ladaroppsettet støttar ikkje ein NexBlue-tidsurfunksjon.";
-"EcoPilot controls charging. Hisingen left the charger schedule unchanged." = "EcoPilot styrer ladinga. Hisingen endra ikkje ladeplanen.";
+"Accessibility permission granted" = "Tilgang til tilgjengeligheit gitt";
+"Accessibility permission not granted" = "Tilgang til tilgjengeligheit ikke gitt";
+"Global shortcuts work in other apps." = "Globale snarvegar fungerer i andre appar.";
+"Global shortcuts only work while Hisingen is active until macOS grants Accessibility permission in System Settings." = "Globale snarvegar fungerer berre medan Hisingen er aktivt til macOS gjev tilgang til tilgjengeligheit i Systeminnstillingar.";
+"Open Accessibility Settings" = "Opne innstillingar for tilgjengeligheit";
 "Customize controls for this vehicle" = "Tilpass kontrollane for dette køyretøyet";
 "First control" = "Første kontroll";
 "Since last visit" = "Sidan førre besøk";

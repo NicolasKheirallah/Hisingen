@@ -35,7 +35,7 @@ struct NotificationTestHarness {
     let preferences: PreferencesStore
     let store: VehicleStateStore
 
-    static let vin = "YSMVSEDE6PL147228"
+    static let vin = "YSMTEST0000000001"
 
     init() throws {
         suiteName = "HisingenTests.Notifier.\(UUID().uuidString)"
@@ -360,7 +360,7 @@ struct NotificationHelperTests {
     }
 
     @Test func vinFromThreadIgnoresAccountLevelThreads() {
-        #expect(Notifier.vin(fromThread: "hisingen.charging.YSMVSEDE6PL147228") == "YSMVSEDE6PL147228")
+        #expect(Notifier.vin(fromThread: "hisingen.charging.YSMTEST0000000001") == "YSMTEST0000000001")
         #expect(Notifier.vin(fromThread: "hisingen.notices") == "")
         #expect(Notifier.vin(fromThread: "hisingen.account.volvo") == "")
         #expect(Notifier.vin(fromThread: "") == "")
@@ -397,7 +397,7 @@ struct ChargingBaselineFingerprintTests {
     }
 
     @Test func bothEventsInOneEvaluationAreRememberedForDedup() {
-        let vin = "YSMVSEDE6PL147228"
+        let vin = "YSMTEST0000000001"
         let detector = ChargingTransitionDetector()
         let t0 = Date(timeIntervalSinceNow: -600)
         let previous = detector.evaluate(

@@ -159,13 +159,13 @@ actor PolestarDataPortalAPI {
     private let portalTokens: TokenLifecycle
 
     @MainActor
-    init(keychain: KeychainStore = .app, imageCache: CarImageCache = CarImageCache()) {
+    init(keychain: KeychainStore = .app, imageCache: CarImageCache = CarImageCache.shared) {
         self.init(keychain: keychain, imageCache: imageCache, preferences: .shared)
     }
 
     init(
         keychain: KeychainStore = .app,
-        imageCache: CarImageCache = CarImageCache(),
+        imageCache: CarImageCache = CarImageCache.shared,
         preferences: PreferencesStore,
         diagnosticLog: APIDiagnosticLogStore = .shared,
         now: @escaping @Sendable () -> Date = { Date() },
@@ -477,7 +477,7 @@ actor PolestarDataPortalAPI {
         if let requestID = apiError?.error.requestId?.trimmingCharacters(in: .whitespacesAndNewlines),
            !requestID.isEmpty,
            !(200..<300).contains(response.statusCode) {
-            logger.warning("Polestar Data Portal HTTP \(response.statusCode) on \(path, privacy: .public) (code: \(apiError?.error.code ?? "unknown", privacy: .public), requestId: \(requestID, privacy: .public))")
+            logger.warning("Polestar Data Portal HTTP \(response.statusCode) on \(path, privacy: .private) (code: \(apiError?.error.code ?? "unknown", privacy: .public), requestId: \(requestID, privacy: .public))")
         }
         if response.statusCode == 403 {
             if let code = apiError?.error.code {

@@ -3,9 +3,10 @@ import HisingenIntents
 import SwiftUI
 import WidgetKit
 
-/// The widget reads DESIGN.md the same way the panel does: flat canvas, one typeface, a
-/// figure over its muted label, hairline row dividers, and the 2pt charge line. The system
-/// face is Helvetica Neue on macOS, so plain `.system` fonts are the panel's own face.
+/// The widget follows DESIGN.md's grammar on its own terms: flat canvas, a figure over its
+/// muted label, hairline row dividers, and the 2pt charge line. Type sizes are fixed per
+/// widget family by design: the panel's ramp (`hisType`) lives in the app target, which this
+/// extension cannot link, so plain `.system` sizes stand in for it here.
 ///
 /// The live colour is the amber of the base Monochrome Precision palette (whose accent is
 /// ink) rather than a themed accent: a reader's theme lives in the app's database, which
@@ -135,7 +136,7 @@ private struct WidgetActionRow: View {
         Button(intent: intent) {
             Image(systemName: systemImage)
                 .font(.system(size: 12, weight: .regular))
-                .frame(width: 26, height: 22)
+                .frame(width: 26, height: 24)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -321,6 +322,7 @@ struct VehicleWidgetEntryView: View {
         }
         var parts = [snapshot.name]
         if let battery = snapshot.batteryText { parts.append(battery) }
+        if let range = snapshot.rangeText { parts.append(range) }
         if let charging = snapshot.chargingText { parts.append(charging) }
         if let departure = snapshot.departureText { parts.append(departure) }
         if let checked = entry.checkedLine { parts.append(checked) }

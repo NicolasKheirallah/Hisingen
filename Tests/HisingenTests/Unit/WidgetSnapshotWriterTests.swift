@@ -173,6 +173,44 @@ struct WidgetSnapshotWriterTests {
         #expect(decoded == snapshot)
     }
 
+    @Test("the write creates a missing intermediate directory")
+    func writeCreatesMissingDirectory() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("hisingen-widget-writer-\(UUID().uuidString)")
+            .appendingPathComponent("nested")
+        defer { try? FileManager.default.removeItem(at: directory.deletingLastPathComponent()) }
+
+        let preferences = PreferencesStore(defaults: ScopedDefaults().defaults)
+        let snapshot = WidgetSnapshotWriter.snapshot(
+            from: fixtureState(fetchedAt: fixedNow), preferences: preferences, now: fixedNow)
+        #expect(WidgetSnapshotWriter.write(snapshot, directory: directory))
+
+        let url = directory.appendingPathComponent(VehicleWidgetSnapshot.fileName)
+        let decoded = try JSONDecoder().decode(
+            VehicleWidgetSnapshot.self, from: try Data(contentsOf: url))
+        #expect(decoded == snapshot)
+    }
+
+    @Test("a denied directory fails the write without leaving a partial file")
+    func deniedDirectoryFailsWithoutPartialFile() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("hisingen-widget-denied-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: directory.path)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path)
+            try? FileManager.default.removeItem(at: directory)
+        }
+
+        let preferences = PreferencesStore(defaults: ScopedDefaults().defaults)
+        let snapshot = WidgetSnapshotWriter.snapshot(
+            from: fixtureState(fetchedAt: fixedNow), preferences: preferences, now: fixedNow)
+        #expect(WidgetSnapshotWriter.write(snapshot, directory: directory) == false)
+
+        let url = directory.appendingPathComponent(VehicleWidgetSnapshot.fileName)
+        #expect(FileManager.default.fileExists(atPath: url.path) == false)
+    }
+
     @Test
     func timelineReloadCoalescesUnchangedReadings() {
         let scoped = ScopedDefaults()

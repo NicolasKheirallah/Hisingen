@@ -181,7 +181,7 @@ final class HouseMeterModel: ObservableObject {
                 return
             } catch let error as DirectChargerError {
                 link = lastContact == nil ? .unreachable(error.localizedDescription) : .reconnecting
-                logger.notice("Perific unavailable: \(String(describing: error), privacy: .private)")
+                logger.notice("Perific unavailable: kind=\(error.logKind, privacy: .public) transient=\(error.isTransient, privacy: .public) details: \(String(describing: error), privacy: .private)")
                 if case .rateLimited(let retryAfter) = error {
                     let delay = retryAfter.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? Self.pollInterval
                     backoff = max(backoff, min(delay, 86_400))

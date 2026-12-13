@@ -10,7 +10,7 @@ namespace Hisingen.Persistence.Tests;
 [TestClass]
 public sealed class PolestarHttpTransportTests
 {
-    private const string Vin = "YSMVSEDE6PL147228";
+    private const string Vin = "YSMTEST0000000001";
     private const string Account = "account-1";
     private const string Login = "reader@example.test";
     private const string Password = "not-a-real-password";

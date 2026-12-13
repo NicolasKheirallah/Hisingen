@@ -196,7 +196,7 @@ struct PolestarGRPCDiagnosticsTests {
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         let grpc = PolestarGRPC(defaultsSuiteName: suite, session: session)
         let host = try await grpc.resolvedHost(.c3, accessToken: "token")
-        #expect(host.host == "grpc-v1.example")
+        #expect(host.host == "grpc-v1.example.volvocars.com")
         let seen = DiscoveryV2FallbackTransport.acceptsSeen()
         #expect(seen == ["v2", "v1"], "expected one v2 request followed by one v1 request, saw \(seen)")
     }
@@ -210,7 +210,7 @@ struct PolestarGRPCDiagnosticsTests {
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         let grpc = PolestarGRPC(defaultsSuiteName: suite, session: session)
         let host = try await grpc.resolvedHost(.c3, accessToken: "token")
-        #expect(host.host == "grpc-v2.example")
+        #expect(host.host == "grpc-v2.example.volvocars.com")
         #expect(DiscoveryV2PrimaryTransport.v1Requests() == 0, "v1 must not be requested when v2 serves a valid document")
     }
 
@@ -244,7 +244,7 @@ struct PolestarGRPCDiagnosticsTests {
         }
 
         #expect(hosts.count == 10)
-        #expect(Set(hosts) == ["grpc.example"])
+        #expect(Set(hosts) == ["c3.example.volvocars.com"])
         #expect(CountingDiscoveryTransport.requestCount() == 1,
                 "concurrent readers must share one discovery request, saw \(CountingDiscoveryTransport.requestCount())")
     }
@@ -263,7 +263,7 @@ struct PolestarGRPCDiagnosticsTests {
         let grpc = PolestarGRPC(defaultsSuiteName: suite, session: session, diagnosticLog: log)
 
         let host = try await grpc.resolvedHost(.c3, accessToken: "token")
-        #expect(host.host == "grpc-classified.example")
+        #expect(host.host == "grpc-classified.example.volvocars.com")
 
         let rows = await log.snapshot().filter { $0.operation == "C3 discovery" }
         #expect(rows.count == 2, "expected one rejected v2 attempt and one accepted v1 attempt")
@@ -288,7 +288,7 @@ private final class DiscoveryV2FallbackTransport: URLProtocol {
         let status = accept.contains("v2") ? 406 : 200
         let data = accept.contains("v2")
             ? Data()
-            : Data(#"{"c3":{"grpcHost":"grpc-v1.example","grpcPort":443}}"#.utf8)
+            : Data(#"{"c3":{"grpcHost":"grpc-v1.example.volvocars.com","grpcPort":443}}"#.utf8)
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil,
                                        headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -308,7 +308,7 @@ private final class DiscoveryV2PrimaryTransport: URLProtocol {
         let accept = request.value(forHTTPHeaderField: "Accept") ?? ""
         let isV1 = !accept.contains("v2")
         if isV1 { Self.recorder.record(accept) }
-        let data = Data(#"{"c3":{"grpcHost":"grpc-v2.example","grpcPort":443},"vca-api-gateway":{"grpcHost":"vca.example","grpcPort":443}}"#.utf8)
+        let data = Data(#"{"c3":{"grpcHost":"grpc-v2.example.volvocars.com","grpcPort":443},"vca-api-gateway":{"grpcHost":"vca.example","grpcPort":443}}"#.utf8)
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
                                        headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -351,7 +351,7 @@ private final class CapabilityFailureTransport: URLProtocol {
         let discovery = request.url?.host == "cnepmob.volvocars.com"
         let status = discovery ? 200 : (token.hasPrefix("401-") ? 401 : 429)
         if !discovery { Self.counts.increment(token) }
-        let data = discovery ? Data(#"{"c3":{"grpcHost":"grpc.example","grpcPort":443}}"#.utf8) : Data()
+        let data = discovery ? Data(#"{"c3":{"grpcHost":"c3.example.volvocars.com","grpcPort":443}}"#.utf8) : Data()
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil,
                                        headerFields: ["Retry-After": "60"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -371,7 +371,7 @@ private final class CountingDiscoveryTransport: URLProtocol {
     override func startLoading() {
         Self.recorder.increment()
         Thread.sleep(forTimeInterval: 0.05)
-        let data = Data(#"{"c3":{"grpcHost":"grpc.example","grpcPort":443}}"#.utf8)
+        let data = Data(#"{"c3":{"grpcHost":"c3.example.volvocars.com","grpcPort":443}}"#.utf8)
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
                                        headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -397,7 +397,7 @@ private final class ClassifiedRejectionDiscoveryTransport: URLProtocol {
         let rejecting = (request.value(forHTTPHeaderField: "Accept") ?? "").contains("v2")
         let data = rejecting
             ? Data()
-            : Data(#"{"c3":{"grpcHost":"grpc-classified.example","grpcPort":443}}"#.utf8)
+            : Data(#"{"c3":{"grpcHost":"grpc-classified.example.volvocars.com","grpcPort":443}}"#.utf8)
         let response = HTTPURLResponse(url: request.url!, statusCode: rejecting ? 406 : 200,
                                        httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

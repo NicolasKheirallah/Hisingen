@@ -55,17 +55,6 @@ protocol PortalEntitlementReporting: Sendable {
     func probeEntitlement(now: Date) async -> PortalEntitlement
 }
 
-/// Configuration-only probe for a portal that cannot mint a token in this context. It answers
-/// only the question the stored facts can settle: is a credential pair present at all?
-struct PortalEntitlementProbe: Sendable {
-    let hasClientID: Bool
-    let hasClientSecret: Bool
-
-    func probe() -> PortalEntitlement {
-        hasClientID && hasClientSecret ? .entitled : .credentialsMissing
-    }
-}
-
 /// What the fallback provider may do with the portal's current state.
 enum PortalFallbackDecision: Equatable, Sendable {
     /// Ask the portal first; fall back only if that request fails.

@@ -1,0 +1,1 @@
+- **The baseline schema DDL now sits in one named literal.** `createTables()` was mostly a 264-line SQL string burying the migration orchestration below it; the literal moved to `baselineSchema` unchanged, with the fresh-versus-migrated parity tests still pinning it against the migration blocks.

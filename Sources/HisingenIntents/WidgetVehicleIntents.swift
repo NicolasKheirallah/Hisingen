@@ -5,7 +5,7 @@ import Foundation
 /// cannot import the app executable: the extension names the same types the app links, and
 /// `Metadata.appintents` for the extension is built from this module as a dependency.
 ///
-/// All seven set `openAppWhenRun`: the app performs them through
+/// All fourteen set `openAppWhenRun`: the app performs them through
 /// `VehicleWidgetCommandRouter`, so a button never reaches a vehicle backend from inside the
 /// extension and the command takes the app's confirmation and capability gates.
 

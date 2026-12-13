@@ -47,30 +47,26 @@ final class VehicleSnapshotLedger: @unchecked Sendable {
 
     func loadSnapshot(for vin: String) -> VehicleState? {
         let sql = "SELECT payload, fetched_at FROM vehicle_snapshots WHERE vin = ? LIMIT 1;"
-        // `readQuery` runs `process` while holding the read lock; nothing in the
-        // closure may call back into the repository. Record that the row expired and delete
-        // it after the query returns, once the lock is released.
-        var snapshotExpired = false
+        // `readQuery` runs `process` while holding the read lock, so the closure only
+        // lifts the raw blob and timestamp out; the JSON decode (the expensive half)
+        // and the expiry delete both happen after the query returns and the lock is
+        // released, instead of serializing every other reader behind this decode.
         // The WAL reader handle: a snapshot read must not queue behind the writer lock, which a
         // history pass or retention `VACUUM` can hold for seconds.
-        let state = try? db.readQuery(sql: sql) { stmt in
+        let row = try? db.readQuery(sql: sql) { stmt in
             try stmt.bindText(vin, at: 1)
-        } process: { stmt -> VehicleState? in
+        } process: { stmt -> (blob: Data, fetchedAt: Date?)? in
             guard try stmt.stepOrThrow(), let blob = stmt.columnBlob(at: 0) else { return nil }
-            guard var state = try? JSONDecoder().decode(VehicleState.self, from: blob) else { return nil }
-            if let fetchedAt = stmt.columnDate(at: 1) {
-                if Date().timeIntervalSince(fetchedAt) > VehicleDatabase.cacheRetention {
-                    snapshotExpired = true
-                    return nil
-                }
-            }
-            state.freshness.isCached = true
-            return state
+            return (blob, stmt.columnDate(at: 1))
         }
-        if snapshotExpired {
+        guard let row else { return nil }
+        if let fetchedAt = row.fetchedAt,
+           Date().timeIntervalSince(fetchedAt) > VehicleDatabase.cacheRetention {
             deleteExpiredSnapshot(for: vin, cutoff: Date().addingTimeInterval(-VehicleDatabase.cacheRetention))
             return nil
         }
+        guard var state = try? JSONDecoder().decode(VehicleState.self, from: row.blob) else { return nil }
+        state.freshness.isCached = true
         return state
     }
 

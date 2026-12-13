@@ -189,7 +189,7 @@ final class TibberLiveModel: ObservableObject {
                 return
             } catch let error as DirectChargerError {
                 link = .reconnecting
-                logger.notice("Tibber live stream unavailable: \(String(describing: error), privacy: .private)")
+                logger.notice("Tibber live stream unavailable: kind=\(error.logKind, privacy: .public) transient=\(error.isTransient, privacy: .public) details: \(String(describing: error), privacy: .private)")
                 if case .rateLimited(let retryAfter) = error {
                     let delay = retryAfter.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? Self.retryInterval
                     backoff = max(backoff, min(delay, 86_400))

@@ -1,6 +1,6 @@
 {
   "data": {
-    "vin": "YSMVSEDE6PL147228",
+    "vin": "YSMTEST0000000001",
     "id": "amp-limit-01",
     "updatedAt": "2024-05-21T13:58:20Z",
     "updatedAtTimestamp": {
@@ -19,7 +19,7 @@
     }
   },
   "meta": {
-    "vin": "YSMVSEDE6PL147228",
+    "vin": "YSMTEST0000000001",
     "domain": "amp-limit"
   }
 }

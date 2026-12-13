@@ -11,7 +11,7 @@ import Testing
 /// saved vehicle-list fixture through an injected transport.
 @Suite("Portal fallback", .serialized)
 struct PortalFallbackTests {
-    private let vin = "YSMVSEDE6PL147228"
+    private let vin = "YSMTEST0000000001"
 
     // MARK: - Domain support map
 

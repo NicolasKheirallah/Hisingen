@@ -3202,10 +3202,10 @@
     <value>HisingenLaunchAtSignIn</value>
   </data>
   <data name="Settings.General.Temperature" xml:space="preserve">
-    <value>Temperature unit</value>
+    <value>온도 단위</value>
   </data>
   <data name="Settings.General.TyrePressure" xml:space="preserve">
-    <value>Tyre pressure unit</value>
+    <value>타이어 공기압 단위</value>
   </data>
   <data name="Settings.HomeCharging.ActionsUnavailable" xml:space="preserve">
     <value>Connect Home Assistant before reconnecting, discovering or pairing a charger.</value>
@@ -3637,7 +3637,7 @@
     <value>Quiet until</value>
   </data>
   <data name="Settings.Notifications.QuietHours" xml:space="preserve">
-    <value>Quiet hours</value>
+    <value>알림 끄기 시간</value>
   </data>
   <data name="Settings.Notifications.QuietStart" xml:space="preserve">
     <value>Quiet from</value>
@@ -3700,7 +3700,7 @@
     <value>차량 경고</value>
   </data>
   <data name="Settings.Notifications.WarningBadge" xml:space="preserve">
-    <value>Warning badge</value>
+    <value>경고 배지</value>
   </data>
   <data name="Settings.Panel.Close" xml:space="preserve">
     <value>When another app takes focus</value>
@@ -3829,7 +3829,7 @@
     <value>Require Windows Hello for remote controls</value>
   </data>
   <data name="Settings.RemoteAuthorization.Restricted" xml:space="preserve">
-    <value>restricted</value>
+    <value>제한됨</value>
   </data>
   <data name="Settings.RemoteFeatures.Allow" xml:space="preserve">
     <value>Allow remote commands</value>
@@ -8800,10 +8800,10 @@
     <value>설정 백업</value>
   </data>
   <data name="Settings.diagnostics.Label" xml:space="preserve">
-    <value>Diagnostics</value>
+    <value>진단</value>
   </data>
   <data name="Settings.diagnostics.AutomationProperties.Name" xml:space="preserve">
-    <value>Diagnostics</value>
+    <value>진단</value>
   </data>
   <data name="Settings.updates.Label" xml:space="preserve">
     <value>Hisingen 업데이트</value>

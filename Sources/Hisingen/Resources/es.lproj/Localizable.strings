@@ -2567,7 +2567,7 @@
 "≈%@ to target at your %@/kWh setting" = "≈%@ hasta el objetivo con tu ajuste de %@/kWh";
 
 "Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept." = "Se eliminarán de forma permanente las instantáneas, las imágenes en caché, el historial de carga y combustible, la telemetría, los registros de estado, la calidad del aire, las auditorías de comandos y el nombre y el tema de este vehículo. Las credenciales de la cuenta se conservan.";
-"Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, and command audits will be permanently removed for every vehicle, together with the names, themes and other per-vehicle settings kept on this Mac. Account credentials are kept." = "Se eliminarán de forma permanente las instantáneas, las imágenes en caché, el historial de carga y combustible, la telemetría, los registros de estado, la calidad del aire y las auditorías de comandos de todos los vehículos, junto con los nombres, temas y demás ajustes por vehículo guardados en este Mac. Las credenciales de la cuenta se conservan.";
+"This permanently deletes all vehicle history, cached images, settings for each vehicle, and saved vehicle and home charging credentials from this Mac." = "Se eliminarán permanentemente de este Mac todo el historial de vehículos, las imágenes en caché, los ajustes de cada vehículo y las credenciales guardadas de los vehículos y de la carga doméstica.";
 "Erase Everything Permanently" = "Borrar todo de forma permanente";
 "Clear All Vehicles’ Locations" = "Borrar las ubicaciones de todos los vehículos";
 "Clear saved locations for every vehicle?" = "¿Borrar las ubicaciones guardadas de todos los vehículos?";
@@ -3228,6 +3228,7 @@
 "Bulb failure" = "Fallo de bombilla";
 "Include VIN and registration" = "Incluir VIN y matrícula";
 "Screenshot privacy is on, so the VIN and registration stay out of this pack. Turn it off in Appearance settings to include them." = "La privacidad de capturas está activada, así que el VIN y la matrícula no se incluyen en este paquete. Desactívala en los ajustes de Apariencia para incluirlos.";
+"Only include vehicle identifiers if the buyer needs them." = "Incluye los identificadores del vehículo solo si el comprador los necesita.";
 "Choose where to create the handover folder." = "Elige dónde crear la carpeta de entrega.";
 "Estimated Service Date" = "Fecha estimada de revisión";
 "Due around %@ at your current driving rate" = "Vence hacia el %@ al ritmo de conducción actual";
@@ -3611,6 +3612,8 @@
 "Charging is disabled on this charger." = "La carga está desactivada en este cargador.";
 "Another user is using this charger." = "Otra persona está usando este cargador.";
 "Current charger status is required to send this command." = "Para enviar la orden se necesita el estado actual del cargador.";
+"This charger configuration does not support a NexBlue timer." = "Esta configuración del cargador no admite un temporizador NexBlue.";
+"EcoPilot controls charging. Hisingen left the charger schedule unchanged." = "EcoPilot controla la carga. Hisingen no ha modificado el horario del cargador.";
 "An active schedule is already set in myNexBlue." = "Ya hay una programación activa en myNexBlue.";
 "Both schedule slots are in use. You can manage them in myNexBlue." = "Las dos franjas están ocupadas. Puedes gestionarlas en myNexBlue.";
 "Spot prices for the whole overnight period are not available yet." = "El precio de mercado de toda la noche aún no está disponible.";
@@ -4509,9 +4512,11 @@
 "%@, key" = "%@, tecla";
 "%@ %@/kW · top %d" = "%@ %@/kW · %d picos más altos";
 "Priced from day-ahead spot prices, so this is an estimate." = "Calculado con precios spot del día siguiente, por lo que es una estimación.";
-"Only include vehicle identifiers if the buyer needs them." = "Incluye los identificadores del vehículo solo si el comprador los necesita.";
-"This charger configuration does not support a NexBlue timer." = "Esta configuración del cargador no admite un temporizador NexBlue.";
-"EcoPilot controls charging. Hisingen left the charger schedule unchanged." = "EcoPilot controla la carga. Hisingen no ha modificado el horario del cargador.";
+"Accessibility permission granted" = "Permiso de accesibilidad concedido";
+"Accessibility permission not granted" = "Permiso de accesibilidad denegado";
+"Global shortcuts work in other apps." = "Los atajos globales funcionan en otras apps.";
+"Global shortcuts only work while Hisingen is active until macOS grants Accessibility permission in System Settings." = "Los atajos globales solo funcionan mientras Hisingen está activo, hasta que macOS conceda el permiso de accesibilidad en Ajustes del Sistema.";
+"Open Accessibility Settings" = "Abrir ajustes de accesibilidad";
 "Customize controls for this vehicle" = "Personalizar los controles de este vehículo";
 "First control" = "Primer control";
 "Since last visit" = "Desde la última visita";
