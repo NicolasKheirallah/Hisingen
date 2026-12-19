@@ -58,11 +58,11 @@ let package = Package(
         .package(url: "https://github.com/grpc/grpc-swift-nio-transport.git", exact: "2.13.3"),
         .package(url: "https://github.com/apple/swift-async-algorithms.git", exact: "1.1.7"),
         .package(url: "https://github.com/apple/swift-http-types.git", exact: "1.8.0"),
-        .package(url: "https://github.com/apple/swift-nio.git", exact: "2.105.3"),
-        .package(url: "https://github.com/apple/swift-log.git", exact: "1.17.2"),
+        .package(url: "https://github.com/apple/swift-nio.git", exact: "2.106.0"),
+        .package(url: "https://github.com/apple/swift-log.git", exact: "1.18.0"),
         .package(url: "https://github.com/apple/swift-collections.git", exact: "1.7.7"),
         .package(url: "https://github.com/apple/swift-nio-http2.git", exact: "1.46.1"),
-        .package(url: "https://github.com/apple/swift-nio-ssl.git", exact: "2.37.8"),
+        .package(url: "https://github.com/apple/swift-nio-ssl.git", exact: "2.38.1"),
     ],
     targets: [
         // Shared with the widget extension: the widget-facing AppIntent types and the seam the
