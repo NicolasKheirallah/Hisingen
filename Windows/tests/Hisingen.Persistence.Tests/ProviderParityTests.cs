@@ -31,7 +31,7 @@ public sealed class ProviderParityTests
                 ? PolestarHttpResponse.Json(200, """
                     {"data":{"getConsumerCarsV2":[
                       {"vin":"YSMTEST0000000001","modelName":"Polestar 2","modelYear":2024},
-                      {"vin":"YSMTEST0000000001","modelName":"Polestar 3","modelYear":2025}
+                      {"vin":"YSMTEST0000000002","modelName":"Polestar 3","modelYear":2025}
                     ]}}
                     """)
                 : throw new InvalidOperationException("Discovery needs no vehicle request."));
@@ -43,7 +43,7 @@ public sealed class ProviderParityTests
 
         Assert.AreEqual(2, discovery.Cars.Count);
         CollectionAssert.AreEquivalent(
-            new[] { "YSMTEST0000000001", "YSMTEST0000000001" },
+            new[] { "YSMTEST0000000001", "YSMTEST0000000002" },
             discovery.Cars.Select(car => car.Vin.Value).ToArray());
     }
 
