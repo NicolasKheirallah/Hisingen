@@ -4574,3 +4574,6 @@
 "The entry could not be deleted." = "항목을 삭제할 수 없습니다.";
 "Most solar" = "태양광 최대 활용";
 "Costs assume grid power. Solar coverage excludes other household loads." = "요금은 전력망에서 전기를 공급받는 경우를 기준으로 합니다. 태양광 비율에는 가정의 다른 전력 사용량이 반영되지 않습니다.";
+"Ajar" = "살짝 열림";
+"The image could not be copied." = "이미지를 복사할 수 없습니다.";
+"The image could not be opened." = "이미지를 열 수 없습니다.";

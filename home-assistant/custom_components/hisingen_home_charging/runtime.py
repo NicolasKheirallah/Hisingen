@@ -125,7 +125,7 @@ class Runtime:
         self.recorders: dict[str, SessionRecorder] = {}
         self._listeners: dict[str, Any] = {}
         self._unsubscribers: list[Any] = []
-        self._prices: dict[str, tuple[datetime, list[planner.PriceSlot]]] = {}
+        self._prices: dict[tuple[str, str | None], tuple[datetime, list[planner.PriceSlot]]] = {}
         # One lock per charger: a slow call for one charger must not queue the others behind it.
         self._locks: dict[str, asyncio.Lock] = {}
         # The last payload handed to the store, so an idle tick writes nothing.
@@ -230,8 +230,7 @@ class Runtime:
 
     # -- reading the charger -------------------------------------------------------------------
 
-    def _read(self, charger_id: str) -> tuple[engine.ChargerSnapshot, engine.BatteryReading, datetime | None]:
-        entities = self.chargers[charger_id]["entities"]
+    def _read(self, entities: dict[str, str]) -> tuple[engine.ChargerSnapshot, engine.BatteryReading, datetime | None]:
 
         def state(key: str) -> Any:
             entity_id = entities.get(key)
@@ -262,8 +261,9 @@ class Runtime:
 
     # -- prices --------------------------------------------------------------------------------
 
-    async def _slots(self, charger_id: str, deadline: datetime, now: datetime) -> list[planner.PriceSlot]:
-        cached = self._prices.get(charger_id)
+    async def _slots(self, charger_id: str, home: str | None, deadline: datetime, now: datetime) -> list[planner.PriceSlot]:
+        key = (charger_id, home)
+        cached = self._prices.get(key)
         local_hour = dt_util.as_local(now).hour
         covers = bool(cached) and bool(cached[1]) and cached[1][-1].end >= deadline
         stale = cached is None or now - cached[0] > PRICE_REFRESH
@@ -286,9 +286,9 @@ class Runtime:
         except Exception:  # noqa: BLE001 - any failure, a timeout included, leaves the last prices in place
             _LOGGER.warning("tibber.get_prices failed; keeping the last prices", exc_info=True)
             return cached[1] if cached else []
-        slots = self._parse_prices(response, self.chargers[charger_id].get("tibber_home"))
+        slots = self._parse_prices(response, home)
         if slots:
-            self._prices[charger_id] = (now, slots)
+            self._prices[key] = (now, slots)
             return slots
         return cached[1] if cached else []
 
@@ -316,14 +316,14 @@ class Runtime:
             if charger_id not in self.chargers:
                 return
             now = dt_util.utcnow()
-            snapshot, battery, energy_stamp = self._read(charger_id)
+            snapshot, battery, energy_stamp = self._read(self.chargers[charger_id]["entities"])
             recorder = self.recorders.setdefault(charger_id, SessionRecorder(charger_id))
             recorder.observe(energy_stamp or now, snapshot.status, snapshot.energy_kwh, snapshot.power_kw, battery.percent)
             recorder.tick(now, snapshot.status)
 
             plan = self.plans.get(charger_id)
             if plan is not None and plan.phase not in TERMINAL_PHASES:
-                slots = await self._slots(charger_id, plan.deadline, now)
+                slots = await self._slots(charger_id, self.chargers[charger_id].get("tibber_home"), plan.deadline, now)
                 result = engine.step(plan, snapshot, battery, slots, now, self._history_rates(charger_id))
                 if result.command:
                     await self._send(charger_id, result.command)
@@ -402,10 +402,10 @@ class Runtime:
             rate_hint_kw=float(data["rate_hint_kw"]), created_at=now,
         )
 
-    def _validate_target(self, plan: engine.Plan, battery: engine.BatteryReading, now: datetime) -> None:
+    def _validate_target(self, plan: engine.Plan, entities: dict[str, str], battery: engine.BatteryReading, now: datetime) -> None:
         if plan.target_type != TARGET_REACH_PERCENT:
             return
-        if not self.chargers[plan.charger_id]["entities"].get("vehicle_battery"):
+        if not entities.get("vehicle_battery"):
             raise ServiceValidationError("Reach a percentage needs a battery sensor in Home Assistant, and none is configured.")
         if not battery.is_fresh(now):
             raise ServiceValidationError("The battery sensor has not updated recently, so a percentage plan cannot be trusted.")
@@ -417,10 +417,10 @@ class Runtime:
         charger_id = data["charger_id"]
         async with self._lock_for(charger_id):
             now = dt_util.utcnow()
-            self._upsert_charger(charger_id, data["charger"], (data.get("price") or {}).get("tibber_home"))
             plan = self._build_plan(data, now)
-            snapshot, battery, _ = self._read(charger_id)
-            self._validate_target(plan, battery, now)
+            snapshot, battery, _ = self._read(data["charger"])
+            self._validate_target(plan, data["charger"], battery, now)
+            self._upsert_charger(charger_id, data["charger"], (data.get("price") or {}).get("tibber_home"))
             # Progress counts from now: the counter's current value is the baseline.
             plan.last_energy = snapshot.energy_kwh
             self.plans[charger_id] = plan
@@ -431,17 +431,12 @@ class Runtime:
         charger_id = data["charger_id"]
         async with self._lock_for(charger_id):
             now = dt_util.utcnow()
-            if charger_id not in self.chargers:
-                self._upsert_charger(charger_id, data["charger"], (data.get("price") or {}).get("tibber_home"))
-            else:
-                self.chargers[charger_id]["entities"] = dict(data["charger"])
             plan = self._build_plan(data, now)
-            snapshot, battery, _ = self._read(charger_id)
-            self._validate_target(plan, battery, now)
+            snapshot, battery, _ = self._read(data["charger"])
+            self._validate_target(plan, data["charger"], battery, now)
             plan.last_energy = snapshot.energy_kwh
-            slots = await self._slots(charger_id, plan.deadline, now)
+            slots = await self._slots(charger_id, (data.get("price") or {}).get("tibber_home"), plan.deadline, now)
             engine.step(plan, snapshot, battery, slots, now, self._history_rates(charger_id))
-        # Preview updates the charger mapping for telemetry. It keeps the plan temporary and discards its command.
         return {"state": plan.phase, "attributes": plan.attributes(self.hass.config.currency, PRICE_SOURCE)}
 
     async def _svc_cancel(self, call: ServiceCall) -> dict[str, Any]:

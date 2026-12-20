@@ -1,0 +1,1 @@
+- **A failed theme import preserves your history.** Hisingen copies themes and cached data into a temporary database before replacing the original.
