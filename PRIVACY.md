@@ -1,6 +1,6 @@
 # Privacy Policy
 
-_Last updated: 2026-08-19_
+_Last updated: 2026-12-22_
 
 Hisingen is a native macOS application for viewing information from, and where supported controlling, compatible Polestar and Volvo vehicles.
 
@@ -202,7 +202,7 @@ This can include:
 
 ### Vehicle Location feature
 
-When the Vehicle Location feature is enabled, Hisingen may retrieve the vehicle's latest reported position and display it in the application.
+The Vehicle Location feature is on by default and can be turned off in Settings. While it is on, Hisingen may retrieve the vehicle's latest reported position and display it in the application.
 
 The current `VehicleState.location` value is deliberately excluded from Hisingen's cached vehicle snapshot.
 
@@ -232,7 +232,7 @@ Apple may process the coordinates as part of providing the geocoding service, su
 
 ## 7. Vehicle Weather
 
-Vehicle Weather is an optional feature.
+Vehicle Weather is on by default. You can turn it off in Settings.
 
 For Polestar vehicles, Hisingen may obtain the vehicle's location as part of retrieving weather information even when the separate Vehicle Location display feature is disabled.
 
@@ -252,7 +252,7 @@ The Open-Meteo request does not need to contain:
 - refresh tokens; or
 - developer API credentials.
 
-If you do not want vehicle coordinates sent to Open-Meteo, leave Vehicle Weather disabled.
+If you do not want vehicle coordinates sent to Open-Meteo, turn Vehicle Weather off.
 
 The weather readout's air-quality line is part of the same setting. With Vehicle Weather enabled, opening the readout sends the same rounded latitude and longitude to Open-Meteo's air-quality service (`air-quality-api.open-meteo.com`) and keeps the answer in memory for 30 minutes. With Vehicle Weather disabled, it is not requested.
 

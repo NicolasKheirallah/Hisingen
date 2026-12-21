@@ -638,7 +638,7 @@ In practical terms:
 | **Credentials**                  | Stored using macOS Keychain where persistence is required |
 | **Vehicle cache**                | Stored locally                                            |
 | **Current vehicle coordinates**  | Not stored in the normal persistent vehicle-state cache   |
-| **Vehicle weather**              | Coordinates are sent to Open-Meteo when enabled           |
+| **Vehicle weather**              | Rounded coordinates are sent to Open-Meteo. On by default |
 | **Charger and price services**   | Your charger's vendor, Tibber, Perific, Elpriset just nu.se and Electricity Maps are contacted only after you set each one up. [The hosts and what each receives](home-charging.md#privacy-and-data) |
 | **Calendar events**              | Read locally from calendars you select; events you ask for are written back; never sent anywhere |
 | **Reminders**                    | Written locally through macOS Reminders when you ask Hisingen to; never sent anywhere |

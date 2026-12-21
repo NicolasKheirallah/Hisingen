@@ -17,7 +17,7 @@ flowchart LR
         PID["Polestar ID / GraphQL / C3 / PCCS"]
         VID["Volvo ID / Connected Vehicle API"]
     end
-    subgraph ThirdParty["Opt-in third parties (untrusted beyond the specific data sent)"]
+    subgraph ThirdParty["Third parties, each with an off switch (untrusted beyond the specific data sent)"]
         Geo["Apple CoreLocation"]
         Meteo["Open-Meteo"]
         GH["Signed Hisingen update feed + GitHub Releases"]
@@ -29,12 +29,12 @@ flowchart LR
     RC <--> Prefs
     Prov <-->|bearer tokens, TLS| PID
     Prov <-->|bearer tokens, TLS| VID
-    Prov -.->|coordinates, opt-in| Geo
-    Prov -.->|coordinates, opt-in| Meteo
-    UI -.->|signed appcast and archive, opt-in| GH
+    Prov -.->|coordinates, on by default| Geo
+    Prov -.->|rounded coordinates, on by default| Meteo
+    UI -.->|signed appcast and archive, on by default| GH
 ```
 
-The boundary that matters most in practice: **credentials and tokens never cross from one provider to the other**, and **nothing about a user's vehicle, account, or credentials is ever sent anywhere except the vendor that owns that account**: no relay, no analytics pipeline, no crash reporter with vehicle data attached.
+The boundary that matters most in practice: **credentials and tokens never cross from one provider to the other**, and **account credentials go only to the vendor that owns the account**. Vehicle coordinates also reach Apple and Open-Meteo while the features under [External services](#external-services) are on. There is no relay, no analytics pipeline and no crash reporter with vehicle data attached.
 
 ## Credentials
 
@@ -83,7 +83,7 @@ Hisingen uses `os.log` (`Logger`) sparingly, mostly for launch-at-login failures
 
 ## External services
 
-Every third-party (non-Polestar-non-Volvo) network call is opt-in and enumerated in [system-context.md](../architecture/system-context.md): reverse geocoding (Apple), weather (Open-Meteo), and signed update delivery (GitHub Pages/Releases). None receive credentials or account identifiers; the location-based ones receive coordinates only when the corresponding feature is explicitly enabled.
+Three third-party connections are on by default in the macOS app: reverse geocoding (Apple, under Vehicle Location), weather (Open-Meteo, under Vehicle Weather) and signed update delivery (GitHub Pages and Releases, under Update Checks). Each stops when its feature is turned off in Settings. None receives vehicle account credentials or identifiers. Open-Meteo gets coordinates rounded to two decimals. Turning off Vehicle Location alone does not stop weather requests, because Vehicle Weather can fetch the position itself. [system-context.md](../architecture/system-context.md) lists every other service, including the charger, price and meter services you connect.
 
 ## Application signing and release integrity
 

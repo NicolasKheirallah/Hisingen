@@ -78,9 +78,9 @@ Sensitive authentication material that must survive application restarts belongs
 
 This includes provider session material and sensitive custom Volvo developer configuration where applicable.
 
-- Fetched from the provider (Polestar's `DtlInternetService`/`GetLastKnownLocation`, Volvo's `/location/v1/vehicles/{vin}/location`) only when the "Vehicle Location" feature is enabled.
+- Fetched from the provider (Polestar's `DtlInternetService`/`GetLastKnownLocation`, Volvo's `/location/v1/vehicles/{vin}/location`) only when the "Vehicle Location" feature is enabled, which it is by default. Vehicle Weather can also fetch the position; see [below](#vehicle-weather-can-also-obtain-location).
 - Sent to Apple's `CLGeocoder` (reverse geocoding) only when that same feature is on; this is an Apple system framework call, not a raw HTTP request Hisingen constructs, and Apple's own privacy handling for `CLGeocoder` applies.
-- Sent to Open-Meteo, unauthenticated, only when "Vehicle Weather" is separately enabled; this is an explicit **HTTPS** request Hisingen constructs (`api.open-meteo.com/v1/forecast` and `air-quality-api.open-meteo.com/v1/air-quality`, no API key, coordinates as query parameters).
+- Sent to Open-Meteo, unauthenticated, only while "Vehicle Weather" is enabled, which it is by default; this is an explicit **HTTPS** request Hisingen constructs (`api.open-meteo.com/v1/forecast` and `air-quality-api.open-meteo.com/v1/air-quality`, no API key, coordinates rounded to two decimals as query parameters).
 - Never sent anywhere else. Precise coordinates for *saved charging locations* (as opposed to the vehicle's current position) are explicitly discarded before they ever reach the domain model; Hisingen keeps the schedule's time/weekday/active fields but drops the location and any alias/name attached to it.
 - Never written to the on-disk telemetry cache: `VehicleState.cacheableCopy` (`Domain/VehicleState.swift`) builds its persisted copy by calling `VehicleState`'s memberwise initializer with only a specific subset of fields passed explicitly; every field it *doesn't* pass (including `location` and `exteriorStatus`) falls back to that initializer's default value, which is `nil`/empty for all of them. So the current vehicle position never reaches disk, full stop, regardless of feature toggles.
 
@@ -542,7 +542,7 @@ Changes should preserve the following invariants:
 3. No Hisingen-operated backend receives user vehicle telemetry.
 4. Current `VehicleState.location` is not included in the cached snapshot.
 5. Historical location storage is documented wherever telemetry or charging history stores it.
-6. Third-party coordinate processing is opt-in through the relevant feature.
+6. Third-party coordinate processing stops when the relevant feature is turned off. Vehicle Location and Vehicle Weather are on by default.
 7. Vehicle Weather is treated as location-sensitive even if Vehicle Location display is disabled.
 8. New `VehicleState` fields receive a persistence/privacy review before being added to `cacheableCopy`.
 9. Public logs, fixtures, screenshots, and documentation use sanitized data.

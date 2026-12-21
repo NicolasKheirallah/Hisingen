@@ -49,15 +49,15 @@ C4Context
 | PCCS / Chronos | `api.pccs-prod.plstr.io:443` | Target SOC, amp limit, remote command invocation | No: required for Polestar charging/remote features |
 | Volvo ID | `volvoid.eu.volvocars.com` | OAuth2 PKCE login and token refresh | No: required for Volvo |
 | Volvo Connected Vehicle / Energy / Location API | `api.volvocars.com` | All Volvo telemetry and remote commands | No: required for Volvo |
-| Apple CoreLocation (`CLGeocoder`) | Apple-operated | Reverse-geocode vehicle coordinates into a street address | **Yes**: only when "Vehicle Location" is enabled |
-| Open-Meteo | `api.open-meteo.com` | Weather at the vehicle's parked location | **Yes**: only when "Vehicle Weather" is enabled |
+| Apple CoreLocation (`CLGeocoder`) | Apple-operated | Reverse-geocode vehicle coordinates into a street address | **No**: on by default; stops when "Vehicle Location" is turned off |
+| Open-Meteo | `api.open-meteo.com` | Weather at the vehicle's parked location | **No**: on by default; stops when "Vehicle Weather" is turned off |
 | NexBlue, Easee, Zaptec | `api.nexblue.com`, `api.easee.com`, `api.zaptec.com` | Direct home-charger status, commands and session import | **Yes**: only when that charger is paired directly |
 | Home Assistant | The address the reader enters, on the local network | Home-charger status, commands, plans and session import | **Yes**: only when Home Assistant is connected |
 | Tibber | `api.tibber.com` (HTTPS and `wss`) | 15-minute prices, consumption, production and live house power | **Yes**: only when a Tibber home is connected |
 | Perific (Enegic) | `api.enegic.com` | House-meter readings | **Yes**: only when a Perific meter is connected |
 | Elpriset just nu.se | `www.elprisetjustnu.se` | Swedish spot prices for the Charging Planner | **Yes**: only when Swedish spot prices are used |
 | Electricity Maps | `api.electricitymap.org` | Live grid carbon line for Swedish price zones | **Yes**: only when a token is saved |
-| GitHub Pages + Releases | `nicolaskheirallah.github.io/Hisingen/updates/appcast.xml` and GitHub release assets | Signed Sparkle feed and release notes (Pages) and the update archive (release asset) | **Yes**: only when "Update Checks" is enabled |
+| GitHub Pages + Releases | `nicolaskheirallah.github.io/Hisingen/updates/appcast.xml` and GitHub release assets | Signed Sparkle feed and release notes (Pages) and the update archive (release asset) | **No**: on by default; stops when "Update Checks" is turned off |
 | GitHub Pages | `nicolaskheirallah.github.io/Hisingen/oauth-callback.html` | Static bridge page: Volvo requires an `http(s)` redirect URI, so this page forwards the OAuth callback query string to Hisingen's `hisingen://` URL scheme. It never sees or stores anything; see [api/authentication.md](../api/authentication.md#volvo-oauth2-pkce-with-a-redirect-uri-bridge). | No: required for Volvo sign-in |
 | macOS Keychain | Local | Credential/token storage | No |
 | Notification Center | Local | Charging/warning/security notifications | **Yes**: gated by the Notifications feature and OS permission |

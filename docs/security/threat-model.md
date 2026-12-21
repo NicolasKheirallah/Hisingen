@@ -13,7 +13,7 @@ A lightweight, practical pass, not a compliance exercise. Scope: the Hisingen ma
 | Tibber token | Keychain | Reads prices, consumption and production for the home, and live house power with a Pulse |
 | Home Assistant long-lived token | Keychain | Access to the reader's Home Assistant, which can reach more than the charger |
 | Electricity Maps key | Keychain | Low impact: a free token for a public carbon figure |
-| Vehicle location | In-memory, `UserDefaults` cache (stripped in the cached copy; see below), opt-in third-party calls | Physical safety/privacy implication if disclosed |
+| Vehicle location | In-memory, `UserDefaults` cache (stripped in the cached copy; see below), third-party calls that are on by default | Physical safety/privacy implication if disclosed |
 | Vehicle state (battery, locks, warnings) | `UserDefaults` cache | Privacy; also security-relevant (lock state) |
 | Remote-command receipts | Bounded per-VIN `UserDefaults` collection, separate from telemetry | Reveals recent command intent and outcome |
 | VIN | Cached state, notification identifiers, logs (never full state) | Identifies a specific physical vehicle |
@@ -54,7 +54,7 @@ Not a meaningful category here; there's no multi-party transaction log to disput
   **Mitigation:** Hisingen asks for consent before it saves an `http` address. After that the token
   is sent as a bearer header and the connection is not upgraded. Use an `https` address. See [overview.md](overview.md#network-transport).
 - **Threat:** vehicle coordinates leak to a third party unexpectedly.
-  **Mitigation:** reverse geocoding (Apple) and weather (Open-Meteo) are both opt-in per feature toggle, and Hisingen's own FAQ discloses this directly to the user rather than burying it.
+  **Mitigation:** reverse geocoding (Apple) and weather (Open-Meteo) each have a feature toggle, and coordinates sent to Open-Meteo are rounded to two decimals. Both toggles are on by default, so a user who has not reviewed Settings is sharing coordinates. The Vehicle Weather row in Settings, the README and the [privacy policy](../../PRIVACY.md) disclose the Open-Meteo request.
 - **Threat:** logs capture a token or full vehicle payload.
   **Mitigation:** convention-based, not tooling-enforced; see [security/overview.md](overview.md#logs).
 

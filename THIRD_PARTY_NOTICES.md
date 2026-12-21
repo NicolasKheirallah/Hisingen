@@ -156,17 +156,17 @@ under the Apache License 2.0 (checked against each package's `LICENSE` file on 2
 |---|---|
 | [grpc/grpc-swift-2](https://github.com/grpc/grpc-swift-2) | 2.4.4 |
 | [grpc/grpc-swift-nio-transport](https://github.com/grpc/grpc-swift-nio-transport) | 2.13.3 |
-| [apple/swift-nio](https://github.com/apple/swift-nio) | 2.105.3 |
+| [apple/swift-nio](https://github.com/apple/swift-nio) | 2.106.0 |
 | [apple/swift-nio-extras](https://github.com/apple/swift-nio-extras) | 1.35.2 |
 | [apple/swift-nio-http2](https://github.com/apple/swift-nio-http2) | 1.46.1 |
-| [apple/swift-nio-ssl](https://github.com/apple/swift-nio-ssl) | 2.37.8 |
+| [apple/swift-nio-ssl](https://github.com/apple/swift-nio-ssl) | 2.38.1 |
 | [apple/swift-nio-transport-services](https://github.com/apple/swift-nio-transport-services) | 1.28.0 |
 | [apple/swift-certificates](https://github.com/apple/swift-certificates) | 1.21.1 |
 | [apple/swift-crypto](https://github.com/apple/swift-crypto) | 5.0.3 |
 | [apple/swift-asn1](https://github.com/apple/swift-asn1) | 1.7.3 |
 | [apple/swift-http-types](https://github.com/apple/swift-http-types) | 1.8.0 |
 | [apple/swift-http-structured-headers](https://github.com/apple/swift-http-structured-headers) | 1.7.0 |
-| [apple/swift-log](https://github.com/apple/swift-log) | 1.17.2 |
+| [apple/swift-log](https://github.com/apple/swift-log) | 1.18.0 |
 | [apple/swift-algorithms](https://github.com/apple/swift-algorithms) | 1.2.1 |
 | [apple/swift-async-algorithms](https://github.com/apple/swift-async-algorithms) | 1.1.7 |
 | [apple/swift-atomics](https://github.com/apple/swift-atomics) | 1.3.1 |

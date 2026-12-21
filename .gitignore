@@ -2,6 +2,7 @@
 releases/
 .swiftpm/
 docs/*
+!docs/card-reference.md
 !docs/help.md
 !docs/install.md
 !docs/product-tour.md
