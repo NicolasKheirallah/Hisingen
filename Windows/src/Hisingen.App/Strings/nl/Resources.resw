@@ -5407,7 +5407,7 @@
     <value>Gesloten</value>
   </data>
   <data name="NowOpeningAjar" xml:space="preserve">
-    <value>Ajar</value>
+    <value>Op een kier</value>
   </data>
   <data name="NowTyreITpmsNote" xml:space="preserve">
     <value>De indirecte TPMS van dit voertuig meldt een waarschuwingsniveau per band, geen exacte drukmeting.</value>

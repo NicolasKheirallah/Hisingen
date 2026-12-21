@@ -113,6 +113,8 @@ class Plan:
     commands: list[str] = field(default_factory=list)
     message: str | None = None
     updated_at: datetime | None = None
+    stopping: bool = False
+    running_until: datetime | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -125,6 +127,7 @@ class Plan:
             "rate_kw": self.rate_kw, "phase": self.phase, "warnings": self.warnings, "windows": self.windows,
             "remaining_kwh": self.remaining_kwh, "expected_finish": _iso(self.expected_finish),
             "estimated_cost": self.estimated_cost, "last_command": self.last_command,
+            "stopping": self.stopping, "running_until": _iso(self.running_until),
             "commands": self.commands, "message": self.message, "updated_at": _iso(self.updated_at),
         }
 
@@ -145,6 +148,7 @@ class Plan:
             estimated_cost=data.get("estimated_cost"), last_command=data.get("last_command"),
             commands=list(data.get("commands", [])), message=data.get("message"),
             updated_at=_parse(data.get("updated_at")),
+            stopping=bool(data.get("stopping", False)), running_until=_parse(data.get("running_until")),
         )
 
     def attributes(self, currency: str | None, price_source: str | None) -> dict[str, Any]:
@@ -261,34 +265,54 @@ def step(
     if plan.phase in TERMINAL_PHASES:
         return result
 
-    _update_delivered(plan, snapshot)
-    _confirm_last_command(plan, snapshot)
+    trusted = snapshot.available and snapshot.is_fresh(now) and snapshot.status != STATUS_ERROR
+    if trusted:
+        _update_delivered(plan, snapshot)
+        _confirm_last_command(plan, snapshot)
     remaining = _remaining(plan, battery, now, warnings)
     plan.remaining_kwh = remaining
     plan.updated_at = now
 
-    def finish(phase: str, command_off: bool = False) -> StepResult:
+    def finish(phase: str) -> StepResult:
         plan.phase = phase
         plan.warnings = warnings
         plan.windows = []
         plan.override = False
-        if command_off and snapshot.charging_enabled and _command_allowed(plan, "turn_off", now):
-            _record(plan, "turn_off", now)
-            result.command = "turn_off"
+        plan.running_until = None
+        plan.stopping = False
         result.changed = True
         return result
 
-    if remaining <= ENERGY_DONE_KWH:
-        return finish(PHASE_COMPLETE, command_off=True)
+    if now >= plan.deadline + EXPIRY_GRACE:
+        return finish(PHASE_EXPIRED)
+
+    if plan.stopping or remaining <= ENERGY_DONE_KWH:
+        plan.windows = []
+        plan.running_until = None
+        plan.override = False
+        plan.phase = PHASE_ATTENTION
+        if not trusted:
+            warnings.append("charger_unavailable")
+        else:
+            plan.stopping = True
+            last = plan.last_command
+            pending = last and last.get("kind") == "turn_off" and not last.get("confirmed_at")
+            if not snapshot.charging_enabled and not pending:
+                return finish(PHASE_COMPLETE)
+            warnings.append("command_unconfirmed")
+            if snapshot.charging_enabled and _command_allowed(plan, "turn_off", now):
+                _record(plan, "turn_off", now)
+                result.command = "turn_off"
+        plan.warnings = warnings
+        return _done(plan, before, result)
+
     stopped_by_us = bool(plan.last_command) and plan.last_command.get("kind") == "turn_off"  # type: ignore[union-attr]
-    if snapshot.status == STATUS_FINISHED and remaining > 0.5 and not stopped_by_us:
+    if trusted and snapshot.status == STATUS_FINISHED and remaining > 0.5 and not stopped_by_us:
         # The car stopped at its own battery limit, which is the ceiling a plan never exceeds. When the
         # last thing this plan did was stop the charger, "finished" may just be how it reports that
         # stop, so it is not read as the car being full.
         warnings.append("car_limit_reached")
         return finish(PHASE_COMPLETE)
-    if now >= plan.deadline + EXPIRY_GRACE:
-        return finish(PHASE_EXPIRED)
 
     rate = _rate(plan, snapshot, history_rates or [], now, warnings)
 
@@ -301,7 +325,7 @@ def step(
 
     # Charger readings that cannot be trusted: say so and send nothing. The windows above are still
     # worked out, so a preview and the status sensor stay useful while the charger is offline.
-    if not snapshot.available or not snapshot.is_fresh(now):
+    if not trusted:
         warnings.append("charger_unavailable")
         plan.phase = PHASE_ATTENTION
         plan.message = None
@@ -323,23 +347,21 @@ def step(
         phase = PHASE_SCHEDULED
 
     if snapshot.status == STATUS_UNPLUGGED:
+        plan.running_until = None
         # Nothing to command; the plan waits for the cable.
         plan.phase = PHASE_HOLDING if plan.hold else (PHASE_UNLIKELY if phase == PHASE_UNLIKELY else PHASE_SCHEDULED)
         plan.warnings = warnings
         return _done(plan, before, result)
-    if snapshot.status == STATUS_ERROR:
-        plan.phase = PHASE_ATTENTION
-        warnings.append("charger_unavailable")
-        plan.warnings = warnings
-        return _done(plan, before, result)
-
-    # Do not stop a charge that is running inside the window it was planned for just because a
-    # fresh price list moved the cheapest hours: finish the window, then follow the new plan.
-    if desired == "off" and phase == PHASE_SCHEDULED and snapshot.charging_enabled and any(
-        _parse(window["start"]) <= now < _parse(window["end"])  # type: ignore[operator]
-        for window in previous_windows
-    ):
-        desired = "on"
+    if not snapshot.charging_enabled or plan.hold or plan.override:
+        plan.running_until = None
+    elif phase == PHASE_SCHEDULED:
+        if plan.running_until is None or now >= plan.running_until:
+            plan.running_until = next((
+                end for window in previous_windows
+                if (start := _parse(window["start"])) and (end := _parse(window["end"])) and start <= now < end
+            ), None)
+        if plan.running_until is not None:
+            desired = "on"
 
     # Judged on the command already out, before a retry replaces it: one still unobeyed after the
     # confirmation window, or already retried, is reported as unconfirmed.

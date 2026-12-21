@@ -5407,7 +5407,7 @@
     <value>Lukket</value>
   </data>
   <data name="NowOpeningAjar" xml:space="preserve">
-    <value>Ajar</value>
+    <value>På gløtt</value>
   </data>
   <data name="NowTyreITpmsNote" xml:space="preserve">
     <value>Den indirekte TPMS-en på dette køyretøyet rapporterer eit varslingsnivå per dekk, ikkje ei nøyaktig trykkmåling.</value>

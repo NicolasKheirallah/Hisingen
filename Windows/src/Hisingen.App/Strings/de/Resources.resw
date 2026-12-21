@@ -5407,7 +5407,7 @@
     <value>Geschlossen</value>
   </data>
   <data name="NowOpeningAjar" xml:space="preserve">
-    <value>Ajar</value>
+    <value>Angelehnt</value>
   </data>
   <data name="NowTyreITpmsNote" xml:space="preserve">
     <value>Das indirekte TPMS dieses Fahrzeugs meldet eine Warnstufe pro Reifen, keinen exakten Druckwert.</value>

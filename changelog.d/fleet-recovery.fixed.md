@@ -1,0 +1,1 @@
+- **Erasing all vehicles now removes local recovery copies.** Hisingen keeps your exported files and reports a failure if it cannot clear a recovery copy.
