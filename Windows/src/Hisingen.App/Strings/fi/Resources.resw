@@ -5407,7 +5407,7 @@
     <value>Suljettu</value>
   </data>
   <data name="NowOpeningAjar" xml:space="preserve">
-    <value>Ajar</value>
+    <value>Raollaan</value>
   </data>
   <data name="NowTyreITpmsNote" xml:space="preserve">
     <value>Tämän ajoneuvon epäsuora TPMS raportoi varoitustason renkaitta kohden, eikä tarkkaa painelukemaa.</value>

@@ -2,6 +2,19 @@ import SwiftUI
 @testable import HisingenDomain
 @testable import HisingenSupport
 
+extension OpeningReading {
+    var announcedState: String {
+        switch state {
+        case .closed: L10n.text("Closed")
+        case .open: L10n.text("Open")
+        case .ajar: L10n.text("Ajar")
+        case .unknown: L10n.text("Unknown")
+        }
+    }
+
+    var announcement: String { "\(opening.displayName): \(announcedState)" }
+}
+
 struct OpeningChipView: View {
     let reading: OpeningReading
     var isHighlighted: Bool = false
@@ -31,6 +44,7 @@ struct OpeningChipView: View {
     }
 
     private var symbol: String {
+        if reading.state == .unknown { return "questionmark.circle" }
         switch reading.opening {
         case .frontLeftDoor, .rearLeftDoor: return isOpen ? "door.left.hand.open" : "door.left.hand.closed"
         case .frontRightDoor, .rearRightDoor: return isOpen ? "door.right.hand.open" : "door.right.hand.closed"
@@ -73,7 +87,7 @@ struct OpeningChipView: View {
 
     private var statusDot: some View {
         Circle()
-            .fill(isOpen ? HisingenTheme.semanticWarning : HisingenTheme.semanticGood)
+            .fill(reading.state == .unknown ? HisingenTheme.inkMuted : (isOpen ? HisingenTheme.semanticWarning : HisingenTheme.semanticGood))
             .frame(width: 5, height: 5)
     }
 
@@ -104,7 +118,7 @@ struct OpeningChipView: View {
             onHoverChange?(hovered)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(reading.opening.displayName): \(isOpen ? L10n.text("Open") : L10n.text("Closed"))")
+        .accessibilityLabel(reading.announcement)
     }
 }
 
@@ -151,7 +165,7 @@ struct DoorsAndOpeningsCardView: View {
                         )
                         .contentTransition(reduceMotion ? .identity : .numericText())
                         .transition(pillTransition)
-                    } else if let isLocked {
+                    } else if let isLocked, !ext.openings.isEmpty, ext.openings.allSatisfy({ $0.state == .closed }) {
                         Pill(
                             text: isLocked ? L10n.text("All Closed & Locked") : L10n.text("All Closed"),
                             color: isLocked ? HisingenTheme.semanticGood : HisingenTheme.inkMuted,

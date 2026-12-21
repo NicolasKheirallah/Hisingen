@@ -5407,7 +5407,7 @@
     <value>닫힘</value>
   </data>
   <data name="NowOpeningAjar" xml:space="preserve">
-    <value>Ajar</value>
+    <value>살짝 열림</value>
   </data>
   <data name="NowTyreITpmsNote" xml:space="preserve">
     <value>이 차량의 간접 TPMS는 정확한 공기압 측정값이 아닌 타이어별 경고 수준을 보고합니다.</value>

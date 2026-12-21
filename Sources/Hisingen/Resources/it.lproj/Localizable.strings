@@ -4574,3 +4574,6 @@
 "The entry could not be deleted." = "Impossibile eliminare la voce.";
 "Most solar" = "Massimo apporto solare";
 "Costs assume grid power. Solar coverage excludes other household loads." = "Il costo presuppone energia dalla rete. La copertura solare esclude gli altri consumi domestici.";
+"Ajar" = "Socchiuso";
+"The image could not be copied." = "Impossibile copiare l’immagine.";
+"The image could not be opened." = "Impossibile aprire l’immagine.";

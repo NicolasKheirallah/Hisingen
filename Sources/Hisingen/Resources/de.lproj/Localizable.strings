@@ -4584,3 +4584,6 @@
 "The entry could not be deleted." = "Der Eintrag konnte nicht gelöscht werden.";
 "Most solar" = "Meiste Solarenergie";
 "Costs assume grid power. Solar coverage excludes other household loads." = "Die Kosten basieren auf Netzstrom. Der Solaranteil berücksichtigt keinen weiteren Verbrauch im Haushalt.";
+"Ajar" = "Angelehnt";
+"The image could not be copied." = "Das Bild konnte nicht kopiert werden.";
+"The image could not be opened." = "Das Bild konnte nicht geöffnet werden.";
