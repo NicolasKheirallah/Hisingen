@@ -1,0 +1,1 @@
+- **Polestar discovery tests use distinct vehicles again.** The Windows test fixtures now give each car a separate synthetic VIN so discovery can verify the full list.

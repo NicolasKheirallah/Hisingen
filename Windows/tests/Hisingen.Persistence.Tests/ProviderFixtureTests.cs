@@ -51,7 +51,7 @@ public sealed class ProviderFixtureTests
     private const string Account = "fixture-account";
     private const string Vin = "YSMTEST0000000001";
     private const string ConsumerVin = "LP5SVSEDEKML000001";
-    private const string PortalOnlyVin = "YSMTEST0000000001";
+    private const string PortalOnlyVin = "YSMTEST0000000002";
     private static readonly DateTimeOffset Now = new(2026, 8, 15, 10, 0, 0, TimeSpan.Zero);
     private static readonly TripHistoryScope VehicleScope = new(PolestarProvider.ProviderName, Account, Vin);
 

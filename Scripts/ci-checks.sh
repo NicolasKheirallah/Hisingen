@@ -23,16 +23,18 @@ macos_prepare() {
 }
 
 macos_test() {
-    # Cross-arch legs (x86_64 on an arm64 runner) build for the target arch and run the
-    # test binary under Rosetta. Native legs pass no --arch.
-    ci_target_arch_args=""
+    set --
     case "${HISINGEN_CI_TARGET_ARCH:-}" in
-        arm64|x86_64) ci_target_arch_args="--arch $HISINGEN_CI_TARGET_ARCH" ;;
+        arm64|x86_64) set -- --arch "$HISINGEN_CI_TARGET_ARCH" ;;
     esac
-    # shellcheck disable=SC2086 # arch args are zero or two fixed words
-    sh Scripts/test.sh $ci_target_arch_args --force-resolved-versions --enable-code-coverage -Xswiftc -warnings-as-errors --skip Live --no-parallel 2>&1 | tee "$output/build-and-test.log"
-    # shellcheck disable=SC2086 # same fixed arch words as above
-    coverage_path=$(swift test $ci_target_arch_args --show-codecov-path)
+    # SwiftPM's host helper cannot load an Intel bundle into an arm64 process.
+    if [ "${HISINGEN_CI_TARGET_ARCH:-}" = x86_64 ] && [ "$(uname -m)" = arm64 ]; then
+        xcrun clang -arch x86_64 -mmacosx-version-min=15.0 Scripts/swift-testing-runner.c -o "$output/intel-runner"
+        printf '%s\n' '{"schemaVersion":"1.0.0","testRunner":{"path":"intel-runner"}}' > "$output/intel-toolset.json"
+        set -- "$@" --toolset "$output/intel-toolset.json"
+    fi
+    sh Scripts/test.sh "$@" --force-resolved-versions --enable-code-coverage -Xswiftc -warnings-as-errors --skip Live --no-parallel 2>&1 | tee "$output/build-and-test.log"
+    coverage_path=$(swift test "$@" --show-codecov-path)
     python3 Scripts/ci-summary.py coverage "$coverage_path" "$output"
     sh Scripts/validate-release.sh --source
     node Scripts/verify-updater.mjs configuration

@@ -278,20 +278,35 @@ class RuntimeSmokeTests(unittest.TestCase):
             self.assertEqual(self.hass.switch_commands(), ["turn_on"])
         run(scenario())
 
-    def test_preview_updates_charger_mapping_without_keeping_a_plan_or_sending_a_command(self):
+    def test_preview_does_not_register_a_charger_or_send_a_command(self):
         async def scenario():
             self.hass.set_charger("connected")
             runtime = await self.start()
             data = plan_data()
             response = await runtime._svc_preview(Call(data))
             self.assertTrue(response["attributes"]["windows"])
-            self.assertEqual(runtime.chargers["NX1"]["entities"], data["charger"])
-
-            data["charger"]["power"] = "sensor.replacement_power"
-            await runtime._svc_preview(Call(data))
-            self.assertEqual(runtime.chargers["NX1"]["entities"]["power"], "sensor.replacement_power")
+            self.assertNotIn("NX1", runtime.chargers)
+            self.assertNotIn("NX1", runtime._listeners)
             self.assertNotIn("NX1", runtime.plans)
             self.assertEqual(self.hass.switch_commands(), [])
+        run(scenario())
+
+    def test_preview_and_invalid_submit_preserve_live_mapping_and_listener(self):
+        async def scenario():
+            self.hass.set_charger("connected")
+            runtime = await self.start()
+            await runtime._svc_submit(Call(plan_data()))
+            listener = runtime._listeners["NX1"]
+            plan = runtime.plans["NX1"]
+            data = plan_data()
+            data["charger"]["switch"] = "switch.replacement"
+            await runtime._svc_preview(Call(data))
+            data["target"] = {"type": "reach_percent", "value": 80.0}
+            with self.assertRaises(ServiceValidationError):
+                await runtime._svc_submit(Call(data))
+            self.assertEqual(runtime.chargers["NX1"]["entities"], plan_data()["charger"])
+            self.assertIs(runtime._listeners["NX1"], listener)
+            self.assertIs(runtime.plans["NX1"], plan)
         run(scenario())
 
     def test_a_percentage_plan_without_a_fresh_battery_sensor_is_refused(self):
@@ -346,6 +361,33 @@ class RuntimeSmokeTests(unittest.TestCase):
                 Clock.now = T0 + timedelta(minutes=minute)
                 await runtime._evaluate("NX1")
             self.assertEqual(self.hass.delayed_saves, settled)
+        run(scenario())
+
+    def test_failed_stop_is_retried_after_restart_until_confirmed(self):
+        async def scenario():
+            self.hass.set_charger("charging", power=7.2)
+            runtime = await self.start()
+            await runtime._svc_submit(Call(plan_data(target=7.2)))
+            Clock.now = T0 + timedelta(minutes=60)
+            self.hass.set_charger("charging", power=7.2, energy=7.3)
+            original = runtime_module.SERVICE_TIMEOUT
+            try:
+                runtime_module.SERVICE_TIMEOUT = 0.05
+                self.hass.hang_switch = True
+                await runtime._evaluate("NX1")
+            finally:
+                runtime_module.SERVICE_TIMEOUT = original
+                self.hass.hang_switch = False
+            self.assertIn("command_unconfirmed", runtime.plans["NX1"].warnings)
+            Clock.now = T0 + timedelta(minutes=65)
+            self.hass.set_charger("charging", power=7.2, energy=7.9)
+            restarted = await self.start()
+            await restarted._evaluate("NX1")
+            self.assertEqual(self.hass.switch_commands(), ["turn_off", "turn_off"])
+            Clock.now = T0 + timedelta(minutes=66)
+            self.hass.set_charger("connected", energy=7.9)
+            await restarted._evaluate("NX1")
+            self.assertEqual(restarted.plans["NX1"].phase, "complete")
         run(scenario())
 
     def test_a_switch_call_that_never_answers_times_out_and_frees_the_charger(self):

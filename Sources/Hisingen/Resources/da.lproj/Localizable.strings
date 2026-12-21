@@ -4581,3 +4581,6 @@
 "The entry could not be deleted." = "Posten kunne ikke slettes.";
 "Most solar" = "Mest solenergi";
 "Costs assume grid power. Solar coverage excludes other household loads." = "Prisen er beregnet med strøm fra nettet. Solandelen ser bort fra andet forbrug i hjemmet.";
+"Ajar" = "På klem";
+"The image could not be copied." = "Billedet kunne ikke kopieres.";
+"The image could not be opened." = "Billedet kunne ikke åbnes.";
