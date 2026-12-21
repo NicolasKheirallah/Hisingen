@@ -48,6 +48,8 @@ extension PreferencesStore {
     /// Independent content zoom inside the dropdown; decoupled from the window size so
     /// a larger panel can show more content rather than the same content enlarged.
     var contentDensity: ContentDensity { get { ContentDensity(rawValue: d.string(forKey: "content_density") ?? "") ?? .standard } set { d.set(newValue.rawValue, forKey: "content_density") } }
+    static let textSizeKey = "text_size"
+    var textSize: TextSize { get { TextSize(rawValue: d.integer(forKey: Self.textSizeKey)) ?? .standard } set { d.set(newValue.rawValue, forKey: Self.textSizeKey) } }
     /// When on, the dropdown uses the independent width/height overrides below instead
     /// of the selected PanelSize preset's dimensions (the preset stays remembered).
     var customPanelSizeEnabled: Bool { get { d.bool(forKey: "custom_panel_size_enabled") } set { d.set(newValue, forKey: "custom_panel_size_enabled") } }

@@ -24,14 +24,21 @@ signing-setup)
 build)
     : "${TAG:?}" "${IDENTITY:?}" "${VOLVO_CLIENT_ID:?}" "${VOLVO_CLIENT_SECRET:?}" "${VOLVO_VCC_API_KEY:?}" "${SPARKLE_PUBLIC_ED_KEY:?}"
     python3 Scripts/release-support.py validate "$TAG"
-    NOTARIZE=never REQUIRE_SPARKLE_UPDATER=true make app-universal OUTPUT_DIR=. IDENTITY="$IDENTITY" SWIFT_FLAGS=--force-resolved-versions
+    profile=""
+    if [ -n "${MACOS_PROVISIONING_PROFILE:-}" ]; then
+        profile="${RUNNER_TEMP:?}/hisingen.provisionprofile"
+        printf '%s' "$MACOS_PROVISIONING_PROFILE" | base64 --decode > "$profile"
+    fi
+    NOTARIZE=never REQUIRE_SPARKLE_UPDATER=true make app-universal OUTPUT_DIR=. IDENTITY="$IDENTITY" \
+        PROVISIONING_PROFILE="$profile" SWIFT_FLAGS=--force-resolved-versions
     lipo Hisingen.app/Contents/MacOS/Hisingen -verify_arch arm64 x86_64
     codesign --verify --deep --strict --verbose=2 Hisingen.app
     ditto -c -k --keepParent Hisingen.app signed-app.zip
     python3 Scripts/release-support.py manifest signed-checkpoint.json "$TAG" signed-app.zip
     ;;
 signing-cleanup)
-    rm -f "${RUNNER_TEMP:?}/hisingen-signing.p12" "$RUNNER_TEMP/hisingen-sparkle-private.key"
+    rm -f "${RUNNER_TEMP:?}/hisingen-signing.p12" "$RUNNER_TEMP/hisingen-sparkle-private.key" \
+        "$RUNNER_TEMP/hisingen.provisionprofile"
     security delete-keychain "$RUNNER_TEMP/hisingen-signing.keychain-db" 2>/dev/null || true
     ;;
 *) echo "Unknown release build phase: $stage" >&2; exit 2 ;;

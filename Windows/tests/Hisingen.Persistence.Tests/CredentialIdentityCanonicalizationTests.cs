@@ -19,6 +19,7 @@ public sealed class CredentialIdentityCanonicalizationTests
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.Windows)]
     public void DpapiFilenamesKeepCaseDistinctAccountsAndReadLegacyFiles()
     {
         var directory = Path.Combine(

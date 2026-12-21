@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 T0 = datetime(2026, 11, 16, 18, 0, tzinfo=timezone.utc)
 
@@ -363,6 +363,35 @@ class RuntimeSmokeTests(unittest.TestCase):
             self.assertEqual(self.hass.delayed_saves, settled)
         run(scenario())
 
+    def test_active_plan_idle_ticks_do_not_rewrite_the_store(self):
+        async def scenario():
+            self.hass.set_charger("connected")
+            # Put the cheap window 3 hours in the future so the plan sits in `scheduled`
+            # waiting for its window; updated_at still advances each tick and must not save.
+            self.hass.tibber_prices = [
+                (T0 + timedelta(hours=h), 2.0 if h < 3 else 0.1)
+                for h in range(12)
+            ]
+            runtime = await self.start()
+            await runtime._svc_submit(Call(plan_data()))
+            await runtime._evaluate("NX1")
+            settled = self.hass.delayed_saves
+            for minute in range(1, 6):
+                Clock.now = T0 + timedelta(minutes=minute)
+                await runtime._evaluate("NX1")
+            self.assertEqual(self.hass.delayed_saves, settled)
+        run(scenario())
+
+    def test_far_future_deadline_is_rejected(self):
+        async def scenario():
+            self.hass.set_charger("connected")
+            runtime = await self.start()
+            bad = plan_data()
+            bad["deadline"] = (T0 + timedelta(days=30)).isoformat()
+            with self.assertRaises(runtime_module.ServiceValidationError):
+                await runtime._svc_submit(Call(bad))
+        run(scenario())
+
     def test_failed_stop_is_retried_after_restart_until_confirmed(self):
         async def scenario():
             self.hass.set_charger("charging", power=7.2)
@@ -414,6 +443,98 @@ class RuntimeSmokeTests(unittest.TestCase):
             self.assertIn("tick", self.hass.unsubscribed)
             self.assertIn("state", self.hass.unsubscribed)
             self.assertIn("NX1", self.hass.persisted["chargers"])
+        run(scenario())
+
+
+class SolarRuntimeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        Clock.now = T0
+        self.hass = FakeHass()
+        self.hass.tibber_prices = cheap_now()
+        self.hass.services.has_service = lambda domain, name: domain in ("tibber", "easee")
+
+    def grid(self, watts: float) -> None:
+        self.hass.states_table["sensor.grid"] = FakeState(str(watts / 1000), {"unit_of_measurement": "kW"}, Clock.now)
+
+    def limits(self) -> list[int]:
+        return [data["current"] for domain, _, data in self.hass.calls if domain == "easee"]
+
+    async def start(self) -> runtime_module.Runtime:
+        runtime = runtime_module.Runtime(self.hass)
+        await runtime.async_start()
+        return runtime
+
+    async def paired(self) -> runtime_module.Runtime:
+        self.hass.set_charger("connected")
+        self.grid(-6000)
+        runtime = await self.start()
+        await runtime._svc_register(Call({"charger_id": "NX1", "charger": plan_data()["charger"]}))
+        return runtime
+
+    solar_data = {"charger_id": "NX1", "grid_power": "sensor.grid", "limiter": {"type": "easee", "target": "EH1"},
+                  "start_after_s": 0}
+
+    def test_follows_the_surplus_and_survives_a_restart(self):
+        async def scenario():
+            runtime = await self.paired()
+            answer = await runtime._svc_start_solar(Call(self.solar_data))
+            self.assertEqual(answer, {"state": "charging", "limit_a": 8})
+            self.assertEqual(self.hass.calls[-1], ("easee", "set_charger_dynamic_limit", {"charger_id": "EH1", "current": 8}))
+            self.assertEqual(self.hass.published["sensor.hisingen_home_charging_solar_nx1"][0], "charging")
+            second = await self.start()
+            Clock.now = T0 + timedelta(minutes=2)
+            self.hass.set_charger("charging", power=5.5)
+            self.grid(-2000)
+            await second._evaluate("NX1")
+            self.assertEqual(self.limits(), [8, 10])
+        run(scenario())
+
+    def test_a_plan_takes_the_charger_and_its_full_current(self):
+        async def scenario():
+            runtime = await self.paired()
+            await runtime._svc_start_solar(Call(self.solar_data))
+            Clock.now = T0 + timedelta(minutes=2)
+            self.hass.set_charger("charging", power=5.5)
+            self.grid(0)
+            await runtime._svc_submit(Call(plan_data()))
+            self.assertEqual(self.limits(), [8, 16])
+            self.assertEqual(self.hass.published["sensor.hisingen_home_charging_solar_nx1"][0], "plan_running")
+        run(scenario())
+
+    def test_stopping_gives_the_limit_back_and_forgets_the_setup(self):
+        async def scenario():
+            runtime = await self.paired()
+            await runtime._svc_start_solar(Call(self.solar_data))
+            self.assertEqual(await runtime._svc_stop_solar(Call({"charger_id": "NX1"})), {"state": "off"})
+            self.assertEqual(self.limits(), [8, 16])
+            self.assertEqual(self.hass.persisted["solar"], {})
+        run(scenario())
+
+    def test_a_refused_command_is_tried_again_and_blocks_stopping(self):
+        async def scenario():
+            runtime = await self.paired()
+            await runtime._svc_start_solar(Call(self.solar_data))
+
+            async def refuse(*_: Any, **__: Any) -> None:
+                raise RuntimeError("offline")
+
+            self.hass.services.async_call = refuse
+            with self.assertRaises(ServiceValidationError):
+                await runtime._svc_stop_solar(Call({"charger_id": "NX1"}))
+            self.assertIn("NX1", runtime.solar)
+            self.assertEqual(runtime.solar["NX1"][1].limit_a, 8)
+        run(scenario())
+
+    def test_refuses_a_setup_it_cannot_run(self):
+        async def scenario():
+            runtime = await self.paired()
+            for changes in ({"charger_id": "other"}, {"grid_power": "sensor.missing"}, {"phases": 2}):
+                with self.assertRaises(ServiceValidationError):
+                    await runtime._svc_start_solar(Call({**self.solar_data, **changes}))
+            self.hass.services.has_service = lambda domain, name: False
+            with self.assertRaises(ServiceValidationError):
+                await runtime._svc_start_solar(Call(self.solar_data))
+            self.assertEqual(runtime.solar, {})
         run(scenario())
 
 

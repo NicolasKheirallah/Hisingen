@@ -337,8 +337,17 @@ public static class PdfTextDocument
         var codepoints = text.EnumerateRunes().Select(rune => rune.Value).Distinct().ToArray();
         ParsedFont? best = null;
         var bestMissing = int.MaxValue;
-        var fontsDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
-        foreach (var (file, face) in FontCandidates)
+        var fontsDirectory = OperatingSystem.IsMacOS()
+            ? "/System/Library/Fonts/Supplemental"
+            : Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+        if (string.IsNullOrEmpty(fontsDirectory))
+        {
+            return null;
+        }
+        (string File, int Face)[] candidates = OperatingSystem.IsMacOS()
+            ? [("Arial.ttf", 0), ("Arial Unicode.ttf", 0)]
+            : FontCandidates;
+        foreach (var (file, face) in candidates)
         {
             var key = file + "#" + face.ToString(CultureInfo.InvariantCulture);
             if (!parsedFonts.TryGetValue(key, out var parsed))

@@ -168,10 +168,10 @@ struct SolarForecastLine: View {
         let ticks = PriceOutlook.timeTicks(from: domainStart, to: domainEnd, hourCount: hourCount, calendar: calendar)
         let inset = min(5 * 60, SolarForecastPoint.interval / 6)
         return Chart {
-            if let plan {
+            ForEach(plan?.chargingWindows.filter { $0.start < domainEnd } ?? [], id: \.start) { window in
                 RectangleMark(
-                    xStart: .value("Window start", max(plan.start, domainStart)),
-                    xEnd: .value("Window end", min(plan.end, domainEnd)),
+                    xStart: .value("Window start", max(window.start, domainStart)),
+                    xEnd: .value("Window end", min(window.end, domainEnd)),
                     yStart: .value("Floor", axis.domain.lowerBound),
                     yEnd: .value("Ceiling", axis.domain.upperBound)
                 )
@@ -247,8 +247,7 @@ struct SolarForecastLine: View {
     }
 
     private func inPlannedWindow(_ point: SolarForecastPoint) -> Bool {
-        guard let plan else { return false }
-        return point.start < plan.end && point.end > plan.start
+        plan?.chargingWindows.contains { point.start < $0.end && point.end > $0.start } ?? false
     }
 
     private var legend: some View {
@@ -275,7 +274,7 @@ struct SolarForecastLine: View {
     /// when it rounds to at least 1%. It never moves the window: the plan is chosen on price.
     @ViewBuilder
     private var coverageLine: some View {
-        if let array, let plan, let chargerKw,
+        if let array, let plan, plan.chargingWindows.count == 1, let chargerKw,
            let fraction = SolarCoverage.fraction(
                forecast: forecast, array: array,
                window: DateInterval(start: plan.start, end: max(plan.end, plan.start.addingTimeInterval(1))),

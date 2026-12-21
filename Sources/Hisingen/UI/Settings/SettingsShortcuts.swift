@@ -12,7 +12,7 @@ extension SettingsDestination {
             [L10n.text("First reading")]
         case .panel:
             [L10n.text("Panel auto-close"), L10n.text("Floating Charging Panel"),
-             L10n.text("Panel Size"), L10n.text("Content Density")]
+             L10n.text("Panel Size"), L10n.text("Text Size"), L10n.text("Content Density")]
         case .general:
             [L10n.text("Language"), L10n.text("Time Format"), L10n.text("Distance unit"),
              L10n.text("Temperature unit"), L10n.text("Tyre pressure unit"), L10n.text("Fuel volume unit"),

@@ -47,6 +47,10 @@ enum HistoryRowDecoder {
         static let warningEvent = """
             id, vin, warning, first_seen, cleared_at
             """
+        static let loggedTrip = """
+            id, vin, started_at, ended_at, distance_km, start_odometer_km, end_odometer_km,
+            average_consumption, start_latitude, start_longitude, end_latitude, end_longitude, source
+            """
         static let telemetry = """
             id, vin, timestamp, odometer_km, trip_manual_km, trip_auto_km, avg_consumption,
             ambient_temp_c, latitude, longitude, avg_consumption_unit
@@ -207,6 +211,22 @@ enum HistoryRowDecoder {
             id: id, vin: vin, timestamp: timestamp,
             interiorCelsius: stmt.columnDouble(at: 3),
             requestedCelsius: stmt.columnDouble(at: 4)
+        )
+    }
+
+    static func loggedTrip(_ stmt: SQLiteStatement) -> LoggedTrip? {
+        guard let id = stmt.columnText(at: 0),
+              let vin = stmt.columnText(at: 1),
+              let startedAt = stmt.columnDate(at: 2),
+              let endedAt = stmt.columnDate(at: 3),
+              let distanceKm = stmt.columnDouble(at: 4) else { return nil }
+        return LoggedTrip(
+            id: id, vin: vin, startedAt: startedAt, endedAt: endedAt, distanceKm: distanceKm,
+            startOdometerKm: stmt.columnDouble(at: 5), endOdometerKm: stmt.columnDouble(at: 6),
+            averageConsumption: stmt.columnDouble(at: 7),
+            startLatitude: stmt.columnDouble(at: 8), startLongitude: stmt.columnDouble(at: 9),
+            endLatitude: stmt.columnDouble(at: 10), endLongitude: stmt.columnDouble(at: 11),
+            source: stmt.columnText(at: 12).flatMap(LoggedTrip.Source.init(rawValue:)) ?? .manual
         )
     }
 

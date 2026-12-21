@@ -73,6 +73,12 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     /// Fires whenever the authorization state changes (settings surfaces listen).
     var onPermissionChanged: ((NotificationPermission) -> Void)?
 
+    /// Builds the sender for alerts that also go to a phone. Tests replace it.
+    lazy var phoneAlertSender: () -> PhoneAlertSender = { [preferences] in
+        PhoneAlertSender(keychain: preferences.keychain,
+                         homeAssistantAddress: HomeChargingStore(defaults: preferences.d, keychain: preferences.keychain).address)
+    }
+
     /// Handler for notification quick actions, set by the app delegate so the notifier never
     /// reaches into command dispatch itself. Receives the action identifier from the tapped
     /// banner; the notification's thread VIN is passed alongside for multi-vehicle safety.

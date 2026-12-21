@@ -38,7 +38,32 @@ struct PerificClient: Sendable {
         }
     }
 
+    /// Reads with a token from an earlier sign-in. Nothing here can renew it, so a refused or ended
+    /// token asks the reader to sign in again.
+    init(session saved: VendorSession, transport: any HomeAssistantTransport,
+         baseURL: URL = PerificClient.endpoint, now: @escaping @Sendable () -> Date = { Date() }) {
+        let lifetime = saved.expiresAt.map { $0.timeIntervalSince(now()) } ?? Self.tokenLifetime
+        session = BearerSession(baseURL: baseURL, transport: transport, now: now,
+                                initialToken: .init(value: saved.token, lifetime: lifetime),
+                                tokenHeader: .init(name: "X-Authorization", prefix: "")) { _ in
+            throw DirectChargerError.unauthorized
+        }
+    }
+
+    /// The token replaces the password in the Keychain.
+    static func openSession(_ credentials: DirectChargerCredentials, transport: any HomeAssistantTransport,
+                            baseURL: URL = PerificClient.endpoint,
+                            now: @Sendable () -> Date) async throws -> VendorSession {
+        let token = try await signIn(credentials, baseURL: baseURL, transport: transport)
+        return VendorSession(username: credentials.username.trimmingCharacters(in: .whitespaces),
+                             token: token.value, expiresAt: now().addingTimeInterval(token.lifetime))
+    }
+
     // MARK: Sign in
+
+    /// Perific's tokens last a year. An answer that leaves the end out is taken at that, and the
+    /// server refuses the token if it ends sooner.
+    static let tokenLifetime: TimeInterval = 365 * 86_400
 
     static func signIn(_ credentials: DirectChargerCredentials, baseURL: URL,
                        transport: any HomeAssistantTransport) async throws -> BearerSession.Token {
@@ -63,8 +88,8 @@ struct PerificClient: Sendable {
         }
         let created = PerificTime.utc(info["Created"] as? String)
         let validTo = PerificTime.utc(info["ValidTo"] as? String)
-        var lifetime = 30.0 * 86_400
-        if let created, let validTo, validTo > created { lifetime = min(validTo.timeIntervalSince(created), 365 * 86_400) }
+        var lifetime = tokenLifetime
+        if let created, let validTo, validTo > created { lifetime = min(validTo.timeIntervalSince(created), tokenLifetime) }
         return BearerSession.Token(value: token, lifetime: max(lifetime, 300))
     }
 
@@ -182,7 +207,15 @@ struct PerificClient: Sendable {
             let points = try await page(meterID: meterID, timeZone: timeZone, from: start, to: end)
             // An empty week after some data is before the meter was registered: nothing older exists.
             if points.isEmpty, !collected.isEmpty { break }
-            collected += points.filter { Int($0.at.timeIntervalSince1970.rounded()) % 3_600 == 0 }
+            // Keep one reading per hour: the first sample at or just after the hour boundary, so a
+            // sample stamped a few seconds late is not silently dropped.
+            var seenHours = Set<Int>()
+            for var point in points.sorted(by: { $0.at < $1.at }) {
+                let seconds = Int(point.at.timeIntervalSince1970.rounded())
+                guard seconds % 3_600 < 120, seenHours.insert(seconds / 3_600).inserted else { continue }
+                point.at = Date(timeIntervalSince1970: Double(seconds / 3600 * 3600))
+                collected.append(point)
+            }
             end = start
         }
         return collected
@@ -208,9 +241,11 @@ struct PerificClient: Sendable {
             if let inner = group["data"] as? [[String: Any]] { return inner }
             return [group]
         }
+        let formatter = PerificTime.makeFormatter(in: timeZone)
         var points: [HouseMeterRegisterPoint] = []
+        points.reserveCapacity(rows.count)
         for row in rows {
-            guard let label = row["ts"] as? String, let at = PerificTime.local(label, in: timeZone),
+            guard let label = row["ts"] as? String, let at = PerificTime.parse(label, using: formatter),
                   let values = row["data"] as? [String: Any],
                   let imported = register(values["hwi"]), let exported = register(values["hwo"]) else { continue }
             points.append(HouseMeterRegisterPoint(at: at, importedKwh: imported, exportedKwh: exported))
@@ -235,27 +270,27 @@ enum PerificTime {
     /// A UTC timestamp such as `2026-11-18T09:00:00.1234567`, with or without the trailing `Z`.
     static func utc(_ text: String?) -> Date? {
         guard let text else { return nil }
-        return parse(text, in: TimeZone(identifier: "UTC")!)
+        return parse(text, using: makeFormatter(in: TimeZone(identifier: "UTC")!))
     }
 
     /// A history label, which is local time in the device's zone with no offset.
     static func local(_ text: String, in zone: TimeZone) -> Date? {
-        parse(text, in: zone)
+        parse(text, using: makeFormatter(in: zone))
     }
 
     /// What `startTime` and `endTime` take: the instant written as UTC, without an offset.
     static func requestString(_ date: Date) -> String {
-        formatter(in: TimeZone(identifier: "UTC")!).string(from: date)
+        makeFormatter(in: TimeZone(identifier: "UTC")!).string(from: date)
     }
 
-    private static func parse(_ text: String, in zone: TimeZone) -> Date? {
+    static func parse(_ text: String, using formatter: DateFormatter) -> Date? {
         var trimmed = text.trimmingCharacters(in: .whitespaces)
         if trimmed.hasSuffix("Z") { trimmed.removeLast() }
         if let dot = trimmed.firstIndex(of: ".") { trimmed = String(trimmed[..<dot]) }
-        return formatter(in: zone).date(from: trimmed)
+        return formatter.date(from: trimmed)
     }
 
-    private static func formatter(in zone: TimeZone) -> DateFormatter {
+    static func makeFormatter(in zone: TimeZone) -> DateFormatter {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = zone

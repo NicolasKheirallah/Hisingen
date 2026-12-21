@@ -86,7 +86,10 @@ extension PreferencesStore {
     /// The planner needs a price series, so the feature switch alone is not enough.
     var europeanSpotZone: EuropeanSpotZone? {
         get { d.string(forKey: "european_spot_zone").flatMap(EuropeanSpotZone.init(rawValue:)) }
-        set { d.set(newValue?.rawValue, forKey: "european_spot_zone") }
+        set {
+            if newValue != europeanSpotZone { d.removeObject(forKey: "planner_entsoe_consent") }
+            d.set(newValue?.rawValue, forKey: "european_spot_zone")
+        }
     }
 
     var advisorySpotZone: EuropeanSpotZone? {
@@ -100,7 +103,7 @@ extension PreferencesStore {
     }
 
     var smartChargingPlannerAvailable: Bool {
-        hasPriceSource && features.contains(.smartChargingPlanner)
+        chargingPlannerReadoutAvailable && (hasPriceSource || plannerAutoStartEnabled)
     }
     /// Fixed rate (the typed-in price per kWh) or automatic (spot price plus provider markup).
     /// Fixed by default so existing installs keep their figures until the user opts in.
@@ -197,12 +200,54 @@ extension PreferencesStore {
     /// The consent that lets the planner send `startChargingOverride` on its own when the
     /// planned window opens and the vehicle is plugged in. Deliberately not transferable
     /// through settings archives and not part of any bulk-enable action.
-    var plannerAutoStartEnabled: Bool { get { d.bool(forKey: "planner_auto_start_enabled") } set { d.set(newValue, forKey: "planner_auto_start_enabled") } }
+    var plannerAutoStartEnabled: Bool {
+        get {
+            if let zone = advisorySpotZone {
+                return d.string(forKey: "planner_entsoe_consent") == zone.rawValue
+            }
+            return d.bool(forKey: "planner_auto_start_enabled")
+        }
+        set {
+            d.set(newValue && advisorySpotZone == nil, forKey: "planner_auto_start_enabled")
+            d.set(newValue ? advisorySpotZone?.rawValue : nil, forKey: "planner_entsoe_consent")
+        }
+    }
 
     /// Opt-in sleep prevention. Off by default, and off unless auto-start is also on: with no
     /// command to send at the window, there is nothing to stay awake for. Not transferable
     /// with settings archives, like the auto-start consent it belongs to.
     var plannerKeepAwakeEnabled: Bool { get { d.bool(forKey: "planner_keep_awake_enabled") } set { d.set(newValue, forKey: "planner_keep_awake_enabled") } }
+
+    /// Minutes after midnight when charging should be done, or `nil` when no time is set.
+    var plannerReadyByMinute: Int? {
+        get { (d.object(forKey: "planner_ready_by_minute") as? Int).flatMap { (0..<1_440).contains($0) ? $0 : nil } }
+        set { d.set(newValue.map { min(max($0, 0), 1_439) }, forKey: "planner_ready_by_minute") }
+    }
+
+    /// The battery level the planner charges to at once, whatever the price. Zero is off.
+    var plannerMinimumPercentage: Int {
+        get { min(max(d.integer(forKey: "planner_minimum_percentage"), 0), 80) }
+        set { d.set(min(max(newValue, 0), 80), forKey: "planner_minimum_percentage") }
+    }
+
+    var plannerSplitsWindows: Bool {
+        get { d.bool(forKey: "planner_splits_windows") }
+        set { d.set(newValue, forKey: "planner_splits_windows") }
+    }
+
+    func chargingPlanRules(now: Date) -> ChargingPlanRules {
+        ChargingPlanRules(readyBy: plannerReadyByMinute.flatMap { ChargingPlanRules.nextReadyBy(minuteOfDay: $0, after: now) },
+                          minimumPercentage: plannerMinimumPercentage, splitsWindows: plannerSplitsWindows)
+    }
+
+    /// Grid energy from the current level to the reader's minimum, never past the charge limit. Zero
+    /// when the battery is already there.
+    func plannerMinimumEnergyKwh(for state: VehicleState, capacityKwh: Double) -> Double {
+        guard plannerMinimumPercentage > 0, let limit = state.energy.targetPercentage else { return 0 }
+        return ChargingPlannerSupport.neededEnergyKwh(
+            batteryPercentage: state.energy.batteryPercentage,
+            targetPercentage: min(plannerMinimumPercentage, limit), usableCapacityKwh: capacityKwh)
+    }
 
     /// Explicit target vehicle for the charging planner; `nil` follows the active vehicle.
     var plannerTargetVIN: String? {
@@ -255,5 +300,5 @@ extension PreferencesStore {
     /// in the Keychain; this asks only whether one is saved. No key means no live line at all.
     var hasElectricityMapsKey: Bool { keychain.hasStoredElectricityMapsKey }
     func saveElectricityMapsKey(_ key: String) throws { try keychain.saveElectricityMapsKey(key) }
-    func clearElectricityMapsKey() { try? keychain.deleteElectricityMapsKey() }
+    func clearElectricityMapsKey() throws { try keychain.deleteElectricityMapsKey() }
 }

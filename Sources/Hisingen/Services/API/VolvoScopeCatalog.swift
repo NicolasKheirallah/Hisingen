@@ -112,6 +112,36 @@ enum VolvoScopeCatalog {
         )
     }
 
+    static func supplementalReadings(
+        fuel: VolvoFuelDTO?, tyres: VolvoTyresDTO?, brakes: VolvoBrakesDTO?, warnings: VolvoWarningsDTO?
+    ) -> (reportedAt: Date?, degraded: [ProviderReadingStatus]) {
+        var dates: [Date] = []
+        var degraded: [ProviderReadingStatus] = []
+        func record<Value: Decodable & Sendable>(
+            _ field: VolvoField<Value>?, _ key: String, _ label: String, _ feature: AppFeature
+        ) {
+            if let date = field?.updatedAt { dates.append(date) }
+            if let reading = readings(field, key: key, label: label, feature: feature) { degraded.append(reading) }
+        }
+        let fuelLabel = L10n.text("Fuel")
+        record(fuel?.fuelAmount, "fuelAmount", fuelLabel, .vehicleHealth)
+        record(fuel?.fuelAmountLiters, "fuelAmountLiters", fuelLabel, .vehicleHealth)
+        record(fuel?.fuelLevelPercent, "fuelLevelPercent", fuelLabel, .vehicleHealth)
+        record(fuel?.distanceToEmptyTank, "distanceToEmptyTank", fuelLabel, .vehicleHealth)
+        record(fuel?.distanceToEmpty, "distanceToEmpty", fuelLabel, .vehicleHealth)
+        record(fuel?.batteryChargeLevel, "fuel.batteryChargeLevel", L10n.text("Battery charge level"), .vehicleHealth)
+        record(tyres?.frontLeft, "tyres.frontLeft", L10n.text("Front left"), .tyreAndWarnings)
+        record(tyres?.frontRight, "tyres.frontRight", L10n.text("Front right"), .tyreAndWarnings)
+        record(tyres?.rearLeft, "tyres.rearLeft", L10n.text("Rear left"), .tyreAndWarnings)
+        record(tyres?.rearRight, "tyres.rearRight", L10n.text("Rear right"), .tyreAndWarnings)
+        record(brakes?.brakeFluidLevelWarning, "brakeFluidLevelWarning", L10n.text("Brake fluid"), .vehicleHealth)
+        record(brakes?.frontBrakePadStatus, "frontBrakePadStatus", L10n.text("Front Brake Pads"), .vehicleHealth)
+        record(brakes?.rearBrakePadStatus, "rearBrakePadStatus", L10n.text("Rear Brake Pads"), .vehicleHealth)
+        record(brakes?.parkingBrakeStatus, "parkingBrakeStatus", L10n.text("Parking Brake"), .vehicleHealth)
+        for (field, key, label) in warnings?.lightFields ?? [] { record(field, key, label, .tyreAndWarnings) }
+        return (dates.max(), degraded)
+    }
+
     /// Every wrapped Volvo field in one telemetry sweep that did not answer with a value,
     /// with the field's user-facing name and the feature it feeds. A field whose status is
     /// `OK` but which carries an explicit `unavailableReason` is still recorded: that is the

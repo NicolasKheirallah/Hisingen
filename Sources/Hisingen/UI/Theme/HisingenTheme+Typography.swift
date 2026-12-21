@@ -86,6 +86,18 @@ extension HisingenTheme {
         return .custom(emphasised ? "HelveticaNeue-Medium" : "HelveticaNeue", fixedSize: size)
     }
 
+    /// The smallest size any text is drawn at, whatever the tier, density or call site asks for.
+    nonisolated static let minimumTextSize: CGFloat = 10
+
+    /// The size text is drawn at. The reader's text size and the density preset multiply, and the
+    /// result never falls under ``minimumTextSize``. Figures of 28pt and up take half the
+    /// text-size increase: they are already easy to read, and at 150% a full increase would push
+    /// the unit and the range off the row.
+    nonisolated static func renderedTextSize(_ size: CGFloat, density: ContentDensity, textSize: TextSize) -> CGFloat {
+        let growth = size >= 28 ? 1 + (textSize.scale - 1) / 2 : textSize.scale
+        return max(minimumTextSize, size * density.typeScale * growth)
+    }
+
     // MARK: - Shared-layer type ramp
 
     /// The shared layer's type tiers.
@@ -95,11 +107,11 @@ extension HisingenTheme {
     /// reader's text size at all, so a card title stayed fixed while the caption inside it grew.
     /// Five tiers replace the eight one-off sizes, and every one of them scales.
     enum TypeTier: CaseIterable {
-        /// The smallest annotations. Was 7, 8 and 8.5.
+        /// The smallest annotations. Drawn at the same size as ``micro``: nothing goes below 10pt.
         case nano
-        /// Badges, counters, axis labels. Was 9 and 9.5.
+        /// Badges, counters, axis labels.
         case micro
-        /// A secondary line under a value. Was 10 and 10.5.
+        /// A secondary line under a value.
         case caption
         /// Row labels and banner titles. Was 11 and 11.5.
         case label
@@ -120,9 +132,8 @@ extension HisingenTheme {
 
         var baseSize: CGFloat {
             switch self {
-            case .nano: return 8
-            case .micro: return 9
-            case .caption: return 10
+            case .nano, .micro: return HisingenTheme.minimumTextSize
+            case .caption: return 10.5
             case .label: return 11
             case .body: return 12
             case .heading: return 13
@@ -175,11 +186,8 @@ struct HisingenScaledType: ViewModifier {
         self.design = design
     }
 
-    /// The reader's text-size setting first, then the density preset on top of it. The order
-    /// matters: density is a layout preference and must not undo a text-size choice, so it is a
-    /// modest multiplier on an already-scaled value rather than a replacement for it.
     private var renderedSize: CGFloat {
-        size * preferences.contentDensity.typeScale
+        HisingenTheme.renderedTextSize(size, density: preferences.contentDensity, textSize: preferences.textSize)
     }
 
     func body(content: Content) -> some View {
@@ -239,6 +247,7 @@ extension View {
 @MainActor
 struct HisingenScaledSymbol: ViewModifier {
     @ScaledMetric private var size: CGFloat
+    @Environment(\.preferencesStore) private var preferences
     private let weight: Font.Weight
 
     init(size: CGFloat, relativeTo textStyle: Font.TextStyle, weight: Font.Weight) {
@@ -247,6 +256,32 @@ struct HisingenScaledSymbol: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        content.font(.system(size: size, weight: weight == .regular ? .light : .regular))
+        content.font(.system(size: size * preferences.textSize.scale, weight: weight == .regular ? .light : .regular))
+    }
+}
+
+/// Publishes the reader's text size to a surface's whole tree.
+///
+/// The type modifiers read the size from the preferences store, which is not observable, so a
+/// change also has to reach them through the environment to redraw text already on screen. From
+/// 125% the tree also takes the stacked layouts the accessibility sizes use.
+private struct HisingenTextSize: ViewModifier {
+    let size: TextSize
+
+    func body(content: Content) -> some View {
+        content.transformEnvironment(\.dynamicTypeSize) { current in
+            switch size {
+            case .standard: break
+            case .large: current = max(current, .xLarge)
+            case .larger: current = max(current, .accessibility1)
+            case .largest: current = max(current, .accessibility2)
+            }
+        }
+    }
+}
+
+extension View {
+    func hisTextSize(_ size: TextSize) -> some View {
+        modifier(HisingenTextSize(size: size))
     }
 }

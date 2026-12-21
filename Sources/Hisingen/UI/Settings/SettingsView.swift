@@ -28,6 +28,8 @@ struct SettingsView: View {
     var onNavigateToPlan: ((TabItemID) -> Void)? = nil
     var onOpenHistory: (() -> Void)? = nil
 
+    /// The reader's own choice for the sign-in form; nil follows ``signInNeeded``.
+    @State private var signInDetailsOpen: Bool?
     @State private var pendingDestination: SettingsDestination?
     @State private var focusPlannerAlerts = false
     @State private var selectedSettingsSection = SettingsSection.all
@@ -74,7 +76,7 @@ struct SettingsView: View {
             if showsHeaderBar {
                 headerBar
             }
-            if HisingenTheme.layoutWidth >= (showsHeaderBar ? 800 : 600) {
+            if HisingenTheme.readingWidth >= (showsHeaderBar ? 800 : 600) {
                 HStack(spacing: 0) {
                     SettingsSidebar(
                         selection: $selectedSettingsSection,
@@ -99,6 +101,8 @@ struct SettingsView: View {
         }
         .frame(maxWidth: showsHeaderBar ? HisingenTheme.layoutWidth : .infinity, maxHeight: .infinity)
         .background(HisingenTheme.canvas)
+        .disclosureGroupStyle(WholeRowDisclosureStyle())
+        .hisTextSize(preferences.textSize)
         .confirmationDialog(
             L10n.text("Enable every remote-control feature?"),
             isPresented: $showEnableRemoteConfirmation,
@@ -311,7 +315,7 @@ struct SettingsView: View {
                     NavigationRow(title: L10n.text("Open Plan Automations")) { onNavigateToPlan(.controlsRoutines) }
                 } else {
                     CalendarPreconditioningSettingsCard(binder: binder, fleet: fleet)
-                    if preferences.smartChargingPlannerAvailable || preferences.plannerAutoStartEnabled {
+                    if preferences.chargingPlannerReadoutAvailable || preferences.plannerAutoStartEnabled {
                         Card { PlannerAutoStartControl(binder: binder) }
                     }
                 }
@@ -350,6 +354,7 @@ struct SettingsView: View {
         case .backup:
             VStack(spacing: HisingenTheme.sectionSpacing) {
                 SettingsActionsCard(binder: binder)
+                AutomaticBackupCard(database: database, defaults: preferences.d)
                 SettingsSQLiteBackupCard(database: database, onRestore: { onSettingsChanged(.presentation) })
             }
         case .updates:
@@ -399,12 +404,32 @@ struct SettingsView: View {
                         .settingsMatch(L10n.text("Connected Services"))
                 }
                 Divider().opacity(HisingenTheme.dividerOpacity)
-                AccountCredentialsForm(
-                    style: .compact,
-                    onSettingsChanged: onSettingsChanged,
-                    onTestConnection: onTestConnection,
-                    model: accountConnection
-                )
+                DisclosureGroup(isExpanded: Binding(
+                    get: { signInDetailsOpen ?? signInNeeded },
+                    set: { signInDetailsOpen = $0 }
+                )) {
+                    AccountCredentialsForm(
+                        style: .compact,
+                        onSettingsChanged: onSettingsChanged,
+                        onTestConnection: onTestConnection,
+                        model: accountConnection
+                    )
+                    .padding(.top, 10)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.text("Sign-in details"))
+                            .hisType(.body, weight: .medium)
+                            .foregroundStyle(HisingenTheme.ink)
+                        if !signInNeeded {
+                            Text(L10n.text("Signed in. Open to change brand, test the connection or sign in again."))
+                                .hisType(.label)
+                                .foregroundStyle(HisingenTheme.inkMuted)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                .disclosureGroupStyle(WholeRowDisclosureStyle())
                 Divider().opacity(HisingenTheme.dividerOpacity)
                 SettingsSignOutButton(
                     binder: makeBinder(for: .account),
@@ -413,6 +438,12 @@ struct SettingsView: View {
                 )
             }
         }
+    }
+
+    /// The form opens by itself for an account that cannot refresh on its own: a new one, or one whose
+    /// session ran out. A working account shows its status and keeps the form one press away.
+    private var signInNeeded: Bool {
+        accountConnection.health(for: preferences.activeBrand, isActiveBrand: true, lastCheck: nil) != .active
     }
 
     private var featureQuickActions: some View {

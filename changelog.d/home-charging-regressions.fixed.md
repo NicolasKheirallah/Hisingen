@@ -1,0 +1,1 @@
+- **Tibber and carbon readings return after sleep.** Hisingen restarts those polls when the Mac wakes. Home Assistant users without administrator rights get live charger updates again, charging sessions recorded before the Hisingen component was installed appear again, and a failed ENTSO-E refresh keeps the published prices that still cover the current hour.

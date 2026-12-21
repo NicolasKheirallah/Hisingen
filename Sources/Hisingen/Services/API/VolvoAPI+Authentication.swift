@@ -134,7 +134,6 @@ extension VolvoAPI {
         cars = []
         selectedVIN = nil
         vehicleDetailsCache = [:]
-        capabilityCache = [:]
         optionalTelemetryFlights.values.forEach { $0.task.cancel() }
         optionalTelemetryFlights = [:]
         optionalTelemetryCache = [:]
@@ -152,7 +151,15 @@ extension VolvoAPI {
         // transport the session was given. Sign-out's revocation runs on the replacement.
         let configuration = session.configuration
         session.invalidateAndCancel()
-        session = URLSession(configuration: configuration)
+        session = URLSession(configuration: configuration, delegate: CredentialRedirectGuard(), delegateQueue: nil)
+    }
+
+    /// Fills in the client a sign-out needs to revoke with when the session was never restored.
+    /// `clientID` is passed in because the caller clears the preference before `signOut` runs.
+    func prepareForRevocation(clientID storedID: String) {
+        guard clientID == nil || clientSecret == nil else { return }
+        clientID = storedID
+        clientSecret = ((try? keychain.readVolvoClientSecret()) ?? nil) ?? BuiltinVolvoSecrets.clientSecret
     }
 
     func signOut() async throws {
@@ -173,12 +180,13 @@ extension VolvoAPI {
     }
 
     /// The revocation POST for the live refresh token. Nil when there is nothing to revoke: no
-    /// token in memory, or a sign-in system with no documented revocation endpoint. The keychain
-    /// is not read here, because a read can prompt for Keychain access during sign-out.
+    /// stored token, or a sign-in system with no documented revocation endpoint. A sign-out before
+    /// the session was restored has nothing in memory, so the Keychain is read as well: without
+    /// that the grant stayed valid at Volvo after the app had forgotten it.
     private func revocationRequest() -> URLRequest? {
         guard let url = identityProvider.revocationURL,
-              let clientID, let clientSecret,
-              let token = refreshToken, !token.isEmpty else { return nil }
+              let token = refreshToken ?? (try? keychain.readVolvoSessionToken()), !token.isEmpty,
+              let clientID, let clientSecret else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")

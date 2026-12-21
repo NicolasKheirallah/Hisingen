@@ -275,7 +275,7 @@ public sealed class PolestarProviderTests
 
         await Assert.ThrowsExactlyAsync<PolestarProviderException>(
             async () => await provider.ReadTelemetryAsync(Vehicle));
-        Assert.AreEqual(1, transport.Calls.Count);
+        Assert.AreEqual(2, transport.Calls.Count, "Both core requests are already in flight when the first fails.");
     }
 
     [TestMethod]

@@ -163,7 +163,7 @@ actor ElectricityPriceService {
             armRefresh(zone: zone, tomorrowComplete: isTomorrowCovered(zone: zone))
             return points
         } catch {
-            logger.error("Spot price refresh failed for \(zone.rawValue, privacy: .public): \(String(describing: error), privacy: .public)")
+            logger.error("Spot price refresh failed for \(zone.rawValue, privacy: .public): \(DiagnosticRedaction.describe(error), privacy: .public)")
             armRefresh(zone: zone, tomorrowComplete: false)
             return cachedPoints(for: zone)
         }
@@ -214,7 +214,7 @@ actor ElectricityPriceService {
             logger.notice("Tomorrow's prices not published yet for \(zone.rawValue, privacy: .public)")
         } catch {
             // Today's points are already fetched; a broken tomorrow file must not discard them.
-            logger.error("Tomorrow's prices failed for \(zone.rawValue, privacy: .public): \(String(describing: error), privacy: .public)")
+            logger.error("Tomorrow's prices failed for \(zone.rawValue, privacy: .public): \(DiagnosticRedaction.describe(error), privacy: .public)")
         }
         guard !points.isEmpty else { throw PriceFetchError.badResponse }
         // Preserve recently fetched historical days for backfill while letting fresh daily

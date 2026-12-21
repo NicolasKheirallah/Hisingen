@@ -26,7 +26,8 @@ private final class URLSessionSocketConnection: HomeAssistantSocketConnection, @
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 20
         configuration.waitsForConnectivity = false
-        session = URLSession(configuration: configuration)
+        session = URLSession(configuration: configuration,
+                             delegate: CredentialRedirectGuard(refusesEveryHostChange: true), delegateQueue: nil)
         task = session.webSocketTask(with: url)
         task.maximumMessageSize = 8 * 1_024 * 1_024
         task.resume()
@@ -104,15 +105,31 @@ actor HomeAssistantSocket {
 
     /// Live `state_changed` events. The stream ends when the socket closes, which is the
     /// caller's cue to reconnect. Pass `entityIDs` to receive only those entities.
-    func stateChanges(entityIDs: Set<String>? = nil) async throws -> AsyncStream<HAStateChange> {
+    func stateChanges(entityIDs: Set<String>? = nil, timeout: TimeInterval = 10) async throws -> AsyncStream<HAStateChange> {
         watchedEntityIDs = entityIDs
         let (stream, continuation) = AsyncStream<HAStateChange>.makeStream(bufferingPolicy: .bufferingNewest(512))
         stateContinuation = continuation
         if isClosed { continuation.finish(); return stream }
-        let id = allocateID()
-        subscriptionID = id
-        _ = try await roundTrip(id: id, fields: ["type": .string("subscribe_events"), "event_type": .string("state_changed")])
+        if let entityIDs, !entityIDs.isEmpty {
+            let trigger: HAJSONValue = .object([
+                "platform": .string("state"),
+                "entity_id": .array(entityIDs.sorted().map(HAJSONValue.string))
+            ])
+            do {
+                try await subscribe("subscribe_trigger", fields: ["trigger": trigger], timeout: timeout)
+                return stream
+            } catch HomeAssistantError.rejected {
+                // Only an administrator may subscribe to a trigger. Every token may subscribe to
+                // `state_changed`, and `route` drops the entities nobody asked for.
+            }
+        }
+        try await subscribe("subscribe_events", fields: ["event_type": .string("state_changed")], timeout: timeout)
         return stream
+    }
+
+    private func subscribe(_ type: String, fields: [String: HAJSONValue], timeout: TimeInterval) async throws {
+        subscriptionID = nextID
+        _ = try await command(type, fields: fields, timeout: timeout)
     }
 
     /// One receive with a deadline. A server that accepts the socket and then never
@@ -183,16 +200,28 @@ actor HomeAssistantSocket {
         var message = fields
         message["id"] = .number(Double(id))
         let text = try Self.encode(message)
-        return try await withCheckedThrowingContinuation { continuation in
-            guard !isClosed else {
-                continuation.resume(throwing: HomeAssistantError.unreachable("closed"))
-                return
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                guard !isClosed else {
+                    continuation.resume(throwing: HomeAssistantError.unreachable("closed"))
+                    return
+                }
+                pending[id] = continuation
+                Task { [connection] in
+                    do { try await connection.send(text) } catch { self.fail(id: id, error) }
+                }
             }
-            pending[id] = continuation
-            Task { [connection] in
-                do { try await connection.send(text) } catch { self.fail(id: id, error) }
-            }
+        } onCancel: {
+            Task { await self.cancelPending(id: id) }
         }
+    }
+
+    private func cancelPending(id: Int) {
+        pending.removeValue(forKey: id)?.resume(throwing: CancellationError())
     }
 
     private func fail(id: Int, _ error: any Error) {
@@ -216,11 +245,13 @@ actor HomeAssistantSocket {
                 continuation.resume(throwing: HomeAssistantError.rejected(status: 0, message: message))
             }
         case "event":
-            guard let event = object["event"]?.objectValue, event["event_type"]?.stringValue == "state_changed",
-                  let data = event["data"]?.objectValue, let entityID = data["entity_id"]?.stringValue else { return }
+            guard let event = object["event"]?.objectValue else { return }
+            let trigger = event["variables"]?.objectValue?["trigger"]?.objectValue
+            let change = event["event_type"]?.stringValue == "state_changed" ? event["data"]?.objectValue : nil
+            guard let data = trigger ?? change, let entityID = data["entity_id"]?.stringValue else { return }
             if let watched = watchedEntityIDs, !watched.contains(entityID) { return }
             var newState: HAEntityState?
-            if let value = data["new_state"], value != .null,
+            if let value = data[trigger == nil ? "new_state" : "to_state"], value != .null,
                let encoded = try? JSONEncoder().encode(value) {
                 newState = try? JSONDecoder().decode(HAEntityState.self, from: encoded)
             }

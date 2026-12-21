@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Behavioral release regressions using disposable Git repositories and API fakes."""
 from contextlib import contextmanager
+from datetime import datetime
 import importlib.util
 import json
 import os
@@ -1185,6 +1186,59 @@ class AutoRecoveryTests(unittest.TestCase):
             release.auto()
         prepare.assert_not_called()
         self.assertEqual(commands.call_count, len(replies))
+
+
+@unittest.skipUnless(sys.platform == "darwin", "PlistBuddy is unavailable on this host")
+class AppEntitlementsTests(unittest.TestCase):
+    TEAM = "TEAM123456"
+    BUNDLE = "io.kheirallah.hisingen"
+
+    def run_script(self, *, expires=2090, bundle=BUNDLE, groups=("TEAM123456.*",), with_profile=True):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            contents = root / "Hisingen.app/Contents"
+            contents.mkdir(parents=True)
+            (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": self.BUNDLE}))
+            # A real profile is a signed envelope; this stand-in for `security cms -D` hands back the plist.
+            tools = root / "bin"
+            tools.mkdir()
+            (tools / "security").write_text('#!/bin/sh\ncp "$4" "$6"\n')
+            (tools / "security").chmod(0o755)
+            profile = root / "app.provisionprofile"
+            profile.write_bytes(plistlib.dumps({
+                "TeamIdentifier": [self.TEAM],
+                "ExpirationDate": datetime(expires, 1, 1),
+                "Entitlements": {
+                    "com.apple.application-identifier": f"{self.TEAM}.{bundle}",
+                    "keychain-access-groups": list(groups)}}))
+            environment = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}",
+                           "PROVISIONING_PROFILE": str(profile) if with_profile else ""}
+            output = root / "entitlements.plist"
+            completed = subprocess.run(
+                ["sh", "Scripts/app-entitlements.sh", str(root / "Hisingen.app"), str(output)],
+                cwd=ROOT, env=environment, capture_output=True, text=True)
+            return completed, plistlib.loads(output.read_bytes()), (contents / "embedded.provisionprofile").exists()
+
+    def test_without_a_profile_the_entitlements_do_not_change(self):
+        completed, entitlements, embedded = self.run_script(with_profile=False)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertEqual(entitlements, plistlib.loads((ROOT / "Resources/Hisingen.entitlements").read_bytes()))
+        self.assertFalse(embedded)
+
+    def test_a_matching_profile_is_embedded_and_grants_one_group(self):
+        completed, entitlements, embedded = self.run_script()
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertEqual(entitlements["keychain-access-groups"], [f"{self.TEAM}.{self.BUNDLE}"])
+        self.assertEqual(entitlements["com.apple.application-identifier"], f"{self.TEAM}.{self.BUNDLE}")
+        self.assertTrue(embedded)
+
+    def test_a_profile_macos_would_refuse_stops_the_build(self):
+        for wrong in ({"expires": 2020}, {"bundle": "com.example.other"}, {"groups": ()}):
+            with self.subTest(wrong):
+                completed, entitlements, embedded = self.run_script(**wrong)
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertNotIn("keychain-access-groups", entitlements)
+                self.assertFalse(embedded)
 
 
 class NotaryRecoveryTests(unittest.TestCase):

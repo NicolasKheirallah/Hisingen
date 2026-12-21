@@ -1,0 +1,1 @@
+- **Cached house-meter readings are private to your macOS user.** The cache folder and files in `~/Library/Caches/Hisingen` no longer allow other accounts to read them, and the privacy documents describe what they hold.

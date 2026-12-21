@@ -232,7 +232,7 @@ struct SettingsDatabaseCard: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(L10n.text("High-volume sample retention"))
                     .hisType(.label, weight: .medium)
-                Text(L10n.format("Keeps samples %d days. Charging and health summaries are kept %d days.",
+                Text(L10n.format("Keeps samples %d days and charging sessions %d days. Monthly totals stay until you erase the vehicle.",
                                  retentionDays, VehicleDatabase.sessionRetentionDays))
                     .hisType(.micro)
                     .hisCaptionLeading()
@@ -651,7 +651,8 @@ struct SettingsDatabaseCard: View {
         isMaintaining = true
         setFeedback(nil)
         let eraser = LocalDataEraser(
-            database: database, preferences: preferences, imageCache: imageCache)
+            database: database, preferences: preferences, imageCache: imageCache,
+            revokeGrants: StoredGrantRevoker.revoke)
         let scope: LocalDataEraser.Scope = switch operation {
         case .vacuum: .compact
         case .prune(let days): .samples(olderThanDays: days)

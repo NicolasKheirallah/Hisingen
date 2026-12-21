@@ -1,0 +1,1 @@
+- **Security and retention documents match the app.** They now describe the pinned dependencies, how remote commands are confirmed, and which history the weekly pass deletes and when.

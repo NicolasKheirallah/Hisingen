@@ -23,11 +23,16 @@ private final class ScriptedKeychainSecurity: KeychainSecurity, @unchecked Senda
         query[kSecAttrAccount as String] as? String
     }
 
+    /// The login keychain and the data protection keychain hold separate items.
+    private func slot(_ account: String, _ query: [String: Any]) -> String {
+        query[kSecUseDataProtectionKeychain as String] as? Bool == true ? account : "login:" + account
+    }
+
     func copy(_ query: [String: Any]) -> (OSStatus, Data?) {
         let account = account(of: query) ?? "?"
         lock.lock()
         operations.append("copy:\(account)")
-        let data = items[account]
+        let data = items[slot(account, query)]
         lock.unlock()
         if let data { return (errSecSuccess, data) }
         return (errSecItemNotFound, nil)
@@ -39,7 +44,7 @@ private final class ScriptedKeychainSecurity: KeychainSecurity, @unchecked Senda
         operations.append("update:\(account)")
         defer { lock.unlock() }
         if failingAccounts.contains(account) { return errSecInteractionRequired }
-        items[account] = attributes[kSecValueData as String] as? Data
+        items[slot(account, query)] = attributes[kSecValueData as String] as? Data
         return errSecSuccess
     }
 
@@ -49,7 +54,7 @@ private final class ScriptedKeychainSecurity: KeychainSecurity, @unchecked Senda
         operations.append("add:\(account)")
         defer { lock.unlock() }
         if failingAccounts.contains(account) { return errSecInteractionRequired }
-        items[account] = attributes[kSecValueData as String] as? Data
+        items[slot(account, attributes)] = attributes[kSecValueData as String] as? Data
         return errSecSuccess
     }
 
@@ -58,7 +63,7 @@ private final class ScriptedKeychainSecurity: KeychainSecurity, @unchecked Senda
         lock.lock()
         operations.append("delete:\(account)")
         defer { lock.unlock() }
-        items.removeValue(forKey: account)
+        items.removeValue(forKey: slot(account, query))
         return errSecSuccess
     }
 

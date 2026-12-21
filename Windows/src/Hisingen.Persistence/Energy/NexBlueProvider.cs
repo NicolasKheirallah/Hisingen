@@ -872,7 +872,8 @@ public sealed class NexBlueProvider : IDirectChargerProvider, IDirectChargerSche
                     429 => DirectChargerFailure.RateLimited,
                     _ => DirectChargerFailure.Rejected
                 },
-                statusCode: response.StatusCode);
+                statusCode: response.StatusCode,
+                retryAfter: response.StatusCode == 429 && response.RetryAfter > TimeSpan.Zero ? response.RetryAfter : null);
         }
 
         using var document = EaseeProvider.Parse(response.Body);

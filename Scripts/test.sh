@@ -46,12 +46,23 @@ if [ -n "$sandbox_flag" ]; then
 fi
 
 root_dir=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
+temporary_report=
+run_marker=$(mktemp "${TMPDIR:-/tmp}/hisingen-tests-started.XXXXXX")
+# Every test that needs its own UserDefaults suite leaves a preference file behind, because macOS
+# writes the file again after the suite is removed. Only files this run made, named with a UUID, go.
+clean_up() {
+    find "$HOME/Library/Preferences" -maxdepth 1 -type f -newer "$run_marker" \
+        -name 'Hisingen*.????????-????-????-????-????????????.plist' -delete 2>/dev/null || true
+    rm -f "$run_marker"
+    if [ -n "$temporary_report" ]; then rm -rf "$temporary_report"; fi
+}
+trap clean_up EXIT HUP INT TERM
 if [ -n "${HISINGEN_TEST_OUTPUT_DIR:-}" ]; then
     report_dir=$HISINGEN_TEST_OUTPUT_DIR
     mkdir -p "$report_dir"
 else
     report_dir=$(mktemp -d "${TMPDIR:-/tmp}/hisingen-tests.XXXXXX")
-    trap 'rm -rf "$report_dir"' EXIT HUP INT TERM
+    temporary_report=$report_dir
 fi
 report_dir=$(CDPATH='' cd -- "$report_dir" && pwd)
 

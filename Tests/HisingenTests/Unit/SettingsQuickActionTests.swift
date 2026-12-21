@@ -114,7 +114,8 @@ struct TypeTierTests {
     func theRampIsMonotonicAndHasNoDuplicateStops() {
         let sizes = HisingenTheme.TypeTier.allCases.map(\.baseSize)
         #expect(sizes == sizes.sorted())
-        #expect(Set(sizes).count == sizes.count)
+        // nano and micro both sit on the 10 pt floor; every other step is its own size.
+        #expect(Set(sizes).count == sizes.count - 1)
     }
 
     @Test
@@ -170,10 +171,18 @@ struct ContentDensityTests {
 
     @Test
     func compactStaysAboveTheLegibilityFloor() {
-        // The raster transform put a 9pt tier at 7.65pt. Density may tighten a layout; it may not
-        // push the smallest tier below the size the ramp was built to keep legible.
-        let smallest = HisingenTheme.TypeTier.allCases.map(\.baseSize).min() ?? 0
-        #expect(smallest * ContentDensity.compact.typeScale >= 7.36)
+        for tier in HisingenTheme.TypeTier.allCases {
+            for size in TextSize.allCases {
+                #expect(HisingenTheme.renderedTextSize(tier.baseSize, density: .compact, textSize: size) >= 10)
+            }
+        }
+    }
+
+    @Test
+    func textSizeGrowsReadingTextInFullAndDisplayFiguresByHalf() {
+        #expect(abs(HisingenTheme.renderedTextSize(12, density: .standard, textSize: .largest) - 18) < 0.001)
+        #expect(abs(HisingenTheme.renderedTextSize(44, density: .standard, textSize: .largest) - 55) < 0.001)
+        #expect(HisingenTheme.renderedTextSize(12, density: .standard, textSize: .standard) == 12)
     }
 
     @Test

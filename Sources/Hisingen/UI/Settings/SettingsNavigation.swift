@@ -244,7 +244,7 @@ struct SettingsSidebar: View {
             }
         }
         .padding(.vertical, 22)
-        .padding(.horizontal, HisingenTheme.layoutWidth < 600 ? 14 : 22)
+        .padding(.horizontal, HisingenTheme.readingWidth < 600 ? 14 : 22)
     }
 }
 

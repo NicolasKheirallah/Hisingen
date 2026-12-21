@@ -1,0 +1,1 @@
+- **Lifetime charging cost compares the same dates.** The cost per kilometre or mile divided up to two years of charging by only the distance still in detailed history, which could overstate it several times over. Energy, fuel and distance now cover the same period.

@@ -397,7 +397,7 @@ public sealed class PolestarCommandClient
         Add("Charge port", Label(charging, 2, (1, "None"), (2, "Left"), (3, "Right")));
         Add("Battery capacity",
             propulsion?.Number(5) is { } capacity && capacity > 0
-                ? ((double)capacity / 10d).ToString("0.#", CultureInfo.InvariantCulture) + " kWh"
+                ? ((double)capacity).ToString("0.#", CultureInfo.InvariantCulture) + " kWh"
                 : null);
         Add("Gross weight",
             car.Number(44) is { } weight && weight > 0

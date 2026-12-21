@@ -129,6 +129,7 @@ extension RefreshCoordinator {
     /// authored: a nickname or a theme for a brand left alone is not a session artifact. The
     /// only signal when revocation fails is `.secureStorage` in `lastError`.
     func signOut() {
+        let volvoClientID = preferences.volvoClientID
         cancelCurrentWork()
         let requestGeneration = generation
         sessionReady = false
@@ -190,12 +191,13 @@ extension RefreshCoordinator {
         let api = api
         let onRevocationFailure = onSignOutRevocationFailure
         revocationTask = Task { [weak self] in
+            await (api as? VolvoAPI)?.prepareForRevocation(clientID: volvoClientID)
             do {
                 try await api.signOut()
             } catch {
                 onRevocationFailure?(api.brand)
                 guard let self, requestGeneration == self.generation, !Task.isCancelled else { return }
-                self.logger.error("Remote session revocation failed: \(String(describing: error), privacy: .public)")
+                self.logger.error("Remote session revocation failed: \(DiagnosticRedaction.describe(error), privacy: .public)")
                 if eraseSucceeded { self.lastError = .secureStorage }
             }
             guard let self, requestGeneration == self.generation, !Task.isCancelled else { return }

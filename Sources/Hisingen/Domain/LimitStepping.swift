@@ -27,10 +27,7 @@ enum LimitStepping {
 
     /// The limit after one step down, or `nil` at the floor.
     ///
-    /// The card itself only ever climbs: its single button raises the limit and restarts it
-    /// from the bottom at the ceiling. A VoiceOver reader adjusting the same card needs the
-    /// other direction too, so the decrement shares this step size and stays inside the range
-    /// the car allows.
+    /// The same step size as ``raised(_:within:step:)``, stopping at the lowest value the car allows.
     static func lowered(_ current: Int, within range: ClosedRange<Int>, step: LimitStep) -> Int? {
         guard current > range.lowerBound else { return nil }
         let next = current - size(upperBound: range.upperBound, step: step)
@@ -45,31 +42,12 @@ enum LimitStepping {
         return min(range.upperBound, max(range.lowerBound, share))
     }
 
-    /// One press: a step up, or the restart value when the limit is already at the ceiling. A card
-    /// that only climbed would have no way back down.
+    /// One press: a step up, or the restart value when the limit is already at the ceiling. The
+    /// macOS cards step both ways and do not use it; the Windows app's one-button card does, and
+    /// both are held to the same shared vectors.
     static func pressed(_ current: Int, within range: ClosedRange<Int>, step: LimitStep) -> (value: Int, restarts: Bool) {
         if let value = raised(current, within: range, step: step) { return (value, false) }
         return (restartValue(within: range), true)
-    }
-
-    /// Which way one VoiceOver adjustment gesture moves a limit.
-    enum Direction: Sendable {
-        case up
-        case down
-    }
-
-    /// The limit after one adjustment gesture. Up matches the card's press, including the
-    /// restart at the ceiling; down steps the same distance back. `nil` when nothing moves.
-    static func adjusted(
-        _ current: Int,
-        within range: ClosedRange<Int>,
-        step: LimitStep,
-        direction: Direction
-    ) -> Int? {
-        switch direction {
-        case .up: return pressed(current, within: range, step: step).value
-        case .down: return lowered(current, within: range, step: step)
-        }
     }
 
     /// A value the reader typed: a whole number inside `range`, otherwise `nil`.

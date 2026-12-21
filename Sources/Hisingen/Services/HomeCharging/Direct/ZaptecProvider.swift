@@ -31,6 +31,7 @@ struct ZaptecProvider: DirectChargerProvider {
         static let currentPhase2 = 508
         static let currentPhase3 = 509
         static let setPhases = 519
+        static let permanentCableLock = 151
         static let cableType = 714
     }
 
@@ -143,6 +144,9 @@ struct ZaptecProvider: DirectChargerProvider {
         }
         if let phases = Self.phases(from: values) {
             telemetry.phases = HomeChargerReading(value: phases, timestamp: now)
+        }
+        if let permanent = values[State.permanentCableLock].flatMap({ LooseJSON.bool($0) }) {
+            telemetry.permanentCableLock = HomeChargerReading(value: permanent, timestamp: now)
         }
         if let cable = values[State.cableType].flatMap({ LooseJSON.double($0) }), cable > 0 {
             telemetry.cableLimitAmps = HomeChargerReading(value: cable, timestamp: now)
@@ -307,5 +311,56 @@ enum ZaptecStatus {
             return .finished
         default: return .unrecognised("operation_mode_\(operationMode)")
         }
+    }
+}
+
+extension ZaptecProvider {
+    struct Installation: Equatable, Sendable {
+        let id: UUID
+        let name: String
+        let maximum: Int
+        let available: Int
+    }
+
+    func installation(chargerID: String) async throws -> Installation {
+        let charger = try await session.data("GET", path: "/api/chargers/\(EaseeProvider.pathComponent(chargerID))")
+        guard let row = try JSONSerialization.jsonObject(with: charger) as? [String: Any],
+              let raw = Self.value(row, "installationId") as? String, let id = UUID(uuidString: raw),
+              let returned = Self.value(row, "id") as? String,
+              returned.caseInsensitiveCompare(chargerID) == .orderedSame,
+              LooseJSON.bool(Self.value(row, "active")) == true else { throw DirectChargerError.forbidden }
+        return try await installation(id: id)
+    }
+
+    private func installation(id: UUID) async throws -> Installation {
+        let data = try await session.data("GET", path: "/api/installation/\(id.uuidString.lowercased())")
+        guard let row = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let raw = Self.value(row, "id") as? String, UUID(uuidString: raw) == id,
+              let name = Self.value(row, "name") as? String, !name.isEmpty,
+              let roles = Self.value(row, "currentUserRoles") as? Int, roles & 2 != 0,
+              LooseJSON.bool(Self.value(row, "active")) == true,
+              Self.value(row, "availableCurrentMode") as? Int == 0,
+              let maximum = Self.value(row, "maxCurrent") as? Int, maximum >= 6,
+              let available = Self.value(row, "availableCurrent") as? Int, (0...maximum).contains(available)
+        else { throw DirectChargerError.forbidden }
+        for phase in 1...3 {
+            if let value = LooseJSON.double(Self.value(row, "availableCurrentPhase\(phase)")),
+               value != Double(available) { throw DirectChargerError.forbidden }
+        }
+        return Installation(id: id, name: name, maximum: maximum, available: available)
+    }
+
+    func setAvailableCurrent(_ amps: Int, expected: Installation, chargerID: String,
+                             authorize: @MainActor () throws -> Void) async throws -> Installation {
+        guard (6...min(expected.maximum, 32)).contains(amps), amps != expected.available,
+              try await installation(chargerID: chargerID) == expected else { throw DirectChargerError.forbidden }
+        let body = try JSONEncoder().encode(["availableCurrent": amps])
+        try Task.checkCancellation()
+        try await authorize()
+        let path = "/api/installation/\(expected.id.uuidString.lowercased())/update"
+        _ = try await session.data("POST", path: path, jsonBody: body)
+        let updated = try await installation(id: expected.id)
+        guard updated.available == amps else { throw DirectChargerError.malformedResponse }
+        return updated
     }
 }

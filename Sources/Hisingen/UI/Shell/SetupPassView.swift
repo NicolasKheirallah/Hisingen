@@ -2,9 +2,8 @@ import SwiftUI
 @testable import HisingenDomain
 @testable import HisingenSupport
 
-/// The one-time panel shown after the first successful sign-in. Offers the same feature
-/// presets as Settings → Features plus the Polestar command authorization, then never
-/// returns: `PreferencesStore.hasCompletedSetupPass` is set only when this view exits,
+/// The one-time panel shown after the first successful sign-in. Offers three feature
+/// presets, one of them always chosen, and the Polestar command authorization, then never returns: `PreferencesStore.hasCompletedSetupPass` is set only when this view exits,
 /// so updates and relaunches stay on the normal dashboard.
 @MainActor
 struct SetupPassView: View {
@@ -16,7 +15,7 @@ struct SetupPassView: View {
     @State private var next: SettingsDestination?
 
     @State private var showRemoteConfirmation = false
-    @State private var appliedPresetID: String?
+    @State private var chosen: Preset?
     @State private var hasEntered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.preferencesStore) private var preferences
@@ -45,24 +44,10 @@ struct SetupPassView: View {
 
                 Card {
                     VStack(alignment: .leading, spacing: 10) {
-                        CardHeader(symbol: "checklist", title: L10n.text("Quick setup"), color: HisingenTheme.accent)
-                        presetButton(id: "recommended",
-                                     symbol: "checkmark.seal.fill",
-                                     title: L10n.text("Recommended"),
-                                     prominent: true) {
-                            apply(FeatureSelection.default, presetID: "recommended")
-                        }
-                        presetButton(id: "safe",
-                                     symbol: "checkmark.circle",
-                                     title: L10n.text("Enable All Safe Features"),
-                                     prominent: false) {
-                            apply(FeatureSelection(enabled: Set(AppFeature.safeBulkEnableCases)), presetID: "safe")
-                        }
-                        presetButton(id: "remote",
-                                     symbol: "key.horizontal",
-                                     title: L10n.text("Enable Remote Controls"),
-                                     prominent: false) {
-                            showRemoteConfirmation = true
+                        CardHeader(symbol: "checklist", title: L10n.text("What Hisingen may do"), color: HisingenTheme.accent)
+                        ForEach(Preset.allCases, id: \.self) { preset in
+                            if preset != .recommended { PanelRule() }
+                            presetRow(preset)
                         }
                     }
                 }
@@ -122,11 +107,7 @@ struct SetupPassView: View {
             titleVisibility: .visible
         ) {
             Button(L10n.text("Enable Remote Controls")) {
-                var updated = preferences.features
-                for feature in AppFeature.remoteFeatures {
-                    updated.set(feature, enabled: true)
-                }
-                apply(updated, presetID: "remote")
+                apply(.remote)
             }
             Button(L10n.text("Cancel"), role: .cancel) {}
         } message: {
@@ -134,36 +115,68 @@ struct SetupPassView: View {
         }
     }
 
-    @ViewBuilder
-    private func presetButton(id: String, symbol: String, title: String,
-                              prominent: Bool, action: @escaping () -> Void) -> some View {
-        let label = HStack(spacing: 6) {
-            Image(systemName: appliedPresetID == id ? "checkmark.circle.fill" : symbol)
-                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
-            Text(title)
-            Spacer()
-        }
-        .hisType(.label, weight: .semibold)
-        .frame(maxWidth: .infinity, minHeight: 26)
-        Group {
-            if prominent {
-                Button(action: action) { label }
-                    .buttonStyle(.hisProminent)
-            } else {
-                Button(action: action) { label }
-                    .buttonStyle(.hisSecondary)
+    private enum Preset: CaseIterable {
+        case recommended, everything, remote
+
+        var title: String {
+            switch self {
+            case .recommended: return L10n.text("Recommended")
+            case .everything: return L10n.text("Everything it can read")
+            case .remote: return L10n.text("Recommended, plus remote controls")
             }
         }
-        .controlSize(.small)
-        .accessibilityHint(L10n.text("You can change this later in Settings → Features."))
+
+        var detail: String {
+            switch self {
+            case .recommended: return L10n.text("Battery, range, doors, climate and location. Hisingen only reads; it cannot change the car.")
+            case .everything: return L10n.text("Adds every other reading your car offers. Still only reads.")
+            case .remote: return L10n.text("Adds lock, climate, charging and window commands. They are sent when you press them or when a routine you set up runs.")
+            }
+        }
+
+        var features: FeatureSelection {
+            switch self {
+            case .recommended: return .default
+            case .everything: return FeatureSelection(enabled: Set(AppFeature.safeBulkEnableCases))
+            case .remote: return FeatureSelection.default.adding(AppFeature.remoteFeatures)
+            }
+        }
     }
 
-    private func apply(_ selection: FeatureSelection, presetID: String? = nil) {
-        preferences.features = selection
-        onSettingsChanged(.features)
-        withAnimation(reduceMotion ? nil : Motion.stateChange) {
-            appliedPresetID = presetID
+    private func presetRow(_ preset: Preset) -> some View {
+        let selected = (chosen ?? Preset.allCases.first { $0.features == preferences.features }) == preset
+        return Button {
+            if preset == .remote { showRemoteConfirmation = true } else { apply(preset) }
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                    .hisSymbolSize(14)
+                    .foregroundStyle(selected ? HisingenTheme.ink : HisingenTheme.inkMuted)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(preset.title)
+                        .hisType(.body, weight: .medium)
+                        .foregroundStyle(HisingenTheme.ink)
+                    Text(preset.detail)
+                        .hisType(.label)
+                        .hisCaptionLeading()
+                        .foregroundStyle(HisingenTheme.inkMuted)
+                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.pressable)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private func apply(_ preset: Preset) {
+        preferences.features = preset.features
+        onSettingsChanged(.features)
+        withAnimation(reduceMotion ? nil : Motion.stateChange) { chosen = preset }
     }
 }
 

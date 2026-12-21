@@ -160,7 +160,7 @@ enum TabItemCatalog {
         TabItem(id: .vehicleReceipts, title: L10n.text("Command receipts"), symbol: "checkmark.circle",
                 sourceTab: .vehicle, kind: .card,
                 detail: "Outcome of remote commands still awaiting confirmation.", feature: nil),
-        TabItem(id: .vehicleAttention, title: L10n.text("Attention"), symbol: "exclamationmark.triangle.fill",
+        TabItem(id: .vehicleAttention, title: L10n.text("Reading Problems"), symbol: "exclamationmark.triangle.fill",
                 sourceTab: .vehicle, kind: .card,
                 detail: "Refresh errors and provider data warnings.", feature: nil),
         TabItem(id: .vehicleExceptions, title: L10n.text("Needs Attention"), symbol: "exclamationmark.circle.fill",

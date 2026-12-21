@@ -130,20 +130,51 @@ def _integrate(chain: list[PriceSlot], start: datetime, seconds: float) -> tuple
 
 
 def _best_contiguous(slots: list[PriceSlot], needed_seconds: float) -> list[PriceSlot] | None:
+    from bisect import bisect_right
+
     best_cost: float | None = None
-    best_pieces: list[PriceSlot] | None = None
+    best_chain: list[PriceSlot] | None = None
+    best_start: datetime | None = None
     for chain in _chains(slots):
         chain_start, chain_end = chain[0].start, chain[-1].end
-        if (chain_end - chain_start).total_seconds() + _EPSILON < needed_seconds:
+        total_seconds = (chain_end - chain_start).total_seconds()
+        if total_seconds + _EPSILON < needed_seconds:
             continue
+        # Prefix arrays over the contiguous chain allow O(log N) window-cost evaluation per
+        # candidate start instead of O(N log N) sorting/clipping on every candidate.
+        times = [0.0]
+        costs = [0.0]
+        prices = [slot.price for slot in chain]
+        for slot in chain:
+            dur = slot.seconds
+            times.append(times[-1] + dur)
+            costs.append(costs[-1] + slot.price * dur)
+
+        def cumulative_cost(offset: float) -> float:
+            if offset <= 0.0:
+                return 0.0
+            if offset >= times[-1]:
+                return costs[-1]
+            idx = bisect_right(times, offset) - 1
+            if idx < 0:
+                idx = 0
+            elif idx >= len(prices):
+                return costs[-1]
+            return costs[idx] + prices[idx] * (offset - times[idx])
+
         candidates = {slot.start for slot in chain}
         candidates |= {slot.end - timedelta(seconds=needed_seconds) for slot in chain}
         for start in sorted(candidates):
-            if start < chain_start or start + timedelta(seconds=needed_seconds) > chain_end + timedelta(seconds=_EPSILON):
+            offset = (start - chain_start).total_seconds()
+            end_offset = offset + needed_seconds
+            if offset < -_EPSILON or end_offset > total_seconds + _EPSILON:
                 continue
-            cost, pieces = _integrate(chain, start, needed_seconds)
+            cost = cumulative_cost(end_offset) - cumulative_cost(max(0.0, offset))
             if best_cost is None or cost < best_cost - _EPSILON:
-                best_cost, best_pieces = cost, pieces
+                best_cost, best_chain, best_start = cost, chain, start
+    if best_chain is None or best_start is None:
+        return None
+    _, best_pieces = _integrate(best_chain, best_start, needed_seconds)
     return best_pieces
 
 

@@ -136,6 +136,7 @@ extension HistoryDashboardView {
                                     name: "monthly-mileage"
                                 )
                             }
+                            Button(L10n.text("Mileage Log…")) { showMileageLog = true }
                         } label: {
                             Label(L10n.text("Export report"), systemImage: "square.and.arrow.up")
                                 .hisType(.micro)
@@ -255,8 +256,12 @@ extension HistoryDashboardView {
         HistoryCardSurface {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    HistorySectionHeading(symbol: "point.topleft.down.to.point.bottomright.curvepath", title: L10n.text("Detected Trips"), color: HisingenTheme.chartPositive)
+                    HistorySectionHeading(symbol: "point.topleft.down.to.point.bottomright.curvepath", title: L10n.text("Trips"), color: HisingenTheme.chartPositive)
                     Spacer()
+                    Button { tripEntry = .add } label: {
+                        Label(L10n.text("Add Trip"), systemImage: "plus").hisType(.micro, weight: .medium)
+                    }
+                    .buttonStyle(.pressable)
                     Menu {
                         Picker(L10n.text("Sort"), selection: $tripSort) {
                             ForEach(TripSort.allCases) { Text(L10n.text($0.rawValue)).tag($0) }
@@ -415,6 +420,16 @@ extension HistoryDashboardView {
                 VStack(alignment: .leading, spacing: 5) {
                     KVRow(L10n.text("Started"), Format.dateTimeFormatter.string(from: trip.startedAt), symbol: "flag")
                     KVRow(L10n.text("Ended"), Format.dateTimeFormatter.string(from: trip.endedAt), symbol: "flag.checkered")
+                    if trip.isLogged {
+                        KVRow(L10n.text("Source"), L10n.text("Added by you"), symbol: "square.and.pencil")
+                    }
+                    if let details = tripDetails[trip.id] {
+                        if !preferences.privacyRedactionEnabled {
+                            if !details.startPlace.isEmpty { KVRow(L10n.text("From"), details.startPlace, symbol: "mappin") }
+                            if !details.endPlace.isEmpty { KVRow(L10n.text("To"), details.endPlace, symbol: "mappin.circle") }
+                        }
+                        if !details.note.isEmpty { KVRow(L10n.text("Reason for the trip"), details.note, symbol: "text.quote") }
+                    }
                     HStack(spacing: 8) {
                         tripPurposeButton(.privateTrip, trip: trip)
                         tripPurposeButton(.business, trip: trip)
@@ -454,6 +469,11 @@ extension HistoryDashboardView {
                             .accessibilityLabel(L10n.text("Open the trip route in Apple Maps"))
                         }
                         Spacer()
+                        Button { tripEntry = .edit(trip) } label: {
+                            Label(L10n.text("Details"), systemImage: "square.and.pencil").hisType(.micro)
+                        }
+                        .buttonStyle(.pressable)
+                        .help(L10n.text("Add places and a reason to this trip"))
                         Button(role: .destructive) {
                             preferences.setTripHidden(true, id: trip.id, for: state.identity.vin)
                             expandedTripIDs.remove(trip.id)
@@ -481,6 +501,9 @@ extension HistoryDashboardView {
         .padding(.vertical, 1)
         .hisAnimation(Motion.layout, value: expanded)
         .contextMenu {
+            Button { tripEntry = .edit(trip) } label: {
+                Label(L10n.text("Trip Details"), systemImage: "square.and.pencil")
+            }
             Button {
                 preferences.setTripHidden(true, id: trip.id, for: state.identity.vin)
                 expandedTripIDs.remove(trip.id)

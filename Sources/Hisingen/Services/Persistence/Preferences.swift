@@ -127,6 +127,20 @@ enum ContentDensity: String, CaseIterable, Codable, Sendable {
     }
 }
 
+/// The reader's text size. macOS has no system-wide setting an app can follow the way iOS does,
+/// so Hisingen carries its own, separate from ``ContentDensity``: density trades spacing for
+/// content, this makes the words bigger.
+enum TextSize: Int, CaseIterable, Codable, Sendable {
+    case standard = 100
+    case large = 110
+    case larger = 125
+    case largest = 150
+
+    var scale: CGFloat { CGFloat(rawValue) / 100 }
+
+    var title: String { Format.percent(Double(rawValue)) }
+}
+
 /// How the menu bar dropdown reacts when focus moves elsewhere. `closeOnFocusLoss`
 /// mirrors standard macOS popover behavior (any click outside – including another app –
 /// dismisses it); `keepOpen` holds the panel until the status item is clicked again.

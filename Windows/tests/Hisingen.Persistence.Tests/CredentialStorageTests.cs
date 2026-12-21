@@ -4,6 +4,7 @@ using Hisingen.Persistence.Security;
 namespace Hisingen.Persistence.Tests;
 
 [TestClass]
+[OSCondition(OperatingSystems.Windows)]
 public sealed class CredentialStorageTests
 {
     private static readonly CredentialScope Scope = new("polestar", "account-1", CredentialGrant.Read);

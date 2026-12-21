@@ -9,6 +9,7 @@ struct OpenMeteoWeatherClient: Sendable {
     let session: URLSession
     let diagnosticLog: APIDiagnosticLogStore
     var provider: VehicleBrand = .polestar
+    var solarCache: SolarForecastCache = .shared
 
     func weather(latitude: Double, longitude: Double,
                  scope: VehicleLogScope) async -> VehicleWeather? {
@@ -22,13 +23,21 @@ struct OpenMeteoWeatherClient: Sendable {
     /// leave the Mac once per refresh. A response without a usable `hourly` block still returns
     /// the current reading, so the forecast can only add to what `weather` returns.
     func weatherWithForecast(latitude: Double, longitude: Double,
-                             scope: VehicleLogScope) async -> VehicleWeather? {
-        guard let url = Self.hourlyForecastURL(latitude: latitude, longitude: longitude),
-              let json = await fetch(url, operation: "Open-Meteo vehicle weather", scope: scope),
-              var current = Self.currentWeather(from: json) else { return nil }
-        current.hourlyTemperatures = Self.hourlyTemperatures(from: json)
-        current.upcomingPrecipitation = Self.minutelyPrecipitation(from: json)
-        return current
+                             scope: VehicleLogScope, bypassCache: Bool = false) async -> VehicleWeather? {
+        guard let url = Self.hourlyForecastURL(latitude: latitude, longitude: longitude) else { return nil }
+        return await OpenMeteoWeatherCache.shared.weather(url: url, session: session, bypassCache: bypassCache) {
+            guard let json = await fetch(url, operation: "Open-Meteo vehicle weather", scope: scope) else { return nil }
+            var current = Self.currentWeather(from: json)
+            current?.hourlyTemperatures = Self.hourlyTemperatures(from: json)
+            current?.upcomingPrecipitation = Self.minutelyPrecipitation(from: json)
+            if var radiation = SolarForecastClient.forecast(from: json),
+               let solarURL = SolarForecastClient.url(latitude: latitude, longitude: longitude) {
+                let now = Date()
+                radiation.fetchedAt = now
+                await solarCache.store(radiation, for: solarURL.absoluteString, now: now)
+            }
+            return current
+        }
     }
 
     private func fetch(_ url: URL, operation: String,
@@ -147,7 +156,7 @@ struct OpenMeteoWeatherClient: Sendable {
     private static let currentFields =
         "temperature_2m,weather_code,relative_humidity_2m,apparent_temperature,wind_speed_10m,wind_gusts_10m,precipitation"
     private static let hourlyFields =
-        "temperature_2m,wind_speed_10m,wind_gusts_10m,precipitation,snowfall,weather_code"
+        "temperature_2m,wind_speed_10m,wind_gusts_10m,precipitation,snowfall,weather_code,shortwave_radiation"
 
     static func openMeteoURL(latitude: Double, longitude: Double) -> URL? {
         var components = URLComponents()
@@ -180,6 +189,49 @@ struct OpenMeteoWeatherClient: Sendable {
         case 95, 96, 99: return "Thunderstorm"
         default: return "Partly Cloudy"
         }
+    }
+}
+
+/// Shared by every caller, so two cars at the same rounded coordinate and the gRPC path that had
+/// no cache of its own make one request per five minutes instead of one each.
+actor OpenMeteoWeatherCache {
+    static let shared = OpenMeteoWeatherCache()
+    static let lifetime: TimeInterval = 5 * 60
+    private struct Key: Hashable {
+        let session: ObjectIdentifier
+        let url: URL
+    }
+    private struct Entry {
+        weak var session: URLSession?
+        let storedAt: Date
+        let weather: VehicleWeather
+    }
+    private var entries: [Key: Entry] = [:]
+    private var pending: [Key: Task<VehicleWeather?, Never>] = [:]
+
+    func waitForForecast(at url: URL) async {
+        if let task = pending.first(where: { $0.key.url == url })?.value {
+            _ = await task.value
+        }
+    }
+
+    func weather(url: URL, session: URLSession, bypassCache: Bool,
+                 fetch: @escaping @Sendable () async -> VehicleWeather?) async -> VehicleWeather? {
+        let key = Key(session: ObjectIdentifier(session), url: url)
+        entries = entries.filter { $0.value.session != nil && Date().timeIntervalSince($0.value.storedAt) < Self.lifetime }
+        if !bypassCache, let cached = entries[key] { return cached.weather }
+        if let task = pending[key] { return await task.value }
+        let task = Task { await fetch() }
+        pending[key] = task
+        let result = await task.value
+        pending[key] = nil
+        if let result {
+            if entries.count >= 32, let oldest = entries.min(by: { $0.value.storedAt < $1.value.storedAt }) {
+                entries[oldest.key] = nil
+            }
+            entries[key] = Entry(session: session, storedAt: Date(), weather: result)
+        }
+        return result
     }
 }
 

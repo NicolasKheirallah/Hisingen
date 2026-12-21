@@ -234,7 +234,7 @@ final class LiveStreamEngine {
         metrics.lastDisconnectReason = DiagnosticRedaction.redact(String(describing: error))
         isConnected = false
         retryAt = nil
-        logger.error("Live stream needs sign-in; parked: \(String(describing: error), privacy: .public)")
+        logger.error("Live stream needs sign-in; parked: \(DiagnosticRedaction.describe(error), privacy: .public)")
         context.onReauthorizationRequired(error)
     }
 

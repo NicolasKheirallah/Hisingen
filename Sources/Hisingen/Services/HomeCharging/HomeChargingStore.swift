@@ -243,11 +243,15 @@ struct HomeChargingStore {
     func tibberToken() throws -> String? { try keychain.readChargerCredentials(vendor: Self.tibberVendor) }
     func saveTibberToken(_ token: String) throws { try keychain.saveChargerCredentials(token, vendor: Self.tibberVendor) }
 
-    @discardableResult
-    func clearTibber() -> Bool {
+    /// The token goes first: if it cannot be deleted, Tibber stays connected and can be tried again.
+    func clearTibber() throws {
+        try keychain.deleteChargerCredentials(vendor: Self.tibberVendor)
+        clearTibberHome()
+    }
+
+    private func clearTibberHome() {
         defaults.removeObject(forKey: Self.tibberHomeKey)
         defaults.removeObject(forKey: Self.tibberNetworkFeeKey)
-        return (try? keychain.deleteChargerCredentials(vendor: Self.tibberVendor)) != nil
     }
 
     // MARK: Direct chargers
@@ -256,16 +260,19 @@ struct HomeChargingStore {
         source.isDirect && keychain.hasStoredChargerCredentials(vendor: source.rawValue)
     }
 
-    func credentials(for source: ChargerSource) throws -> DirectChargerCredentials? {
-        guard source.isDirect, source != .nexBlue, let json = try keychain.readChargerCredentials(vendor: source.rawValue),
-              let data = json.data(using: .utf8) else { return nil }
-        return try? JSONDecoder().decode(DirectChargerCredentials.self, from: data)
+    func login(for source: ChargerSource) throws -> VendorLogin? {
+        guard source.isDirect, source != .nexBlue else { return nil }
+        return try keychain.vendorLogin(source.rawValue)
     }
 
-    func saveCredentials(_ credentials: DirectChargerCredentials, for source: ChargerSource) throws {
+    func saveLogin(_ login: VendorLogin, for source: ChargerSource) throws {
         guard source.isDirect, source != .nexBlue else { return }
-        let data = try JSONEncoder().encode(credentials)
-        try keychain.saveChargerCredentials(String(decoding: data, as: UTF8.self), vendor: source.rawValue)
+        try keychain.saveVendorLogin(login, vendor: source.rawValue)
+    }
+
+    func replaceLogin(_ previous: VendorLogin, with next: VendorLogin, for source: ChargerSource) throws {
+        guard source.isDirect, source != .nexBlue else { return }
+        try keychain.replaceVendorLogin(previous, with: next, vendor: source.rawValue)
     }
 
     func nexBlueRefreshToken() throws -> String? {
@@ -287,9 +294,23 @@ struct HomeChargingStore {
         if let rotatedToken, rotatedToken != previous { try saveNexBlueRefreshToken(rotatedToken) }
     }
 
-    func deleteCredentials(for source: ChargerSource) {
+    func deleteCredentials(for source: ChargerSource) throws {
         guard source.isDirect else { return }
-        try? keychain.deleteChargerCredentials(vendor: source.rawValue)
+        try keychain.deleteChargerCredentials(vendor: source.rawValue)
+    }
+
+    /// Every secret Home Charging keeps. Each deletion is attempted; false means at least one
+    /// secret is still in the Keychain.
+    func deleteAllCredentials() -> Bool {
+        var deletions: [() throws -> Void] = [keychain.deleteHomeAssistantToken]
+        let vendors = ChargerSource.allCases.filter(\.isDirect).map(\.rawValue)
+            + [Self.tibberVendor, HouseMeterStore.vendor]
+        deletions += vendors.map { vendor in { try keychain.deleteChargerCredentials(vendor: vendor) } }
+        var complete = true
+        for delete in deletions {
+            do { try delete() } catch { complete = false }
+        }
+        return complete
     }
 
     /// Removes every pairing and plan record but keeps address and token, so the reader can pair again.
@@ -308,14 +329,9 @@ struct HomeChargingStore {
         clearPairing()
         defaults.removeObject(forKey: Self.addressKey)
         defaults.removeObject(forKey: Self.capturePresenceKey)
-        var complete = (try? keychain.deleteHomeAssistantToken()) != nil
-        for source in ChargerSource.allCases where source.isDirect {
-            do { try keychain.deleteChargerCredentials(vendor: source.rawValue) }
-            catch { complete = false }
-        }
-        if !clearTibber() { complete = false }
+        clearTibberHome()
         defaults.removeObject(forKey: Self.gridTariffKey)
-        if !HouseMeterStore(defaults: defaults, keychain: keychain).eraseAll() { complete = false }
-        return complete
+        HouseMeterStore(defaults: defaults, keychain: keychain).meter = nil
+        return deleteAllCredentials()
     }
 }

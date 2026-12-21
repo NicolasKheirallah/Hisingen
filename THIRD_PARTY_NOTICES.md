@@ -101,7 +101,7 @@ SOFTWARE.
 Hisingen's optional Home Charging integration talks to a Home Assistant instance the reader
 runs, over its REST and WebSocket APIs at the address the reader enters, for example
 `http://homeassistant.local:8123`. Home Assistant is Apache License 2.0. The component in
-[home-assistant/custom_components/hisingen_home_charging](home-assistant/custom_components/hisingen_home_charging)
+[custom_components/hisingen_home_charging](custom_components/hisingen_home_charging)
 is Hisingen's own code, installed by the reader into Home Assistant; no Home Assistant source is
 copied into the app. The integration is optional and off until a charger is paired.
 
@@ -2274,6 +2274,8 @@ Called at runtime. No code from them ships in Hisingen.
   stays in the macOS Keychain and is removed by Erase All Data; see [PRIVACY.md](PRIVACY.md). Only
   the Swedish price zones are queried, derived from the zone the planner already uses, and the row
   shows nothing at all when no key is set or the service cannot answer.
+* **[ntfy](https://ntfy.sh/):** optional alerts on the user's phone, sent to `ntfy.sh` or a server
+  the user enters. Off until a topic is chosen.
 * **Map links:** the location buttons open Apple Maps (`maps.apple.com`) or Google Maps
   (`maps.google.com`, `www.google.com/maps`) with the vehicle's coordinates in the link. Nothing
   is sent to either until the user clicks.

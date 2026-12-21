@@ -1,0 +1,1 @@
+- **Windows limits provider requests.** On Windows, charger refreshes fetch only paired Home Assistant entities, charger sign-ins honor Retry-After, and Volvo and Polestar refresh up to four optional readings at once. Volvo skips fuel requests for known battery-electric cars and reuses other fuel readings for five minutes.

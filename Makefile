@@ -25,6 +25,7 @@ SPARKLE_LICENSE = $(shell find .build .build-arm64 .build-x86_64 -path '*artifac
 # so macOS remembers Keychain & Accessibility permissions across rebuilds.
 AUTODETECTED_IDENTITY := $(shell sh Scripts/signing-identity.sh)
 IDENTITY ?= $(if $(AUTODETECTED_IDENTITY),$(AUTODETECTED_IDENTITY),Hisingen Development)
+PROVISIONING_PROFILE ?=
 SWIFT_FLAGS ?=
 ARGS ?=
 
@@ -203,7 +204,11 @@ ifneq (,$(findstring Developer ID,$(IDENTITY)))
 	codesign --force --options runtime --timestamp -s "$(IDENTITY)" "$(APP)/Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle"
 	codesign --force --options runtime --timestamp -s "$(IDENTITY)" "$(APP)/Contents/Frameworks/Sparkle.framework"
 	codesign --force --options runtime --timestamp -s "$(IDENTITY)" --entitlements Resources/HisingenWidget.entitlements $(WIDGET_APPEX)
-	codesign --force --options runtime --timestamp -s "$(IDENTITY)" --entitlements Resources/Hisingen.entitlements $(APP)
+	@# PROVISIONING_PROFILE=<path> moves the app's secrets to the data protection keychain.
+	@entitlements=$$(mktemp "$${TMPDIR:-/tmp}/hisingen-entitlements.XXXXXX"); \
+	trap 'rm -f "$$entitlements"' EXIT; \
+	PROVISIONING_PROFILE="$(PROVISIONING_PROFILE)" sh Scripts/app-entitlements.sh "$(APP)" "$$entitlements" && \
+	codesign --force --options runtime --timestamp -s "$(IDENTITY)" --entitlements "$$entitlements" $(APP)
 	@echo "✅ Signed with Developer ID identity \"$(IDENTITY)\" — production signing."
 	sh Scripts/notarize.sh $(APP)
 else

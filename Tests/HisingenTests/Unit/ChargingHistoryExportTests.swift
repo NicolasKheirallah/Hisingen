@@ -60,7 +60,7 @@ struct ChargingHistoryExportTests {
         // The shared factor must match the enum's own conversion table.
         let km = 100
         let viaUnit = Double(DistanceUnit.miles.convert(km: km))
-        let viaConstant = Double(km) * UnitConversion.kilometersPerMile
+        let viaConstant = Double(km) * UnitConversion.milesPerKilometer
         #expect(abs(viaUnit - viaConstant.rounded()) < 0.5)
     }
 }

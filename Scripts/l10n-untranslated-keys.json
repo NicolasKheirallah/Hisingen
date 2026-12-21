@@ -24,7 +24,9 @@
     "Ventilation",
     "Neutral",
     "Pause",
-    "Destination"
+    "Destination",
+    "Journey Log",
+    "Server"
   ],
   "de": [
     "Details",
@@ -53,7 +55,9 @@
     "Neutral",
     "Info",
     "Tab",
-    "Wind"
+    "Wind",
+    "Journey Log",
+    "Server"
   ],
   "es": [
     "Exterior",
@@ -61,7 +65,8 @@
     "Interior",
     "Normal",
     "Software",
-    "Error"
+    "Error",
+    "Journey Log"
   ],
   "fi": [],
   "fr": [
@@ -97,7 +102,10 @@
     "Source",
     "Destination",
     "Production %@",
-    "Services"
+    "Services",
+    "Action",
+    "Distance (%@)",
+    "Journey Log"
   ],
   "it": [
     "Account",
@@ -112,7 +120,8 @@
     "Cloud",
     "Privacy",
     "Software",
-    "Endpoint"
+    "Endpoint",
+    "Journey Log"
   ],
   "ko": [],
   "nb": [
@@ -131,7 +140,9 @@
     "Trend",
     "Infotainment",
     "Pause",
-    "Tariff"
+    "Tariff",
+    "Journey Log",
+    "Server"
   ],
   "nl": [
     "%@ open",
@@ -162,7 +173,9 @@
     "Privacy",
     "Software",
     "Meter",
-    "Wind"
+    "Wind",
+    "Journey Log",
+    "Server"
   ],
   "nn": [
     "Normal",
@@ -179,7 +192,8 @@
     "Trend",
     "Infotainment",
     "Pause",
-    "Tariff"
+    "Tariff",
+    "Journey Log"
   ],
   "pl": [
     "Online",
@@ -191,7 +205,8 @@
     "Interior",
     "Normal",
     "Online",
-    "Software"
+    "Software",
+    "Journey Log"
   ],
   "sv": [
     "Live",
@@ -214,7 +229,9 @@
     "Ventilation",
     "Neutral",
     "Tariff",
-    "Destination"
+    "Destination",
+    "Journey Log",
+    "Server"
   ],
   "zh": []
 }

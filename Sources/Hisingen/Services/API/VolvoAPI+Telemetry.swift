@@ -13,6 +13,7 @@ extension VolvoAPI {
         let bypassCache = cachePolicy == .bypassDisplayCaches
 
         let details: VolvoVehicleDetailsDTO
+        var vehicleNotServed = false
         do {
             details = try await vehicleDetails(vin: vin)
         } catch {
@@ -20,6 +21,7 @@ extension VolvoAPI {
             // gap falls back, and with nil fields so the powertrain stays unknown instead of
             // assuming an electric car.
             if Self.isRequestLevelFailure(error) { throw error }
+            if case .client(let status) = error as? VolvoError { vehicleNotServed = status == 404 || status == 410 }
             details = VolvoVehicleDetailsDTO(
                 vin: vin, modelYear: nil, descriptions: nil,
                 fuelType: nil, externalColour: nil, gearbox: nil, batteryCapacityKWH: nil, numberOfDoors: nil,
@@ -149,9 +151,16 @@ extension VolvoAPI {
         let hasPremiumSubscription = await subscriptionTask
         let energyCaps = await energyCapsTask
         _ = await (carImageTask, interiorImageTask)
+        // Volvo lists cars it does not serve: outside its API markets the vehicle itself and every
+        // resource under it answer 404. An empty snapshot would look like a car with no data.
+        let answers: [Any?] = [fuel, energy, doors, windows, tyres, diagnostics, engineDiagnostics, odometer,
+                               statistics, location, brakes, warnings, engineStatus, commandAccessibility, commands]
+        if vehicleNotServed, answers.allSatisfy({ $0 == nil }) { throw VolvoError.marketNotSupported }
         // The provider names why a wrapped field has no value. Collect those answers once per
         // sweep; the capability inspector shows them, and a domain whose every reading failed
         // is marked unavailable with the provider's own reason rather than a generic one.
+        let supplemental = VolvoScopeCatalog.supplementalReadings(
+            fuel: fuel, tyres: tyres, brakes: brakes, warnings: warnings)
         let degradedReadings = VolvoScopeCatalog.degradedReadings(
             energy: energy, availability: commandAccessibility,
             doors: doors, windows: windows, odometer: odometer)
@@ -172,6 +181,7 @@ extension VolvoAPI {
         try Task.checkCancellation()
 
         let reportedAt: Date? = [
+            supplemental.reportedAt,
             energy?.batteryChargeLevel?.updatedAt,
             energy?.electricRange?.updatedAt,
             energy?.chargingSystemStatus?.updatedAt,
@@ -345,7 +355,10 @@ extension VolvoAPI {
         let chargerConn: ChargerConnection = ChargerConnection(volvoConnectionStatus: energy?.chargerConnectionStatus?.value)
         let chargingType = ChargingType(volvoChargingType: energy?.chargingType?.value)
         let chargerPowerState = ChargerPowerState(volvoPowerStatus: energy?.chargerPowerStatus?.value)
+        // Not every Volvo VIN starts with a Volvo prefix, and an unnamed car with any other prefix
+        // resolves to the Polestar family.
         let modelName: String? = details.descriptions?.model
+            ?? (VehicleModelFamily(modelName: nil, vin: vin).brand == .volvo ? nil : VehicleBrand.volvo.displayName)
         let modelYear: String? = details.modelYear.map(String.init)
         let odometerKm: Int? = odometer?.odometerKm
         let daysToService: Int? = diagnostics?.daysToServiceApprox
@@ -540,7 +553,7 @@ extension VolvoAPI {
             grantedScopes: scopeRecord.granted,
             tier: scopeRecord.tier,
             recordedAt: scopeRecord.recordedAt,
-            degradedReadings: degradedReadings)
+            degradedReadings: degradedReadings + supplemental.degraded)
         return state
     }
 
@@ -570,7 +583,7 @@ extension VolvoAPI {
             return cached.weather
         }
         let client = OpenMeteoWeatherClient(session: session, diagnosticLog: .shared, provider: .volvo)
-        let weather = await client.weatherWithForecast(latitude: latitude, longitude: longitude, scope: .vehicle(vin))
+        let weather = await client.weatherWithForecast(latitude: latitude, longitude: longitude, scope: .vehicle(vin), bypassCache: bypassCache)
         guard !Task.isCancelled, sessionEpoch == epoch, let weather else { return nil }
         weatherCache[vin] = (roundedLatitude, roundedLongitude, epoch, weather)
         return weather

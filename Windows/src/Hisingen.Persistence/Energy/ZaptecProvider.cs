@@ -103,7 +103,7 @@ public sealed class ZaptecProvider : IDirectChargerProvider
             case 400 or 401 or 403:
                 throw new DirectChargerException(DirectChargerFailure.Unauthorized);
             default:
-                DirectChargerSession.Check(response.StatusCode, response.Body);
+                DirectChargerSession.Check(response.StatusCode, response.Body, response.RetryAfter);
                 break;
         }
 

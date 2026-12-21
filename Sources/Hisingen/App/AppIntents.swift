@@ -70,6 +70,10 @@ enum AutomationHandoff {
     /// that instead of awaiting a handler that would never arrive.
     static var refreshAction: (() -> Void)?
 
+    /// Installed by `AppDelegate` with the actions above. The home charger is not a vehicle, so its
+    /// shortcuts talk to its own model.
+    static weak var homeCharging: HomeChargingModel?
+
     static func installRefreshAction(_ action: @escaping () -> Void) {
         refreshAction = action
     }
@@ -80,6 +84,7 @@ enum AutomationHandoff {
         context = nil
         waiters = [:]
         refreshAction = nil
+        homeCharging = nil
     }
     #endif
 

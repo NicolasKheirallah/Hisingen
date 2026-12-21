@@ -122,28 +122,72 @@ struct TibberClient: Sendable {
     /// a cursor is built. Missing slots stay missing: a session priced from a gap is reported as such.
     func prices(homeID: String, from: Date, to: Date) async throws -> [HomePricePoint] {
         var collected: [Date: (price: Double, level: TibberPriceLevel?)] = [:]
-        var before: String?
-        for _ in 0..<Self.maximumPages {
-            var variables: [String: Any] = ["homeId": homeID, "last": Self.pageSize]
-            if let before { variables["before"] = before }
-            let object = try await run(Self.priceQuery, variables: variables)
-            let edges = Self.edges(in: object)
-            guard !edges.isEmpty else { break }
-            for edge in edges { collected[edge.start] = (edge.price, edge.level) }
-            guard let oldest = edges.min(by: { $0.start < $1.start }), oldest.cursor != before else { break }
-            if oldest.start <= from { break }
-            before = oldest.cursor
-        }
-        // The range ends at the slot running now. A span that reaches past it also needs the prices
-        // Tibber has published for the rest of today and for tomorrow.
+        // When the requested range reaches past `now`, fetch `today` + `tomorrow` first.
+        // If that already covers `from` (the common planner case), skip `priceInfoRange` entirely.
+        var needsHistory = true
         if to > now() {
-            for edge in try await upcomingPrices(homeID: homeID) { collected[edge.start] = (edge.price, edge.level) }
+            let upcoming = try await upcomingPrices(homeID: homeID)
+            for edge in upcoming { collected[edge.start] = (edge.price, edge.level) }
+            if let earliest = upcoming.min(by: { $0.start < $1.start })?.start, earliest <= from {
+                needsHistory = false
+            }
+        }
+        if needsHistory {
+            var before: String?
+            for _ in 0..<Self.maximumPages {
+                var variables: [String: Any] = ["homeId": homeID, "last": Self.pageSize]
+                if let before { variables["before"] = before }
+                let object = try await run(Self.priceQuery, variables: variables)
+                let edges = Self.edges(in: object)
+                guard !edges.isEmpty else { break }
+                for edge in edges { collected[edge.start] = (edge.price, edge.level) }
+                guard let oldest = edges.min(by: { $0.start < $1.start }), oldest.cursor != before else { break }
+                if oldest.start <= from { break }
+                before = oldest.cursor
+            }
         }
         return Self.points(from: collected, from: from, to: to)
     }
 
+    static let energyQuery = """
+    query ($homeId: ID!) {
+      viewer { home(id: $homeId) {
+        days: consumption(resolution: DAILY, last: 32) { edges { cursor node { from to consumption cost currency } } }
+        months: consumption(resolution: MONTHLY, last: 14) { edges { cursor node { from to consumption cost currency } } }
+        productionDays: production(resolution: DAILY, last: 32) { edges { cursor node { from to production } } }
+        productionMonths: production(resolution: MONTHLY, last: 14) { edges { cursor node { from to production } } }
+        currentSubscription { priceInfo(resolution: QUARTER_HOURLY) {
+          today { total startsAt level }
+          tomorrow { total startsAt level }
+        } }
+      } }
+    }
+    """
+
+    func energy(homeID: String, daysFrom: Date, monthsFrom: Date, to: Date) async throws
+        -> ([TibberConsumptionPeriod], [TibberProductionPeriod], [TibberConsumptionPeriod], [TibberProductionPeriod], [HomePricePoint]) {
+        let data = try await run(Self.energyQuery, variables: ["homeId": homeID])
+        func consumption(_ field: String, since start: Date) -> [TibberConsumptionPeriod] {
+            Self.consumptionPeriodEdges(in: data, field: field).map(\.period)
+                .filter { $0.end > start && $0.start < to }.sorted { $0.start < $1.start }
+        }
+        func production(_ field: String, since start: Date) -> [TibberProductionPeriod] {
+            Self.productionPeriodEdges(in: data, field: field).map(\.period)
+                .filter { $0.end > start && $0.start < to }.sorted { $0.start < $1.start }
+        }
+        var prices: [Date: (price: Double, level: TibberPriceLevel?)] = [:]
+        for edge in Self.upcomingEdges(in: data) { prices[edge.start] = (edge.price, edge.level) }
+        return (consumption("days", since: daysFrom), production("productionDays", since: daysFrom),
+                consumption("months", since: monthsFrom), production("productionMonths", since: monthsFrom),
+                Self.points(from: prices, from: .distantPast, to: .distantFuture))
+    }
+
     private func upcomingPrices(homeID: String) async throws -> [Edge] {
         let object = try await run(Self.upcomingQuery, variables: ["homeId": homeID])
+        return Self.upcomingEdges(in: object)
+    }
+
+    private static func upcomingEdges(in object: [String: Any]) -> [Edge] {
         let home = (object["viewer"] as? [String: Any])?["home"] as? [String: Any]
         let info = (home?["currentSubscription"] as? [String: Any])?["priceInfo"] as? [String: Any]
         return ["today", "tomorrow"].flatMap { day -> [Edge] in
@@ -182,19 +226,14 @@ struct TibberClient: Sendable {
     static func points(from collected: [Date: (price: Double, level: TibberPriceLevel?)], from: Date, to: Date) -> [HomePricePoint] {
         let sorted = collected.sorted { $0.key < $1.key }
         guard !sorted.isEmpty else { return [] }
-        let maximumAdjacentGap: TimeInterval = 2 * 3_600
-        let gaps = zip(sorted, sorted.dropFirst())
-            .map { $1.key.timeIntervalSince($0.key) }
-            .filter { $0 > 0 && $0 <= maximumAdjacentGap }
-            .sorted()
-        var lastStep: TimeInterval = gaps.isEmpty ? 900 : gaps[gaps.count / 2]
+        var lastStep: TimeInterval = 900
         var points: [HomePricePoint] = []
         points.reserveCapacity(sorted.count)
         for (index, entry) in sorted.enumerated() {
             let step: TimeInterval
             if index + 1 < sorted.count {
                 let nextGap = sorted[index + 1].key.timeIntervalSince(entry.key)
-                if nextGap <= maximumAdjacentGap {
+                if nextGap == 900 || nextGap == 3600 {
                     step = nextGap
                     lastStep = nextGap
                 } else {
@@ -378,9 +417,9 @@ struct TibberClient: Sendable {
         var period: TibberConsumptionPeriod
     }
 
-    private static func consumptionPeriodEdges(in object: [String: Any]) -> [ConsumptionPeriodEdge] {
+    private static func consumptionPeriodEdges(in object: [String: Any], field: String = "consumption") -> [ConsumptionPeriodEdge] {
         let home = (object["viewer"] as? [String: Any])?["home"] as? [String: Any]
-        let rows = ((home?["consumption"] as? [String: Any])?["edges"]) as? [[String: Any]] ?? []
+        let rows = ((home?[field] as? [String: Any])?["edges"]) as? [[String: Any]] ?? []
         return rows.compactMap { row in
             guard let cursor = row["cursor"] as? String, let node = row["node"] as? [String: Any],
                   let start = LooseJSON.date(node["from"]), let end = LooseJSON.date(node["to"]), end > start else { return nil }
@@ -430,9 +469,9 @@ struct TibberClient: Sendable {
         var period: TibberProductionPeriod
     }
 
-    private static func productionPeriodEdges(in object: [String: Any]) -> [ProductionPeriodEdge] {
+    private static func productionPeriodEdges(in object: [String: Any], field: String = "production") -> [ProductionPeriodEdge] {
         let home = (object["viewer"] as? [String: Any])?["home"] as? [String: Any]
-        let rows = ((home?["production"] as? [String: Any])?["edges"]) as? [[String: Any]] ?? []
+        let rows = ((home?[field] as? [String: Any])?["edges"]) as? [[String: Any]] ?? []
         return rows.compactMap { row in
             guard let cursor = row["cursor"] as? String, let node = row["node"] as? [String: Any],
                   let start = LooseJSON.date(node["from"]), let end = LooseJSON.date(node["to"]), end > start else { return nil }

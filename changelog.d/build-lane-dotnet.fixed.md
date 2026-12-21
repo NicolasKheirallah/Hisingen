@@ -1,0 +1,1 @@
+- **.NET builds release the build lane when they finish.** MSBuild and compiler servers no longer stay behind holding its lock. `Scripts/test.sh` also removes the preference files its own run created, which had been accumulating in `~/Library/Preferences`.

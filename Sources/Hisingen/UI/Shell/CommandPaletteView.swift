@@ -10,6 +10,7 @@ struct CommandPaletteView: View {
     let onSelect: (CommandPaletteItem) -> Void
     let onDismiss: () -> Void
 
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @State private var query = ""
     @State private var selectedIndex = 0
     @FocusState private var searchFocused: Bool
@@ -23,10 +24,12 @@ struct CommandPaletteView: View {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(HisingenTheme.inkMuted)
+                    .accessibilityHidden(true)
                 TextField(L10n.text("Type a command or vehicle…"), text: $query)
                     .textFieldStyle(.plain)
                     .hisType(.body)
                     .focused($searchFocused)
+                    .accessibilityLabel(L10n.text("Type a command or vehicle…"))
                     .onSubmit { triggerSelected() }
                 if !query.isEmpty {
                     Button {
@@ -34,6 +37,7 @@ struct CommandPaletteView: View {
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(HisingenTheme.inkMuted)
+                            .accessibilityHidden(true)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(L10n.text("Clear Search"))
@@ -45,6 +49,7 @@ struct CommandPaletteView: View {
                     .padding(.horizontal, 5)
                     .padding(.vertical, 2)
                     .background(HisingenTheme.chipFill, in: RoundedRectangle(cornerRadius: 4))
+                    .accessibilityLabel(L10n.text("Close"))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -57,52 +62,66 @@ struct CommandPaletteView: View {
                     .foregroundStyle(HisingenTheme.inkMuted)
                     .frame(maxWidth: .infinity, minHeight: 72)
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 2) {
-                        ForEach(Array(filtered.enumerated()), id: \.element.id) { index, item in
-                            Button {
-                                onSelect(item)
-                            } label: {
-                                HStack(spacing: 8) {
-                                    Image(systemName: item.symbol)
-                                        .frame(width: 16)
-                                        .foregroundStyle(index == selectedIndex ? HisingenTheme.accent : HisingenTheme.inkMuted)
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(item.title)
-                                            .hisType(.body, weight: .medium)
-                                            .foregroundStyle(HisingenTheme.ink)
-                                        if let subtitle = item.subtitle, !subtitle.isEmpty {
-                                            Text(subtitle)
-                                                .hisType(.caption)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing: 2) {
+                            ForEach(Array(filtered.enumerated()), id: \.element.id) { index, item in
+                                Button {
+                                    onSelect(item)
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: item.symbol)
+                                            .frame(width: 16)
+                                            .foregroundStyle(index == selectedIndex ? HisingenTheme.accent : HisingenTheme.inkMuted)
+                                            .accessibilityHidden(true)
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text(item.title)
+                                                .hisType(.body, weight: .medium)
+                                                .foregroundStyle(HisingenTheme.ink)
+                                            if let subtitle = item.subtitle, !subtitle.isEmpty {
+                                                Text(subtitle)
+                                                    .hisType(.caption)
+                                                    .foregroundStyle(HisingenTheme.inkMuted)
+                                            }
+                                        }
+                                        Spacer()
+                                        if let hint = item.shortcutHint, !hint.isEmpty {
+                                            Text(hint)
+                                                .hisType(.caption, weight: .medium, design: .monospaced)
                                                 .foregroundStyle(HisingenTheme.inkMuted)
                                         }
                                     }
-                                    Spacer()
-                                    if let hint = item.shortcutHint, !hint.isEmpty {
-                                        Text(hint)
-                                            .hisType(.caption, weight: .medium, design: .monospaced)
-                                            .foregroundStyle(HisingenTheme.inkMuted)
-                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(
+                                        index == selectedIndex
+                                            ? HisingenTheme.accent.opacity(colorSchemeContrast == .increased ? 0.12 : 0.10)
+                                            : Color.clear,
+                                        in: RoundedRectangle(cornerRadius: 6)
+                                    )
                                 }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(
-                                    index == selectedIndex ? HisingenTheme.accent.opacity(0.14) : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 6)
-                                )
+                                .buttonStyle(.plain)
+                                .id(item.id)
+                                .accessibilityAddTraits(index == selectedIndex ? .isSelected : [])
                             }
-                            .buttonStyle(.plain)
                         }
+                        .padding(6)
                     }
-                    .padding(6)
+                    .frame(maxHeight: 280)
+                    .onChange(of: selectedIndex) { _, newIndex in
+                        guard filtered.indices.contains(newIndex) else { return }
+                        proxy.scrollTo(filtered[newIndex].id, anchor: .center)
+                    }
                 }
-                .frame(maxHeight: 280)
             }
         }
         .background(HisingenTheme.popoverSurface.clipShape(RoundedRectangle(cornerRadius: 10)))
         .overlay(
             RoundedRectangle(cornerRadius: 10)
-                .stroke(HisingenTheme.hairline, lineWidth: 1)
+                .stroke(
+                    colorSchemeContrast == .increased ? HisingenTheme.cardBoundaryIncreased : HisingenTheme.hairline,
+                    lineWidth: 1
+                )
         )
         .shadow(color: HisingenTheme.shadowTint(0.22), radius: 16, y: 8)
         .onAppear {

@@ -72,6 +72,20 @@ final class RemoteActionAuthorizer: RemoteActionAuthorizing {
         }
     }
 
+    /// The proof needed to stop requiring device-owner authentication. A Mac with no login password
+    /// has no owner to authenticate, and refusing there would leave the setting on for good.
+    static func authorizeRemovingRequirement(authenticateOwner: OwnerAuthenticator? = nil) async -> Bool {
+        let authenticate = authenticateOwner ?? evaluateDeviceOwner
+        switch await authenticate(L10n.text("Stop asking for authentication before remote commands")) {
+        case .succeeded:
+            return true
+        case .failed:
+            return false
+        case .unavailable(let error):
+            return error?.domain == LAError.errorDomain && error?.code == LAError.passcodeNotSet.rawValue
+        }
+    }
+
     /// How long the confirmation stays open before it counts as declined. While it is open the
     /// dispatch lane is held, so an alert nobody sees would otherwise answer every later command
     /// and automation with "busy".

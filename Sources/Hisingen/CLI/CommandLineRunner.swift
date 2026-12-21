@@ -253,7 +253,7 @@ enum CommandLineEntryPoint {
                 case .interrupted:
                     if case .send(let request, let json) = invocation {
                         output.write(unknownReport(command: request.command.identifier), json: json)
-                        return CommandLineExit.failure.rawValue
+                        return CommandLineExit.unknownOutcome.rawValue
                     }
                     // The app took the request and stopped answering. Running the standalone
                     // refresh now would duplicate the provider calls it is still making.

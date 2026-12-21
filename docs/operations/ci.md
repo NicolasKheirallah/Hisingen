@@ -129,8 +129,9 @@ kept in `build.log` even when the build fails before tests start, and the log ma
 discover and run stages with elapsed seconds.
 
 `security.yml` runs Swift CodeQL on main pushes, on its weekly schedule, and by manual
-dispatch. Pull requests no longer run this advisory Intel-macOS job because it competed
-with required CI for the same scarce runners. Its fixture build uses the same pinned Xcode.
+dispatch. Pull requests no longer run this advisory macOS job because it competed
+with required CI for the same scarce runners. Its fixture build uses the same pinned Xcode
+and enforces an automated TRAP-file extraction floor so silent extractor drops fail fast.
 CodeQL is advisory
 to publication unless its result is explicitly added to the repository policy;
 compilation success alone is not a claim that no security alerts exist.

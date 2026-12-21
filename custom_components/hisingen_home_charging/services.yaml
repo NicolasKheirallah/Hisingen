@@ -144,3 +144,98 @@ get_sessions:
       required: false
       selector:
         text:
+
+start_solar_charging:
+  name: Start solar charging
+  description: Follow spare solar power with the charger's current limit until it is stopped. A running plan takes priority.
+  fields:
+    charger_id:
+      required: true
+      selector:
+        text:
+    grid_power:
+      required: true
+      description: Power at the grid connection. Above zero is import, below zero is export.
+      example: sensor.house_power
+      selector:
+        entity:
+          domain: sensor
+    grid_export:
+      required: false
+      description: A separate export sensor, for a meter whose power sensor never goes below zero.
+      selector:
+        entity:
+          domain: sensor
+    limiter:
+      required: true
+      description: "{type: easee, target: charger id} or {type: number, target: number entity for a temporary current limit}"
+      example: "{type: easee, target: EH123456}"
+      selector:
+        object:
+    phases:
+      required: false
+      default: 3
+      description: How many phases the car charges on, 1 or 3.
+      selector:
+        number:
+          min: 1
+          max: 3
+          step: 2
+    minimum_current:
+      required: false
+      default: 6
+      selector:
+        number:
+          min: 6
+          max: 40
+          unit_of_measurement: A
+    maximum_current:
+      required: false
+      default: 16
+      selector:
+        number:
+          min: 6
+          max: 40
+          unit_of_measurement: A
+    reserve_w:
+      required: false
+      default: 100
+      description: Power to leave for the house.
+      selector:
+        number:
+          min: 0
+          max: 5000
+          unit_of_measurement: W
+    start_after_s:
+      required: false
+      default: 120
+      selector:
+        number:
+          min: 0
+          max: 3600
+          unit_of_measurement: s
+    stop_after_s:
+      required: false
+      default: 300
+      selector:
+        number:
+          min: 0
+          max: 3600
+          unit_of_measurement: s
+    voltage:
+      required: false
+      default: 230
+      selector:
+        number:
+          min: 100
+          max: 260
+          unit_of_measurement: V
+
+stop_solar_charging:
+  name: Stop solar charging
+  description: Give the charger its maximum current back and stop following solar power.
+  fields:
+    charger_id:
+      required: true
+      selector:
+        text:

@@ -570,7 +570,7 @@ public sealed partial class App
                 {
                     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                     timeout.CancelAfter(TimeSpan.FromSeconds(4));
-                    await host.RefreshChargerStatesAsync(timeout.Token).ConfigureAwait(false);
+                    await host.RefreshChargerStatesAsync(timeout.Token, pair.Entities).ConfigureAwait(false);
                 }
             }
 

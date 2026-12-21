@@ -130,7 +130,7 @@ enum HistoryWorkbook {
     }
 
     /// RFC 4180 with CRLF tolerated. Quoted cells may contain commas, quotes and newlines.
-    static func parseCSV(_ text: String) -> [[String]] {
+    static func parseCSV(_ text: String, separator: Character = ",") -> [[String]] {
         var rows: [[String]] = []
         var row: [String] = []
         var field = ""
@@ -153,7 +153,7 @@ enum HistoryWorkbook {
             } else {
                 switch character {
                 case "\"": inQuotes = true
-                case ",": row.append(field); field = ""
+                case separator: row.append(field); field = ""
                 case "\n": row.append(field); rows.append(row); row = []; field = ""
                 case "\r": break
                 default: field.append(character)

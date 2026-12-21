@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+@testable import HisingenDomain
 @testable import HisingenSupport
 
 /// Automatic, time-boxed history pruning.
@@ -69,7 +70,8 @@ enum HistoryRetention {
     static func pruneIfDue(
         database: VehicleDatabase,
         defaults: UserDefaults = .standard,
-        now: Date = Date()
+        now: Date = Date(),
+        ratePolicy: ElectricityRatePolicy = .fixed
     ) {
         if let last = defaults.object(forKey: lastRunKey) as? Date,
            now.timeIntervalSince(last) < automaticInterval {
@@ -81,7 +83,7 @@ enum HistoryRetention {
         Task.detached(priority: .utility) {
             defer { endRun() }
             do {
-                try database.pruneAgedHistoryOrThrow(sampleRetentionDays: sampleDays, vacuum: .whenFragmented)
+                try database.pruneAgedHistoryOrThrow(sampleRetentionDays: sampleDays, ratePolicy: ratePolicy, vacuum: .whenFragmented)
                 stamp.record(now)
             } catch {
                 AppLog.logger("history-retention").error(
@@ -93,11 +95,17 @@ enum HistoryRetention {
     /// Checks for a due prune now and then every `checkInterval` while the app runs. The caller
     /// keeps the returned timer and invalidates it on quit.
     @MainActor
-    static func startPeriodicChecks(database: VehicleDatabase, defaults: UserDefaults = .standard) -> Timer {
-        pruneIfDue(database: database, defaults: defaults)
+    static func startPeriodicChecks(
+        database: VehicleDatabase, defaults: UserDefaults = .standard,
+        ratePolicy: @escaping @MainActor () -> ElectricityRatePolicy
+    ) -> Timer {
+        pruneIfDue(database: database, defaults: defaults, ratePolicy: ratePolicy())
         let stamp = PruneStamp(defaults: defaults)
         let timer = Timer(timeInterval: checkInterval, repeats: true) { _ in
-            pruneIfDue(database: database, defaults: stamp.defaults)
+            // Added to the main run loop below, so the block runs on the main thread.
+            MainActor.assumeIsolated {
+                pruneIfDue(database: database, defaults: stamp.defaults, ratePolicy: ratePolicy())
+            }
         }
         timer.tolerance = checkInterval / 12
         RunLoop.main.add(timer, forMode: .common)

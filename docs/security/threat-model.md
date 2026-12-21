@@ -9,7 +9,7 @@ A lightweight, practical pass, not a compliance exercise. Scope: the Hisingen ma
 | Polestar/Volvo refresh tokens | Keychain | Long-lived account access; theft gives ongoing read access to vehicle telemetry and (if scopes allow) commands |
 | Polestar password | Keychain | Direct account takeover if stolen |
 | Volvo client secret / VCC API key | Keychain | Account/app-level access to the user's Developer Portal application |
-| Easee, Zaptec and Perific account and password; NexBlue refresh token | Keychain | Account access at the vendor: reading charger and session history, and for a charger account, starting and pausing a charge |
+| Zaptec account and password; Easee and NexBlue refresh tokens; Perific token | Keychain | Account access at the vendor: reading charger and session history, and for a charger account, starting and pausing a charge |
 | Tibber token | Keychain | Reads prices, consumption and production for the home, and live house power with a Pulse |
 | Home Assistant long-lived token | Keychain | Access to the reader's Home Assistant, which can reach more than the charger |
 | Electricity Maps key | Keychain | Low impact: a free token for a public carbon figure |
@@ -18,7 +18,7 @@ A lightweight, practical pass, not a compliance exercise. Scope: the Hisingen ma
 | Remote-command receipts | Bounded per-VIN `UserDefaults` collection, separate from telemetry | Reveals recent command intent and outcome |
 | VIN | Cached state, notification identifiers, logs (never full state) | Identifies a specific physical vehicle |
 | Account information (email, nickname) | Email: Keychain; nickname: `UserDefaults` | Privacy |
-| Future/experimental remote-control credentials or capability | Compile-time flag, in-memory only today | If ever enabled broadly, would allow physical vehicle actuation |
+| Remote-control capability | Compiled into every build; each control is off until switched on in Settings | Physical vehicle actuation with the signed-in account |
 | Release artifacts (`Hisingen.dmg`, `Hisingen.app.zip`, `SHA256SUMS`) | GitHub Releases | Supply-chain integrity: a tampered build would run with the user's Polestar/Volvo credentials |
 
 ## Threats (STRIDE, where it actually helps)
@@ -44,15 +44,15 @@ Not a meaningful category here; there's no multi-party transaction log to disput
 ### Information Disclosure
 
 - **Threat:** Keychain items readable by another process or after device compromise.
-  **Mitigation:** `ThisDeviceOnly` accessibility (no iCloud sync), scoped to the app's own Keychain access group by default macOS behavior. See [keychain.md](keychain.md) for the specific accessibility-level discrepancy between docs and code.
+  **Mitigation:** `ThisDeviceOnly` accessibility (no iCloud sync), and an access group of the app's own when the build embeds a provisioning profile. Without one the items sit in the login keychain, protected by each item's access list. See [keychain.md](keychain.md#which-keychain-holds-the-items).
 - **Threat:** the on-disk telemetry cache leaks PII if the Mac (or a backup of it) is compromised.
   **Mitigation:** `VehicleState.cacheableCopy` strips registration number, owner name, odometer/service details, fluid warnings, weather, and image data before persistence; precise saved-location coordinates are discarded before they ever reach the domain model. What remains cached (VIN, battery%, charging state) is a deliberate, smaller trade-off, not an oversight; see [privacy.md](privacy.md).
 - **Threat:** a charger or price login leaks through a log, an export or an error message.
   **Mitigation:** the credential type prints as redacted, and the logins live in the Keychain and
   nowhere else, never in preferences, exports, logs or error text. See [keychain.md](keychain.md).
 - **Threat:** the Home Assistant token is read off the local network.
-  **Mitigation:** none in Hisingen when the address is `http`; the token is sent as a bearer header
-  and the connection is not upgraded. Use an `https` address. See [overview.md](overview.md#network-transport).
+  **Mitigation:** Hisingen asks for consent before it saves an `http` address. After that the token
+  is sent as a bearer header and the connection is not upgraded. Use an `https` address. See [overview.md](overview.md#network-transport).
 - **Threat:** vehicle coordinates leak to a third party unexpectedly.
   **Mitigation:** reverse geocoding (Apple) and weather (Open-Meteo) are both opt-in per feature toggle, and Hisingen's own FAQ discloses this directly to the user rather than burying it.
 - **Threat:** logs capture a token or full vehicle payload.
@@ -67,17 +67,17 @@ Not a meaningful category here; there's no multi-party transaction log to disput
 - **Threat:** a remote command executes without the user's knowledge or consent.
   **Mitigation:** see "remote control surface" below: this is the most deliberately hardened part of the app specifically because the blast radius (an actual vehicle actuation) is the highest of anything Hisingen does.
 - **Threat:** a compromised dependency introduces malicious code.
-  **Mitigation:** Hisingen has **zero external Swift package dependencies**: `Package.swift` declares no `dependencies:` array at all. The hand-rolled gRPC/protobuf implementation exists in part because pulling in `SwiftProtobuf`/a C++ gRPC runtime was avoided; whatever the original motivation, the practical security consequence is a much smaller supply-chain surface than a typical networked macOS app.
+  **Mitigation:** `Package.swift` declares ten external packages, each pinned to an exact version and recorded in `Package.resolved`: Sparkle for updates, and gRPC Swift 2 with its Apple networking packages for Polestar. CI builds with `--force-resolved-versions`, dependency review checks pull requests, and [third-party notices](../../THIRD_PARTY_NOTICES.md) list what ships. A pin stops a surprise upgrade; it does not make a compromised release safe, so a version bump still needs review. The protobuf messages are hand-written, which avoids `SwiftProtobuf` and its code generator ([ADR-0008](../adr/0008-hand-rolled-grpc-no-swiftprotobuf.md)).
 
 ## Remote control surface
 
 The single highest-consequence capability in the app, and the most explicitly guarded:
 
 1. **Compiled into every build, disabled by default.** The former `HISINGEN_EXPERIMENTAL_REMOTE` compile flag was removed in [ADR-0009](../adr/0009-remote-commands-compiled-into-all-builds.md). A release binary contains dispatch code, but no remote `AppFeature` is in `FeatureSelection.default`; each must be switched on in Settings, and `CommandCoordinator` refuses any command whose feature is off.
-2. **Only software installation is actually reachable for Polestar today.** `ota_mobcache.SchedulerService` accepts `Schedule`/`InstallNow`/`CancelSchedule` from the mobile-app OIDC client Hisingen now uses. Locks, windows, climate, and charging remain hardcoded `.disabled(true)` in `ControlsTabView`, and their PCCS request paths are unverified; see [architecture/technical-debt.md](../architecture/technical-debt.md).
-3. **Volvo's remote commands are always compiled in** (no equivalent flag) but only 6 of ~20 `RemoteCommand` cases are actually implemented, and the UI currently disables all Volvo controls in the shipped build regardless (`ControlsTabView`'s `isBrandVolvo` gate is present in code but every control is still hardcoded off pending further verification; see [architecture/technical-debt.md](../architecture/technical-debt.md)).
-4. **Every command, when reachable, requires an explicit confirmation dialog** (`RemoteActionAuthorizer`, `NSAlert`) naming the exact vehicle and command.
-5. **Security-sensitive and destructive commands additionally require local device-owner authentication** (`LAContext.evaluatePolicy(.deviceOwnerAuthentication)`, Touch ID or the Mac's own login password) before dispatch. Routine commands (lock, climate start) skip this and rely on the confirmation dialog alone.
+2. **Reach is decided per car, not hardcoded.** A control works only when the provider adapter implements the command and the car or account reports it. For Polestar, `PolestarAPI.dispatchCommand` checks its command catalog. For Volvo, `VolvoCommandCatalog` holds both the endpoint and the name the car advertises, so the control on screen and the request sent cannot disagree. A command neither table knows throws `RemoteCommandError.unsupported`.
+3. **Every command goes through one dispatcher.** The panel, menu bar, Shortcuts, command line, widgets, deep links and automations all use `CommandCoordinator` ([ADR-0012](../adr/0012-single-remote-command-dispatch-authority.md)), which holds one command at a time.
+4. **Confirmation depends on risk and origin.** `RemoteActionAuthorizer` shows an alert naming the car and the command for every security-sensitive or destructive command, and for any command that came from a deep link or a widget. A routine command started in the app is sent without an alert unless "require authentication for remote controls" is on ([ADR-0010](../adr/0010-biometric-confirmation-default-off-for-routine-commands.md)). An unanswered alert counts as declined after 120 seconds.
+5. **Security-sensitive and destructive commands also need the Mac's owner** (`LAContext`, Touch ID or the login password) before dispatch. The setting above extends that to routine commands, and turning it off needs the same proof.
 6. **A backend acknowledgment is never treated as confirmed execution.** `RemoteCommandOutcome` distinguishes `.accepted`, `.delivered`, and `.completed`; `RefreshCoordinator` requires fresh matching telemetry before marking an observable command confirmed. Optimistic values remain display-only and TERMS.md is explicit that Hisingen does not guarantee physical execution.
 
 ## Open redirect note (Volvo bridge page)

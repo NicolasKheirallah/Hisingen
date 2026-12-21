@@ -182,9 +182,8 @@ struct KeychainMigrationTests {
     }
 
     @Test func savingAnUnchangedSecretDoesNotRewriteTheItem() throws {
-        let security = RecordingKeychainSecurity()
-        security.dpWriteStatus = errSecSuccess
-        let keychain = store(security)
+        let security = TwoKeychainSecurity()
+        let keychain = KeychainStore(service: "migration-regression.\(UUID())", security: security)
         try keychain.saveSessionToken("token-a")
         try keychain.saveSessionToken("token-a")
         #expect(security.writes == 1)

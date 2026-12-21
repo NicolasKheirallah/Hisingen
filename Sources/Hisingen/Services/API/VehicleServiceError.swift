@@ -20,6 +20,8 @@ enum VehicleServiceError: Error, LocalizedError, Sendable {
     case unsupported(provider: VehicleBrand, service: String)
 
 
+    /// The provider lists the car but serves nothing for it in the market it is registered in.
+    case marketNotSupported(provider: VehicleBrand)
     case temporarilyUnavailable(provider: VehicleBrand, service: String)
     case secureStorage
     case commandOutcomeUnknown(operation: String)
@@ -68,6 +70,11 @@ enum VehicleServiceError: Error, LocalizedError, Sendable {
             return L10n.text("Some vehicle information is temporarily unavailable.")
         case .unsupported:
             return L10n.text("This vehicle service is not available for your vehicle.")
+        case .marketNotSupported(let provider):
+            return L10n.format(
+                "%@ found this car on your account, but its developer service returns no data for it. That service covers cars registered in Europe, the Middle East and Africa only.",
+                provider.displayName
+            )
         case .temporarilyUnavailable:
             return L10n.text("A vehicle service is temporarily unavailable. Retrying automatically.")
         case .upstreamError, .decoding, .incompatibleAPI, .invalidResponse, .responseTooLarge:

@@ -25,7 +25,8 @@ private final class URLSessionTibberSocketConnection: TibberSocketConnection, @u
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 20
         configuration.waitsForConnectivity = false
-        session = URLSession(configuration: configuration)
+        session = URLSession(configuration: configuration,
+                             delegate: CredentialRedirectGuard(refusesEveryHostChange: true), delegateQueue: nil)
         // The subprotocol is part of the handshake; Tibber's stream refuses a plain websocket.
         task = session.webSocketTask(with: url, protocols: ["graphql-transport-ws"])
         task.maximumMessageSize = 8 * 1_024 * 1_024
@@ -80,6 +81,8 @@ actor TibberLiveSocket {
     private let connection: any TibberSocketConnection
     private var stream: AsyncStream<TibberLiveMeasurement>?
     private var continuation: AsyncStream<TibberLiveMeasurement>.Continuation?
+    private var watchdog: Task<Void, Never>?
+    private var lastReceive = ContinuousClock.now
     private var reader: Task<Void, Never>?
     private(set) var isClosed = false
     /// Why the stream ended on its own, which is what the caller's reconnect rules read. `nil`
@@ -151,6 +154,13 @@ actor TibberLiveSocket {
     // MARK: - Internals
 
     private func startReading() {
+        watchdog = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                guard let self else { return }
+                await self.checkSilence()
+            }
+        }
         reader = Task { [weak self] in
             guard let self else { return }
             do {
@@ -164,7 +174,18 @@ actor TibberLiveSocket {
         }
     }
 
+    private func checkSilence() {
+        guard !isClosed else { return }
+        let silence = lastReceive.duration(to: .now)
+        if silence >= .seconds(60) {
+            streamEnded(.unreachable)
+        } else if silence >= .seconds(30) {
+            Task { [connection] in try? await connection.send(Self.encode(["type": "ping"])) }
+        }
+    }
+
     private func route(_ text: String) {
+        lastReceive = .now
         guard let object = Self.decode(text), let type = object["type"] as? String else { return }
         switch type {
         case "next":
@@ -203,6 +224,7 @@ actor TibberLiveSocket {
         guard !isClosed else { return }
         isClosed = true
         if let failure { streamFailure = failure }
+        watchdog?.cancel()
         reader?.cancel()
         connection.close()
         continuation?.finish()
