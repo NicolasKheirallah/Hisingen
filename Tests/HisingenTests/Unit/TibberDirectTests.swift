@@ -340,6 +340,15 @@ struct TibberClientTests {
         #expect(!text.contains("secret-token"))
     }
 
+    @Test("A missing quarter hour has no price")
+    func missingQuarterHour() {
+        let values: [Date: (price: Double, level: TibberPriceLevel?)] = [
+            base: (1, nil), base.addingTimeInterval(900): (2, nil), base.addingTimeInterval(2700): (3, nil)
+        ]
+        let points = TibberClient.points(from: values, from: base, to: base.addingTimeInterval(3600))
+        #expect(points.map { $0.end.timeIntervalSince($0.start) } == [900, 900, 900])
+    }
+
     @Test("Hourly prices spread over quarter-hour slots keep their own step")
     func hourlyStep() {
         let collected: [Date: (price: Double, level: TibberPriceLevel?)] = [
@@ -404,7 +413,7 @@ private final class PricingHarness {
         tibber = MockTibber(transport: transport, pageLimit: 400)
         clock = Clock(ISO8601DateFormatter().date(from: "2026-11-16T12:00:00Z")!)
         let store = HomeChargingStore(defaults: scoped.defaults, keychain: scoped.keychain)
-        try store.saveCredentials(DirectChargerCredentials(username: "owner@example.se", password: "pw"), for: .easee)
+        try store.saveLogin(.password(DirectChargerCredentials(username: "owner@example.se", password: "pw")), for: .easee)
         store.pairing = HomeChargingPairing(
             baseURL: "", chargerID: "EH1", chargerName: "Garage", entities: HomeChargerEntityMap(), vin: "YSMTEST",
             locationID: "home-loc", locationAlias: "Home", timeZoneIdentifier: "Europe/Stockholm",
@@ -510,7 +519,7 @@ struct TibberSessionPricingTests {
         #expect(harness.model.tibberHome?.id == "home-1")
         let dump = harness.scoped.defaults.dictionaryRepresentation().description
         #expect(!dump.contains("tibber-token"))
-        harness.model.disconnectTibber()
+        try harness.model.disconnectTibber()
         #expect(!harness.model.hasTibberToken)
         #expect(harness.model.tibberHome == nil)
         #expect(harness.scoped.defaults.data(forKey: HomeChargingStore.tibberHomeKey) == nil)
@@ -520,7 +529,7 @@ struct TibberSessionPricingTests {
     func erase() async throws {
         let harness = try PricingHarness()
         try harness.connectTibber()
-        harness.model.eraseEverything()
+        try harness.model.eraseEverything()
         #expect(!harness.model.hasTibberToken)
         #expect(harness.model.tibberHome == nil)
     }

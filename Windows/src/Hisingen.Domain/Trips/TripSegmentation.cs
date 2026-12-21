@@ -61,9 +61,6 @@ public static class TripSegmentation
         DistanceSource? distanceSource = null;
         var temperatureTotal = 0d;
         var temperatureCount = 0;
-        var consumptionTotal = 0d;
-        var consumptionCount = 0;
-        var hasCounterTransition = false;
 
         void FinishSegment()
         {
@@ -73,8 +70,9 @@ public static class TripSegmentation
                 trips.Add(new DetectedTrip(
                     FormattableString.Invariant($"{start.Id}-{end.Id}"), vin,
                     start.Timestamp, end.Timestamp, segmentDistance,
-                    hasCounterTransition && consumptionCount > 0
-                        ? consumptionTotal / consumptionCount : null,
+                    // The ledger's consumption column carries the vehicle's long-term average,
+                    // never a per-trip measurement.
+                    null,
                     temperatureCount > 0 ? temperatureTotal / temperatureCount : null,
                     start.Latitude, start.Longitude, end.Latitude, end.Longitude));
             }
@@ -84,9 +82,6 @@ public static class TripSegmentation
             segmentDistance = 0;
             temperatureTotal = 0;
             temperatureCount = 0;
-            consumptionTotal = 0;
-            consumptionCount = 0;
-            hasCounterTransition = false;
         }
 
         for (var index = 1; index < readings.Count; index++)
@@ -168,11 +163,7 @@ public static class TripSegmentation
                 var fallbackMovesAwayFromOdometer = previous == DistanceSource.Odometer;
                 var switchesTripMeters = previous != DistanceSource.Odometer
                     && moved.Source != DistanceSource.Odometer;
-                if (fallbackMovesAwayFromOdometer || switchesTripMeters)
-                {
-                    hasCounterTransition = true;
-                }
-                else
+                if (!fallbackMovesAwayFromOdometer && !switchesTripMeters)
                 {
                     FinishSegment();
                     distanceSource = null;
@@ -197,12 +188,6 @@ public static class TripSegmentation
                 {
                     segmentDistance += chosen.Distance;
                 }
-            }
-
-            if (end.AverageConsumption is { } consumption)
-            {
-                consumptionTotal += consumption;
-                consumptionCount++;
             }
 
             if (gap == TimeSpan.Zero)

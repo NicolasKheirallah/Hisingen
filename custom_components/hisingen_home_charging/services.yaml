@@ -1,0 +1,241 @@
+register_charger:
+  name: Register charger
+  description: Tell the component which entities belong to a charger so it can record its sessions.
+  fields:
+    charger_id:
+      required: true
+      example: NX1234567
+      selector:
+        text:
+    charger:
+      required: true
+      description: Entity ids for switch, charging_state, power, session_energy and optionally charging_enabled and vehicle_battery.
+      selector:
+        object:
+    tibber_home:
+      required: false
+      selector:
+        text:
+
+submit_plan:
+  name: Submit plan
+  description: Start or replace the charging plan for a charger. Home Assistant runs it from here on.
+  fields:
+    plan_id:
+      required: true
+      selector:
+        text:
+    charger_id:
+      required: true
+      selector:
+        text:
+    charger:
+      required: true
+      selector:
+        object:
+    target:
+      required: true
+      description: "{type: add_kwh | reach_percent, value: number}"
+      selector:
+        object:
+    deadline:
+      required: true
+      description: The absolute deadline as an ISO 8601 timestamp.
+      selector:
+        text:
+    time_zone:
+      required: false
+      selector:
+        text:
+    vehicle:
+      required: false
+      selector:
+        object:
+    price:
+      required: false
+      selector:
+        object:
+    rate_hint_kw:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 50
+
+preview_plan:
+  name: Preview plan
+  description: Work out what a plan would do without starting it.
+  fields:
+    plan_id:
+      required: true
+      selector:
+        text:
+    charger_id:
+      required: true
+      selector:
+        text:
+    charger:
+      required: true
+      selector:
+        object:
+    target:
+      required: true
+      selector:
+        object:
+    deadline:
+      required: true
+      selector:
+        text:
+
+cancel_plan:
+  name: Cancel plan
+  description: Stop the plan and leave the charger as it is.
+  fields:
+    charger_id:
+      required: true
+      selector:
+        text:
+
+pause_plan:
+  name: Pause plan
+  description: Hold the plan. No command is sent until the plan is resumed or replaced.
+  fields:
+    charger_id:
+      required: true
+      selector:
+        text:
+
+resume_plan:
+  name: Resume plan
+  description: Release a held plan.
+  fields:
+    charger_id:
+      required: true
+      selector:
+        text:
+
+charge_now:
+  name: Charge now
+  description: Charge immediately until the target is reached, ignoring the planned windows.
+  fields:
+    charger_id:
+      required: true
+      selector:
+        text:
+
+get_status:
+  name: Get status
+  description: Return the plan status for a charger.
+  fields:
+    charger_id:
+      required: true
+      selector:
+        text:
+
+get_sessions:
+  name: Get sessions
+  description: Return the charger's finished sessions that the component recorded.
+  fields:
+    charger_id:
+      required: true
+      selector:
+        text:
+    since:
+      required: false
+      selector:
+        text:
+
+start_solar_charging:
+  name: Start solar charging
+  description: Follow spare solar power with the charger's current limit until it is stopped. A running plan takes priority.
+  fields:
+    charger_id:
+      required: true
+      selector:
+        text:
+    grid_power:
+      required: true
+      description: Power at the grid connection. Above zero is import, below zero is export.
+      example: sensor.house_power
+      selector:
+        entity:
+          domain: sensor
+    grid_export:
+      required: false
+      description: A separate export sensor, for a meter whose power sensor never goes below zero.
+      selector:
+        entity:
+          domain: sensor
+    limiter:
+      required: true
+      description: "{type: easee, target: charger id} or {type: number, target: number entity for a temporary current limit}"
+      example: "{type: easee, target: EH123456}"
+      selector:
+        object:
+    phases:
+      required: false
+      default: 3
+      description: How many phases the car charges on, 1 or 3.
+      selector:
+        number:
+          min: 1
+          max: 3
+          step: 2
+    minimum_current:
+      required: false
+      default: 6
+      selector:
+        number:
+          min: 6
+          max: 40
+          unit_of_measurement: A
+    maximum_current:
+      required: false
+      default: 16
+      selector:
+        number:
+          min: 6
+          max: 40
+          unit_of_measurement: A
+    reserve_w:
+      required: false
+      default: 100
+      description: Power to leave for the house.
+      selector:
+        number:
+          min: 0
+          max: 5000
+          unit_of_measurement: W
+    start_after_s:
+      required: false
+      default: 120
+      selector:
+        number:
+          min: 0
+          max: 3600
+          unit_of_measurement: s
+    stop_after_s:
+      required: false
+      default: 300
+      selector:
+        number:
+          min: 0
+          max: 3600
+          unit_of_measurement: s
+    voltage:
+      required: false
+      default: 230
+      selector:
+        number:
+          min: 100
+          max: 260
+          unit_of_measurement: V
+
+stop_solar_charging:
+  name: Stop solar charging
+  description: Give the charger its maximum current back and stop following solar power.
+  fields:
+    charger_id:
+      required: true
+      selector:
+        text:

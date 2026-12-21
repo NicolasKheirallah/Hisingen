@@ -16,6 +16,14 @@ public sealed class DirectChargerEnergyTests
     private static readonly DateTimeOffset Now = new(2026, 11, 16, 12, 0, 0, TimeSpan.Zero);
 
     [TestMethod]
+    public void ThrottleCarriesServerRetryDelay()
+    {
+        var wait = TimeSpan.FromMinutes(22);
+        var failure = Assert.ThrowsExactly<DirectChargerException>(() => DirectChargerSession.Check(429, null, wait));
+        Assert.AreEqual(wait, failure.RetryAfter);
+    }
+
+    [TestMethod]
     public void EaseeChargerListSkipsAnEqualizer()
     {
         var chargers = EaseeProvider.ParseChargers("""

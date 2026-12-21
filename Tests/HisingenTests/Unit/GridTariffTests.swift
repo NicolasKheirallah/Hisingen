@@ -415,6 +415,38 @@ struct GridTariffRegionTests {
         #expect(decoded.peakMonths == [1, 2, 3, 11, 12])
     }
 
+    @Test("Ellevio's preset follows the price list in force, with no power-peak fee")
+    func ellevioPriceLists() throws {
+        let calendar = MarketCalendar.stockholm
+        let december = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 31, hour: 12)))
+        let january = try #require(calendar.date(from: DateComponents(year: 2027, month: 1, day: 1, hour: 12)))
+        let now = GridTariff.ellevio(fuseAmps: 20, on: december)
+        #expect(now.fixedKrPerYear == 7_080)
+        #expect(now.offPeakOrePerKwh == 26)
+        #expect(now.capacityPeak == nil)
+        let next = GridTariff.ellevio(fuseAmps: 20, on: january)
+        #expect(next.fixedKrPerYear == 7_428)
+        #expect(next.offPeakOrePerKwh == 27.2)
+        #expect(!next.isStale(at: january))
+        #expect(now.refreshedEllevioPreset(on: january) == next)
+    }
+
+    @Test("A stored Ellevio capacity tariff moves to the fuse tariff and keeps a typed fixed fee")
+    func ellevioMigration() throws {
+        func stored(fixed: Int) -> Data {
+            Data("""
+            {"kind":"ellevioSweden","peakOrePerKwh":6.25,"offPeakOrePerKwh":6.25,"peakMonths":[],
+             "peakStartHour":6,"peakEndHour":22,"peakWeekdaysOnly":false,"fuseAmps":16,
+             "fixedKrPerYear":\(fixed),"priceYear":2026}
+            """.utf8)
+        }
+        let migrated = try JSONDecoder().decode(GridTariff.self, from: stored(fixed: 4_380))
+        #expect(migrated == GridTariff.ellevio(fuseAmps: 16))
+        let typed = try JSONDecoder().decode(GridTariff.self, from: stored(fixed: 5_000))
+        #expect(typed.fixedKrPerYear == 5_000)
+        #expect(typed.capacityPeak == nil)
+    }
+
     @Test("A tariff round-trips through storage with its market")
     func roundTrip() throws {
         var custom = GridTariff.flat(orePerKwh: 30)

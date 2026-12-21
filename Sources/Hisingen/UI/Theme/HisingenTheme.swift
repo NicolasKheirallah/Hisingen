@@ -46,4 +46,7 @@ enum HisingenTheme {
     static var panelLayout: PanelLayout { .resolve(from: .shared) }
     /// Width that fixed-width views must lay out at: the panel's own width.
     static var layoutWidth: CGFloat { panelLayout.width }
+    /// The panel's width measured in text: what decides how many columns fit. Larger text needs
+    /// the narrow arrangement sooner, so breakpoints ask this and frames ask ``layoutWidth``.
+    static var readingWidth: CGFloat { layoutWidth / PreferencesStore.shared.textSize.scale }
 }

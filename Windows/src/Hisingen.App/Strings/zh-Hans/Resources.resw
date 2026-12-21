@@ -5407,7 +5407,7 @@
     <value>已关闭</value>
   </data>
   <data name="NowOpeningAjar" xml:space="preserve">
-    <value>Ajar</value>
+    <value>微开</value>
   </data>
   <data name="NowTyreITpmsNote" xml:space="preserve">
     <value>此车辆的间接式 TPMS 报告的是每个轮胎的警告级别，而非精确胎压读数。</value>

@@ -642,7 +642,7 @@ extension HistoryInsights {
                           odometerPoints: [OdometerPoint],
                           fuelCost: Double = 0) -> Double? {
         let electricSpend = totalEnergyKwh.map { $0 * pricePerKwh } ?? 0
-        return costPerKm(electricSpend: electricSpend, odometerPoints: odometerPoints, fuelCost: fuelCost)
+        return costPerKm(electricSpend: electricSpend, distanceKm: distanceCovered(from: odometerPoints), fuelCost: fuelCost)
     }
 
     /// Lifetime cost per distance driven, summing each session's resolved cost under the active
@@ -663,15 +663,15 @@ extension HistoryInsights {
         // A session priced in another currency, or in none at all, cannot be added to this total.
         guard let currency, prices.allSatisfy({ $0.currency == currency }) else { return nil }
         let electricSpend = prices.reduce(0) { $0 + $1.amount }
-        return costPerKm(electricSpend: electricSpend, odometerPoints: odometerPoints, fuelCost: fuelCost)
+        return costPerKm(electricSpend: electricSpend, distanceKm: distanceCovered(from: odometerPoints), fuelCost: fuelCost)
     }
 
-    private static func costPerKm(electricSpend: Double, odometerPoints: [OdometerPoint],
-                                  fuelCost: Double) -> Double? {
+    /// Spend and distance must cover the same dates; nil below 100 km, where one charge decides the figure.
+    static func costPerKm(electricSpend: Double, distanceKm: Double?, fuelCost: Double) -> Double? {
         let totalSpend = electricSpend + max(0, fuelCost)
         guard totalSpend > 0,
-              let distance = distanceCovered(from: odometerPoints), distance >= 100 else { return nil }
-        return totalSpend / distance
+              let distanceKm, distanceKm >= 100 else { return nil }
+        return totalSpend / distanceKm
     }
 }
 

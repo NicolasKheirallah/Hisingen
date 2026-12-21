@@ -747,8 +747,11 @@ public sealed class VolvoProvider
             VolvoTelemetry.ReadingUnitKind.None);
         AddNumber(values, missing, answered, reasons, OdometerKey, "odometer",
             WrappedNumber(statusPayload, "odometer"), VolvoTelemetry.ReadingUnitKind.Length);
-        AddNumber(values, missing, answered, reasons, FuelLevelKey, "fuelLevelPercent",
-            WrappedNumber(statusPayload, "fuelLevelPercent"), VolvoTelemetry.ReadingUnitKind.None);
+        if (scope.Vin is not { } fuelVin || powertrains.GetValueOrDefault(fuelVin) != VolvoDrivetrainKind.Bev)
+        {
+            AddNumber(values, missing, answered, reasons, FuelLevelKey, "fuelLevelPercent",
+                WrappedNumber(statusPayload, "fuelLevelPercent"), VolvoTelemetry.ReadingUnitKind.None);
+        }
         AddNumber(values, missing, answered, reasons, SpeedKey, "speed",
             WrappedNumber(statusPayload, "speed"), VolvoTelemetry.ReadingUnitKind.Speed);
 
@@ -773,12 +776,13 @@ public sealed class VolvoProvider
                 ? [] : NowStatusEndpoints(features, values[FuelLevelKey] is not null, locationAllowed).ToList();
             // Premium VOC subscription is meaningful only for PHEV Classic. The request is
             // skipped for BEVs, where Volvo documents the flag as inapplicable.
-            if (scope.Vin is { } subscriptionVin
+            if (!rateLimited && scope.Vin is { } subscriptionVin
                 && powertrains.GetValueOrDefault(subscriptionVin) == VolvoDrivetrainKind.Phev)
             {
                 endpoints.Add("voc-subscription");
             }
 
+            var pending = new List<string>();
             foreach (var endpoint in endpoints)
             {
                 var key = (scope.Vin ?? string.Empty, endpoint);
@@ -794,46 +798,62 @@ public sealed class VolvoProvider
                     continue;
                 }
 
-                var path = endpoint == "voc-subscription"
-                    ? SubscriptionPath : NowStatusPrefix + endpoint;
-                var response = await SendAsync(path, scope, cancellationToken)
-                    .ConfigureAwait(false);
-                if (response.StatusCode == 429)
-                {
-                    rateLimited = true;
-                    retryAfter = response.RetryAfter;
-                    errorCode = response.ErrorCode ?? "rate_limited";
-                    break;
-                }
+                pending.Add(endpoint);
+            }
 
-                if (!IsSuccess(response))
+            foreach (var batch in pending.Chunk(4))
+            {
+                var results = await Task.WhenAll(batch.Select(async endpoint =>
                 {
-                    // Authentication and throttling are session-level and handled above; every
-                    // other refusal is scoped to this optional endpoint.
-                    if (response.StatusCode != 401)
+                    var path = endpoint == "voc-subscription"
+                        ? SubscriptionPath : NowStatusPrefix + endpoint;
+                    return (endpoint, await SendAsync(path, scope, cancellationToken).ConfigureAwait(false));
+                })).ConfigureAwait(false);
+                foreach (var (endpoint, response) in results)
+                {
+                    var key = (scope.Vin ?? string.Empty, endpoint);
+                    if (response.StatusCode == 429)
                     {
-                        optionalStandDown[key] = clock() + OptionalStandDownDuration(response.StatusCode);
+                        rateLimited = true;
+                        retryAfter = response.RetryAfter;
+                        errorCode = response.ErrorCode ?? "rate_limited";
+                        break;
                     }
 
-                    continue;
+                    if (!IsSuccess(response))
+                    {
+                        // Authentication and throttling are session-level and handled above; every
+                        // other refusal is scoped to this optional endpoint.
+                        if (response.StatusCode != 401)
+                        {
+                            optionalStandDown[key] = clock() + OptionalStandDownDuration(response.StatusCode);
+                        }
+
+                        continue;
+                    }
+
+                    using var detail = TryParse(response.JsonBody);
+                    if (detail is null)
+                    {
+                        optionalStandDown[key] = clock() + TimeSpan.FromMinutes(5);
+                        continue;
+                    }
+
+                    var payload = Payload(detail.RootElement).Clone();
+                    optionalStandDown.TryRemove(key, out _);
+                    if (OptionalEndpointTtl(endpoint) is { } ttl)
+                    {
+                        optionalCache[key] = new OptionalEndpointEntry(clock() + ttl, payload);
+                    }
+
+                    ApplyOptional(endpoint, payload, values);
+                    details = CaptureDetails(endpoint, payload, details);
                 }
 
-                using var detail = TryParse(response.JsonBody);
-                if (detail is null)
+                if (rateLimited)
                 {
-                    optionalStandDown[key] = clock() + TimeSpan.FromMinutes(5);
-                    continue;
+                    break;
                 }
-
-                var payload = Payload(detail.RootElement).Clone();
-                optionalStandDown.TryRemove(key, out _);
-                if (OptionalEndpointTtl(endpoint) is { } ttl)
-                {
-                    optionalCache[key] = new OptionalEndpointEntry(clock() + ttl, payload);
-                }
-
-                ApplyOptional(endpoint, payload, values);
-                details = CaptureDetails(endpoint, payload, details);
             }
         }
 
@@ -2476,6 +2496,12 @@ public sealed class VolvoProvider
         foreach (var (key, value) in extraHeaders)
         {
             headers[key] = value;
+        }
+
+        if (path == StatusPath && headers.TryGetValue("vin", out var vin)
+            && powertrains.GetValueOrDefault(vin) == VolvoDrivetrainKind.Bev)
+        {
+            headers["x-hisingen-skip-fuel"] = "1";
         }
 
         return await transport.SendAsync(path, headers, body, cancellationToken).ConfigureAwait(false);

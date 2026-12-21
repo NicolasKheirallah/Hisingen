@@ -18,6 +18,8 @@ final class ScheduledCommandController {
     private let logger = AppLog.logger("automation")
     private let preferences: PreferencesStore
     private let send: @MainActor (RemoteCommand, String?) async -> AutomationSendResult
+    /// Runs a saved routine for a schedule that names one.
+    private let runRoutine: @MainActor (UUID, String?) async -> AutomationSendResult
     private let now: @Sendable () -> Date
     private let calendar: Calendar
     private let scheduler: AsyncTimerLoop
@@ -42,11 +44,15 @@ final class ScheduledCommandController {
 
     init(preferences: PreferencesStore,
          send: @escaping @MainActor (RemoteCommand, String?) async -> AutomationSendResult,
+         runRoutine: @escaping @MainActor (UUID, String?) async -> AutomationSendResult = { _, _ in
+             .failed(reason: L10n.text("The routine no longer exists."))
+         },
          now: @escaping @Sendable () -> Date = { Date() },
          calendar: Calendar = .current,
          wait: @escaping AsyncTimerLoop.Wait = AsyncTimerLoop.realWait) {
         self.preferences = preferences
         self.send = send
+        self.runRoutine = runRoutine
         self.now = now
         self.calendar = calendar
         self.scheduler = AsyncTimerLoop(wait: wait)
@@ -89,7 +95,7 @@ final class ScheduledCommandController {
     func nextFire(now: Date? = nil) -> (schedule: ScheduledCommand, date: Date)? {
         let reference = now ?? self.now()
         return preferences.scheduledCommands
-            .filter { $0.isEnabled && AutomationCommandPolicy.allows($0.command) }
+            .filter { $0.isEnabled && ($0.routineID != nil || AutomationCommandPolicy.allows($0.command)) }
             .compactMap { schedule in
                 schedule.nextFireDate(after: reference, calendar: calendar)
                     .map { (schedule: schedule, date: $0) }
@@ -119,7 +125,13 @@ final class ScheduledCommandController {
             // the next tick send the same occurrence again.
             preferences.setScheduledCommandFiredOccurrence(key, for: schedule.id)
             logger.info("Scheduled command \(schedule.command.identifier, privacy: .public) firing")
-            switch await send(schedule.command, schedule.targetVIN) {
+            let result: AutomationSendResult
+            if let routineID = schedule.routineID {
+                result = await runRoutine(routineID, schedule.targetVIN)
+            } else {
+                result = await send(schedule.command, schedule.targetVIN)
+            }
+            switch result {
             case .deferred:
                 // Nothing reached the car, so the occurrence goes back in the ledger and a short
                 // timer tries it again for as long as the catch-up window lasts.
@@ -131,7 +143,7 @@ final class ScheduledCommandController {
                 // the occurrence is given up.
                 let earlier = failedSends[schedule.id]?.occurrence == key ? (failedSends[schedule.id]?.count ?? 0) : 0
                 let failures = earlier + 1
-                if failures < Self.maxFailedSends, AutomationCommandPolicy.isSafeToRepeat(schedule.command) {
+                if failures < Self.maxFailedSends, schedule.routineID == nil, AutomationCommandPolicy.isSafeToRepeat(schedule.command) {
                     failedSends[schedule.id] = FailedSends(occurrence: key, count: failures)
                     preferences.setScheduledCommandFiredOccurrence(nil, for: schedule.id)
                     retryNeeded = true

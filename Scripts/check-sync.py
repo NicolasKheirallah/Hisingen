@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-WATCHED = ("Sources", "Tests", "Scripts", "Resources", ".github", "Windows", "home-assistant", "Shared", "site")
+WATCHED = ("Sources", "Tests", "Scripts", "Resources", ".github", "Windows", "home-assistant", "custom_components", "Shared", "site")
 
 
 def untracked_files() -> list[str]:

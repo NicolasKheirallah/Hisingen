@@ -34,7 +34,7 @@ jobs:
       security-events: write
     steps:
       - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -78,7 +78,7 @@ jobs:
           key: codeql-dependencies-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/ci-toolchain.json', 'Package.resolved', 'Package.swift') }}
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: swift
           build-mode: manual
@@ -91,6 +91,14 @@ jobs:
           # Touching the sources makes SwiftPM recompile only the app module.
           find Sources/Hisingen -name '*.swift' -exec touch {} +
           swift build --force-resolved-versions 2>&1 | tee "$RUNNER_TEMP/codeql-diagnostics/build.log"
+          swift_sources=$(find Sources/Hisingen -name '*.swift' | wc -l | tr -d ' ')
+          swift_traps=$(find "$RUNNER_TEMP/codeql_databases" -path '*Sources/Hisingen*' -name '*.trap*' 2>/dev/null | wc -l | tr -d ' ')
+          min_traps=$(( swift_sources * 80 / 100 ))
+          echo "CodeQL Swift TRAP extraction: $swift_traps / $swift_sources (floor $min_traps)" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$swift_traps" -lt "$min_traps" ]; then
+            echo "::error::CodeQL Swift extractor produced too few TRAP files ($swift_traps < $min_traps)."
+            exit 1
+          fi
 
       - name: Capture process tree after a failed build
         if: failure() || cancelled()
@@ -102,7 +110,7 @@ jobs:
             | sort -n > "$RUNNER_TEMP/codeql-diagnostics/traps.log" || true
 
       - name: Perform CodeQL analysis
-        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: "/language:swift"
 

@@ -262,12 +262,6 @@ struct PolestarDataPortalTests {
         #expect(try store.readPolestarDataPortalClientSecret() == "test-client-secret")
         #expect(store.hasStoredPolestarDataPortalCredentials == true)
 
-        try store.savePolestarDataPortalToken("test-portal-token")
-        #expect(try store.readPolestarDataPortalToken() == "test-portal-token")
-
-        try store.deletePolestarDataPortalToken()
-        #expect(try store.readPolestarDataPortalToken() == nil)
-
         try store.deletePolestarDataPortalCredentials()
         #expect(try store.readPolestarDataPortalAccountID() == nil)
         #expect(try store.readPolestarDataPortalClientID() == nil)
@@ -1569,6 +1563,8 @@ struct PolestarDataPortalTests {
         #expect(energy.diagnostics?.energyAvailableKwh == 62.4)
         #expect(energy.diagnostics?.energyBreakdown?.driving?.percentage == 74.0)
         #expect(energy.diagnostics?.energyBreakdown?.driving?.wattHours == 25900)
+        #expect(energy.diagnostics?.energyBreakdownByPeriod?.manualTrip?.driving?.wattHours == 1022760)
+        #expect(energy.diagnostics?.energyBreakdownByPeriod?.automaticTrip?.driving?.wattHours == 973041)
         // Diagnostics fields that drive rendered rows but had no decode assertion.
         #expect(energy.diagnostics?.timeToMinimumSOCMinutes == 12)
         // Time-to-target-DISTANCE is tracked separately from time-to-SoC-target.

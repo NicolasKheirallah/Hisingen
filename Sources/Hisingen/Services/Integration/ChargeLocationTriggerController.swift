@@ -17,6 +17,7 @@ final class ChargeLocationTriggerController {
     private let logger = AppLog.logger("automation")
     private let preferences: PreferencesStore
     private let send: @MainActor (RemoteCommand, String?) async -> AutomationSendResult
+    private let runRoutine: @MainActor (UUID, String?) async -> AutomationSendResult
 
     /// Where each vehicle was the last time this process looked. Optional-of-optional because
     /// "never looked" and "looked, not at a saved location" are different answers: the first must
@@ -27,9 +28,13 @@ final class ChargeLocationTriggerController {
     private var observations: [String: Observation] = [:]
 
     init(preferences: PreferencesStore,
-         send: @escaping @MainActor (RemoteCommand, String?) async -> AutomationSendResult) {
+         send: @escaping @MainActor (RemoteCommand, String?) async -> AutomationSendResult,
+         runRoutine: @escaping @MainActor (UUID, String?) async -> AutomationSendResult = { _, _ in
+             .failed(reason: L10n.text("The routine no longer exists."))
+         }) {
         self.preferences = preferences
         self.send = send
+        self.runRoutine = runRoutine
     }
 
     convenience init(preferences: PreferencesStore,
@@ -58,12 +63,20 @@ final class ChargeLocationTriggerController {
             case .arrival:
                 guard let arrival = transition.arrival, trigger.watches(locationID: arrival.locationID) else { continue }
                 logger.info("Arrival trigger at \(arrival.locationID, privacy: .private) firing")
-                _ = await send(trigger.command, destinationVIN)
+                await run(trigger, vin: destinationVIN)
             case .departure:
                 guard let departure = transition.departure, trigger.watches(locationID: departure.locationID) else { continue }
                 logger.info("Departure trigger from \(departure.locationID, privacy: .private) firing")
-                _ = await send(trigger.command, destinationVIN)
+                await run(trigger, vin: destinationVIN)
             }
+        }
+    }
+
+    private func run(_ trigger: LocationTrigger, vin: String) async {
+        if let routineID = trigger.routineID {
+            _ = await runRoutine(routineID, vin)
+        } else {
+            _ = await send(trigger.command, vin)
         }
     }
 

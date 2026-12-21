@@ -59,19 +59,23 @@ struct DirectChargerSessionTests {
     func reauthenticatesOnce() async throws {
         let transport = MockHomeAssistantTransport()
         easeeLogin(transport)
+        transport.route("POST", "/api/accounts/refresh_token", .json(#"{"accessToken":"AT-2","refreshToken":"RT-2"}"#))
         let calls = CallCounter()
         transport.route({ $0.url?.path == "/api/chargers" }) { _ in
             calls.increment() == 1 ? .json("{}", status: 401) : .json(#"[{"id":"EH1","name":"Garage"}]"#)
         }
         let list = try await easee(transport).chargers()
         #expect(list.map(\.id) == ["EH1"])
-        #expect(transport.requests(path: "/api/accounts/login").count == 2)
+        #expect(transport.requests(path: "/api/accounts/login").count == 1)
+        let refresh = try #require(transport.requests(path: "/api/accounts/refresh_token").first?.httpBody)
+        #expect(try JSONDecoder().decode([String: String].self, from: refresh) == ["refreshToken": "RT-1"])
     }
 
     @Test("A refusal that repeats after a fresh login is reported, not retried forever")
     func persistentRefusal() async throws {
         let transport = MockHomeAssistantTransport()
         easeeLogin(transport)
+        transport.route("POST", "/api/accounts/refresh_token", .json("{}", status: 401))
         transport.route("GET", "/api/chargers", .json("{}", status: 401))
         await #expect(throws: DirectChargerError.unauthorized) { _ = try await easee(transport).chargers() }
         #expect(transport.requests(path: "/api/accounts/login").count == 2)
@@ -202,8 +206,12 @@ struct EaseeProviderTests {
         #expect(telemetry.cableLimitAmps?.value == 32)
         #expect(telemetry.phaseMode?.value == .threePhase)
         #expect(telemetry.network?.value == .wifi)
-        // Easee measures input terminals and the documentation does not map them to phases, and it
-        // publishes no circuit fuse, so those rows stay off.
+        let terminals = try EaseeProvider.telemetry(from: observations([
+            (109, "3"), (182, "12.5"), (184, "0"), (196, "230"), (197, "401"), (198, "-1")
+        ]), now: now)
+        #expect(terminals.terminalCurrents?.value == ["T2": 12.5, "T4": 0])
+        #expect(terminals.terminalVoltages?.value == ["T2–T5": 230, "T3–T4": 401])
+        #expect(terminals.phases == nil)
         #expect(telemetry.phases == nil)
         #expect(telemetry.circuitFuseAmps == nil)
 
@@ -237,7 +245,7 @@ struct EaseeProviderTests {
         let telemetry = try await easee(transport).telemetry(chargerID: "EH1", now: now)
         #expect(telemetry.status?.value == .unplugged)
         let query = try #require(transport.requests(path: "/state/EH1/observations").first?.url?.query)
-        #expect(query == "ids=109%2C103%2C120%2C121%2C124%2C48%2C96%2C250%2C104%2C38%2C141")
+        #expect(query == "ids=109%2C103%2C120%2C121%2C124%2C48%2C96%2C250%2C104%2C38%2C141%2C182%2C183%2C184%2C185%2C194%2C195%2C196%2C197%2C198%2C199")
     }
 
     @Test("Pause, resume, a delayed start and an authorisation-only start each use their own command")
@@ -316,6 +324,37 @@ struct EaseeProviderTests {
 
 @Suite("Zaptec provider")
 struct ZaptecProviderTests {
+    @MainActor
+    @Test("The confirmed installation budget changes only available current and is read back")
+    func installationCurrent() async throws {
+        let transport = MockHomeAssistantTransport()
+        zaptecLogin(transport)
+        let id = "00000000-0000-0000-0000-000000000001"
+        let path = "/api/installation/" + id
+        transport.route("GET", "/api/chargers/c-1", .json(#"{"id":"c-1","installationId":"\#(id)","active":true}"#))
+        transport.route({ $0.httpMethod == "GET" && $0.url?.path == path }) { [weak transport] _ in
+            let amps = transport?.requests(path: path + "/update").isEmpty == true ? 16 : 12
+            return .json(#"{"id":"\#(id)","name":"Garage","currentUserRoles":3,"active":true,"availableCurrentMode":0,"maxCurrent":20,"availableCurrent":\#(amps)}"#)
+        }
+        transport.route("POST", path + "/update", .json("{}"))
+        let provider = zaptec(transport)
+        let expected = try await provider.installation(chargerID: "c-1")
+        let updated = try await provider.setAvailableCurrent(12, expected: expected, chargerID: "c-1") {}
+        #expect(updated.available == 12)
+        await #expect(throws: DirectChargerError.forbidden) {
+            _ = try await provider.setAvailableCurrent(14, expected: expected, chargerID: "c-1") {}
+        }
+        await #expect(throws: DirectChargerError.forbidden) {
+            _ = try await provider.setAvailableCurrent(21, expected: updated, chargerID: "c-1") {}
+        }
+        let writes = transport.requests(path: path + "/update")
+        #expect(writes.count == 1)
+        let body = try #require(writes.first?.httpBody)
+        #expect(try JSONDecoder().decode([String: Int].self, from: body) == ["availableCurrent": 12])
+        transport.route("GET", path, .json(#"{"id":"\#(id)","name":"Garage","currentUserRoles":1,"active":true,"availableCurrentMode":0,"maxCurrent":20,"availableCurrent":12}"#))
+        await #expect(throws: DirectChargerError.forbidden) { _ = try await provider.installation(chargerID: "c-1") }
+    }
+
     @Test("The token request is a form with the password grant and the password encoded")
     func tokenRequest() async throws {
         let transport = MockHomeAssistantTransport()
@@ -366,8 +405,10 @@ struct ZaptecProviderTests {
         let data = zaptecState([(710, "3"), (513, "7360"), (708, "16"),
                                 (501, "230"), (502, "231"), (503, "229"),
                                 (507, "16"), (508, "15.5"), (509, "16.2"),
-                                (714, "32"), (519, "4"), (150, "Wifi")])
+                                (714, "32"), (519, "4"), (150, "Wifi"), (151, "1")])
         let telemetry = try ZaptecProvider.telemetry(from: data, now: now)
+        #expect(telemetry.permanentCableLock?.value == true)
+        #expect(telemetry.cableLocked == nil)
         #expect(telemetry.phases?.value.map(\.volts) == [230, 231, 229])
         #expect(telemetry.phases?.value.map(\.amps) == [16, 15.5, 16.2])
         #expect(telemetry.cableLimitAmps?.value == 32)

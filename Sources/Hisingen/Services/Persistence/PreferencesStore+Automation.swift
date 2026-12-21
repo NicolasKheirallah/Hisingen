@@ -12,6 +12,8 @@ extension PreferencesStore {
     /// The reader's arrival and departure triggers.
     static let locationTriggersKey = "location_triggers_v1"
 
+    static let conditionTriggersKey = "condition_triggers_v1"
+
     var scheduledCommands: [ScheduledCommand] {
         get {
             guard let data = d.data(forKey: Self.scheduledCommandsKey),
@@ -37,6 +39,15 @@ extension PreferencesStore {
         set {
             guard let data = try? JSONEncoder().encode(newValue) else { return }
             d.set(data, forKey: Self.locationTriggersKey)
+        }
+    }
+
+    /// The reader's battery, plug and price triggers.
+    var conditionTriggers: [ConditionTrigger] {
+        get { d.data(forKey: Self.conditionTriggersKey).flatMap { try? JSONDecoder().decode([ConditionTrigger].self, from: $0) } ?? [] }
+        set {
+            guard let data = try? JSONEncoder().encode(newValue) else { return }
+            d.set(data, forKey: Self.conditionTriggersKey)
         }
     }
 

@@ -63,11 +63,8 @@ public sealed record PriceSlot(
 
 public static class PriceSlots
 {
-    /// <summary>Builds slots from starts already in order. Each slot lasts one nominal step: the
-    /// shortest gap between consecutive starts, or the default step when there is only one start.
-    /// A missing slot therefore stays a gap instead of stretching the slot before it. Non-finite
-    /// prices are dropped; negative ones are kept, because a spot price can really be negative.
-    /// No price is ever inferred for a missing slot.</summary>
+    /// <summary>Follow hourly and quarter-hourly prices. Keep the last known
+    /// cadence across missing intervals.</summary>
     public static IReadOnlyList<PriceSlot> FromOrdered(
         IReadOnlyList<(DateTimeOffset Start, double Price, PriceLevel? Level)> ordered,
         string source,
@@ -89,24 +86,17 @@ public static class PriceSlots
             .Where(item => double.IsFinite(item.Value.Price))
             .Select(item => (Start: item.Key, Price: item.Value.Price, Level: item.Value.Level))
             .ToArray();
-        var shortestGap = double.PositiveInfinity;
-        for (var index = 0; index + 1 < settled.Length; index++)
-        {
-            var gap = (settled[index + 1].Start - settled[index].Start).TotalSeconds;
-            if (gap > 0 && gap < shortestGap)
-            {
-                shortestGap = gap;
-            }
-        }
-
-        if (double.IsFinite(shortestGap))
-        {
-            step = shortestGap;
-        }
-
         for (var index = 0; index < settled.Length; index++)
         {
             var (start, price, level) = settled[index];
+            if (index + 1 < settled.Length)
+            {
+                var gap = (settled[index + 1].Start - start).TotalSeconds;
+                if (gap is 900 or 3600)
+                {
+                    step = gap;
+                }
+            }
             slots.Add(new PriceSlot(start, start.AddSeconds(step), price, level, source));
         }
 
@@ -248,6 +238,8 @@ public readonly record struct PriceRequest(
 
 public readonly record struct PriceResponse(int StatusCode, string? Body)
 {
+    public TimeSpan? RetryAfter { get; init; }
+
     // Allow a fixture's JSON literal to stand in for a recorded transport response; it always
     // carries an implicit 200 OK so the response's body is the whole story.
     public static implicit operator PriceResponse(string? body) => new(200, body);

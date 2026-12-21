@@ -99,7 +99,7 @@ struct DesktopAndEnergyFeaturesTests {
     @Test("GridTariff ships presets for Ellevio SE, Radius DK, Germany, and Liander NL")
     func newGridTariffPresets() {
         let ellevio = GridTariff.ellevio()
-        #expect(ellevio.isPreset && ellevio.region == .sweden && ellevio.capacityPeak == .ellevio2026)
+        #expect(ellevio.isPreset && ellevio.region == .sweden && ellevio.capacityPeak == nil && ellevio.hasFee)
 
         let radius = GridTariff.radiusDenmark()
         #expect(radius.isPreset && radius.region == .denmark && radius.isTimeVarying)
@@ -109,5 +109,32 @@ struct DesktopAndEnergyFeaturesTests {
 
         let nl = GridTariff.lianderNetherlands()
         #expect(nl.isPreset && nl.region == .netherlands && !nl.hasFee && nl.fixedKrPerYear == 465)
+    }
+
+    @Test("GridTariff preserves capacityPeak across Codable round-trip")
+    func gridTariffCapacityPeakRoundTrip() throws {
+        var tariff = GridTariff.flat(orePerKwh: 30)
+        tariff.kind = .custom
+        tariff.capacityPeak = .ellevio2026
+        let encoded = try JSONEncoder().encode(tariff)
+        let decoded = try JSONDecoder().decode(GridTariff.self, from: encoded)
+        #expect(decoded.capacityPeak == .ellevio2026)
+        #expect(decoded == tariff)
+    }
+
+    @Test("chargingCurrency keeps SEK, NOK, and DKK distinct")
+    func chargingCurrencySeparatesNordicKronor() {
+        #expect(chargingCurrency("SEK") == "kr")
+        #expect(chargingCurrency("NOK") == "NOK")
+        #expect(chargingCurrency("DKK") == "DKK")
+        #expect(chargingCurrency("NOK") != chargingCurrency("SEK"))
+        #expect(chargingCurrency("DKK") != chargingCurrency("SEK"))
+    }
+
+    @Test("DiagnosticRedaction scrubs Authorization Basic credentials")
+    func diagnosticRedactionScrubsBasicAuth() {
+        let redacted = DiagnosticRedaction.redactSecrets("Authorization: Basic dXNlcjpzZWNyZXQ=")
+        #expect(!redacted.contains("dXNlcjpzZWNyZXQ="))
+        #expect(redacted == "Authorization: Basic <redacted>")
     }
 }

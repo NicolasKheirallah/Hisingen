@@ -79,7 +79,7 @@ final class SessionManager {
                         // until the user explicitly reconnects, otherwise the rejected
                         // password replays every launch.
                         preferences.setExplicitSignOut(for: brand)
-                        sessionLogger.error("Rejected password could not be deleted; suppressing auto-restore: \(String(describing: error), privacy: .public)")
+                        sessionLogger.error("Rejected password could not be deleted; suppressing auto-restore: \(DiagnosticRedaction.describe(error), privacy: .public)")
                     }
                 }
                 throw error
@@ -87,7 +87,7 @@ final class SessionManager {
             do {
                 try clearPassword()
             } catch {
-                sessionLogger.error("Could not clear the stored Polestar password after success: \(String(describing: error), privacy: .public)")
+                sessionLogger.error("Could not clear the stored Polestar password after success: \(DiagnosticRedaction.describe(error), privacy: .public)")
             }
         }
 

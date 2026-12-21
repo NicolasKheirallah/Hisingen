@@ -225,9 +225,14 @@ extension InfoTabView {
         Task {
             guard let png = await Task.detached(priority: .userInitiated, operation: {
                 Self.pngData(from: data)
-            }).value, let image = NSImage(data: png) else { return }
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.writeObjects([image])
+            }).value, let image = NSImage(data: png) else {
+                imageError = L10n.text("The image could not be copied.")
+                return
+            }
+            imageError = Self.copyFailure(image) { image in
+                NSPasteboard.general.clearContents()
+                return NSPasteboard.general.writeObjects([image])
+            }
         }
     }
 
@@ -240,20 +245,39 @@ extension InfoTabView {
             guard let payload = await Task.detached(priority: .userInitiated, operation: {
                 Self.pngData(from: data)
             }).value else {
-                reportError = L10n.text("The image could not be prepared for opening.")
+                imageError = L10n.text("The image could not be prepared for opening.")
                 return
             }
-            let name = "\(Self.sanitizedFileStem(displayName))_render.png"
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
-            do {
-                try await Task.detached(priority: .utility) {
-                    try payload.write(to: url, options: .atomic)
-                }.value
-                NSWorkspace.shared.open(url)
-            } catch {
-                reportError = error.localizedDescription
+            imageError = await Self.previewFailure(payload, displayName: displayName) {
+                NSWorkspace.shared.open($0)
             }
         }
+    }
+
+    static func copyFailure(_ image: NSImage, write: (NSImage) -> Bool) -> String? {
+        write(image) ? nil : L10n.text("The image could not be copied.")
+    }
+
+    static func previewFailure(_ payload: Data, displayName: String, open: (URL) -> Bool) async -> String? {
+        let name = "\(sanitizedFileStem(displayName))_\(UUID().uuidString).png"
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        do {
+            try await Task.detached(priority: .utility) {
+                try payload.write(to: url, options: .atomic)
+            }.value
+        } catch {
+            return error.localizedDescription
+        }
+        guard open(url) else {
+            try? FileManager.default.removeItem(at: url)
+            return L10n.text("The image could not be opened.")
+        }
+        // Give the external viewer time to read the file after Launch Services accepts it.
+        Task.detached(priority: .background) {
+            try? await Task.sleep(for: .seconds(3600))
+            try? FileManager.default.removeItem(at: url)
+        }
+        return nil
     }
 
     func saveImage(_ data: Data?) {

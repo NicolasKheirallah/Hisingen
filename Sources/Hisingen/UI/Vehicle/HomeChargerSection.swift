@@ -146,18 +146,25 @@ struct HomeChargerSection: View {
         }
     }
 
-    /// Sets the charger's current ceiling through Home Assistant. Shown only when a writable
-    /// `number` entity is mapped: every other charger control here needs one, and offering a
-    /// stepper that cannot send would repeat the bug this app spent a release fixing.
     @ViewBuilder
     private func currentLimitRow(_ input: HomeChargingCardInput) -> (some View)? {
-        if input.pairing.entities.currentLimitNumber != nil {
-            let reported = input.telemetry.currentLimitAmps.flatMap { $0.value > 0 ? Int($0.value.rounded()) : nil }
+        let choices = model.currentLimitChoices
+        if input.pairing.source == .zaptec {
+            ZaptecInstallationControl(model: model, chargerID: input.pairing.chargerID)
+                .id(input.pairing.chargerID)
+        } else if input.pairing.entities.currentLimitNumber != nil,
+                  input.pairing.identity == model.pairing?.identity, let first = choices.first {
+            let reported = input.telemetry.currentLimitAmps?.value ?? Double(first)
             HomeChargerCurrentLimitRow(
-                initialAmps: reported ?? model.currentLimitRange.lowerBound,
-                range: model.currentLimitRange,
-                apply: { amps in await model.setChargerCurrentLimit(amps) }
+                initialAmps: reported, choices: choices,
+                apply: { amps in
+                    guard model.pairing?.identity == input.pairing.identity else {
+                        return L10n.text("The charger is unavailable in Home Assistant.")
+                    }
+                    return await model.setChargerCurrentLimit(amps)
+                }
             )
+            .id(choices)
         }
     }
 
@@ -270,19 +277,18 @@ struct HomeChargerCard: View {
 /// failure would look like "the charger ignored me".
 @MainActor
 private struct HomeChargerCurrentLimitRow: View {
-    let initialAmps: Int
-    let range: ClosedRange<Int>
+    let choices: [Int]
     let apply: (Int) async -> String?
 
-    @State private var amps: Int
+    @State private var index: Int
     @State private var isSending = false
     @State private var failure: String?
 
-    init(initialAmps: Int, range: ClosedRange<Int>, apply: @escaping (Int) async -> String?) {
-        self.initialAmps = initialAmps
-        self.range = range
+    init(initialAmps: Double, choices: [Int], apply: @escaping (Int) async -> String?) {
+        self.choices = choices
         self.apply = apply
-        _amps = State(initialValue: min(max(initialAmps, range.lowerBound), range.upperBound))
+        let nearest = choices.indices.min { abs(Double(choices[$0]) - initialAmps) < abs(Double(choices[$1]) - initialAmps) }
+        _index = State(initialValue: nearest ?? 0)
     }
 
     var body: some View {
@@ -292,8 +298,8 @@ private struct HomeChargerCurrentLimitRow: View {
                     .hisType(.label, weight: .medium)
                     .foregroundStyle(HisingenTheme.inkMuted)
                 Spacer()
-                Stepper(value: $amps, in: range) {
-                    Text(L10n.format("%d A", amps))
+                Stepper(value: $index, in: 0...(choices.count - 1)) {
+                    Text(L10n.format("%d A", choices[index]))
                         .hisType(.label, weight: .medium)
                         .monospacedDigit()
                 }
@@ -301,6 +307,7 @@ private struct HomeChargerCurrentLimitRow: View {
                 Button(L10n.text("Apply")) {
                     isSending = true
                     failure = nil
+                    let amps = choices[index]
                     Task {
                         failure = await apply(amps)
                         isSending = false
@@ -314,6 +321,67 @@ private struct HomeChargerCurrentLimitRow: View {
                     .hisType(.micro)
                     .foregroundStyle(HisingenTheme.semanticCritical)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+@MainActor
+private struct ZaptecInstallationControl: View {
+    @ObservedObject var model: HomeChargingModel
+    let chargerID: String
+    @State private var installation: ZaptecProvider.Installation?
+    @State private var amps = 6
+    @State private var confirming = false
+    @State private var busy = false
+    @State private var failure: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let installation {
+                Text(installation.name + " · " + L10n.format("%d A", installation.available))
+                    .hisType(.label).fixedSize(horizontal: false, vertical: true)
+                Stepper(value: $amps, in: 6...min(installation.maximum, 32)) {
+                    Text(L10n.text("Installation current") + " · " + L10n.format("%d A", amps))
+                }
+                Button(L10n.text("Apply")) { confirming = true }
+                    .disabled(amps == installation.available)
+                    .confirmationDialog(L10n.format("Set all chargers at %@ to share %d A per phase?", installation.name, amps),
+                                        isPresented: $confirming, titleVisibility: .visible) {
+                        Button(L10n.text("Apply")) { request(installation) }
+                        Button(L10n.text("Cancel"), role: .cancel) {}
+                    }
+            } else {
+                Button(L10n.text("Installation current")) { request(nil) }
+            }
+            if busy { ProgressView().controlSize(.small).accessibilityLabel(L10n.text("Installation current")) }
+            if let failure {
+                Text(failure).hisType(.micro).foregroundStyle(HisingenTheme.semanticCritical)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .buttonStyle(.hisSecondary)
+        .disabled(busy || model.link != .live)
+    }
+
+    private func request(_ expected: ZaptecProvider.Installation?) {
+        guard !busy else { return }
+        busy = true
+        failure = nil
+        Task {
+            defer { busy = false }
+            do {
+                let result: ZaptecProvider.Installation
+                if let expected {
+                    result = try await model.updateZaptecInstallation(expected, chargerID: chargerID, amps: amps)
+                } else {
+                    result = try await model.zaptecInstallation(chargerID: chargerID)
+                }
+                installation = result
+                amps = min(32, max(6, result.available))
+            } catch {
+                installation = nil
+                failure = error.localizedDescription
             }
         }
     }

@@ -85,7 +85,8 @@ extension HistoryDashboardView {
             rowCap: rowCap, tripCap: tripCap,
             capacityKwh: history.usableCapacityKwh(vin: state.identity.vin, state: state),
             hasElectricRange: state.powertrain.hasElectricRange,
-            hasCombustionEngine: state.powertrain.hasCombustionEngine)
+            hasCombustionEngine: state.powertrain.hasCombustionEngine,
+            ratePolicy: preferences.electricityRatePolicy)
 
         let loaded = await history.dashboard(matching: query,
                                              loadLifetime: loadedLifetimeKey != lifetimeKey,
@@ -113,6 +114,7 @@ extension HistoryDashboardView {
         let hidden = preferences.hiddenTripIDs(for: query.vin).subtracting(restoredTripIDs)
         hiddenTripRows = loaded.dashboard.reportTrips.filter { hidden.contains($0.id) }
         sessionNotes = loaded.dashboard.sessionNotes
+        tripDetails = history.tripDetails(vin: query.vin)
         // `selectedSession` resolves to nil on its own when the remembered id isn't in the
         // current range, so the curve card just hides; the saved preference is kept so the
         // curve reappears if the range later includes that session again.

@@ -391,7 +391,7 @@ final class CommandCoordinator {
             return .sent(result.outcome)
         } catch {
             let mapped = error as? LocalizedError
-            logger.error("Remote command \(command.identifier, privacy: .public) failed: \(String(describing: error), privacy: .public)")
+            logger.error("Remote command \(command.identifier, privacy: .public) failed: \(DiagnosticRedaction.describe(error), privacy: .public)")
             let message = mapped?.errorDescription ?? error.localizedDescription
             if mayWriteAudit(for: target) {
                 let recorded = database.history.recordCommandAudit(

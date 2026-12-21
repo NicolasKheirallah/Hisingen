@@ -18,6 +18,9 @@ struct CommandRoutine: Codable, Equatable, Identifiable, Sendable {
         steps.filter { $0.risk != .routine }
     }
 
+    /// Whether every step may be sent with nobody there to approve it.
+    var runsUnattended: Bool { !steps.isEmpty && steps.allSatisfy(AutomationCommandPolicy.allows) }
+
     /// The commands a routine can contain. Honk, flash, software installs, timers and charge
     /// locations stay out: they are one-off actions, not part of a sequence the reader would
     /// repeat. The charge targets are the common settings; anything else is a single command away.

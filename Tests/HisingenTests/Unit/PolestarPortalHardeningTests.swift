@@ -438,6 +438,10 @@ struct PolestarPortalRequestHardeningTests {
         #expect(empty.estimatedCost == 0)
         #expect(!empty.needsBattery)
         let features = FeatureSelection(enabled: [.chargingDetails, .vehicleLocation])
+        let local = PolestarPortalFetchPlan(features: features, budget: 1, rotation: 0,
+                                            localEndpoints: ["battery", "target-soc"])
+        #expect(local.needsBattery && local.needsTargetSoc && local.needsLocation)
+        #expect(local.estimatedCost == 1)
         let early = PolestarPortalFetchPlan(features: features, budget: 1, rotation: 0)
         let later = PolestarPortalFetchPlan(features: features, budget: 1, rotation: 1)
         #expect(early.needsBattery)

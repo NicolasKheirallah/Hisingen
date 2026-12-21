@@ -33,6 +33,11 @@ struct SolarForecastClient: SolarForecastProviding {
               (-90...90).contains(latitude), (-180...180).contains(longitude),
               let url = Self.url(latitude: latitude, longitude: longitude, array: array)
         else { return nil }
+        if array == nil, let weatherURL = OpenMeteoWeatherClient.hourlyForecastURL(latitude: latitude, longitude: longitude) {
+            if let cached = await cache.entry(for: url.absoluteString, now: Date()) { return cached.forecast }
+            await OpenMeteoWeatherCache.shared.waitForForecast(at: weatherURL)
+            guard !Task.isCancelled else { return nil }
+        }
         let http = self.http
         return await cache.forecast(for: url.absoluteString, now: Date()) {
             let json = await http.json(url, operation: "Open-Meteo solar forecast")

@@ -50,12 +50,19 @@ These files should all be treated as parts of the same local database.
 | Cached vehicle snapshot | SQLite + `UserDefaults` fallback | Maximum useful age of 7 days; expired snapshot is removed when read |
 | Charging transition baseline | `UserDefaults` | 7 days; expired baseline is removed when read |
 | Command receipts | `UserDefaults` | All awaiting plus five recent terminal receipts per vehicle; until individually dismissed, cleared with the vehicle/session, or local vehicle data is erased |
-| Charging-session header | SQLite | Retained until local history is explicitly cleared (kept across sign-out unless "Erase local history on sign out" is enabled) |
-| Charging samples | SQLite | Can be pruned after the selected 30, 90, 180, or 365-day period through maintenance |
-| Historical telemetry | SQLite | Can be pruned after the selected 30, 90, 180, or 365-day period through maintenance |
+| Charging sessions and their notes | SQLite | 730 days, then only monthly totals remain (kept across sign-out unless "Erase local history on sign out" is enabled) |
+| Charging samples | SQLite | Deleted automatically after the selected 30, 90, 180 or 365 days (90 by default) |
+| Historical telemetry | SQLite | Deleted automatically after the selected 30, 90, 180 or 365 days (90 by default) |
+| Battery level, charger power and other metric readings | SQLite | The same selected period |
+| Monthly totals: distance, charging energy, cost and session count | SQLite | Until local history is cleared; no positions, times or place names |
+| Air quality, tyre pressure, closed warnings | SQLite | 365 days |
+| Trip purpose tags | SQLite | 365 days after the last change |
+| Observed changes, connectivity, cabin climate | SQLite | 180 days |
+| Vehicle images | SQLite | 120 days, and never more than 24 |
+| House-meter hours and ENTSO-E prices | `~/Library/Caches/Hisingen/` (`0600`) | Up to 64 days of hourly house use; removed when the meter changes or is disconnected, and with a full local erase. macOS may remove it sooner |
 | Precise coordinates in historical telemetry/charging sessions | SQLite | Disabled by default; only written after explicit user opt-in, then follows the parent history retention |
-| Battery-health milestones | SQLite | Long-term; retained until local history is cleared |
-| Remote-command audit records | SQLite | Retained until local history is cleared |
+| Battery-health milestones | SQLite | 3,650 days |
+| Remote-command audit records | SQLite | 180 days |
 | API diagnostic log (redacted requests, one partition per vehicle) | `Application Support/Hisingen/api-diagnostics.json` | 24 hours; 10,000 rows and 8 MB of payloads per partition, 30,000 rows / 32 MB in total; erased with a vehicle's local data |
 | Reverse-geocode cache | Memory | Process lifetime |
 | Temporary provider capability/request caches | Memory | Short-lived, provider-specific |
@@ -191,17 +198,13 @@ The associated charging-session header may contain an approximate charging locat
 Settings → Privacy & Data lets the user choose a 30, 90, 180, or 365 day cutoff for
 high-volume charging samples. The default is 90 days.
 
-The current implementation performs this pruning when the maintenance action is invoked.
+`HistoryRetention` applies the cutoff automatically. It runs at launch and is checked every six
+hours while the app runs, but prunes at most once a week, so a sample can outlive its cutoff by
+about a week, or longer if Hisingen is not running. The maintenance action in Settings prunes at once.
 
-It is not an automatic guarantee that every sample disappears exactly 90 days after creation.
-
-Documentation should therefore say:
-
-> Charging samples can be pruned after the configured retention period through maintenance.
-
-rather than:
-
-> Charging samples are automatically deleted after 90 days.
+Before telemetry is deleted, its distance is added to that month's total. Before a charging session
+is deleted, its energy and cost are. Both happen in the transaction that deletes the rows, so a failed
+prune keeps the rows and counts nothing twice.
 
 ---
 
@@ -247,7 +250,7 @@ Historical telemetry uses the same maintenance pruning path as charging samples.
 
 The selectable cutoff is 30, 90, 180, or 365 days; the default is 90 days.
 
-As with charging samples, this occurs when the maintenance operation is invoked rather than through a guaranteed automatic deletion exactly at 90 days.
+The same automatic weekly pass applies it, as described for charging samples above.
 
 ---
 
@@ -276,9 +279,7 @@ A new milestone is recorded only when the implementation determines that the rea
 
 Battery-health milestones are intended for long-term trend history.
 
-They are not removed by the 90-day charging/telemetry pruning operation.
-
-They remain until local vehicle history is cleared.
+The sample cutoff does not apply to them. They are kept for ten years (3,650 days), or until local vehicle history is cleared.
 
 ---
 
@@ -296,9 +297,7 @@ A record can contain:
 - duration; and
 - an error description.
 
-These records are not part of the 90-day historical-sample pruning operation.
-
-They remain until the local database is cleared.
+The sample cutoff does not apply to them. The weekly pass deletes them after 180 days.
 
 ---
 

@@ -582,14 +582,42 @@ public sealed class HomeAssistantClient
         }
     }
 
-    internal async Task RefreshChargerStatesAsync(CancellationToken cancellationToken)
+    private string[] ChargerIds()
+    {
+        lock (gate)
+        {
+            return mappedChargers.Values.SelectMany(map => map.AllEntityIds).Distinct(StringComparer.Ordinal).ToArray();
+        }
+    }
+
+    internal async Task RefreshChargerStatesAsync(CancellationToken cancellationToken, HomeChargerEntityMap? entities = null)
     {
         var token = CurrentToken();
-        var json = await RequestAsync(baseUri!, "GET", "/api/states", null, token, cancellationToken)
-            .ConfigureAwait(false);
-        foreach (var state in ParseStates(json))
+        var address = baseUri!;
+        var ids = entities?.AllEntityIds ?? ChargerIds();
+        foreach (var group in ids.Distinct(StringComparer.Ordinal).Chunk(4))
         {
-            Apply(state);
+            await Task.WhenAll(group.Select(async id =>
+            {
+                string json;
+                try
+                {
+                    json = await RequestAsync(address, "GET", "/api/states/" + Uri.EscapeDataString(id),
+                        null, token, cancellationToken).ConfigureAwait(false);
+                }
+                catch (HomeAssistantException failure) when (failure.Error.Kind == HomeAssistantFailure.NotFound)
+                {
+                    // A renamed or disabled entity is absent. Its last value must not pass for a current one.
+                    lock (gate) { stateTable.Remove(id); }
+                    return;
+                }
+
+                var state = ParseEntity(ParseObject(json));
+                if (state.EntityId == id)
+                {
+                    Apply(state);
+                }
+            })).ConfigureAwait(false);
         }
     }
 
@@ -1057,14 +1085,26 @@ public sealed class HomeAssistantClient
                     throw new HomeAssistantException(HomeAssistantError.MalformedResponse);
             }
 
-            await connection.SendAsync(
-                JsonSerializer.Serialize(new
+            var ids = ChargerIds();
+            var subscription = ids.Length == 0
+                ? JsonSerializer.Serialize(new { id = 1, type = "subscribe_events", event_type = "state_changed" })
+                : JsonSerializer.Serialize(new
                 {
                     id = 1,
-                    type = "subscribe_events",
-                    event_type = "state_changed"
-                }),
-                timeout.Token);
+                    type = "subscribe_trigger",
+                    trigger = new { platform = "state", entity_id = ids }
+                });
+            await connection.SendAsync(subscription, timeout.Token);
+            if (ids.Length > 0 && !await SubscriptionAcceptedAsync(connection, 1, timeout.Token))
+            {
+                // Home Assistant reserves triggers for administrators; every user may read state changes.
+                await connection.SendAsync(JsonSerializer.Serialize(
+                    new { id = 2, type = "subscribe_events", event_type = "state_changed" }), timeout.Token);
+                if (!await SubscriptionAcceptedAsync(connection, 2, timeout.Token))
+                {
+                    throw new HomeAssistantException(HomeAssistantError.Unauthorized);
+                }
+            }
 
             lock (gate)
             {
@@ -1077,6 +1117,23 @@ public sealed class HomeAssistantClient
             connection.Dispose();
             throw;
         }
+    }
+
+    private static async Task<bool> SubscriptionAcceptedAsync(
+        IHomeAssistantSocket connection, int id, CancellationToken cancellationToken)
+    {
+        while (await connection.ReceiveAsync(cancellationToken) is { } frame)
+        {
+            using var document = JsonDocument.Parse(frame);
+            var root = document.RootElement;
+            if (ReadString(root, "type") == "result"
+                && root.TryGetProperty("id", out var answered) && answered.TryGetInt32(out var number) && number == id)
+            {
+                return root.TryGetProperty("success", out var success) && success.ValueKind == JsonValueKind.True;
+            }
+        }
+
+        throw new HomeAssistantException(HomeAssistantError.MalformedResponse);
     }
 
     private async Task<Dictionary<string, HomeAssistantDeviceEntity>?> DeviceRegistryAsync(
@@ -1510,8 +1567,15 @@ public sealed class HomeAssistantClient
             // fixture or a simplified bridge that puts event_type/data at the root still reads.
             var eventValue = root.TryGetProperty("event", out var nested) &&
                 nested.ValueKind == JsonValueKind.Object ? nested : root;
-            if (ReadString(eventValue, "event_type") != "state_changed" ||
-                !eventValue.TryGetProperty("data", out var data))
+            var triggered = eventValue.TryGetProperty("variables", out var variables)
+                && variables.ValueKind == JsonValueKind.Object;
+            if (!triggered && ReadString(eventValue, "event_type") != "state_changed")
+            {
+                return null;
+            }
+
+            if (!(triggered ? variables : eventValue).TryGetProperty(triggered ? "trigger" : "data", out var data)
+                || data.ValueKind != JsonValueKind.Object)
             {
                 return null;
             }
@@ -1523,7 +1587,7 @@ public sealed class HomeAssistantClient
             }
 
             HomeAssistantEntityState? newState = null;
-            if (data.TryGetProperty("new_state", out var value) && value.ValueKind == JsonValueKind.Object)
+            if (data.TryGetProperty(triggered ? "to_state" : "new_state", out var value) && value.ValueKind == JsonValueKind.Object)
             {
                 newState = ParseEntity(value);
             }

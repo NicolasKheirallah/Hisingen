@@ -636,7 +636,7 @@ private struct ComposableAttentionCard: View {
         if !items.isEmpty || !exceptions.isEmpty {
             Card {
                 VStack(alignment: .leading, spacing: 6) {
-                    CardHeader(symbol: "exclamationmark.triangle.fill", title: L10n.text("Attention"),
+                    CardHeader(symbol: "exclamationmark.triangle.fill", title: exceptions.isEmpty ? L10n.text("Reading Problems") : L10n.text("Needs Attention"),
                                color: HisingenTheme.semanticWarning, isSemantic: true)
                     if !items.isEmpty {
                         Text(L10n.text("Reading Freshness"))

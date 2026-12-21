@@ -33,10 +33,11 @@ struct EuropeanSpotPlannerCard<SolarSection: View>: View {
                     let recommendation = plan(using: prices, now: now)
                     if let plan = recommendation {
                         KVRow(L10n.text("Cost"), Format.currency(plan.energyKwh * plan.averagePrice, symbol: plan.currency))
-                        let start = Format.shortTime(date: plan.start, timeZone: zone.calendar.timeZone)
-                        let end = Format.shortTime(date: plan.end, timeZone: zone.calendar.timeZone)
+                        let times = plan.chargingWindows.map {
+                            "\(Format.shortTime(date: $0.start, timeZone: zone.calendar.timeZone))–\(Format.shortTime(date: $0.end, timeZone: zone.calendar.timeZone))"
+                        }.joined(separator: ", ")
                         let day = plan.start.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, timeZone: zone.calendar.timeZone).locale(L10n.displayLocale))
-                        KVRow(day, "\(start)–\(end)")
+                        KVRow(day, times)
                         KVRow(L10n.text("Price per kWh"), Format.currency(plan.averagePrice, symbol: plan.currency, decimals: 3))
                     }
                     if let current = ChargingPlanner.currentPrice(prices: prices.points, at: now) {
@@ -100,19 +101,22 @@ struct EuropeanSpotPlannerCard<SolarSection: View>: View {
         let available = prices.points.filter { $0.endDate > now }
         guard let first = available.first, first.startDate <= now else { return nil }
         guard zip(available, available.dropFirst()).allSatisfy({ pair in pair.0.endDate == pair.1.startDate }) else { return nil }
-        return ChargingPlanner.cheapestWindow(
+        let capacity = state.configuredCapacityReference(
+            specification: preferences.vehicleSpecificationOverride(for: state.identity.vin)).kwh
+        return ChargingPlanner.smartPlan(
             prices: available, now: now,
             energyKwh: ChargingPlannerSupport.neededEnergyKwh(
                 batteryPercentage: state.energy.batteryPercentage, targetPercentage: state.energy.targetPercentage,
-                usableCapacityKwh: state.configuredCapacityReference(
-                    specification: preferences.vehicleSpecificationOverride(for: state.identity.vin)).kwh
+                usableCapacityKwh: capacity
             ),
+            minimumEnergyKwh: preferences.plannerMinimumEnergyKwh(for: state, capacityKwh: capacity),
             chargerPowerKw: ChargingPlannerSupport.powerKw(liveWatts: state.energy.powerWatts,
                                                            isCharging: state.isCharging,
                                                            configuredKw: preferences.electricityChargerPowerKw),
+            rules: preferences.chargingPlanRules(now: now),
             granularity: first.endDate.timeIntervalSince(first.startDate),
             currency: prices.currency
-        )
+        )?.plan
     }
 }
 

@@ -82,6 +82,33 @@ extension AppDelegate {
         return await automationDispatcher.send(command, to: vin)
     }
 
+    /// Runs a saved routine with nobody at the Mac. A routine with a step that needs approval is
+    /// refused whole, before anything is sent. The first step that does not send ends the run, and
+    /// once a step has been sent the run is never reported as safe to repeat.
+    func runAutomationRoutine(_ id: UUID, to targetVIN: String?) async -> AutomationSendResult {
+        guard let routine = preferences.commandRoutines.first(where: { $0.id == id }), !routine.steps.isEmpty else {
+            return .failed(reason: L10n.text("The routine no longer exists."))
+        }
+        guard routine.runsUnattended else {
+            return .failed(reason: L10n.text("This routine has a step that needs your approval, so it cannot run by itself."))
+        }
+        for (index, step) in routine.steps.enumerated() {
+            let result = await sendAutomationCommand(step, to: targetVIN)
+            guard !result.didSend else { continue }
+            let reason = result.reason ?? ""
+            if index > 0 { return .failed(reason: reason) }
+            return result
+        }
+        return .sent
+    }
+
+    /// The price the reader pays now, with its currency, from the source the planner uses.
+    func currentReaderPrice(at date: Date = Date()) async -> ConditionTriggerController.Price? {
+        let resolved = await PlannerPriceProvider.shared.resolve(zone: preferences.electricityPriceZone)
+        return resolved.readerPrice(policy: preferences.electricityRatePolicy, at: date)
+            .map { .init(perKwh: $0, currency: resolved.readerCurrency) }
+    }
+
     /// Sends one command to every vehicle the connected account has, then puts the reader back
     /// on the car they were looking at.
     ///

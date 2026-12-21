@@ -5,7 +5,6 @@
  * @version 1.0.0
  */
 
-import AppKit
 import Foundation
 import OSLog
 @testable import HisingenDomain
@@ -652,12 +651,21 @@ actor PolestarDataPortalAPI {
         )
     }
 
-    /// Cache metadata only. Operational settings can be used to confirm remote commands.
+    /// Cache slowly-changing metadata and charging configuration. Manual refreshes and
+    /// command-confirmation polls pass `bypassCache: true` so commands always see fresh values.
     nonisolated static func endpointTTL(for path: String) -> TimeInterval {
         if path.hasSuffix("/telemetry/health") || path.hasSuffix("/telemetry/odometer") {
             return 10 * 60
         }
-        if path.hasSuffix("/telemetry/location") {
+        if path.hasSuffix("/charging/charge-locations")
+            || path.hasSuffix("/charging/global-charge-timer")
+            || path.hasSuffix("/charging/parking-climate-timer") {
+            return 10 * 60
+        }
+        if path.hasSuffix("/telemetry/location")
+            || path.hasSuffix("/charging/target-soc")
+            || path.hasSuffix("/charging/amp-limit")
+            || path.hasSuffix("/charging/charge-now") {
             return 5 * 60
         }
         return 0
@@ -691,7 +699,19 @@ actor PolestarDataPortalAPI {
         let planTime = now()
         var rotationCalendar = Calendar(identifier: .gregorian)
         rotationCalendar.timeZone = timeZone
-        let plan = PolestarPortalFetchPlan(features: features, budget: Self.currentRefreshCallBudget(now: planTime), rotation: rotationCalendar.component(.hour, from: planTime))
+        let bypassEndpointCache = bypassCache
+            || (!features.enabled.isEmpty && features.enabled.isSubset(of: AppFeature.remoteFeatures))
+        var localEndpoints = Set<String>()
+        if !bypassEndpointCache {
+            let prefix = "\(vin)|/v1/vehicles/\(pathVIN)/"
+            for (key, expiry) in endpointCache.mapValues(\.expiresAt).merging(endpointUnavailableUntil, uniquingKeysWith: max)
+                where key.hasPrefix(prefix) && expiry > planTime {
+                if let endpoint = key.split(separator: "/").last { localEndpoints.insert(String(endpoint)) }
+            }
+        }
+        let plan = PolestarPortalFetchPlan(
+            features: features, budget: Self.currentRefreshCallBudget(now: planTime),
+            rotation: rotationCalendar.component(.hour, from: planTime), localEndpoints: localEndpoints)
         let needsBattery = plan.needsBattery
         let needsExterior = plan.needsExterior
         let needsHealth = plan.needsHealth
@@ -707,8 +727,6 @@ actor PolestarDataPortalAPI {
         let needsParkingClimateTimer = plan.needsParkingClimateTimer
         let needsPreCleaning = plan.needsPreCleaning
 
-        let bypassEndpointCache = bypassCache
-            || (!features.enabled.isEmpty && features.enabled.isSubset(of: AppFeature.remoteFeatures))
         let fetchStartedAt = now()
         async let batteryDTO: PortalReading<PolestarDataPortalBatteryDTO>? = needsBattery
             ? fetchTelemetry(vin: vin, path: "/v1/vehicles/\(pathVIN)/telemetry/battery", bypassCache: bypassEndpointCache) : nil
@@ -815,7 +833,7 @@ actor PolestarDataPortalAPI {
         }
         let epoch = sessionEpoch
         let value = await OpenMeteoWeatherClient(session: session, diagnosticLog: diagnosticLog)
-            .weatherWithForecast(latitude: latitude, longitude: longitude, scope: .vehicle(vin))
+            .weatherWithForecast(latitude: latitude, longitude: longitude, scope: .vehicle(vin), bypassCache: bypassCache)
         if let value, sessionEpoch == epoch, !Task.isCancelled {
             weatherCache[vin] = (roundedLatitude, roundedLongitude, value, now())
         }
@@ -936,7 +954,7 @@ actor PolestarDataPortalAPI {
         configuration.timeoutIntervalForRequest = 20
         configuration.timeoutIntervalForResource = 30
         configuration.waitsForConnectivity = false
-        return URLSession(configuration: configuration)
+        return URLSession(configuration: configuration, delegate: CredentialRedirectGuard(), delegateQueue: nil)
     }
 }
 

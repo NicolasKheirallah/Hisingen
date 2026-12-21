@@ -86,7 +86,7 @@ struct PeriodReportInput: Equatable, Sendable {
 
     var costPerHundred: Double? {
         guard !incompleteHistory, let subtotal = ownershipSubtotal, pricedEntries == costEntries, !charges.isEmpty else { return nil }
-        let distance = distanceUnit == .miles ? distanceKm * UnitConversion.kilometersPerMile : distanceKm
+        let distance = distanceUnit == .miles ? distanceKm * UnitConversion.milesPerKilometer : distanceKm
         return distance > 0 ? subtotal * 100 / distance : nil
     }
 

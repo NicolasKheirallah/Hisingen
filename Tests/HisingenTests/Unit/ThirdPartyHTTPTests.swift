@@ -50,14 +50,14 @@ struct ThirdPartyHTTPTests {
                           source: GridCarbonReading.electricityMapsSource)
     }
 
-    @Test("A cached reading is reused for 15 minutes and then expires")
+    @Test("A cached reading is reused for 45 minutes and then expires")
     func cacheExpiresAfterTheHitWindow() async {
         let cache = GridCarbonCache()
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         await cache.store(reading(), zone: .se3, fingerprint: 1, now: start)
 
-        #expect(await cache.entry(zone: .se3, fingerprint: 1, now: start.addingTimeInterval(14 * 60))?.reading?.gramsCO2PerKwh == 42)
-        #expect(await cache.entry(zone: .se3, fingerprint: 1, now: start.addingTimeInterval(16 * 60)) == nil)
+        #expect(await cache.entry(zone: .se3, fingerprint: 1, now: start.addingTimeInterval(44 * 60))?.reading?.gramsCO2PerKwh == 42)
+        #expect(await cache.entry(zone: .se3, fingerprint: 1, now: start.addingTimeInterval(45 * 60)) == nil)
     }
 
     @Test("A failure is remembered for two minutes only, and another key never sees it")
@@ -72,6 +72,27 @@ struct ThirdPartyHTTPTests {
         #expect(await cache.entry(zone: .se1, fingerprint: 1, now: start.addingTimeInterval(60)) == nil)
     }
 
+    @Test("Key refusals and rate limits apply across zones and expire independently")
+    func keyBackoff() async {
+        for (status, seconds) in [(401, 3600), (429, 1200)] {
+            let counter = RequestCounter()
+            StubFeedProtocol.responder.withLock { $0 = { _ in
+                counter.increment()
+                return (status, ["Retry-After": "1200"], Data())
+            } }
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.protocolClasses = [StubFeedProtocol.self]
+            let session = URLSession(configuration: configuration)
+            let cache = GridCarbonCache()
+            for offset in [0, seconds - 1, seconds] {
+                let client = ElectricityMapsClient(session: session, diagnosticLog: APIDiagnosticLogStore(),
+                                                   cache: cache, now: { Date(timeIntervalSince1970: Double(offset)) })
+                _ = await client.carbonIntensity(zone: offset == 0 ? .se1 : .se3, apiKey: "token")
+            }
+            #expect(counter.count == 2)
+        }
+    }
+
     @Test("The client asks the network once while the answer is fresh")
     func clientRequestsOncePerWindow() async {
         let counter = RequestCounter()
@@ -83,10 +104,11 @@ struct ThirdPartyHTTPTests {
             session: URLSession(configuration: configuration), diagnosticLog: APIDiagnosticLogStore(),
             cache: GridCarbonCache())
 
-        let first = await client.carbonIntensity(zone: .se3, apiKey: "token")
+        async let first = client.carbonIntensity(zone: .se3, apiKey: "token")
         let second = await client.carbonIntensity(zone: .se3, apiKey: "token")
 
-        #expect(first?.gramsCO2PerKwh == 42)
+        let initial = await first
+        #expect(initial?.gramsCO2PerKwh == 42)
         #expect(second?.gramsCO2PerKwh == 42)
         #expect(counter.count == 1)
     }

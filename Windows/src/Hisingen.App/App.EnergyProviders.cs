@@ -1172,8 +1172,12 @@ public sealed partial class App
             }
 
             using var response = await http.SendAsync(message, cancellationToken).ConfigureAwait(false);
+            var retry = response.Headers.RetryAfter;
             return new PriceResponse((int)response.StatusCode,
-                await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
+                await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false))
+            {
+                RetryAfter = retry?.Delta ?? (retry?.Date - DateTimeOffset.UtcNow)
+            };
         }
     }
 }

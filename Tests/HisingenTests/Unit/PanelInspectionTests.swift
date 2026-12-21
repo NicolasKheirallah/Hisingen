@@ -65,10 +65,12 @@ struct PanelInspectionTests {
         let shared = PreferencesStore.shared
         let originalSize = shared.panelSize
         let originalTheme = shared.appTheme
+        let originalTextSize = shared.textSize
         let originalCustomSize = shared.customPanelSizeEnabled
         shared.appTheme = .polestar
         shared.customPanelSizeEnabled = false
         defer {
+            shared.textSize = originalTextSize
             shared.panelSize = originalSize
             shared.appTheme = originalTheme
             shared.customPanelSizeEnabled = originalCustomSize
@@ -120,6 +122,9 @@ struct PanelInspectionTests {
                                 ("now-warning", .vehicle), ("sign-in", .vehicle), ("sign-in-volvo", .vehicle),
                                 ("sign-in-error", .vehicle), ("settings", .settings)]
                     screens.append(("connecting", .vehicle))
+                    for percent in [TextSize.larger, .largest].map(\.rawValue) {
+                        screens += (tabs + [("settings", .settings)]).map { ("\($0.0)-text\(percent)", $0.1) }
+                    }
                 } else if size == .compact, type == .accessibility5 {
                     screens += [("sign-in", .vehicle), ("sign-in-volvo", .vehicle), ("settings", .settings)]
                 } else if size == .compact {
@@ -130,6 +135,9 @@ struct PanelInspectionTests {
                 if size == .compact { screens.append(("now-summary", .vehicle)) }
                 for (title, tab) in screens {
                     preferences.compactNowSummary = title == "now-summary"
+                    let textSize = TextSize.allCases.first { title.hasSuffix("-text\($0.rawValue)") } ?? .standard
+                    preferences.textSize = textSize
+                    shared.textSize = textSize
                     var state = reading
                     preferences.tabComposition = title.hasPrefix("layout-") ? arrangement : .default
                     if title == "layout-plan" {
@@ -190,12 +198,13 @@ struct PanelInspectionTests {
                     window.setContentSize(frame.size)
                     host.layoutSubtreeIfNeeded()
                     // Let startup transitions and history/art tasks settle on the AppKit run loop.
-                    try await Task.sleep(for: .milliseconds(title.hasPrefix("now") ? 900 : 420))
+                    try await Task.sleep(for: .milliseconds(title.hasPrefix("now") || title == "log" ? 900 : 420))
                     host.layoutSubtreeIfNeeded()
                     let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: frame))
                     appearance.performAsCurrentDrawingAppearance {
                         host.cacheDisplay(in: frame, to: bitmap)
                     }
+                    #expect(bitmap.colorAt(x: 4, y: 4)?.alphaComponent == 1, "\(title)-\(name) rendered blank")
                     let data = try #require(bitmap.representation(using: .png, properties: [:]))
                     try data.write(to: output.appendingPathComponent("\(title)-\(name)-\(dark ? "dark" : "light").png"))
                     if title == "now", name == "standard" { nowRenders.append(data) }

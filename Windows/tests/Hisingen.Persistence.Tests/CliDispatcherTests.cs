@@ -55,7 +55,7 @@ public sealed class CliDispatcherTests
     }
 
     [TestMethod]
-    public async Task AConfirmedHeadlessWriteUsesTheFlagInsteadOfAnOwnerPrompt()
+    public async Task HeadlessCliFailsClosedWhenOwnerVerificationIsRequired()
     {
         var authority = new CommandAuthority(() => Now);
         authority.Select("volvo", "account-1", "VIN-1");
@@ -65,17 +65,27 @@ public sealed class CliDispatcherTests
             authority.SetCapability(Vehicle, command.ToString(), true);
         }
 
+        // Security-sensitive commands fail closed headlessly even when biometrics-for-all is off.
         var transport = new Transport(delivered: true);
-        var verifier = new CommandLineOwnerVerifier(requiredForEveryCommand: true);
-        var dispatcher = new CliDispatcher(authority, verifier, transport, Vehicle);
+        var defaultVerifier = new CommandLineOwnerVerifier(requiredForEveryCommand: false);
+        var defaultDispatcher = new CliDispatcher(authority, defaultVerifier, transport, Vehicle);
 
-        var result = await dispatcher.DispatchAsync("lock --confirm");
+        var unlock = await defaultDispatcher.DispatchAsync("unlock --confirm");
+        Assert.AreEqual(CliDispatchStatus.DeniedConfirmation, unlock.Status);
+        Assert.AreEqual(0, transport.Calls);
 
-        Assert.AreEqual(CliDispatchStatus.Delivered, result.Status);
+        // When biometrics are required for every command, headless CLI fails closed even for Routine.
+        var strictVerifier = new CommandLineOwnerVerifier(requiredForEveryCommand: true);
+        var strictDispatcher = new CliDispatcher(authority, strictVerifier, transport, Vehicle);
+        var lockBlocked = await strictDispatcher.DispatchAsync("lock --confirm");
+        Assert.AreEqual(CliDispatchStatus.DeniedConfirmation, lockBlocked.Status);
+        Assert.AreEqual(0, transport.Calls);
+        Assert.IsFalse(await strictVerifier.VerifyAsync(CancellationToken.None));
+
+        // Routine commands succeed headlessly when biometrics-for-all is off.
+        var lockOk = await defaultDispatcher.DispatchAsync("lock --confirm");
+        Assert.AreEqual(CliDispatchStatus.Delivered, lockOk.Status);
         Assert.AreEqual(1, transport.Calls);
-        using var cancelled = new CancellationTokenSource();
-        cancelled.Cancel();
-        Assert.IsFalse(await verifier.VerifyAsync(cancelled.Token));
     }
 
     [TestMethod]

@@ -2,13 +2,14 @@ import SwiftUI
 @testable import HisingenSupport
 
 /// Accounts for the active brand, plus the demo switch. The list is deliberately small: one
-/// row per account with its own Switch action, and Add Account that starts the existing sign-in
+/// row per account, Switch and Remove on the ones not in use, and Add Account that starts the existing sign-in
 /// form against a fresh account record.
 @MainActor
 struct SettingsAccountList: View {
     let onSettingsChanged: (SettingsChange) -> Void
     @Environment(\.preferencesStore) private var preferences
     @State private var errorMessage: String?
+    @State private var removalCandidate: StoredAccount?
 
     private var accounts: [StoredAccount] {
         preferences.accountStore.accounts(for: preferences.activeBrand)
@@ -49,6 +50,12 @@ struct SettingsAccountList: View {
                             switchTo(account)
                         }
                         .buttonStyle(.borderless)
+                        .accessibilityLabel(L10n.text("Switch") + ", " + account.label)
+                        Button(L10n.text("Remove"), role: .destructive) {
+                            removalCandidate = account
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(L10n.text("Remove") + ", " + account.label)
                     }
                 }
                 Divider().opacity(HisingenTheme.dividerOpacity)
@@ -70,9 +77,20 @@ struct SettingsAccountList: View {
                             .hisType(.caption)
                             .foregroundStyle(HisingenTheme.inkMuted)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .toggleStyle(.switch)
             }
+        }
+        .confirmationDialog(
+            L10n.format("Remove %@ from Hisingen?", removalCandidate?.label ?? ""),
+            isPresented: Binding(get: { removalCandidate != nil }, set: { if !$0 { removalCandidate = nil } }),
+            titleVisibility: .visible, presenting: removalCandidate
+        ) { account in
+            Button(L10n.text("Remove"), role: .destructive) { remove(account) }
+            Button(L10n.text("Cancel"), role: .cancel) {}
+        } message: { _ in
+            Text(L10n.text("The saved sign-in is deleted from this Mac. Vehicle history stays."))
         }
     }
 
@@ -92,6 +110,20 @@ struct SettingsAccountList: View {
             onSettingsChanged(.accountSwitched)
         } catch {
             errorMessage = L10n.text("The account could not be switched.")
+        }
+    }
+
+    private func remove(_ account: StoredAccount) {
+        let store = preferences.accountStore
+        // Signing out is the way to remove the account in use: it also ends the running session.
+        guard account.id != activeID else { return }
+        let grants = store.exportedGrants(of: account.id)
+        do {
+            try store.removeAccount(id: account.id)
+            StoredGrantRevoker.revoke(grants)
+            errorMessage = nil
+        } catch {
+            errorMessage = L10n.text("Couldn't remove credentials from the Keychain. Please try again.")
         }
     }
 }

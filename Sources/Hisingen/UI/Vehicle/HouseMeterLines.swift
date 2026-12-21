@@ -65,7 +65,7 @@ struct HouseMeterLines: View {
                 }
                 meterDetails(lines.details)
             } else if case .unauthorized = meter.link {
-                Text(L10n.text("Perific did not accept the saved login. Sign in again in Settings, Electricity."))
+                Text(meter.meter?.isEqualizer == true ? L10n.text("Sign-in refused") : L10n.text("Perific did not accept the saved login. Sign in again in Settings, Electricity."))
                     .hisType(.label)
                     .foregroundStyle(HisingenTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)

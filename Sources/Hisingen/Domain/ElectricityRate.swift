@@ -240,11 +240,20 @@ func chargingCurrency(_ currency: String?) -> String? {
     guard let cleaned = currency?.trimmingCharacters(in: .whitespacesAndNewlines),
           !cleaned.isEmpty else { return nil }
     switch cleaned.uppercased() {
-    case "SEK", "NOK", "DKK": return "kr"
+    case "SEK": return "kr"
+    case "NOK": return "NOK"
+    case "DKK": return "DKK"
     case "EUR": return "€"
     case "GBP": return "£"
     default: return cleaned
     }
+}
+
+/// Whether a session's cost and its price series can be compared. A Norwegian or Danish reader's
+/// sessions carry the bare `kr` from Settings while Tibber reports `NOK` or `DKK` for the same home.
+func isSameSessionCurrency(session: String?, series: String?) -> Bool {
+    guard let session = chargingCurrency(session), let series = chargingCurrency(series) else { return false }
+    return session == series || (session.lowercased() == "kr" && ["NOK", "DKK"].contains(series))
 }
 
 extension HistoricalChargingSession {

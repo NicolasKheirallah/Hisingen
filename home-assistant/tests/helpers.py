@@ -5,7 +5,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from custom_components.hisingen_home_charging import engine, planner  # noqa: E402
 from custom_components.hisingen_home_charging.const import TARGET_ADD_KWH  # noqa: E402

@@ -282,7 +282,7 @@ enum WidgetSnapshotWriter {
             var isDirectory: ObjCBool = false
             let exists = FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory)
             let writable = FileManager.default.isWritableFile(atPath: directory.path)
-            logger.error("Widget snapshot write failed: \(String(describing: error), privacy: .public) dirExists=\(exists, privacy: .public) isDir=\(isDirectory.boolValue, privacy: .public) writable=\(writable, privacy: .public)")
+            logger.error("Widget snapshot write failed: \(DiagnosticRedaction.describe(error), privacy: .public) dirExists=\(exists, privacy: .public) isDir=\(isDirectory.boolValue, privacy: .public) writable=\(writable, privacy: .public)")
             return false
         }
         return true

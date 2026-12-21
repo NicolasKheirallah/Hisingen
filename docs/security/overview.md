@@ -42,7 +42,7 @@ The boundary that matters most in practice: **credentials and tokens never cross
   plaintext `UserDefaults` values are migrated and removed after a successful
   Keychain write.
 - **Polestar password**: entered once, sent directly to Polestar ID during login, then persisted to Keychain (so a relaunch can re-authenticate without prompting). Never logged, never sent anywhere except Polestar's own login endpoint.
-- **Polestar refresh token**: the only Polestar credential kept long-term; the access token lives in memory only and is re-derived from the refresh token on every launch.
+- **Polestar refresh token**: renews the session at launch. The current access token and its expiry are also in the Keychain, so the app and the command line share one session.
 - **Volvo Client ID / Client Secret / VCC API Key**: the user's own Developer Portal application credentials, entered in Settings, persisted to Keychain (secret + API key) or `UserDefaults` (Client ID, not secret).
 
 Build-injected Polestar Data Portal credentials are distributed with the application and can be recovered by someone who receives the binary. Build-time injection prevents accidental source publication; it does not make a client secret confidential after distribution. Custom credential pairs remain in Keychain and never mix with a bundled secret when incomplete or unreadable. The public vehicle-image key is separate from account and Data Portal credentials.
@@ -57,8 +57,15 @@ Every request in the codebase is HTTPS (`https://` hardcoded, no scheme-downgrad
 The Home Assistant connection is the exception to HTTPS-only. Hisingen connects to the address you
 enter, over `http` or `https`, and the live socket uses `ws` or `wss` to match. The long-lived
 token goes in an `Authorization: Bearer` header on every request, so over `http` it crosses your
-local network unencrypted. Use an `https` address when Home Assistant offers one. Every other
+local network unencrypted. Hisingen asks for consent before it saves an `http` address. Use an
+`https` address when Home Assistant offers one. Every other
 charger and price service Hisingen contacts is HTTPS, and Tibber's live stream is `wss`.
+
+## HTTP redirects
+
+`CredentialRedirectGuard` refuses a redirect to another host when the request carries a credential
+header or a body, and any redirect from HTTPS to HTTP. WebSocket connections refuse every change of
+host.
 
 ## Redirects and callbacks
 

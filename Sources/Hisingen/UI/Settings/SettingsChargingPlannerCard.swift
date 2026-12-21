@@ -48,8 +48,10 @@ struct SettingsChargingPlannerCard: View {
                         .frame(maxWidth: 160)
                     }
                     Divider().opacity(HisingenTheme.dividerOpacity)
+                    PlannerRulesRows(binder: binder)
+                    Divider().opacity(HisingenTheme.dividerOpacity)
                     SettingsSolarArrayRows(binder: binder)
-                    if prefs.hasPriceSource, let onOpenAutomation {
+                    if prefs.canConfigureChargingPlanner, let onOpenAutomation {
                         NavigationRow(title: L10n.text("Open Plan Automations"), action: onOpenAutomation)
                     }
                 }

@@ -230,6 +230,34 @@ struct ChargingPlannerControllerTests {
         #expect(await harness.charger.dispatchCount == 2)
     }
 
+    @Test
+    func aBatteryUnderTheMinimumStartsOutsideTheCheapWindow() async {
+        let harness = PlannerHarness(
+            now: plannerDate(2026, 2, 10, 0), vehicleState: vehicle(battery: 10, connection: .connected),
+            outcomes: [.sent(.accepted)])
+        harness.preferences.plannerAutoStartEnabled = true
+        harness.preferences.plannerMinimumPercentage = 30
+
+        await harness.controller.evaluate()
+        await settle()
+
+        #expect(await harness.charger.dispatchCount == 1)
+        #expect(harness.preferences.plannerWindow(for: "YSMTEST")?.start == plannerDate(2026, 2, 10, 0))
+    }
+
+    @Test
+    func autoStartRespectsTheHouseholdCap() async {
+        let harness = PlannerHarness(
+            now: plannerDate(2026, 2, 10, 3, 30), vehicleState: vehicle(connection: .connected),
+            outcomes: [.sent(.accepted)], powerLimit: ChargingPowerLimit(capKw: 5, peaks: nil))
+        harness.preferences.plannerAutoStartEnabled = true
+
+        await harness.controller.evaluate()
+        await settle()
+
+        #expect(await harness.charger.dispatchCount == 0)
+    }
+
     // MARK: - Window-end stop
 
     /// Auto-starts a window at 03:30 and lets the dispatch land. The planner's plan is
@@ -766,7 +794,8 @@ private final class PlannerHarness {
         vehicleState: VehicleState = vehicle(connection: .disconnected),
         outcomes: [RemoteCommandDispatchOutcome] = [],
         stopOutcomes: [RemoteCommandDispatchOutcome] = [],
-        plannerOwned: @escaping (String) -> Bool = { _ in false }
+        plannerOwned: @escaping (String) -> Bool = { _ in false },
+        powerLimit: ChargingPowerLimit? = nil
     ) {
         let scopedPreferences = ScopedPreferences(label: "ChargingPlannerController")
         let store = scopedPreferences.store
@@ -803,6 +832,7 @@ private final class PlannerHarness {
             startCharging: { _ in await charger.dispatch() },
             stopCharging: { _ in await charger.stop() },
             sleepPrevention: sleeper,
+            powerLimit: { _ in powerLimit },
             now: { clock.value },
             wait: { seconds in try await timer.wait(seconds) }
         )

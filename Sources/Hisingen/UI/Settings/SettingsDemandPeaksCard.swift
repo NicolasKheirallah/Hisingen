@@ -28,7 +28,7 @@ struct SettingsDemandPeaksCard: View {
                 Stepper(value: $capKw, in: 0...100, step: 1) {
                     KVRow(L10n.text("Estimated household cap"), capKw > 0 ? Format.powerKw(capKw) : L10n.text("Off"))
                 }
-                Text(L10n.text("The cap filters suggested charging windows using past household demand. It does not control the charger."))
+                Text(L10n.text("The cap filters planned charging windows, automatic ones included, using past household demand. It does not control the charger."))
                     .hisCaptionLeading()
             }
         }

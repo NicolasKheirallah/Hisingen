@@ -43,6 +43,7 @@ extension PolestarGRPC {
                 longitude = numeric(coords, 1)
                 latitude = numeric(coords, 2)
             }
+            let schedules = locationSchedules(f)
             return ChargeLocationSnapshot(
                 id: id,
                 alias: string(f, 3),
@@ -52,7 +53,9 @@ extension PolestarGRPC {
                 minimumSoc: varint(f, 6).flatMap(Int.init(exactly:)) ?? 0,
                 optimisedChargingEnabled: (varint(f, 7) ?? 0) == 1,
                 optimisedChargingMode: varint(f, 9).flatMap(Int.init(exactly:)) ?? 0,
-                kind: varint(f, 12).flatMap(Int.init(exactly:)) ?? 0
+                kind: varint(f, 12).flatMap(Int.init(exactly:)) ?? 0,
+                departureTimes: schedules.departures,
+                chargeTimers: schedules.timers
             )
         }
     }

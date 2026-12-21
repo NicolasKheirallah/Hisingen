@@ -14,13 +14,13 @@ struct RefreshFetchingOptimizationTests {
         #expect(PolestarDataPortalAPI.endpointTTL(for: "/v1/vehicles/VIN/telemetry/availability") == 0)
         #expect(PolestarDataPortalAPI.endpointTTL(for: "/v1/vehicles/VIN/telemetry/parking-climatization") == 0)
         #expect(PolestarDataPortalAPI.endpointTTL(for: "/v1/vehicles/VIN/telemetry/pre-cleaning") == 0)
-        #expect(PolestarDataPortalAPI.endpointTTL(for: "/v1/vehicles/VIN/charging/charge-now") == 0)
+        #expect(PolestarDataPortalAPI.endpointTTL(for: "/v1/vehicles/VIN/charging/charge-now") == 300)
 
         #expect(PolestarDataPortalAPI.endpointTTL(for: "/v1/vehicles/VIN/telemetry/health") >= 300)
         #expect(PolestarDataPortalAPI.endpointTTL(for: "/v1/vehicles/VIN/telemetry/odometer") >= 300)
         #expect(PolestarDataPortalAPI.endpointTTL(for: "/v1/vehicles/VIN/telemetry/location") >= 300)
-        #expect(PolestarDataPortalAPI.endpointTTL(for: "/v1/vehicles/VIN/charging/target-soc") == 0)
-        #expect(PolestarDataPortalAPI.endpointTTL(for: "/v1/vehicles/VIN/charging/amp-limit") == 0)
+        #expect(PolestarDataPortalAPI.endpointTTL(for: "/v1/vehicles/VIN/charging/target-soc") == 300)
+        #expect(PolestarDataPortalAPI.endpointTTL(for: "/v1/vehicles/VIN/charging/amp-limit") == 300)
     }
 
     @Test("PortalFallbackProvider does not re-probe entitlement while portal fetches succeed")

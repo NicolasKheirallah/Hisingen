@@ -2,7 +2,8 @@ import SwiftUI
 @testable import HisingenSupport
 
 /// A single-choice filter drawn as polestar.com draws its sub-navigation: plain labels on a
-/// hairline, the chosen one in ink with a 2pt underline. Each option is a button with the
+/// hairline, the chosen one in ink with a 2pt underline. When they do not all fit, as many as fit
+/// stay on the row and the rest go under More. Each option is a button with the
 /// selected trait, so VoiceOver reads it as the same choice the segmented control offered.
 struct UnderlineSegments<Value: Hashable>: View {
     let options: [(value: Value, title: String)]
@@ -14,48 +15,53 @@ struct UnderlineSegments<Value: Hashable>: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 20) {
-                ForEach(options, id: \.value) { option in
-                    segment(option)
-                }
+            row(options.map(\.value), overflow: [])
+                .fixedSize(horizontal: true, vertical: false)
+            ForEach(Array((1..<max(options.count, 2)).reversed()), id: \.self) { count in
+                let split = Self.split(options.map(\.value), selection: selection, showing: count)
+                row(split.shown, overflow: split.overflow)
+                    .fixedSize(horizontal: count > 1, vertical: false)
             }
-            .fixedSize(horizontal: true, vertical: false)
-            HStack(spacing: 12) {
-                if let current = options.first(where: { $0.value == selection }) {
-                    Text(current.title)
-                        .hisType(.subhead, weight: .semibold)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isSelected)
-                }
-                Spacer(minLength: 0)
-                Menu {
-                    ForEach(options, id: \.value) { option in
-                        Button {
-                            select(option.value)
-                        } label: {
-                            if option.value == selection {
-                                Label(option.title, systemImage: "checkmark")
-                            } else {
-                                Text(option.title)
-                            }
-                        }
-                        .accessibilityAddTraits(option.value == selection ? .isSelected : [])
-                    }
-                } label: {
-                    Text(L10n.text("More"))
-                        .hisType(.subhead)
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .accessibilityLabel(accessibilityLabel)
-                .accessibilityValue(options.first { $0.value == selection }?.title ?? "")
-            }
-            .frame(minHeight: 32)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(alignment: .bottom) { PanelRule() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityLabel)
+    }
+
+    /// The options a narrow row draws and the ones it puts under More, in their given order. The
+    /// chosen option is always drawn, so it takes the last place when it would have been left out.
+    static func split(_ values: [Value], selection: Value, showing count: Int) -> (shown: [Value], overflow: [Value]) {
+        var shown = Array(values.prefix(count))
+        if values.contains(selection), !shown.contains(selection), !shown.isEmpty {
+            shown[shown.count - 1] = selection
+        }
+        return (shown, values.filter { !shown.contains($0) })
+    }
+
+    private func row(_ shown: [Value], overflow: [Value]) -> some View {
+        HStack(spacing: 20) {
+            ForEach(options.filter { shown.contains($0.value) }, id: \.value) { segment($0) }
+            if !overflow.isEmpty {
+                Menu {
+                    ForEach(options.filter { overflow.contains($0.value) }, id: \.value) { option in
+                        Button(option.title) { select(option.value) }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(L10n.text("More")).hisType(.subhead)
+                        Image(systemName: "chevron.down").hisType(.micro)
+                    }
+                    .foregroundStyle(HisingenTheme.inkMuted)
+                }
+                .menuStyle(.button)
+                .buttonStyle(.pressable)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .frame(minHeight: 32)
+                .accessibilityLabel(L10n.format("%@ · %@", accessibilityLabel, L10n.text("More")))
+            }
+        }
     }
 
     private func select(_ value: Value) {

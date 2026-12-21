@@ -118,7 +118,7 @@ public sealed class PolestarProviderTests
         Assert.AreEqual(ReadingProvenance.Observed, primary.Vin.Provenance);
         Assert.AreEqual("Polestar 2 Portal", primary.ModelName.Value);
         Assert.AreEqual(ReadingProvenance.Cached, primary.ModelName.Provenance);
-        Assert.AreEqual(ReadingProvenance.Cached, discovery.Provenance["YSMTEST0000000001"]);
+        Assert.AreEqual(ReadingProvenance.Cached, discovery.Provenance["YSMTEST0000000002"]);
         Assert.IsNull(discovery.OwnerFirstName);
         // Portal list, consumer list, then the best-effort userinfo name read.
         Assert.AreEqual(4, transport.Calls.Count);
@@ -275,7 +275,7 @@ public sealed class PolestarProviderTests
 
         await Assert.ThrowsExactlyAsync<PolestarProviderException>(
             async () => await provider.ReadTelemetryAsync(Vehicle));
-        Assert.AreEqual(1, transport.Calls.Count);
+        Assert.AreEqual(2, transport.Calls.Count, "Both core requests are already in flight when the first fails.");
     }
 
     [TestMethod]
@@ -979,7 +979,7 @@ public sealed class PolestarProviderTests
           {"vin":"YSMTEST0000000001","internalVehicleIdentifier":"internal-1",
            "modelName":"Polestar 2 Portal","modelYear":2024,"registrationNo":"ABC123",
            "pno34":"pno-1","structureWeek":"202418"},
-          {"vin":"YSMTEST0000000001","internalVehicleIdentifier":"internal-2",
+          {"vin":"YSMTEST0000000002","internalVehicleIdentifier":"internal-2",
            "modelName":"Polestar 3 Consumer","modelYear":2025,"registrationNo":null,
            "pno34":null,"structureWeek":null}
         ]}}

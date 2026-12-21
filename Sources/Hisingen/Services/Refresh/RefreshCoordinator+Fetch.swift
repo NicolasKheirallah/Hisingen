@@ -227,7 +227,7 @@ extension RefreshCoordinator {
         refreshFailures += 1
         // `String(describing:)` keeps enum payloads and NSError codes that
         // `localizedDescription` flattens away.
-        logger.error("Refresh failed (attempt \(self.failureCount, privacy: .public) consecutive): \(String(describing: error), privacy: .public)")
+        logger.error("Refresh failed (attempt \(self.failureCount, privacy: .public) consecutive): \(DiagnosticRedaction.describe(error), privacy: .public)")
         onEvent?(.failed(error))
         guard error.allowsAutomaticRetry else {
             scheduler.cancel()

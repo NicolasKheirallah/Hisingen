@@ -82,7 +82,7 @@ public sealed class EaseeProvider : IDirectChargerProvider
             case 400 or 401 or 403 or 404:
                 throw new DirectChargerException(DirectChargerFailure.Unauthorized);
             default:
-                DirectChargerSession.Check(response.StatusCode, response.Body);
+                DirectChargerSession.Check(response.StatusCode, response.Body, response.RetryAfter);
                 break;
         }
 

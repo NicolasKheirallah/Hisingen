@@ -34,9 +34,6 @@ enum TripSegmentation {
         var distanceSource: DistanceSource?
         var temperatureTotal = 0.0
         var temperatureCount = 0
-        var consumptionTotal = 0.0
-        var consumptionCount = 0
-        var hasCounterTransition = false
 
         func finishSegment() {
             if let start = segmentStart, let end = segmentEnd, segmentDistance >= minimumDistanceKm {
@@ -44,10 +41,10 @@ enum TripSegmentation {
                     id: "\(start.id)-\(end.id)", vin: vin,
                     startedAt: start.timestamp, endedAt: end.timestamp,
                     distanceKm: segmentDistance,
-                    // The ledger's consumption column carries the vehicle's long-term average.
-                    averageConsumption: hasCounterTransition && consumptionCount > 0
-                        ? consumptionTotal / Double(consumptionCount)
-                        : nil,
+                    // The ledger's consumption column carries the vehicle's long-term average,
+                    // never a per-trip measurement; keep per-trip consumption nil until true
+                    // per-trip energy delta is recorded.
+                    averageConsumption: nil,
                     ambientTemperatureCelsius: temperatureCount > 0 ? temperatureTotal / Double(temperatureCount) : nil,
                     startLatitude: start.latitude, startLongitude: start.longitude,
                     endLatitude: end.latitude, endLongitude: end.longitude
@@ -58,9 +55,6 @@ enum TripSegmentation {
             segmentDistance = 0
             temperatureTotal = 0
             temperatureCount = 0
-            consumptionTotal = 0
-            consumptionCount = 0
-            hasCounterTransition = false
         }
 
         for (start, end) in zip(records, records.dropFirst()) {
@@ -123,9 +117,7 @@ enum TripSegmentation {
             if let previous = distanceSource, let movement, previous != movement.source {
                 let fallbackMovesAwayFromOdometer = previous == .odometer
                 let switchesTripMeters = previous != .odometer && movement.source != .odometer
-                if fallbackMovesAwayFromOdometer || switchesTripMeters {
-                    hasCounterTransition = true
-                } else {
+                if !(fallbackMovesAwayFromOdometer || switchesTripMeters) {
                     finishSegment()
                     distanceSource = nil
                 }
@@ -146,10 +138,6 @@ enum TripSegmentation {
             if segmentStart == nil { segmentStart = start }
             segmentEnd = end
             if counterAdvanced { segmentDistance += movement.distance }
-            if let consumption = end.averageConsumption {
-                consumptionTotal += consumption
-                consumptionCount += 1
-            }
             if gap == 0 { continue }
             if let value = end.ambientTemperatureCelsius ?? start.ambientTemperatureCelsius {
                 temperatureTotal += value

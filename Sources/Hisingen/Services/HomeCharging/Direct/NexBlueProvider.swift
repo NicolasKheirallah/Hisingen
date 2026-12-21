@@ -42,18 +42,25 @@ struct NexBlueProvider: DirectChargerProvider {
         let data = try await session.data("GET", path: Self.root + "/chargers")
         let list = try Self.decode(List<Charger>.self, from: data)
         var summaries: [DirectChargerSummary] = []
-        for item in list.data where !item.serialNumber.isEmpty {
+        let chargers = list.data.filter { !$0.serialNumber.isEmpty }
+        for start in stride(from: 0, to: chargers.count, by: 4) {
             try Task.checkCancellation()
-            let fallback = L10n.format("NexBlue %@", item.serialNumber)
-            let model: String?
-            do {
-                model = try await productName(chargerID: item.serialNumber)
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                model = nil
+            let batch = chargers[start..<min(start + 4, chargers.count)]
+            let names = await withTaskGroup(of: (Int, String?).self) { group in
+                for index in batch.indices {
+                    let serial = batch[index].serialNumber
+                    group.addTask { (index, try? await productName(chargerID: serial)) }
+                }
+                var results: [Int: String] = [:]
+                for await (index, name) in group { results[index] = name }
+                return results
             }
-            summaries.append(DirectChargerSummary(id: item.serialNumber, name: model ?? fallback, role: item.role))
+            try Task.checkCancellation()
+            for index in batch.indices {
+                let item = batch[index]
+                let name = names[index] ?? L10n.format("NexBlue %@", item.serialNumber)
+                summaries.append(DirectChargerSummary(id: item.serialNumber, name: name, role: item.role))
+            }
         }
         // Two chargers of one model would otherwise read the same in the pairing list. The serial
         // is already the identity; a short tail is enough to tell them apart.
@@ -350,6 +357,10 @@ struct NexBlueProvider: DirectChargerProvider {
         guard detail.deviceOperatorType != 3,
               let timeZone = TimeZone(identifier: detail.placeData.tzId) else { throw NexBlueTimerError.unsupported }
 
+        return try await readSchedule(chargerID: chargerID, timeZone: timeZone)
+    }
+
+    private func readSchedule(chargerID: String, timeZone: TimeZone) async throws -> NexBlueSchedule {
         let data = try await session.data("GET", path: Self.commandPath(chargerID, "schedule"))
         let schedule = try Self.decode(ScheduleDetail.self, from: data)
         if schedule.scheduleMode == 1 { throw NexBlueTimerError.ecoPilot }
@@ -366,13 +377,40 @@ struct NexBlueProvider: DirectChargerProvider {
             throw NexBlueTimerError.changed
         }
 
-        let path = Self.commandPath(preview.chargerID, "schedule")
-        let item = preview.item
-        let encoder = JSONEncoder()
-        encoder.keyEncodingStrategy = .convertToSnakeCase
-        let body = try encoder.encode(ScheduleUpdate(scheduleItem: item, scheduleIndex: current.items.count))
+        try await writeSchedule(chargerID: preview.chargerID, current: current, index: current.items.count, item: preview.item)
+    }
+
+    func changeTimer(chargerID: String, expected: NexBlueSchedule, index: Int, item: NexBlueScheduleItem?,
+                     canWrite: @MainActor () -> Bool) async throws {
+        let current = try await schedule(chargerID: chargerID)
+        guard current == expected, current.items.indices.contains(index), await canWrite() else {
+            throw NexBlueTimerError.changed
+        }
+        if let item {
+            let original = current.items[index]
+            guard item.repeatDays == original.repeatDays, item.scheduleCurrentLimit == original.scheduleCurrentLimit,
+                  (0...23).contains(item.startHour), (0...23).contains(item.stopHour),
+                  (0...59).contains(item.startMinute), (0...59).contains(item.stopMinute),
+                  item.startHour != item.stopHour || item.startMinute != item.stopMinute else {
+                throw NexBlueTimerError.unsupported
+            }
+        }
+        try await writeSchedule(chargerID: chargerID, current: current, index: index, item: item)
+    }
+
+    private func writeSchedule(chargerID: String, current: NexBlueSchedule, index: Int, item: NexBlueScheduleItem?) async throws {
+        try Task.checkCancellation()
+        let path = Self.commandPath(chargerID, "schedule")
         do {
-            let response = try await session.data("PUT", path: path, jsonBody: body)
+            let response: Data
+            if let item {
+                let encoder = JSONEncoder()
+                encoder.keyEncodingStrategy = .convertToSnakeCase
+                let body = try encoder.encode(ScheduleUpdate(scheduleItem: item, scheduleIndex: index))
+                response = try await session.data("PUT", path: path, jsonBody: body)
+            } else {
+                response = try await session.data("DELETE", path: path, query: [URLQueryItem(name: "schedule_index", value: String(index))])
+            }
             guard try Self.decode(CommandResult.self, from: response).code == 0 else {
                 throw DirectChargerError.rejected(status: 200, message: "")
             }
@@ -385,9 +423,12 @@ struct NexBlueProvider: DirectChargerProvider {
             }
         }
 
-        guard let saved = try? await schedule(chargerID: preview.chargerID), saved.timeZone == current.timeZone,
-              saved.items.count == current.items.count + 1, Array(saved.items.dropLast()) == current.items,
-              let last = saved.items.last, item.matches(last) else { throw NexBlueTimerError.unconfirmed }
+        var expected = current.items
+        if index < expected.count { expected.remove(at: index) }
+        if let item { expected.insert(item, at: index) }
+        guard let saved = try? await readSchedule(chargerID: chargerID, timeZone: current.timeZone),
+              saved.items.count == expected.count,
+              zip(expected, saved.items).allSatisfy({ $0.matches($1) }) else { throw NexBlueTimerError.unconfirmed }
     }
 
     private struct ChargerDetail: Decodable {

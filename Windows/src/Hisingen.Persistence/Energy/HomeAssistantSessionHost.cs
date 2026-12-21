@@ -59,9 +59,9 @@ public sealed class HomeAssistantSessionHost
         }
     }
 
-    public Task RefreshChargerStatesAsync(CancellationToken cancellationToken = default) =>
+    public Task RefreshChargerStatesAsync(CancellationToken cancellationToken = default, HomeChargerEntityMap? entities = null) =>
         client is { IsConfigured: true } current
-            ? current.RefreshChargerStatesAsync(cancellationToken) : Task.CompletedTask;
+            ? current.RefreshChargerStatesAsync(cancellationToken, entities) : Task.CompletedTask;
 
     public Task<ActionReceipt> SendPairedChargerActionAsync(
         string id, HomeChargerEntityMap entities, ChargerAction action, CancellationToken cancellationToken = default,

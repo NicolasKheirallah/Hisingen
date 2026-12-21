@@ -93,7 +93,10 @@ private struct VehicleOutlineBaseImage: View {
                           y: og.originY + og.imageHeight / 2)
         } else {
             FallbackCarSilhouetteView(model: model, brand: brand, instrumentAppearance: instrumentAppearance)
-                .frame(width: container.width, height: container.height)
+                // The car's own bounds in the asset, so it keeps its proportions at every panel size
+                // and the door and wheel markers still land on it.
+                .frame(width: spec.contentBox.width * og.imageWidth, height: spec.contentBox.height * og.imageHeight)
+                .position(og.point(u: spec.contentBox.midX, v: spec.contentBox.midY))
         }
     }
 }
@@ -278,6 +281,20 @@ struct VehicleSideProfileDoorsView: View {
         }
     }
 
+    static func preferredOpening(in readings: [OpeningReading]) -> VehicleOpening? {
+        let active = readings.first { $0.state == .open || $0.state == .ajar }
+        return (active ?? readings.first { $0.state != .unknown } ?? readings.first)?.opening
+    }
+
+    @ViewBuilder
+    private func openingChoices(_ readings: [OpeningReading]) -> some View {
+        if readings.count > 1, let onSelectOpening {
+            ForEach(readings, id: \.opening) { item in
+                Button(item.announcement) { onSelectOpening(item.opening) }
+            }
+        }
+    }
+
     private func openingZone(
         zone: VehicleOutlineZone,
         placement: OutlineZonePlacement,
@@ -293,6 +310,8 @@ struct VehicleSideProfileDoorsView: View {
         let resolved = placement.resolved(zone: zone, in: og)
         let shape = OutlineFixedShape(path: resolved.path)
         let zoneOpenings = zoneOpenings(zone)
+        let readings = zoneOpenings.compactMap { reading(for: $0) }
+        let preferred = Self.preferredOpening(in: readings)
 
         return ZStack {
             shape
@@ -330,23 +349,26 @@ struct VehicleSideProfileDoorsView: View {
         .onHover { inside in
             guard let onHoverOpening else { return }
             if inside {
-                onHoverOpening(zoneOpenings.first)
+                onHoverOpening(preferred)
             } else if zoneOpenings.contains(hoveredOpening ?? .hood) {
                 onHoverOpening(nil)
             }
         }
         .onTapGesture {
-            guard let onSelectOpening, let opening = zoneOpenings.first else { return }
+            guard let onSelectOpening, let opening = preferred else { return }
             onSelectOpening(opening)
         }
+        .contextMenu { openingChoices(readings) }
         .accessibilityElement()
-        .accessibilityLabel(zoneOpenings.map(\.displayName).joined(separator: ", "))
-        .accessibilityValue(L10n.text(open ? "Open" : "Closed"))
+        .accessibilityLabel(readings.map(\.announcement).joined(separator: ", "))
+        .accessibilityHidden(readings.isEmpty)
         .accessibilityAddTraits(onSelectOpening == nil ? [] : .isButton)
         .accessibilityAction {
-            guard let onSelectOpening, let opening = zoneOpenings.first else { return }
+            guard let onSelectOpening, let opening = preferred else { return }
             onSelectOpening(opening)
         }
+        .accessibilityActions { openingChoices(readings) }
+        .allowsHitTesting(preferred != nil)
         .opacity(visible ? 1 : 0)
         .position(x: resolved.frame.midX, y: resolved.frame.midY)
         // Accent→warning recolor and stroke width ride the open flag; the
@@ -561,7 +583,8 @@ private struct FallbackCarSilhouetteView: View {
 
     var body: some View {
         let profile = CarProfile.profile(for: model, brand: brand)
-        GeometryReader { _ in
+        GeometryReader { geometry in
+            let size = geometry.size
             ZStack {
                 let shape = CarSilhouetteShape(profile: profile)
                 if instrumentAppearance {
@@ -574,6 +597,17 @@ private struct FallbackCarSilhouetteView: View {
 
                 CarGlassShape(profile: profile)
                     .fill(HisingenTheme.ink.opacity(0.22))
+
+                ForEach([profile.rearWheelX, profile.frontWheelX], id: \.self) { x in
+                    let diameter = profile.wheelRadius * size.height * 2
+                    Circle()
+                        .fill(HisingenTheme.canvas)
+                        .overlay(Circle().fill(HisingenTheme.ink.opacity(0.22)))
+                        .overlay(Circle().strokeBorder(HisingenTheme.inkMuted, lineWidth: 1))
+                        .overlay(Circle().inset(by: diameter * 0.2).stroke(HisingenTheme.inkMuted, lineWidth: 1))
+                        .frame(width: diameter, height: diameter)
+                        .position(x: x * size.width, y: profile.wheelCenterY * size.height)
+                }
             }
         }
     }

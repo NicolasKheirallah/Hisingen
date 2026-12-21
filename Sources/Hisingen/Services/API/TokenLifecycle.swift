@@ -136,17 +136,6 @@ final class TokenLifecycle: @unchecked Sendable {
     private var grantStorage: (id: UUID, expectedToken: String?)?
     private static let refreshTokenHistoryLimit = 8
     private var lastGrantAt: Date?
-    /// A rotated token storage would not take. The durable copy is one the identity provider has
-    /// already retired, so quitting now would sign the reader out; the write is retried until it
-    /// lands. `expectedDurable` is what storage held at the failure, so a token another process
-    /// saved since, or a sign-out that deleted it, is never overwritten.
-    private struct UnsavedRotation {
-        let token: String
-        let expectedDurable: String?
-        var lastAttempt: Date
-    }
-    private var unsavedRotation: UnsavedRotation?
-    private static let unsavedRetryInterval: TimeInterval = 30
     /// The most recent grants that were applied, newest last. A caller that joined a grant and
     /// resumes late must still find it applied even when newer grants landed in between; one slot
     /// answered "not current" for it and turned a good grant into a cancellation.
@@ -158,6 +147,17 @@ final class TokenLifecycle: @unchecked Sendable {
     /// token the moment it answers, so cancelling the request after it was sent can leave the
     /// only valid token in a response nobody reads.
     private var carriedFlights: Set<UUID> = []
+    /// A rotated token the Keychain refused. The previous one is spent, so until this is stored a
+    /// quit ends the session. `durable` is what the Keychain held at the time: anything else found
+    /// there later belongs to a newer sign-in and is left alone.
+    private struct PendingPersistence {
+        let token: String
+        let durable: String?
+        var session: StoredOAuthSession?
+        var attemptedAt: Date
+    }
+    private var pendingPersistence: PendingPersistence?
+    static let persistenceRetryInterval: TimeInterval = 30
     private let logger: Logger
 
     init(
@@ -234,6 +234,7 @@ final class TokenLifecycle: @unchecked Sendable {
         epochIsCurrent: @escaping @Sendable () async -> Bool,
         grant: @escaping @Sendable () async throws -> Grant
     ) async throws -> Outcome {
+        await retryPendingPersistence(now: now)
         enum Decision {
             case skip
             case join((id: UUID, task: Task<RefreshStepResult, Error>))
@@ -270,7 +271,6 @@ final class TokenLifecycle: @unchecked Sendable {
 
         switch decision {
         case .skip:
-            await retryUnsavedRotation(now: now)
             return .notNeeded
         case .join(let entry):
             return try await apply(entry, now: now, epochIsCurrent: epochIsCurrent)
@@ -282,6 +282,54 @@ final class TokenLifecycle: @unchecked Sendable {
                 }
             }
             return try await apply(entry, now: now, epochIsCurrent: epochIsCurrent)
+        }
+    }
+
+    /// Every request passes through `refresh`, so a token the Keychain refused is offered again
+    /// here without a timer of its own.
+    private func retryPendingPersistence(now: Date) async {
+        let isDue = locked { () -> Bool in
+            guard let pending = pendingPersistence,
+                  abs(now.timeIntervalSince(pending.attemptedAt)) >= Self.persistenceRetryInterval else { return false }
+            pendingPersistence?.attemptedAt = now
+            return true
+        }
+        guard isDue else { return }
+        guard let sharedStore else {
+            storePendingToken(in: nil)
+            return
+        }
+        _ = try? await sharedStore.withLock {
+            self.storePendingToken(in: sharedStore)
+            return .alreadyAdopted
+        }
+    }
+
+    private func storePendingToken(in sharedStore: SharedSessionStore?) {
+        locked {
+            guard let pending = pendingPersistence else { return }
+            guard pending.token == storedRefreshToken else {
+                pendingPersistence = nil
+                return
+            }
+            do {
+                if let sharedStore {
+                    let durable = try sharedStore.readRefreshToken()
+                    guard durable == pending.durable || durable == pending.token else {
+                        pendingPersistence = nil
+                        return
+                    }
+                    if durable != pending.token { try persist(pending.token) }
+                    requiresDurableRefresh = true
+                    if let session = pending.session { try? sharedStore.writeSession(session) }
+                } else {
+                    try persist(pending.token)
+                }
+                pendingPersistence = nil
+                logger.notice("\(self.providerName, privacy: .public) refresh token stored on a later attempt")
+            } catch {
+                logger.error("\(self.providerName, privacy: .public) refresh token persistence failed again")
+            }
         }
     }
 
@@ -404,72 +452,17 @@ final class TokenLifecycle: @unchecked Sendable {
                 if rotated != previous { rememberRefreshToken(previous) }
             }
             storedRefreshToken = rotated
-            do { try save(rotated) }
-            catch {
-                noteUnsavedRotation(rotated, at: .distantPast)
+            do {
+                try save(rotated)
+            } catch {
+                pendingPersistence = PendingPersistence(token: rotated, durable: grantStorage?.expectedToken,
+                                                        session: nil, attemptedAt: Date())
                 throw error
             }
-            unsavedRotation = nil
+            pendingPersistence = nil
             if sharedStore != nil {
                 grantStorage?.expectedToken = rotated
                 requiresDurableRefresh = true
-            }
-        }
-    }
-
-    private func noteUnsavedRotation(_ token: String, at date: Date) {
-        let expected = grantStorage?.expectedToken
-        guard sharedStore == nil || expected != nil else { return }
-        unsavedRotation = UnsavedRotation(token: token, expectedDurable: expected, lastAttempt: date)
-    }
-
-    private func retryUnsavedRotation(now: Date) async {
-        let due = locked { () -> Bool in
-            guard inFlight == nil, let pending = unsavedRotation,
-                  now.timeIntervalSince(pending.lastAttempt) >= Self.unsavedRetryInterval else { return false }
-            unsavedRotation?.lastAttempt = now
-            return true
-        }
-        guard due else { return }
-        guard let sharedStore else {
-            saveUnsavedRotation()
-            return
-        }
-        _ = try? await sharedStore.withLock {
-            self.saveUnsavedRotation()
-            return .alreadyAdopted
-        }
-    }
-
-    private func saveUnsavedRotation() {
-        locked {
-            guard inFlight == nil, let pending = unsavedRotation, storedRefreshToken == pending.token else { return }
-            do {
-                if let sharedStore {
-                    let durable = try sharedStore.readRefreshToken()
-                    guard durable == pending.expectedDurable || durable == pending.token else {
-                        unsavedRotation = nil
-                        return
-                    }
-                    if durable != pending.token { try persist(pending.token) }
-                    requiresDurableRefresh = true
-                    if let accessToken = storedAccessToken, let expiry = storedTokenExpiry {
-                        try sharedStore.writeSession(StoredOAuthSession(
-                            accessToken: accessToken,
-                            refreshToken: pending.token,
-                            expiresAt: expiry,
-                            lifetime: storedTokenLifetime,
-                            generation: storedGeneration,
-                            previousRefreshTokenHashes: storedPreviousRefreshTokenHashes
-                        ))
-                    }
-                } else {
-                    try persist(pending.token)
-                }
-                unsavedRotation = nil
-                logger.notice("\(self.providerName, privacy: .public) refresh token saved on retry")
-            } catch {
-                logger.error("\(self.providerName, privacy: .public) refresh token persistence retry failed")
             }
         }
     }
@@ -615,10 +608,11 @@ final class TokenLifecycle: @unchecked Sendable {
                 if sharedStore != nil, let previous { rememberRefreshToken(previous) }
                 do {
                     try persist(renewable)
-                    unsavedRotation = nil
+                    pendingPersistence = nil
                     if sharedStore != nil { requiresDurableRefresh = true }
                 } catch {
-                    noteUnsavedRotation(renewable, at: now)
+                    pendingPersistence = PendingPersistence(token: renewable, durable: grantStorage?.expectedToken,
+                                                            session: nil, attemptedAt: now)
                     logger.error("\(self.providerName, privacy: .public) refresh token persistence failed")
                 }
             }
@@ -631,6 +625,7 @@ final class TokenLifecycle: @unchecked Sendable {
                     generation: nextGeneration,
                     previousRefreshTokenHashes: storedPreviousRefreshTokenHashes
                 )
+                if pendingPersistence?.token == renewable { pendingPersistence?.session = shared }
                 do { try sharedStore.writeSession(shared) }
                 catch { logger.error("\(self.providerName, privacy: .public) shared OAuth session persistence failed") }
             }
@@ -643,6 +638,7 @@ final class TokenLifecycle: @unchecked Sendable {
     /// The same in-memory-first, best-effort-persist rules apply.
     func adopt(_ grant: Grant, now: Date = Date()) throws {
         let externalGeneration = (try? sharedStore?.readSession()?.generation) ?? 0
+        let durableBefore = (try? sharedStore?.readRefreshToken()) ?? nil
         let expiry = now.addingTimeInterval(grant.expiresIn)
         let (renewableToken, previousRefreshToken, nextGeneration) = locked { () -> (String?, String?, UInt64) in
             let previous = storedRefreshToken
@@ -655,16 +651,20 @@ final class TokenLifecycle: @unchecked Sendable {
             storedGeneration = generation
             storedPreviousRefreshTokenHashes = []
             requiresDurableRefresh = false
-            unsavedRotation = nil
             lastGrantAt = now
             return (renewable, previous, generation)
         }
         if let renewableToken, renewableToken != previousRefreshToken {
             do {
                 try persist(renewableToken)
+                locked { pendingPersistence = nil }
             } catch {
+                locked {
+                    pendingPersistence = PendingPersistence(token: renewableToken, durable: durableBefore,
+                                                            session: nil, attemptedAt: now)
+                }
                 logger.error(
-                    "\(self.providerName, privacy: .public) rotated refresh token could not be persisted; the session will not survive a restart: \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)"
+                    "\(self.providerName, privacy: .public) rotated refresh token could not be persisted; the session will not survive a restart: \(DiagnosticRedaction.describe(error), privacy: .public)"
                 )
             }
         }
@@ -681,10 +681,13 @@ final class TokenLifecycle: @unchecked Sendable {
                 lifetime: grant.expiresIn,
                 generation: nextGeneration
             )
+            locked {
+                if pendingPersistence?.token == renewableToken { pendingPersistence?.session = shared }
+            }
             do { try sharedStore.writeSession(shared) }
             catch {
                 logger.error(
-                    "\(self.providerName, privacy: .public) shared OAuth session persistence failed: \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)"
+                    "\(self.providerName, privacy: .public) shared OAuth session persistence failed: \(DiagnosticRedaction.describe(error), privacy: .public)"
                 )
             }
         }
@@ -740,7 +743,7 @@ final class TokenLifecycle: @unchecked Sendable {
             storedGeneration = 0
             storedPreviousRefreshTokenHashes = []
             requiresDurableRefresh = false
-            unsavedRotation = nil
+            pendingPersistence = nil
         }
         return cancelled
     }

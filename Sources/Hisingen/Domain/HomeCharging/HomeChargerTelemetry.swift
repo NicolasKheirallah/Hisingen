@@ -209,6 +209,9 @@ struct HomeChargerTelemetry: Equatable, Sendable {
     /// `chargingEnabled`, which says whether energy is moving now, not whether it may start.
     var isDisabled: HomeChargerReading<Bool>?
     var cableLocked: HomeChargerReading<Bool>?
+    var terminalCurrents: HomeChargerReading<[String: Double]>?
+    var terminalVoltages: HomeChargerReading<[String: Double]>?
+    var permanentCableLock: HomeChargerReading<Bool>?
     var vehicleBatteryPercent: HomeChargerReading<Double>?
     /// Per-phase voltage and current. Only direct chargers that report them fill these four.
     var phases: HomeChargerReading<[HomeChargerPhase]>?

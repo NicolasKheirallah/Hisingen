@@ -719,11 +719,11 @@ struct FormattingTests {
         let date = try #require(calendar.date(from: comps), "fixture construction must not silently fall back to now")
 
         let reference = DateFormatter()
-        reference.locale = L10n.displayLocale
-        reference.dateStyle = .short
+        reference.locale = L10n.dateLocale
+        reference.dateStyle = .medium
         reference.timeStyle = .none
         let formatted = Format.shortDate(date: date)
-        #expect(formatted == reference.string(from: date), "short date must render the fixture's day, date-style short")
+        #expect(formatted == reference.string(from: date), "short date must render the fixture's day in the Mac's regional order")
         #expect(Format.shortDate(date: date.addingTimeInterval(24 * 3_600)) == reference.string(from: date.addingTimeInterval(24 * 3_600)), "the next day must render differently")
         #expect(!(formatted.isEmpty))
         #expect(!(formatted.contains(":")), "a short date must not carry a time component")

@@ -15,24 +15,26 @@ struct DirectChargingInspectionTests {
     private let now = Date(timeIntervalSince1970: 1_780_000_000)
 
     private func makeModel(opMode: Int, power: String, reason: String = "0", loginStatus: Int = 200,
-                           paired: Bool = true) async throws -> (HomeChargingModel, PreferencesStore, UserDefaults) {
+                           paired: Bool = true, source: ChargerSource = .easee) async throws -> (HomeChargingModel, PreferencesStore, UserDefaults) {
         let suite = TestDefaults.suite("io.kheirallah.hisingen.tests.direct-render.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         let keychain = KeychainStore(service: suite)
         let preferences = PreferencesStore(defaults: defaults, keychain: keychain)
         preferences.features = FeatureSelection(enabled: [.smartChargingPlanner, .remoteCharging])
         let store = HomeChargingStore(defaults: defaults, keychain: keychain)
-        try store.saveCredentials(DirectChargerCredentials(username: "owner@example.se", password: "render"), for: .easee)
+        try store.saveLogin(.password(DirectChargerCredentials(username: "owner@example.se", password: "render")), for: source)
         if paired {
             store.pairing = HomeChargingPairing(
                 baseURL: "", chargerID: "EH1", chargerName: "Garage", entities: HomeChargerEntityMap(), vin: "YSMTEST",
-                locationID: "home-loc", locationAlias: "Home", timeZoneIdentifier: "Europe/Stockholm", source: .easee)
+                locationID: "home-loc", locationAlias: "Home", timeZoneIdentifier: "Europe/Stockholm", source: source)
         }
         let transport = MockHomeAssistantTransport()
         transport.route({ $0.url?.path == "/api/accounts/login" }) { _ in
             loginStatus == 200 ? .json(#"{"accessToken":"AT","expiresIn":3600}"#) : .json(#"{"title":"Bad"}"#, status: loginStatus)
         }
-        let rows = [(109, "\(opMode)"), (120, power), (121, "12.42"), (96, reason), (48, "16"), (250, "true")]
+        transport.route("POST", "/oauth/token", .json(#"{"access_token":"test","expires_in":3600}"#))
+        transport.route("GET", "/api/chargers/EH1/state", .json(#"[{"stateId":710,"valueAsString":"3"},{"stateId":151,"valueAsString":"1"}]"#))
+        let rows = [(109, "\(opMode)"), (120, power), (121, "12.42"), (96, reason), (48, "16"), (250, "true"), (182, "12"), (196, "230")]
             .map { #"{"id":\#($0.0),"timestamp":"2026-11-10T08:00:00Z","dataType":3,"value":"\#($0.1)"}"# }
         transport.route({ ($0.url?.path ?? "").hasSuffix("/observations") }) { _ in
             .json(#"{"observations":[\#(rows.joined(separator: ","))]}"#)
@@ -105,6 +107,13 @@ struct DirectChargingInspectionTests {
             }
             model.stop()
         }
+
+        let (zaptec, zaptecPrefs, zaptecDefaults) = try await makeModel(opMode: 3, power: "0", source: .zaptec)
+        for dark in [false, true] {
+            try await render(HomeChargerSection(state: state, model: zaptec), width: width, name: "zaptec", dark: dark,
+                             window: window, output: output, preferences: zaptecPrefs, defaults: zaptecDefaults, model: zaptec)
+        }
+        zaptec.stop()
 
         // Settings: the sign-in form, the charger choice after signing in, and a paired charger.
         let chargers = [DirectChargerSummary(id: "EH1", name: "Garage", siteName: nil, isOnline: true)]

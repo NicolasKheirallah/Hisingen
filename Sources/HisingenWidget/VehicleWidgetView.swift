@@ -263,6 +263,9 @@ struct VehicleWidgetEntryView: View {
                         .foregroundStyle(WidgetPalette.muted(colorScheme))
                 }
             }
+            if let note = fallbackNoteLine {
+                mutedLine(note)
+            }
             Spacer(minLength: 0)
             HStack(alignment: .bottom, spacing: 24) {
                 FigureOverLabel(figure: batteryFigure, label: batteryLabel, size: 44)

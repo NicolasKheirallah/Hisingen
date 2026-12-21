@@ -1,6 +1,6 @@
 # App Intents metadata
 
-Hisingen ships 33 App Intents, 10 `AppShortcut` groups and a Focus filter in the app, plus
+Hisingen ships 38 App Intents, 10 `AppShortcut` groups and a Focus filter in the app, plus
 the fourteen widget-facing intents (thirteen vehicle commands plus refresh) in the shared
 `HisingenIntents` target. The build produces
 `Metadata.appintents` for the app and a second bundle inside `HisingenWidget.appex`, so Shortcuts,

@@ -87,6 +87,15 @@ class StartStopTests(unittest.TestCase):
         result = step(plan, snapshot("charging", power=7.2, minutes=1), CHEAP_LATER, 1)
         self.assertIsNone(result.command)
 
+    def test_running_window_survives_repeated_repricing_and_restart(self):
+        plan = make_plan(target=7.2)
+        step(plan, snapshot("connected"), CHEAP_NOW, 0)
+        for minute in (1, 2, 59):
+            plan = engine.Plan.from_dict(plan.to_dict())
+            reading = snapshot("charging", power=7.2, minutes=minute)
+            self.assertIsNone(step(plan, reading, CHEAP_LATER, minute).command)
+        self.assertEqual(step(plan, snapshot("charging", minutes=60), CHEAP_LATER, 60).command, "turn_off")
+
 
 class HoldAndOverrideTests(unittest.TestCase):
     def test_pause_is_a_hold_that_stays_until_resumed_even_across_a_restart(self):
@@ -110,7 +119,7 @@ class HoldAndOverrideTests(unittest.TestCase):
         self.assertEqual(plan.phase, PHASE_OVERRIDE)
         self.assertTrue(plan.override)
         result = step(plan, snapshot("charging", power=7.2, energy=18.2, minutes=150), CHEAP_LATER, 150)
-        self.assertEqual(plan.phase, PHASE_COMPLETE)
+        self.assertEqual(plan.phase, PHASE_ATTENTION)
         self.assertFalse(plan.override)
         self.assertEqual(result.command, "turn_off")
 
@@ -179,8 +188,26 @@ class ProgressAndRecalculationTests(unittest.TestCase):
         plan = make_plan(target=7.2)
         step(plan, snapshot("charging", power=7.2, energy=0.0), CHEAP_NOW, 0)
         result = step(plan, snapshot("charging", power=7.2, energy=7.3, minutes=60), CHEAP_NOW, 60)
-        self.assertEqual(plan.phase, PHASE_COMPLETE)
+        self.assertEqual(plan.phase, PHASE_ATTENTION)
         self.assertEqual(result.command, "turn_off")
+
+        self.assertIn("command_unconfirmed", plan.warnings)
+        plan = engine.Plan.from_dict(plan.to_dict())
+        for minute, expected in ((61, None), (63, "turn_off")):
+            reading = snapshot("charging", energy=7.3, minutes=minute)
+            self.assertEqual(step(plan, reading, CHEAP_NOW, minute).command, expected)
+        self.assertIsNone(step(plan, snapshot("connected", energy=7.3, minutes=64), CHEAP_NOW, 64).command)
+        self.assertEqual(plan.phase, PHASE_COMPLETE)
+        self.assertTrue(plan.last_command["confirmed_at"])
+
+    def test_stale_target_waits_for_a_fresh_reading(self):
+        plan = make_plan(target=7.2)
+        plan.last_energy = 0
+        self.assertIsNone(step(plan, snapshot("charging", energy=7.3, minutes=30), CHEAP_NOW, 60).command)
+        self.assertEqual(plan.phase, PHASE_ATTENTION)
+        self.assertIn("charger_unavailable", plan.warnings)
+        self.assertEqual(plan.delivered_kwh, 0)
+        self.assertEqual(step(plan, snapshot("charging", energy=7.3, minutes=61), CHEAP_NOW, 61).command, "turn_off")
 
     def test_a_plan_past_its_deadline_expires_without_touching_the_charger(self):
         plan = make_plan(deadline_minutes=60)

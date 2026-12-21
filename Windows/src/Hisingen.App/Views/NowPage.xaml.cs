@@ -363,7 +363,8 @@ public sealed record NowCommandRequest(
     IReadOnlyDictionary<string, string> Parameters,
     bool RequiresValue,
     string? VehicleId = null,
-    IntegerRange? NumericRange = null)
+    IntegerRange? NumericRange = null,
+    bool RequiresConfirmation = false)
 {
     /// <summary>The reader's limit step at projection time; the UIA range action steps by the same amount.</summary>
     public LimitStep? Step { get; init; }

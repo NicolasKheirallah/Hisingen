@@ -66,6 +66,25 @@ extension Notifier {
         return hour >= startHour || hour < endHour
     }
 
+    /// Sends the banner's text on to the reader's phone. Answers to a button pressed at this Mac stay
+    /// here. A send that fails is logged, because the banner itself still arrives.
+    private func copyToPhone(identifier: String, title: String, body: String, subtitle: String?,
+                             urgency: Urgency, isQuiet: Bool) {
+        guard preferences.phoneAlertsEnabled, !preferences.isDemoMode,
+              !identifier.hasPrefix("hisingen.notice.") || identifier == "hisingen.notice.test" else { return }
+        let alert = PhoneAlert(title: subtitle.map { "\($0): \(title)" } ?? title, body: body,
+                               isUrgent: urgency == .urgent, isQuiet: isQuiet || urgency == .background)
+        let sender = phoneAlertSender()
+        let logger = logger
+        Task {
+            do {
+                try await sender.send(alert)
+            } catch {
+                logger.error("Phone alert failed: \(DiagnosticRedaction.describe(error), privacy: .public)")
+            }
+        }
+    }
+
     func postNotice(identifier: String, thread: String, title: String,
                             body: String, subtitle: String? = nil, vin: String? = nil,
                             urgency: Urgency = .info, category: String? = nil,
@@ -97,6 +116,8 @@ extension Notifier {
         } else {
             trigger = nil
         }
+        copyToPhone(identifier: identifier, title: title, body: body, subtitle: subtitle,
+                    urgency: urgency, isQuiet: quietApplies)
         let request = UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)
         // The add hop is async in the system API; failures are logged rather than dropped
         // silently – notification delivery is the primary anomaly channel.
@@ -104,7 +125,7 @@ extension Notifier {
             guard let self else { return }
             do { try await self.dispatcher().add(request) }
             catch {
-                self.logger.error("Notification \(identifier, privacy: .public) rejected: \(String(describing: error), privacy: .public)")
+                self.logger.error("Notification \(identifier, privacy: .public) rejected: \(DiagnosticRedaction.describe(error), privacy: .public)")
             }
         }
     }

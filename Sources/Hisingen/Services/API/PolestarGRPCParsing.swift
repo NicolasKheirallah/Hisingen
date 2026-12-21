@@ -719,29 +719,33 @@ extension PolestarGRPC {
 
     static func parseChargeLocationSchedules(_ data: Data) -> [VehicleSchedule] {
         Protobuf.fields(data).filter { $0.number == 3 && $0.wire == 2 }.flatMap { location -> [VehicleSchedule] in
-            let fields = Protobuf.fields(location.data)
-            let locName = string(fields, 2).nilIfEmpty
-            let chargeTimers = fields.filter { $0.number == 10 && $0.wire == 2 }.compactMap { timer -> VehicleSchedule? in
-                let values = Protobuf.fields(timer.data)
-                guard let start = dailyTime(message(values, field: 3)),
-                      let stop = dailyTime(message(values, field: 4)) else { return nil }
-                return VehicleSchedule(kind: .locationCharging, startHour: start.0, startMinute: start.1,
-                                       endHour: stop.0, endMinute: stop.1,
-                                       weekdays: weekdays(message(values, field: 5)),
-                                       isActive: varint(values, 2) == 1,
-                                       locationName: locName)
-            }
-            let departures = fields.filter { $0.number == 11 && $0.wire == 2 }.compactMap { departure -> VehicleSchedule? in
-                let values = Protobuf.fields(departure.data)
-                guard let time = dailyTime(message(values, field: 3)) else { return nil }
-                return VehicleSchedule(kind: .departure, startHour: time.0, startMinute: time.1,
-                                       endHour: nil, endMinute: nil,
-                                       weekdays: weekdays(message(values, field: 4)),
-                                       isActive: varint(values, 2) == 1,
-                                       locationName: locName)
-            }
-            return chargeTimers + departures
+            let schedules = locationSchedules(Protobuf.fields(location.data))
+            return schedules.timers + schedules.departures
         }
+    }
+
+    static func locationSchedules(_ fields: [Protobuf.Field]) -> (timers: [VehicleSchedule], departures: [VehicleSchedule]) {
+        let locName = string(fields, 3).nilIfEmpty ?? string(fields, 2).nilIfEmpty
+        let chargeTimers = fields.filter { $0.number == 10 && $0.wire == 2 }.compactMap { timer -> VehicleSchedule? in
+            let values = Protobuf.fields(timer.data)
+            guard let start = dailyTime(message(values, field: 3)),
+                  let stop = dailyTime(message(values, field: 4)) else { return nil }
+            return VehicleSchedule(kind: .locationCharging, startHour: start.0, startMinute: start.1,
+                                   endHour: stop.0, endMinute: stop.1,
+                                   weekdays: weekdays(message(values, field: 5)),
+                                   isActive: varint(values, 2) == 1,
+                                   locationName: locName)
+        }
+        let departures = fields.filter { $0.number == 11 && $0.wire == 2 }.compactMap { departure -> VehicleSchedule? in
+            let values = Protobuf.fields(departure.data)
+            guard let time = dailyTime(message(values, field: 3)) else { return nil }
+            return VehicleSchedule(kind: .departure, startHour: time.0, startMinute: time.1,
+                                   endHour: nil, endMinute: nil,
+                                   weekdays: weekdays(message(values, field: 4)),
+                                   isActive: varint(values, 2) == 1,
+                                   locationName: locName)
+        }
+        return (chargeTimers, departures)
     }
 
     static func parseClimate(_ data: Data) -> VehicleClimateStatus {

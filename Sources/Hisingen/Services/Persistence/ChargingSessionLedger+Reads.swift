@@ -25,6 +25,13 @@ extension ChargingSessionLedger {
     func recentChargingSessions(
         for vin: String, limit: Int = 20, since: Date? = nil, before: Date? = nil
     ) -> [HistoricalChargingSession] {
+        (try? recentChargingSessionsOrThrow(for: vin, limit: limit, since: since, before: before)) ?? []
+    }
+
+    /// For callers that act on the answer: retention must not take a failed read for an empty history.
+    func recentChargingSessionsOrThrow(
+        for vin: String, limit: Int, since: Date? = nil, before: Date? = nil
+    ) throws -> [HistoricalChargingSession] {
         let dateClause = (since == nil ? "" : " AND started_at >= ?")
             + (before == nil ? "" : " AND started_at < ?")
         let query = """
@@ -42,7 +49,7 @@ extension ChargingSessionLedger {
           )
         ORDER BY started_at DESC LIMIT ?;
         """
-        return (try? sql.readQuery(sql: query) { stmt in
+        return try sql.readQuery(sql: query) { stmt in
             try stmt.bindText(vin, at: 1)
             var index: Int32 = 2
             if let since {
@@ -54,7 +61,7 @@ extension ChargingSessionLedger {
                 index += 1
             }
             try stmt.bindInt64(Int64(limit), at: index)
-        } process: { try Self.sessionRows($0) }) ?? []
+        } process: { try Self.sessionRows($0) }
     }
 
     func chargingSamples(for sessionId: String) -> [HistoricalChargingSample] {
@@ -67,17 +74,6 @@ extension ChargingSessionLedger {
         } process: { stmt in
             try HistoryRowDecoder.rows(stmt, decode: HistoryRowDecoder.chargingSample)
         }) ?? []
-    }
-
-    /// Lifetime charging energy for a VIN across all stored sessions (kWh).
-    func lifetimeChargingEnergyKwh(for vin: String) -> Double {
-        var total = 0.0
-        try? sql.readQuery(sql: "SELECT COALESCE(SUM(energy_delivered_kwh),0) FROM charging_sessions WHERE vin = ? AND lifecycle_state IN ('completed', 'interrupted');", bindings: { stmt in
-            try stmt.bindText(vin, at: 1)
-        }, process: { stmt in
-            if try stmt.stepOrThrow() { total = stmt.columnDouble(at: 0) ?? 0 }
-        })
-        return total
     }
 
     /// Peak power history for prior sessions at the same named location (newest excluded by

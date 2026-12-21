@@ -19,6 +19,7 @@ struct HomeChargingInspectionTests {
         var unreachable = false
         var rejectSwitch = false
         var sendStart = false
+        var steppedLimit = false
     }
 
     private struct PlanFixture {
@@ -58,11 +59,20 @@ struct HomeChargingInspectionTests {
         let store = HomeChargingStore(defaults: defaults, keychain: keychain)
         try store.saveToken("render-token")
         store.address = "http://homeassistant.local:8123"
-        store.pairing = NexBlueFixture.pairing()
+        var pairing = NexBlueFixture.pairing()
+        if scenario.steppedLimit {
+            pairing.entities.currentLimitNumber = "number.limit"
+            pairing.entities.currentLimit = "number.limit"
+        }
+        store.pairing = pairing
 
         let reported = now.addingTimeInterval(-scenario.charger.ageSeconds)
         let map = NexBlueFixture.map
         let table: [String: String] = [
+            "number.limit": """
+            {"entity_id":"number.limit","state":"10","attributes":{"min":6,"max":16,"step":2},
+             "last_updated":"\(HATimestamp.format(reported))"}
+            """,
             map.chargingState!: stateJSON(map.chargingState!, scenario.charger.status, reported: reported),
             map.power!: stateJSON(map.power!, scenario.charger.power, unit: "kW", reported: reported),
             map.sessionEnergy!: stateJSON(map.sessionEnergy!, scenario.charger.energy, unit: "kWh", reported: reported),
@@ -114,7 +124,8 @@ struct HomeChargingInspectionTests {
             Scenario(name: "5-unavailable", charger: ("charging", "7.31", "12.42", 3_600), unreachable: true),
             Scenario(name: "6-error-rejected", charger: ("connected", "0", "0", 20), rejectSwitch: true, sendStart: true),
             Scenario(name: "7-paused-plan", charger: ("connected", "0", "5.1", 20), plan: PlanFixture(phase: "holding", hold: true)),
-            Scenario(name: "8-pending-command", charger: ("connected", "0", "0", 20), sendStart: true)
+            Scenario(name: "8-pending-command", charger: ("connected", "0", "0", 20), sendStart: true),
+            Scenario(name: "9-current-limit", charger: ("connected", "0", "0", 20), steppedLimit: true)
         ]
 
         _ = NSApplication.shared
@@ -126,6 +137,9 @@ struct HomeChargingInspectionTests {
 
         for scenario in scenarios {
             let (model, preferences, defaults) = try await makeModel(scenario, output: output)
+            if scenario.steppedLimit {
+                #expect(model.currentLimitChoices == [6, 8, 10, 12, 14, 16])
+            }
             var state = vehicle(vin: "YSMTEST", battery: 62, connection: .connected, target: 80)
             state.identity.modelName = "Polestar 2"
             state.chargeLocationPresence = ChargeLocationPresence(locationID: "home-loc", alias: "Home", since: nil, source: .proximity)

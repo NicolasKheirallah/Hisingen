@@ -316,7 +316,8 @@ actor PolestarGRPC {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 10
         config.timeoutIntervalForResource = 15
-        let requestSession = session ?? URLSession(configuration: config)
+        let requestSession = session ?? URLSession(
+            configuration: config, delegate: CredentialRedirectGuard(), delegateQueue: nil)
         self.session = requestSession
         if let transport {
             self.transport = transport

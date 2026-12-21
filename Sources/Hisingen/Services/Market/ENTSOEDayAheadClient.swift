@@ -42,7 +42,7 @@ enum EuropeanSpotZone: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-struct EuropeanSpotPrices: Sendable {
+struct EuropeanSpotPrices: Codable, Sendable {
     let points: [ElectricityPricePoint]
     let currency: String
 }
@@ -56,38 +56,81 @@ enum ENTSOEDayAheadOutcome: Sendable {
 }
 
 actor ENTSOEDayAheadClient {
-    static let shared = ENTSOEDayAheadClient()
+    static let shared = ENTSOEDayAheadClient(disk: EnergyCache("entsoe"))
+    private let disk: EnergyCache?
     private let host = "web-api.tp.entsoe.eu"
     private let session: URLSession
     private var revision = 0
     private var cache: [EuropeanSpotZone: Cache] = [:]
+    private var inFlight: [EuropeanSpotZone: Task<EuropeanSpotPrices?, Never>] = [:]
+    private var blockedUntil: Date?
+    /// When a refresh last failed, so prices that are still valid are kept without asking again at once.
+    private var failedAt: [EuropeanSpotZone: Date] = [:]
 
-    private struct Cache {
+    private struct Cache: Codable {
+        let zone: String
         let loadedAt: Date
         let prices: EuropeanSpotPrices?
     }
 
-    init() {
-        let configuration = URLSessionConfiguration.ephemeral
+    init(disk: EnergyCache? = nil, configuration: URLSessionConfiguration = .ephemeral) {
+        self.disk = disk
         configuration.timeoutIntervalForRequest = 20
         configuration.urlCache = nil
         session = URLSession(configuration: configuration)
+        if let saved = disk?.read(Cache.self), let zone = EuropeanSpotZone(rawValue: saved.zone) {
+            cache[zone] = saved
+        }
     }
+
+    func fetchedAt(for zone: EuropeanSpotZone) -> Date? { cache[zone]?.loadedAt }
 
     func prices(zone: EuropeanSpotZone, token: String, now: Date = .now) async -> EuropeanSpotPrices? {
         guard !token.isEmpty else { return nil }
-        if let saved = cache[zone] {
+        if let saved = cache[zone], saved.loadedAt <= now {
             let age = now.timeIntervalSince(saved.loadedAt)
-            if age >= 0, age < (saved.prices == nil ? 120 : 900) { return saved.prices }
+            if let prices = saved.prices {
+                let target = ElectricityPriceService.requiredCoverageEnd(after: now, calendar: zone.calendar)
+                var through = now
+                for point in prices.points where point.startDate <= through {
+                    through = max(through, point.endDate)
+                }
+                if through >= target || (through > now && age < 900) { return prices }
+            }
+        }
+        if let failure = failedAt[zone], failure <= now, now.timeIntervalSince(failure) < 120 {
+            return currentPrices(for: zone, now: now)
+        }
+        if let blockedUntil, blockedUntil > now { return currentPrices(for: zone, now: now) }
+        let requestRevision = revision
+        if let existing = inFlight[zone] {
+            let value = await existing.value
+            return !Task.isCancelled && revision == requestRevision ? value ?? currentPrices(for: zone, now: now) : nil
         }
         guard let url = requestURL(zone: zone, token: token, now: now) else { return nil }
-        let requestRevision = revision
-        let outcome = await fetch(url: url, zone: zone)
-        guard !Task.isCancelled, requestRevision == revision else { return nil }
-        let result: EuropeanSpotPrices?
-        if case .prices(let prices) = outcome { result = prices } else { result = nil }
-        cache[zone] = Cache(loadedAt: now, prices: result)
-        return result
+        let task = Task<EuropeanSpotPrices?, Never> { [self] in
+            let outcome = await fetch(url: url, zone: zone)
+            if case .prices(let prices) = outcome { return prices }
+            return nil
+        }
+        inFlight[zone] = task
+        let result = await task.value
+        guard requestRevision == revision else { return nil }
+        inFlight[zone] = nil
+        guard let result else {
+            failedAt[zone] = now
+            return Task.isCancelled ? nil : currentPrices(for: zone, now: now)
+        }
+        failedAt[zone] = nil
+        let entry = Cache(zone: zone.rawValue, loadedAt: now, prices: result)
+        cache[zone] = entry
+        disk?.write(entry)
+        return Task.isCancelled ? nil : result
+    }
+
+    /// The last prices that loaded, while at least one slot still covers `now`.
+    private func currentPrices(for zone: EuropeanSpotZone, now: Date) -> EuropeanSpotPrices? {
+        cache[zone]?.prices.flatMap { prices in prices.points.contains { $0.startDate <= now && now < $0.endDate } ? prices : nil }
     }
 
     /// Historical day-ahead prices covering `[start, end)` for pricing imported charging sessions
@@ -109,14 +152,24 @@ actor ENTSOEDayAheadClient {
 
     func reset() {
         revision &+= 1
+        for task in inFlight.values { task.cancel() }
+        inFlight.removeAll()
         cache.removeAll()
+        failedAt.removeAll()
+        disk?.clear()
     }
 
     private func fetch(url: URL, zone: EuropeanSpotZone) async -> ENTSOEDayAheadOutcome {
+        if let blockedUntil, blockedUntil > Date() { return .unavailable }
         do {
             let (data, response) = try await session.data(from: url, delegate: RejectRedirects())
             guard !Task.isCancelled, let http = response as? HTTPURLResponse else { return .unavailable }
             if http.statusCode == 401 || http.statusCode == 403 { return .rejected }
+            if http.statusCode == 429 {
+                let wait = ServiceResponseClassifier.retryAfter(from: http) ?? 300
+                blockedUntil = Date().addingTimeInterval(min(max(wait, 30), 3_600))
+                return .unavailable
+            }
             guard http.statusCode == 200,
                   let prices = ENTSOEDayAheadXML.parse(data, matching: zone.eic) else { return .unavailable }
             return .prices(prices)

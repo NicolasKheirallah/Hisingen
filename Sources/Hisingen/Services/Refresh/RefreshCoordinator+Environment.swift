@@ -19,6 +19,8 @@ extension RefreshCoordinator {
     func systemWillSleep() {
         sleeping = true
         cancelCurrentWork(preservingCommandConfirmation: true)
+        // Secrets read since the last sleep need not sit in memory while the Mac is closed.
+        preferences.keychain.invalidateMemoryCache()
     }
 
     func systemDidWake() {

@@ -16,26 +16,17 @@ extension VolvoAPI {
         if let cached = commandListCache[vin], cached.isFresh(within: Self.commandListFreshnessWindow) {
             return cached
         }
-        let subject = Self.endpointBackoffSubject("commands", vin: vin)
-        if let until = backoffs.blockedUntil(subject), until > Date() {
-            // The endpoint is already standing down from a recent failure. Ask again when the
-            // stand-down ends rather than on every refresh in between.
-            return lastKnownCommandList(vin)
+        let epoch = sessionEpoch
+        let list: [VolvoCommandDTO]? = try await optional(enabled: true, key: "commands", vin: vin) {
+            try await self.getList("/connected-vehicle/v2/vehicles/\(Self.encodePathComponent(vin))/commands",
+                                   scope: .vehicle(vin))
         }
-        do {
-            let list: [VolvoCommandDTO] = try await getList(
-                "/connected-vehicle/v2/vehicles/\(Self.encodePathComponent(vin))/commands", scope: .vehicle(vin))
-            let value = AdvertisedCommandList(
-                names: Set(list.compactMap(\.normalizedName)), fetchedAt: Date(), isStale: false)
-            commandListCache[vin] = value
-            backoffs.unblock(subject)
-            return value
-        } catch {
-            guard let standDown = Self.optionalStandDown(for: error) else { throw error }
-            backoffs.block(subject, until: Date().addingTimeInterval(standDown.duration), reason: nil)
-            logger.warning("Volvo command list could not be refreshed, keeping the last known list: \(String(describing: error), privacy: .public)")
-            return lastKnownCommandList(vin)
-        }
+        guard epoch == sessionEpoch else { throw CancellationError() }
+        guard let list else { return lastKnownCommandList(vin) }
+        let value = AdvertisedCommandList(
+            names: Set(list.compactMap(\.normalizedName)), fetchedAt: Date(), isStale: false)
+        commandListCache[vin] = value
+        return value
     }
 
     /// The list this session last confirmed, marked stale so the capability answer can say the
@@ -67,6 +58,7 @@ extension VolvoAPI {
         defer { remoteCommandsInFlight.remove(vin) }
         try await refreshTokenIfNeeded()
         guard let token = accessToken else { throw VolvoError.authenticationRequired(.expiredSession) }
+        defer { optionalTelemetryCache.removeValue(forKey: "\(vin)|command-accessibility") }
         return try await dispatchCommand(command, vin: vin, accessToken: token)
     }
 }

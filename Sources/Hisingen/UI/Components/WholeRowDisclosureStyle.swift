@@ -28,6 +28,8 @@ struct WholeRowDisclosureStyle: DisclosureGroupStyle {
             } label: {
                 HStack(spacing: 6) {
                     configuration.label
+                        .hisType(.body, weight: .medium)
+                        .foregroundStyle(HisingenTheme.ink)
                     Spacer(minLength: 8)
                     Image(systemName: "chevron.right")
                         .hisType(.label, weight: .semibold)

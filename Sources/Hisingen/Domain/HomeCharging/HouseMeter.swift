@@ -1,15 +1,14 @@
 import Foundation
 @testable import HisingenSupport
 
-/// A whole-house electricity meter Hisingen reads, as the reader picks it during setup. Today that is
-/// a Perific (formerly Enegic) monitor on the meter's HAN port. The meter is read only: Hisingen never
-/// sends it anything, and the load balancing it does for the charger stays with Perific.
 struct HouseMeter: Codable, Equatable, Identifiable, Sendable {
     /// The vendor's stable item id. The name is the reader's own and can change.
     var id: String
     var name: String
     /// The zone the vendor labels history in. Its timestamps carry no offset.
     var timeZoneIdentifier: String?
+    var equalizer: Bool?
+    var isEqualizer: Bool { equalizer == true }
 
     var timeZone: TimeZone { timeZoneIdentifier.flatMap(TimeZone.init(identifier:)) ?? .current }
 }
@@ -51,7 +50,8 @@ struct HouseMeterReading: Equatable, Sendable {
 
     /// Current times voltage, summed over the phases. That is apparent power: with a poor power
     /// factor it reads a little above the energy the meter bills.
-    var netWatts: Double { phases.reduce(0) { $0 + $1.watts } }
+    var activeWatts: Double?
+    var netWatts: Double { activeWatts ?? phases.reduce(0) { $0 + $1.watts } }
     var importKw: Double { max(0, netWatts) / 1_000 }
     var exportKw: Double { max(0, -netWatts) / 1_000 }
 

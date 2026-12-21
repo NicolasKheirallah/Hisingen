@@ -107,6 +107,15 @@ struct VolvoCapabilityInspectorTests {
 
     // MARK: - Degraded readings
 
+    @Test
+    func supplementalReadingsPreserveTimestampAndFailure() throws {
+        let warnings = try JSONDecoder.volvo.decode(VolvoWarningsDTO.self, from: Data(
+            #"{"reverseLightsWarning":{"status":"ERROR","code":"NO_DATA","timestamp":"2025-01-01T00:00:00Z"}}"#.utf8))
+        let report = VolvoScopeCatalog.supplementalReadings(fuel: nil, tyres: nil, brakes: nil, warnings: warnings)
+        #expect(report.reportedAt == Date(timeIntervalSince1970: 1_735_689_600))
+        #expect(report.degraded.first?.reason == "NO_DATA")
+    }
+
     @Test("An ERROR field keeps the provider's own reason")
     func degradedReadingKeepsProviderReason() throws {
         let energy = try JSONDecoder.volvo.decode(

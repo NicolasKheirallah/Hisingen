@@ -65,7 +65,7 @@ struct SettingsNowControls: View {
             }
             .settingsMatch(L10n.text("Limit step"))
             .padding(.top, 4)
-            Text(L10n.text("Each press raises a limit by this share of the highest value your car allows."))
+            Text(L10n.text("How far each press of minus or plus moves a limit, as a share of the highest value your car allows."))
                 .hisType(.caption)
                 .foregroundStyle(HisingenTheme.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)

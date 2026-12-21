@@ -122,6 +122,12 @@ class BuildLaneTests(unittest.TestCase):
         self.write_claim(f"pid={dead.pid}\nchild=\ntoken=old\nsession=crashed\nstarted=0\n")
         self.assertIn("stale", self.lane_script("status").stdout)
 
+    def test_dotnet_build_servers_are_told_not_to_outlive_the_command(self):
+        self.env.pop("MSBUILDDISABLENODEREUSE", None)
+        self.env.pop("UseSharedCompilation", None)
+        result = self.lane_script("run", "--", "sh", "-c", 'echo "$MSBUILDDISABLENODEREUSE $UseSharedCompilation"')
+        self.assertEqual(result.stdout.strip(), "1 false")
+
     def test_a_missing_command_or_bad_wait_is_a_usage_error(self):
         self.assertEqual(self.lane_script("run").returncode, 64)
         self.assertEqual(self.lane_script("run", "--wait", "soon", "--", "true").returncode, 64)
