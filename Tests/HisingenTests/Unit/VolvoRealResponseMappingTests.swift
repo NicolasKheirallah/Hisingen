@@ -239,7 +239,7 @@ struct VolvoRealResponseMappingTests {
 
     @MainActor
     private func makeReplayAPI(keychain: KeychainStore) async -> VolvoAPI {
-        let defaults = UserDefaults(suiteName: "VolvoRealResponseMappingTests.\(UUID())")!
+        let defaults = UserDefaults(suiteName: TestDefaults.suite("VolvoRealResponseMappingTests.\(UUID())"))!
         let api = VolvoAPI(
             keychain: keychain,
             preferences: PreferencesStore(defaults: defaults),

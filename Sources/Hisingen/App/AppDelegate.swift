@@ -374,6 +374,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
             scheduledCommands.start()
             conditionTriggers.reload()
             recurringReports.start()
+            homeCharging.onSavedLoginRejected = { [weak self] provider in
+                self?.notifier.notifyChargerSignInRequired(provider: provider)
+            }
             homeCharging.start()
             homeCharging.houseMeter.start()
         }

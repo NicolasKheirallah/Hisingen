@@ -7,7 +7,7 @@ import Testing
 struct ThemeChoiceTests {
 
     private func makeDefaults() throws -> (UserDefaults, String) {
-        let suiteName = "HisingenThemeChoiceTests.\(UUID().uuidString)"
+        let suiteName = TestDefaults.suite("HisingenThemeChoiceTests.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         return (defaults, suiteName)
     }

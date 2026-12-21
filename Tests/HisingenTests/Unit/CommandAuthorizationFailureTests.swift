@@ -44,7 +44,7 @@ struct CommandAuthorizationFailureTests {
     /// the window and never reach the browser.
     @Test
     func authorizingWithoutAnAccountAsksForSignInInTheWindow() async throws {
-        let suite = "CommandAuthorizationFailureTests.\(UUID())"
+        let suite = TestDefaults.suite("CommandAuthorizationFailureTests.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults)

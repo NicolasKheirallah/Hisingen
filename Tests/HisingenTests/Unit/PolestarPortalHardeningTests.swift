@@ -145,6 +145,33 @@ struct PolestarPortalRequestHardeningTests {
         #expect(allowed.energy.batteryPercentage == 40)
     }
 
+    @Test @MainActor func aRefusedClientPausesReadsUntilAManualRefresh() async throws {
+        ownQuotaStore(seed: 0, date: Date())
+        defer { releaseQuotaStore() }
+        let api = await client()
+        let features = FeatureSelection(enabled: [.vehicleAvailability])
+        PortalHardeningProtocol.handler = { request in
+            if request.url?.path.hasSuffix("/token") == true {
+                return (200, Data(#"{"accessToken":"fresh","expiresIn":3600,"tokenType":"Bearer"}"#.utf8))
+            }
+            return (401, Data())
+        }
+        await #expect { _ = try await api.fetchVehicleState(vin: "VIN", features: features) } throws: { Self.isClientRefusal($0) }
+        let spent = PolestarDataPortalAPI.dailyCallCount
+        #expect(spent > 0)
+        await #expect { _ = try await api.fetchVehicleState(vin: "VIN", features: features) } throws: { Self.isClientRefusal($0) }
+        #expect(PolestarDataPortalAPI.dailyCallCount == spent)
+
+        PortalHardeningProtocol.handler = { _ in (200, Data(#"{"vin":"VIN","availabilityStatus":"AVAILABLE"}"#.utf8)) }
+        let state = try await api.fetchVehicleState(vin: "VIN", features: features, cachePolicy: .bypassDisplayCaches)
+        #expect(state.identity.availability == .available)
+    }
+
+    private nonisolated static func isClientRefusal(_ error: Error) -> Bool {
+        if case PolestarDataPortalError.clientRefused = error { return true }
+        return false
+    }
+
     @Test @MainActor func credentialReplacementRejectsLateResponse() async throws {
         ownQuotaStore(seed: 0, date: Date())
         defer { releaseQuotaStore() }
@@ -193,7 +220,7 @@ struct PolestarPortalRequestHardeningTests {
     @Test @MainActor func signOutRejectsDelayedDiscovery() async throws {
         ownQuotaStore(seed: 0, date: Date())
         defer { releaseQuotaStore() }
-        let suite = "io.kheirallah.hisingen.portal-signout.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("io.kheirallah.hisingen.portal-signout.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let keychain = KeychainStore(service: "io.kheirallah.hisingen.tests.portal-signout.\(UUID().uuidString)")
@@ -288,7 +315,7 @@ struct PolestarPortalRequestHardeningTests {
     }
 
     @Test @MainActor func incompleteCustomCredentialsAreRejected() async throws {
-        let suite = "io.kheirallah.hisingen.portal-hardening.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("io.kheirallah.hisingen.portal-hardening.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let keychain = KeychainStore(service: "io.kheirallah.hisingen.tests.portal-hardening.\(UUID().uuidString)")
@@ -330,7 +357,7 @@ struct PolestarPortalRequestHardeningTests {
         let fixed = Date(timeIntervalSince1970: 1_700_000_000)
         ownQuotaStore(seed: 0, date: fixed)
         defer { releaseQuotaStore() }
-        let suite = "io.kheirallah.hisingen.portal-clock.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("io.kheirallah.hisingen.portal-clock.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let keychain = KeychainStore(service: "io.kheirallah.hisingen.tests.portal-clock.\(UUID().uuidString)")
@@ -348,7 +375,7 @@ struct PolestarPortalRequestHardeningTests {
     }
 
     @Test @MainActor func lockedCredentialsDoNotFallBack() async throws {
-        let suite = "io.kheirallah.hisingen.portal-locked.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("io.kheirallah.hisingen.portal-locked.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let keychain = KeychainStore(service: "io.kheirallah.hisingen.tests.portal-locked.\(UUID().uuidString)")

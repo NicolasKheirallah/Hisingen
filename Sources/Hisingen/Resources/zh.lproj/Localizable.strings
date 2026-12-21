@@ -2737,6 +2737,8 @@
 "Add cards to %@" = "向 %@ 添加卡片";
 "Add cards to this tab in Settings → Tabs & Cards. Everything you add is the same card the other tabs draw." = "在“设置”→“标签页与卡片”中向此标签页添加卡片。你添加的卡片与其他标签页显示的是同一种卡片。";
 "Add your Polestar Developer Portal Client ID and Client Secret in Settings first." = "请先在“设置”中填写 Polestar 开发者门户的 Client ID 和 Client Secret。";
+"Add your Polestar Developer Portal Account ID in Settings first." = "请先在“设置”中填写 Polestar 开发者门户的账户 ID。";
+"Polestar no longer accepts this Developer Portal client. It may have expired. Create a new one in the portal, then enter its Client ID and Client Secret in Settings." = "Polestar 不再接受此开发者门户客户端。它可能已过期。请在门户中新建一个客户端，然后在“设置”中填写其 Client ID 和 Client Secret。";
 "Additional discharge energy expected once battery conditioning completes." = "电池调节完成后，预计还会额外放电。";
 "After Conditioning" = "调节后";
 "All outcomes" = "全部结果";

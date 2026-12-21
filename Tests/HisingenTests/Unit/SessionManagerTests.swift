@@ -8,7 +8,7 @@ import Testing
 struct SessionManagerTests {
     @Test
     func routineResumeRestoresTwiceWithoutReachingForThePassword() async throws {
-        let suite = "SessionManagerTests.\(UUID())"
+        let suite = TestDefaults.suite("SessionManagerTests.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults, keychain: KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID())"))
@@ -24,7 +24,7 @@ struct SessionManagerTests {
 
     @Test
     func nonAuthenticationFailuresDoNotTriggerPasswordFallback() async throws {
-        let suite = "SessionManagerTests.\(UUID())"
+        let suite = TestDefaults.suite("SessionManagerTests.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults,
@@ -43,7 +43,7 @@ struct SessionManagerTests {
 
     @Test
     func changedCredentialsUsePasswordBeforeAStoredSession() async throws {
-        let suite = "SessionManagerTests.\(UUID())"
+        let suite = TestDefaults.suite("SessionManagerTests.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults, keychain: KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID())"))
@@ -59,7 +59,7 @@ struct SessionManagerTests {
 
     @Test(arguments: [true, false])
     func onlyAuthenticationFailuresAllowPasswordFallback(authenticationFailure: Bool) async throws {
-        let suite = "SessionManagerTests.\(UUID())"
+        let suite = TestDefaults.suite("SessionManagerTests.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults, keychain: KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID())"))
@@ -91,7 +91,7 @@ struct SessionManagerTests {
 
     @Test
     func failedNewCredentialsAreRetainedAndDoNotFallBackToRestore() async throws {
-        let suite = "SessionManagerTests.\(UUID())"
+        let suite = TestDefaults.suite("SessionManagerTests.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults, keychain: KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID())"))
@@ -113,7 +113,7 @@ struct SessionManagerTests {
 
     @Test
     func rejectedStoredPasswordIsClearedInsteadOfReplayedEveryLaunch() async throws {
-        let suite = "SessionManagerTests.\(UUID())"
+        let suite = TestDefaults.suite("SessionManagerTests.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults, keychain: KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID())"))
@@ -137,7 +137,7 @@ struct SessionManagerTests {
 
     @Test
     func volvoRestoresItsOwnSessionWithoutReadingPolestarPassword() async throws {
-        let suite = "SessionManagerTests.\(UUID())"
+        let suite = TestDefaults.suite("SessionManagerTests.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults, keychain: KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID())"))

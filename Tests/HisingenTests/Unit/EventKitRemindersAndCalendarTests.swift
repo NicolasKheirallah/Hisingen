@@ -352,7 +352,7 @@ struct EventKitRemindersAndCalendarTests {
         private let suiteName: String
 
         init() {
-            suiteName = "eventkit-tests-\(UUID().uuidString)"
+            suiteName = TestDefaults.suite("eventkit-tests-\(UUID().uuidString)")
             defaults = UserDefaults(suiteName: suiteName)!
         }
 

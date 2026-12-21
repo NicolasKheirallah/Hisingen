@@ -12,7 +12,7 @@ struct MultiCarFleetSwitchingTests {
     private static let volvoVin2 = "YV1A2222222222222"
 
     private func makeDefaults() throws -> (UserDefaults, String) {
-        let suiteName = "HisingenFleetTests.\(UUID().uuidString)"
+        let suiteName = TestDefaults.suite("HisingenFleetTests.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         return (defaults, suiteName)
     }

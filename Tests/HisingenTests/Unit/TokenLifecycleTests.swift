@@ -106,6 +106,28 @@ struct TokenLifecycleTests {
         #expect(lifecycle.accessToken == "refreshed-access")
     }
 
+    @Test func aFailedPersistIsRetriedOnALaterRefreshCall() async throws {
+        let storage = FlakyPersist(failures: 1)
+        let lifecycle = makeLifecycle(persist: { try storage.save($0) })
+        lifecycle.accessToken = "expired"
+        lifecycle.refreshToken = "previous"
+        lifecycle.tokenLifetime = 300
+        lifecycle.tokenExpiry = now
+        _ = try await lifecycle.refresh(
+            TokenLifecycle.Reason.serverRefused(rejectedToken: "expired"), now: now, epochIsCurrent: { true },
+            grant: { Self.grant(refreshToken: "rotated") })
+        #expect(storage.saved.isEmpty)
+
+        // Too soon to try again, then due. Neither call needs a grant.
+        for delay in [5.0, 40.0, 80.0] {
+            let outcome = try await lifecycle.refresh(
+                TokenLifecycle.Reason.renewalWindow, now: now.addingTimeInterval(delay), epochIsCurrent: { true },
+                grant: { throw GrantRejected() })
+            #expect(outcome == .notNeeded)
+            #expect(storage.saved == (delay < 30 ? [] : ["rotated"]))
+        }
+    }
+
     @Test func aRefusedTokenTheSessionNoLongerHoldsSpendsNoGrant() async throws {
         let lifecycle = makeLifecycle()
         lifecycle.accessToken = nil
@@ -618,6 +640,35 @@ extension TokenLifecycleTests {
         #expect(cliLifecycle.refreshToken == "r1")
     }
 
+    /// The retry writes over the retired token, and over nothing else: a sign-out or another
+    /// process's newer token since the failure stands.
+    @Test(arguments: [("r1", "r2"), ("other", "other"), (nil, nil)] as [(String?, String?)])
+    func aRetriedSaveOnlyReplacesTheRetiredToken(durable: String?, expected: String?) async throws {
+        let keychain = KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID().uuidString)")
+        defer { try? keychain.deleteSessionToken() }
+        try keychain.saveSessionToken("r1")
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let storage = FlakyPersist(failures: 1)
+        let lifecycle = TokenLifecycle(
+            policy: .init(renewalMargin: { _ in 60 }), providerName: "test",
+            persist: { try storage.save($0); try keychain.saveSessionToken($0) },
+            sharedStore: keychain.sharedOAuthSessionStore(for: .polestarSession), isDeadGrant: { _ in false }
+        )
+        lifecycle.accessToken = "old-access"
+        lifecycle.refreshToken = "r1"
+        _ = try await lifecycle.refresh(.serverRefused(rejectedToken: "old-access"), now: now, epochIsCurrent: { true }) {
+            TokenLifecycle.Grant(accessToken: "a2", refreshToken: "r2", expiresIn: 1800)
+        }
+        #expect(try keychain.readFreshSessionToken() == "r1")
+        if let durable { try keychain.saveSessionToken(durable) } else { try keychain.deleteSessionToken() }
+
+        _ = try await lifecycle.refresh(.renewalWindow, now: now.addingTimeInterval(40), epochIsCurrent: { true }) {
+            throw CancellationError()
+        }
+        #expect(try keychain.readFreshSessionToken() == expected)
+        #expect(lifecycle.refreshToken == "r2")
+    }
+
     @Test func sharedStoreCoalescesCrossInstanceRefreshAndPropagatesRotatedToken() async throws {
         let service = "io.kheirallah.hisingen.tests.\(UUID().uuidString)"
         let appStore = KeychainStore(service: service)
@@ -760,4 +811,24 @@ extension TokenLifecycleTests {
 private actor Counter {
     private(set) var count = 0
     func increment() { count += 1 }
+}
+
+private final class FlakyPersist: @unchecked Sendable {
+    private let lock = NSLock()
+    private var remainingFailures: Int
+    private var values: [String] = []
+
+    init(failures: Int) { remainingFailures = failures }
+
+    var saved: [String] { lock.withLock { values } }
+
+    func save(_ token: String) throws {
+        try lock.withLock {
+            if remainingFailures > 0 {
+                remainingFailures -= 1
+                throw CocoaError(.fileWriteOutOfSpace)
+            }
+            values.append(token)
+        }
+    }
 }

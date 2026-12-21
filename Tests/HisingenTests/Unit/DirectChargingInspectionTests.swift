@@ -16,7 +16,7 @@ struct DirectChargingInspectionTests {
 
     private func makeModel(opMode: Int, power: String, reason: String = "0", loginStatus: Int = 200,
                            paired: Bool = true, source: ChargerSource = .easee) async throws -> (HomeChargingModel, PreferencesStore, UserDefaults) {
-        let suite = "io.kheirallah.hisingen.tests.direct-render.\(UUID())"
+        let suite = TestDefaults.suite("io.kheirallah.hisingen.tests.direct-render.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         let keychain = KeychainStore(service: suite)
         let preferences = PreferencesStore(defaults: defaults, keychain: keychain)

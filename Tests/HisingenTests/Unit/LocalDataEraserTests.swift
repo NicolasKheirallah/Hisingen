@@ -121,7 +121,7 @@ struct LocalDataEraserTests {
 
     @Test
     func erasingTheActiveVehiclesDataRemovesTheWidgetSnapshot() throws {
-        let suite = "LocalDataEraserWidget.\(UUID())"
+        let suite = TestDefaults.suite("LocalDataEraserWidget.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults)
@@ -140,7 +140,7 @@ struct LocalDataEraserTests {
 
     @Test
     func erasingAnotherVehiclesDataKeepsTheWidgetSnapshot() throws {
-        let suite = "LocalDataEraserWidgetOther.\(UUID())"
+        let suite = TestDefaults.suite("LocalDataEraserWidgetOther.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults)
@@ -158,7 +158,7 @@ struct LocalDataEraserTests {
     }
 
     private func makeEraser() throws -> (LocalDataEraser, VehicleDatabase, PreferencesStore, SQLiteDatabase, () -> Void) {
-        let suite = "LocalDataEraserTests.\(UUID())"
+        let suite = TestDefaults.suite("LocalDataEraserTests.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         let preferences = PreferencesStore(defaults: defaults)
         let raw = try SQLiteDatabase.inMemory()

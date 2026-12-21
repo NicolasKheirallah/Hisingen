@@ -13,7 +13,7 @@ struct ProviderBackoffStoreTests {
 
     private func makeDefaults() throws -> UserDefaults {
         try #require(UserDefaults(
-            suiteName: "io.kheirallah.hisingen.providerbackoff.\(UUID().uuidString)"))
+            suiteName: TestDefaults.suite("io.kheirallah.hisingen.providerbackoff.\(UUID().uuidString)")))
     }
 
     @Test
@@ -120,7 +120,7 @@ struct ProviderBackoffStoreTests {
 
     @Test
     func aRestrictedVolvoEndpointStandsDownWithoutBeingReprobed() async throws {
-        let suite = "io.kheirallah.hisingen.providerbackoff.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("io.kheirallah.hisingen.providerbackoff.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let backoffs = ProviderBackoffStore(database: .inMemory())

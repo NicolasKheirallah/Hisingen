@@ -8,7 +8,7 @@ import Testing
 struct RefreshCancellationTests {
     @Test(arguments: [true, false])
     func providerCancellationRetriesWithoutReportingANetworkFailure(duringRestore: Bool) async throws {
-        let suite = "RefreshCancellationTests.\(UUID())"
+        let suite = TestDefaults.suite("RefreshCancellationTests.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults,

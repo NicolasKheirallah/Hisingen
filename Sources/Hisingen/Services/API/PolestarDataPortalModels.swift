@@ -790,6 +790,11 @@ struct PolestarSettingsMetadataDTO: Codable, Sendable, Equatable {
     let syncStatus: PolestarSyncStatusDTO?
     let sourceUpdatedAt: String?
     let sourceUpdatedAtTimestamp: PolestarDataPortalTimestamp?
+
+    static let empty = PolestarSettingsMetadataDTO(
+        id: nil, updatedAt: nil, updatedAtTimestamp: nil, source: nil, syncStatus: nil,
+        sourceUpdatedAt: nil, sourceUpdatedAtTimestamp: nil
+    )
 }
 
 /// `TimeZone` — offset from UTC for daily times.
@@ -803,18 +808,30 @@ struct PolestarDailyTimeDTO: Codable, Sendable, Equatable {
     let minute: Double?
     let timeZone: PolestarTimeZoneDTO?
 
-    var hourComponent: Int? { hour.flatMap { portalRoundedInt($0, range: 0...23) } }
-    var minuteComponent: Int? { minute.flatMap { portalRoundedInt($0, range: 0...59) } }
+    /// The portal leaves zero-valued fields out, so 07:00 arrives as `{"hour": 7}` and
+    /// midnight as a bare time zone. An object with nothing in it carries no time.
+    private var carriesTime: Bool { hour != nil || minute != nil || timeZone != nil }
 
-    /// Minutes to add to the wire wall-clock to read it in `timeZone`. Three wire forms
-    /// exist: UTC (`utc0`), the car's own offset (`timeZone.offsetMinutes`, which can differ
-    /// from the device's), and no offset at all, meaning "already local" on the car — the
-    /// historic no-conversion reading.
+    var hourComponent: Int? {
+        guard let hour else { return carriesTime ? 0 : nil }
+        return portalRoundedInt(hour, range: 0...23)
+    }
+
+    var minuteComponent: Int? {
+        guard let minute else { return carriesTime ? 0 : nil }
+        return portalRoundedInt(minute, range: 0...59)
+    }
+
+    /// Minutes to add to the wire wall-clock to read it in `timeZone`. An explicit
+    /// `timeZone.offsetMinutes` wins: live timers carry `utc0: true` beside the car's own
+    /// offset, and their hours are already in that offset. `utc0` decides only when there is
+    /// no offset. With neither, the time is local to the car and is not converted.
     func deviceShiftMinutes(isUtc0: Bool, timeZone: TimeZone = .current, now: Date = Date()) -> Int? {
         let deviceOffset = timeZone.secondsFromGMT(for: now) / 60
-        if isUtc0 { return deviceOffset }
-        guard let wireOffset = self.timeZone?.offsetMinutes.flatMap({ portalRoundedInt($0, range: -840...840) }) else { return nil }
-        return deviceOffset - wireOffset
+        if let wireOffset = self.timeZone?.offsetMinutes.flatMap({ portalRoundedInt($0, range: -840...840) }) {
+            return deviceOffset - wireOffset
+        }
+        return isUtc0 ? deviceOffset : nil
     }
 
     private func normalizedWallMinutes(_ raw: Int) -> Int {
@@ -921,6 +938,12 @@ struct PolestarGlobalChargeTimerValueDTO: Codable, Sendable, Equatable {
     let stop: PolestarDailyTimeDTO?
     let activated: Bool?
     let metadata: PolestarSettingsMetadataDTO?
+
+    /// With nothing queued the portal still sends the pending timer, holding only empty metadata.
+    var isPlaceholder: Bool {
+        start == nil && stop == nil && activated == nil
+            && (metadata == nil || metadata == PolestarSettingsMetadataDTO.empty)
+    }
 }
 
 /// `GlobalChargeTimerState` — a single synced window plus its pending counterpart.
@@ -1058,6 +1081,12 @@ struct PolestarTimerSettingsDTO: Codable, Sendable, Equatable {
     let requestedCompartmentTemperatureCelsius: Double?
     let isCompartmentTemperatureRequested: Bool?
     let batteryPreconditioning: String?
+
+    static let empty = PolestarTimerSettingsDTO(
+        seatHeatingIntensity: nil, steeringWheelHeatingIntensity: nil,
+        requestedCompartmentTemperatureCelsius: nil, isCompartmentTemperatureRequested: nil,
+        batteryPreconditioning: nil
+    )
 }
 
 /// `ParkingClimateTimerState`.
@@ -1156,10 +1185,15 @@ extension PolestarPreCleaningDTO {
             default: return .unknown
             }
         }()
+        // A failed cycle reports zero for what it never measured, which would read as perfect air.
+        func measured(_ value: Double?) -> Int? {
+            if lastCycleValid == false, value == 0 { return nil }
+            return value.flatMap { portalRoundedInt($0) }
+        }
         return VehicleAirQuality(
             cleaningState: state,
-            airQualityIndex: measuredAirQualityIndex.flatMap { portalRoundedInt($0) },
-            particulateMatter25: measuredParticulateMatter25.flatMap { portalRoundedInt($0) },
+            airQualityIndex: measured(measuredAirQualityIndex),
+            particulateMatter25: measured(measuredParticulateMatter25),
             runtimeRemainingMinutes: runtimeLeftMinutes.flatMap { portalRoundedInt($0, range: 0...525_600) },
             reportedAt: timestamp?.date,
             startedAt: startedAt?.date,

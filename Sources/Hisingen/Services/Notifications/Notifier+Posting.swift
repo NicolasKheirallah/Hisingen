@@ -46,6 +46,17 @@ extension Notifier {
         )
     }
 
+    /// A charger provider refused the saved login, so its readings and session imports have stopped.
+    func notifyChargerSignInRequired(provider: String) {
+        postNotice(
+            identifier: "hisingen.charger-sign-in-required.\(provider)",
+            thread: "hisingen.notices",
+            title: L10n.format("%@ did not accept the saved login", provider),
+            body: L10n.text("Sign in again in Settings."),
+            urgency: .attention
+        )
+    }
+
     /// Quiet-hours window check: start == end means "disabled", and a window that wraps
     /// midnight (22 → 7) matches either side of the day boundary.
     nonisolated static func isQuietHour(now: Date = Date(), startHour: Int, endHour: Int) -> Bool {

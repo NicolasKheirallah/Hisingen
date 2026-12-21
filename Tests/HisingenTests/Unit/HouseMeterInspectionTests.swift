@@ -23,7 +23,7 @@ struct HouseMeterInspectionTests {
 
     /// An Easee charger drawing `carKw` and a Perific monitor whose packets are `packetAge` seconds old.
     private func makeHarness(carKw: String, packetAge: TimeInterval = 10, connectMeter: Bool = true) async throws -> Harness {
-        let suite = "io.kheirallah.hisingen.tests.meter-render.\(UUID())"
+        let suite = TestDefaults.suite("io.kheirallah.hisingen.tests.meter-render.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         let keychain = KeychainStore(service: suite)
         let preferences = PreferencesStore(defaults: defaults, keychain: keychain)

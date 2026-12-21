@@ -140,6 +140,11 @@ actor PolestarDataPortalAPI {
     /// Per-endpoint stand-down for `DATA_NOT_AVAILABLE` (404) responses, avoiding repeated
     /// quota-burning probes against endpoints a vehicle does not report.
     private var endpointUnavailableUntil: [String: Date] = [:]
+    /// Set when the portal refuses a token it has just issued, which is what an expired client
+    /// looks like: the grant succeeds and every read answers 401. Further reads fail locally
+    /// for an hour instead of spending two calls and a grant each.
+    private var clientRefusedUntil: Date?
+    private static let clientRefusedBackoff: TimeInterval = 60 * 60
     private static let dataNotAvailableBackoff: TimeInterval = 60 * 60
 
     private func epochIsCurrent(_ epoch: Int) -> Bool { sessionEpoch == epoch }
@@ -240,7 +245,11 @@ actor PolestarDataPortalAPI {
         }
         let accID = resolveCredential(configured: prefAccID, stored: storedAccount, builtin: BuiltinPolestarSecrets.dataPortalAccountID)
         try checkEpoch(epoch)
-        configure(accountID: accID.isEmpty ? nil : accID, clientID: paired.id, clientSecret: paired.secret)
+        // The portal answers 403 when `x-client-id` holds anything but the account ID.
+        guard !accID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw PolestarDataPortalError.accountIDMissing
+        }
+        configure(accountID: accID, clientID: paired.id, clientSecret: paired.secret)
     }
 
 
@@ -252,6 +261,7 @@ actor PolestarDataPortalAPI {
             sessionEpoch &+= 1
             portalTokens.reset()
             vinAccessDeniedUntil.removeAll()
+            clientRefusedUntil = nil
             endpointCache.removeAll()
             endpointUnavailableUntil.removeAll()
             cars = []
@@ -386,6 +396,10 @@ actor PolestarDataPortalAPI {
                 for: Self.utcCalendar.date(byAdding: .day, value: 1, to: current) ?? current)
             throw PolestarDataPortalError.rateLimited(retryAfter: midnight.timeIntervalSince(current))
         }
+        if let until = clientRefusedUntil {
+            guard now() >= until else { throw PolestarDataPortalError.clientRefused }
+            clientRefusedUntil = nil
+        }
         let epoch = sessionEpoch
         let token = try await ensureAccessToken()
         try checkEpoch(epoch)
@@ -394,9 +408,8 @@ actor PolestarDataPortalAPI {
             var request = URLRequest(url: url)
             request.httpMethod = "GET"
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            let headerClientID = accountID.flatMap { $0.isEmpty ? nil : $0 } ?? clientID ?? ""
-            if !headerClientID.isEmpty {
-                request.setValue(headerClientID, forHTTPHeaderField: "x-client-id")
+            if let accountID, !accountID.isEmpty {
+                request.setValue(accountID, forHTTPHeaderField: "x-client-id")
             }
             request.setValue("application/json", forHTTPHeaderField: "Accept")
             return request
@@ -421,8 +434,11 @@ actor PolestarDataPortalAPI {
                 attempt: attempt + 1
             )
             try checkEpoch(epoch)
-            if response.statusCode == 401, attempt == 0 {
-                continue
+            if response.statusCode == 401 {
+                if attempt == 0 { continue }
+                clientRefusedUntil = now().addingTimeInterval(Self.clientRefusedBackoff)
+                logger.error("Polestar Data Portal refused a freshly issued token; pausing reads for an hour")
+                throw PolestarDataPortalError.clientRefused
             }
             return try decodeResponse(data: data, response: response, path: path, expectedVIN: expectedVIN)
         }
@@ -449,6 +465,7 @@ actor PolestarDataPortalAPI {
 
     func testConnection() async throws -> (vehicleCount: Int, vins: [String]) {
         try await prepareSession()
+        clientRefusedUntil = nil
         // A fresh grant on purpose: `configure` may have just replaced the credentials, and a
         // token minted by the previous ones would fake a pass. Route through the lifecycle
         // so concurrent callers single-flight instead of minting twice.
@@ -588,6 +605,7 @@ actor PolestarDataPortalAPI {
         cachePolicy: VehicleFetchCachePolicy
     ) async throws -> VehicleState {
         let epoch = sessionEpoch
+        if cachePolicy == .bypassDisplayCaches { clientRefusedUntil = nil }
         if let until = vinAccessDeniedUntil[vin] {
             guard now() >= until else {
                 throw PolestarDataPortalError.permissionDenied(operation: "VIN telemetry (access revoked; retrying hourly)")

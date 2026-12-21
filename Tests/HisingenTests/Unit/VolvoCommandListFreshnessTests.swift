@@ -122,7 +122,7 @@ struct VolvoCommandListFreshnessTests {
     // MARK: - Harness
 
     private func makeAPI() async throws -> VolvoAPI {
-        let suite = "VolvoCommandListFreshnessTests.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("VolvoCommandListFreshnessTests.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suite))
         let api = VolvoAPI(
             keychain: KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID().uuidString)"),

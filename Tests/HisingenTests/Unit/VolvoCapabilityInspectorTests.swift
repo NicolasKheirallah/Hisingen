@@ -183,7 +183,7 @@ struct VolvoCapabilityInspectorTests {
     @Test("A refresh records the granted scopes and attaches them to the state")
     @MainActor
     func refreshAttachesScopeEvidenceAndDegradation() async throws {
-        let suite = "io.kheirallah.hisingen.volvo-inspector.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("io.kheirallah.hisingen.volvo-inspector.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let keychain = KeychainStore(service: "io.kheirallah.hisingen.tests.volvo-inspector.\(UUID().uuidString)")

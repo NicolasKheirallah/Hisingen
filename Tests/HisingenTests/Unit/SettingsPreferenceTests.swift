@@ -7,7 +7,7 @@ import Testing
 @MainActor
 struct SettingsPreferenceTests {
     private func store() throws -> (PreferencesStore, UserDefaults, String) {
-        let suite = "SettingsPreferenceTests.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("SettingsPreferenceTests.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defaults.removePersistentDomain(forName: suite)
         return (PreferencesStore(defaults: defaults), defaults, suite)

@@ -118,7 +118,7 @@ struct LimitSteppingTests {
     }
 
     @Test func theStepIsStoredAndDefaultsToFivePercent() throws {
-        let suite = "HisingenLimitStepTests.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("HisingenLimitStepTests.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         #expect(LimitStep(rawValue: defaults.integer(forKey: "now_limit_step")) == nil)

@@ -51,7 +51,7 @@ struct HomeChargingInspectionTests {
     }
 
     private func makeModel(_ scenario: Scenario, output: URL) async throws -> (HomeChargingModel, PreferencesStore, UserDefaults) {
-        let suite = "io.kheirallah.hisingen.tests.home-render.\(UUID())"
+        let suite = TestDefaults.suite("io.kheirallah.hisingen.tests.home-render.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         let keychain = KeychainStore(service: suite)
         let preferences = PreferencesStore(defaults: defaults, keychain: keychain)

@@ -375,7 +375,7 @@ struct FeatureRenderTests {
         let output = URL(fileURLWithPath: path, isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
 
-        let suite = "io.kheirallah.hisingen.tests.features.\(UUID())"
+        let suite = TestDefaults.suite("io.kheirallah.hisingen.tests.features.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let keychain = KeychainStore(service: suite)

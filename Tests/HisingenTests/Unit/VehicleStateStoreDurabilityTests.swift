@@ -21,7 +21,7 @@ struct VehicleStateStoreDurabilityTests {
     }
 
     private func makeStore() throws -> Fixture {
-        let suiteName = "HisingenTests.VehicleStateStoreDurability.\(UUID())"
+        let suiteName = TestDefaults.suite("HisingenTests.VehicleStateStoreDurability.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         let database = VehicleDatabase.inMemory()
         return Fixture(

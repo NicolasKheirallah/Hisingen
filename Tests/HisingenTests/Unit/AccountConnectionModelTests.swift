@@ -84,7 +84,7 @@ struct AccountConnectionModelTests {
     /// the model's secret writes and the store's identity writes — lands in one recording.
     private func makeScriptedPair(label: String, failingAccounts: Set<String> = [])
         -> (model: AccountConnectionModel, store: PreferencesStore, security: ScriptedKeychainSecurity, suite: String) {
-        let suite = "HisingenTests.\(label).\(UUID().uuidString)"
+        let suite = TestDefaults.suite("HisingenTests.\(label).\(UUID().uuidString)")
         let defaults = UserDefaults(suiteName: suite)!
         let security = ScriptedKeychainSecurity(failingAccounts: failingAccounts)
         let keychain = KeychainStore(service: "io.kheirallah.hisingen.scripted.\(UUID().uuidString)", security: security)

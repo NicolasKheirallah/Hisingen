@@ -103,7 +103,7 @@ struct PolestarGRPCDiagnosticsTests {
 
     @Test
     func unimplementedReadPathIsRememberedAndSkipped() async {
-        let suite = "HisingenPolestarGRPCDiagnostics.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("HisingenPolestarGRPCDiagnostics.\(UUID().uuidString)")
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let startedAt = Date(timeIntervalSince1970: 1_780_000_000)
@@ -149,7 +149,7 @@ struct PolestarGRPCDiagnosticsTests {
 
     @Test
     func legacyUnscopedFailuresDoNotSuppressVehicles() async {
-        let suite = "HisingenPolestarGRPCDiagnostics.\(UUID())"
+        let suite = TestDefaults.suite("HisingenPolestarGRPCDiagnostics.\(UUID())")
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(["/test/Read": Date().addingTimeInterval(3600).timeIntervalSince1970],
@@ -169,7 +169,7 @@ struct PolestarGRPCDiagnosticsTests {
             let transport = URLSession(configuration: config)
             defer { transport.invalidateAndCancel() }
             let grpc = PolestarGRPC(
-                defaultsSuiteName: "HisingenPolestarGRPCDiagnostics.\(UUID())",
+                defaultsSuiteName: TestDefaults.suite("HisingenPolestarGRPCDiagnostics.\(UUID())"),
                 session: transport,
                 diagnosticLog: APIDiagnosticLogStore())
             do {
@@ -192,7 +192,7 @@ struct PolestarGRPCDiagnosticsTests {
         configuration.protocolClasses = [DiscoveryV2FallbackTransport.self]
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
-        let suite = "io.kheirallah.hisingen.tests.discovery-fallback.\(UUID())"
+        let suite = TestDefaults.suite("io.kheirallah.hisingen.tests.discovery-fallback.\(UUID())")
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         let grpc = PolestarGRPC(defaultsSuiteName: suite, session: session)
         let host = try await grpc.resolvedHost(.c3, accessToken: "token")
@@ -206,7 +206,7 @@ struct PolestarGRPCDiagnosticsTests {
         configuration.protocolClasses = [DiscoveryV2PrimaryTransport.self]
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
-        let suite = "io.kheirallah.hisingen.tests.discovery-v2.\(UUID())"
+        let suite = TestDefaults.suite("io.kheirallah.hisingen.tests.discovery-v2.\(UUID())")
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         let grpc = PolestarGRPC(defaultsSuiteName: suite, session: session)
         let host = try await grpc.resolvedHost(.c3, accessToken: "token")
@@ -224,7 +224,7 @@ struct PolestarGRPCDiagnosticsTests {
         configuration.protocolClasses = [CountingDiscoveryTransport.self]
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
-        let suite = "io.kheirallah.hisingen.tests.discovery-single-flight.\(UUID())"
+        let suite = TestDefaults.suite("io.kheirallah.hisingen.tests.discovery-single-flight.\(UUID())")
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         let grpc = PolestarGRPC(defaultsSuiteName: suite, session: session)
         // A non-nil second grant makes the old window suspend for certain rather than only when
@@ -257,7 +257,7 @@ struct PolestarGRPCDiagnosticsTests {
         configuration.protocolClasses = [ClassifiedRejectionDiscoveryTransport.self]
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
-        let suite = "io.kheirallah.hisingen.tests.discovery-classification.\(UUID())"
+        let suite = TestDefaults.suite("io.kheirallah.hisingen.tests.discovery-classification.\(UUID())")
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         let log = APIDiagnosticLogStore()
         let grpc = PolestarGRPC(defaultsSuiteName: suite, session: session, diagnosticLog: log)

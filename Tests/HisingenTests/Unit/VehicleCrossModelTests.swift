@@ -255,8 +255,8 @@ struct VehicleCrossModelTests {
     @MainActor
     @Test
     func testPartialChargeSoHDoesNotDisableTelemetryPersistence() async {
-        let defaults = UserDefaults(suiteName: "HisingenTests.VehicleStateStore.SoH")!
-        defaults.removePersistentDomain(forName: "HisingenTests.VehicleStateStore.SoH")
+        let defaults = UserDefaults(suiteName: TestDefaults.suite("HisingenTests.VehicleStateStore.SoH"))!
+        defaults.removePersistentDomain(forName: TestDefaults.suite("HisingenTests.VehicleStateStore.SoH"))
         let database = VehicleDatabase.inMemory()
         let state = VehicleState(
             batteryPercentage: 80.0, rangeKm: 40, chargingState: .idle,
@@ -278,7 +278,7 @@ struct VehicleCrossModelTests {
         let counts = database.recordCounts()
         #expect(counts.telemetry == 1)
         #expect(counts.batteryHealth == 0)
-        defaults.removePersistentDomain(forName: "HisingenTests.VehicleStateStore.SoH")
+        defaults.removePersistentDomain(forName: TestDefaults.suite("HisingenTests.VehicleStateStore.SoH"))
     }
 
     @Test

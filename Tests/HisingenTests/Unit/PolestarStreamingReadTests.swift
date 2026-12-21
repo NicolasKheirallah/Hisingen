@@ -13,7 +13,7 @@ struct PolestarStreamingReadTests {
     private static let vin = "LPSVSEDEKML000001"
 
     private static func grpc(_ parts: [PolestarGRPCResponsePart]) -> (PolestarGRPC, String) {
-        let suite = "HisingenPolestarStreamingRead.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("HisingenPolestarStreamingRead.\(UUID().uuidString)")
         let grpc = PolestarGRPC(defaultsSuiteName: suite, diagnosticLog: APIDiagnosticLogStore(),
                                 transport: ReplyThenDeadlineTransport(parts: parts))
         return (grpc, suite)

@@ -4,6 +4,10 @@ import Foundation
 
 enum PolestarDataPortalError: Error, LocalizedError, Sendable {
     case appNotConfigured
+    /// The client is set but the account ID the portal expects in `x-client-id` is not.
+    case accountIDMissing
+    /// A freshly issued token was refused on a read: the client has expired or been revoked.
+    case clientRefused
     case authenticationRequired(AuthFailureReason)
     case network(URLError)
     case rateLimited(retryAfter: TimeInterval?)
@@ -27,6 +31,10 @@ enum PolestarDataPortalError: Error, LocalizedError, Sendable {
         switch self {
         case .appNotConfigured:
             return L10n.text("Add your Polestar Developer Portal Client ID and Client Secret in Settings first.")
+        case .accountIDMissing:
+            return L10n.text("Add your Polestar Developer Portal Account ID in Settings first.")
+        case .clientRefused:
+            return L10n.text("Polestar no longer accepts this Developer Portal client. It may have expired. Create a new one in the portal, then enter its Client ID and Client Secret in Settings.")
         case .authenticationRequired(.invalidCredentials):
             return L10n.text("Sign in failed. Check your Polestar Developer Portal Client ID and Secret.")
         case .authenticationRequired(.callbackRejected):
@@ -70,7 +78,7 @@ enum PolestarDataPortalError: Error, LocalizedError, Sendable {
 
     var requiresAuthentication: Bool {
         switch self {
-        case .authenticationRequired, .appNotConfigured: return true
+        case .authenticationRequired, .appNotConfigured, .accountIDMissing, .clientRefused: return true
         default: return false
         }
     }
@@ -82,8 +90,10 @@ enum PolestarDataPortalError: Error, LocalizedError, Sendable {
 
     var asVehicleServiceError: VehicleServiceError {
         switch self {
-        case .appNotConfigured, .notConfigured:
+        case .appNotConfigured, .accountIDMissing, .notConfigured:
             return .notConfigured
+        case .clientRefused:
+            return .authenticationRequired(provider: .polestar, reason: .expiredSession)
         case .authenticationRequired(let reason):
             return .authenticationRequired(provider: .polestar, reason: reason)
         case .network(let error):
@@ -122,7 +132,7 @@ extension PolestarDataPortalError {
     /// Per-endpoint misses degrade to a failed reading instead.
     var isRefreshFatal: Bool {
         switch self {
-        case .authenticationRequired, .rateLimited, .server, .permissionDenied, .network, .responseTooLarge, .invalidResponse:
+        case .authenticationRequired, .clientRefused, .rateLimited, .server, .permissionDenied, .network, .responseTooLarge, .invalidResponse:
             return true
         default:
             return false

@@ -15,7 +15,7 @@ struct RefreshCoordinatorStreamTests {
     // MARK: - Harness
 
     private func makeDefaults() throws -> (UserDefaults, String) {
-        let suiteName = "HisingenTests.\(UUID().uuidString)"
+        let suiteName = TestDefaults.suite("HisingenTests.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         return (defaults, suiteName)
     }

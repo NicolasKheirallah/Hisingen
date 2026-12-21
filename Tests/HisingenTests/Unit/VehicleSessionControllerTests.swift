@@ -70,7 +70,7 @@ struct VehicleSessionControllerTests {
     }
 
     @Test func aRefreshDoesNotDiscardAnUnconfirmedCommandReceipt() async throws {
-        let suite = "VehicleSessionControllerTests.\(UUID())"
+        let suite = TestDefaults.suite("VehicleSessionControllerTests.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults,
@@ -104,7 +104,7 @@ struct VehicleSessionControllerTests {
     /// a state, not a notification preference.
     @Test
     func anExpiredSessionAsksForSignInEvenWithNotificationsOff() async throws {
-        let suite = "VehicleSessionControllerTests.\(UUID())"
+        let suite = TestDefaults.suite("VehicleSessionControllerTests.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults,
@@ -137,7 +137,7 @@ struct VehicleSessionControllerTests {
 
     @Test(arguments: [VehicleBrand.polestar, .volvo])
     func credentialChangeAdoptsPolestarAndReconcilesBeforeRestoring(from originalBrand: VehicleBrand) async throws {
-        let suite = "VehicleSessionControllerTests.\(UUID())"
+        let suite = TestDefaults.suite("VehicleSessionControllerTests.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(
@@ -209,7 +209,7 @@ struct VehicleSessionControllerTests {
 
     @Test
     func changingAccountsClearsTheOldFleetBeforePublishingNewTelemetry() async throws {
-        let suite = "VehicleSessionControllerTests.\(UUID())"
+        let suite = TestDefaults.suite("VehicleSessionControllerTests.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(

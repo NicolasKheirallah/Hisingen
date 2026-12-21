@@ -11,7 +11,7 @@ import Testing
 @MainActor
 struct AccountEmailResolutionTests {
     private func makeCoordinator(email: String?) throws -> (RefreshCoordinator, PreferencesStore) {
-        let defaults = UserDefaults(suiteName: "AccountEmailResolutionTests.\(UUID())")!
+        let defaults = UserDefaults(suiteName: TestDefaults.suite("AccountEmailResolutionTests.\(UUID())"))!
         let keychain = KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID())")
         if let email { try keychain.saveEmail(email) }
         let preferences = PreferencesStore(defaults: defaults, keychain: keychain)

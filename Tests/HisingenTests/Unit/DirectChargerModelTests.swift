@@ -236,8 +236,11 @@ struct DirectChargerModelTests {
     func loginRefusedThenReplaced() async throws {
         let harness = try DirectHarness()
         harness.cloud.setLogin(status: 400)
+        var rejections: [String] = []
+        harness.model.onSavedLoginRejected = { rejections.append($0) }
         await harness.connect()
         #expect(harness.model.link == .unauthorized)
+        #expect(rejections == ["Easee"])
         let input = try #require(harness.model.cardInput(for: harness.state()))
         #expect(HomeChargingCardModel.make(input).notice?.text == L10n.format("%@ did not accept the saved login", "Easee"))
 

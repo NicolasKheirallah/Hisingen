@@ -94,7 +94,7 @@ struct ChargeHistoryRegressionTests {
     @MainActor
     func staleStopSnapshotDoesNotEraseCharge() async throws {
         let database = VehicleDatabase.inMemory()
-        let suite = "ChargeHistoryRegressionTests.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("ChargeHistoryRegressionTests.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults)

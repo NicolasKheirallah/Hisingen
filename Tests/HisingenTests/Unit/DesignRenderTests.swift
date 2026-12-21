@@ -75,7 +75,7 @@ struct DesignRenderTests {
 
     @Test
     func rendersPolestarDataPortalSettings() throws {
-        let suite = "io.kheirallah.hisingen.render.dataportal.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("io.kheirallah.hisingen.render.dataportal.\(UUID().uuidString)")
         guard let defaults = UserDefaults(suiteName: suite) else { return }
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults)

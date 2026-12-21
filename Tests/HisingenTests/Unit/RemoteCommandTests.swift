@@ -18,7 +18,7 @@ struct RemoteCommandTests {
     @Test
     @MainActor
     func testAuthorizedCommandIsDiscardedWhenVehicleChangesBeforeExecution() async throws {
-        let suiteName = "HisingenTests.command-context.\(UUID().uuidString)"
+        let suiteName = TestDefaults.suite("HisingenTests.command-context.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let preferences = PreferencesStore(defaults: defaults)
@@ -53,7 +53,7 @@ struct RemoteCommandTests {
     @Test
     @MainActor
     func testPendingAuthorizationReservesCommandLane() async throws {
-        let suiteName = "HisingenTests.command-auth-reservation.\(UUID().uuidString)"
+        let suiteName = TestDefaults.suite("HisingenTests.command-auth-reservation.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let preferences = PreferencesStore(defaults: defaults)
@@ -242,7 +242,7 @@ struct RemoteCommandTests {
     @Test
     @MainActor
     func testRequireBiometricsPreference() throws {
-        let suiteName = "HisingenTests.\(UUID().uuidString)"
+        let suiteName = TestDefaults.suite("HisingenTests.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let store = PreferencesStore(defaults: defaults)
@@ -300,7 +300,7 @@ struct RemoteCommandTests {
     func testHasPolestarCommandAuthorizationReflectsKeychain() throws {
         let service = "io.kheirallah.hisingen.tests.\(UUID().uuidString)"
         let keychain = KeychainStore(service: service)
-        let suiteName = "HisingenTests.\(UUID().uuidString)"
+        let suiteName = TestDefaults.suite("HisingenTests.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer {
             try? keychain.deleteCommandSessionToken()

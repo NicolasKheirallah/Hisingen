@@ -102,7 +102,7 @@ struct VehicleFeatureCompletionTests {
     @Test
     func airQualityHistory() async throws {
         let database = VehicleDatabase.inMemory()
-        let suite = "HisingenTests.AQI.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("HisingenTests.AQI.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = VehicleStateStore(defaults: defaults, database: database)

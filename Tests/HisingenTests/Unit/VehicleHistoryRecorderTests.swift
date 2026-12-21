@@ -8,7 +8,7 @@ import Testing
 struct VehicleHistoryRecorderTests {
     @Test
     func recordPersistsTheSnapshotBeforeDerivingLaterHistory() async throws {
-        let suite = "HisingenTests.VehicleHistoryRecorder.\(UUID())"
+        let suite = TestDefaults.suite("HisingenTests.VehicleHistoryRecorder.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let database = VehicleDatabase.inMemory()
@@ -51,7 +51,7 @@ struct VehicleHistoryRecorderTests {
 
     @Test
     func stateOfHealthUpdatesOnlyFromAFullChargeSnapshot() async throws {
-        let suite = "HisingenTests.VehicleHistoryRecorder.SoH.\(UUID())"
+        let suite = TestDefaults.suite("HisingenTests.VehicleHistoryRecorder.SoH.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let database = VehicleDatabase.inMemory()
@@ -82,7 +82,7 @@ struct VehicleHistoryRecorderTests {
 
     @Test(arguments: [nil as Double?, 10, 11])
     func chargePlaceUsesThePairedLocationWhenPositionIsKnown(latitude: Double?) async throws {
-        let suite = "HisingenTests.VehicleHistoryRecorder.Place.\(UUID())"
+        let suite = TestDefaults.suite("HisingenTests.VehicleHistoryRecorder.Place.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults)
@@ -120,7 +120,7 @@ struct VehicleHistoryRecorderTests {
     }
 
     @Test func dcChargingAtHomeGPSIsRecordedAsPublic() async throws {
-        let suite = "HisingenTests.VehicleHistoryRecorder.DCPlace.\(UUID())"
+        let suite = TestDefaults.suite("HisingenTests.VehicleHistoryRecorder.DCPlace.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults)
@@ -155,7 +155,7 @@ struct VehicleHistoryRecorderTests {
 
     @Test(arguments: [true, false])
     func repeatedChargesUseTheSavedAliasOnlyWhenLocationHistoryIsEnabled(persistLocation: Bool) async throws {
-        let suite = "HisingenTests.VehicleHistoryRecorder.Alias.\(UUID())"
+        let suite = TestDefaults.suite("HisingenTests.VehicleHistoryRecorder.Alias.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults)

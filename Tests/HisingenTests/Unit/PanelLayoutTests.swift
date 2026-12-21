@@ -8,7 +8,7 @@ import Testing
 struct PanelLayoutTests {
 
     private func makeStore() throws -> PreferencesStore {
-        let suiteName = "hisingen.tests.panel-layout.\(UUID().uuidString)"
+        let suiteName = TestDefaults.suite("hisingen.tests.panel-layout.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
         return PreferencesStore(defaults: defaults)
@@ -47,7 +47,7 @@ struct PanelLayoutTests {
 
     @Test
     func testWideCardLayoutDefaultsToFullWidthAndRoundTrips() throws {
-        let suiteName = "hisingen.tests.panel-layout.cardflow.\(UUID().uuidString)"
+        let suiteName = TestDefaults.suite("hisingen.tests.panel-layout.cardflow.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let store = PreferencesStore(defaults: defaults)

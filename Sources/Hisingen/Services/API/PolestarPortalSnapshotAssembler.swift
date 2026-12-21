@@ -139,6 +139,18 @@ enum PolestarPortalSnapshotAssembler {
         return formatter.date(from: value)
     }
 
+    /// When a setting was changed. The live portal writes `updatedAt` as epoch milliseconds in
+    /// a string; recorded payloads carry RFC 3339. The typed timestamp is the fallback.
+    private static func settingDate(_ updatedAt: String?, typed: PolestarDataPortalTimestamp?) -> Date? {
+        if let updatedAt {
+            if let date = parseRFC3339(updatedAt) { return date }
+            if let milliseconds = Int64(updatedAt), milliseconds > 0 {
+                return Date(timeIntervalSince1970: Double(milliseconds) / 1_000)
+            }
+        }
+        return typed?.date
+    }
+
     static func assembleVehicleState(vin: String, bundle: PolestarPortalTelemetryBundle, weather: VehicleWeather?, failedFeatures: [AppFeature] = [], now: Date, timeZone: TimeZone) -> VehicleState {
         var energy = bundle.battery?.toEnergySnapshot() ?? EnergyAndChargingSnapshot()
         if let target = bundle.targetSoc?.targetSocPercentage { energy.targetPercentage = target }
@@ -147,13 +159,15 @@ enum PolestarPortalSnapshotAssembler {
         }
         // The target value's own `updatedAt` is the time the target was set, the same slot
         // Volvo's target timestamp fills, so the "Last changed" note works here too.
-        if let setAt = bundle.targetSoc?.targetSoc?.updatedAt.flatMap(Self.parseRFC3339) {
+        if let setAt = Self.settingDate(bundle.targetSoc?.targetSoc?.updatedAt,
+                                       typed: bundle.targetSoc?.targetSoc?.timestamp) {
             energy.targetPercentageReportedAt = setAt
         }
         if let amp = bundle.ampLimit?.ampLimit { energy.currentLimitAmps = amp }
         // The synced amp limit's own `updatedAt` fills the current limit's slot the same
         // way, so its "Last changed" note works on the portal path too.
-        if let setAt = bundle.ampLimit?.syncedAmpLimit?.updatedAt.flatMap(Self.parseRFC3339) {
+        if let setAt = Self.settingDate(bundle.ampLimit?.syncedAmpLimit?.updatedAt,
+                                       typed: bundle.ampLimit?.syncedAmpLimit?.updatedAtTimestamp) {
             energy.currentLimitReportedAt = setAt
         }
         if let locs = bundle.chargeLocations { energy.locations = locs.toChargeLocations(timeZone: timeZone, now: now) }
@@ -177,7 +191,7 @@ enum PolestarPortalSnapshotAssembler {
         if let pendingDeletions = bundle.chargeLocations?.pendingDeleteChargeLocations, !pendingDeletions.isEmpty {
             energy.pendingChargeLocationDeletionCount = pendingDeletions.count
         }
-        if bundle.globalChargeTimer?.pendingGlobalChargeTimer != nil {
+        if let pendingTimer = bundle.globalChargeTimer?.pendingGlobalChargeTimer, !pendingTimer.isPlaceholder {
             energy.pendingGlobalChargeTimer = true
         }
         if let pendingOverride = bundle.chargeNow?.pendingOverrideChargeTimer?.override {
@@ -190,7 +204,7 @@ enum PolestarPortalSnapshotAssembler {
            !pendingClimateDeletions.isEmpty {
             energy.pendingClimateTimerDeletionCount = pendingClimateDeletions.count
         }
-        if bundle.parkingClimateTimer?.pendingTimerSettings != nil {
+        if let pendingSettings = bundle.parkingClimateTimer?.pendingTimerSettings, pendingSettings != .empty {
             energy.pendingTimerSettings = true
         }
         energy.diagnostics?.targetSource = bundle.targetSoc?.targetSoc?.source

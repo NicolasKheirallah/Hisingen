@@ -55,7 +55,7 @@ struct LivePolestarStreamSoakTests {
 
             let counters = SoakStreamCounters()
             let provider = SoakCountingProvider(api: api, counters: counters)
-            let suiteName = "hisingen-soak.\(UUID())"
+            let suiteName = TestDefaults.suite("hisingen-soak.\(UUID())")
             let defaults = try #require(UserDefaults(suiteName: suiteName))
             defer { defaults.removePersistentDomain(forName: suiteName) }
             let preferences = PreferencesStore(defaults: defaults)

@@ -40,7 +40,7 @@ struct ProviderRegistryTests {
 
     @Test
     func restoringASessionPreparesTheAdapterThroughItsOwnInterface() async throws {
-        let suite = "io.kheirallah.hisingen.registry.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("io.kheirallah.hisingen.registry.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults)

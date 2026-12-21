@@ -23,7 +23,7 @@ struct LivePolestarDecodeResearchTests {
                                                attributes: [.posixPermissions: 0o700])
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
         let keychain = KeychainStore(service: "io.kheirallah.hisingen.decode-research.\(UUID())")
-        let suite = "io.kheirallah.hisingen.decode-research.\(UUID())"
+        let suite = TestDefaults.suite("io.kheirallah.hisingen.decode-research.\(UUID())")
         guard let defaults = UserDefaults(suiteName: suite) else {
             Issue.record("Could not create isolated research preferences")
             return

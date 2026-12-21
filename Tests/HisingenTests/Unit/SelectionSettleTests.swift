@@ -104,7 +104,7 @@ struct SelectionSettleTests {
 
     @MainActor
     private func makeCoordinator(provider: SettleMockProvider) -> RefreshCoordinator {
-        let defaults = UserDefaults(suiteName: "SelectionSettleTests.\(UUID())")!
+        let defaults = UserDefaults(suiteName: TestDefaults.suite("SelectionSettleTests.\(UUID())"))!
         let preferences = PreferencesStore(
             defaults: defaults,
             keychain: KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID())"))

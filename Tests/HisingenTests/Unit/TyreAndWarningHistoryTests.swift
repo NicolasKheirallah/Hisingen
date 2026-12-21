@@ -150,7 +150,7 @@ struct TyreAndWarningHistoryTests {
 
     @MainActor
     @Test func healthReportFeedsTyreHistoryAndTheWarningTimeline() async throws {
-        let suite = "HisingenTests.TyreWarning.\(UUID())"
+        let suite = TestDefaults.suite("HisingenTests.TyreWarning.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let database = makeDatabase()
@@ -190,7 +190,7 @@ struct TyreAndWarningHistoryTests {
 
     @MainActor
     @Test func cachedHealthReportDoesNotOpenOrCloseAnything() async throws {
-        let suite = "HisingenTests.TyreWarning.Cached.\(UUID())"
+        let suite = TestDefaults.suite("HisingenTests.TyreWarning.Cached.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let database = makeDatabase()

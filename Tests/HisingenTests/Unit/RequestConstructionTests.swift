@@ -12,7 +12,7 @@ struct RequestConstructionTests {
     ])
     @MainActor
     func volvoScopeTiersNarrowFromFullToCore(callbackURI: String) async throws {
-        let suite = "HisingenVolvoScopeTests.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("HisingenVolvoScopeTests.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults)

@@ -6,7 +6,7 @@ import Testing
 
 @MainActor
 struct SetupPassPreferenceTests {
-    private let suite = "SetupPassPreferenceTests.\(UUID())"
+    private let suite = TestDefaults.suite("SetupPassPreferenceTests.\(UUID())")
 
     private func makePreferences() throws -> (PreferencesStore, UserDefaults) {
         let defaults = try #require(UserDefaults(suiteName: suite))

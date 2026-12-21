@@ -40,7 +40,7 @@ struct PolestarGRPCResetHardeningTests {
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
         let transport = URLSessionPolestarGRPCTransport(requestSession: session, liveSession: session)
-        let grpc = PolestarGRPC(defaultsSuiteName: "grpc.live-reset.\(UUID())", session: session,
+        let grpc = PolestarGRPC(defaultsSuiteName: TestDefaults.suite("grpc.live-reset.\(UUID())"), session: session,
                                 diagnosticLog: APIDiagnosticLogStore(), transport: transport)
         let stream = try await grpc.liveUpdates(vin: "VIN-A", accessToken: "token", purpose: .charging)
         let result = Task { () -> Bool in
@@ -61,7 +61,7 @@ struct PolestarGRPCResetHardeningTests {
         configuration.protocolClasses = [GRPCResetProtocol.self]
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
-        let grpc = PolestarGRPC(defaultsSuiteName: "grpc.reset.\(UUID())", session: session,
+        let grpc = PolestarGRPC(defaultsSuiteName: TestDefaults.suite("grpc.reset.\(UUID())"), session: session,
                                 diagnosticLog: APIDiagnosticLogStore())
         let request = Task { try await grpc.fetchMyCars(vin: "VIN-A", accessToken: "token") }
         await gate.waitForRequest()

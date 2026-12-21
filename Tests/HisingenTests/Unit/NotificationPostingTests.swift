@@ -38,7 +38,7 @@ struct NotificationTestHarness {
     static let vin = "YSMTEST0000000001"
 
     init() throws {
-        suiteName = "HisingenTests.Notifier.\(UUID().uuidString)"
+        suiteName = TestDefaults.suite("HisingenTests.Notifier.\(UUID().uuidString)")
         defaults = try #require(UserDefaults(suiteName: suiteName))
         dispatcher = FakeNotificationDispatcher()
         preferences = PreferencesStore(defaults: defaults)

@@ -241,7 +241,7 @@ struct CommandReceiptLedgerTests {
         window: TimeInterval = 300,
         now: @escaping () -> Date = Date.init
     ) -> (CommandReceiptLedger, VehicleStateStore, () -> Void) {
-        let suite = "CommandReceiptLedgerTests.\(UUID())"
+        let suite = TestDefaults.suite("CommandReceiptLedgerTests.\(UUID())")
         let defaults = UserDefaults(suiteName: suite)!
         let store = VehicleStateStore(defaults: defaults, database: .inMemory())
         let ledger = CommandReceiptLedger(store: store, now: now, confirmationWindow: window)

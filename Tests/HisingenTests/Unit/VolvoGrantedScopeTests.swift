@@ -180,7 +180,7 @@ struct VolvoGrantedScopeTests {
 
     @MainActor
     private func makeAPI(_ label: String) throws -> (VolvoAPI, PreferencesStore, String) {
-        let suite = "VolvoGrantedScopeTests.\(label).\(UUID().uuidString)"
+        let suite = TestDefaults.suite("VolvoGrantedScopeTests.\(label).\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suite))
         let preferences = PreferencesStore(defaults: defaults)
         let api = VolvoAPI(

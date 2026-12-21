@@ -146,7 +146,7 @@ struct PortalFallbackTests {
         let keychain = KeychainStore(service: "io.kheirallah.hisingen.tests.portal-entitlement.\(UUID().uuidString)")
         try keychain.savePolestarDataPortalCredentials(
             accountID: "fixture-account", clientID: "fixture-client", clientSecret: "fixture-secret")
-        let suite = "io.kheirallah.hisingen.portal-entitlement.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("io.kheirallah.hisingen.portal-entitlement.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults, keychain: keychain)
